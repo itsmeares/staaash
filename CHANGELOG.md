@@ -2,6 +2,40 @@
 
 See linked GitHub release notes for full details.
 
+## [2.1.0](https://github.com/itsmeares/staaash/releases/tag/v2.1.0)
+
+Staaash 2.1 finds the words inside your files, signs you in with your own identity provider, and lets AI apps and scripts use your drive with API keys.
+
+### ⚠️ Upgrade notes
+
+- Back up your database and files together before upgrading. This release runs 6 database migrations. Going back to 2.0 means restoring that backup.
+- `docker-compose.yml` changed. Download it from this release and replace your old one. The separate `migrate` service is gone: the server updates the database when it starts, and the worker waits for it. Remove the old container with `docker compose up -d --remove-orphans`.
+- If a tool manages your compose file for you, such as CasaOS, import the new `docker-compose.yml` instead of only changing the version. If an update already left the server and worker at **Created**, run `docker update --restart=no staaash-migrate-1`, wait until it shows as exited, then run `docker start staaash_server staaash_worker`.
+- `example.env` has new `OIDC_*` settings for single sign-on. Your `.env` keeps working without them.
+- After the upgrade, the worker reads the text in your existing files for search, a little at a time. A big library takes a while. By default it also reads scanned PDFs on servers with 2 or more CPU cores. Admin **Settings, Search** shows the progress and can turn scans off.
+- Admins can no longer pin a preview to keep it past cleanup. Previews rebuild from the original file when someone opens them.
+
+### ✨ New features
+
+- **Search inside files.** Search finds the words inside PDFs, Office and OpenDocument files, EPUB books, text files and web pages, and shows the matching words under each result. The worker can also read scanned PDFs and pictures, in 31 languages.
+- **Single sign-on.** Sign in through an OIDC provider such as Pocket ID, Authentik, Authelia or Keycloak. Connect an existing account in Settings, invite people with a link, or let a first sign-in make an account. A provider group can decide who is an admin, and passwords can be turned off.
+- **API keys and MCP.** Make a key in **Settings, Signed in** for an AI app or a script. A key can be read-only, kept to one folder, and end after 30, 90 or 365 days. AI apps connect through `/mcp` to search, read and change files.
+- **New admin pages.** Every admin page has the same layout. Overview lists what needs attention. Jobs explains each run in a plain sentence and retries failed ones. A new Maintenance page holds storage changes and the restore check. Changes to a user wait for Save.
+- **Storage review.** When Staaash cannot tell whether a move, rename, trash, restore or upload finished, it still stops and keeps every byte. It now fixes the cases with only one safe answer by itself, and the owner gets a review page for the rest.
+- Desktop app: stop syncing one file from Activity, and sync it again from Folders.
+- Desktop app: see which files are waiting to sync, in the order they start or biggest first, and stop any of them.
+- Desktop app: choose light or dark, and how many files sync at once.
+- Desktop app: a paused upload resumes without reading the part already sent again.
+- Try a release candidate in your browser at [demo.staaash.org/rc](https://demo.staaash.org/rc/) before it comes out.
+
+### 🐛 Bug fixes
+
+- The server and worker start after an update whatever restart setting your compose file uses.
+- Big folder moves, renames, trashes and restores work on slow servers such as a Raspberry Pi, and emptying a trash that holds a folder of more than 32,767 files works.
+- Browser uploads just under 100 MB no longer fail behind Cloudflare Tunnel. Files of 32 MB and up now upload in pieces.
+- Desktop apps on a release candidate are offered the stable release.
+- The demo asks before it switches an open tab to a new release, instead of signing you out.
+
 ## [2.0.0](https://github.com/itsmeares/staaash/releases/tag/v2.0.0) - 2026-11-20
 
 Staaash 2.0 adds a desktop app that syncs folders, a new design for every screen, and a new web engine.
