@@ -70,10 +70,6 @@ Hover or read the small text under each setting. It says what the setting does. 
 
 ## Reading scans
 
-:::note[Coming in v2.1.0]
-Older versions search names only and have no Search section.
-:::
-
 Text files, PDFs with text, Office files, books and web pages are always read for search. Scans, meaning PDF pages that are pictures of paper and, if you choose, photos and screenshots, need OCR, which costs processing power.
 
 - One page takes 3 to 7 seconds on one CPU core, one page after another.

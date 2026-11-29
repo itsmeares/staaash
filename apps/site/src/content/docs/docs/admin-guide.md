@@ -9,10 +9,6 @@ Being the owner means you run the box. It does not mean you can read other peopl
 
 The admin area has five screens: Overview, Users, Jobs, Maintenance and Settings.
 
-:::note[Coming in v2.1.0]
-On v2.0, the menu has **Storage** in place of **Maintenance**, and failed jobs show in an **Activity** list under the jobs.
-:::
-
 ## Overview
 
 ![Admin overview](./images/admin-overview-light.png)
