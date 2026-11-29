@@ -3,10 +3,6 @@ title: Single Sign-On
 description: Let people sign in with Pocket ID, Authentik, Authelia, Keycloak or another OIDC provider.
 ---
 
-:::note[Coming in v2.1.0]
-Single sign-on is not in a stable release yet.
-:::
-
 With single sign-on, people sign in to Staaash with the account they already have at your identity provider. Staaash works with any provider that speaks OpenID Connect (OIDC). This guide uses [Pocket ID](https://pocket-id.org).
 
 Staaash knows a person by the provider's account ID, never by email alone. Someone gets in only if:

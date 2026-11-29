@@ -13,10 +13,6 @@ Sometimes it cannot tell what happened. Then it stops that one change and keeps 
 - If Staaash stopped the change, the item shows **Needs a storage check** instead. Click it to see a reference number.
 - **In Admin → Maintenance**, the **Storage changes** line says how many changes are open. Open it to see the list: a running change is under **Unfinished changes**, with its operation ID and the paths it touches. A stopped change is under **Needs review**.
 
-:::note[Coming in v2.1.0]
-On v2.0, the same list is in Admin → Storage.
-:::
-
 The rest of the drive works as usual.
 
 ## Most of the time it finishes by itself
@@ -27,10 +23,6 @@ A change in the storage changes list with a yellow badge, such as **Retrying**, 
 2. Wait a minute for the worker, or click **Retry now** next to the change.
 
 ## If it says Needs review
-
-:::note[Coming in v2.1.0]
-Older versions have no review page. On those, click **Copy** next to the change in Admin → Storage instead, then follow the last part of this section and open an issue.
-:::
 
 A red **Needs review** badge means Staaash found something it will not guess about, such as the same folder in both the old and the new place. Waiting or refreshing will not fix it.
 

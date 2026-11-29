@@ -3,10 +3,6 @@ title: API Keys and AI Apps
 description: Let Claude Code, Codex, OpenCode, Claude Desktop, Open WebUI or your own scripts use your drive with a key.
 ---
 
-:::note[Coming in v2.1.0]
-API keys and MCP are not in a stable release yet.
-:::
-
 A key lets an app use your drive without your password. There are two kinds:
 
 - **An AI app** key works only through MCP, the way AI apps call tools. The app can search, read and save files. You can hold it to one folder.
