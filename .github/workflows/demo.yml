@@ -74,7 +74,7 @@ jobs:
 
   deploy:
     name: Publish the demo
-    needs: build
+    needs: [pick, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -96,10 +96,17 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 24.22.3
+      # By name, so each build lands in its own folder. A pattern that
+      # matches one artifact unpacks it straight into the path instead.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: demo-*
-          path: builds
+          name: demo-stable
+          path: builds/demo-stable
+      - if: contains(needs.pick.outputs.builds, '"name":"candidate"')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: demo-candidate
+          path: builds/demo-candidate
       - name: Put the demos together
         run: |
           candidate=""
