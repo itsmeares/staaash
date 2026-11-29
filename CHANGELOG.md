@@ -2,7 +2,7 @@
 
 See linked GitHub release notes for full details.
 
-## [2.1.0](https://github.com/itsmeares/staaash/releases/tag/v2.1.0)
+## [2.1.0](https://github.com/itsmeares/staaash/releases/tag/v2.1.0) - 2026-11-29
 
 Staaash 2.1 finds the words inside your files, signs you in with your own identity provider, and lets AI apps and scripts use your drive with API keys.
 
