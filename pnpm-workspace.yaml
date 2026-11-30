@@ -3,7 +3,7 @@ packages:
   - "packages/*"
 overrides:
   "@hono/node-server": 2.1.11
-  brace-expansion: 5.0.13
+  brace-expansion: 5.1.0
   # Older minimatch calls the 1.x and 2.x API; these releases carry every fix.
   minimatch@3>brace-expansion: 1.1.22
   minimatch@5>brace-expansion: 2.1.8
@@ -13,12 +13,12 @@ overrides:
   deepmerge-ts: 8.0.2
   esbuild@>=0.17.0 <0.28.1: ^0.28.2
   esbuild@>=0.27.3 <0.28.1: ^0.28.2
-  fast-uri: 4.2.3
+  fast-uri: 4.2.4
   find-my-way: 9.10.2
-  hono: 4.13.19
+  hono: 4.13.23
   ip-address: 10.7.6
   mysql2: 3.24.6
-  postcss: 8.5.33
+  postcss: 8.5.34
   valibot: 1.5.0
   # Same vite-plus-core version that the vite-plus catalog version depends on.
   vite@*: npm:@voidzero-dev/vite-plus-core@8.3.8001
