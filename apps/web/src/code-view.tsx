@@ -1,15 +1,10 @@
-import {
-  getSearchQuery,
-  openSearchPanel,
-  search,
-  SearchCursor,
-  SearchQuery,
-  setSearchQuery,
-} from "@codemirror/search";
+import { SearchCursor } from "@codemirror/search";
 import {
   Compartment,
   EditorState,
   RangeSetBuilder,
+  StateEffect,
+  StateField,
   type Text,
 } from "@codemirror/state";
 import {
@@ -168,33 +163,49 @@ type Match = { from: number; to: number };
 // query never becomes, so both sides use "σ".
 const foldCase = (text: string) => text.toLowerCase().replaceAll("ς", "σ");
 
+/** Matches in one line of text that starts at pos, from position from on. */
+function* lineMatches(
+  doc: Text,
+  fold: string,
+  text: string,
+  pos: number,
+  from: number,
+): Generator<Match> {
+  const lower = foldCase(text);
+  if (lower.length !== text.length) {
+    // Folding changed the length, so only CodeMirror maps the positions.
+    const cursor = new SearchCursor(
+      doc,
+      fold,
+      pos,
+      pos + text.length,
+      foldCase,
+    );
+    while (!cursor.next().done)
+      if (cursor.value.from >= from) yield { ...cursor.value };
+    return;
+  }
+  for (let at = lower.indexOf(fold, Math.max(0, from - pos)); at >= 0;) {
+    yield { from: pos + at, to: pos + at + fold.length };
+    at = lower.indexOf(fold, at + fold.length);
+  }
+}
+
 // CodeMirror's SearchCursor folds case one character at a time, which takes
 // seconds on a large file. Folding a whole line at once is about 12x faster.
-function* matchesIn(doc: Text, fold: string, from = 0): Generator<Match> {
+// Counting, stepping and marking all use this, so they agree on every match.
+function* matchesIn(
+  doc: Text,
+  fold: string,
+  from = 0,
+  to = doc.length,
+): Generator<Match> {
   const first = doc.lineAt(from);
   let pos = first.from;
   for (const lines = doc.iterLines(first.number); !lines.next().done;) {
-    const text = lines.value;
-    const lower = foldCase(text);
-    if (lower.length === text.length) {
-      const start = Math.max(0, from - pos);
-      for (let at = lower.indexOf(fold, start); at >= 0;) {
-        yield { from: pos + at, to: pos + at + fold.length };
-        at = lower.indexOf(fold, at + fold.length);
-      }
-    } else {
-      // Folding changed the length, so only CodeMirror maps the positions.
-      const cursor = new SearchCursor(
-        doc,
-        fold,
-        pos,
-        pos + text.length,
-        foldCase,
-      );
-      while (!cursor.next().done)
-        if (cursor.value.from >= from) yield { ...cursor.value };
-    }
-    pos += text.length + 1;
+    if (pos > to) return;
+    yield* lineMatches(doc, fold, lines.value, pos, from);
+    pos += lines.value.length + 1;
   }
 }
 
@@ -236,6 +247,57 @@ function countMatches(doc: Text, fold: string, at: number): FindResult {
   }
   return { index, total, more: false };
 }
+
+const setQuery = StateEffect.define<string>();
+const findQuery = StateField.define<string>({
+  create: () => "",
+  update: (value, tr) =>
+    tr.effects.reduce((last, e) => (e.is(setQuery) ? e.value : last), value),
+});
+const matchMark = Decoration.mark({ class: "cm-searchMatch" });
+const selectedMark = Decoration.mark({
+  class: "cm-searchMatch cm-searchMatch-selected",
+});
+
+function markMatches(view: EditorView) {
+  const builder = new RangeSetBuilder<Decoration>();
+  const fold = foldCase(view.state.field(findQuery));
+  const { main } = view.state.selection;
+  for (const range of view.visibleRanges) {
+    if (!fold) break;
+    for (const match of matchesIn(view.state.doc, fold, range.from, range.to)) {
+      if (match.from >= range.to) break;
+      const selected = match.from === main.from && match.to === main.to;
+      builder.add(match.from, match.to, selected ? selectedMark : matchMark);
+    }
+  }
+  return builder.finish();
+}
+
+// Marks the matches on screen only, so a long file stays fast.
+const findMarks = [
+  findQuery,
+  ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(view: EditorView) {
+        this.decorations = markMatches(view);
+      }
+      update(update: ViewUpdate) {
+        const changed =
+          update.startState.field(findQuery) !== update.state.field(findQuery);
+        if (
+          changed ||
+          update.docChanged ||
+          update.viewportChanged ||
+          update.selectionSet
+        )
+          this.decorations = markMatches(update.view);
+      }
+    },
+    { decorations: (plugin) => plugin.decorations },
+  ),
+];
 
 const wrapping = new Compartment();
 const numbering = new Compartment();
@@ -282,11 +344,7 @@ export default function CodeView({
           EditorView.contentAttributes.of({ tabindex: "0" }),
           numbering.of(initial.current.numbered ? lineNumbers() : []),
           drawSelection(),
-          // The toolbar's find field drives search. Matches are only marked
-          // while a panel is open, so an empty one stays open behind it.
-          search({
-            createPanel: () => ({ dom: document.createElement("div") }),
-          }),
+          findMarks,
           keymap.of([
             {
               key: "Mod-a",
@@ -353,14 +411,8 @@ export default function CodeView({
     },
     find: (query, step) => {
       const editor = view.current!;
-      openSearchPanel(editor);
-      if (getSearchQuery(editor.state).search !== query)
-        editor.dispatch({
-          // Literal, so "\n" or "C:\temp" mark the same text that is counted.
-          effects: setSearchQuery.of(
-            new SearchQuery({ search: query, literal: true }),
-          ),
-        });
+      if (editor.state.field(findQuery) !== query)
+        editor.dispatch({ effects: setQuery.of(query) });
       if (!query) return { index: 0, total: 0, more: false };
       const { doc, selection } = editor.state;
       const fold = foldCase(query);

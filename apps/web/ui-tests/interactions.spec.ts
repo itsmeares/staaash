@@ -658,7 +658,11 @@ test("find steps through matches in any case and wraps around", async ({
   await find.fill("apple");
   const count = (text: string) =>
     expect(viewer.getByText(text, { exact: true })).toBeVisible();
+  const marks = viewer.locator(".cm-searchMatch");
   await count("1 of 4");
+  // Every match is marked, and the current one stands out.
+  await expect(marks).toHaveCount(4);
+  await expect(viewer.locator(".cm-searchMatch-selected")).toHaveText("Apple");
   await find.press("Enter");
   await count("2 of 4");
   await find.press("Enter");
@@ -674,6 +678,7 @@ test("find steps through matches in any case and wraps around", async ({
   // line that takes the exact path.
   await find.fill("Σ");
   await count("1 of 2");
+  await expect(marks).toHaveText(["ς", "Σ"]);
 });
 
 /**
