@@ -634,12 +634,12 @@ test("Try again opens a file whose first part failed", async ({ page }) => {
 test("loads the rest when the text is too short to scroll", async ({
   page,
 }) => {
-  // Twenty 1 MiB lines: with Wrap off they fit on one screen.
+  // Six 1 MiB lines: with Wrap off they fit on one screen.
   const line = `${"x".repeat(1024 * 1024 - 1)}\n`;
-  await serveText(page, Buffer.from(line.repeat(20)));
+  await serveText(page, Buffer.from(line.repeat(6)));
   const viewer = await openText(page, "Big log.txt", "small");
   const status = statusBar(viewer);
-  await expect(status).toHaveText(/^First 16\.0 MB of 20\.0 MB$/);
+  await expect(status).toHaveText(/^First 4\.0 MB of 6\.0 MB$/);
   await viewer.getByRole("button", { name: "Wrap" }).click();
   await expect(status).toBeHidden();
 });
@@ -712,16 +712,16 @@ for (const [ending, eol] of [
   ["LF", "\n"],
   ["CRLF", "\r\n"],
 ] as const)
-  test(`loads a 21 MB ${ending} file as it scrolls, from the start or the end`, async ({
+  test(`loads a 6 MB ${ending} file as it scrolls, from the start or the end`, async ({
     page,
   }) => {
-    const lines = 1_700_000;
+    const lines = 500_000;
     const file = Buffer.from(numberedLines(lines).replaceAll("\n", eol));
     await serveText(page, file);
     const viewer = await openText(page, "Big log.txt", "small");
     const status = statusBar(viewer);
 
-    await expect(status).toHaveText(/^First 16\.0 MB of 2\d\.\d MB$/);
+    await expect(status).toHaveText(/^First 4\.0 MB of \d\.\d MB$/);
     await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
     await scrollText(viewer, "bottom");
     // The rest arrives, so the whole file is loaded and the bar goes away.
@@ -734,14 +734,14 @@ for (const [ending, eol] of [
     await page.keyboard.press("Escape");
     await page.getByRole("row").filter({ hasText: "Big log.txt" }).dblclick();
     await viewer.getByRole("button", { name: "Jump to end" }).click();
-    await expect(status).toHaveText(/^Last 16\.0 MB of/);
+    await expect(status).toHaveText(/^Last 4\.0 MB of/);
     await expect(
       viewer.getByText(`line ${lines}`, { exact: true }),
     ).toBeInViewport();
     // Lines before the end were never counted, so they carry no numbers.
     await expect(viewer.locator(".cm-numbered")).toHaveCount(0);
-    // The end view starts at the first whole line of the last 16 MiB.
-    const from = file.indexOf("\n", file.length - 16 * 1024 * 1024) + 1;
+    // The end view starts at the first whole line of the last 4 MiB.
+    const from = file.indexOf("\n", file.length - 4 * 1024 * 1024) + 1;
     const firstLine = file.subarray(from, file.indexOf(eol, from)).toString();
     await scrollText(viewer, "top");
     await expect(status).toBeHidden();
@@ -753,7 +753,7 @@ for (const [ending, eol] of [
   });
 
 test("Try again repeats the jump that failed", async ({ page }) => {
-  const lines = 1_700_000;
+  const lines = 500_000;
   await serveText(page, Buffer.from(numberedLines(lines)));
   const viewer = await openText(page, "Big log.txt", "small");
   await page.route("**/api/files/files/*/content", (route) => route.abort(), {
@@ -761,7 +761,7 @@ test("Try again repeats the jump that failed", async ({ page }) => {
   });
   await viewer.getByRole("button", { name: "Jump to end" }).click();
   await viewer.getByRole("button", { name: "Try again" }).click();
-  await expect(statusBar(viewer)).toHaveText(/^Last 16\.0 MB of/);
+  await expect(statusBar(viewer)).toHaveText(/^Last 4\.0 MB of/);
   await expect(
     viewer.getByText(`line ${lines}`, { exact: true }),
   ).toBeInViewport();
@@ -770,7 +770,7 @@ test("Try again repeats the jump that failed", async ({ page }) => {
 test("find counts again as parts load, and says what it searched", async ({
   page,
 }) => {
-  const lines = 1_700_000;
+  const lines = 500_000;
   await serveText(page, Buffer.from(numberedLines(lines)));
   const viewer = await openText(page, "Big log.txt", "small");
   await page.keyboard.press("ControlOrMeta+f");
@@ -783,12 +783,12 @@ test("find counts again as parts load, and says what it searched", async ({
 });
 
 test("loads a file that is one line longer than a part", async ({ page }) => {
-  // Minified JSON: one 17 MiB line, then a line break.
-  await serveText(page, Buffer.from(`${"x".repeat(17 * 1024 * 1024)}\n`));
+  // Minified JSON: one 5 MiB line, then a line break.
+  await serveText(page, Buffer.from(`${"x".repeat(5 * 1024 * 1024)}\n`));
   const viewer = await openText(page, "Big log.txt", "small");
   const status = statusBar(viewer);
   await viewer.getByRole("button", { name: "Jump to end" }).click();
-  await expect(status).toHaveText(/^Last 16\.0 MB of 17\.0 MB$/);
+  await expect(status).toHaveText(/^Last 4\.0 MB of 5\.0 MB$/);
   await scrollText(viewer, "top");
   await expect(status).toBeHidden();
 });
@@ -796,22 +796,22 @@ test("loads a file that is one line longer than a part", async ({ page }) => {
 test("loads one part per trip to the bottom of a very long file", async ({
   page,
 }) => {
-  await serveText(page, Buffer.from(numberedLines(3_500_000)));
+  await serveText(page, Buffer.from(numberedLines(900_000)));
   const viewer = await openText(page, "Big log.txt", "small");
   const status = statusBar(viewer);
   await scrollText(viewer, "bottom");
-  await expect(status).toHaveText(/^First 32\.0 MB of/);
+  await expect(status).toHaveText(/^First 8\.0 MB of/);
   // Past 7 million px the scrollbar stops growing; the reader must not stay
   // at the bottom and pull in part after part.
   await page.waitForTimeout(1500);
-  await expect(status).toHaveText(/^First 32\.0 MB of/);
+  await expect(status).toHaveText(/^First 8\.0 MB of/);
   await scrollText(viewer, "bottom");
   await expect(status).toBeHidden();
 });
 
 test("stops loading a file that changed since it opened", async ({ page }) => {
   let version = 1;
-  await serveText(page, Buffer.from(numberedLines(1_700_000)), () => {
+  await serveText(page, Buffer.from(numberedLines(500_000)), () => {
     const tag = `"${version}"`;
     version += 1;
     return tag;

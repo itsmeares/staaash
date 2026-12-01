@@ -33,10 +33,11 @@ const MarkdownView = lazy(() => import("./markdown-view"));
 
 const isMarkdown = (name: string) => /\.(md|markdown|mdown)$/i.test(name);
 
-// One part opens in about a second; more parts load as the reader scrolls.
-const PART_BYTES = 16 * 1024 * 1024;
+// The first part arrives in a few seconds on a slow phone link; more parts
+// load as the reader scrolls.
+const PART_BYTES = 4 * 1024 * 1024;
 // Past this the tab holds too much; the rest is a download away.
-const MAX_LOADED_BYTES = 4 * PART_BYTES;
+const MAX_LOADED_BYTES = 64 * 1024 * 1024;
 // Reading markdown slows down faster than it grows: 3 s at 256 KB, 24 s at 1 MB.
 const FORMATTED_MAX_BYTES = 256 * 1024;
 
@@ -293,8 +294,8 @@ function TextFile({
 
 type LoadStatus = "idle" | "loading" | "failed" | "changed";
 
-// Parts are cut to whole lines, so four can fall just short of the limit.
-// Stopping once a fifth would not fit keeps the view at or under it.
+// Parts are cut to whole lines, so the loaded text can fall just short of
+// the limit. Stopping once another part would not fit keeps it under.
 const isFull = ({ start, end }: { start: number; end: number }) =>
   end - start + PART_BYTES > MAX_LOADED_BYTES;
 
