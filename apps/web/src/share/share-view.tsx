@@ -264,7 +264,7 @@ export function ShareFilePage({
           className="h-[75vh] w-full rounded-xl border border-border"
         />
       ) : canViewTextSource ? (
-        <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex max-h-[75vh] flex-col overflow-hidden rounded-xl border border-border bg-card">
           <TextFileViewer contentHref={contentHref} name={file.name} />
         </div>
       ) : (file.viewerKind === "image" || file.viewerKind === "video") &&

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 for (const signedIn of [false, true])
   test(`returns to desktop downloads when ${signedIn ? "already signed in" : "signing in"}`, async ({
@@ -545,37 +545,171 @@ test("selects a sample file without selecting the photo archive folder", async (
   ).toHaveAttribute("aria-selected", "false");
 });
 
-for (const [name, lines, truncated] of [
-  ["Huge log.txt", 50_000, true],
-  ["Short log.txt", 3, false],
-  ["Empty log.txt", 0, false],
+const numberedLines = (count: number) =>
+  Array.from({ length: count }, (_, i) => `line ${i + 1}\n`).join("");
+
+async function openText(page: Page, name: string, text: string) {
+  await page.goto("/files");
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+  await page.getByRole("row").filter({ hasText: name }).dblclick();
+  const viewer = page.getByRole("dialog", { name });
+  await expect(
+    viewer.getByRole("button", { name: "Copy", exact: true }),
+  ).toBeVisible();
+  return viewer;
+}
+
+/** Scrolls the text view to its top or bottom edge. */
+const scrollText = (viewer: Locator, edge: "top" | "bottom") =>
+  viewer.locator(".cm-scroller").evaluate((scroller, to) => {
+    scroller.scrollTop = to === "top" ? 0 : scroller.scrollHeight;
+  }, edge);
+
+for (const [name, lines] of [
+  ["Short log.txt", 3],
+  ["Empty log.txt", 0],
 ] as const)
-  test(`opens ${name} ${truncated ? "cut to its first 256 KB" : "in full"}`, async ({
-    page,
-  }) => {
-    const text = Array.from({ length: lines }, (_, i) => `line ${i + 1}\n`);
-    await page.goto("/files");
-    await page
-      .locator('input[type="file"]')
-      .first()
-      .setInputFiles({
-        name,
-        mimeType: "text/plain",
-        buffer: Buffer.from(text.join("")),
-      });
-    await page.getByRole("row").filter({ hasText: name }).dblclick();
-    const viewer = page.getByRole("dialog", { name });
-    await expect(
-      viewer.getByRole("button", { name: "Copy", exact: true }),
-    ).toBeVisible();
-    await expect(
-      viewer.locator("p", { hasText: "Only the first 256 KB is shown." }),
-    ).toHaveCount(truncated ? 1 : 0);
-    if (!truncated && lines)
+  test(`opens ${name} in full`, async ({ page }) => {
+    const viewer = await openText(page, name, numberedLines(lines));
+    if (lines)
       await expect(
         viewer.getByText(`line ${lines}`, { exact: true }),
       ).toBeVisible();
   });
+
+test("finds and copies text far past the screen in a 50,000-line file", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const text = numberedLines(50_000);
+  const viewer = await openText(page, "Huge log.txt", text);
+
+  await page.keyboard.press("ControlOrMeta+f");
+  const find = viewer.getByLabel("Find in file");
+  await find.fill("line 49990");
+  await expect(viewer.getByText("1 of 1", { exact: true })).toBeVisible();
+  await expect(
+    viewer.getByText("line 49990", { exact: true }),
+  ).toBeInViewport();
+
+  // Escape closes find, not the viewer.
+  await find.press("Escape");
+  await expect(find).toBeHidden();
+  await expect(viewer).toBeVisible();
+
+  await viewer.getByRole("button", { name: "Copy", exact: true }).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.length).toBe(text.length);
+});
+
+/**
+ * Serves the file's content from the test, so it can be larger than the
+ * preview's upload limit and change between requests.
+ */
+async function serveText(
+  page: Page,
+  text: Buffer,
+  version: () => string = () => '"1"',
+) {
+  await page.route("**/api/files/files/*/content", (route) => {
+    const [, start = "0", end = String(text.length - 1)] =
+      /bytes=(\d+)-(\d+)/.exec(route.request().headers().range ?? "") ?? [];
+    const last = Math.min(Number(end), text.length - 1);
+    return route.fulfill({
+      status: 206,
+      headers: {
+        "content-type": "text/plain",
+        "content-range": `bytes ${start}-${last}/${text.length}`,
+        etag: version(),
+      },
+      body: text.subarray(Number(start), last + 1),
+    });
+  });
+}
+
+const statusBar = (viewer: Locator) =>
+  viewer.getByText(/^(First|Last) [\d.]+ MB of [\d.]+ MB/);
+
+test("loads a 21 MB file as it scrolls, from the start or the end", async ({
+  page,
+}) => {
+  const lines = 1_700_000;
+  await serveText(page, Buffer.from(numberedLines(lines)));
+  const viewer = await openText(page, "Big log.txt", "small");
+  const status = statusBar(viewer);
+
+  await expect(status).toHaveText(/^First 16\.0 MB of 20\.\d MB$/);
+  await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
+  await scrollText(viewer, "bottom");
+  // The rest arrives, so the whole file is loaded and the bar goes away.
+  await expect(status).toBeHidden();
+  await scrollText(viewer, "bottom");
+  await expect(
+    viewer.getByText(`line ${lines}`, { exact: true }),
+  ).toBeInViewport();
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("row").filter({ hasText: "Big log.txt" }).dblclick();
+  await viewer.getByRole("button", { name: "Jump to end" }).click();
+  await expect(status).toHaveText(/^Last 16\.0 MB of/);
+  await expect(
+    viewer.getByText(`line ${lines}`, { exact: true }),
+  ).toBeInViewport();
+  // Lines before the end were never counted, so they carry no numbers.
+  await expect(viewer.locator(".cm-numbered")).toHaveCount(0);
+  await scrollText(viewer, "top");
+  await expect(status).toBeHidden();
+  await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
+  await expect(viewer.getByText("line 1", { exact: true })).toBeInViewport();
+});
+
+test("loads one part per trip to the bottom of a very long file", async ({
+  page,
+}) => {
+  await serveText(page, Buffer.from(numberedLines(3_500_000)));
+  const viewer = await openText(page, "Big log.txt", "small");
+  const status = statusBar(viewer);
+  await scrollText(viewer, "bottom");
+  await expect(status).toHaveText(/^First 32\.0 MB of/);
+  // Past 7 million px the scrollbar stops growing; the reader must not stay
+  // at the bottom and pull in part after part.
+  await page.waitForTimeout(1500);
+  await expect(status).toHaveText(/^First 32\.0 MB of/);
+  await scrollText(viewer, "bottom");
+  await expect(status).toBeHidden();
+});
+
+test("stops loading a file that changed since it opened", async ({ page }) => {
+  let version = 1;
+  await serveText(page, Buffer.from(numberedLines(1_700_000)), () => {
+    const tag = `"${version}"`;
+    version += 1;
+    return tag;
+  });
+  const viewer = await openText(page, "Big log.txt", "small");
+  await scrollText(viewer, "bottom");
+  await expect(
+    viewer.getByText("This file changed. Reopen it to see the new version."),
+  ).toBeVisible();
+  await expect(
+    viewer.getByRole("button", { name: "Jump to end" }),
+  ).toBeDisabled();
+});
+
+test("opens Markdown over 256 KB as source", async ({ page }) => {
+  const viewer = await openText(
+    page,
+    "Big notes.md",
+    "# Notes\n\n" + "- item\n".repeat(40_000),
+  );
+  await expect(viewer.getByText("Too large to show formatted")).toBeVisible();
+  await expect(viewer.getByRole("tab", { name: "Formatted" })).toHaveCount(0);
+  await expect(viewer.getByText("# Notes", { exact: true })).toBeVisible();
+});
 
 test("search narrows both Settings pages to the matching rows", async ({
   page,

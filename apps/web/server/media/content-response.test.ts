@@ -52,6 +52,7 @@ const makeFile = (
     storageCheckedAt: Date | null;
     storageMissingAt: Date | null;
     contentChecksum: string | null;
+    storageRevision: number;
   }> = {},
 ) => ({
   id: "file-1",
@@ -199,6 +200,53 @@ describe("media content response", () => {
     });
     const body = await response.arrayBuffer();
     expect(body.byteLength).toBe(2 * 1024 * 1024);
+  });
+
+  it("labels text with its revision and refuses a range of an older one", async () => {
+    const text = "line one\nline two\n";
+    const fakeHandle = {
+      stat: vi.fn().mockResolvedValue({ size: text.length }),
+      close: vi.fn().mockResolvedValue(undefined),
+      createReadStream: vi.fn(
+        ({
+          start = 0,
+          end = text.length - 1,
+        }: {
+          start?: number;
+          end?: number;
+        }) => Readable.from([Buffer.from(text.slice(start, end + 1))]),
+      ),
+    };
+    openMock.mockResolvedValue(fakeHandle);
+    getStoragePathMock.mockReturnValue("/data/notes.txt");
+    const file = makeFile({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      viewerKind: "text",
+      sizeBytes: text.length,
+      storageRevision: 3,
+    });
+    const { createInlineOriginalContentResponse } =
+      await import("@/server/media/content-response");
+    const read = (headers: Record<string, string>) =>
+      createInlineOriginalContentResponse({
+        request: new Request("http://localhost/content", { headers }),
+        file,
+      });
+
+    const part = await read({ range: "bytes=9-" });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("etag")).toBe('"3"');
+    await expect(part.text()).resolves.toBe("line two\n");
+
+    const same = await read({ range: "bytes=9-", "if-range": '"3"' });
+    expect(same.status).toBe(206);
+    await expect(same.text()).resolves.toBe("line two\n");
+
+    const changed = await read({ range: "bytes=9-", "if-range": '"2"' });
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get("etag")).toBe('"3"');
+    await expect(changed.text()).resolves.toBe(text);
   });
 
   it("shows private HTML inline but never lets it run scripts", async () => {

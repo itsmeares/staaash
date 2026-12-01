@@ -55,12 +55,12 @@ const bytes = <const Path extends string, Params extends z.ZodObject>(
 const content = bytes(
   "/s/{token}/content",
   TokenParams,
-  "A shared file inline. Supports Range.",
+  "A shared file inline. Supports Range. The original bytes carry the storageRevision as their ETag.",
 );
 const nestedContent = bytes(
   "/s/{token}/files/{fileId}/content",
   FileParams,
-  "A file in a shared folder, inline. Supports Range.",
+  "A file in a shared folder, inline. Supports Range. The original bytes carry the storageRevision as their ETag.",
 );
 const download = bytes(
   "/s/{token}/download",

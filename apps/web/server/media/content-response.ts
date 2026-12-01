@@ -130,8 +130,14 @@ export const parseSingleByteRange = (
   };
 };
 
+// The file record is read before the bytes are opened, and a storage change
+// writes the bytes before it raises the revision, so this tag is never newer
+// than the bytes it labels. A text editor can save against it safely.
+const versionTag = (file: StoredFile) => `"${file.storageRevision ?? 0}"`;
+
 const createBaseHeaders = (file: StoredFile): HeadersInit => ({
   "cache-control": "private, max-age=0, must-revalidate",
+  etag: versionTag(file),
   "content-disposition": contentDisposition("inline", file.name),
   "content-type": file.mimeType || "application/octet-stream",
   "x-content-type-options": "nosniff",
@@ -229,7 +235,12 @@ export const createInlineOriginalContentResponse = async ({
       });
     }
 
-    const rangeHeader = request.headers.get("range");
+    const ifRange = request.headers.get("if-range");
+    // A range of a version the caller no longer has would mix two versions.
+    const rangeHeader =
+      ifRange === null || ifRange === versionTag(file)
+        ? request.headers.get("range")
+        : null;
     const baseHeaders = {
       ...createBaseHeaders(file),
       "accept-ranges": "bytes",
