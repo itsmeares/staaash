@@ -54,6 +54,7 @@ vi.mock("@/server/files/repository", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/files/repository")>()),
   prismaFilesRepository: {
     markFileStorageMissing: mocks.markFileStorageMissing,
+    findFileById: async () => ({}),
   },
 }));
 
