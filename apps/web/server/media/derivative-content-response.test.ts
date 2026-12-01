@@ -82,6 +82,7 @@ const makeVideoFile = (overrides: Partial<StoredFile> = {}): StoredFile => ({
   folderId: "folder-1",
   name: "clip.mp4",
   mimeType: "video/mp4",
+  locked: false,
   sizeBytes: 16,
   viewerKind: "video",
   deletedAt: null,

@@ -80,6 +80,7 @@ const makeFile = (overrides: Partial<FileSummary> = {}): FileSummary => ({
   folderId: "folder-1",
   name: "photo.png",
   mimeType: "image/png",
+  locked: false,
   sizeBytes: 2_097_152,
   viewerKind: "image",
   deletedAt: null,
@@ -98,6 +99,8 @@ const makeFolder = (overrides: Partial<FolderSummary> = {}): FolderSummary => ({
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  isLockedRoot: false,
+  locked: false,
   ...overrides,
 });
 

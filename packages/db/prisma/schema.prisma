@@ -101,6 +101,13 @@ model User {
   temporaryPasswordIssuedByUserId String?
   storageLimitBytes               BigInt?
   committedStorageBytes           BigInt?                    @default(0)
+  /// The Locked PIN, hashed like a password. Null until the person sets one.
+  lockedPinHash                   String?
+  /// Wrong PINs and passwords since the last right one, counted per person.
+  lockedPinFailures               Int                        @default(0)
+  lockedPinRetryAt                DateTime?
+  /// When the owner last cleared this person's PIN, so they can be told.
+  lockedPinClearedAt              DateTime?
   createdAt                       DateTime                   @default(now())
   updatedAt                       DateTime                   @updatedAt
   sessions                        Session[]
@@ -137,6 +144,8 @@ model UserPreference {
   clockFormat             String    @default("24h")
   /// Pinned favorites also listed in the sidebar and the phone's More sheet.
   showPinsInSidebar       Boolean   @default(false)
+  /// Locked in the sidebar and the phone's More sheet; off leaves it in Settings.
+  showLockedInSidebar     Boolean   @default(true)
   onboardingCompletedAt   DateTime?
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
@@ -165,6 +174,8 @@ model Session {
   keyFolderId String?
   /// No end date: the key stays valid while it is used at least once a year.
   keyNoEnd    Boolean   @default(false)
+  /// Until when this browser may open Locked. Devices and keys never can.
+  lockedUntil DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -212,6 +223,8 @@ model StorageChange {
   storageRevision  Int
   clientModifiedAt DateTime?
   originDeviceId   String?
+  /// "locked" when a "deleted" item went into Locked rather than away.
+  reason           String?
   createdAt        DateTime  @default(now())
 
   @@index([ownerUserId, seq])
@@ -224,6 +237,11 @@ model Folder {
   parentId    String?
   name        String
   isFilesRoot Boolean          @default(false)
+  /// The top folder of Locked, a child of the Files root.
+  isLockedRoot Boolean         @default(false)
+  /// True for the Locked top folder and everything under it. A trigger keeps
+  /// it when folders are created or move; nothing else writes it.
+  locked      Boolean          @default(false)
   /// A named swatch ("blue") or a custom "#rrggbb"; null is the default gray.
   color       String?
   /// A lucide icon name from the folder icon picker; null is the folder icon.
@@ -244,6 +262,7 @@ model Folder {
   trashEntry  TrashEntry?      @relation(fields: [trashEntryId], references: [id], onDelete: SetNull)
 
   @@unique([ownerUserId, parentId, name], where: raw("\"deletedAt\" IS NULL"))
+  @@unique([ownerUserId], map: "Folder_one_locked_root_key", where: raw("\"isLockedRoot\""))
   @@index([ownerUserId, isFilesRoot])
   @@index([ownerUserId, parentId, deletedAt])
   @@index([parentId, deletedAt])
@@ -722,6 +741,9 @@ model TrashEntry {
   storageRootKey String?
   treeManifestDigest String?
   layoutVersion  String
+  /// Trashed from Locked. Kept here because a parent deleted for good clears
+  /// the parent link, and the item must still restore into Locked.
+  locked         Boolean   @default(false)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   owner          User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)

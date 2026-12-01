@@ -324,16 +324,36 @@ const EMPTY_TRASH_CONFIRM = {
   destructive: true,
 };
 
+/** The main trash, or Locked's own, which empties alone. */
+const trashToEmpty = (locked: boolean) =>
+  locked
+    ? {
+        key: "empty-locked-trash",
+        action: "/api/locked/trash/clear",
+        confirm: {
+          ...EMPTY_TRASH_CONFIRM,
+          title: "Empty Locked's trash?",
+          description:
+            "Everything in it is deleted for good. The main trash stays as it is.",
+        },
+      }
+    : {
+        key: "empty-trash",
+        action: "/api/files/trash/clear",
+        confirm: EMPTY_TRASH_CONFIRM,
+      };
+
 /**
  * Starts Empty trash in the background and follows it until it settles.
  * The worker keeps going if this page closes; the trash shows what is left.
  */
 async function runEmptyTrash(
   onProgress: (operation: ClearTrashOperationResponse) => void,
+  trash: ReturnType<typeof trashToEmpty>,
 ) {
   const started = await submitStorageMutationPost({
-    action: "/api/files/trash/clear",
-    logicalAction: "empty-trash",
+    action: trash.action,
+    logicalAction: trash.key,
     headers: { Prefer: "respond-async" },
   });
   if (!isStorageOperation(started)) {
@@ -361,18 +381,24 @@ async function runEmptyTrash(
  * it is done. A second click while it runs does nothing; that toast already
  * shows it.
  */
-export async function emptyTrash(refresh: () => unknown) {
+export async function emptyTrash(
+  refresh: () => unknown,
+  { locked = false }: { locked?: boolean } = {},
+) {
   if (emptying) return;
-  if (!(await confirmAction(EMPTY_TRASH_CONFIRM))) return;
+  const trash = trashToEmpty(locked);
+  if (!(await confirmAction(trash.confirm))) return;
   const toastId = toastManager.add({
     title: "Emptying trash",
     type: "loading",
     timeout: 0,
   });
-  emptying = runEmptyTrash((operation) =>
-    toastManager.update(toastId, {
-      description: storageOperationProgress(operation),
-    }),
+  emptying = runEmptyTrash(
+    (operation) =>
+      toastManager.update(toastId, {
+        description: storageOperationProgress(operation),
+      }),
+    trash,
   );
   try {
     await emptying;
@@ -385,7 +411,7 @@ export async function emptyTrash(refresh: () => unknown) {
   } catch (error) {
     const reason = reasonOf(error, "clear_trash");
     if (reason !== "unknown" && reason !== "finishing")
-      forgetStorageMutationKey("empty-trash");
+      forgetStorageMutationKey(trash.key);
     toastManager.update(toastId, {
       title: "Trash could not be emptied",
       description:

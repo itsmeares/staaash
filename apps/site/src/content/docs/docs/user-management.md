@@ -54,6 +54,10 @@ A limit stops a person from storing more than it. The list shows each person's u
 
 Resetting signs them out everywhere and deletes their keys. You can also sign out a single device, or delete a single key, from the same screen.
 
+## Clear a Locked PIN
+
+People who sign in without a password can't reset their [Locked](/docs/using-the-drive/#locked) PIN alone. Press the person, then **Clear PIN** next to **Locked PIN**. Their files stay in Locked, you never see their names, and the next time they open Locked they pick a new PIN and see that you cleared the old one.
+
 ## Sign-in time
 
 By default people stay signed in for a while and then sign in again. Change the time under admin **Settings**, **Sessions**. See [Configuration](/docs/configuration/).

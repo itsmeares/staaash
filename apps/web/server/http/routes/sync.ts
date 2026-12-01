@@ -67,6 +67,10 @@ const ChangeSchema = z
       description:
         "The device session that made the change, so it can skip its own echo.",
     }),
+    reason: z.enum(["locked"]).nullable().openapi({
+      description:
+        '"locked" on a deleted item that went into Locked. It still exists, so keep the copy you have and do not upload it again.',
+    }),
     createdAt: z.date(),
   })
   .openapi("StorageChange");
@@ -232,6 +236,7 @@ export const syncRoutes = router()
             ...change,
             seq: String(change.seq),
             kind: change.kind as z.infer<typeof ChangeSchema>["kind"],
+            reason: change.reason === "locked" ? ("locked" as const) : null,
             itemType: change.itemType as z.infer<typeof ItemType>,
             sizeBytes: toNumber(change.sizeBytes),
           })),

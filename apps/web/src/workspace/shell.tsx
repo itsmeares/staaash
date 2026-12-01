@@ -14,6 +14,7 @@ import { shellQuery } from "@/src/queries";
 import { ToastProvider } from "@staaash/ui/components/toast";
 
 import { AppRail, AppSidebar } from "./app-sidebar";
+import { useLockedWatch } from "./locked/locked-client";
 import { MoveHost } from "./move-dialog";
 import { RecoveredNotice } from "./recovered-notice";
 import { ShortcutsDialog } from "./shortcuts-dialog";
@@ -26,6 +27,7 @@ import { WorkspaceSearch } from "./workspace-search";
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { data } = useSuspenseQuery(shellQuery);
   const { info, updateState, person, nodeVersion, installKind } = data;
+  useLockedWatch();
 
   return (
     <TimeProvider clock={person.clock} timeZone={person.timeZone}>

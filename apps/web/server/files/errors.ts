@@ -24,6 +24,10 @@ export type FilesErrorCode =
   | "FOLDER_NAME_TRAILING_SPACE_OR_DOT"
   | "FOLDER_NOT_FOUND"
   | "FOLDER_ROOT_IMMUTABLE"
+  | "LOCKED"
+  | "LOCKED_ROOT_IMMUTABLE"
+  | "LOCKED_NOT_ALLOWED"
+  | "LOCKED_NAME_TAKEN"
   | "STORAGE_PATH_TOO_LONG"
   | "USER_STORAGE_QUOTA_EXCEEDED";
 
@@ -41,8 +45,7 @@ const filesErrorMessages: Record<FilesErrorCode, string> = {
   FILE_NAME_INVALID_CHARACTER:
     "File names cannot contain Windows-reserved path characters or NUL.",
   FILE_NAME_REQUIRED: "File name is required.",
-  FILE_NAME_RESERVED:
-    "That file name is reserved by Windows and cannot be used.",
+  FILE_NAME_RESERVED: "That file name is reserved and cannot be used.",
   FILE_NAME_TOO_LONG: "File names can be at most 255 bytes long.",
   FILE_NAME_TRAILING_SPACE_OR_DOT:
     "File names cannot end with a space or a dot.",
@@ -57,14 +60,20 @@ const filesErrorMessages: Record<FilesErrorCode, string> = {
   FOLDER_NAME_INVALID_CHARACTER:
     "Folder names cannot contain Windows-reserved path characters or NUL.",
   FOLDER_NAME_REQUIRED: "Folder name is required.",
-  FOLDER_NAME_RESERVED:
-    "That folder name is reserved by Windows and cannot be used.",
+  FOLDER_NAME_RESERVED: "That folder name is reserved and cannot be used.",
   FOLDER_NAME_TOO_LONG: "Folder names can be at most 255 bytes long.",
   FOLDER_NAME_TRAILING_SPACE_OR_DOT:
     "Folder names cannot end with a space or a dot.",
   FOLDER_NOT_FOUND: "That folder does not exist.",
   FOLDER_ROOT_IMMUTABLE:
     "The files root cannot be renamed, moved, trashed, or restored.",
+  LOCKED: "Locked is closed. Enter your PIN to open it.",
+  LOCKED_ROOT_IMMUTABLE:
+    "Locked itself cannot be renamed, moved, trashed, or shared.",
+  LOCKED_NOT_ALLOWED:
+    "Items in Locked can't be shared, favorited, or pinned. Move them out first.",
+  LOCKED_NAME_TAKEN:
+    "Your Files has a folder named .staaash-locked. Rename it, then set up Locked.",
   STORAGE_PATH_TOO_LONG:
     "That location is nested too deeply for the storage filesystem.",
   USER_STORAGE_QUOTA_EXCEEDED:
@@ -97,6 +106,10 @@ const filesErrorStatuses: Record<FilesErrorCode, number> = {
   FOLDER_NAME_TRAILING_SPACE_OR_DOT: 400,
   FOLDER_NOT_FOUND: 404,
   FOLDER_ROOT_IMMUTABLE: 409,
+  LOCKED: 403,
+  LOCKED_ROOT_IMMUTABLE: 409,
+  LOCKED_NOT_ALLOWED: 409,
+  LOCKED_NAME_TAKEN: 409,
   STORAGE_PATH_TOO_LONG: 400,
   USER_STORAGE_QUOTA_EXCEEDED: 413,
 };

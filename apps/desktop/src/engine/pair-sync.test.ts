@@ -714,3 +714,25 @@ it.each([
     reason,
   });
 });
+
+it("keeps a backed-up file that went into Locked, and backs up a new one at its path", async () => {
+  const r = await rig(["a.txt", "b.txt"]);
+  const ctx = { ...r.ctx, pair: { ...r.ctx.pair, mode: "upload" as const } };
+  await syncPair(ctx);
+  expect(r.start).toHaveBeenCalledTimes(2);
+
+  // The change feed says a.txt was deleted because it went into Locked.
+  r.store.markLockedAway(r.tree.subtree("remote-a.txt"));
+  r.tree.removeSubtree("remote-a.txt");
+  expect((await syncPair(ctx)).issues).toEqual([]);
+  expect(r.start).toHaveBeenCalledTimes(2);
+  expect(await readFile(path.join(r.directory, "a.txt"), "utf8")).toBe("a.txt");
+
+  await rm(path.join(r.directory, "a.txt"));
+  await writeFile(path.join(r.directory, "a.txt"), "new");
+  const old = new Date(Date.now() - 60_000);
+  await utimes(path.join(r.directory, "a.txt"), old, old);
+  await syncPair(ctx);
+  expect(r.start).toHaveBeenCalledTimes(3);
+  expect(r.store.lockedAway(ctx.pair.id)).toEqual([]);
+});

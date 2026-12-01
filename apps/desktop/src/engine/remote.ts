@@ -12,6 +12,8 @@ export type StorageChange = {
   contentChecksum: string | null;
   storageRevision: number;
   clientModifiedAt: string | null;
+  /** "locked" when a deleted item went into Locked on the server. */
+  reason?: "locked" | null;
 };
 
 /** One entry of `GET /api/sync/snapshot`. */
@@ -86,7 +88,7 @@ export class RemoteTree {
   }
 
   /** Every id in a subtree, the folder itself first. */
-  private subtree(id: string) {
+  subtree(id: string) {
     const ids = [id];
     for (let index = 0; index < ids.length; index += 1) {
       for (const child of this.children.get(ids[index]) ?? []) ids.push(child);

@@ -16,7 +16,7 @@ import {
   DIRECT_UPLOAD_REQUEST_TOO_LARGE_MESSAGE,
   DIRECT_UPLOAD_MAX_REQUEST_BYTES,
 } from "@/lib/upload-limits";
-import { canAccessPrivateNamespace } from "@/server/access";
+import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { authService } from "@/server/auth/service";
 import { createRangeResponseFromPath } from "@/server/downloads/range-response";
 import { requestArchive } from "@/server/files/archive-request";
@@ -40,12 +40,16 @@ import {
 import { toBatchMoveOperationResponse } from "@/server/files/move-operation";
 import { filesService } from "@/server/files/service";
 import type { FilesActor, FolderMutationResult } from "@/server/files/types";
-import { getAccessiblePrivateFile } from "@/server/files/viewer";
+import {
+  getAccessiblePrivateFile,
+  keepLockedOutOfCache,
+} from "@/server/files/viewer";
 import {
   actorOf,
   type AppEnv,
   errorResponses,
   httpError,
+  isLockedOpen,
   requireUser,
   router,
   storageMutation,
@@ -698,7 +702,11 @@ const safePreview = async <T>(message: string, work: () => Promise<T>) => {
 const findOwnFile = async (actor: FilesActor, fileId: string) => {
   const file = await getPrisma().file.findFirst({
     where: { id: fileId, deletedAt: null },
-    select: { ownerUserId: true, mimeType: true },
+    select: {
+      ownerUserId: true,
+      mimeType: true,
+      folder: { select: { locked: true } },
+    },
   });
   if (
     !file ||
@@ -709,7 +717,29 @@ const findOwnFile = async (actor: FilesActor, fileId: string) => {
   ) {
     throw new FilesError("FILE_NOT_FOUND");
   }
+  if (isLockedClosed(actor, { locked: file.folder?.locked ?? false })) {
+    throw new FilesError("LOCKED");
+  }
   return file;
+};
+
+/** A zip of Locked items opens only while Locked is open. */
+const assertArchiveAccess = (
+  actor: FilesActor,
+  archive: { userId: string; idsJson: unknown },
+) => {
+  if (
+    !canAccessPrivateNamespace({
+      ...actor,
+      namespaceOwnerUserId: archive.userId,
+    })
+  ) {
+    throw new FilesError("FILE_NOT_FOUND");
+  }
+  const locked =
+    (archive.idsJson as { locked?: unknown } | null)?.locked === true;
+  if (isLockedClosed(actor, { locked })) throw new FilesError("LOCKED");
+  return { locked };
 };
 
 const text = (value: FormDataEntryValue | null) =>
@@ -995,10 +1025,15 @@ export const filesRoutes = router()
     );
   })
   .openapi(batchMove, async (c) => {
+    const { session } = c.var;
     const { mutationId, operation } = await startBatchMove({
-      ownerUserId: c.var.session.user.id,
+      ownerUserId: session.user.id,
       idempotencyKey: readStorageIdempotencyKey(c.req.raw),
       request: c.req.valid("json"),
+      access: {
+        lockedOpen: isLockedOpen(session),
+        browser: !session.deviceName && !session.key,
+      },
     });
     c.header("X-Storage-Mutation-Id", mutationId);
     return operation.status === "queued" || operation.status === "running"
@@ -1078,14 +1113,7 @@ export const filesRoutes = router()
   .openapi(archiveStatus, async (c) => {
     const archive = await findZipArchiveById(c.req.valid("param").archiveId);
     if (!archive) throw new FilesError("FILE_NOT_FOUND");
-    if (
-      !canAccessPrivateNamespace({
-        ...actorOf(c.var.session),
-        namespaceOwnerUserId: archive.userId,
-      })
-    ) {
-      throw new FilesError("FILE_NOT_FOUND");
-    }
+    assertArchiveAccess(actorOf(c.var.session), archive);
     return c.json(
       {
         status: await getReadableArchiveStatus(archive),
@@ -1107,14 +1135,7 @@ export const filesRoutes = router()
     ) {
       throw new FilesError("FILE_NOT_FOUND");
     }
-    if (
-      !canAccessPrivateNamespace({
-        ...actorOf(c.var.session),
-        namespaceOwnerUserId: archive.userId,
-      })
-    ) {
-      throw new FilesError("FILE_NOT_FOUND");
-    }
+    const { locked } = assertArchiveAccess(actorOf(c.var.session), archive);
     await assertStorageEntityReadable("archive", archive.id);
     const response = await createRangeResponseFromPath(
       c.req.raw,
@@ -1124,7 +1145,7 @@ export const filesRoutes = router()
       archive.fileName ?? "staaash-files.zip",
     );
     if (!response) throw new FilesError("FILE_NOT_FOUND");
-    return response;
+    return keepLockedOutOfCache({ locked }, response);
   })
   .openapi(download, (c) =>
     downloadPrivateFile({

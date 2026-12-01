@@ -20,6 +20,7 @@ import {
   createFolder,
 } from "./mutations";
 import { byteResponse, sampleBytes } from "./media";
+import { assertLockedOpen } from "./locked";
 
 export function mountFiles(app: Hono<PreviewEnv>) {
   app.post("/api/files/folders", async (c) => {
@@ -45,7 +46,9 @@ export function mountFiles(app: Hono<PreviewEnv>) {
       folders: c.var.state.folders
         .filter(
           (f) =>
-            f.ownerUserId === c.var.state.userId && !isDeleted(c.var.state, f),
+            f.ownerUserId === c.var.state.userId &&
+            !f.locked &&
+            !isDeleted(c.var.state, f),
         )
         .map((f) => ({
           ...publicFolder(f),
@@ -134,10 +137,10 @@ export function mountFiles(app: Hono<PreviewEnv>) {
   app.post("/api/files/trash/clear", (c) => {
     const state = c.var.state;
     const files = state.files.filter(
-      (f) => f.ownerUserId === state.userId && isDeleted(state, f),
+      (f) => f.ownerUserId === state.userId && !f.locked && isDeleted(state, f),
     );
     const folders = state.folders.filter(
-      (f) => f.ownerUserId === state.userId && isDeleted(state, f),
+      (f) => f.ownerUserId === state.userId && !f.locked && isDeleted(state, f),
     );
     const ids = new Set([...files, ...folders].map((i) => i.id));
     state.files = state.files.filter((f) => !ids.has(f.id));
@@ -168,6 +171,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
     const file = owned(state, fileOf(state, c.req.param("id")));
     if (isDeleted(state, file))
       throw new PreviewError(404, "File is in Trash.");
+    assertLockedOpen(state, file);
     const action = c.req.param("action");
     if (action === "derivative")
       return c.json({ status: previewStatus(state, file.id) });

@@ -103,6 +103,35 @@ describe("restore reconciliation worker handler", () => {
     await rm(filesRoot, { recursive: true, force: true });
   });
 
+  it("names no missing file from Locked, even one trashed from it", async () => {
+    const filesRoot = createTempFilesRoot();
+    await mkdir(filesRoot, { recursive: true });
+
+    await expect(
+      collectMissingOriginals(
+        [
+          {
+            id: "file-1",
+            storageKey: "files/member/.staaash-locked/diary.txt",
+            folder: { locked: true },
+          },
+          {
+            id: "file-2",
+            storageKey: ".trash/member/entry/diary.txt",
+            folder: null,
+            trashEntry: { locked: true },
+          },
+        ],
+        filesRoot,
+      ),
+    ).resolves.toEqual([
+      { fileId: "file-1", storageKey: "files/…/Locked item" },
+      { fileId: "file-2", storageKey: ".trash/…/Locked item" },
+    ]);
+
+    await rm(filesRoot, { recursive: true, force: true });
+  });
+
   it("treats a symlinked original as missing even without a checksum", async () => {
     const filesRoot = createTempFilesRoot();
     const outside = `${filesRoot}-outside.txt`;

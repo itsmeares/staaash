@@ -24,6 +24,9 @@ type Success<R> =
       : never
     : never;
 
+/** Fired when the server says Locked is closed, so the page asks for the PIN. */
+export const LOCKED_CLOSED_EVENT = "staaash:locked-closed";
+
 /** The body of a successful call; anything else throws an `ApiError`. */
 export const read = async <R extends ClientResponse<unknown>>(
   call: Promise<R>,
@@ -34,6 +37,8 @@ export const read = async <R extends ClientResponse<unknown>>(
     unknown
   > | null;
   if (response.ok) return body as Success<R>;
+  if (body?.code === "LOCKED")
+    window.dispatchEvent(new Event(LOCKED_CLOSED_EVENT));
   throw new ApiError(
     response.status,
     typeof body?.error === "string"

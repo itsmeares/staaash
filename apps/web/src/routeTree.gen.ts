@@ -17,6 +17,7 @@ import { Route as SetupRouteImport } from './routes/setup'
 import { Route as WorkspaceAdminRouteImport } from './routes/_workspace/admin'
 import { Route as WorkspaceFavoritesRouteImport } from './routes/_workspace/favorites'
 import { Route as WorkspaceHomeRouteImport } from './routes/_workspace/home'
+import { Route as WorkspaceLockedRouteImport } from './routes/_workspace/locked'
 import { Route as WorkspaceRecentRouteImport } from './routes/_workspace/recent'
 import { Route as WorkspaceSearchRouteImport } from './routes/_workspace/search'
 import { Route as WorkspaceSettingsRouteImport } from './routes/_workspace/settings'
@@ -30,12 +31,17 @@ import { Route as WorkspaceAdminSettingsRouteImport } from './routes/_workspace/
 import { Route as WorkspaceAdminStorageRouteImport } from './routes/_workspace/admin.storage'
 import { Route as WorkspaceFilesIndexRouteImport } from './routes/_workspace/files.index'
 import { Route as WorkspaceFilesStorageUnavailableRouteImport } from './routes/_workspace/files.storage-unavailable'
+import { Route as WorkspaceLockedIndexRouteImport } from './routes/_workspace/locked.index'
+import { Route as WorkspaceLockedSearchRouteImport } from './routes/_workspace/locked.search'
+import { Route as WorkspaceLockedTrashRouteImport } from './routes/_workspace/locked.trash'
 import { Route as STokenIndexRouteImport } from './routes/s.$token.index'
 import { Route as WorkspaceAdminMaintenanceIndexRouteImport } from './routes/_workspace/admin.maintenance.index'
 import { Route as WorkspaceAdminUsersIndexRouteImport } from './routes/_workspace/admin.users.index'
 import { Route as WorkspaceAdminUsersUserIdRouteImport } from './routes/_workspace/admin.users.$userId'
 import { Route as WorkspaceFilesFFolderIdRouteImport } from './routes/_workspace/files.f.$folderId'
 import { Route as WorkspaceFilesViewFileIdRouteImport } from './routes/_workspace/files.view.$fileId'
+import { Route as WorkspaceLockedFFolderIdRouteImport } from './routes/_workspace/locked.f.$folderId'
+import { Route as WorkspaceLockedViewFileIdRouteImport } from './routes/_workspace/locked.view.$fileId'
 import { Route as STokenFFolderIdRouteImport } from './routes/s.$token.f.$folderId'
 import { Route as STokenFilesFileIdRouteImport } from './routes/s.$token.files.$fileId'
 import { Route as WorkspaceAdminMaintenanceChangesIndexRouteImport } from './routes/_workspace/admin.maintenance.changes.index'
@@ -79,6 +85,11 @@ const WorkspaceFavoritesRoute = WorkspaceFavoritesRouteImport.update({
 const WorkspaceHomeRoute = WorkspaceHomeRouteImport.update({
   id: '/home',
   path: '/home',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
+const WorkspaceLockedRoute = WorkspaceLockedRouteImport.update({
+  id: '/locked',
+  path: '/locked',
   getParentRoute: () => WorkspaceRoute,
 } as any)
 const WorkspaceRecentRoute = WorkspaceRecentRouteImport.update({
@@ -147,6 +158,21 @@ const WorkspaceFilesStorageUnavailableRoute =
     path: '/files/storage-unavailable',
     getParentRoute: () => WorkspaceRoute,
   } as any)
+const WorkspaceLockedIndexRoute = WorkspaceLockedIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => WorkspaceLockedRoute,
+} as any)
+const WorkspaceLockedSearchRoute = WorkspaceLockedSearchRouteImport.update({
+  id: '/search',
+  path: '/search',
+  getParentRoute: () => WorkspaceLockedRoute,
+} as any)
+const WorkspaceLockedTrashRoute = WorkspaceLockedTrashRouteImport.update({
+  id: '/trash',
+  path: '/trash',
+  getParentRoute: () => WorkspaceLockedRoute,
+} as any)
 const STokenIndexRoute = STokenIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -180,6 +206,18 @@ const WorkspaceFilesViewFileIdRoute =
     id: '/files/view/$fileId',
     path: '/files/view/$fileId',
     getParentRoute: () => WorkspaceRoute,
+  } as any)
+const WorkspaceLockedFFolderIdRoute =
+  WorkspaceLockedFFolderIdRouteImport.update({
+    id: '/f/$folderId',
+    path: '/f/$folderId',
+    getParentRoute: () => WorkspaceLockedRoute,
+  } as any)
+const WorkspaceLockedViewFileIdRoute =
+  WorkspaceLockedViewFileIdRouteImport.update({
+    id: '/view/$fileId',
+    path: '/view/$fileId',
+    getParentRoute: () => WorkspaceLockedRoute,
   } as any)
 const STokenFFolderIdRoute = STokenFFolderIdRouteImport.update({
   id: '/f/$folderId',
@@ -218,6 +256,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof WorkspaceAdminRouteWithChildren
   '/favorites': typeof WorkspaceFavoritesRoute
   '/home': typeof WorkspaceHomeRoute
+  '/locked': typeof WorkspaceLockedRouteWithChildren
   '/recent': typeof WorkspaceRecentRoute
   '/search': typeof WorkspaceSearchRoute
   '/settings': typeof WorkspaceSettingsRoute
@@ -229,12 +268,17 @@ export interface FileRoutesByFullPath {
   '/admin/settings': typeof WorkspaceAdminSettingsRoute
   '/admin/storage': typeof WorkspaceAdminStorageRoute
   '/files/storage-unavailable': typeof WorkspaceFilesStorageUnavailableRoute
+  '/locked/search': typeof WorkspaceLockedSearchRoute
+  '/locked/trash': typeof WorkspaceLockedTrashRoute
   '/admin/': typeof WorkspaceAdminIndexRoute
   '/files/': typeof WorkspaceFilesIndexRoute
+  '/locked/': typeof WorkspaceLockedIndexRoute
   '/s/$token/': typeof STokenIndexRoute
   '/admin/users/$userId': typeof WorkspaceAdminUsersUserIdRoute
   '/files/f/$folderId': typeof WorkspaceFilesFFolderIdRoute
   '/files/view/$fileId': typeof WorkspaceFilesViewFileIdRoute
+  '/locked/f/$folderId': typeof WorkspaceLockedFFolderIdRoute
+  '/locked/view/$fileId': typeof WorkspaceLockedViewFileIdRoute
   '/s/$token/f/$folderId': typeof STokenFFolderIdRoute
   '/s/$token/files/$fileId': typeof STokenFilesFileIdRoute
   '/admin/maintenance/': typeof WorkspaceAdminMaintenanceIndexRoute
@@ -260,12 +304,17 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof WorkspaceAdminSettingsRoute
   '/admin/storage': typeof WorkspaceAdminStorageRoute
   '/files/storage-unavailable': typeof WorkspaceFilesStorageUnavailableRoute
+  '/locked/search': typeof WorkspaceLockedSearchRoute
+  '/locked/trash': typeof WorkspaceLockedTrashRoute
   '/admin': typeof WorkspaceAdminIndexRoute
   '/files': typeof WorkspaceFilesIndexRoute
+  '/locked': typeof WorkspaceLockedIndexRoute
   '/s/$token': typeof STokenIndexRoute
   '/admin/users/$userId': typeof WorkspaceAdminUsersUserIdRoute
   '/files/f/$folderId': typeof WorkspaceFilesFFolderIdRoute
   '/files/view/$fileId': typeof WorkspaceFilesViewFileIdRoute
+  '/locked/f/$folderId': typeof WorkspaceLockedFFolderIdRoute
+  '/locked/view/$fileId': typeof WorkspaceLockedViewFileIdRoute
   '/s/$token/f/$folderId': typeof STokenFFolderIdRoute
   '/s/$token/files/$fileId': typeof STokenFilesFileIdRoute
   '/admin/maintenance': typeof WorkspaceAdminMaintenanceIndexRoute
@@ -284,6 +333,7 @@ export interface FileRoutesById {
   '/_workspace/admin': typeof WorkspaceAdminRouteWithChildren
   '/_workspace/favorites': typeof WorkspaceFavoritesRoute
   '/_workspace/home': typeof WorkspaceHomeRoute
+  '/_workspace/locked': typeof WorkspaceLockedRouteWithChildren
   '/_workspace/recent': typeof WorkspaceRecentRoute
   '/_workspace/search': typeof WorkspaceSearchRoute
   '/_workspace/settings': typeof WorkspaceSettingsRoute
@@ -295,12 +345,17 @@ export interface FileRoutesById {
   '/_workspace/admin/settings': typeof WorkspaceAdminSettingsRoute
   '/_workspace/admin/storage': typeof WorkspaceAdminStorageRoute
   '/_workspace/files/storage-unavailable': typeof WorkspaceFilesStorageUnavailableRoute
+  '/_workspace/locked/search': typeof WorkspaceLockedSearchRoute
+  '/_workspace/locked/trash': typeof WorkspaceLockedTrashRoute
   '/_workspace/admin/': typeof WorkspaceAdminIndexRoute
   '/_workspace/files/': typeof WorkspaceFilesIndexRoute
+  '/_workspace/locked/': typeof WorkspaceLockedIndexRoute
   '/s/$token/': typeof STokenIndexRoute
   '/_workspace/admin/users/$userId': typeof WorkspaceAdminUsersUserIdRoute
   '/_workspace/files/f/$folderId': typeof WorkspaceFilesFFolderIdRoute
   '/_workspace/files/view/$fileId': typeof WorkspaceFilesViewFileIdRoute
+  '/_workspace/locked/f/$folderId': typeof WorkspaceLockedFFolderIdRoute
+  '/_workspace/locked/view/$fileId': typeof WorkspaceLockedViewFileIdRoute
   '/s/$token/f/$folderId': typeof STokenFFolderIdRoute
   '/s/$token/files/$fileId': typeof STokenFilesFileIdRoute
   '/_workspace/admin/maintenance/': typeof WorkspaceAdminMaintenanceIndexRoute
@@ -319,6 +374,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/favorites'
     | '/home'
+    | '/locked'
     | '/recent'
     | '/search'
     | '/settings'
@@ -330,12 +386,17 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/storage'
     | '/files/storage-unavailable'
+    | '/locked/search'
+    | '/locked/trash'
     | '/admin/'
     | '/files/'
+    | '/locked/'
     | '/s/$token/'
     | '/admin/users/$userId'
     | '/files/f/$folderId'
     | '/files/view/$fileId'
+    | '/locked/f/$folderId'
+    | '/locked/view/$fileId'
     | '/s/$token/f/$folderId'
     | '/s/$token/files/$fileId'
     | '/admin/maintenance/'
@@ -361,12 +422,17 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/storage'
     | '/files/storage-unavailable'
+    | '/locked/search'
+    | '/locked/trash'
     | '/admin'
     | '/files'
+    | '/locked'
     | '/s/$token'
     | '/admin/users/$userId'
     | '/files/f/$folderId'
     | '/files/view/$fileId'
+    | '/locked/f/$folderId'
+    | '/locked/view/$fileId'
     | '/s/$token/f/$folderId'
     | '/s/$token/files/$fileId'
     | '/admin/maintenance'
@@ -384,6 +450,7 @@ export interface FileRouteTypes {
     | '/_workspace/admin'
     | '/_workspace/favorites'
     | '/_workspace/home'
+    | '/_workspace/locked'
     | '/_workspace/recent'
     | '/_workspace/search'
     | '/_workspace/settings'
@@ -395,12 +462,17 @@ export interface FileRouteTypes {
     | '/_workspace/admin/settings'
     | '/_workspace/admin/storage'
     | '/_workspace/files/storage-unavailable'
+    | '/_workspace/locked/search'
+    | '/_workspace/locked/trash'
     | '/_workspace/admin/'
     | '/_workspace/files/'
+    | '/_workspace/locked/'
     | '/s/$token/'
     | '/_workspace/admin/users/$userId'
     | '/_workspace/files/f/$folderId'
     | '/_workspace/files/view/$fileId'
+    | '/_workspace/locked/f/$folderId'
+    | '/_workspace/locked/view/$fileId'
     | '/s/$token/f/$folderId'
     | '/s/$token/files/$fileId'
     | '/_workspace/admin/maintenance/'
@@ -476,6 +548,13 @@ declare module '@tanstack/react-router' {
       path: '/home'
       fullPath: '/home'
       preLoaderRoute: typeof WorkspaceHomeRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/_workspace/locked': {
+      id: '/_workspace/locked'
+      path: '/locked'
+      fullPath: '/locked'
+      preLoaderRoute: typeof WorkspaceLockedRouteImport
       parentRoute: typeof WorkspaceRoute
     }
     '/_workspace/recent': {
@@ -569,6 +648,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceFilesStorageUnavailableRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/_workspace/locked/': {
+      id: '/_workspace/locked/'
+      path: '/'
+      fullPath: '/locked/'
+      preLoaderRoute: typeof WorkspaceLockedIndexRouteImport
+      parentRoute: typeof WorkspaceLockedRoute
+    }
+    '/_workspace/locked/search': {
+      id: '/_workspace/locked/search'
+      path: '/search'
+      fullPath: '/locked/search'
+      preLoaderRoute: typeof WorkspaceLockedSearchRouteImport
+      parentRoute: typeof WorkspaceLockedRoute
+    }
+    '/_workspace/locked/trash': {
+      id: '/_workspace/locked/trash'
+      path: '/trash'
+      fullPath: '/locked/trash'
+      preLoaderRoute: typeof WorkspaceLockedTrashRouteImport
+      parentRoute: typeof WorkspaceLockedRoute
+    }
     '/s/$token/': {
       id: '/s/$token/'
       path: '/'
@@ -610,6 +710,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/files/view/$fileId'
       preLoaderRoute: typeof WorkspaceFilesViewFileIdRouteImport
       parentRoute: typeof WorkspaceRoute
+    }
+    '/_workspace/locked/f/$folderId': {
+      id: '/_workspace/locked/f/$folderId'
+      path: '/f/$folderId'
+      fullPath: '/locked/f/$folderId'
+      preLoaderRoute: typeof WorkspaceLockedFFolderIdRouteImport
+      parentRoute: typeof WorkspaceLockedRoute
+    }
+    '/_workspace/locked/view/$fileId': {
+      id: '/_workspace/locked/view/$fileId'
+      path: '/view/$fileId'
+      fullPath: '/locked/view/$fileId'
+      preLoaderRoute: typeof WorkspaceLockedViewFileIdRouteImport
+      parentRoute: typeof WorkspaceLockedRoute
     }
     '/s/$token/f/$folderId': {
       id: '/s/$token/f/$folderId'
@@ -682,10 +796,31 @@ const WorkspaceAdminRouteWithChildren = WorkspaceAdminRoute._addFileChildren(
   WorkspaceAdminRouteChildren,
 )
 
+interface WorkspaceLockedRouteChildren {
+  WorkspaceLockedSearchRoute: typeof WorkspaceLockedSearchRoute
+  WorkspaceLockedTrashRoute: typeof WorkspaceLockedTrashRoute
+  WorkspaceLockedIndexRoute: typeof WorkspaceLockedIndexRoute
+  WorkspaceLockedFFolderIdRoute: typeof WorkspaceLockedFFolderIdRoute
+  WorkspaceLockedViewFileIdRoute: typeof WorkspaceLockedViewFileIdRoute
+}
+
+const WorkspaceLockedRouteChildren: WorkspaceLockedRouteChildren = {
+  WorkspaceLockedSearchRoute: WorkspaceLockedSearchRoute,
+  WorkspaceLockedTrashRoute: WorkspaceLockedTrashRoute,
+  WorkspaceLockedIndexRoute: WorkspaceLockedIndexRoute,
+  WorkspaceLockedFFolderIdRoute: WorkspaceLockedFFolderIdRoute,
+  WorkspaceLockedViewFileIdRoute: WorkspaceLockedViewFileIdRoute,
+}
+
+const WorkspaceLockedRouteWithChildren = WorkspaceLockedRoute._addFileChildren(
+  WorkspaceLockedRouteChildren,
+)
+
 interface WorkspaceRouteChildren {
   WorkspaceAdminRoute: typeof WorkspaceAdminRouteWithChildren
   WorkspaceFavoritesRoute: typeof WorkspaceFavoritesRoute
   WorkspaceHomeRoute: typeof WorkspaceHomeRoute
+  WorkspaceLockedRoute: typeof WorkspaceLockedRouteWithChildren
   WorkspaceRecentRoute: typeof WorkspaceRecentRoute
   WorkspaceSearchRoute: typeof WorkspaceSearchRoute
   WorkspaceSettingsRoute: typeof WorkspaceSettingsRoute
@@ -701,6 +836,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceAdminRoute: WorkspaceAdminRouteWithChildren,
   WorkspaceFavoritesRoute: WorkspaceFavoritesRoute,
   WorkspaceHomeRoute: WorkspaceHomeRoute,
+  WorkspaceLockedRoute: WorkspaceLockedRouteWithChildren,
   WorkspaceRecentRoute: WorkspaceRecentRoute,
   WorkspaceSearchRoute: WorkspaceSearchRoute,
   WorkspaceSettingsRoute: WorkspaceSettingsRoute,

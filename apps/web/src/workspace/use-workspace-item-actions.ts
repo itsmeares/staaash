@@ -61,12 +61,13 @@ export function useWorkspaceItemActions(redirectTo: string) {
 
   const open = (item: WorkspaceActionItem) => {
     if (item.storageMutationStatus) return;
-    if (item.href.startsWith("/files")) void navigate({ href: item.href });
+    if (!item.href.startsWith("/api/")) void navigate({ href: item.href });
     else void download([item]);
   };
 
   const showInFolder = (item: WorkspaceActionItem) => {
     const parent = item.kind === "file" ? item.folderId : item.parentId;
+    // A Locked folder's link opens it in Locked.
     void navigate({ href: parent ? `/files/f/${parent}` : "/files" });
   };
 

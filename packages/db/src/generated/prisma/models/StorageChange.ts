@@ -56,6 +56,7 @@ export type StorageChangeMinAggregateOutputType = {
   storageRevision: number | null
   clientModifiedAt: Date | null
   originDeviceId: string | null
+  reason: string | null
   createdAt: Date | null
 }
 
@@ -76,6 +77,7 @@ export type StorageChangeMaxAggregateOutputType = {
   storageRevision: number | null
   clientModifiedAt: Date | null
   originDeviceId: string | null
+  reason: string | null
   createdAt: Date | null
 }
 
@@ -96,6 +98,7 @@ export type StorageChangeCountAggregateOutputType = {
   storageRevision: number
   clientModifiedAt: number
   originDeviceId: number
+  reason: number
   createdAt: number
   _all: number
 }
@@ -130,6 +133,7 @@ export type StorageChangeMinAggregateInputType = {
   storageRevision?: true
   clientModifiedAt?: true
   originDeviceId?: true
+  reason?: true
   createdAt?: true
 }
 
@@ -150,6 +154,7 @@ export type StorageChangeMaxAggregateInputType = {
   storageRevision?: true
   clientModifiedAt?: true
   originDeviceId?: true
+  reason?: true
   createdAt?: true
 }
 
@@ -170,6 +175,7 @@ export type StorageChangeCountAggregateInputType = {
   storageRevision?: true
   clientModifiedAt?: true
   originDeviceId?: true
+  reason?: true
   createdAt?: true
   _all?: true
 }
@@ -277,6 +283,7 @@ export type StorageChangeGroupByOutputType = {
   storageRevision: number
   clientModifiedAt: Date | null
   originDeviceId: string | null
+  reason: string | null
   createdAt: Date
   _count: StorageChangeCountAggregateOutputType | null
   _avg: StorageChangeAvgAggregateOutputType | null
@@ -320,6 +327,7 @@ export type StorageChangeWhereInput = {
   storageRevision?: Prisma.IntFilter<"StorageChange"> | number
   clientModifiedAt?: Prisma.DateTimeNullableFilter<"StorageChange"> | Date | string | null
   originDeviceId?: Prisma.StringNullableFilter<"StorageChange"> | string | null
+  reason?: Prisma.StringNullableFilter<"StorageChange"> | string | null
   createdAt?: Prisma.DateTimeFilter<"StorageChange"> | Date | string
 }
 
@@ -340,6 +348,7 @@ export type StorageChangeOrderByWithRelationInput = {
   storageRevision?: Prisma.SortOrder
   clientModifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   originDeviceId?: Prisma.SortOrderInput | Prisma.SortOrder
+  reason?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -363,6 +372,7 @@ export type StorageChangeWhereUniqueInput = Prisma.AtLeast<{
   storageRevision?: Prisma.IntFilter<"StorageChange"> | number
   clientModifiedAt?: Prisma.DateTimeNullableFilter<"StorageChange"> | Date | string | null
   originDeviceId?: Prisma.StringNullableFilter<"StorageChange"> | string | null
+  reason?: Prisma.StringNullableFilter<"StorageChange"> | string | null
   createdAt?: Prisma.DateTimeFilter<"StorageChange"> | Date | string
 }, "seq">
 
@@ -383,6 +393,7 @@ export type StorageChangeOrderByWithAggregationInput = {
   storageRevision?: Prisma.SortOrder
   clientModifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   originDeviceId?: Prisma.SortOrderInput | Prisma.SortOrder
+  reason?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.StorageChangeCountOrderByAggregateInput
   _avg?: Prisma.StorageChangeAvgOrderByAggregateInput
@@ -411,6 +422,7 @@ export type StorageChangeScalarWhereWithAggregatesInput = {
   storageRevision?: Prisma.IntWithAggregatesFilter<"StorageChange"> | number
   clientModifiedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"StorageChange"> | Date | string | null
   originDeviceId?: Prisma.StringNullableWithAggregatesFilter<"StorageChange"> | string | null
+  reason?: Prisma.StringNullableWithAggregatesFilter<"StorageChange"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"StorageChange"> | Date | string
 }
 
@@ -431,6 +443,7 @@ export type StorageChangeCreateInput = {
   storageRevision: number
   clientModifiedAt?: Date | string | null
   originDeviceId?: string | null
+  reason?: string | null
   createdAt?: Date | string
 }
 
@@ -451,6 +464,7 @@ export type StorageChangeUncheckedCreateInput = {
   storageRevision: number
   clientModifiedAt?: Date | string | null
   originDeviceId?: string | null
+  reason?: string | null
   createdAt?: Date | string
 }
 
@@ -471,6 +485,7 @@ export type StorageChangeUpdateInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   originDeviceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  reason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -491,6 +506,7 @@ export type StorageChangeUncheckedUpdateInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   originDeviceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  reason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -511,6 +527,7 @@ export type StorageChangeCreateManyInput = {
   storageRevision: number
   clientModifiedAt?: Date | string | null
   originDeviceId?: string | null
+  reason?: string | null
   createdAt?: Date | string
 }
 
@@ -531,6 +548,7 @@ export type StorageChangeUpdateManyMutationInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   originDeviceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  reason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -551,6 +569,7 @@ export type StorageChangeUncheckedUpdateManyInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   originDeviceId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  reason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -571,6 +590,7 @@ export type StorageChangeCountOrderByAggregateInput = {
   storageRevision?: Prisma.SortOrder
   clientModifiedAt?: Prisma.SortOrder
   originDeviceId?: Prisma.SortOrder
+  reason?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -597,6 +617,7 @@ export type StorageChangeMaxOrderByAggregateInput = {
   storageRevision?: Prisma.SortOrder
   clientModifiedAt?: Prisma.SortOrder
   originDeviceId?: Prisma.SortOrder
+  reason?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -617,6 +638,7 @@ export type StorageChangeMinOrderByAggregateInput = {
   storageRevision?: Prisma.SortOrder
   clientModifiedAt?: Prisma.SortOrder
   originDeviceId?: Prisma.SortOrder
+  reason?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -645,6 +667,7 @@ export type StorageChangeSelect<ExtArgs extends runtime.Types.Extensions.Interna
   storageRevision?: boolean
   clientModifiedAt?: boolean
   originDeviceId?: boolean
+  reason?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["storageChange"]>
 
@@ -665,6 +688,7 @@ export type StorageChangeSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   storageRevision?: boolean
   clientModifiedAt?: boolean
   originDeviceId?: boolean
+  reason?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["storageChange"]>
 
@@ -685,6 +709,7 @@ export type StorageChangeSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   storageRevision?: boolean
   clientModifiedAt?: boolean
   originDeviceId?: boolean
+  reason?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["storageChange"]>
 
@@ -705,10 +730,11 @@ export type StorageChangeSelectScalar = {
   storageRevision?: boolean
   clientModifiedAt?: boolean
   originDeviceId?: boolean
+  reason?: boolean
   createdAt?: boolean
 }
 
-export type StorageChangeOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"seq" | "ownerUserId" | "mutationId" | "kind" | "itemType" | "itemId" | "parentId" | "previousParentId" | "path" | "previousPath" | "name" | "sizeBytes" | "contentChecksum" | "storageRevision" | "clientModifiedAt" | "originDeviceId" | "createdAt", ExtArgs["result"]["storageChange"]>
+export type StorageChangeOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"seq" | "ownerUserId" | "mutationId" | "kind" | "itemType" | "itemId" | "parentId" | "previousParentId" | "path" | "previousPath" | "name" | "sizeBytes" | "contentChecksum" | "storageRevision" | "clientModifiedAt" | "originDeviceId" | "reason" | "createdAt", ExtArgs["result"]["storageChange"]>
 
 export type $StorageChangePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "StorageChange"
@@ -730,6 +756,10 @@ export type $StorageChangePayload<ExtArgs extends runtime.Types.Extensions.Inter
     storageRevision: number
     clientModifiedAt: Date | null
     originDeviceId: string | null
+    /**
+     * "locked" when a "deleted" item went into Locked rather than away.
+     */
+    reason: string | null
     createdAt: Date
   }, ExtArgs["result"]["storageChange"]>
   composites: {}
@@ -1170,6 +1200,7 @@ export interface StorageChangeFieldRefs {
   readonly storageRevision: Prisma.FieldRef<"StorageChange", 'Int'>
   readonly clientModifiedAt: Prisma.FieldRef<"StorageChange", 'DateTime'>
   readonly originDeviceId: Prisma.FieldRef<"StorageChange", 'String'>
+  readonly reason: Prisma.FieldRef<"StorageChange", 'String'>
   readonly createdAt: Prisma.FieldRef<"StorageChange", 'DateTime'>
 }
     

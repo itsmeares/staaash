@@ -197,10 +197,15 @@ export const describeArchiveSelection = (
   };
 };
 
+/**
+ * A zip of Locked items holds only Locked items, and any other zip leaves
+ * Locked out, even when a selected folder reaches it.
+ */
 export const readArchiveSelection = (
   userId: string,
   fileIds: string[],
   folderIds: string[],
+  locked = false,
 ) =>
   getPrisma().$transaction(
     async (tx) => {
@@ -209,7 +214,7 @@ export const readArchiveSelection = (
         : [];
       const allFolders = subtree.length
         ? await tx.folder.findMany({
-            where: { id: { in: subtree.map((folder) => folder.id) } },
+            where: { id: { in: subtree.map((folder) => folder.id) }, locked },
           })
         : [];
       const files = await tx.file.findMany({
@@ -218,7 +223,7 @@ export const readArchiveSelection = (
           deletedAt: null,
           OR: [
             { id: { in: fileIds } },
-            { folderId: { in: subtree.map((folder) => folder.id) } },
+            { folderId: { in: allFolders.map((folder) => folder.id) } },
           ],
         },
       });

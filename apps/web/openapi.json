@@ -252,6 +252,9 @@
           "showPinsInSidebar": {
             "type": "boolean"
           },
+          "showLockedInSidebar": {
+            "type": "boolean"
+          },
           "startPage": {
             "type": "string"
           },
@@ -275,6 +278,7 @@
           "showUpdateNotifications",
           "showFolderPreviews",
           "showPinsInSidebar",
+          "showLockedInSidebar",
           "startPage",
           "defaultView",
           "clockFormat",
@@ -438,7 +442,8 @@
                 "type": "string",
                 "enum": [
                   "original-parent",
-                  "files-root"
+                  "files-root",
+                  "locked-root"
                 ]
               },
               "folderId": {
@@ -583,7 +588,8 @@
                 "type": "string",
                 "enum": [
                   "original-parent",
-                  "files-root"
+                  "files-root",
+                  "locked-root"
                 ]
               },
               "folderId": {
@@ -1164,6 +1170,17 @@
             ],
             "description": "The device session that made the change, so it can skip its own echo."
           },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "locked",
+              null
+            ],
+            "description": "\"locked\" on a deleted item that went into Locked. It still exists, so keep the copy you have and do not upload it again."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -1184,6 +1201,7 @@
           "storageRevision",
           "clientModifiedAt",
           "originDeviceId",
+          "reason",
           "createdAt"
         ]
       },
@@ -1886,6 +1904,9 @@
                     "type": "boolean"
                   },
                   "showPinsInSidebar": {
+                    "type": "boolean"
+                  },
+                  "showLockedInSidebar": {
                     "type": "boolean"
                   },
                   "startPage": {

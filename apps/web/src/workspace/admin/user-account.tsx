@@ -379,17 +379,50 @@ function signOutActions(userId: string, canEdit: boolean, devices: Device[]) {
   };
 }
 
-/** Single sign-on and password reset rows, with the result shown once. */
+/** The way back into Locked for someone who forgot the PIN and has no password. */
+function LockedPinRow({ userId }: { userId: string }) {
+  const refresh = useRefresh();
+  const clear = async () => {
+    const ok = await confirmAction({
+      title: "Clear their Locked PIN?",
+      description:
+        "Locked closes for them, and they set a new PIN next time. Their files stay as they are.",
+      confirmLabel: "Clear PIN",
+    });
+    if (!ok) return;
+    try {
+      await sendAdmin(`/api/admin/users/${userId}/locked-pin/clear`, "POST");
+      toastManager.add({ title: "PIN cleared", type: "success" });
+      void refresh();
+    } catch (caught) {
+      toastManager.add({
+        title: caught instanceof Error ? caught.message : "Request failed.",
+        type: "error",
+      });
+    }
+  };
+  return (
+    <SettingsRow hint="For a forgotten PIN" label="Locked PIN">
+      <Button size="sm" variant="outline" onClick={() => void clear()}>
+        Clear PIN
+      </Button>
+    </SettingsRow>
+  );
+}
+
+/** Single sign-on, password reset and Locked PIN rows, with the result shown once. */
 export function SignInRows({
   userId,
   signInUrl,
   sso,
   oidcLinked,
+  hasLockedPin,
 }: {
   userId: string;
   signInUrl: string;
   sso: Sso | null;
   oidcLinked: boolean;
+  hasLockedPin: boolean;
 }) {
   const [result, setResult] = useState<SignInDetails | null>(null);
   // With passwords off, there is nothing to reset.
@@ -412,6 +445,7 @@ export function SignInRows({
           onReset={setResult}
         />
       ) : null}
+      {hasLockedPin ? <LockedPinRow userId={userId} /> : null}
       <SignInDetailsDialog result={result} onClose={() => setResult(null)} />
     </>
   );

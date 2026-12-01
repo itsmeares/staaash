@@ -45,7 +45,14 @@ const item = (
   id: string,
   ownerUserId = "alice",
   deletedAt: Date | null = null,
-) => ({ id, ownerUserId, deletedAt, sizeBytes: 10n });
+) => ({
+  id,
+  ownerUserId,
+  deletedAt,
+  sizeBytes: 10n,
+  locked: false,
+  isLockedRoot: false,
+});
 const request = (ids: string[]) =>
   app.request(
     new Request("http://localhost/api/files/archives", {

@@ -81,6 +81,27 @@ export type RunningPass = {
 };
 
 /** Enough to find a big file, without a status message the queue's size. */
+
+/**
+ * A backup folder keeps what its server copy took into Locked and never sends
+ * it back. Something new at that path is backed up as usual.
+ */
+const keptFromLocked = (
+  store: Store,
+  pair: { id: string; mode: string },
+  entries: LocalEntry[],
+): Excluded[] => {
+  if (pair.mode !== "upload") return [];
+  const here = new Map(entries.map((entry) => [pathKey(entry.rel), entry]));
+  return store.lockedAway(pair.id).flatMap((row) => {
+    const entry = here.get(pathKey(row.rel));
+    if (entry?.type === row.type && entry.ino === row.ino) {
+      return [{ side: "local" as const, rel: row.rel }];
+    }
+    store.forgetLockedAway(pair.id, row.rel);
+    return [];
+  });
+};
 const LISTED = 100;
 
 export type PairResult = {
@@ -862,6 +883,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       skipped,
       excluded: [
         ...scan.excluded.map((each) => ({ side: "local" as const, ...each })),
+        ...keptFromLocked(store, pair, scan.entries),
         ...ignored.map((each) => ({
           side: "remote" as const,
           rel: each.rel,

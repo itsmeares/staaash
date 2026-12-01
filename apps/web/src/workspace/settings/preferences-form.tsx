@@ -1,8 +1,10 @@
 import { useRefresh } from "@/lib/use-refresh";
+import { useQuery } from "@tanstack/react-query";
 import {
   Clock,
   HardDrive,
   KeyRound,
+  LockKeyhole,
   Palette,
   PencilLine,
   RefreshCw,
@@ -20,6 +22,8 @@ import { DeviceList } from "@/components/device-list";
 import { KeyList } from "@/components/key-list";
 import type { KeyView } from "@/server/auth/keys";
 import { NewKeyButton } from "./new-key";
+import { formText, lockedQuery } from "../locked/locked-client";
+import { NewPinFields, PinField } from "../locked/pin-fields";
 import type { Device } from "@/lib/user-agent";
 import { MiniDrive } from "@/components/mini-drive";
 import {
@@ -39,6 +43,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@staaash/ui/components/collapsible";
+import { Form } from "@staaash/ui/components/form";
 import { Input } from "@staaash/ui/components/input";
 import {
   Select,
@@ -76,6 +81,7 @@ type Preferences = {
   showUpdateNotifications: boolean;
   showFolderPreviews: boolean;
   showPinsInSidebar: boolean;
+  showLockedInSidebar: boolean;
   startPage: "home" | "files";
   defaultView: "list" | "grid";
   clockFormat: "12h" | "24h";
@@ -90,6 +96,7 @@ const DEFAULTS: Preferences = {
   showUpdateNotifications: true,
   showFolderPreviews: true,
   showPinsInSidebar: false,
+  showLockedInSidebar: true,
   startPage: "files",
   defaultView: "list",
   clockFormat: "24h",
@@ -542,6 +549,17 @@ function AppearanceSettings({ draft }: { draft: Draft }) {
           onCheckedChange={(next) => set("showPinsInSidebar", next)}
         />
       </SettingsRow>
+      <SettingsRow
+        changed={isChanged("showLockedInSidebar")}
+        hint="Above Trash, and in More on phones"
+        label="Show Locked in the sidebar"
+      >
+        <Switch
+          aria-label="Show Locked in the sidebar"
+          checked={values.showLockedInSidebar}
+          onCheckedChange={(next) => set("showLockedInSidebar", next)}
+        />
+      </SettingsRow>
       <SettingsRow changed={isChanged("startPage")} label="Start page">
         <Choice
           label="Start page"
@@ -706,6 +724,90 @@ function UpdateSettings({ draft }: { draft: Draft }) {
   );
 }
 
+function PinEditor({ onDone }: { onDone: () => void }) {
+  return (
+    <Form
+      className={editPanel}
+      validationMode="onBlur"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        try {
+          await post("/api/locked/pin/change", {
+            currentPin: formText(data, "currentPin"),
+            newPin: formText(data, "pin"),
+          });
+          toast.success("PIN changed. Locked closed in your other browsers.");
+          onDone();
+        } catch (caught) {
+          failed(caught, "Could not change it.");
+        }
+      }}
+    >
+      {/* Checked on submit only, so leaving it empty to Cancel shows no error. */}
+      <PinField
+        autoFocus
+        label="Current PIN"
+        name="currentPin"
+        size="sm"
+        validate={(value) => (value ? null : "Enter your current PIN.")}
+        validationMode="onSubmit"
+      />
+      <NewPinFields size="sm" />
+      <div className="flex justify-end gap-2">
+        <Button size="sm" type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button size="sm" type="submit">
+          Change PIN
+        </Button>
+      </div>
+    </Form>
+  );
+}
+
+function LockedSettings({ inSidebar }: { inSidebar: boolean }) {
+  const { data } = useQuery(lockedQuery);
+  const [changing, setChanging] = useState(false);
+  const openButton = (label: string) => (
+    <Button render={<AppLink href="/locked" />} size="sm" variant="outline">
+      {label}
+    </Button>
+  );
+  return (
+    <SettingsCard>
+      {data && !data.hasPin ? (
+        <SettingsRow hint="Keep private files behind a PIN" label="PIN">
+          {openButton("Set up")}
+        </SettingsRow>
+      ) : (
+        <Collapsible
+          className={expandRow}
+          open={changing}
+          onOpenChange={setChanging}
+        >
+          <SettingsRow label="PIN">
+            <CollapsibleTrigger
+              disabled={!data}
+              render={<Button size="sm" variant="outline" />}
+            >
+              Change
+            </CollapsibleTrigger>
+          </SettingsRow>
+          <CollapsiblePanel>
+            <PinEditor onDone={() => setChanging(false)} />
+          </CollapsiblePanel>
+        </Collapsible>
+      )}
+      {inSidebar ? null : (
+        <SettingsRow hint="Hidden from the sidebar" label="Locked">
+          {openButton("Open Locked")}
+        </SettingsRow>
+      )}
+    </SettingsCard>
+  );
+}
+
 export function PersonalSettings({
   profile,
   isOwner,
@@ -738,6 +840,7 @@ export function PersonalSettings({
         "theme",
         "showFolderPreviews",
         "showPinsInSidebar",
+        "showLockedInSidebar",
         "startPage",
         "defaultView",
       ]),
@@ -795,6 +898,12 @@ export function PersonalSettings({
       ),
     },
   ];
+  categories.push({
+    id: "locked",
+    label: "Locked",
+    icon: LockKeyhole,
+    content: <LockedSettings inSidebar={prefs.showLockedInSidebar} />,
+  });
   if (isOwner) {
     categories.push({
       id: "updates",

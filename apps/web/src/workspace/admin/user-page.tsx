@@ -143,6 +143,7 @@ export function AdminUserPage({ userId }: { userId: string }) {
             canEdit={canEdit}
           >
             <SignInRows
+              hasLockedPin={user.hasLockedPin}
               oidcLinked={user.oidcLinked}
               signInUrl={signInUrl}
               sso={sso}

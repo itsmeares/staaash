@@ -33,8 +33,18 @@ export const Route = createFileRoute("/_workspace/files/f/$folderId")({
       if (props.listing.currentFolder.isFilesRoot) {
         throw redirect({ to: "/files" });
       }
+      if (props.listing.currentFolder.locked) {
+        // Locked's pages keep what they load apart, so Lock can forget it.
+        context.queryClient.removeQueries({
+          queryKey: filesQuery(folderId).queryKey,
+        });
+        throw redirect({ href: `/locked/f/${folderId}` });
+      }
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
+      if (error.code === "LOCKED") {
+        throw redirect({ href: `/locked/f/${folderId}` });
+      }
       if (error.code && STORAGE_BUSY.has(error.code)) {
         throw redirect({
           to: "/files/storage-unavailable",

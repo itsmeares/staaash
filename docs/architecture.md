@@ -204,6 +204,34 @@ quota admission and file growth in an already running process. An operator must
 investigate and rebuild usage with all writers stopped. See the repair procedure in
 [resumable uploads](resumable-uploads.md#repairing-committed-usage).
 
+## Locked
+
+Locked is one PIN-gated folder per person.
+
+- Locked is a real folder, `files/<storageId>/.staaash-locked`, and every
+  change inside it goes through the journal like any other. The name is
+  reserved, so no one can make or rename a file or folder to it.
+- `Folder.locked` marks Locked and everything under it. Database triggers keep
+  it right on insert and on every move, so no writer has to remember it.
+  `TrashEntry.locked` remembers that an item was trashed from Locked, so it
+  stays in Locked's trash and restores into Locked, never into Files.
+- Locked opens per browser session (`Session.lockedUntil`) and closes after 15
+  minutes without a click or key press. Desktop devices and API keys never
+  open it. Every route that reads or changes an item checks the item's mark
+  against the session, and lists and search leave Locked out unless asked for
+  it while it is open.
+- Wrong PINs and wrong passwords on Forgot PIN share one counter per person:
+  5 free tries, then waits of 1, 5, 15 and 60 minutes. A try is counted in the
+  same row update that checks the wait, so tries sent together cannot skip it.
+- Moving something in needs a browser but no PIN. The move deletes its share
+  links, favorites and recent history in the same commit, and picks
+  "name (1)" when the name is taken.
+- Owners see "Locked item" instead of names on review, reconciliation, and
+  admin pages, and can clear a member's PIN without seeing the files.
+
+Why: a person can hide private files from someone at their open browser, while
+every storage rule above still holds inside Locked.
+
 ## Desktop sync
 
 - a desktop app signs in through the browser: a loopback redirect with PKCE
@@ -219,6 +247,10 @@ investigate and rebuild usage with all writers stopped. See the repair procedure
   item that moved on, and every journal update bumps `storageRevision` by one
 - keeping the device's copy after a conflict is one journal entry: the file
   keeps its id, and its old bytes go to the trash
+- nothing inside Locked reaches the log. An item moved in reads as `deleted`
+  with `reason: "locked"`; two-way pairs trash their copy, and upload-only
+  pairs keep it and never upload it again. An item moved out reads as a move
+  with no previous path
 
 The desktop app (`apps/desktop`) syncs pairs: one local folder with one server
 folder, two-way, download only, or upload only. Pairs never overlap.

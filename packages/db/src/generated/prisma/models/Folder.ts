@@ -42,6 +42,8 @@ export type FolderMinAggregateOutputType = {
   parentId: string | null
   name: string | null
   isFilesRoot: boolean | null
+  isLockedRoot: boolean | null
+  locked: boolean | null
   color: string | null
   icon: string | null
   deletedAt: Date | null
@@ -58,6 +60,8 @@ export type FolderMaxAggregateOutputType = {
   parentId: string | null
   name: string | null
   isFilesRoot: boolean | null
+  isLockedRoot: boolean | null
+  locked: boolean | null
   color: string | null
   icon: string | null
   deletedAt: Date | null
@@ -74,6 +78,8 @@ export type FolderCountAggregateOutputType = {
   parentId: number
   name: number
   isFilesRoot: number
+  isLockedRoot: number
+  locked: number
   color: number
   icon: number
   deletedAt: number
@@ -102,6 +108,8 @@ export type FolderMinAggregateInputType = {
   parentId?: true
   name?: true
   isFilesRoot?: true
+  isLockedRoot?: true
+  locked?: true
   color?: true
   icon?: true
   deletedAt?: true
@@ -118,6 +126,8 @@ export type FolderMaxAggregateInputType = {
   parentId?: true
   name?: true
   isFilesRoot?: true
+  isLockedRoot?: true
+  locked?: true
   color?: true
   icon?: true
   deletedAt?: true
@@ -134,6 +144,8 @@ export type FolderCountAggregateInputType = {
   parentId?: true
   name?: true
   isFilesRoot?: true
+  isLockedRoot?: true
+  locked?: true
   color?: true
   icon?: true
   deletedAt?: true
@@ -237,6 +249,8 @@ export type FolderGroupByOutputType = {
   parentId: string | null
   name: string
   isFilesRoot: boolean
+  isLockedRoot: boolean
+  locked: boolean
   color: string | null
   icon: string | null
   deletedAt: Date | null
@@ -276,6 +290,8 @@ export type FolderWhereInput = {
   parentId?: Prisma.StringNullableFilter<"Folder"> | string | null
   name?: Prisma.StringFilter<"Folder"> | string
   isFilesRoot?: Prisma.BoolFilter<"Folder"> | boolean
+  isLockedRoot?: Prisma.BoolFilter<"Folder"> | boolean
+  locked?: Prisma.BoolFilter<"Folder"> | boolean
   color?: Prisma.StringNullableFilter<"Folder"> | string | null
   icon?: Prisma.StringNullableFilter<"Folder"> | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"Folder"> | Date | string | null
@@ -300,6 +316,8 @@ export type FolderOrderByWithRelationInput = {
   parentId?: Prisma.SortOrderInput | Prisma.SortOrder
   name?: Prisma.SortOrder
   isFilesRoot?: Prisma.SortOrder
+  isLockedRoot?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   color?: Prisma.SortOrderInput | Prisma.SortOrder
   icon?: Prisma.SortOrderInput | Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -320,14 +338,16 @@ export type FolderOrderByWithRelationInput = {
 
 export type FolderWhereUniqueInput = Prisma.AtLeast<{
   id?: string
+  ownerUserId?: string
   ownerUserId_parentId_name?: Prisma.FolderOwnerUserIdParentIdNameCompoundUniqueInput
   AND?: Prisma.FolderWhereInput | Prisma.FolderWhereInput[]
   OR?: Prisma.FolderWhereInput[]
   NOT?: Prisma.FolderWhereInput | Prisma.FolderWhereInput[]
-  ownerUserId?: Prisma.StringFilter<"Folder"> | string
   parentId?: Prisma.StringNullableFilter<"Folder"> | string | null
   name?: Prisma.StringFilter<"Folder"> | string
   isFilesRoot?: Prisma.BoolFilter<"Folder"> | boolean
+  isLockedRoot?: Prisma.BoolFilter<"Folder"> | boolean
+  locked?: Prisma.BoolFilter<"Folder"> | boolean
   color?: Prisma.StringNullableFilter<"Folder"> | string | null
   icon?: Prisma.StringNullableFilter<"Folder"> | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"Folder"> | Date | string | null
@@ -344,7 +364,7 @@ export type FolderWhereUniqueInput = Prisma.AtLeast<{
   recents?: Prisma.RecentFolderListRelationFilter
   shareLink?: Prisma.XOR<Prisma.ShareLinkNullableScalarRelationFilter, Prisma.ShareLinkWhereInput> | null
   trashEntry?: Prisma.XOR<Prisma.TrashEntryNullableScalarRelationFilter, Prisma.TrashEntryWhereInput> | null
-}, "id" | "ownerUserId_parentId_name">
+}, "id" | "ownerUserId_parentId_name" | "ownerUserId">
 
 export type FolderOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -352,6 +372,8 @@ export type FolderOrderByWithAggregationInput = {
   parentId?: Prisma.SortOrderInput | Prisma.SortOrder
   name?: Prisma.SortOrder
   isFilesRoot?: Prisma.SortOrder
+  isLockedRoot?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   color?: Prisma.SortOrderInput | Prisma.SortOrder
   icon?: Prisma.SortOrderInput | Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -376,6 +398,8 @@ export type FolderScalarWhereWithAggregatesInput = {
   parentId?: Prisma.StringNullableWithAggregatesFilter<"Folder"> | string | null
   name?: Prisma.StringWithAggregatesFilter<"Folder"> | string
   isFilesRoot?: Prisma.BoolWithAggregatesFilter<"Folder"> | boolean
+  isLockedRoot?: Prisma.BoolWithAggregatesFilter<"Folder"> | boolean
+  locked?: Prisma.BoolWithAggregatesFilter<"Folder"> | boolean
   color?: Prisma.StringNullableWithAggregatesFilter<"Folder"> | string | null
   icon?: Prisma.StringNullableWithAggregatesFilter<"Folder"> | string | null
   deletedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Folder"> | Date | string | null
@@ -390,6 +414,8 @@ export type FolderCreateInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -413,6 +439,8 @@ export type FolderUncheckedCreateInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -432,6 +460,8 @@ export type FolderUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -455,6 +485,8 @@ export type FolderUncheckedUpdateInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -476,6 +508,8 @@ export type FolderCreateManyInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -490,6 +524,8 @@ export type FolderUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -505,6 +541,8 @@ export type FolderUncheckedUpdateManyInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -542,6 +580,8 @@ export type FolderCountOrderByAggregateInput = {
   parentId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   isFilesRoot?: Prisma.SortOrder
+  isLockedRoot?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   color?: Prisma.SortOrder
   icon?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
@@ -563,6 +603,8 @@ export type FolderMaxOrderByAggregateInput = {
   parentId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   isFilesRoot?: Prisma.SortOrder
+  isLockedRoot?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   color?: Prisma.SortOrder
   icon?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
@@ -579,6 +621,8 @@ export type FolderMinOrderByAggregateInput = {
   parentId?: Prisma.SortOrder
   name?: Prisma.SortOrder
   isFilesRoot?: Prisma.SortOrder
+  isLockedRoot?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   color?: Prisma.SortOrder
   icon?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
@@ -805,6 +849,8 @@ export type FolderCreateWithoutOwnerInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -826,6 +872,8 @@ export type FolderUncheckedCreateWithoutOwnerInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -876,6 +924,8 @@ export type FolderScalarWhereInput = {
   parentId?: Prisma.StringNullableFilter<"Folder"> | string | null
   name?: Prisma.StringFilter<"Folder"> | string
   isFilesRoot?: Prisma.BoolFilter<"Folder"> | boolean
+  isLockedRoot?: Prisma.BoolFilter<"Folder"> | boolean
+  locked?: Prisma.BoolFilter<"Folder"> | boolean
   color?: Prisma.StringNullableFilter<"Folder"> | string | null
   icon?: Prisma.StringNullableFilter<"Folder"> | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"Folder"> | Date | string | null
@@ -890,6 +940,8 @@ export type FolderCreateWithoutChildrenInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -912,6 +964,8 @@ export type FolderUncheckedCreateWithoutChildrenInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -935,6 +989,8 @@ export type FolderCreateWithoutParentInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -956,6 +1012,8 @@ export type FolderUncheckedCreateWithoutParentInput = {
   ownerUserId: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -996,6 +1054,8 @@ export type FolderUpdateWithoutChildrenInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1018,6 +1078,8 @@ export type FolderUncheckedUpdateWithoutChildrenInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1052,6 +1114,8 @@ export type FolderCreateWithoutFilesInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1074,6 +1138,8 @@ export type FolderUncheckedCreateWithoutFilesInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1108,6 +1174,8 @@ export type FolderUpdateWithoutFilesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1130,6 +1198,8 @@ export type FolderUncheckedUpdateWithoutFilesInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1148,6 +1218,8 @@ export type FolderCreateWithoutFavoritesInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1170,6 +1242,8 @@ export type FolderUncheckedCreateWithoutFavoritesInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1204,6 +1278,8 @@ export type FolderUpdateWithoutFavoritesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1226,6 +1302,8 @@ export type FolderUncheckedUpdateWithoutFavoritesInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1244,6 +1322,8 @@ export type FolderCreateWithoutRecentsInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1266,6 +1346,8 @@ export type FolderUncheckedCreateWithoutRecentsInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1300,6 +1382,8 @@ export type FolderUpdateWithoutRecentsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1322,6 +1406,8 @@ export type FolderUncheckedUpdateWithoutRecentsInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1340,6 +1426,8 @@ export type FolderCreateWithoutShareLinkInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1362,6 +1450,8 @@ export type FolderUncheckedCreateWithoutShareLinkInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1396,6 +1486,8 @@ export type FolderUpdateWithoutShareLinkInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1418,6 +1510,8 @@ export type FolderUncheckedUpdateWithoutShareLinkInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1436,6 +1530,8 @@ export type FolderCreateWithoutTrashEntryInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1458,6 +1554,8 @@ export type FolderUncheckedCreateWithoutTrashEntryInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1503,6 +1601,8 @@ export type FolderCreateManyOwnerInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1517,6 +1617,8 @@ export type FolderUpdateWithoutOwnerInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1538,6 +1640,8 @@ export type FolderUncheckedUpdateWithoutOwnerInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1558,6 +1662,8 @@ export type FolderUncheckedUpdateManyWithoutOwnerInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1573,6 +1679,8 @@ export type FolderCreateManyParentInput = {
   ownerUserId: string
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1587,6 +1695,8 @@ export type FolderUpdateWithoutParentInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1608,6 +1718,8 @@ export type FolderUncheckedUpdateWithoutParentInput = {
   ownerUserId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1628,6 +1740,8 @@ export type FolderUncheckedUpdateManyWithoutParentInput = {
   ownerUserId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1644,6 +1758,8 @@ export type FolderCreateManyTrashEntryInput = {
   parentId?: string | null
   name: string
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: string | null
   icon?: string | null
   deletedAt?: Date | string | null
@@ -1657,6 +1773,8 @@ export type FolderUpdateWithoutTrashEntryInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1679,6 +1797,8 @@ export type FolderUncheckedUpdateWithoutTrashEntryInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1699,6 +1819,8 @@ export type FolderUncheckedUpdateManyWithoutTrashEntryInput = {
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isLockedRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1772,6 +1894,8 @@ export type FolderSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   parentId?: boolean
   name?: boolean
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: boolean
   icon?: boolean
   deletedAt?: boolean
@@ -1797,6 +1921,8 @@ export type FolderSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extens
   parentId?: boolean
   name?: boolean
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: boolean
   icon?: boolean
   deletedAt?: boolean
@@ -1816,6 +1942,8 @@ export type FolderSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extens
   parentId?: boolean
   name?: boolean
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: boolean
   icon?: boolean
   deletedAt?: boolean
@@ -1835,6 +1963,8 @@ export type FolderSelectScalar = {
   parentId?: boolean
   name?: boolean
   isFilesRoot?: boolean
+  isLockedRoot?: boolean
+  locked?: boolean
   color?: boolean
   icon?: boolean
   deletedAt?: boolean
@@ -1845,7 +1975,7 @@ export type FolderSelectScalar = {
   updatedAt?: boolean
 }
 
-export type FolderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "parentId" | "name" | "isFilesRoot" | "color" | "icon" | "deletedAt" | "storageRevision" | "treeSizeBytes" | "trashEntryId" | "createdAt" | "updatedAt", ExtArgs["result"]["folder"]>
+export type FolderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "parentId" | "name" | "isFilesRoot" | "isLockedRoot" | "locked" | "color" | "icon" | "deletedAt" | "storageRevision" | "treeSizeBytes" | "trashEntryId" | "createdAt" | "updatedAt", ExtArgs["result"]["folder"]>
 export type FolderInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Folder$parentArgs<ExtArgs>
@@ -1886,6 +2016,15 @@ export type $FolderPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
     parentId: string | null
     name: string
     isFilesRoot: boolean
+    /**
+     * The top folder of Locked, a child of the Files root.
+     */
+    isLockedRoot: boolean
+    /**
+     * True for the Locked top folder and everything under it. A trigger keeps
+     * it when folders are created or move; nothing else writes it.
+     */
+    locked: boolean
     /**
      * A named swatch ("blue") or a custom "#rrggbb"; null is the default gray.
      */
@@ -2336,6 +2475,8 @@ export interface FolderFieldRefs {
   readonly parentId: Prisma.FieldRef<"Folder", 'String'>
   readonly name: Prisma.FieldRef<"Folder", 'String'>
   readonly isFilesRoot: Prisma.FieldRef<"Folder", 'Boolean'>
+  readonly isLockedRoot: Prisma.FieldRef<"Folder", 'Boolean'>
+  readonly locked: Prisma.FieldRef<"Folder", 'Boolean'>
   readonly color: Prisma.FieldRef<"Folder", 'String'>
   readonly icon: Prisma.FieldRef<"Folder", 'String'>
   readonly deletedAt: Prisma.FieldRef<"Folder", 'DateTime'>

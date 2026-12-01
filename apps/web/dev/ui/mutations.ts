@@ -3,6 +3,7 @@ import {
   type temporaryPasswordInputSchema,
 } from "../../server/auth/schema";
 import { z } from "zod";
+import { buildSafeRenamedFileName } from "@staaash/config/file-names";
 import { resolveViewerKind } from "@staaash/config/media-types";
 import {
   type State,
@@ -22,6 +23,7 @@ import {
   publicFile,
   publicFolder,
 } from "./state";
+import { assertLockedOpen, lockedRootOf } from "./locked";
 
 export const nameSchema = z
   .string()
@@ -78,6 +80,7 @@ export function createFolder(state: State, parentId: string, name: string) {
     parentId: parent.id,
     name,
     isFilesRoot: false,
+    locked: parent.locked ?? false,
     deletedAt: null,
     createdAt: changedAt(state),
     updatedAt: changedAt(state),
@@ -116,13 +119,51 @@ function moveItem(
   );
   if (!("mimeType" in item) && within(state, target.id, item.id))
     throw new PreviewError(409, "A folder cannot move inside itself.");
+  // Moving into Locked's top folder needs no PIN; anything else in Locked does.
+  assertLockedOpen(state, item);
+  if (!target.isLockedRoot) assertLockedOpen(state, target);
+  if (target.isLockedRoot) {
+    // Like the server, a taken name in Locked gets " (1)" instead of a refusal.
+    item.name = buildSafeRenamedFileName(
+      item.name,
+      [
+        ...state.files.filter((f) => f.folderId === target.id),
+        ...state.folders.filter((f) => f.parentId === target.id),
+      ]
+        .filter((i) => i.id !== item.id && !isDeleted(state, i))
+        .map((i) => i.name),
+      { keepExtension: "mimeType" in item },
+    );
+  }
   availableName(state, target.id, item.name, item.id);
   setParent(item, target.id);
+  markLocked(state, item, target.locked ?? false);
+  if (item.locked) forgetLocked(state);
+}
+/** Like the server, Locked keeps no share links, favorites, or pins. */
+function forgetLocked(state: State) {
+  const locked = [...state.files, ...state.folders].filter((i) => i.locked);
+  const ids = new Set(locked.map((i) => i.id));
+  state.shares = state.shares.filter((share) => !ids.has(share.targetId));
+  for (const item of locked) {
+    item.favorite = false;
+    item.pinned = false;
+  }
+}
+/** Like the server's trigger: an item and everything in it share Locked's mark. */
+function markLocked(state: State, item: File | Folder, locked: boolean) {
+  item.locked = locked;
+  if ("mimeType" in item) return;
+  for (const child of [
+    ...state.files.filter((f) => f.folderId === item.id),
+    ...state.folders.filter((f) => f.parentId === item.id),
+  ])
+    markLocked(state, child, locked);
 }
 function restoreItem(state: State, item: File | Folder) {
   const parent = parentOf(item);
   if (!parent || isDeleted(state, folderOf(state, parent)))
-    setParent(item, rootOf(state).id);
+    setParent(item, item.locked ? lockedRootOf(state).id : rootOf(state).id);
   availableName(state, parentOf(item)!, item.name, item.id);
   item.deletedAt = null;
 }
@@ -193,7 +234,7 @@ function mutableItem(state: State, kind: string, id: string) {
     state,
     kind === "files" ? fileOf(state, id) : folderOf(state, id),
   );
-  if ("isFilesRoot" in item && item.isFilesRoot)
+  if ("isFilesRoot" in item && (item.isFilesRoot || item.isLockedRoot))
     throw new PreviewError(409, "The Files root cannot be changed.");
   return item;
 }
@@ -239,6 +280,7 @@ export function addFile(
     viewerKind: resolveViewerKind(mimeType, name),
     sizeBytes: bytes.byteLength,
     folderId: folder.id,
+    locked: folder.locked ?? false,
     ownerUserId: folder.ownerUserId,
     ownerStorageId: folder.ownerStorageId,
     asset: "",

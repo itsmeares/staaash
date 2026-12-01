@@ -4,6 +4,8 @@ import {
   buildFilePathLabel,
   buildFolderMap,
   buildFolderPathLabel,
+  fileViewHref,
+  folderHref,
 } from "@/server/files/path-labels";
 import {
   getListWindow,
@@ -136,7 +138,7 @@ export async function hydrateRetrievalPage(
             mimeType: item.mimeType,
             sizeBytes: item.sizeBytes,
             href: item.viewerKind
-              ? `/files/view/${item.id}`
+              ? fileViewHref(item)
               : `/api/files/files/${item.id}/download`,
             pathLabel: buildFilePathLabel({ file: item, folderMap, filesRoot }),
             storageMutation: fileStates.get(item.id),
@@ -148,7 +150,7 @@ export async function hydrateRetrievalPage(
           kind: "folder",
           parentId: item.parentId,
           color: item.color,
-          href: item.isFilesRoot ? "/files" : `/files/f/${item.id}`,
+          href: folderHref(item),
           pathLabel: buildFolderPathLabel({
             folder: item,
             folderMap,

@@ -11,8 +11,10 @@ import {
   pathOf,
   isDeleted,
   PreviewError,
+  folderHref,
 } from "./state";
 import { owned } from "./mutations";
+import { assertLockedOpen } from "./locked";
 import { sampleText } from "./fixtures";
 import { updateView } from "./admin";
 import {
@@ -91,10 +93,10 @@ export function mountViews(app: Hono<PreviewEnv>) {
       isDeleted(c.var.state, file)
     )
       throw new PreviewError(404, "File not found.");
+    assertLockedOpen(c.var.state, file);
     const folderId = file.folderId ?? rootOf(c.var.state).id;
     return c.json({
-      backHref:
-        folderId === rootOf(c.var.state).id ? "/files" : `/files/f/${folderId}`,
+      backHref: folderHref(folderOf(c.var.state, folderId)),
       fileId: file.id,
       folderId,
       ...viewerWindow(c.var.state, folderId),
@@ -151,9 +153,12 @@ export function mountViews(app: Hono<PreviewEnv>) {
         );
         return c.json(page);
       }
+      const locked = route === "trash" && body.locked === true;
+      if (locked) assertLockedOpen(state, { locked });
       let items = ownedItems(
         state,
         route === "trash" || route.startsWith("recent"),
+        locked,
       );
       if (route === "favorites") items = items.filter((i) => i.favorite);
       if (route === "trash") items = items.filter((i) => i.deletedAt);
@@ -174,9 +179,14 @@ export function mountViews(app: Hono<PreviewEnv>) {
     });
   }
   // Name matches first, then files whose sample text has every word.
-  const searchItems = (state: PreviewEnv["Variables"]["state"], q: string) => {
+  const searchItems = (
+    state: PreviewEnv["Variables"]["state"],
+    q: string,
+    locked = false,
+  ) => {
     const name = q.replaceAll('"', "").trim().toLowerCase();
-    const items = ownedItems(state).flatMap(
+    if (locked) assertLockedOpen(state, { locked });
+    const items = ownedItems(state, false, locked).flatMap(
       (item): { item: typeof item; snippet: string | null }[] => {
         if (item.name.toLowerCase().includes(name)) {
           return [{ item, snippet: null }];
@@ -196,7 +206,11 @@ export function mountViews(app: Hono<PreviewEnv>) {
   app.get("/api/views/search", (c) => {
     const limit = Math.min(200, Number(c.req.query("pageSize")) || 50);
     const offset = Math.max(0, (Number(c.req.query("page")) || 1) - 1) * limit;
-    const items = searchItems(c.var.state, c.req.query("q") ?? "");
+    const items = searchItems(
+      c.var.state,
+      c.req.query("q") ?? "",
+      c.req.query("locked") === "1",
+    );
     return c.json({
       total: items.length,
       items: items.slice(offset, offset + limit),

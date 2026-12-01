@@ -5,7 +5,7 @@ import {
 import { readArchiveSelection } from "@staaash/db/archive-selection";
 import { findOrCreateZipArchive } from "@staaash/db/zip-archives";
 
-import { canAccessPrivateNamespace } from "@/server/access";
+import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { FilesError } from "@/server/files/errors";
 import { getReadableArchiveStatus } from "@/server/files/archive-status";
 import { findArchiveSelectionItems } from "@/server/files/repository";
@@ -23,6 +23,16 @@ export const requestArchive = async (actor: FilesActor, ids: string[]) => {
   const { files, folders } = await findArchiveSelectionItems(ids);
   const filesById = new Map(files.map((file) => [file.id, file]));
   const foldersById = new Map(folders.map((folder) => [folder.id, folder]));
+  // One zip is all Locked or all outside it.
+  const selected = [...files, ...folders];
+  const locked = selected.some((item) => item.locked);
+  if (selected.some((item) => item.locked !== locked)) {
+    throw new FilesError("LOCKED_NOT_ALLOWED");
+  }
+  if (folders.some((folder) => folder.isLockedRoot)) {
+    throw new FilesError("LOCKED_ROOT_IMMUTABLE");
+  }
+  if (isLockedClosed(actor, { locked })) throw new FilesError("LOCKED");
 
   for (const id of ids) {
     const file = filesById.get(id);
@@ -65,6 +75,7 @@ export const requestArchive = async (actor: FilesActor, ids: string[]) => {
     actor.actorUserId,
     fileIds,
     folderIds,
+    locked,
   );
   const [fileStates, folderStates] = await Promise.all([
     getStorageMutationStateMap(
@@ -82,7 +93,7 @@ export const requestArchive = async (actor: FilesActor, ids: string[]) => {
   const { archive } = await findOrCreateZipArchive({
     userId: actor.actorUserId,
     contentKey,
-    idsJson: { fileIds, folderIds },
+    idsJson: { fileIds, folderIds, ...(locked ? { locked } : {}) },
     expiresAt,
     sourceSizeBytes,
   });

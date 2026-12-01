@@ -5,6 +5,8 @@ import type { StorageMutationState } from "@/server/storage-read-guard";
 export type FilesActor = {
   actorUserId: string;
   actorRole: UserRole;
+  /** Locked is open in this browser. Missing means closed. */
+  lockedOpen?: boolean;
 };
 
 export type FolderSummary = {
@@ -14,6 +16,10 @@ export type FolderSummary = {
   parentId: string | null;
   name: string;
   isFilesRoot: boolean;
+  /** The top folder of Locked. */
+  isLockedRoot: boolean;
+  /** Inside Locked, the top folder included. */
+  locked: boolean;
   /** A named swatch or a custom "#rrggbb"; null is the default. */
   color?: string | null;
   /** A folder icon name; null is the plain folder. */
@@ -35,6 +41,8 @@ export type FileSummary = {
   mimeType: string;
   sizeBytes: number;
   viewerKind: ViewerKind | null;
+  /** Inside Locked: its folder is. */
+  locked: boolean;
   storageRevision?: number;
   trashEntryId?: string | null;
   storageMutation?: StorageMutationState | null;
@@ -121,7 +129,7 @@ export type FilesListing = {
 };
 
 export type FolderRestoreLocation = {
-  kind: "original-parent" | "files-root";
+  kind: "original-parent" | "files-root" | "locked-root";
   folderId: string;
   folderName: string;
   pathLabel: string;

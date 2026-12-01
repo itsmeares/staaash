@@ -1,4 +1,4 @@
-import { FolderPlus } from "lucide-react";
+import { FolderPlus, LockKeyhole } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { submitStorageMutationPost } from "@/src/storage-mutation-submit";
@@ -34,6 +34,8 @@ type Destination = { id: string; name: string };
 
 type Request = {
   items: MoveRequestItem[];
+  /** Picks among Locked's folders instead of Files. */
+  locked: boolean;
   resolve: (destination: Destination | null) => void;
 };
 
@@ -42,10 +44,11 @@ let show: ((request: Request) => void) | null = null;
 /** Asks where to move items. Resolves with the folder, or null on Cancel. */
 export function chooseMoveDestination(
   items: MoveRequestItem[],
+  { locked = false }: { locked?: boolean } = {},
 ): Promise<Destination | null> {
   return new Promise((resolve) => {
     if (!show || items.length === 0) return resolve(null);
-    show({ items, resolve });
+    show({ items, locked, resolve });
   });
 }
 
@@ -99,13 +102,13 @@ function NewFolderRow({
 }
 
 /** Loads the person's folders; `here` is opened down to on arrival. */
-function useFolderTree(here: string | null) {
+function useFolderTree(here: string | null, locked: boolean) {
   const [tree, setTree] = useState<Tree | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
-    void fetch("/api/files/folders/tree", {
+    void fetch(locked ? "/api/locked/tree" : "/api/files/folders/tree", {
       headers: { Accept: "application/json" },
     })
       .then((response) =>
@@ -120,7 +123,7 @@ function useFolderTree(here: string | null) {
     return () => {
       cancelled = true;
     };
-  }, [here]);
+  }, [here, locked]);
 
   const toggle = (id: string, open?: boolean) =>
     setExpanded((current) => {
@@ -157,9 +160,11 @@ function useFolderTree(here: string | null) {
 // fallow-ignore-next-line complexity
 function MovePicker({
   items,
+  locked,
   onDone,
 }: {
   items: MoveRequestItem[];
+  locked: boolean;
   onDone: (destination: Destination | null) => void;
 }) {
   const parents = [...new Set(items.map((item) => item.parentId ?? null))];
@@ -167,7 +172,7 @@ function MovePicker({
   const movingIds = new Set(
     items.filter((item) => item.kind === "folder").map((item) => item.id),
   );
-  const { tree, expanded, toggle, addFolder } = useFolderTree(here);
+  const { tree, expanded, toggle, addFolder } = useFolderTree(here, locked);
   const [picked, setPicked] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [naming, setNaming] = useState<string | null>(null);
@@ -289,7 +294,16 @@ function MovePicker({
         <TreeRow
           depth={0}
           disabled={blocked(root.id)}
-          icon={<DriveGlyph className="w-4.5" />}
+          icon={
+            locked ? (
+              <LockKeyhole
+                aria-hidden
+                className="size-4.5 text-muted-foreground"
+              />
+            ) : (
+              <DriveGlyph className="w-4.5" />
+            )
+          }
           label={<span className="font-medium">{tree.instanceName}</span>}
           note={noteFor(root.id, here, movingIds)}
           picked={picked === root.id}
@@ -373,7 +387,11 @@ export function MoveHost() {
     >
       {request ? (
         <DialogPopup className="sm:max-w-120">
-          <MovePicker items={request.items} onDone={close} />
+          <MovePicker
+            items={request.items}
+            locked={request.locked}
+            onDone={close}
+          />
         </DialogPopup>
       ) : null}
     </Dialog>

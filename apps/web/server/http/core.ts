@@ -71,9 +71,17 @@ const assertKeyAllowed = (key: SessionKey, { path, method }: HonoRequest) => {
   if (key.readOnly && !reads) throw new AuthError("KEY_READ_ONLY");
 };
 
+/** Only a browser opens Locked; a desktop device or a key never does. */
+export const isLockedOpen = (session: Session, now = new Date()) =>
+  !session.deviceName &&
+  !session.key &&
+  !!session.lockedUntil &&
+  session.lockedUntil > now;
+
 export const actorOf = (session: Session) => ({
   actorUserId: session.user.id,
   actorRole: session.user.role,
+  lockedOpen: isLockedOpen(session),
 });
 
 const isPageLoad = (request: Request) =>

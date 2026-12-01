@@ -33,6 +33,7 @@ export type TrashEntryMinAggregateOutputType = {
   storageRootKey: string | null
   treeManifestDigest: string | null
   layoutVersion: string | null
+  locked: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -46,6 +47,7 @@ export type TrashEntryMaxAggregateOutputType = {
   storageRootKey: string | null
   treeManifestDigest: string | null
   layoutVersion: string | null
+  locked: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -59,6 +61,7 @@ export type TrashEntryCountAggregateOutputType = {
   storageRootKey: number
   treeManifestDigest: number
   layoutVersion: number
+  locked: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -74,6 +77,7 @@ export type TrashEntryMinAggregateInputType = {
   storageRootKey?: true
   treeManifestDigest?: true
   layoutVersion?: true
+  locked?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -87,6 +91,7 @@ export type TrashEntryMaxAggregateInputType = {
   storageRootKey?: true
   treeManifestDigest?: true
   layoutVersion?: true
+  locked?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -100,6 +105,7 @@ export type TrashEntryCountAggregateInputType = {
   storageRootKey?: true
   treeManifestDigest?: true
   layoutVersion?: true
+  locked?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -186,6 +192,7 @@ export type TrashEntryGroupByOutputType = {
   storageRootKey: string | null
   treeManifestDigest: string | null
   layoutVersion: string
+  locked: boolean
   createdAt: Date
   updatedAt: Date
   _count: TrashEntryCountAggregateOutputType | null
@@ -220,6 +227,7 @@ export type TrashEntryWhereInput = {
   storageRootKey?: Prisma.StringNullableFilter<"TrashEntry"> | string | null
   treeManifestDigest?: Prisma.StringNullableFilter<"TrashEntry"> | string | null
   layoutVersion?: Prisma.StringFilter<"TrashEntry"> | string
+  locked?: Prisma.BoolFilter<"TrashEntry"> | boolean
   createdAt?: Prisma.DateTimeFilter<"TrashEntry"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"TrashEntry"> | Date | string
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
@@ -236,6 +244,7 @@ export type TrashEntryOrderByWithRelationInput = {
   storageRootKey?: Prisma.SortOrderInput | Prisma.SortOrder
   treeManifestDigest?: Prisma.SortOrderInput | Prisma.SortOrder
   layoutVersion?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   owner?: Prisma.UserOrderByWithRelationInput
@@ -256,6 +265,7 @@ export type TrashEntryWhereUniqueInput = Prisma.AtLeast<{
   storageRootKey?: Prisma.StringNullableFilter<"TrashEntry"> | string | null
   treeManifestDigest?: Prisma.StringNullableFilter<"TrashEntry"> | string | null
   layoutVersion?: Prisma.StringFilter<"TrashEntry"> | string
+  locked?: Prisma.BoolFilter<"TrashEntry"> | boolean
   createdAt?: Prisma.DateTimeFilter<"TrashEntry"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"TrashEntry"> | Date | string
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
@@ -272,6 +282,7 @@ export type TrashEntryOrderByWithAggregationInput = {
   storageRootKey?: Prisma.SortOrderInput | Prisma.SortOrder
   treeManifestDigest?: Prisma.SortOrderInput | Prisma.SortOrder
   layoutVersion?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.TrashEntryCountOrderByAggregateInput
@@ -291,6 +302,7 @@ export type TrashEntryScalarWhereWithAggregatesInput = {
   storageRootKey?: Prisma.StringNullableWithAggregatesFilter<"TrashEntry"> | string | null
   treeManifestDigest?: Prisma.StringNullableWithAggregatesFilter<"TrashEntry"> | string | null
   layoutVersion?: Prisma.StringWithAggregatesFilter<"TrashEntry"> | string
+  locked?: Prisma.BoolWithAggregatesFilter<"TrashEntry"> | boolean
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"TrashEntry"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"TrashEntry"> | Date | string
 }
@@ -303,6 +315,7 @@ export type TrashEntryCreateInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutTrashEntriesInput
@@ -319,6 +332,7 @@ export type TrashEntryUncheckedCreateInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileUncheckedCreateNestedManyWithoutTrashEntryInput
@@ -333,6 +347,7 @@ export type TrashEntryUpdateInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutTrashEntriesNestedInput
@@ -349,6 +364,7 @@ export type TrashEntryUncheckedUpdateInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileUncheckedUpdateManyWithoutTrashEntryNestedInput
@@ -364,6 +380,7 @@ export type TrashEntryCreateManyInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -376,6 +393,7 @@ export type TrashEntryUpdateManyMutationInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -389,6 +407,7 @@ export type TrashEntryUncheckedUpdateManyInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -422,6 +441,7 @@ export type TrashEntryCountOrderByAggregateInput = {
   storageRootKey?: Prisma.SortOrder
   treeManifestDigest?: Prisma.SortOrder
   layoutVersion?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -435,6 +455,7 @@ export type TrashEntryMaxOrderByAggregateInput = {
   storageRootKey?: Prisma.SortOrder
   treeManifestDigest?: Prisma.SortOrder
   layoutVersion?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -448,6 +469,7 @@ export type TrashEntryMinOrderByAggregateInput = {
   storageRootKey?: Prisma.SortOrder
   treeManifestDigest?: Prisma.SortOrder
   layoutVersion?: Prisma.SortOrder
+  locked?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -534,6 +556,7 @@ export type TrashEntryCreateWithoutOwnerInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileCreateNestedManyWithoutTrashEntryInput
@@ -548,6 +571,7 @@ export type TrashEntryUncheckedCreateWithoutOwnerInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileUncheckedCreateNestedManyWithoutTrashEntryInput
@@ -592,6 +616,7 @@ export type TrashEntryScalarWhereInput = {
   storageRootKey?: Prisma.StringNullableFilter<"TrashEntry"> | string | null
   treeManifestDigest?: Prisma.StringNullableFilter<"TrashEntry"> | string | null
   layoutVersion?: Prisma.StringFilter<"TrashEntry"> | string
+  locked?: Prisma.BoolFilter<"TrashEntry"> | boolean
   createdAt?: Prisma.DateTimeFilter<"TrashEntry"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"TrashEntry"> | Date | string
 }
@@ -604,6 +629,7 @@ export type TrashEntryCreateWithoutFoldersInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutTrashEntriesInput
@@ -619,6 +645,7 @@ export type TrashEntryUncheckedCreateWithoutFoldersInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileUncheckedCreateNestedManyWithoutTrashEntryInput
@@ -648,6 +675,7 @@ export type TrashEntryUpdateWithoutFoldersInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutTrashEntriesNestedInput
@@ -663,6 +691,7 @@ export type TrashEntryUncheckedUpdateWithoutFoldersInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileUncheckedUpdateManyWithoutTrashEntryNestedInput
@@ -676,6 +705,7 @@ export type TrashEntryCreateWithoutFilesInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutTrashEntriesInput
@@ -691,6 +721,7 @@ export type TrashEntryUncheckedCreateWithoutFilesInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutTrashEntryInput
@@ -720,6 +751,7 @@ export type TrashEntryUpdateWithoutFilesInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutTrashEntriesNestedInput
@@ -735,6 +767,7 @@ export type TrashEntryUncheckedUpdateWithoutFilesInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   folders?: Prisma.FolderUncheckedUpdateManyWithoutTrashEntryNestedInput
@@ -748,6 +781,7 @@ export type TrashEntryCreateManyOwnerInput = {
   storageRootKey?: string | null
   treeManifestDigest?: string | null
   layoutVersion: string
+  locked?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -760,6 +794,7 @@ export type TrashEntryUpdateWithoutOwnerInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileUpdateManyWithoutTrashEntryNestedInput
@@ -774,6 +809,7 @@ export type TrashEntryUncheckedUpdateWithoutOwnerInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileUncheckedUpdateManyWithoutTrashEntryNestedInput
@@ -788,6 +824,7 @@ export type TrashEntryUncheckedUpdateManyWithoutOwnerInput = {
   storageRootKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   treeManifestDigest?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   layoutVersion?: Prisma.StringFieldUpdateOperationsInput | string
+  locked?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -841,6 +878,7 @@ export type TrashEntrySelect<ExtArgs extends runtime.Types.Extensions.InternalAr
   storageRootKey?: boolean
   treeManifestDigest?: boolean
   layoutVersion?: boolean
+  locked?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -858,6 +896,7 @@ export type TrashEntrySelectCreateManyAndReturn<ExtArgs extends runtime.Types.Ex
   storageRootKey?: boolean
   treeManifestDigest?: boolean
   layoutVersion?: boolean
+  locked?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -872,6 +911,7 @@ export type TrashEntrySelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Ex
   storageRootKey?: boolean
   treeManifestDigest?: boolean
   layoutVersion?: boolean
+  locked?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -886,11 +926,12 @@ export type TrashEntrySelectScalar = {
   storageRootKey?: boolean
   treeManifestDigest?: boolean
   layoutVersion?: boolean
+  locked?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type TrashEntryOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "rootKind" | "rootEntityId" | "deletedAt" | "storageRootKey" | "treeManifestDigest" | "layoutVersion" | "createdAt" | "updatedAt", ExtArgs["result"]["trashEntry"]>
+export type TrashEntryOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "rootKind" | "rootEntityId" | "deletedAt" | "storageRootKey" | "treeManifestDigest" | "layoutVersion" | "locked" | "createdAt" | "updatedAt", ExtArgs["result"]["trashEntry"]>
 export type TrashEntryInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   files?: boolean | Prisma.TrashEntry$filesArgs<ExtArgs>
@@ -925,6 +966,11 @@ export type $TrashEntryPayload<ExtArgs extends runtime.Types.Extensions.Internal
     storageRootKey: string | null
     treeManifestDigest: string | null
     layoutVersion: string
+    /**
+     * Trashed from Locked. Kept here because a parent deleted for good clears
+     * the parent link, and the item must still restore into Locked.
+     */
+    locked: boolean
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["trashEntry"]>
@@ -1361,6 +1407,7 @@ export interface TrashEntryFieldRefs {
   readonly storageRootKey: Prisma.FieldRef<"TrashEntry", 'String'>
   readonly treeManifestDigest: Prisma.FieldRef<"TrashEntry", 'String'>
   readonly layoutVersion: Prisma.FieldRef<"TrashEntry", 'String'>
+  readonly locked: Prisma.FieldRef<"TrashEntry", 'Boolean'>
   readonly createdAt: Prisma.FieldRef<"TrashEntry", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"TrashEntry", 'DateTime'>
 }

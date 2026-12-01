@@ -1,6 +1,6 @@
 ---
 title: Using the Drive
-description: Upload, organize, find and preview files, and get them back from the trash.
+description: Upload, organize, find and preview files, lock private ones, and get them back from the trash.
 ---
 
 This page covers the everyday things: adding files, finding them, and getting them back.
@@ -8,7 +8,7 @@ This page covers the everyday things: adding files, finding them, and getting th
 ![The Files page in grid view](./images/drive-files-light.png)
 ![The Files page in grid view](./images/drive-files-dark.png)
 
-The sidebar has **Home**, **Files**, **Recent**, **Favorites**, **Shared** and **Trash**. The bar at the bottom shows how much space you use.
+The sidebar has **Home**, **Files**, **Recent**, **Favorites**, **Shared**, **Locked** and **Trash**. The bar at the bottom shows how much space you use.
 
 ## Add files
 
@@ -59,5 +59,23 @@ Click a file to open it. Photos, videos, music, PDFs and text files open right i
 - Click **Restore** to put an item back where it was.
 - Open the **⋯** menu on a file and click **Delete forever** to remove it now.
 - **Empty trash** removes everything in the trash, folders too. It is on the Trash page and in **Settings → Storage**.
+
+## Locked
+
+:::note[Coming in v2.2.0]
+Locked is not in v2.1.
+:::
+
+**Locked**, just above **Trash** in the sidebar, keeps private files behind a PIN. What is inside never shows in search, **Recent**, **Favorites**, share links, the desktop app or keys.
+
+- The first time, pick a PIN of 6 or more digits.
+- To put things in, choose **Move to Locked** from the **⋯** menu or the selection bar, or drag them onto **Locked**. This needs no PIN. If a name is taken, the item gets a number, like `notes (1).txt`. Moving in deletes the item's share links and favorites.
+- To take things out, open Locked and choose **Move out of Locked…**.
+- Locked has its own **Trash** tab. Items restore back into Locked, and **Empty trash** there empties only Locked's trash.
+- Locked closes after 15 minutes without a click or key press, or when you press **Lock**. Opening it in one browser doesn't open it anywhere else.
+- After 5 wrong PINs, you wait 1 minute, then 5, then 15, then an hour for each wrong try.
+- **Forgot PIN?** asks for your account password and lets you pick a new PIN. If you sign in without a password, ask your drive's owner to clear your PIN. Your files stay as they are.
+
+To hide **Locked** from the sidebar, turn off **Show Locked in the sidebar** in **Settings → Appearance**. **Settings → Locked** then has **Open Locked**, and it is where you change your PIN.
 
 Your settings live in [Your Account](/docs/your-account/).

@@ -42,7 +42,7 @@ export const findOrCreateZipArchive = async ({
 }: {
   userId: string;
   contentKey: string;
-  idsJson: { fileIds: string[]; folderIds: string[] };
+  idsJson: { fileIds: string[]; folderIds: string[]; locked?: boolean };
   expiresAt: Date;
   sourceSizeBytes: bigint;
 }): Promise<{ archive: ZipArchiveRecord; created: boolean }> => {

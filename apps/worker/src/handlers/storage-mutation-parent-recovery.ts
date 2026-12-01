@@ -3,6 +3,7 @@
 import path from "node:path";
 import { lstat } from "node:fs/promises";
 
+import { buildSafeRenamedFileName } from "@staaash/config/file-names";
 import { getPrisma, type Prisma } from "@staaash/db/client";
 import { findStoredMediaDerivatives } from "@staaash/db/media-derivatives";
 import {
@@ -56,9 +57,10 @@ const recordBatchMoveAccess = async (
     if (item.kind === "folder") {
       const folder = await getPrisma().folder.findUnique({
         where: { id: item.id },
-        select: { isFilesRoot: true },
+        select: { isFilesRoot: true, locked: true },
       });
-      if (!folder || folder.isFilesRoot) return;
+      // Locked keeps no history.
+      if (!folder || folder.isFilesRoot || folder.locked) return;
       await getPrisma().recentFolder.upsert({
         where: { userId_folderId: { userId: ownerUserId, folderId: item.id } },
         create: {
@@ -70,6 +72,11 @@ const recordBatchMoveAccess = async (
       });
       return;
     }
+    const file = await getPrisma().file.findUnique({
+      where: { id: item.id },
+      select: { folder: { select: { locked: true } } },
+    });
+    if (!file || file.folder?.locked) return;
     await getPrisma().recentFile.upsert({
       where: { userId_fileId: { userId: ownerUserId, fileId: item.id } },
       create: {
@@ -210,6 +217,7 @@ const readFolderKeyResolver = async (
         parentId: true,
         name: true,
         isFilesRoot: true,
+        isLockedRoot: true,
         deletedAt: true,
         storageRevision: true,
       },
@@ -421,6 +429,7 @@ const requireBatchDestination = async (
       ownerUserId: true,
       deletedAt: true,
       storageRevision: true,
+      isLockedRoot: true,
     },
   });
   if (
@@ -458,6 +467,37 @@ const resolveBatchFileChecksum = async (
 ) =>
   file.contentChecksum ?? (await checksumIfPresent(filesRoot, file.storageKey));
 
+/**
+ * Moving into Locked never asks about a name that is taken; it picks
+ * "name (1)" instead, as an upload does.
+ */
+const freeLockedName = async (
+  ownerUserId: string,
+  destinationId: string,
+  name: string,
+  { keepExtension }: { keepExtension: boolean },
+) => {
+  const prisma = getPrisma();
+  const [files, folders] = await Promise.all([
+    prisma.file.findMany({
+      where: { ownerUserId, folderId: destinationId, deletedAt: null },
+      select: { originalName: true },
+    }),
+    prisma.folder.findMany({
+      where: { ownerUserId, parentId: destinationId, deletedAt: null },
+      select: { name: true },
+    }),
+  ]);
+  return buildSafeRenamedFileName(
+    name,
+    [
+      ...files.map((file) => file.originalName),
+      ...folders.map((folder) => folder.name),
+    ],
+    { keepExtension },
+  );
+};
+
 const buildBatchFileMovePlan = async ({
   parent,
   itemId,
@@ -467,7 +507,7 @@ const buildBatchFileMovePlan = async ({
 }: {
   parent: ClaimedStorageMutation;
   itemId: string;
-  destination: { id: string };
+  destination: { id: string; isLockedRoot: boolean };
   destinationKey: string;
   storagePaths: WorkerStoragePaths;
 }) => {
@@ -498,10 +538,21 @@ const buildBatchFileMovePlan = async ({
       select: { id: true },
     }),
   ]);
-  if ([fileConflict, folderConflict].some(Boolean)) {
+  const conflict = [fileConflict, folderConflict].some(Boolean);
+  if (conflict && !destination.isLockedRoot) {
     throw new Error("FILE_NAME_CONFLICT");
   }
-  const targetKey = path.posix.join(destinationKey, file.originalName);
+  const name = conflict
+    ? await freeLockedName(
+        parent.ownerUserId,
+        destination.id,
+        file.originalName,
+        {
+          keepExtension: true,
+        },
+      )
+    : file.originalName;
+  const targetKey = path.posix.join(destinationKey, name);
   const checksum = await resolveBatchFileChecksum(storagePaths.filesRoot, file);
   return {
     operations: [
@@ -514,6 +565,7 @@ const buildBatchFileMovePlan = async ({
           folderId: destination.id,
           storageKey: targetKey,
           contentChecksum: checksum ?? null,
+          ...(name !== file.originalName ? { originalName: name } : {}),
         },
       },
     ],
@@ -536,8 +588,13 @@ const buildBatchFileMovePlan = async ({
         beforeJson: {
           folderId: file.folderId,
           storageKey: file.storageKey,
+          originalName: file.originalName,
         },
-        afterJson: { folderId: destination.id, storageKey: targetKey },
+        afterJson: {
+          folderId: destination.id,
+          storageKey: targetKey,
+          originalName: name,
+        },
       },
     ],
   };
@@ -634,7 +691,7 @@ const buildBatchFolderMovePlan = async ({
 }: {
   parent: ClaimedStorageMutation;
   itemId: string;
-  destination: { id: string; storageRevision: number };
+  destination: { id: string; storageRevision: number; isLockedRoot: boolean };
   destinationKey: string;
   layout: Awaited<ReturnType<typeof buildFolderKeyResolver>>;
   storagePaths: WorkerStoragePaths;
@@ -645,6 +702,7 @@ const buildBatchFolderMovePlan = async ({
     [
       !folder,
       folder?.isFilesRoot,
+      folder?.isLockedRoot,
       folder?.deletedAt,
       folder?.id === destination.id,
     ].some(Boolean)
@@ -674,11 +732,17 @@ const buildBatchFolderMovePlan = async ({
       select: { id: true },
     }),
   ]);
-  if ([folderConflict, fileConflict].some(Boolean)) {
+  const conflict = [folderConflict, fileConflict].some(Boolean);
+  if (conflict && !destination.isLockedRoot) {
     throw new Error("FOLDER_NAME_CONFLICT");
   }
+  const name = conflict
+    ? await freeLockedName(parent.ownerUserId, destination.id, folder!.name, {
+        keepExtension: false,
+      })
+    : folder!.name;
   const sourceKey = layout.resolve(folder!.id);
-  const targetKey = path.posix.join(destinationKey, folder!.name);
+  const targetKey = path.posix.join(destinationKey, name);
   const files = await prisma.file.findMany({
     where: {
       ownerUserId: parent.ownerUserId,
@@ -727,7 +791,10 @@ const buildBatchFolderMovePlan = async ({
         entityType: "folder" as const,
         entityId: folder!.id,
         preRevision: folder!.storageRevision,
-        data: { parentId: destination.id },
+        data: {
+          parentId: destination.id,
+          ...(name !== folder!.name ? { name } : {}),
+        },
       },
     ],
     steps: [
@@ -745,8 +812,8 @@ const buildBatchFolderMovePlan = async ({
         entityId: folder!.id,
         preRevision: folder!.storageRevision,
         postRevision: folder!.storageRevision + 1,
-        beforeJson: { parentId: folder!.parentId },
-        afterJson: { parentId: destination.id },
+        beforeJson: { parentId: folder!.parentId, name: folder!.name },
+        afterJson: { parentId: destination.id, name },
       },
       ...descendants.map((descendant) => ({
         entityType: "folder" as const,

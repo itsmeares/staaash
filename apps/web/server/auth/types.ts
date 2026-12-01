@@ -6,6 +6,7 @@ export type UserPreferences = {
   showUpdateNotifications: boolean;
   showFolderPreviews: boolean;
   showPinsInSidebar: boolean;
+  showLockedInSidebar: boolean;
   startPage: string;
   defaultView: string;
   clockFormat: string;
@@ -69,6 +70,8 @@ export type AuthSession = {
   deviceSessionId: string | null;
   /** Set for an API key made in Settings. */
   key: SessionKey | null;
+  /** Until when this browser may open Locked. */
+  lockedUntil?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   user: AuthUser;

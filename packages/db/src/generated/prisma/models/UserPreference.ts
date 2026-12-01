@@ -35,6 +35,7 @@ export type UserPreferenceMinAggregateOutputType = {
   defaultView: string | null
   clockFormat: string | null
   showPinsInSidebar: boolean | null
+  showLockedInSidebar: boolean | null
   onboardingCompletedAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -51,6 +52,7 @@ export type UserPreferenceMaxAggregateOutputType = {
   defaultView: string | null
   clockFormat: string | null
   showPinsInSidebar: boolean | null
+  showLockedInSidebar: boolean | null
   onboardingCompletedAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
@@ -67,6 +69,7 @@ export type UserPreferenceCountAggregateOutputType = {
   defaultView: number
   clockFormat: number
   showPinsInSidebar: number
+  showLockedInSidebar: number
   onboardingCompletedAt: number
   createdAt: number
   updatedAt: number
@@ -85,6 +88,7 @@ export type UserPreferenceMinAggregateInputType = {
   defaultView?: true
   clockFormat?: true
   showPinsInSidebar?: true
+  showLockedInSidebar?: true
   onboardingCompletedAt?: true
   createdAt?: true
   updatedAt?: true
@@ -101,6 +105,7 @@ export type UserPreferenceMaxAggregateInputType = {
   defaultView?: true
   clockFormat?: true
   showPinsInSidebar?: true
+  showLockedInSidebar?: true
   onboardingCompletedAt?: true
   createdAt?: true
   updatedAt?: true
@@ -117,6 +122,7 @@ export type UserPreferenceCountAggregateInputType = {
   defaultView?: true
   clockFormat?: true
   showPinsInSidebar?: true
+  showLockedInSidebar?: true
   onboardingCompletedAt?: true
   createdAt?: true
   updatedAt?: true
@@ -206,6 +212,7 @@ export type UserPreferenceGroupByOutputType = {
   defaultView: string
   clockFormat: string
   showPinsInSidebar: boolean
+  showLockedInSidebar: boolean
   onboardingCompletedAt: Date | null
   createdAt: Date
   updatedAt: Date
@@ -243,6 +250,7 @@ export type UserPreferenceWhereInput = {
   defaultView?: Prisma.StringFilter<"UserPreference"> | string
   clockFormat?: Prisma.StringFilter<"UserPreference"> | string
   showPinsInSidebar?: Prisma.BoolFilter<"UserPreference"> | boolean
+  showLockedInSidebar?: Prisma.BoolFilter<"UserPreference"> | boolean
   onboardingCompletedAt?: Prisma.DateTimeNullableFilter<"UserPreference"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"UserPreference"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"UserPreference"> | Date | string
@@ -260,6 +268,7 @@ export type UserPreferenceOrderByWithRelationInput = {
   defaultView?: Prisma.SortOrder
   clockFormat?: Prisma.SortOrder
   showPinsInSidebar?: Prisma.SortOrder
+  showLockedInSidebar?: Prisma.SortOrder
   onboardingCompletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -280,6 +289,7 @@ export type UserPreferenceWhereUniqueInput = Prisma.AtLeast<{
   defaultView?: Prisma.StringFilter<"UserPreference"> | string
   clockFormat?: Prisma.StringFilter<"UserPreference"> | string
   showPinsInSidebar?: Prisma.BoolFilter<"UserPreference"> | boolean
+  showLockedInSidebar?: Prisma.BoolFilter<"UserPreference"> | boolean
   onboardingCompletedAt?: Prisma.DateTimeNullableFilter<"UserPreference"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"UserPreference"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"UserPreference"> | Date | string
@@ -297,6 +307,7 @@ export type UserPreferenceOrderByWithAggregationInput = {
   defaultView?: Prisma.SortOrder
   clockFormat?: Prisma.SortOrder
   showPinsInSidebar?: Prisma.SortOrder
+  showLockedInSidebar?: Prisma.SortOrder
   onboardingCompletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -319,6 +330,7 @@ export type UserPreferenceScalarWhereWithAggregatesInput = {
   defaultView?: Prisma.StringWithAggregatesFilter<"UserPreference"> | string
   clockFormat?: Prisma.StringWithAggregatesFilter<"UserPreference"> | string
   showPinsInSidebar?: Prisma.BoolWithAggregatesFilter<"UserPreference"> | boolean
+  showLockedInSidebar?: Prisma.BoolWithAggregatesFilter<"UserPreference"> | boolean
   onboardingCompletedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"UserPreference"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"UserPreference"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"UserPreference"> | Date | string
@@ -334,6 +346,7 @@ export type UserPreferenceCreateInput = {
   defaultView?: string
   clockFormat?: string
   showPinsInSidebar?: boolean
+  showLockedInSidebar?: boolean
   onboardingCompletedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -351,6 +364,7 @@ export type UserPreferenceUncheckedCreateInput = {
   defaultView?: string
   clockFormat?: string
   showPinsInSidebar?: boolean
+  showLockedInSidebar?: boolean
   onboardingCompletedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -366,6 +380,7 @@ export type UserPreferenceUpdateInput = {
   defaultView?: Prisma.StringFieldUpdateOperationsInput | string
   clockFormat?: Prisma.StringFieldUpdateOperationsInput | string
   showPinsInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  showLockedInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
   onboardingCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -383,6 +398,7 @@ export type UserPreferenceUncheckedUpdateInput = {
   defaultView?: Prisma.StringFieldUpdateOperationsInput | string
   clockFormat?: Prisma.StringFieldUpdateOperationsInput | string
   showPinsInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  showLockedInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
   onboardingCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -399,6 +415,7 @@ export type UserPreferenceCreateManyInput = {
   defaultView?: string
   clockFormat?: string
   showPinsInSidebar?: boolean
+  showLockedInSidebar?: boolean
   onboardingCompletedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -414,6 +431,7 @@ export type UserPreferenceUpdateManyMutationInput = {
   defaultView?: Prisma.StringFieldUpdateOperationsInput | string
   clockFormat?: Prisma.StringFieldUpdateOperationsInput | string
   showPinsInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  showLockedInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
   onboardingCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -430,6 +448,7 @@ export type UserPreferenceUncheckedUpdateManyInput = {
   defaultView?: Prisma.StringFieldUpdateOperationsInput | string
   clockFormat?: Prisma.StringFieldUpdateOperationsInput | string
   showPinsInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  showLockedInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
   onboardingCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -451,6 +470,7 @@ export type UserPreferenceCountOrderByAggregateInput = {
   defaultView?: Prisma.SortOrder
   clockFormat?: Prisma.SortOrder
   showPinsInSidebar?: Prisma.SortOrder
+  showLockedInSidebar?: Prisma.SortOrder
   onboardingCompletedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -467,6 +487,7 @@ export type UserPreferenceMaxOrderByAggregateInput = {
   defaultView?: Prisma.SortOrder
   clockFormat?: Prisma.SortOrder
   showPinsInSidebar?: Prisma.SortOrder
+  showLockedInSidebar?: Prisma.SortOrder
   onboardingCompletedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -483,6 +504,7 @@ export type UserPreferenceMinOrderByAggregateInput = {
   defaultView?: Prisma.SortOrder
   clockFormat?: Prisma.SortOrder
   showPinsInSidebar?: Prisma.SortOrder
+  showLockedInSidebar?: Prisma.SortOrder
   onboardingCompletedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
@@ -530,6 +552,7 @@ export type UserPreferenceCreateWithoutUserInput = {
   defaultView?: string
   clockFormat?: string
   showPinsInSidebar?: boolean
+  showLockedInSidebar?: boolean
   onboardingCompletedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -545,6 +568,7 @@ export type UserPreferenceUncheckedCreateWithoutUserInput = {
   defaultView?: string
   clockFormat?: string
   showPinsInSidebar?: boolean
+  showLockedInSidebar?: boolean
   onboardingCompletedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -576,6 +600,7 @@ export type UserPreferenceUpdateWithoutUserInput = {
   defaultView?: Prisma.StringFieldUpdateOperationsInput | string
   clockFormat?: Prisma.StringFieldUpdateOperationsInput | string
   showPinsInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  showLockedInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
   onboardingCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -591,6 +616,7 @@ export type UserPreferenceUncheckedUpdateWithoutUserInput = {
   defaultView?: Prisma.StringFieldUpdateOperationsInput | string
   clockFormat?: Prisma.StringFieldUpdateOperationsInput | string
   showPinsInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  showLockedInSidebar?: Prisma.BoolFieldUpdateOperationsInput | boolean
   onboardingCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -609,6 +635,7 @@ export type UserPreferenceSelect<ExtArgs extends runtime.Types.Extensions.Intern
   defaultView?: boolean
   clockFormat?: boolean
   showPinsInSidebar?: boolean
+  showLockedInSidebar?: boolean
   onboardingCompletedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -626,6 +653,7 @@ export type UserPreferenceSelectCreateManyAndReturn<ExtArgs extends runtime.Type
   defaultView?: boolean
   clockFormat?: boolean
   showPinsInSidebar?: boolean
+  showLockedInSidebar?: boolean
   onboardingCompletedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -643,6 +671,7 @@ export type UserPreferenceSelectUpdateManyAndReturn<ExtArgs extends runtime.Type
   defaultView?: boolean
   clockFormat?: boolean
   showPinsInSidebar?: boolean
+  showLockedInSidebar?: boolean
   onboardingCompletedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
@@ -660,12 +689,13 @@ export type UserPreferenceSelectScalar = {
   defaultView?: boolean
   clockFormat?: boolean
   showPinsInSidebar?: boolean
+  showLockedInSidebar?: boolean
   onboardingCompletedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type UserPreferenceOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "theme" | "timeZone" | "showUpdateNotifications" | "showFolderPreviews" | "startPage" | "defaultView" | "clockFormat" | "showPinsInSidebar" | "onboardingCompletedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["userPreference"]>
+export type UserPreferenceOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "theme" | "timeZone" | "showUpdateNotifications" | "showFolderPreviews" | "startPage" | "defaultView" | "clockFormat" | "showPinsInSidebar" | "showLockedInSidebar" | "onboardingCompletedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["userPreference"]>
 export type UserPreferenceInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }
@@ -704,6 +734,10 @@ export type $UserPreferencePayload<ExtArgs extends runtime.Types.Extensions.Inte
      * Pinned favorites also listed in the sidebar and the phone's More sheet.
      */
     showPinsInSidebar: boolean
+    /**
+     * Locked in the sidebar and the phone's More sheet; off leaves it in Settings.
+     */
+    showLockedInSidebar: boolean
     onboardingCompletedAt: Date | null
     createdAt: Date
     updatedAt: Date
@@ -1141,6 +1175,7 @@ export interface UserPreferenceFieldRefs {
   readonly defaultView: Prisma.FieldRef<"UserPreference", 'String'>
   readonly clockFormat: Prisma.FieldRef<"UserPreference", 'String'>
   readonly showPinsInSidebar: Prisma.FieldRef<"UserPreference", 'Boolean'>
+  readonly showLockedInSidebar: Prisma.FieldRef<"UserPreference", 'Boolean'>
   readonly onboardingCompletedAt: Prisma.FieldRef<"UserPreference", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"UserPreference", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"UserPreference", 'DateTime'>

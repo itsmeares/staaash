@@ -1,5 +1,20 @@
 import type { FileSummary, FolderSummary } from "./types";
 
+/** What people see in place of that name. */
+export const LOCKED_LABEL = "Locked";
+
+/** Locked has its own pages, so its folders and files open there. */
+export const folderHref = (
+  folder: Pick<FolderSummary, "id" | "isFilesRoot" | "isLockedRoot" | "locked">,
+) => {
+  if (folder.isFilesRoot) return "/files";
+  if (folder.isLockedRoot) return "/locked";
+  return `${folder.locked ? "/locked" : "/files"}/f/${folder.id}`;
+};
+
+export const fileViewHref = (file: Pick<FileSummary, "id" | "locked">) =>
+  `${file.locked ? "/locked" : "/files"}/view/${file.id}`;
+
 export const buildFolderMap = (folders: FolderSummary[]) =>
   new Map(folders.map((folder) => [folder.id, folder]));
 
@@ -19,6 +34,11 @@ export const buildFolderPathLabel = ({
 
   while (current && !seen.has(current.id)) {
     seen.add(current.id);
+    if (current.isLockedRoot) {
+      names.unshift(LOCKED_LABEL);
+      reachedRoot = true;
+      break;
+    }
     names.unshift(current.name);
 
     if (current.id === filesRoot.id) {
@@ -30,7 +50,7 @@ export const buildFolderPathLabel = ({
   }
 
   if (!reachedRoot) {
-    names.unshift(filesRoot.name);
+    names.unshift(folder.locked ? LOCKED_LABEL : filesRoot.name);
   }
 
   return names.join(" / ");

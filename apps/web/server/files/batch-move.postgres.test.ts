@@ -115,6 +115,7 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
   );
 
   const { mutationId } = await startBatchMove({
+    access: { lockedOpen: false, browser: true },
     ownerUserId: user.id,
     idempotencyKey: randomUUID(),
     request: {
@@ -218,6 +219,7 @@ it("gives up on a move that can never start and frees its items", async () => {
     data: { ownerUserId: user.id, name: "Elsewhere", parentId: root.id },
   });
   const { mutationId } = await startBatchMove({
+    access: { lockedOpen: false, browser: true },
     ownerUserId: user.id,
     idempotencyKey: randomUUID(),
     request: {
@@ -405,6 +407,7 @@ it("refuses a move claim whose paths changed before its locks were taken", async
     data: { ownerUserId: user.id, name: "Target", parentId: root.id },
   });
   const { mutationId } = await startBatchMove({
+    access: { lockedOpen: false, browser: true },
     ownerUserId: user.id,
     idempotencyKey: randomUUID(),
     request: {

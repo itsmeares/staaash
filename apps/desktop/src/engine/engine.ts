@@ -486,6 +486,9 @@ export class SyncEngine {
           } else if (pairId && change.kind === "restored") {
             this.store.setMeta(`ready:${pairId}`, null);
           }
+          if (change.kind === "deleted" && change.reason === "locked") {
+            this.store.markLockedAway(this.tree.subtree(change.itemId));
+          }
           const folder = this.tree.apply(change);
           if (folder) reveal.push(folder);
         }

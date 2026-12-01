@@ -122,7 +122,13 @@ const rootOf = async (session: Session) => {
   const root = folderId
     ? await repo.findFolderById(folderId)
     : await repo.findFilesRoot!(session.user.id);
-  if (!root || root.deletedAt || root.ownerUserId !== session.user.id) {
+  // A key never opens Locked, so a folder moved there counts as gone.
+  if (
+    !root ||
+    root.deletedAt ||
+    root.locked ||
+    root.ownerUserId !== session.user.id
+  ) {
     throw new ToolError(
       "This key's folder is gone or in the trash. Make a new key in Staaash Settings.",
     );
@@ -142,7 +148,8 @@ const lookUp = async (root: FolderSummary, path: string): Promise<Found> => {
             name,
           })
         : null;
-    if (!next) throw new ToolError(`Nothing is at ${path}.`);
+    if (!next || next.item.locked)
+      throw new ToolError(`Nothing is at ${path}.`);
     found = next;
   }
   return found;

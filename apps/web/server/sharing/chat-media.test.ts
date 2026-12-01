@@ -29,6 +29,7 @@ const file: FileSummary = {
   ownerStorageId: "member",
   folderId: null,
   viewerKind: "video",
+  locked: false,
   mimeType: "video/mp4",
   sizeBytes: 1_000_000_000,
   deletedAt: null,

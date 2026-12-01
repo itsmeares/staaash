@@ -71,6 +71,10 @@ const SCHEMA = `
     id INTEGER PRIMARY KEY AUTOINCREMENT, pairId TEXT NOT NULL,
     rel TEXT NOT NULL, copyRel TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS locked_away (
+    pairId TEXT NOT NULL, rel TEXT NOT NULL, type TEXT NOT NULL,
+    ino TEXT NOT NULL, PRIMARY KEY (pairId, rel)
+  );
 `;
 
 /**
@@ -269,7 +273,7 @@ export class Store {
   forgetPairsExcept(pairIds: string[]) {
     const kept = new Set(pairIds);
     const known = new Set<string>();
-    for (const table of ["base", "upload", "conflict"]) {
+    for (const table of ["base", "upload", "conflict", "locked_away"]) {
       for (const row of this.db
         .prepare(`SELECT DISTINCT pairId FROM ${table}`)
         .all() as { pairId: string }[]) {
@@ -299,10 +303,31 @@ export class Store {
   // server has cancelled it, or its session keeps disk space reserved.
   clearPair(pairId: string) {
     this.transaction(() => {
-      for (const table of ["base", "conflict"]) {
+      for (const table of ["base", "conflict", "locked_away"]) {
         this.db.prepare(`DELETE FROM ${table} WHERE pairId = ?`).run(pairId);
       }
     });
+  }
+
+  /** Synced items whose server copy went into Locked, by their server ids. */
+  markLockedAway(remoteIds: string[]) {
+    const statement = this.db.prepare(
+      `INSERT OR REPLACE INTO locked_away (pairId, rel, type, ino)
+        SELECT pairId, rel, type, ino FROM base WHERE remoteId = ?`,
+    );
+    for (const id of remoteIds) statement.run(id);
+  }
+
+  lockedAway(pairId: string) {
+    return this.db
+      .prepare("SELECT rel, type, ino FROM locked_away WHERE pairId = ?")
+      .all(pairId) as Pick<BaseEntry, "rel" | "type" | "ino">[];
+  }
+
+  forgetLockedAway(pairId: string, rel: string) {
+    this.db
+      .prepare("DELETE FROM locked_away WHERE pairId = ? AND rel = ?")
+      .run(pairId, rel);
   }
 
   pendingUploads() {

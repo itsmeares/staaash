@@ -17,6 +17,8 @@ export type StorageChangeKind =
 type ItemState = {
   type: "file" | "folder";
   id: string;
+  /** Inside Locked, which the change feed never shows. */
+  locked: boolean;
   parentId: string | null;
   name: string;
   path: string;
@@ -82,6 +84,7 @@ export const readStorageItemSnapshot = async (
       select: {
         id: true,
         folderId: true,
+        folder: { select: { locked: true } },
         originalName: true,
         deletedAt: true,
         sizeBytes: true,
@@ -96,6 +99,7 @@ export const readStorageItemSnapshot = async (
         id: true,
         parentId: true,
         name: true,
+        locked: true,
         deletedAt: true,
         storageRevision: true,
       },
@@ -112,6 +116,7 @@ export const readStorageItemSnapshot = async (
     snapshot.set(keyOf("folder", folder.id), {
       type: "folder",
       id: folder.id,
+      locked: folder.locked,
       parentId: folder.parentId,
       name: folder.name,
       path: paths.get(folder.id) ?? folder.name,
@@ -126,6 +131,7 @@ export const readStorageItemSnapshot = async (
     snapshot.set(keyOf("file", file.id), {
       type: "file",
       id: file.id,
+      locked: file.folder?.locked ?? false,
       parentId: file.folderId,
       name: file.originalName,
       path: join(
@@ -172,7 +178,25 @@ const kindOf = (
   return null;
 };
 
-/** Appends one change per top-level item the mutation touched. */
+/**
+ * Nothing inside Locked reaches the change feed. Going in reads as a delete
+ * with reason "locked", so a device stops syncing the item without uploading
+ * its copy again. Coming out reads as a move from nowhere.
+ */
+const lockedTransition = (
+  before: ItemState | undefined,
+  after: ItemState | undefined,
+) => {
+  if (!before?.locked && !after?.locked) return "outside";
+  if (before && after && !before.locked && !before.deletedAt) return "entered";
+  if (before && after && !after.locked && !after.deletedAt) return "left";
+  return "inside";
+};
+
+/**
+ * Appends one change per top-level item the mutation touched. Returns
+ * whether anything went into Locked.
+ */
 export const appendStorageChanges = async (
   tx: Prisma.TransactionClient,
   {
@@ -189,29 +213,53 @@ export const appendStorageChanges = async (
 ) => {
   const after = await readStorageItemSnapshot(tx, mutationId, only);
   const kinds = new Map<string, StorageChangeKind>();
+  const transitions = new Map<string, "entered" | "left">();
   for (const key of new Set([...before.keys(), ...after.keys()])) {
-    const kind = kindOf(before.get(key), after.get(key));
-    if (kind) kinds.set(key, kind);
+    const transition = lockedTransition(before.get(key), after.get(key));
+    if (transition === "inside") continue;
+    if (transition === "outside") {
+      const kind = kindOf(before.get(key), after.get(key));
+      if (kind) kinds.set(key, kind);
+      continue;
+    }
+    transitions.set(key, transition);
+    kinds.set(key, transition === "entered" ? "deleted" : "moved");
   }
   // A child that moved, trashed, restored, or vanished with its folder is
-  // covered by the folder's entry.
-  const coveredByParent = (
-    kind: StorageChangeKind,
-    previous: ItemState | undefined,
-    current: ItemState,
-  ) =>
-    kind !== "created" &&
-    kind !== "updated" &&
-    previous?.parentId === current.parentId &&
-    kinds.get(keyOf("folder", current.parentId ?? "")) === kind;
-  const changes = [...kinds].flatMap(([key, kind]) => {
+  // covered by the folder's entry; so is a child that went in or out of
+  // Locked with it.
+  const coveredByParent = (key: string, kind: StorageChangeKind) => {
     const previous = before.get(key);
     const current = after.get(key) ?? previous!;
-    return coveredByParent(kind, previous, current)
-      ? []
-      : [{ kind, previous, current }];
+    const parentKey = keyOf("folder", current.parentId ?? "");
+    return (
+      kind !== "created" &&
+      kind !== "updated" &&
+      previous?.parentId === current.parentId &&
+      kinds.get(parentKey) === kind &&
+      transitions.get(parentKey) === transitions.get(key)
+    );
+  };
+  const changes = [...kinds].flatMap(([key, kind]) => {
+    if (coveredByParent(key, kind)) return [];
+    const transition = transitions.get(key);
+    // A device only ever knew the item outside Locked.
+    const current =
+      transition === "entered"
+        ? before.get(key)!
+        : (after.get(key) ?? before.get(key)!);
+    const previous = transition ? undefined : before.get(key);
+    return [
+      {
+        kind,
+        previous,
+        current,
+        reason: transition === "entered" ? "locked" : null,
+      },
+    ];
   });
-  if (changes.length === 0) return;
+  const enteredLocked = [...transitions.values()].includes("entered");
+  if (changes.length === 0) return enteredLocked;
   // Parents come before their children, so a client can apply entries in order.
   changes.sort(
     (a, b) =>
@@ -226,7 +274,7 @@ export const appendStorageChanges = async (
   });
   const inserted = await tx.storageChange.createManyAndReturn({
     select: { seq: true },
-    data: changes.map(({ kind, previous, current }) => ({
+    data: changes.map(({ kind, previous, current, reason }) => ({
       ownerUserId,
       mutationId,
       kind,
@@ -246,6 +294,7 @@ export const appendStorageChanges = async (
       storageRevision: current.storageRevision,
       clientModifiedAt: current.clientModifiedAt,
       originDeviceId: mutation?.originDeviceId ?? null,
+      reason,
     })),
   });
   const latestSeq = inserted.reduce(
@@ -253,6 +302,24 @@ export const appendStorageChanges = async (
     0n,
   );
   await tx.$executeRaw`SELECT pg_notify(${STORAGE_CHANGES_CHANNEL}, ${JSON.stringify({ ownerUserId, latestSeq: String(latestSeq) })})`;
+  return enteredLocked;
+};
+
+/**
+ * Locked keeps no share links, favorites, or recent history, so nothing
+ * outside it names what went in. Runs in the same commit as the move.
+ */
+export const forgetLockedItems = async (
+  tx: Prisma.TransactionClient,
+  ownerUserId: string,
+) => {
+  const lockedFolders = Prisma.sql`SELECT id FROM "Folder" WHERE "ownerUserId" = ${ownerUserId} AND locked`;
+  const lockedFiles = Prisma.sql`SELECT f.id FROM "File" f JOIN "Folder" parent ON parent.id = f."folderId" WHERE f."ownerUserId" = ${ownerUserId} AND parent.locked`;
+  await tx.$executeRaw`DELETE FROM "ShareLink" WHERE "createdByUserId" = ${ownerUserId} AND ("folderId" IN (${lockedFolders}) OR "fileId" IN (${lockedFiles}))`;
+  await tx.$executeRaw`DELETE FROM "FavoriteFolder" WHERE "userId" = ${ownerUserId} AND "folderId" IN (${lockedFolders})`;
+  await tx.$executeRaw`DELETE FROM "FavoriteFile" WHERE "userId" = ${ownerUserId} AND "fileId" IN (${lockedFiles})`;
+  await tx.$executeRaw`DELETE FROM "RecentFolder" WHERE "userId" = ${ownerUserId} AND "folderId" IN (${lockedFolders})`;
+  await tx.$executeRaw`DELETE FROM "RecentFile" WHERE "userId" = ${ownerUserId} AND "fileId" IN (${lockedFiles})`;
 };
 
 type ChangeClient = Pick<Prisma.TransactionClient, "storageChange">;
@@ -362,7 +429,7 @@ export const readStorageSnapshotPage = async (
 ) => {
   const root = await tx.folder.findFirst({
     where: folderId
-      ? { id: folderId, ownerUserId }
+      ? { id: folderId, ownerUserId, locked: false }
       : { ownerUserId, isFilesRoot: true },
     select: { id: true, deletedAt: true },
   });
@@ -419,7 +486,7 @@ export const readStorageSnapshotPage = async (
         CASE WHEN tree.path = '' THEN f.name ELSE tree.path || '/' || f.name END,
         tree.depth + 1
       FROM "Folder" f JOIN tree ON f."parentId" = tree.id
-      WHERE f."deletedAt" IS NULL AND f."ownerUserId" = ${ownerUserId} AND tree.depth < 1000
+      WHERE f."deletedAt" IS NULL AND NOT f.locked AND f."ownerUserId" = ${ownerUserId} AND tree.depth < 1000
     ), items AS (
       SELECT 'folder' AS type, f.id, f."parentId", f.name, tree.path,
         NULL::bigint AS "sizeBytes", NULL::text AS "contentChecksum",
