@@ -298,6 +298,8 @@ function useParts(
   // State lags a render behind, and scrolling asks many times per frame.
   const loading = useRef(false);
   const retryLast = useRef(() => {});
+  // Read by scroll events, which can arrive before a failure renders.
+  const failed = useRef(false);
   const full = isFull(range);
 
   const load = async (
@@ -306,6 +308,7 @@ function useParts(
   ) => {
     if (loading.current || status === "changed") return;
     loading.current = true;
+    failed.current = false;
     setStatus("loading");
     try {
       const part = await fetchPart(contentHref, request);
@@ -314,6 +317,7 @@ function useParts(
       setStatus(same ? "idle" : "changed");
     } catch {
       retryLast.current = () => void load(request, apply);
+      failed.current = true;
       setStatus("failed");
     } finally {
       loading.current = false;
@@ -354,7 +358,8 @@ function useParts(
     });
   const onNearEdge = (edge: "top" | "bottom") => {
     const { start, end } = held.current;
-    if (isFull({ start, end }) || status === "failed") return;
+    // After a failure only Try again loads, so the failed request is kept.
+    if (isFull({ start, end }) || failed.current) return;
     if (edge === "bottom" && end < size) void loadMore();
     if (edge === "top" && start > 0) void loadEarlier();
   };
