@@ -580,32 +580,33 @@ for (const [name, lines] of [
       ).toBeVisible();
   });
 
-test("finds and copies text far past the screen in a 50,000-line file", async ({
-  page,
-  context,
-}) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  // CRLF, which the view stores as "\n" and Copy must give back.
-  const text = numberedLines(50_000).replaceAll("\n", "\r\n");
-  const viewer = await openText(page, "Huge log.txt", text);
+test(
+  "finds and copies text far past the screen in a 50,000-line file",
+  { tag: "@smoke" },
+  async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    // CRLF, which the view stores as "\n" and Copy must give back.
+    const text = numberedLines(50_000).replaceAll("\n", "\r\n");
+    const viewer = await openText(page, "Huge log.txt", text);
 
-  await page.keyboard.press("ControlOrMeta+f");
-  const find = viewer.getByLabel("Find in file");
-  await find.fill("line 49990");
-  await expect(viewer.getByText("1 of 1", { exact: true })).toBeVisible();
-  await expect(
-    viewer.getByText("line 49990", { exact: true }),
-  ).toBeInViewport();
+    await page.keyboard.press("ControlOrMeta+f");
+    const find = viewer.getByLabel("Find in file");
+    await find.fill("line 49990");
+    await expect(viewer.getByText("1 of 1", { exact: true })).toBeVisible();
+    await expect(
+      viewer.getByText("line 49990", { exact: true }),
+    ).toBeInViewport();
 
-  // Escape closes find, not the viewer.
-  await find.press("Escape");
-  await expect(find).toBeHidden();
-  await expect(viewer).toBeVisible();
+    // Escape closes find, not the viewer.
+    await find.press("Escape");
+    await expect(find).toBeHidden();
+    await expect(viewer).toBeVisible();
 
-  await viewer.getByRole("button", { name: "Copy", exact: true }).click();
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied === text).toBe(true);
-});
+    await viewer.getByRole("button", { name: "Copy", exact: true }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied === text).toBe(true);
+  },
+);
 
 test("Try again opens a file whose first part failed", async ({ page }) => {
   await page.goto("/files");
@@ -644,41 +645,45 @@ test("loads the rest when the text is too short to scroll", async ({
   await expect(status).toBeHidden();
 });
 
-test("find steps through matches in any case and wraps around", async ({
-  page,
-}) => {
-  // "İ" lowercases to two characters; the matches after it must not shift.
-  const viewer = await openText(
-    page,
-    "Fruit.txt",
-    "Apple\nİ apple pie ας\nno match\nAPPLE and apple\nΟΔΟΣ\n",
-  );
-  await page.keyboard.press("ControlOrMeta+f");
-  const find = viewer.getByLabel("Find in file");
-  await find.fill("apple");
-  const count = (text: string) =>
-    expect(viewer.getByText(text, { exact: true })).toBeVisible();
-  const marks = viewer.locator(".cm-searchMatch");
-  await count("1 of 4");
-  // Every match is marked, and the current one stands out.
-  await expect(marks).toHaveCount(4);
-  await expect(viewer.locator(".cm-searchMatch-selected")).toHaveText("Apple");
-  await find.press("Enter");
-  await count("2 of 4");
-  await find.press("Enter");
-  await find.press("Enter");
-  await count("4 of 4");
-  await find.press("Enter");
-  await count("1 of 4");
-  await find.press("Shift+Enter");
-  await count("4 of 4");
-  await find.fill("pear");
-  await count("No matches");
-  // A final sigma is written "ς", but still matches "Σ".
-  await find.fill("Σ");
-  await count("1 of 2");
-  await expect(marks).toHaveText(["ς", "Σ"]);
-});
+test(
+  "find steps through matches in any case and wraps around",
+  { tag: "@smoke" },
+  async ({ page }) => {
+    // "İ" lowercases to two characters; the matches after it must not shift.
+    const viewer = await openText(
+      page,
+      "Fruit.txt",
+      "Apple\nİ apple pie ας\nno match\nAPPLE and apple\nΟΔΟΣ\n",
+    );
+    await page.keyboard.press("ControlOrMeta+f");
+    const find = viewer.getByLabel("Find in file");
+    await find.fill("apple");
+    const count = (text: string) =>
+      expect(viewer.getByText(text, { exact: true })).toBeVisible();
+    const marks = viewer.locator(".cm-searchMatch");
+    await count("1 of 4");
+    // Every match is marked, and the current one stands out.
+    await expect(marks).toHaveCount(4);
+    await expect(viewer.locator(".cm-searchMatch-selected")).toHaveText(
+      "Apple",
+    );
+    await find.press("Enter");
+    await count("2 of 4");
+    await find.press("Enter");
+    await find.press("Enter");
+    await count("4 of 4");
+    await find.press("Enter");
+    await count("1 of 4");
+    await find.press("Shift+Enter");
+    await count("4 of 4");
+    await find.fill("pear");
+    await count("No matches");
+    // A final sigma is written "ς", but still matches "Σ".
+    await find.fill("Σ");
+    await count("1 of 2");
+    await expect(marks).toHaveText(["ς", "Σ"]);
+  },
+);
 
 /**
  * Serves the file's content from the test, so it can be larger than the
@@ -712,45 +717,51 @@ for (const [ending, eol] of [
   ["LF", "\n"],
   ["CRLF", "\r\n"],
 ] as const)
-  test(`loads a 6 MB ${ending} file as it scrolls, from the start or the end`, async ({
-    page,
-  }) => {
-    const lines = 500_000;
-    const file = Buffer.from(numberedLines(lines).replaceAll("\n", eol));
-    await serveText(page, file);
-    const viewer = await openText(page, "Big log.txt", "small");
-    const status = statusBar(viewer);
+  test(
+    `loads a 6 MB ${ending} file as it scrolls, from the start or the end`,
+    { tag: ending === "LF" ? "@smoke" : [] },
+    async ({ page }) => {
+      const lines = 500_000;
+      const file = Buffer.from(numberedLines(lines).replaceAll("\n", eol));
+      await serveText(page, file);
+      const viewer = await openText(page, "Big log.txt", "small");
+      const status = statusBar(viewer);
 
-    await expect(status).toHaveText(/^First 4\.0 MB of \d\.\d MB$/);
-    await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
-    await scrollText(viewer, "bottom");
-    // The rest arrives, so the whole file is loaded and the bar goes away.
-    await expect(status).toBeHidden();
-    await scrollText(viewer, "bottom");
-    await expect(
-      viewer.getByText(`line ${lines}`, { exact: true }),
-    ).toBeInViewport();
+      await expect(status).toHaveText(/^First 4\.0 MB of \d\.\d MB$/);
+      await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
+      await scrollText(viewer, "bottom");
+      // The rest arrives, so the whole file is loaded and the bar goes away.
+      await expect(status).toBeHidden();
+      await scrollText(viewer, "bottom");
+      await expect(
+        viewer.getByText(`line ${lines}`, { exact: true }),
+      ).toBeInViewport();
 
-    await page.keyboard.press("Escape");
-    await page.getByRole("row").filter({ hasText: "Big log.txt" }).dblclick();
-    await viewer.getByRole("button", { name: "Jump to end" }).click();
-    await expect(status).toHaveText(/^Last 4\.0 MB of/);
-    await expect(
-      viewer.getByText(`line ${lines}`, { exact: true }),
-    ).toBeInViewport();
-    // Lines before the end were never counted, so they carry no numbers.
-    await expect(viewer.locator(".cm-numbered")).toHaveCount(0);
-    // The end view starts at the first whole line of the last 4 MiB.
-    const from = file.indexOf("\n", file.length - 4 * 1024 * 1024) + 1;
-    const firstLine = file.subarray(from, file.indexOf(eol, from)).toString();
-    await scrollText(viewer, "top");
-    await expect(status).toBeHidden();
-    await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
-    // The earlier text arrives above, so the reader stays on their line.
-    await expect(viewer.getByText(firstLine, { exact: true })).toBeInViewport();
-    await scrollText(viewer, "top");
-    await expect(viewer.getByText("line 1", { exact: true })).toBeInViewport();
-  });
+      await page.keyboard.press("Escape");
+      await page.getByRole("row").filter({ hasText: "Big log.txt" }).dblclick();
+      await viewer.getByRole("button", { name: "Jump to end" }).click();
+      await expect(status).toHaveText(/^Last 4\.0 MB of/);
+      await expect(
+        viewer.getByText(`line ${lines}`, { exact: true }),
+      ).toBeInViewport();
+      // Lines before the end were never counted, so they carry no numbers.
+      await expect(viewer.locator(".cm-numbered")).toHaveCount(0);
+      // The end view starts at the first whole line of the last 4 MiB.
+      const from = file.indexOf("\n", file.length - 4 * 1024 * 1024) + 1;
+      const firstLine = file.subarray(from, file.indexOf(eol, from)).toString();
+      await scrollText(viewer, "top");
+      await expect(status).toBeHidden();
+      await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
+      // The earlier text arrives above, so the reader stays on their line.
+      await expect(
+        viewer.getByText(firstLine, { exact: true }),
+      ).toBeInViewport();
+      await scrollText(viewer, "top");
+      await expect(
+        viewer.getByText("line 1", { exact: true }),
+      ).toBeInViewport();
+    },
+  );
 
 test("Try again repeats the jump that failed", async ({ page }) => {
   const lines = 500_000;
