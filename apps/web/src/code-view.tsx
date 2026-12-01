@@ -163,7 +163,18 @@ type Match = { from: number; to: number };
 // query never becomes, so both sides use "σ".
 const foldCase = (text: string) => text.toLowerCase().replaceAll("ς", "σ");
 
-/** Matches in one line of text that starts at pos, from position from on. */
+// Scrolling along one very long line marks it again and again; fold it once.
+let folded = { text: "", lower: "" };
+const foldLine = (text: string) => {
+  if (folded.text !== text) folded = { text, lower: foldCase(text) };
+  return folded.lower;
+};
+
+/**
+ * Matches in one line of text that starts at pos, from position from on.
+ * They are always found from the line start, so a later from keeps the same
+ * matches where they overlap, like "aaa" in a run of "a".
+ */
 function* lineMatches(
   doc: Text,
   fold: string,
@@ -171,7 +182,7 @@ function* lineMatches(
   pos: number,
   from: number,
 ): Generator<Match> {
-  const lower = foldCase(text);
+  const lower = foldLine(text);
   if (lower.length !== text.length) {
     // Folding changed the length, so only CodeMirror maps the positions.
     const cursor = new SearchCursor(
@@ -185,8 +196,8 @@ function* lineMatches(
       if (cursor.value.from >= from) yield { ...cursor.value };
     return;
   }
-  for (let at = lower.indexOf(fold, Math.max(0, from - pos)); at >= 0;) {
-    yield { from: pos + at, to: pos + at + fold.length };
+  for (let at = lower.indexOf(fold); at >= 0;) {
+    if (pos + at >= from) yield { from: pos + at, to: pos + at + fold.length };
     at = lower.indexOf(fold, at + fold.length);
   }
 }
@@ -263,12 +274,16 @@ function markMatches(view: EditorView) {
   const builder = new RangeSetBuilder<Decoration>();
   const fold = foldCase(view.state.field(findQuery));
   const { main } = view.state.selection;
-  for (const range of view.visibleRanges) {
+  let next = 0;
+  for (const { from, to } of view.visibleRanges) {
     if (!fold) break;
-    for (const match of matchesIn(view.state.doc, fold, range.from, range.to)) {
-      if (match.from >= range.to) break;
+    // Starting a match length early also marks one that crosses into view.
+    const start = Math.max(next, from - fold.length + 1);
+    for (const match of matchesIn(view.state.doc, fold, start, to)) {
+      if (match.from >= to) break;
       const selected = match.from === main.from && match.to === main.to;
       builder.add(match.from, match.to, selected ? selectedMark : matchMark);
+      next = match.to;
     }
   }
   return builder.finish();
@@ -411,13 +426,19 @@ export default function CodeView({
     },
     find: (query, step) => {
       const editor = view.current!;
-      if (editor.state.field(findQuery) !== query)
-        editor.dispatch({ effects: setQuery.of(query) });
+      const changed = editor.state.field(findQuery) !== query;
+      if (changed) editor.dispatch({ effects: setQuery.of(query) });
       if (!query) return { index: 0, total: 0, more: false };
       const { doc, selection } = editor.state;
       const fold = foldCase(query);
       if (step === 0) return countMatches(doc, fold, selection.main.from);
-      const target = pickMatch(doc, fold, selection.main, step);
+      // A new query starts at its first match, wherever the old one was.
+      const target = pickMatch(
+        doc,
+        fold,
+        selection.main,
+        changed ? undefined : step,
+      );
       if (!target) return { index: 0, total: 0, more: false };
       editor.dispatch({
         selection: { anchor: target.from, head: target.to },
