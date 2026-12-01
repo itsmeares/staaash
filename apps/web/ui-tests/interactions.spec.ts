@@ -702,8 +702,12 @@ test(
     await find.fill("Σ");
     await count("1 of 2");
     await expect(marks).toHaveText(["ς", "Σ"]);
-    // A long pasted query answers at once.
-    await find.fill(`${"a".repeat(4999)}b`);
+    // A long pasted query answers at once, with many different characters.
+    await find.fill(
+      Array.from({ length: 10_000 }, (_, i) =>
+        String.fromCodePoint(0x4e00 + i),
+      ).join(""),
+    );
     await count("No matches");
   },
 );

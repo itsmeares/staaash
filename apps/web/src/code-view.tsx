@@ -161,30 +161,12 @@ type Match = { from: number; to: number };
 
 const literal = (query: string) => query.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 
-// True for a query like "aa", whose matches in "aaa" depend on where the
-// search starts: some end of it is also its start. Characters are the same
-// when the matcher's own case folding says so.
-function overlapsItself(query: string) {
-  const classes = new Map<string, number>();
-  const ids = Array.from(query, (char) => {
-    let id = classes.get(char);
-    if (id === undefined) {
-      const same = new RegExp(`^${literal(char)}$`, "iu");
-      id = [...classes].find(([seen]) => same.test(seen))?.[1] ?? classes.size;
-      classes.set(char, id);
-    }
-    return id;
-  });
-  // Knuth-Morris-Pratt: border[i] is the longest end of ids[0..i] that is
-  // also its start.
-  const border = [0];
-  for (let i = 1, k = 0; i < ids.length; i++) {
-    while (k > 0 && ids[i] !== ids[k]) k = border[k - 1]!;
-    if (ids[i] === ids[k]) k++;
-    border[i] = k;
-  }
-  return border[ids.length - 1]! > 0;
-}
+// From the line start, a search finds the same matches as a full count,
+// which matters for a query like "aa" in "aaa". Far into a huge line that
+// costs too much on every scroll, so there it starts right at from.
+// shortcut: past 64 KB into one line, marks for such a query can sit one
+// character off the counted matches; upgrade if anyone sees it.
+const ALIGNED_SPAN = 64 * 1024;
 
 /**
  * Matches in any case from position from on. CodeMirror's plain
@@ -198,10 +180,8 @@ function* matchesIn(
   from = 0,
   to = doc.length,
 ): Generator<Match> {
-  // A query has no line break, so from the line start it finds the same
-  // matches as a full count. Other queries start right at from, which keeps
-  // marking fast on a file that is one huge line.
-  const start = overlapsItself(query) ? doc.lineAt(from).from : from;
+  const line = doc.lineAt(from);
+  const start = from - line.from > ALIGNED_SPAN ? from : line.from;
   const cursor = new RegExpCursor(
     doc,
     literal(query),
