@@ -613,7 +613,7 @@ test("find steps through matches in any case and wraps around", async ({
   const viewer = await openText(
     page,
     "Fruit.txt",
-    "Apple\nİ apple pie\nno match\nAPPLE and apple\nΟΔΟΣ\n",
+    "Apple\nİ apple pie ας\nno match\nAPPLE and apple\nΟΔΟΣ\n",
   );
   await page.keyboard.press("ControlOrMeta+f");
   const find = viewer.getByLabel("Find in file");
@@ -632,9 +632,10 @@ test("find steps through matches in any case and wraps around", async ({
   await count("4 of 4");
   await find.fill("pear");
   await count("No matches");
-  // A final sigma lowercases to "ς", but still matches "Σ".
+  // A final sigma lowercases to "ς", but still matches "Σ", also on the
+  // line that takes the exact path.
   await find.fill("Σ");
-  await count("1 of 1");
+  await count("1 of 2");
 });
 
 /**
@@ -665,45 +666,49 @@ async function serveText(
 const statusBar = (viewer: Locator) =>
   viewer.getByText(/^(First|Last) [\d.]+ MB of [\d.]+ MB/);
 
-test("loads a 21 MB file as it scrolls, from the start or the end", async ({
-  page,
-}) => {
-  const lines = 1_700_000;
-  const file = Buffer.from(numberedLines(lines));
-  await serveText(page, file);
-  const viewer = await openText(page, "Big log.txt", "small");
-  const status = statusBar(viewer);
+for (const [ending, eol] of [
+  ["LF", "\n"],
+  ["CRLF", "\r\n"],
+] as const)
+  test(`loads a 21 MB ${ending} file as it scrolls, from the start or the end`, async ({
+    page,
+  }) => {
+    const lines = 1_700_000;
+    const file = Buffer.from(numberedLines(lines).replaceAll("\n", eol));
+    await serveText(page, file);
+    const viewer = await openText(page, "Big log.txt", "small");
+    const status = statusBar(viewer);
 
-  await expect(status).toHaveText(/^First 16\.0 MB of 20\.\d MB$/);
-  await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
-  await scrollText(viewer, "bottom");
-  // The rest arrives, so the whole file is loaded and the bar goes away.
-  await expect(status).toBeHidden();
-  await scrollText(viewer, "bottom");
-  await expect(
-    viewer.getByText(`line ${lines}`, { exact: true }),
-  ).toBeInViewport();
+    await expect(status).toHaveText(/^First 16\.0 MB of 2\d\.\d MB$/);
+    await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
+    await scrollText(viewer, "bottom");
+    // The rest arrives, so the whole file is loaded and the bar goes away.
+    await expect(status).toBeHidden();
+    await scrollText(viewer, "bottom");
+    await expect(
+      viewer.getByText(`line ${lines}`, { exact: true }),
+    ).toBeInViewport();
 
-  await page.keyboard.press("Escape");
-  await page.getByRole("row").filter({ hasText: "Big log.txt" }).dblclick();
-  await viewer.getByRole("button", { name: "Jump to end" }).click();
-  await expect(status).toHaveText(/^Last 16\.0 MB of/);
-  await expect(
-    viewer.getByText(`line ${lines}`, { exact: true }),
-  ).toBeInViewport();
-  // Lines before the end were never counted, so they carry no numbers.
-  await expect(viewer.locator(".cm-numbered")).toHaveCount(0);
-  // The end view starts at the first whole line of the last 16 MiB.
-  const from = file.indexOf("\n", file.length - 16 * 1024 * 1024) + 1;
-  const firstLine = file.subarray(from, file.indexOf("\n", from)).toString();
-  await scrollText(viewer, "top");
-  await expect(status).toBeHidden();
-  await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
-  // The earlier text arrives above, so the reader stays on their line.
-  await expect(viewer.getByText(firstLine, { exact: true })).toBeInViewport();
-  await scrollText(viewer, "top");
-  await expect(viewer.getByText("line 1", { exact: true })).toBeInViewport();
-});
+    await page.keyboard.press("Escape");
+    await page.getByRole("row").filter({ hasText: "Big log.txt" }).dblclick();
+    await viewer.getByRole("button", { name: "Jump to end" }).click();
+    await expect(status).toHaveText(/^Last 16\.0 MB of/);
+    await expect(
+      viewer.getByText(`line ${lines}`, { exact: true }),
+    ).toBeInViewport();
+    // Lines before the end were never counted, so they carry no numbers.
+    await expect(viewer.locator(".cm-numbered")).toHaveCount(0);
+    // The end view starts at the first whole line of the last 16 MiB.
+    const from = file.indexOf("\n", file.length - 16 * 1024 * 1024) + 1;
+    const firstLine = file.subarray(from, file.indexOf(eol, from)).toString();
+    await scrollText(viewer, "top");
+    await expect(status).toBeHidden();
+    await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
+    // The earlier text arrives above, so the reader stays on their line.
+    await expect(viewer.getByText(firstLine, { exact: true })).toBeInViewport();
+    await scrollText(viewer, "top");
+    await expect(viewer.getByText("line 1", { exact: true })).toBeInViewport();
+  });
 
 test("Try again repeats the jump that failed", async ({ page }) => {
   const lines = 1_700_000;

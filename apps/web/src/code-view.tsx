@@ -154,7 +154,10 @@ function insertKeepingPlace(view: EditorView, at: number, text: string) {
   const atTop = at === 0 && snapshot.value.range.from === 0;
   view.dispatch({
     effects: atTop
-      ? EditorView.scrollIntoView(text.length, { y: "start", yMargin: 0 })
+      ? EditorView.scrollIntoView(change.changes.mapPos(0, 1), {
+          y: "start",
+          yMargin: 0,
+        })
       : snapshot.map(change.changes),
   });
 }
@@ -181,8 +184,12 @@ function* matchesIn(doc: Text, fold: string, from = 0): Generator<Match> {
       }
     } else {
       // Folding changed the length, so only CodeMirror maps the positions.
-      const cursor = new SearchCursor(doc, fold, pos, pos + text.length, (x) =>
-        x.toLowerCase(),
+      const cursor = new SearchCursor(
+        doc,
+        fold,
+        pos,
+        pos + text.length,
+        foldCase,
       );
       while (!cursor.next().done)
         if (cursor.value.from >= from) yield { ...cursor.value };
@@ -322,9 +329,11 @@ export default function CodeView({
       editor.dispatch({
         changes: { from: 0, to: editor.state.doc.length, insert: next },
         selection: { anchor: 0 },
-        effects: EditorView.scrollIntoView(at === "end" ? next.length : 0, {
-          y: at,
-        }),
+      });
+      // A CRLF in the text becomes one break, so the document is shorter.
+      const target = at === "end" ? editor.state.doc.length : 0;
+      editor.dispatch({
+        effects: EditorView.scrollIntoView(target, { y: at }),
       });
     },
     find: (query, step) => {

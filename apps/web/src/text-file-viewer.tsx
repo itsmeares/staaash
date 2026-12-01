@@ -274,6 +274,11 @@ function TextFile({
 
 type LoadStatus = "idle" | "loading" | "failed" | "changed";
 
+// Parts are cut to whole lines, so four can fall just short of the limit.
+// Stopping once a fifth would not fit keeps the view at or under it.
+const isFull = ({ start, end }: { start: number; end: number }) =>
+  end - start + PART_BYTES > MAX_LOADED_BYTES;
+
 /** Which bytes of the file the view holds, and loading the parts around them. */
 function useParts(
   contentHref: string,
@@ -293,7 +298,7 @@ function useParts(
   // State lags a render behind, and scrolling asks many times per frame.
   const loading = useRef(false);
   const retryLast = useRef(() => {});
-  const full = range.end - range.start >= MAX_LOADED_BYTES;
+  const full = isFull(range);
 
   const load = async (
     request: Parameters<typeof fetchPart>[1],
@@ -349,7 +354,7 @@ function useParts(
     });
   const onNearEdge = (edge: "top" | "bottom") => {
     const { start, end } = held.current;
-    if (end - start >= MAX_LOADED_BYTES || status === "failed") return;
+    if (isFull({ start, end }) || status === "failed") return;
     if (edge === "bottom" && end < size) void loadMore();
     if (edge === "top" && start > 0) void loadEarlier();
   };
