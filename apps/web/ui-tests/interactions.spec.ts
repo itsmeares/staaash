@@ -647,7 +647,7 @@ test("loads the rest when the text is too short to scroll", async ({
 test("find steps through matches in any case and wraps around", async ({
   page,
 }) => {
-  // "İ" folds to two characters, so that line takes the slower exact path.
+  // "İ" lowercases to two characters; the matches after it must not shift.
   const viewer = await openText(
     page,
     "Fruit.txt",
@@ -674,8 +674,7 @@ test("find steps through matches in any case and wraps around", async ({
   await count("4 of 4");
   await find.fill("pear");
   await count("No matches");
-  // A final sigma lowercases to "ς", but still matches "Σ", also on the
-  // line that takes the exact path.
+  // A final sigma is written "ς", but still matches "Σ".
   await find.fill("Σ");
   await count("1 of 2");
   await expect(marks).toHaveText(["ς", "Σ"]);
