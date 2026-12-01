@@ -161,12 +161,43 @@ type Match = { from: number; to: number };
 
 const literal = (query: string) => query.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 
-// From the line start, a search finds the same matches as a full count,
-// which matters for a query like "aa" in "aaa". Far into a huge line that
-// costs too much on every scroll, so there it starts right at from.
-// shortcut: past 64 KB into one line, marks for such a query can sit one
-// character off the counted matches; upgrade if anyone sees it.
-const ALIGNED_SPAN = 64 * 1024;
+// Matches depend on where a search starts, like "aa" in "aaa", so a search
+// mid-line starts where the count's scan from the line start would stand.
+// Those points are kept every 64 KB of a line, so marking far into a huge
+// line scans at most that much more.
+const RESUME_STEP = 64 * 1024;
+const resumes = new WeakMap<
+  Text,
+  { query: string; line: number; at: number[] }
+>();
+
+function resumePoint(doc: Text, query: string, from: number) {
+  const line = doc.lineAt(from);
+  const step = Math.floor((from - line.from) / RESUME_STEP);
+  if (step === 0) return line.from;
+  let kept = resumes.get(doc);
+  if (kept?.query !== query || kept.line !== line.from) {
+    kept = { query, line: line.from, at: [line.from] };
+    resumes.set(doc, kept);
+  }
+  const { at } = kept;
+  if (step < at.length) return at[step]!;
+  const edge = (index: number) => line.from + index * RESUME_STEP;
+  const cursor = new RegExpCursor(
+    doc,
+    literal(query),
+    { ignoreCase: true },
+    at.at(-1)!,
+    line.to,
+  );
+  while (at.length <= step && !cursor.next().done) {
+    // The scan resumes at a match that crosses an edge, else at the edge.
+    while (at.length <= step && edge(at.length) < cursor.value.to)
+      at.push(Math.min(edge(at.length), cursor.value.from));
+  }
+  while (at.length <= step) at.push(edge(at.length));
+  return at[step]!;
+}
 
 /**
  * Matches in any case from position from on. CodeMirror's plain
@@ -180,13 +211,11 @@ function* matchesIn(
   from = 0,
   to = doc.length,
 ): Generator<Match> {
-  const line = doc.lineAt(from);
-  const start = from - line.from > ALIGNED_SPAN ? from : line.from;
   const cursor = new RegExpCursor(
     doc,
     literal(query),
     { ignoreCase: true },
-    start,
+    resumePoint(doc, query, from),
     to,
   );
   while (!cursor.next().done)
