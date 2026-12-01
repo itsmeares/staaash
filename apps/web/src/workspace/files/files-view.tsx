@@ -64,6 +64,7 @@ import { DashboardPageContextMenu } from "@/src/dashboard-context-menu";
 import { submitStorageMutationPost } from "@/src/storage-mutation-submit";
 import { followFolderOperation } from "@/src/workspace/folder-operation";
 import { getItemVisual } from "@staaash/ui/item-visuals";
+import { cn } from "@staaash/ui/utils";
 import { startValidatedDownload } from "@/lib/transfers/download";
 import {
   nameClipboardFiles,
@@ -73,6 +74,7 @@ import {
   collectDirectoryDropSelection,
   createFolderUploadSelection,
   getDirectoryDropEntries,
+  type FolderUploadSelection,
 } from "@/lib/transfers/folder-upload";
 import type {
   BatchMoveItem,
@@ -1429,6 +1431,10 @@ export function FilesView({
     getDraggedItems() !== null ||
     event.dataTransfer.types.includes(INTERNAL_ITEM_DRAG_TYPE);
 
+  // Files dragged in from the computer, not items moved within the drive.
+  const isFileDrag = (event: React.DragEvent) =>
+    !isInternalItemDrag(event) && event.dataTransfer.types.includes("Files");
+
   const positionDragPreview = (clientX: number, clientY: number) =>
     dragPreviewRef.current?.move(clientX, clientY);
 
@@ -1454,6 +1460,7 @@ export function FilesView({
     if (dragCounterRef.current <= 0) {
       dragCounterRef.current = 0;
       setIsDragOver(false);
+      setDropTargetId(null);
     }
   };
 
@@ -1468,41 +1475,27 @@ export function FilesView({
     e.preventDefault();
   };
 
-  const handleDrop = (e: React.DragEvent) => {
-    if (isInternalItemDrag(e)) {
-      e.preventDefault();
-      setDraggedItems(null);
-      clearDragPreview();
-      setDropTargetId(null);
-      return;
-    }
-    e.preventDefault();
+  const uploadDropped = (
+    dataTransfer: DataTransfer,
+    folder: { id: string; name: string },
+  ) => {
     dragCounterRef.current = 0;
     setIsDragOver(false);
-    const entries = getDirectoryDropEntries(Array.from(e.dataTransfer.items));
+    setDropTargetId(null);
+    const upload = (selection: FolderUploadSelection) =>
+      beginUpload(folder.id, currentPath, selection, folder.name);
+    const entries = getDirectoryDropEntries(Array.from(dataTransfer.items));
     const flatFileFallback = createFolderUploadSelection(
-      Array.from(e.dataTransfer.files),
+      Array.from(dataTransfer.files),
     );
     if (entries.length > 0) {
       void collectDirectoryDropSelection(entries)
-        .then((selection) => {
-          beginUpload(
-            listing.currentFolder.id,
-            currentPath,
-            selection,
-            listing.currentFolder.name,
-          );
-        })
+        .then(upload)
         .catch(() => {
           // The browser can expose a directory entry without allowing its
           // contents to be read. Preserve the files as a flat upload.
           if (flatFileFallback.files.length > 0) {
-            beginUpload(
-              listing.currentFolder.id,
-              currentPath,
-              flatFileFallback,
-              listing.currentFolder.name,
-            );
+            upload(flatFileFallback);
             return;
           }
           toast.error("The dropped folder could not be read.");
@@ -1510,14 +1503,18 @@ export function FilesView({
       return;
     }
 
-    if (flatFileFallback.files.length > 0) {
-      beginUpload(
-        listing.currentFolder.id,
-        currentPath,
-        flatFileFallback,
-        listing.currentFolder.name,
-      );
+    if (flatFileFallback.files.length > 0) upload(flatFileFallback);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    if (isInternalItemDrag(e)) {
+      setDraggedItems(null);
+      clearDragPreview();
+      setDropTargetId(null);
+      return;
     }
+    uploadDropped(e.dataTransfer, listing.currentFolder);
   };
 
   const handleItemDragStart = (
@@ -1569,10 +1566,17 @@ export function FilesView({
     setDropTargetId(null);
   };
 
-  const handleMoveDragOver = (
+  const handleFolderDragOver = (
     destinationFolderId: string,
     event: React.DragEvent,
   ) => {
+    if (isFileDrag(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "copy";
+      setDropTargetId(destinationFolderId);
+      return;
+    }
     if (!isInternalItemDrag(event)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1588,7 +1592,7 @@ export function FilesView({
     setDragTip(`Move to ${folderNameIn(destinationFolderId)}`);
   };
 
-  const handleMoveDragLeave = (
+  const handleFolderDragLeave = (
     destinationFolderId: string,
     event: React.DragEvent,
   ) => {
@@ -1597,10 +1601,19 @@ export function FilesView({
     if (dropTargetId === destinationFolderId) setDropTargetId(null);
   };
 
-  const handleMoveDrop = (
+  const handleFolderDrop = (
     destinationFolderId: string,
     event: React.DragEvent,
   ) => {
+    if (isFileDrag(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      uploadDropped(event.dataTransfer, {
+        id: destinationFolderId,
+        name: folderNameIn(destinationFolderId),
+      });
+      return;
+    }
     if (!isInternalItemDrag(event)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -2073,9 +2086,9 @@ export function FilesView({
                 label: index === 0 ? "Files" : crumb.name,
                 href: crumb.href,
                 isDropTarget: dropTargetId === crumb.id,
-                onDragOver: (event) => handleMoveDragOver(crumb.id, event),
-                onDragLeave: (event) => handleMoveDragLeave(crumb.id, event),
-                onDrop: (event) => handleMoveDrop(crumb.id, event),
+                onDragOver: (event) => handleFolderDragOver(crumb.id, event),
+                onDragLeave: (event) => handleFolderDragLeave(crumb.id, event),
+                onDrop: (event) => handleFolderDrop(crumb.id, event),
               }))}
             />
             {finder.field}
@@ -2180,9 +2193,10 @@ export function FilesView({
               onDragEnd: handleItemDragEnd,
               ...(item.kind === "folder"
                 ? {
-                    onDragOver: (event) => handleMoveDragOver(item.id, event),
-                    onDragLeave: (event) => handleMoveDragLeave(item.id, event),
-                    onDrop: (event) => handleMoveDrop(item.id, event),
+                    onDragOver: (event) => handleFolderDragOver(item.id, event),
+                    onDragLeave: (event) =>
+                      handleFolderDragLeave(item.id, event),
+                    onDrop: (event) => handleFolderDrop(item.id, event),
                   }
                 : {}),
             })}
@@ -2224,17 +2238,33 @@ export function FilesView({
           />
 
           {isDragOver ? (
-            <div
-              className="pointer-events-none absolute -inset-1 z-30 flex animate-overlay-in items-center justify-center rounded-2xl border-2 border-dashed border-primary/50 bg-card motion-reduce:animate-none"
-              aria-hidden
-            >
-              <div className="grid justify-items-center gap-3 text-center">
-                <Upload className="size-8 text-primary" />
-                <p className="m-0 font-heading text-body font-semibold">
-                  Drop to upload into {listing.currentFolder.name}
-                </p>
+            <>
+              <div
+                className={cn(
+                  "pointer-events-none absolute -inset-2 z-30 rounded-2xl bg-primary/8 transition-opacity",
+                  // A hovered folder is the target, so the open folder steps back.
+                  dropTargetId && "opacity-0",
+                )}
+                aria-hidden
+              />
+              <div
+                className={cn(
+                  floatingBarClass,
+                  "pointer-events-none gap-2 px-3 py-2",
+                )}
+                aria-hidden
+              >
+                <Upload className="size-4 text-primary" />
+                <span className="text-body whitespace-nowrap">
+                  Upload to{" "}
+                  <span className="font-semibold">
+                    {dropTargetId
+                      ? folderNameIn(dropTargetId)
+                      : listing.currentFolder.name}
+                  </span>
+                </span>
               </div>
-            </div>
+            </>
           ) : null}
         </DashboardPageContextMenu>
 
