@@ -42,6 +42,7 @@ const MAX_LOADED_BYTES = 64 * 1024 * 1024;
 const FORMATTED_MAX_BYTES = 256 * 1024;
 
 const NEWLINE = 10;
+const RETURN = 13;
 
 type Part = {
   text: string;
@@ -59,6 +60,18 @@ function wholeCharsEnd(bytes: Uint8Array) {
   const byte = bytes[lead] ?? 0;
   const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
   return lead + length > bytes.length ? lead : bytes.length;
+}
+
+/**
+ * Where a part kept from its start ends: after its last line break, or after
+ * whole characters when it is one long line.
+ */
+function keptEnd(bytes: Uint8Array) {
+  const cut = bytes.lastIndexOf(NEWLINE);
+  const end = cut > 0 ? cut + 1 : wholeCharsEnd(bytes);
+  // A final CR can start a CRLF, so it waits for its LF in the next part.
+  // Split up, each half would be a line break of its own.
+  return end > 1 && bytes[end - 1] === RETURN ? end - 1 : end;
 }
 
 /** Index of the first byte that starts a UTF-8 character. */
@@ -92,8 +105,7 @@ async function fetchPart(
   if (response.status !== 206) start = 0;
   end = start + bytes.length;
   if (keep === "start" && end < size) {
-    const cut = bytes.lastIndexOf(NEWLINE);
-    bytes = bytes.subarray(0, cut > 0 ? cut + 1 : wholeCharsEnd(bytes));
+    bytes = bytes.subarray(0, keptEnd(bytes));
     end = start + bytes.length;
   }
   if (keep === "end" && start > 0) {
@@ -294,11 +306,6 @@ function TextFile({
 
 type LoadStatus = "idle" | "loading" | "failed" | "changed";
 
-// Parts are cut to whole lines, so the loaded text can fall just short of
-// the limit. Stopping once another part would not fit keeps it under.
-const isFull = ({ start, end }: { start: number; end: number }) =>
-  end - start + PART_BYTES > MAX_LOADED_BYTES;
-
 /** Which bytes of the file the view holds, and loading the parts around them. */
 function useParts(
   contentHref: string,
@@ -318,15 +325,26 @@ function useParts(
   // State lags a render behind, and scrolling asks many times per frame.
   const loading = useRef(false);
   const retryLast = useRef(() => {});
-  // Read by scroll events, which can arrive before a failure renders.
+  // Read by scroll events, which can arrive before a failure or a change
+  // renders.
   const failed = useRef(false);
-  const full = isFull(range);
+  const changed = useRef(false);
+  // The next part is a whole one or the rest of the file, so the last few
+  // bytes still load when they fit under the limit.
+  const canLoad = ({ start, end }: typeof range, edge: "top" | "bottom") => {
+    const more =
+      edge === "bottom"
+        ? Math.min(PART_BYTES, size - end)
+        : Math.min(PART_BYTES, start);
+    return more > 0 && end - start + more <= MAX_LOADED_BYTES;
+  };
+  const full = !canLoad(range, "top") && !canLoad(range, "bottom");
 
   const load = async (
     request: Parameters<typeof fetchPart>[1],
     apply: (part: Part) => void,
   ) => {
-    if (loading.current || status === "changed") return;
+    if (loading.current || changed.current) return;
     loading.current = true;
     failed.current = false;
     setStatus("loading");
@@ -334,6 +352,7 @@ function useParts(
       const part = await fetchPart(contentHref, request);
       const same = part.version === first.version;
       if (same) apply(part);
+      changed.current = !same;
       setStatus(same ? "idle" : "changed");
     } catch {
       retryLast.current = () => void load(request, apply);
@@ -377,11 +396,9 @@ function useParts(
       place({ start: 0, end: part.end });
     });
   const onNearEdge = (edge: "top" | "bottom") => {
-    const { start, end } = held.current;
     // After a failure only Try again loads, so the failed request is kept.
-    if (isFull({ start, end }) || failed.current) return;
-    if (edge === "bottom" && end < size) void loadMore();
-    if (edge === "top" && start > 0) void loadEarlier();
+    if (failed.current || !canLoad(held.current, edge)) return;
+    void (edge === "bottom" ? loadMore() : loadEarlier());
   };
 
   return {

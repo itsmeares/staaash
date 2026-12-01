@@ -162,12 +162,28 @@ type Match = { from: number; to: number };
 const literal = (query: string) => query.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 
 // True for a query like "aa", whose matches in "aaa" depend on where the
-// search starts.
+// search starts: some end of it is also its start. Characters are the same
+// when the matcher's own case folding says so.
 function overlapsItself(query: string) {
-  for (let cut = 1; cut < query.length; cut++)
-    if (new RegExp(`^${literal(query.slice(cut))}`, "iu").test(query))
-      return true;
-  return false;
+  const classes = new Map<string, number>();
+  const ids = Array.from(query, (char) => {
+    let id = classes.get(char);
+    if (id === undefined) {
+      const same = new RegExp(`^${literal(char)}$`, "iu");
+      id = [...classes].find(([seen]) => same.test(seen))?.[1] ?? classes.size;
+      classes.set(char, id);
+    }
+    return id;
+  });
+  // Knuth-Morris-Pratt: border[i] is the longest end of ids[0..i] that is
+  // also its start.
+  const border = [0];
+  for (let i = 1, k = 0; i < ids.length; i++) {
+    while (k > 0 && ids[i] !== ids[k]) k = border[k - 1]!;
+    if (ids[i] === ids[k]) k++;
+    border[i] = k;
+  }
+  return border[ids.length - 1]! > 0;
 }
 
 /**
@@ -319,6 +335,9 @@ export default function CodeView({
   nearEdge.current = onNearEdge;
   // The view is built once; later text and settings arrive as changes.
   const initial = useRef({ text, numbered, wrap });
+  // CodeMirror keeps "\n" breaks, so Copy gives back the file's own. Any
+  // part can be the first with a break, as after one very long line.
+  const crlf = useRef(false);
 
   useEffect(() => {
     // Start the next load a few screens early so it usually lands first.
@@ -329,6 +348,7 @@ export default function CodeView({
         nearEdge.current("bottom");
       if (scrollTop < margin) nearEdge.current("top");
     };
+    crlf.current = initial.current.text.includes("\r\n");
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -390,10 +410,16 @@ export default function CodeView({
   }, [numbered]);
 
   useImperativeHandle(ref, () => ({
-    append: (more) =>
-      insertKeepingPlace(view.current!, view.current!.state.doc.length, more),
-    prepend: (more) => insertKeepingPlace(view.current!, 0, more),
+    append: (more) => {
+      crlf.current ||= more.includes("\r\n");
+      insertKeepingPlace(view.current!, view.current!.state.doc.length, more);
+    },
+    prepend: (more) => {
+      crlf.current ||= more.includes("\r\n");
+      insertKeepingPlace(view.current!, 0, more);
+    },
     replace: (next, at) => {
+      crlf.current = next.includes("\r\n");
       const editor = view.current!;
       editor.dispatch({
         changes: { from: 0, to: editor.state.doc.length, insert: next },
@@ -426,12 +452,11 @@ export default function CodeView({
       });
       return countMatches(doc, query, target.from);
     },
-    // CodeMirror keeps "\n" breaks; copying gives back the file's own.
     text: () =>
       view.current!.state.doc.sliceString(
         0,
         undefined,
-        initial.current.text.includes("\r\n") ? "\r\n" : "\n",
+        crlf.current ? "\r\n" : "\n",
       ),
   }));
 

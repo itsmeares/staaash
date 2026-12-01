@@ -645,6 +645,26 @@ test("loads the rest when the text is too short to scroll", async ({
   await expect(status).toBeHidden();
 });
 
+test("keeps a CRLF whole where a part ends, and copies it back", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  // The first part has no line break and ends on the CR of a CRLF.
+  const text = `${"x".repeat(4 * 1024 * 1024 - 1)}\r\nnext\r\n`;
+  await serveText(page, Buffer.from(text));
+  const viewer = await openText(page, "Big log.txt", "small");
+  await viewer.getByRole("button", { name: "Wrap" }).click();
+  await expect(statusBar(viewer)).toBeHidden();
+  await expect(viewer.getByText("next", { exact: true })).toHaveAttribute(
+    "data-line",
+    "2",
+  );
+  await viewer.getByRole("button", { name: "Copy", exact: true }).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied === text).toBe(true);
+});
+
 test(
   "find steps through matches in any case and wraps around",
   { tag: "@smoke" },
@@ -682,6 +702,9 @@ test(
     await find.fill("Σ");
     await count("1 of 2");
     await expect(marks).toHaveText(["ς", "Σ"]);
+    // A long pasted query answers at once.
+    await find.fill(`${"a".repeat(4999)}b`);
+    await count("No matches");
   },
 );
 
