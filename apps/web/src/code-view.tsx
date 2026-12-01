@@ -393,7 +393,11 @@ export default function CodeView({
     scroller.addEventListener("scroll", () => checkEdges(scroller), {
       passive: true,
     });
-    return () => editor.destroy();
+    return () => {
+      editor.destroy();
+      // The kept line can be tens of megabytes; let it go with the view.
+      folded = { text: "", lower: "" };
+    };
   }, []);
 
   useEffect(() => {
