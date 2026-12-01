@@ -130,8 +130,13 @@ export const parseSingleByteRange = (
   };
 };
 
+// A text editor saves against this tag, so it must name the exact bytes sent.
+// createInlineOriginalContentResponse checks it again once the bytes are open.
+const versionTag = (file: StoredFile) => `"${file.storageRevision ?? 0}"`;
+
 const createBaseHeaders = (file: StoredFile): HeadersInit => ({
   "cache-control": "private, max-age=0, must-revalidate",
+  etag: versionTag(file),
   "content-disposition": contentDisposition("inline", file.name),
   "content-type": file.mimeType || "application/octet-stream",
   "x-content-type-options": "nosniff",
@@ -157,6 +162,20 @@ const isMissingStorageObject = (error: unknown) => {
   return code === "ENOENT" || code === "EISDIR";
 };
 
+// A storage change writes the bytes before it raises the revision. So after
+// open(), no running change and the same revision mean the handle holds the
+// bytes of the revision the caller read, and a missing path is really missing.
+const assertRecordCurrent = async (file: StoredFile) => {
+  await assertStorageEntityReadable("file", file.id);
+  const current = await prismaFilesRepository.findFileById(file.id);
+  if ((current?.storageRevision ?? 0) !== (file.storageRevision ?? 0)) {
+    throw new MediaContentError(
+      503,
+      "The file changed while it was opening. Try again.",
+    );
+  }
+};
+
 // Ranged, full, and refused inline responses each answer differently.
 // fallow-ignore-next-line complexity
 export const createInlineOriginalContentResponse = async ({
@@ -166,7 +185,6 @@ export const createInlineOriginalContentResponse = async ({
   request: Request;
   file: StoredFile;
 }): Promise<Response> => {
-  await assertStorageEntityReadable("file", file.id);
   if (!file.viewerKind) {
     throw new MediaContentError(
       404,
@@ -182,6 +200,8 @@ export const createInlineOriginalContentResponse = async ({
     fileHandle = await open(storagePath, "r");
   } catch (error) {
     if (isMissingStorageObject(error)) {
+      // A move can take the file away mid-read. That is not a missing file.
+      await assertRecordCurrent(file);
       await prismaFilesRepository.markFileStorageMissing(file.id);
     }
 
@@ -191,6 +211,8 @@ export const createInlineOriginalContentResponse = async ({
   let streamCreated = false;
 
   try {
+    await assertRecordCurrent(file);
+
     const stat = await fileHandle.stat();
 
     const createStream = (options?: { start: number; end: number }) => {
@@ -229,7 +251,12 @@ export const createInlineOriginalContentResponse = async ({
       });
     }
 
-    const rangeHeader = request.headers.get("range");
+    const ifRange = request.headers.get("if-range");
+    // A range of a version the caller no longer has would mix two versions.
+    const rangeHeader =
+      ifRange === null || ifRange === versionTag(file)
+        ? request.headers.get("range")
+        : null;
     const baseHeaders = {
       ...createBaseHeaders(file),
       "accept-ranges": "bytes",

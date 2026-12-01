@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 const openMock = vi.fn();
 const getStoragePathMock = vi.fn();
 const markFileStorageMissingMock = vi.fn();
+const findFileByIdMock = vi.fn(async () => ({}));
 const convertHeicToJpegMock = vi.fn();
 
 vi.mock("@/server/storage-read-guard", () => ({
@@ -22,6 +23,7 @@ vi.mock("@/server/storage", () => ({
 vi.mock("@/server/files/repository", () => ({
   prismaFilesRepository: {
     markFileStorageMissing: markFileStorageMissingMock,
+    findFileById: findFileByIdMock,
   },
 }));
 
@@ -52,6 +54,7 @@ const makeFile = (
     storageCheckedAt: Date | null;
     storageMissingAt: Date | null;
     contentChecksum: string | null;
+    storageRevision: number;
   }> = {},
 ) => ({
   id: "file-1",
@@ -199,6 +202,63 @@ describe("media content response", () => {
     });
     const body = await response.arrayBuffer();
     expect(body.byteLength).toBe(2 * 1024 * 1024);
+  });
+
+  it("labels text with its revision and refuses a range of an older one", async () => {
+    const text = "line one\nline two\n";
+    const fakeHandle = {
+      stat: vi.fn().mockResolvedValue({ size: text.length }),
+      close: vi.fn().mockResolvedValue(undefined),
+      createReadStream: vi.fn(
+        ({
+          start = 0,
+          end = text.length - 1,
+        }: {
+          start?: number;
+          end?: number;
+        }) => Readable.from([Buffer.from(text.slice(start, end + 1))]),
+      ),
+    };
+    openMock.mockResolvedValue(fakeHandle);
+    getStoragePathMock.mockReturnValue("/data/notes.txt");
+    const file = makeFile({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      viewerKind: "text",
+      sizeBytes: text.length,
+      storageRevision: 3,
+    });
+    const { createInlineOriginalContentResponse } =
+      await import("@/server/media/content-response");
+    const read = (headers: Record<string, string>, revisionNow = 3) => {
+      findFileByIdMock.mockResolvedValueOnce({ storageRevision: revisionNow });
+      return createInlineOriginalContentResponse({
+        request: new Request("http://localhost/content", { headers }),
+        file,
+      });
+    };
+
+    const part = await read({ range: "bytes=9-" });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("etag")).toBe('"3"');
+    await expect(part.text()).resolves.toBe("line two\n");
+
+    const same = await read({ range: "bytes=9-", "if-range": '"3"' });
+    expect(same.status).toBe(206);
+    await expect(same.text()).resolves.toBe("line two\n");
+
+    const changed = await read({ range: "bytes=9-", "if-range": '"2"' });
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get("etag")).toBe('"3"');
+    await expect(changed.text()).resolves.toBe(text);
+
+    // A change that finished after the record was read: the open bytes may
+    // be the new ones, so they must not go out under the old tag.
+    fakeHandle.close.mockClear();
+    await expect(
+      read({ range: "bytes=9-", "if-range": '"3"' }, 4),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(fakeHandle.close).toHaveBeenCalled();
   });
 
   it("shows private HTML inline but never lets it run scripts", async () => {
@@ -391,5 +451,23 @@ describe("media content response", () => {
     });
 
     expect(markFileStorageMissingMock).toHaveBeenCalledWith("file-1");
+  });
+
+  it("does not mark a file missing that moved while it was opening", async () => {
+    const error = Object.assign(new Error("moved"), { code: "ENOENT" });
+    openMock.mockRejectedValueOnce(error);
+    getStoragePathMock.mockReturnValueOnce("/data/old/clip.mp4");
+    findFileByIdMock.mockResolvedValueOnce({ storageRevision: 4 });
+
+    const { createInlineOriginalContentResponse } =
+      await import("@/server/media/content-response");
+
+    await expect(
+      createInlineOriginalContentResponse({
+        request: new Request("http://localhost/content"),
+        file: makeFile({ storageRevision: 3 }),
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(markFileStorageMissingMock).not.toHaveBeenCalled();
   });
 });

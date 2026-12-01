@@ -580,7 +580,7 @@ const download = fileBytes(
 );
 const content = fileBytes(
   "content",
-  "The file inline, or its browser-friendly preview. Supports Range.",
+  "The file inline, or its browser-friendly preview. Supports Range. The original bytes carry the storageRevision as their ETag.",
 );
 const thumbnail = fileBytes("thumbnail", "A small image of the file.");
 const preview = createRoute({

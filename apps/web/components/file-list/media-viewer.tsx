@@ -95,6 +95,14 @@ export type ViewerFile = {
   thumbnailUrl?: string | null;
 };
 
+// A control inside the viewer, like the text find field, already used the
+// key, or arrow keys are moving through text rather than to the next file.
+const keyUsedInside = (event: KeyboardEvent) =>
+  event.defaultPrevented ||
+  (event.key !== "Escape" &&
+    event.target instanceof Element &&
+    event.target.closest("[data-text-viewer]") !== null);
+
 const noSubscription = () => () => {};
 
 const reducedMotion = () =>
@@ -179,6 +187,7 @@ export function MediaViewer({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (keyUsedInside(event)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
@@ -254,7 +263,7 @@ export function MediaViewer({
       />
     ) : (
       <div className="flex size-full max-w-4xl overflow-hidden rounded-xl bg-card text-card-foreground">
-        <TextFileViewer contentHref={href} key={file.id} name={file.name} />
+        <TextFileViewer contentHref={href} name={file.name} />
       </div>
     );
 

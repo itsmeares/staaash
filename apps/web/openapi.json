@@ -5451,7 +5451,7 @@
         "tags": [
           "Files"
         ],
-        "summary": "The file inline, or its browser-friendly preview. Supports Range.",
+        "summary": "The file inline, or its browser-friendly preview. Supports Range. The original bytes carry the storageRevision as their ETag.",
         "parameters": [
           {
             "schema": {
@@ -7243,7 +7243,7 @@
         "tags": [
           "Public links"
         ],
-        "summary": "A shared file inline. Supports Range.",
+        "summary": "A shared file inline. Supports Range. The original bytes carry the storageRevision as their ETag.",
         "parameters": [
           {
             "schema": {
@@ -7272,7 +7272,7 @@
         "tags": [
           "Public links"
         ],
-        "summary": "A file in a shared folder, inline. Supports Range.",
+        "summary": "A file in a shared folder, inline. Supports Range. The original bytes carry the storageRevision as their ETag.",
         "parameters": [
           {
             "schema": {

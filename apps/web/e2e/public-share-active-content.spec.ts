@@ -228,10 +228,12 @@ fetch("/api/files/files?sec01-probe=html");
     page.getByRole("heading", { name: htmlFixture.name }),
   ).toBeVisible();
   await expect(page.locator(activeEmbedSelector)).toHaveCount(0);
-  await expect(page.locator("pre")).toContainText(
+  // The HTML shows as source text in the text viewer.
+  const source = page.locator("[data-text-viewer] .cm-content");
+  await expect(source).toContainText(
     "window.__staaashSec01HtmlExecuted = true;",
   );
-  await expect(page.locator("pre")).toContainText(
+  await expect(source).toContainText(
     'fetch("/api/files/files?sec01-probe=html");',
   );
   expect(await readExecutionMarkers(page)).toEqual({ html: false, svg: false });
