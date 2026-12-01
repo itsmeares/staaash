@@ -585,7 +585,8 @@ test("finds and copies text far past the screen in a 50,000-line file", async ({
   context,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const text = numberedLines(50_000);
+  // CRLF, which the view stores as "\n" and Copy must give back.
+  const text = numberedLines(50_000).replaceAll("\n", "\r\n");
   const viewer = await openText(page, "Huge log.txt", text);
 
   await page.keyboard.press("ControlOrMeta+f");
@@ -603,7 +604,44 @@ test("finds and copies text far past the screen in a 50,000-line file", async ({
 
   await viewer.getByRole("button", { name: "Copy", exact: true }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied.length).toBe(text.length);
+  expect(copied === text).toBe(true);
+});
+
+test("Try again opens a file whose first part failed", async ({ page }) => {
+  await page.goto("/files");
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: "Flaky.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("hello\n"),
+    });
+  let failing = true;
+  await page.route("**/api/files/files/*/content", (route) =>
+    failing ? route.abort() : route.fallback(),
+  );
+  await page.getByRole("row").filter({ hasText: "Flaky.txt" }).dblclick();
+  const viewer = page.getByRole("dialog", { name: "Flaky.txt" });
+  await expect(
+    viewer.getByText("This file could not be loaded."),
+  ).toBeVisible();
+  failing = false;
+  await viewer.getByRole("button", { name: "Try again" }).click();
+  await expect(viewer.getByText("hello", { exact: true })).toBeVisible();
+});
+
+test("loads the rest when the text is too short to scroll", async ({
+  page,
+}) => {
+  // Twenty 1 MiB lines: with Wrap off they fit on one screen.
+  const line = `${"x".repeat(1024 * 1024 - 1)}\n`;
+  await serveText(page, Buffer.from(line.repeat(20)));
+  const viewer = await openText(page, "Big log.txt", "small");
+  const status = statusBar(viewer);
+  await expect(status).toHaveText(/^First 16\.0 MB of 20\.0 MB$/);
+  await viewer.getByRole("button", { name: "Wrap" }).click();
+  await expect(status).toBeHidden();
 });
 
 test("find steps through matches in any case and wraps around", async ({

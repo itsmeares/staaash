@@ -109,12 +109,22 @@ async function fetchPart(
 
 function useFirstPart(href: string) {
   const [part, setPart] = useState<Part | null | "failed">(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    // Only the latest request may set the part.
+    let latest = true;
     fetchPart(href, { start: 0, end: PART_BYTES, keep: "start" })
-      .then(setPart)
-      .catch(() => setPart("failed"));
-  }, [href]);
-  return part;
+      .then((next) => latest && setPart(next))
+      .catch(() => latest && setPart("failed"));
+    return () => {
+      latest = false;
+    };
+  }, [href, attempt]);
+  const retry = () => {
+    setPart(null);
+    setAttempt((count) => count + 1);
+  };
+  return [part, retry] as const;
 }
 
 function CopyButton({ text }: { text: () => string }) {
@@ -260,8 +270,17 @@ function TextFile({
   contentHref: string;
   name: string;
 }) {
-  const first = useFirstPart(contentHref);
-  if (first === "failed") return <Note>This file could not be loaded.</Note>;
+  const [first, retry] = useFirstPart(contentHref);
+  if (first === "failed")
+    return (
+      <div className="flex flex-wrap items-center gap-2 p-6 text-muted-foreground">
+        This file could not be loaded.
+        <Button size="sm" variant="ghost-muted" onClick={retry}>
+          <RefreshCw aria-hidden />
+          Try again
+        </Button>
+      </div>
+    );
   if (first === null) return <Note>Loading…</Note>;
   // The toolbar and status bar wait for the view too, so nothing they do can
   // reach a view that is not there yet.

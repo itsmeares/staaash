@@ -263,6 +263,14 @@ export default function CodeView({
   const initial = useRef({ text, numbered, wrap });
 
   useEffect(() => {
+    // Start the next load a few screens early so it usually lands first.
+    // Both edges are checked: a short view can be near both at once.
+    const checkEdges = ({ scrollTop, scrollHeight, clientHeight }: Element) => {
+      const margin = clientHeight * 4;
+      if (scrollTop + clientHeight > scrollHeight - margin)
+        nearEdge.current("bottom");
+      if (scrollTop < margin) nearEdge.current("top");
+    };
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -291,20 +299,27 @@ export default function CodeView({
             },
           ]),
           wrapping.of(initial.current.wrap ? EditorView.lineWrapping : []),
+          // Text too short to scroll sends no scroll events, so a change in
+          // its height checks the edges. Only then: right after a load the
+          // reader can still be at the bottom, and checking would load again.
+          EditorView.updateListener.of(
+            ({ geometryChanged, view: { scrollDOM } }) => {
+              if (
+                geometryChanged &&
+                scrollDOM.scrollHeight <= scrollDOM.clientHeight
+              )
+                checkEdges(scrollDOM);
+            },
+          ),
           theme,
         ],
       }),
     });
     view.current = editor;
-    // Start the next load a few screens early so it usually lands first.
-    const onScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = editor.scrollDOM;
-      const margin = clientHeight * 4;
-      if (scrollTop + clientHeight > scrollHeight - margin)
-        nearEdge.current("bottom");
-      else if (scrollTop < margin) nearEdge.current("top");
-    };
-    editor.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
+    const scroller = editor.scrollDOM;
+    scroller.addEventListener("scroll", () => checkEdges(scroller), {
+      passive: true,
+    });
     return () => editor.destroy();
   }, []);
 
@@ -358,7 +373,13 @@ export default function CodeView({
       });
       return countMatches(doc, fold, target.from);
     },
-    text: () => view.current!.state.doc.toString(),
+    // CodeMirror keeps "\n" breaks; copying gives back the file's own.
+    text: () =>
+      view.current!.state.doc.sliceString(
+        0,
+        undefined,
+        initial.current.text.includes("\r\n") ? "\r\n" : "\n",
+      ),
   }));
 
   return <div ref={host} className="flex min-h-0 flex-1 flex-col" />;
