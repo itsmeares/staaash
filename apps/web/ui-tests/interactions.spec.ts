@@ -666,7 +666,8 @@ test("loads a 21 MB file as it scrolls, from the start or the end", async ({
   page,
 }) => {
   const lines = 1_700_000;
-  await serveText(page, Buffer.from(numberedLines(lines)));
+  const file = Buffer.from(numberedLines(lines));
+  await serveText(page, file);
   const viewer = await openText(page, "Big log.txt", "small");
   const status = statusBar(viewer);
 
@@ -689,9 +690,15 @@ test("loads a 21 MB file as it scrolls, from the start or the end", async ({
   ).toBeInViewport();
   // Lines before the end were never counted, so they carry no numbers.
   await expect(viewer.locator(".cm-numbered")).toHaveCount(0);
+  // The end view starts at the first whole line of the last 16 MiB.
+  const from = file.indexOf("\n", file.length - 16 * 1024 * 1024) + 1;
+  const firstLine = file.subarray(from, file.indexOf("\n", from)).toString();
   await scrollText(viewer, "top");
   await expect(status).toBeHidden();
   await expect(viewer.locator(".cm-numbered")).toHaveCount(1);
+  // The earlier text arrives above, so the reader stays on their line.
+  await expect(viewer.getByText(firstLine, { exact: true })).toBeInViewport();
+  await scrollText(viewer, "top");
   await expect(viewer.getByText("line 1", { exact: true })).toBeInViewport();
 });
 
@@ -723,6 +730,17 @@ test("find counts again as parts load, and says what it searched", async ({
   await expect(viewer.getByText("Not in loaded text")).toBeVisible();
   await scrollText(viewer, "bottom");
   await expect(viewer.getByText("1 found", { exact: true })).toBeVisible();
+});
+
+test("loads a file that is one line longer than a part", async ({ page }) => {
+  // Minified JSON: one 17 MiB line, then a line break.
+  await serveText(page, Buffer.from(`${"x".repeat(17 * 1024 * 1024)}\n`));
+  const viewer = await openText(page, "Big log.txt", "small");
+  const status = statusBar(viewer);
+  await viewer.getByRole("button", { name: "Jump to end" }).click();
+  await expect(status).toHaveText(/^Last 16\.0 MB of 17\.0 MB$/);
+  await scrollText(viewer, "top");
+  await expect(status).toBeHidden();
 });
 
 test("loads one part per trip to the bottom of a very long file", async ({

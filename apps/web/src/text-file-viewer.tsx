@@ -69,7 +69,8 @@ function wholeCharsStart(bytes: Uint8Array) {
 
 /**
  * Bytes [start, end) of the file, cut to whole lines on the side that is not
- * kept. A part that holds no line break is cut to whole characters instead.
+ * kept. A part whose only line break sits on the kept edge is one long line,
+ * and a line cut would leave nothing, so it is cut to whole characters.
  */
 async function fetchPart(
   href: string,
@@ -91,12 +92,13 @@ async function fetchPart(
   end = start + bytes.length;
   if (keep === "start" && end < size) {
     const cut = bytes.lastIndexOf(NEWLINE);
-    bytes = bytes.subarray(0, cut >= 0 ? cut + 1 : wholeCharsEnd(bytes));
+    bytes = bytes.subarray(0, cut > 0 ? cut + 1 : wholeCharsEnd(bytes));
     end = start + bytes.length;
   }
   if (keep === "end" && start > 0) {
     const cut = bytes.indexOf(NEWLINE);
-    const from = cut >= 0 ? cut + 1 : wholeCharsStart(bytes);
+    const from =
+      cut >= 0 && cut < bytes.length - 1 ? cut + 1 : wholeCharsStart(bytes);
     bytes = bytes.subarray(from);
     start += from;
   }

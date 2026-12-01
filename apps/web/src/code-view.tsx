@@ -149,7 +149,14 @@ function insertKeepingPlace(view: EditorView, at: number, text: string) {
   const snapshot = view.scrollSnapshot();
   const change = view.state.update({ changes: { from: at, insert: text } });
   view.dispatch(change);
-  view.dispatch({ effects: snapshot.map(change.changes) });
+  // A reader at the very top is anchored on position 0, which text inserted
+  // there does not move, so they would land on the new first line instead.
+  const atTop = at === 0 && snapshot.value.range.from === 0;
+  view.dispatch({
+    effects: atTop
+      ? EditorView.scrollIntoView(text.length, { y: "start", yMargin: 0 })
+      : snapshot.map(change.changes),
+  });
 }
 
 type Match = { from: number; to: number };
@@ -321,7 +328,10 @@ export default function CodeView({
       openSearchPanel(editor);
       if (getSearchQuery(editor.state).search !== query)
         editor.dispatch({
-          effects: setSearchQuery.of(new SearchQuery({ search: query })),
+          // Literal, so "\n" or "C:\temp" mark the same text that is counted.
+          effects: setSearchQuery.of(
+            new SearchQuery({ search: query, literal: true }),
+          ),
         });
       if (!query) return { index: 0, total: 0, more: false };
       const { doc, selection } = editor.state;
