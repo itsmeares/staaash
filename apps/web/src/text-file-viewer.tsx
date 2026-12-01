@@ -135,13 +135,25 @@ function CopyButton({ text }: { text: () => string }) {
 
 const NO_MATCHES: FindResult = { index: 0, total: 0, more: false };
 
+function findStatus({ index, total, more }: FindResult, partial: boolean) {
+  if (!total) return partial ? "Not in loaded text" : "No matches";
+  const count = `${total.toLocaleString()}${more ? "+" : ""}`;
+  return index ? `${index.toLocaleString()} of ${count}` : `${count} found`;
+}
+
 function FindField({
   input,
   view,
+  loaded,
+  partial,
   onClose,
 }: {
   input: RefObject<HTMLInputElement | null>;
   view: RefObject<CodeViewHandle | null>;
+  /** Changes when a part is added, so the count is taken again. */
+  loaded: unknown;
+  /** Only part of the file is loaded, and find only sees that part. */
+  partial: boolean;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -153,9 +165,14 @@ function FindField({
     );
     return () => clearTimeout(timer);
   }, [query, view]);
+  const latestQuery = useRef(query);
+  latestQuery.current = query;
+  useEffect(() => {
+    if (latestQuery.current)
+      setResult(view.current?.find(latestQuery.current, 0) ?? NO_MATCHES);
+  }, [loaded, view]);
   const step = (direction: 1 | -1) =>
     setResult(view.current?.find(query, direction) ?? result);
-  const count = result.total.toLocaleString();
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1">
       <Input
@@ -163,7 +180,7 @@ function FindField({
         aria-label="Find in file"
         autoFocus
         className="max-w-64"
-        placeholder="Find in file"
+        placeholder={partial ? "Find in loaded text" : "Find in file"}
         size="sm"
         type="search"
         value={query}
@@ -183,11 +200,7 @@ function FindField({
         aria-live="polite"
         className="min-w-16 px-1 whitespace-nowrap text-muted-foreground tabular-nums"
       >
-        {!query
-          ? ""
-          : result.total
-            ? `${result.index.toLocaleString()} of ${count}${result.more ? "+" : ""}`
-            : "No matches"}
+        {query ? findStatus(result, partial) : ""}
       </span>
       <Button
         aria-label="Previous match"
@@ -234,7 +247,13 @@ export function TextFileViewer({
   const first = useFirstPart(contentHref);
   if (first === "failed") return <Note>This file could not be loaded.</Note>;
   if (first === null) return <Note>Loading…</Note>;
-  return <LoadedText contentHref={contentHref} first={first} name={name} />;
+  // The toolbar and status bar wait for the view too, so nothing they do can
+  // reach a view that is not there yet.
+  return (
+    <Suspense fallback={<Note>Loading…</Note>}>
+      <LoadedText contentHref={contentHref} first={first} name={name} />
+    </Suspense>
+  );
 }
 
 type LoadStatus = "idle" | "loading" | "failed" | "changed";
@@ -538,7 +557,13 @@ function LoadedText({
         copy={() => view.current?.text() ?? first.text}
         find={
           finding && source
-            ? { input: findInput, view, onClose: closeFind }
+            ? {
+                input: findInput,
+                view,
+                loaded: parts.range,
+                partial: !parts.whole,
+                onClose: closeFind,
+              }
             : null
         }
         mode={mode}
@@ -550,21 +575,19 @@ function LoadedText({
         onWrap={() => setWrap((value) => !value)}
       />
       <div className="flex min-h-0 flex-1 flex-col">
-        <Suspense fallback={<Note>Loading…</Note>}>
-          {source ? (
-            <CodeView
-              numbered={parts.range.start === 0}
-              ref={view}
-              text={first.text}
-              wrap={wrap}
-              onNearEdge={parts.onNearEdge}
-            />
-          ) : (
-            <div className="min-h-0 flex-1 overflow-auto">
-              <MarkdownView text={first.text} />
-            </div>
-          )}
-        </Suspense>
+        {source ? (
+          <CodeView
+            numbered={parts.range.start === 0}
+            ref={view}
+            text={first.text}
+            wrap={wrap}
+            onNearEdge={parts.onNearEdge}
+          />
+        ) : (
+          <div className="min-h-0 flex-1 overflow-auto">
+            <MarkdownView text={first.text} />
+          </div>
+        )}
       </div>
       {parts.whole ? null : <StatusBar parts={parts} />}
     </div>

@@ -162,6 +162,20 @@ const isMissingStorageObject = (error: unknown) => {
   return code === "ENOENT" || code === "EISDIR";
 };
 
+// A storage change writes the bytes before it raises the revision. So after
+// open(), no running change and the same revision mean the handle holds the
+// bytes of the revision the caller read, and a missing path is really missing.
+const assertRecordCurrent = async (file: StoredFile) => {
+  await assertStorageEntityReadable("file", file.id);
+  const current = await prismaFilesRepository.findFileById(file.id);
+  if ((current?.storageRevision ?? 0) !== (file.storageRevision ?? 0)) {
+    throw new MediaContentError(
+      503,
+      "The file changed while it was opening. Try again.",
+    );
+  }
+};
+
 // Ranged, full, and refused inline responses each answer differently.
 // fallow-ignore-next-line complexity
 export const createInlineOriginalContentResponse = async ({
@@ -186,6 +200,8 @@ export const createInlineOriginalContentResponse = async ({
     fileHandle = await open(storagePath, "r");
   } catch (error) {
     if (isMissingStorageObject(error)) {
+      // A move can take the file away mid-read. That is not a missing file.
+      await assertRecordCurrent(file);
       await prismaFilesRepository.markFileStorageMissing(file.id);
     }
 
@@ -195,17 +211,7 @@ export const createInlineOriginalContentResponse = async ({
   let streamCreated = false;
 
   try {
-    // A storage change writes the bytes before it raises the revision. So once
-    // the handle is open, no running change and the same revision mean the
-    // handle holds the bytes of the revision the caller read.
-    await assertStorageEntityReadable("file", file.id);
-    const current = await prismaFilesRepository.findFileById(file.id);
-    if ((current?.storageRevision ?? 0) !== (file.storageRevision ?? 0)) {
-      throw new MediaContentError(
-        503,
-        "The file changed while it was opening. Try again.",
-      );
-    }
+    await assertRecordCurrent(file);
 
     const stat = await fileHandle.stat();
 

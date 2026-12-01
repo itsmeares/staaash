@@ -452,4 +452,22 @@ describe("media content response", () => {
 
     expect(markFileStorageMissingMock).toHaveBeenCalledWith("file-1");
   });
+
+  it("does not mark a file missing that moved while it was opening", async () => {
+    const error = Object.assign(new Error("moved"), { code: "ENOENT" });
+    openMock.mockRejectedValueOnce(error);
+    getStoragePathMock.mockReturnValueOnce("/data/old/clip.mp4");
+    findFileByIdMock.mockResolvedValueOnce({ storageRevision: 4 });
+
+    const { createInlineOriginalContentResponse } =
+      await import("@/server/media/content-response");
+
+    await expect(
+      createInlineOriginalContentResponse({
+        request: new Request("http://localhost/content"),
+        file: makeFile({ storageRevision: 3 }),
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(markFileStorageMissingMock).not.toHaveBeenCalled();
+  });
 });

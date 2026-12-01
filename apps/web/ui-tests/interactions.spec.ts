@@ -606,6 +606,34 @@ test("finds and copies text far past the screen in a 50,000-line file", async ({
   expect(copied.length).toBe(text.length);
 });
 
+test("find steps through matches in any case and wraps around", async ({
+  page,
+}) => {
+  // "İ" folds to two characters, so that line takes the slower exact path.
+  const viewer = await openText(
+    page,
+    "Fruit.txt",
+    "Apple\nİ apple pie\nno match\nAPPLE and apple\n",
+  );
+  await page.keyboard.press("ControlOrMeta+f");
+  const find = viewer.getByLabel("Find in file");
+  await find.fill("apple");
+  const count = (text: string) =>
+    expect(viewer.getByText(text, { exact: true })).toBeVisible();
+  await count("1 of 4");
+  await find.press("Enter");
+  await count("2 of 4");
+  await find.press("Enter");
+  await find.press("Enter");
+  await count("4 of 4");
+  await find.press("Enter");
+  await count("1 of 4");
+  await find.press("Shift+Enter");
+  await count("4 of 4");
+  await find.fill("pear");
+  await count("No matches");
+});
+
 /**
  * Serves the file's content from the test, so it can be larger than the
  * preview's upload limit and change between requests.
@@ -680,6 +708,21 @@ test("Try again repeats the jump that failed", async ({ page }) => {
   await expect(
     viewer.getByText(`line ${lines}`, { exact: true }),
   ).toBeInViewport();
+});
+
+test("find counts again as parts load, and says what it searched", async ({
+  page,
+}) => {
+  const lines = 1_700_000;
+  await serveText(page, Buffer.from(numberedLines(lines)));
+  const viewer = await openText(page, "Big log.txt", "small");
+  await page.keyboard.press("ControlOrMeta+f");
+  const find = viewer.getByLabel("Find in file");
+  await expect(find).toHaveAttribute("placeholder", "Find in loaded text");
+  await find.fill(`line ${lines}`);
+  await expect(viewer.getByText("Not in loaded text")).toBeVisible();
+  await scrollText(viewer, "bottom");
+  await expect(viewer.getByText("1 found", { exact: true })).toBeVisible();
 });
 
 test("loads one part per trip to the bottom of a very long file", async ({
