@@ -613,7 +613,7 @@ test("find steps through matches in any case and wraps around", async ({
   const viewer = await openText(
     page,
     "Fruit.txt",
-    "Apple\nİ apple pie\nno match\nAPPLE and apple\n",
+    "Apple\nİ apple pie\nno match\nAPPLE and apple\nΟΔΟΣ\n",
   );
   await page.keyboard.press("ControlOrMeta+f");
   const find = viewer.getByLabel("Find in file");
@@ -632,6 +632,9 @@ test("find steps through matches in any case and wraps around", async ({
   await count("4 of 4");
   await find.fill("pear");
   await count("No matches");
+  // A final sigma lowercases to "ς", but still matches "Σ".
+  await find.fill("Σ");
+  await count("1 of 1");
 });
 
 /**

@@ -161,6 +161,10 @@ function insertKeepingPlace(view: EditorView, at: number, text: string) {
 
 type Match = { from: number; to: number };
 
+// A whole line lowercases a word-final "Σ" to "ς", which a lone "Σ" in the
+// query never becomes, so both sides use "σ".
+const foldCase = (text: string) => text.toLowerCase().replaceAll("ς", "σ");
+
 // CodeMirror's SearchCursor folds case one character at a time, which takes
 // seconds on a large file. Folding a whole line at once is about 12x faster.
 function* matchesIn(doc: Text, fold: string, from = 0): Generator<Match> {
@@ -168,7 +172,7 @@ function* matchesIn(doc: Text, fold: string, from = 0): Generator<Match> {
   let pos = first.from;
   for (const lines = doc.iterLines(first.number); !lines.next().done;) {
     const text = lines.value;
-    const lower = text.toLowerCase();
+    const lower = foldCase(text);
     if (lower.length === text.length) {
       const start = Math.max(0, from - pos);
       for (let at = lower.indexOf(fold, start); at >= 0;) {
@@ -335,7 +339,7 @@ export default function CodeView({
         });
       if (!query) return { index: 0, total: 0, more: false };
       const { doc, selection } = editor.state;
-      const fold = query.toLowerCase();
+      const fold = foldCase(query);
       if (step === 0) return countMatches(doc, fold, selection.main.from);
       const target = pickMatch(doc, fold, selection.main, step);
       if (!target) return { index: 0, total: 0, more: false };

@@ -102,7 +102,9 @@ async function fetchPart(
     bytes = bytes.subarray(from);
     start += from;
   }
-  return { text: new TextDecoder().decode(bytes), start, end, size, version };
+  // A byte order mark only marks the start of the file. Later it is text.
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: start > 0 });
+  return { text: decoder.decode(bytes), start, end, size, version };
 }
 
 function useFirstPart(href: string) {
@@ -240,6 +242,18 @@ const Note = ({ children }: { children: string }) => (
 
 /** Text files: a code view with line numbers; markdown opens formatted. */
 export function TextFileViewer({
+  contentHref,
+  name,
+}: {
+  contentHref: string;
+  name: string;
+}) {
+  // The view and the loaded range belong to one file, so another file starts
+  // a new viewer rather than reusing this one.
+  return <TextFile contentHref={contentHref} key={contentHref} name={name} />;
+}
+
+function TextFile({
   contentHref,
   name,
 }: {

@@ -263,7 +263,7 @@ export function MediaViewer({
       />
     ) : (
       <div className="flex size-full max-w-4xl overflow-hidden rounded-xl bg-card text-card-foreground">
-        <TextFileViewer contentHref={href} key={file.id} name={file.name} />
+        <TextFileViewer contentHref={href} name={file.name} />
       </div>
     );
 
