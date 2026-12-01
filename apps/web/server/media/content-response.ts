@@ -130,9 +130,8 @@ export const parseSingleByteRange = (
   };
 };
 
-// The file record is read before the bytes are opened, and a storage change
-// writes the bytes before it raises the revision, so this tag is never newer
-// than the bytes it labels. A text editor can save against it safely.
+// A text editor saves against this tag, so it must name the exact bytes sent.
+// createInlineOriginalContentResponse checks it again once the bytes are open.
 const versionTag = (file: StoredFile) => `"${file.storageRevision ?? 0}"`;
 
 const createBaseHeaders = (file: StoredFile): HeadersInit => ({
@@ -172,7 +171,6 @@ export const createInlineOriginalContentResponse = async ({
   request: Request;
   file: StoredFile;
 }): Promise<Response> => {
-  await assertStorageEntityReadable("file", file.id);
   if (!file.viewerKind) {
     throw new MediaContentError(
       404,
@@ -197,6 +195,18 @@ export const createInlineOriginalContentResponse = async ({
   let streamCreated = false;
 
   try {
+    // A storage change writes the bytes before it raises the revision. So once
+    // the handle is open, no running change and the same revision mean the
+    // handle holds the bytes of the revision the caller read.
+    await assertStorageEntityReadable("file", file.id);
+    const current = await prismaFilesRepository.findFileById(file.id);
+    if ((current?.storageRevision ?? 0) !== (file.storageRevision ?? 0)) {
+      throw new MediaContentError(
+        503,
+        "The file changed while it was opening. Try again.",
+      );
+    }
+
     const stat = await fileHandle.stat();
 
     const createStream = (options?: { start: number; end: number }) => {

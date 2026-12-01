@@ -247,9 +247,17 @@ function useParts(
 ) {
   const { size } = first;
   const [range, setRange] = useState({ start: 0, end: first.end });
+  // Scroll events can arrive before React renders a new range, so the
+  // actions read this instead of the rendered one.
+  const held = useRef(range);
+  const place = (next: typeof range) => {
+    held.current = next;
+    setRange(next);
+  };
   const [status, setStatus] = useState<LoadStatus>("idle");
   // State lags a render behind, and scrolling asks many times per frame.
   const loading = useRef(false);
+  const retryLast = useRef(() => {});
   const full = range.end - range.start >= MAX_LOADED_BYTES;
 
   const load = async (
@@ -265,48 +273,50 @@ function useParts(
       if (same) apply(part);
       setStatus(same ? "idle" : "changed");
     } catch {
+      retryLast.current = () => void load(request, apply);
       setStatus("failed");
     } finally {
       loading.current = false;
     }
   };
-  const loadMore = () =>
-    load(
-      { start: range.end, end: range.end + PART_BYTES, keep: "start" },
+  const loadMore = () => {
+    const { start, end } = held.current;
+    return load(
+      { start: end, end: end + PART_BYTES, keep: "start" },
       (part) => {
         view.current?.append(part.text);
-        setRange({ start: range.start, end: part.end });
+        place({ start, end: part.end });
       },
     );
-  const loadEarlier = () =>
-    load(
-      {
-        start: Math.max(0, range.start - PART_BYTES),
-        end: range.start,
-        keep: "end",
-      },
+  };
+  const loadEarlier = () => {
+    const { start, end } = held.current;
+    return load(
+      { start: Math.max(0, start - PART_BYTES), end: start, keep: "end" },
       (part) => {
         view.current?.prepend(part.text);
-        setRange({ start: part.start, end: range.end });
+        place({ start: part.start, end });
       },
     );
+  };
   const jumpToEnd = () =>
     load(
       { start: Math.max(0, size - PART_BYTES), end: size, keep: "end" },
       (part) => {
         view.current?.replace(part.text, "end");
-        setRange({ start: part.start, end: part.end });
+        place({ start: part.start, end: part.end });
       },
     );
   const backToStart = () =>
     load({ start: 0, end: PART_BYTES, keep: "start" }, (part) => {
       view.current?.replace(part.text, "start");
-      setRange({ start: 0, end: part.end });
+      place({ start: 0, end: part.end });
     });
   const onNearEdge = (edge: "top" | "bottom") => {
-    if (full || status === "failed") return;
-    if (edge === "bottom" && range.end < size) void loadMore();
-    if (edge === "top" && range.start > 0) void loadEarlier();
+    const { start, end } = held.current;
+    if (end - start >= MAX_LOADED_BYTES || status === "failed") return;
+    if (edge === "bottom" && end < size) void loadMore();
+    if (edge === "top" && start > 0) void loadEarlier();
   };
 
   return {
@@ -315,7 +325,7 @@ function useParts(
     status,
     full,
     whole: range.start === 0 && range.end >= size,
-    retry: range.start === 0 ? loadMore : loadEarlier,
+    retry: () => retryLast.current(),
     jump: range.start === 0 ? jumpToEnd : backToStart,
     onNearEdge,
   };

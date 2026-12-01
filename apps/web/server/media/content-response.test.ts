@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 const openMock = vi.fn();
 const getStoragePathMock = vi.fn();
 const markFileStorageMissingMock = vi.fn();
+const findFileByIdMock = vi.fn(async () => ({}));
 const convertHeicToJpegMock = vi.fn();
 
 vi.mock("@/server/storage-read-guard", () => ({
@@ -22,6 +23,7 @@ vi.mock("@/server/storage", () => ({
 vi.mock("@/server/files/repository", () => ({
   prismaFilesRepository: {
     markFileStorageMissing: markFileStorageMissingMock,
+    findFileById: findFileByIdMock,
   },
 }));
 
@@ -228,11 +230,13 @@ describe("media content response", () => {
     });
     const { createInlineOriginalContentResponse } =
       await import("@/server/media/content-response");
-    const read = (headers: Record<string, string>) =>
-      createInlineOriginalContentResponse({
+    const read = (headers: Record<string, string>, revisionNow = 3) => {
+      findFileByIdMock.mockResolvedValueOnce({ storageRevision: revisionNow });
+      return createInlineOriginalContentResponse({
         request: new Request("http://localhost/content", { headers }),
         file,
       });
+    };
 
     const part = await read({ range: "bytes=9-" });
     expect(part.status).toBe(206);
@@ -247,6 +251,14 @@ describe("media content response", () => {
     expect(changed.status).toBe(200);
     expect(changed.headers.get("etag")).toBe('"3"');
     await expect(changed.text()).resolves.toBe(text);
+
+    // A change that finished after the record was read: the open bytes may
+    // be the new ones, so they must not go out under the old tag.
+    fakeHandle.close.mockClear();
+    await expect(
+      read({ range: "bytes=9-", "if-range": '"3"' }, 4),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(fakeHandle.close).toHaveBeenCalled();
   });
 
   it("shows private HTML inline but never lets it run scripts", async () => {

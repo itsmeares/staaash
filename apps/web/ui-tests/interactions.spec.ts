@@ -667,6 +667,21 @@ test("loads a 21 MB file as it scrolls, from the start or the end", async ({
   await expect(viewer.getByText("line 1", { exact: true })).toBeInViewport();
 });
 
+test("Try again repeats the jump that failed", async ({ page }) => {
+  const lines = 1_700_000;
+  await serveText(page, Buffer.from(numberedLines(lines)));
+  const viewer = await openText(page, "Big log.txt", "small");
+  await page.route("**/api/files/files/*/content", (route) => route.abort(), {
+    times: 1,
+  });
+  await viewer.getByRole("button", { name: "Jump to end" }).click();
+  await viewer.getByRole("button", { name: "Try again" }).click();
+  await expect(statusBar(viewer)).toHaveText(/^Last 16\.0 MB of/);
+  await expect(
+    viewer.getByText(`line ${lines}`, { exact: true }),
+  ).toBeInViewport();
+});
+
 test("loads one part per trip to the bottom of a very long file", async ({
   page,
 }) => {
