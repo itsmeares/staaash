@@ -20,7 +20,16 @@ export const requestArchive = async (actor: FilesActor, ids: string[]) => {
   const folderIds: string[] = [];
   let sourceSizeBytes = 0n;
 
-  const { files, folders } = await findArchiveSelectionItems(ids);
+  // Someone else's item reads as missing before any Locked check can say more.
+  const owns = (item: { ownerUserId: string }) =>
+    canAccessPrivateNamespace({
+      actorRole: actor.actorRole,
+      actorUserId: actor.actorUserId,
+      namespaceOwnerUserId: item.ownerUserId,
+    });
+  const found = await findArchiveSelectionItems(ids);
+  const files = found.files.filter(owns);
+  const folders = found.folders.filter(owns);
   const filesById = new Map(files.map((file) => [file.id, file]));
   const foldersById = new Map(folders.map((folder) => [folder.id, folder]));
   // One zip is all Locked or all outside it.
@@ -39,27 +48,9 @@ export const requestArchive = async (actor: FilesActor, ids: string[]) => {
     const folder = foldersById.get(id);
 
     if (file && !file.deletedAt) {
-      if (
-        !canAccessPrivateNamespace({
-          actorRole: actor.actorRole,
-          actorUserId: actor.actorUserId,
-          namespaceOwnerUserId: file.ownerUserId,
-        })
-      ) {
-        throw new FilesError("FILE_NOT_FOUND");
-      }
       fileIds.push(id);
       sourceSizeBytes += file.sizeBytes;
     } else if (folder && !folder.deletedAt) {
-      if (
-        !canAccessPrivateNamespace({
-          actorRole: actor.actorRole,
-          actorUserId: actor.actorUserId,
-          namespaceOwnerUserId: folder.ownerUserId,
-        })
-      ) {
-        throw new FilesError("FILE_NOT_FOUND");
-      }
       folderIds.push(id);
     } else {
       throw new FilesError("FILE_NOT_FOUND");

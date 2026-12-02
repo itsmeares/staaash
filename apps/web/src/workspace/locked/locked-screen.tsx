@@ -227,7 +227,7 @@ function SetUpPin({ state }: { state: LockedState }) {
   return (
     <Shell title="Set up Locked">
       <Form
-        className="w-[min(100%,340px)]"
+        className="flex w-[min(100%,340px)] flex-col gap-4"
         validationMode="onBlur"
         onSubmit={async (event) => {
           event.preventDefault();
@@ -289,7 +289,7 @@ function ResetPin({
     >
       {/* The form only submits once every field is right, so a typo never costs a counted try. */}
       <Form
-        className="w-[min(100%,340px)]"
+        className="flex w-[min(100%,340px)] flex-col gap-4"
         validationMode="onBlur"
         onSubmit={(event) => {
           event.preventDefault();

@@ -73,7 +73,8 @@ const SCHEMA = `
   );
   CREATE TABLE IF NOT EXISTS locked_away (
     pairId TEXT NOT NULL, rel TEXT NOT NULL, type TEXT NOT NULL,
-    ino TEXT NOT NULL, PRIMARY KEY (pairId, rel)
+    size INTEGER NOT NULL, mtimeMs REAL NOT NULL, ino TEXT NOT NULL,
+    PRIMARY KEY (pairId, rel)
   );
 `;
 
@@ -312,16 +313,21 @@ export class Store {
   /** Synced items whose server copy went into Locked, by their server ids. */
   markLockedAway(remoteIds: string[]) {
     const statement = this.db.prepare(
-      `INSERT OR REPLACE INTO locked_away (pairId, rel, type, ino)
-        SELECT pairId, rel, type, ino FROM base WHERE remoteId = ?`,
+      `INSERT OR REPLACE INTO locked_away (pairId, rel, type, size, mtimeMs, ino)
+        SELECT pairId, rel, type, size, mtimeMs, ino FROM base WHERE remoteId = ?`,
     );
     for (const id of remoteIds) statement.run(id);
   }
 
   lockedAway(pairId: string) {
     return this.db
-      .prepare("SELECT rel, type, ino FROM locked_away WHERE pairId = ?")
-      .all(pairId) as Pick<BaseEntry, "rel" | "type" | "ino">[];
+      .prepare(
+        "SELECT rel, type, size, mtimeMs, ino FROM locked_away WHERE pairId = ?",
+      )
+      .all(pairId) as Pick<
+      BaseEntry,
+      "rel" | "type" | "size" | "mtimeMs" | "ino"
+    >[];
   }
 
   forgetLockedAway(pairId: string, rel: string) {

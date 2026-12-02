@@ -728,11 +728,47 @@ it("keeps a backed-up file that went into Locked, and backs up a new one at its 
   expect(r.start).toHaveBeenCalledTimes(2);
   expect(await readFile(path.join(r.directory, "a.txt"), "utf8")).toBe("a.txt");
 
-  await rm(path.join(r.directory, "a.txt"));
+  // Written in place, so the inode stays, as when a disk reuses a freed one.
   await writeFile(path.join(r.directory, "a.txt"), "new");
   const old = new Date(Date.now() - 60_000);
   await utimes(path.join(r.directory, "a.txt"), old, old);
   await syncPair(ctx);
   expect(r.start).toHaveBeenCalledTimes(3);
   expect(r.store.lockedAway(ctx.pair.id)).toEqual([]);
+});
+
+it("backs up a new file put inside a kept folder that went into Locked", async () => {
+  const r = await rig([]);
+  const ctx = { ...r.ctx, pair: { ...r.ctx.pair, mode: "upload" as const } };
+  vi.spyOn(r.ctx.api, "createFolder").mockImplementation(
+    async (parentId, name) =>
+      ({ folder: { id: `remote-${name}`, parentId, name } }) as Awaited<
+        ReturnType<typeof r.ctx.api.createFolder>
+      >,
+  );
+  const old = new Date(Date.now() - 60_000);
+  const put = async (rel: string, text: string) => {
+    await writeFile(path.join(r.directory, rel), text);
+    await utimes(path.join(r.directory, rel), old, old);
+  };
+  await mkdir(path.join(r.directory, "box"));
+  await put("box/a.txt", "a");
+  await utimes(path.join(r.directory, "box"), old, old);
+  await syncPair(ctx);
+  expect(r.start).toHaveBeenCalledTimes(1);
+
+  r.store.markLockedAway(r.tree.subtree("remote-box"));
+  r.tree.removeSubtree("remote-box");
+  await syncPair(ctx);
+  expect(r.ctx.api.createFolder).toHaveBeenCalledTimes(1);
+  expect(r.start).toHaveBeenCalledTimes(1);
+
+  await put("box/new.txt", "new");
+  await syncPair(ctx);
+  expect(r.ctx.api.createFolder).toHaveBeenCalledTimes(2);
+  expect(r.start).toHaveBeenCalledTimes(2);
+  expect(r.start.mock.calls.at(-1)?.[0]).toMatchObject({ name: "new.txt" });
+  expect(r.store.lockedAway(ctx.pair.id)).toEqual([
+    expect.objectContaining({ rel: "box/a.txt" }),
+  ]);
 });

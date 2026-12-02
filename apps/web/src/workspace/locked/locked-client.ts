@@ -1,5 +1,5 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { api, ApiError, LOCKED_CLOSED_EVENT, read } from "@/lib/api";
 
@@ -94,6 +94,8 @@ export function useLockedWatch() {
   // Only reads what a Locked page already loaded; other pages never ask.
   const { data } = useQuery({ ...lockedQuery, enabled: false });
   const openUntil = data?.open ? data.openUntil : null;
+  // Outlives the effect below, which runs again each time a ping moves openUntil.
+  const lastPing = useRef(0);
 
   useEffect(() => {
     const tabs = channel();
@@ -116,11 +118,10 @@ export function useLockedWatch() {
       () => void forget(queryClient),
       new Date(openUntil).getTime() - Date.now(),
     );
-    let lastPing = 0;
     const onActivity = () => {
       const now = Date.now();
-      if (now - lastPing < PING_EVERY_MS) return;
-      lastPing = now;
+      if (now - lastPing.current < PING_EVERY_MS) return;
+      lastPing.current = now;
       void ping(queryClient);
     };
     window.addEventListener("pointerdown", onActivity, { passive: true });
