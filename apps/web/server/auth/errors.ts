@@ -26,6 +26,7 @@ export type AuthErrorCode =
   | "OIDC_EMAIL_REQUIRED"
   | "OIDC_LAST_SIGN_IN"
   | "OIDC_OTHER_ACCOUNT"
+  | "OIDC_USE_PASSWORD"
   | "KEY_FOLDER_INVALID"
   | "KEY_AI_ONLY"
   | "KEY_READ_ONLY"
@@ -66,6 +67,7 @@ const authErrorMessages: Record<AuthErrorCode, string> = {
     "Set a password first, or this account would have no way to sign in.",
   OIDC_OTHER_ACCOUNT:
     "That single sign-on account belongs to someone else. Sign in with your own.",
+  OIDC_USE_PASSWORD: "Your account has a password. Use it on Forgot PIN.",
   KEY_FOLDER_INVALID:
     "Pick one of your folders. Only keys for AI apps can be held to one folder.",
   KEY_AI_ONLY: "This key is for AI apps. It works only through MCP, at /mcp.",
@@ -101,6 +103,7 @@ const authErrorStatuses: Record<AuthErrorCode, number> = {
   OIDC_EMAIL_REQUIRED: 400,
   OIDC_LAST_SIGN_IN: 409,
   OIDC_OTHER_ACCOUNT: 403,
+  OIDC_USE_PASSWORD: 403,
   KEY_FOLDER_INVALID: 400,
   KEY_AI_ONLY: 403,
   KEY_READ_ONLY: 403,

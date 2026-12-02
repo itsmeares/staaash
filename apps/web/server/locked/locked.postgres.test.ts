@@ -413,8 +413,14 @@ it("closes after 15 quiet minutes, and a click keeps it open", async () => {
     false,
   );
 
-  const extended = await lockedService.touch(await session(), almost);
-  expect(extended).toBe(new Date(almost.getTime() + 15 * 60_000).toISOString());
+  expect(await lockedService.state(await session(), almost)).toMatchObject({
+    closesInMs: 1000,
+  });
+
+  expect(await lockedService.touch(await session(), almost)).toBe(15 * 60_000);
+  expect((await session()).lockedUntil).toEqual(
+    new Date(almost.getTime() + 15 * 60_000),
+  );
   expect(
     await lockedService.touch(
       await session(),
@@ -611,6 +617,36 @@ it("resets the PIN after signing in again with the provider, once, in that brows
   const late = new Date(signedIn.getTime() + 11 * 60_000);
   await expect(
     lockedService.resetPin(await session(), undefined, "135790", late),
+  ).rejects.toMatchObject({ code: "LOCKED_SIGN_IN_FIRST" });
+});
+
+it("gives the sign-in window only with no password, and a new PIN ends it elsewhere", async () => {
+  const { user, session } = await lockedDrive();
+  const identity = { issuer: "https://id.example.com", subject: user.id };
+  await db.user.update({
+    where: { id: user.id },
+    data: { oidcIssuer: identity.issuer, oidcSubject: identity.subject },
+  });
+  await expect(
+    lockedService.allowReset(await session(), identity),
+  ).rejects.toMatchObject({ code: "OIDC_USE_PASSWORD" });
+
+  await db.user.update({
+    where: { id: user.id },
+    data: { passwordHash: null },
+  });
+  const { sessionToken: otherToken } = await authService.createSession(
+    user.id,
+    {},
+  );
+  const other = async () => (await getRequestSession(otherToken))!;
+  await lockedService.allowReset(await other(), identity);
+  await lockedService.changePin(await session(), PIN, "975310");
+  expect(await lockedService.state(await other())).toMatchObject({
+    resetReady: false,
+  });
+  await expect(
+    lockedService.resetPin(await other(), undefined, "135790"),
   ).rejects.toMatchObject({ code: "LOCKED_SIGN_IN_FIRST" });
 });
 

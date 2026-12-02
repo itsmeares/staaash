@@ -74,7 +74,7 @@ Locked is not in v2.1.
 - Locked has its own **Trash** tab. Items restore back into Locked, and **Empty trash** there empties only Locked's trash.
 - Locked closes after 15 minutes without a click or key press, or when you press **Lock**. Opening it in one browser doesn't open it anywhere else.
 - After 5 wrong PINs, you wait 1 minute, then 5, then 15, then an hour for each wrong try.
-- **Forgot PIN?** asks for your account password and lets you pick a new PIN. If you sign in without a password, it asks you to sign in with your single sign-on provider again instead. Your files stay as they are.
+- **Forgot PIN?** asks for your account password and lets you pick a new PIN. If you sign in without a password, it asks you to sign in with your single sign-on provider again instead. The provider asks you to sign in there again, even if it remembers you. Your files stay as they are.
 
 To hide **Locked** from the sidebar, turn off **Show Locked in the sidebar** in **Settings → Appearance**. **Settings → Locked** then has **Open Locked**, and it is where you change your PIN.
 

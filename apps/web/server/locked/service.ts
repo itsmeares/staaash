@@ -139,15 +139,18 @@ const openFor = async (sessionId: string, now: Date) => {
   return lockedUntil;
 };
 
-/** A new PIN closes Locked everywhere else this person is signed in. */
+/**
+ * A new PIN closes Locked everywhere else this person is signed in, and ends
+ * any Forgot PIN window there, so it can't replace the new PIN.
+ */
 const closeOtherBrowsers = (userId: string, keepSessionId: string | null) =>
   getPrisma().session.updateMany({
     where: {
       userId,
-      lockedUntil: { not: null },
+      OR: [{ lockedUntil: { not: null } }, { lockedResetUntil: { not: null } }],
       ...(keepSessionId ? { id: { not: keepSessionId } } : {}),
     },
-    data: { lockedUntil: null },
+    data: { lockedUntil: null, lockedResetUntil: null },
   });
 
 const passwordResetAllowed = (passwordHash: string | null) =>
@@ -175,7 +178,8 @@ export const lockedService = {
     return {
       hasPin: user.lockedPinHash !== null,
       open,
-      openUntil: open ? session.lockedUntil!.toISOString() : null,
+      // A count, not a time: the browser's clock may not match ours.
+      closesInMs: open ? session.lockedUntil!.getTime() - now.getTime() : null,
       retryAt:
         user.lockedPinRetryAt && user.lockedPinRetryAt > now
           ? user.lockedPinRetryAt.toISOString()
@@ -231,7 +235,8 @@ export const lockedService = {
   /** A click or key press keeps Locked open; a page left alone does not. */
   async touch(session: Session, now = new Date()) {
     if (!isLockedOpen(session, now)) return null;
-    return (await openFor(session.id, now)).toISOString();
+    await openFor(session.id, now);
+    return LOCKED_OPEN_MS;
   },
 
   async changePin(
@@ -266,8 +271,12 @@ export const lockedService = {
     assertBrowser(session);
     const user = await getPrisma().user.findUniqueOrThrow({
       where: { id: session.user.id },
-      select: { oidcIssuer: true, oidcSubject: true },
+      select: { oidcIssuer: true, oidcSubject: true, passwordHash: true },
     });
+    // An account with a password resets with it, not around it.
+    if (passwordResetAllowed(user.passwordHash)) {
+      throw new AuthError("OIDC_USE_PASSWORD");
+    }
     if (
       user.oidcIssuer !== identity.issuer ||
       user.oidcSubject !== identity.subject

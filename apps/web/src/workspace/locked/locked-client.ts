@@ -21,8 +21,6 @@ const LOCKED_DATA = "locked";
 
 // A click or key press keeps Locked open; one ping a minute is enough.
 const PING_EVERY_MS = 60_000;
-// A longer setTimeout fires at once.
-const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
 const channel = () =>
   typeof BroadcastChannel === "undefined"
@@ -35,7 +33,7 @@ type QueryClient = ReturnType<typeof useQueryClient>;
 const showClosed = (queryClient: QueryClient) => {
   queryClient.setQueryData(
     lockedQuery.queryKey,
-    (current) => current && { ...current, open: false, openUntil: null },
+    (current) => current && { ...current, open: false, closesInMs: null },
   );
   queryClient.removeQueries({ queryKey: [LOCKED_DATA] });
 };
@@ -67,9 +65,9 @@ export const announceOpened = async (queryClient: QueryClient) => {
 /** Keeps Locked open, and moves this tab's close time with it. */
 const ping = (queryClient: QueryClient) =>
   read(locked.touch.$post())
-    .then(({ openUntil }) =>
+    .then(({ closesInMs }) =>
       queryClient.setQueryData(lockedQuery.queryKey, (current) =>
-        current && openUntil ? { ...current, openUntil } : current,
+        current && closesInMs !== null ? { ...current, closesInMs } : current,
       ),
     )
     .catch(() => {});
@@ -104,13 +102,14 @@ export const formText = (data: FormData, name: string) => {
 export function useLockedWatch() {
   const queryClient = useQueryClient();
   // Only reads what a Locked page already loaded; other pages never ask.
-  const { data } = useQuery({ ...lockedQuery, enabled: false });
-  const openUntil = data?.open ? data.openUntil : null;
-  // Outlive the effect below, which runs again each time openUntil changes.
+  const { data, dataUpdatedAt } = useQuery({ ...lockedQuery, enabled: false });
+  // On this computer's clock, counted from when the server's answer came in.
+  const closeAt =
+    data?.open && data.closesInMs !== null
+      ? dataUpdatedAt + data.closesInMs
+      : null;
+  // Outlives the effect below, which runs again each time closeAt moves.
   const lastPing = useRef(0);
-  // With this computer's clock ahead, the server can still say open after the
-  // timer fired; waiting for a new close time stops a loop of closing.
-  const firedFor = useRef<string | null>(null);
 
   useEffect(() => {
     const tabs = channel();
@@ -128,13 +127,10 @@ export function useLockedWatch() {
   }, [queryClient]);
 
   useEffect(() => {
-    if (!openUntil || openUntil === firedFor.current) return;
-    const closeAt = window.setTimeout(
-      () => {
-        firedFor.current = openUntil;
-        void forget(queryClient);
-      },
-      Math.min(new Date(openUntil).getTime() - Date.now(), LONGEST_TIMER_MS),
+    if (closeAt === null) return;
+    const timer = window.setTimeout(
+      () => void forget(queryClient),
+      closeAt - Date.now(),
     );
     const onActivity = () => {
       const now = Date.now();
@@ -145,11 +141,11 @@ export function useLockedWatch() {
     window.addEventListener("pointerdown", onActivity, { passive: true });
     window.addEventListener("keydown", onActivity);
     return () => {
-      window.clearTimeout(closeAt);
+      window.clearTimeout(timer);
       window.removeEventListener("pointerdown", onActivity);
       window.removeEventListener("keydown", onActivity);
     };
-  }, [openUntil, queryClient]);
+  }, [closeAt, queryClient]);
 }
 
 const views = api.api.views;

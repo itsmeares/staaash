@@ -72,7 +72,13 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
   app.post("/api/admin/users/:id/locked-pin/clear", (c) => {
     const state = c.var.state;
     const locked = state.locked.get(c.req.param("id"));
-    if (locked) Object.assign(locked, { pin: null, open: false });
+    if (locked)
+      Object.assign(locked, {
+        pin: null,
+        open: false,
+        failures: 0,
+        retryAt: 0,
+      });
     return c.json({ ok: true as const });
   });
   app.get("/api/views/admin/users/:id", (c) => {

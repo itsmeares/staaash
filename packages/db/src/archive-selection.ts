@@ -226,8 +226,14 @@ export const readArchiveSelection = (
           ownerUserId: userId,
           deletedAt: null,
           OR: [
-            // Checked again here, as a file can move in or out after it was picked.
-            { id: { in: fileIds }, folder: { locked } },
+            // Checked again here, as a file can move in or out after it was
+            // picked. A file with no folder is outside Locked.
+            {
+              id: { in: fileIds },
+              ...(locked
+                ? { folder: { locked: true } }
+                : { OR: [{ folderId: null }, { folder: { locked: false } }] }),
+            },
             { folderId: { in: allFolders.map((folder) => folder.id) } },
           ],
         },

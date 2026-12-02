@@ -225,8 +225,11 @@ Locked is one PIN-gated folder per person.
   same row update that checks the wait, so tries sent together cannot skip it.
 - Forgot PIN needs proof the open browser alone can't give: the account
   password, or, with no password, a new sign-in with the provider as the same
-  identity. That sign-in lets only that session pick one PIN within 10
-  minutes (`Session.lockedResetUntil`).
+  identity. The trip asks the provider to sign in again (`prompt=login`,
+  `max_age=0`) and refuses a sign-in older than 5 minutes, so a remembered
+  provider session is not enough. That sign-in lets only that session pick
+  one PIN within 10 minutes (`Session.lockedResetUntil`), and a new PIN ends
+  any such window in other sessions.
 - Moving something in needs a browser but no PIN. The move deletes its share
   links, favorites and recent history in the same commit, and picks
   "name (1)" when the name is taken.

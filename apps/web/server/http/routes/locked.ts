@@ -36,7 +36,7 @@ export const lockedRoutes = locked
     return c.json(ok);
   })
   .post("/touch", async (c) =>
-    c.json({ openUntil: await lockedService.touch(c.var.session) }),
+    c.json({ closesInMs: await lockedService.touch(c.var.session) }),
   )
   .post(
     "/pin/change",

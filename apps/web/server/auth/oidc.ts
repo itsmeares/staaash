@@ -29,6 +29,10 @@ type OidcFlow = {
 
 const configs = new Map<string, Promise<client.Configuration>>();
 
+// Forgot PIN needs a sign-in made just now, not a provider session from
+// earlier. Some leeway, as the provider's clock may differ from ours.
+const FRESH_SIGN_IN_SECONDS = 300;
+
 /**
  * The provider's metadata, fetched on first use. A provider that is down
  * fails this sign-in only; the next attempt asks again.
@@ -112,6 +116,7 @@ export const startOidc = async (
     code_challenge_method: "S256",
     state: flow.state,
     nonce: flow.nonce,
+    ...(flow.lockedResetUserId ? { prompt: "login", max_age: "0" } : {}),
   });
   return { url: url.href, cookie: sealFlow(flow, secret) };
 };
@@ -138,6 +143,7 @@ export const finishOidc = async (
       expectedState: flow.state,
       expectedNonce: flow.nonce,
       idTokenExpected: true,
+      maxAge: flow.lockedResetUserId ? FRESH_SIGN_IN_SECONDS : undefined,
     })
     .catch((error: unknown) => {
       console.warn("[oidc] The provider's answer was rejected.", error);

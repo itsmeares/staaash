@@ -29,6 +29,7 @@ const lockedOf = (state: State) => {
 const signInOnly = (state: State) => state.scenario === "locked-sign-in";
 
 const WAIT_MINUTES = [1, 5, 15, 60];
+const OPEN_MS = 15 * 60_000;
 
 /** The server's waits: 5 free wrong tries, then 1, 5, 15 and 60 minutes. */
 const countTry = (
@@ -102,8 +103,8 @@ export function mountLocked(app: Hono<PreviewEnv>) {
     return c.json({
       hasPin: locked.pin !== null,
       open: locked.open,
-      // The preview keeps Locked open until Lock or a reset.
-      openUntil: locked.open ? "2099-01-01T00:00:00.000Z" : null,
+      // The preview gives a fresh 15 minutes on every ask.
+      closesInMs: locked.open ? OPEN_MS : null,
       retryAt:
         locked.retryAt > Date.now()
           ? new Date(locked.retryAt).toISOString()
@@ -135,7 +136,7 @@ export function mountLocked(app: Hono<PreviewEnv>) {
   });
   app.post("/api/locked/touch", (c) =>
     c.json({
-      openUntil: lockedOf(c.var.state).open ? "2099-01-01T00:00:00.000Z" : null,
+      closesInMs: lockedOf(c.var.state).open ? OPEN_MS : null,
     }),
   );
   app.post("/api/locked/pin/change", async (c) => {

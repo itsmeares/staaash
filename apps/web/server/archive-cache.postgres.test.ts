@@ -123,6 +123,11 @@ describe("archive cache with PostgreSQL", () => {
     );
     const inside = await readArchiveSelection(id, [file.id], [], true);
     expect(inside.contentKey).not.toBe(outside.contentKey);
+
+    await db.file.update({ where: { id: file.id }, data: { folderId: null } });
+    await expect(
+      readArchiveSelection(id, [file.id], []),
+    ).resolves.toHaveProperty("contentKey");
   });
 
   it("creates one archive and one job for concurrent requests", async () => {
