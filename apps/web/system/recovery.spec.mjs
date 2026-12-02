@@ -231,7 +231,8 @@ test("inconsistent usage blocks web and worker startup before recovery changes f
   const repair = async () => {
     compose(state, ["stop", "web", "worker"]);
     await sql(`ALTER TABLE "User" DISABLE TRIGGER "User_protect_storage_usage";
-      UPDATE "User" u SET "committedStorageBytes"=COALESCE((SELECT SUM("sizeBytes") FROM "File" f WHERE f."ownerUserId"=u.id),0);
+      UPDATE "User" u SET "committedStorageBytes"=COALESCE((SELECT SUM("sizeBytes") FROM "File" f WHERE f."ownerUserId"=u.id),0)
+        + COALESCE((SELECT SUM("sizeBytes") FROM "FileVersion" v WHERE v."ownerUserId"=u.id),0);
       ALTER TABLE "User" ENABLE TRIGGER "User_protect_storage_usage"`);
     await startApp(state, false);
     corrupted = false;
