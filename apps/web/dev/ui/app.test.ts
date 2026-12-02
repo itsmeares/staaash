@@ -1068,6 +1068,9 @@ describe("database-free sample drive", () => {
     });
     await client.post("/api/locked/lock");
 
+    expect(
+      (await client.request(`/api/views/files/${rootId}/viewer`)).status,
+    ).toBe(403);
     const closed = [
       client.post(`/api/files/folders/${folder.id}/rename`, { name: "Seen" }),
       client.post(`/api/files/folders/${folder.id}/trash`),

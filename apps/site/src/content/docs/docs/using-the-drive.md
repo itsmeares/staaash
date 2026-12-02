@@ -8,7 +8,7 @@ This page covers the everyday things: adding files, finding them, and getting th
 ![The Files page in grid view](./images/drive-files-light.png)
 ![The Files page in grid view](./images/drive-files-dark.png)
 
-The sidebar has **Home**, **Files**, **Recent**, **Favorites**, **Shared**, **Locked** and **Trash**. The bar at the bottom shows how much space you use.
+The sidebar has **Home**, **Files**, **Recent**, **Favorites**, **Shared** and **Trash**. The bar at the bottom shows how much space you use.
 
 ## Add files
 

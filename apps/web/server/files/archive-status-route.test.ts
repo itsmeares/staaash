@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { getRequestSession, findZipArchiveById, assertStorageEntityReadable } =
-  vi.hoisted(() => ({
-    getRequestSession: vi.fn(),
-    findZipArchiveById: vi.fn(),
-    assertStorageEntityReadable: vi.fn(),
-  }));
+const {
+  getRequestSession,
+  findZipArchiveById,
+  assertStorageEntityReadable,
+  readArchiveSelection,
+} = vi.hoisted(() => ({
+  getRequestSession: vi.fn(),
+  findZipArchiveById: vi.fn(),
+  assertStorageEntityReadable: vi.fn(),
+  readArchiveSelection: vi.fn(),
+}));
 
 vi.mock("@/server/auth/guards", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/auth/guards")>()),
@@ -15,6 +20,11 @@ vi.mock("@/server/auth/guards", async (importOriginal) => ({
 vi.mock("@staaash/db/zip-archives", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@staaash/db/zip-archives")>()),
   findZipArchiveById,
+}));
+
+vi.mock("@staaash/db/archive-selection", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@staaash/db/archive-selection")>()),
+  readArchiveSelection,
 }));
 
 vi.mock("@/server/storage-read-guard", async (importOriginal) => ({
@@ -155,6 +165,29 @@ describe("archive routes", () => {
     expect(await response.json()).toMatchObject({
       code: "STORAGE_MUTATION_RECOVERING",
     });
+  });
+
+  it("never downloads a zip whose files changed or went into Locked since", async () => {
+    getRequestSession.mockResolvedValueOnce({
+      user: { id: "alice", role: "member" },
+    });
+    findZipArchiveById.mockResolvedValueOnce(
+      makeArchive({ status: "ready", storageKey: "archives/archive-1.zip" }),
+    );
+    readArchiveSelection.mockResolvedValueOnce({ contentKey: "now-different" });
+    const { app } = await import("@/server/http/app");
+    const response = await app.request(
+      new Request("http://localhost/api/files/archives/archive-1/download", {
+        headers: { Accept: "application/json" },
+      }),
+    );
+    expect(response.status).toBe(404);
+    expect(readArchiveSelection).toHaveBeenCalledWith(
+      "alice",
+      ["file-1"],
+      [],
+      false,
+    );
   });
 
   it("denies another member without returning archive metadata", async () => {

@@ -1,4 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { readArchiveSelection } from "@staaash/db/archive-selection";
 import { getPrisma } from "@staaash/db/client";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -742,6 +743,29 @@ const assertArchiveAccess = (
   return { locked };
 };
 
+/**
+ * A ready zip still matches its files when it downloads. One made before a
+ * file moved into Locked, changed, or went to trash stays behind.
+ */
+const assertArchiveCurrent = async (
+  archive: { userId: string; contentKey: string; idsJson: unknown },
+  locked: boolean,
+) => {
+  const { fileIds = [], folderIds = [] } = archive.idsJson as {
+    fileIds?: string[];
+    folderIds?: string[];
+  };
+  const current = await readArchiveSelection(
+    archive.userId,
+    fileIds,
+    folderIds,
+    locked,
+  );
+  if (current.contentKey !== archive.contentKey) {
+    throw new FilesError("FILE_NOT_FOUND");
+  }
+};
+
 const text = (value: FormDataEntryValue | null) =>
   typeof value === "string" ? value : null;
 
@@ -1137,6 +1161,7 @@ export const filesRoutes = router()
     }
     const { locked } = assertArchiveAccess(actorOf(c.var.session), archive);
     await assertStorageEntityReadable("archive", archive.id);
+    await assertArchiveCurrent(archive, locked);
     const response = await createRangeResponseFromPath(
       c.req.raw,
       getStoragePath(archive.storageKey),

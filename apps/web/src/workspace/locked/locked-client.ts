@@ -44,14 +44,37 @@ const forget = (queryClient: QueryClient) => {
   return queryClient.invalidateQueries({ queryKey: lockedQuery.queryKey });
 };
 
-/** Closes Locked here and in this browser's other tabs. */
+/**
+ * Tells the server Locked closed. Offline, it tries again once the browser
+ * is back, so a Lock pressed on a train still closes it on the server.
+ */
+const sendLock = async () => {
+  for (;;) {
+    try {
+      await read(locked.lock.$post());
+      return true;
+    } catch {
+      if (navigator.onLine) return false;
+    }
+    await new Promise((resolve) =>
+      window.addEventListener("online", resolve, { once: true }),
+    );
+  }
+};
+
+/**
+ * Closes Locked here and in this browser's other tabs at once, before the
+ * server hears of it, so a slow or offline request leaves nothing showing.
+ */
 export const lockNow = async (queryClient: QueryClient) => {
   showClosed(queryClient);
-  await read(locked.lock.$post()).catch(() => {});
-  await forget(queryClient);
   const tabs = channel();
   tabs?.postMessage("lock");
   tabs?.close();
+  // Until the server agrees, asking it would only hear "open".
+  if (await sendLock()) {
+    await queryClient.invalidateQueries({ queryKey: lockedQuery.queryKey });
+  }
 };
 
 /** Tells the other tabs Locked opened, so they stop asking for the PIN. */
@@ -113,10 +136,14 @@ export function useLockedWatch() {
 
   useEffect(() => {
     const tabs = channel();
+    // A Lock from another tab only hides here: asking the server now could
+    // beat that tab's request and hear "open".
     const onMessage = (event: MessageEvent) =>
-      void (event.data === "lock"
-        ? forget(queryClient)
-        : queryClient.invalidateQueries({ queryKey: lockedQuery.queryKey }));
+      event.data === "lock"
+        ? showClosed(queryClient)
+        : void queryClient.invalidateQueries({
+            queryKey: lockedQuery.queryKey,
+          });
     const onClosed = () => void forget(queryClient);
     tabs?.addEventListener("message", onMessage);
     window.addEventListener(LOCKED_CLOSED_EVENT, onClosed);

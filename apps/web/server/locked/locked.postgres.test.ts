@@ -650,6 +650,41 @@ it("gives the sign-in window only with no password, and a new PIN ends it elsewh
   ).rejects.toMatchObject({ code: "LOCKED_SIGN_IN_FIRST" });
 });
 
+it("never downloads a zip made before its file moved into Locked", async () => {
+  const { user, root, lockedRoot, call } = await lockedDrive();
+  const outside = await placeFile(
+    user.id,
+    root.id,
+    `files/${user.id}/report.txt`,
+  );
+  const made = await call("/api/files/archives", "POST", {
+    ids: [outside.id],
+  });
+  expect(made.status).toBe(200);
+  const { archiveId } = (await made.json()) as { archiveId: string };
+  // What the worker leaves behind once the zip is built.
+  const storageKey = `archives/${archiveId}.zip`;
+  await mkdir(getStoragePath("archives"), { recursive: true });
+  await writeFile(getStoragePath(storageKey), "zip bytes");
+  await db.zipArchive.update({
+    where: { id: archiveId },
+    data: { status: "ready", storageKey, sizeBytes: 9n },
+  });
+  const download = () => call(`/api/files/archives/${archiveId}/download`);
+  expect((await download()).status).toBe(200);
+
+  const started = await call("/api/files/move", "POST", {
+    destinationFolderId: lockedRoot.id,
+    items: [{ kind: "file", id: outside.id }],
+  });
+  expect(started.status).toBe(202);
+  await recoverStorageMutations({
+    storagePaths: storagePaths(),
+    kinds: ["batch_move"],
+  });
+  expect((await download()).status).toBe(404);
+});
+
 it("never lets the owner clear their own PIN, even with no password", async () => {
   const { user } = await lockedDrive();
   await db.user.update({
