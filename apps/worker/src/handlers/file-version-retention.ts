@@ -58,7 +58,7 @@ export const handleFileVersionRetention = async (
   let after = "";
   let deleted = 0;
   for (;;) {
-    // Pages commit on their own, so stopping between them is safe.
+    // Each owner's purge commits on its own, so stopping between them is safe.
     signal.throwIfAborted();
     const page = await prisma.fileVersion.findMany({
       where: { createdAt: { lte: cutoff }, id: { gt: after } },
@@ -84,11 +84,13 @@ export const handleFileVersionRetention = async (
       ]);
     }
     for (const [ownerUserId, versions] of byOwner) {
+      signal.throwIfAborted();
       const purge = buildFileVersionPurge(versions);
       await runWorkerStorageMutation({
         kind: "version_purge",
         ownerUserId,
         storagePaths,
+        signal,
         metadataOperations: purge.operations,
         steps: purge.steps,
         entities: purge.entities,
