@@ -1053,6 +1053,50 @@ describe("database-free sample drive", () => {
       ).status,
     ).toBe(416);
   });
+  it("keeps Locked shut while closed and empties its trash alone", async () => {
+    const client = browser();
+    await client.post("/api/locked/pin", { pin: "123456" });
+    const { rootId } = await client.read<{ rootId: string }>("/api/locked");
+    const created = await client.post("/api/files/folders", {
+      parentId: rootId,
+      name: "Private",
+    });
+    const { folder } = (await created.json()) as { folder: { id: string } };
+    await client.post("/api/files/move", {
+      destinationFolderId: rootId,
+      items: [{ id: "owner-coast", kind: "file" }],
+    });
+    await client.post("/api/locked/lock");
+
+    const closed = [
+      client.post(`/api/files/folders/${folder.id}/rename`, { name: "Seen" }),
+      client.post(`/api/files/folders/${folder.id}/trash`),
+      client.post(`/api/files/folders/${folder.id}/appearance`, {
+        color: null,
+      }),
+      client.post("/api/files/folders", { parentId: folder.id, name: "In" }),
+    ];
+    for (const response of await Promise.all(closed)) {
+      expect(response.status).toBe(403);
+    }
+    const share = await client.post("/api/shares", {
+      targetType: "file",
+      fileId: "owner-coast",
+    });
+    expect(share.status).toBe(410);
+
+    await client.post("/api/locked/unlock", { pin: "123456" });
+    await client.post(`/api/files/folders/${folder.id}/trash`);
+    await client.post("/api/files/trash/clear");
+    expect(
+      (await client.post(`/api/files/folders/${folder.id}/restore`)).status,
+    ).toBe(200);
+    await client.post(`/api/files/folders/${folder.id}/trash`);
+    expect((await client.post("/api/locked/trash/clear")).status).toBe(200);
+    expect(
+      (await client.post(`/api/files/folders/${folder.id}/restore`)).status,
+    ).toBe(404);
+  });
   it("uploads small files into the shared dataset and releases their bytes on deletion", async () => {
     const client = browser();
     const form = new FormData();

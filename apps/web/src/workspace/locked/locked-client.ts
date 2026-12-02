@@ -21,6 +21,8 @@ const LOCKED_DATA = "locked";
 
 // A click or key press keeps Locked open; one ping a minute is enough.
 const PING_EVERY_MS = 60_000;
+// A longer setTimeout fires at once.
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
 const channel = () =>
   typeof BroadcastChannel === "undefined"
@@ -29,14 +31,24 @@ const channel = () =>
 
 type QueryClient = ReturnType<typeof useQueryClient>;
 
-/** Drops what this tab loaded from Locked and asks the server again. */
-const forget = (queryClient: QueryClient) => {
+/** Hides Locked in this tab at once, even offline when the server can't say so. */
+const showClosed = (queryClient: QueryClient) => {
+  queryClient.setQueryData(
+    lockedQuery.queryKey,
+    (current) => current && { ...current, open: false, openUntil: null },
+  );
   queryClient.removeQueries({ queryKey: [LOCKED_DATA] });
+};
+
+/** Hides what this tab loaded from Locked and asks the server again. */
+const forget = (queryClient: QueryClient) => {
+  showClosed(queryClient);
   return queryClient.invalidateQueries({ queryKey: lockedQuery.queryKey });
 };
 
 /** Closes Locked here and in this browser's other tabs. */
 export const lockNow = async (queryClient: QueryClient) => {
+  showClosed(queryClient);
   await read(locked.lock.$post()).catch(() => {});
   await forget(queryClient);
   const tabs = channel();
@@ -94,8 +106,11 @@ export function useLockedWatch() {
   // Only reads what a Locked page already loaded; other pages never ask.
   const { data } = useQuery({ ...lockedQuery, enabled: false });
   const openUntil = data?.open ? data.openUntil : null;
-  // Outlives the effect below, which runs again each time a ping moves openUntil.
+  // Outlive the effect below, which runs again each time openUntil changes.
   const lastPing = useRef(0);
+  // With this computer's clock ahead, the server can still say open after the
+  // timer fired; waiting for a new close time stops a loop of closing.
+  const firedFor = useRef<string | null>(null);
 
   useEffect(() => {
     const tabs = channel();
@@ -113,10 +128,13 @@ export function useLockedWatch() {
   }, [queryClient]);
 
   useEffect(() => {
-    if (!openUntil) return;
+    if (!openUntil || openUntil === firedFor.current) return;
     const closeAt = window.setTimeout(
-      () => void forget(queryClient),
-      new Date(openUntil).getTime() - Date.now(),
+      () => {
+        firedFor.current = openUntil;
+        void forget(queryClient);
+      },
+      Math.min(new Date(openUntil).getTime() - Date.now(), LONGEST_TIMER_MS),
     );
     const onActivity = () => {
       const now = Date.now();

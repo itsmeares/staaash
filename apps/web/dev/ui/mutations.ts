@@ -71,6 +71,7 @@ function availableName(
 }
 export function createFolder(state: State, parentId: string, name: string) {
   const parent = destination(state, parentId);
+  assertLockedOpen(state, parent);
   name = nameSchema.parse(name);
   availableName(state, parent.id, name);
   const folder: Folder = {
@@ -120,7 +121,6 @@ function moveItem(
   if (!("mimeType" in item) && within(state, target.id, item.id))
     throw new PreviewError(409, "A folder cannot move inside itself.");
   // Moving into Locked's top folder needs no PIN; anything else in Locked does.
-  assertLockedOpen(state, item);
   if (!target.isLockedRoot) assertLockedOpen(state, target);
   if (target.isLockedRoot) {
     // Like the server, a taken name in Locked gets " (1)" instead of a refusal.
@@ -246,6 +246,7 @@ export function changeItem(
   body: Record<string, unknown>,
 ) {
   const item = mutableItem(state, kind, id);
+  assertLockedOpen(state, item);
   if (action === "opened") return { file: item };
   const apply = Object.hasOwn(actions, action) ? actions[action] : undefined;
   if (!apply) throw new PreviewError(404, "Unknown sample action.");
@@ -265,6 +266,7 @@ export function addFile(
   bytes: Uint8Array<ArrayBuffer>,
 ) {
   const folder = destination(state, folderId);
+  assertLockedOpen(state, folder);
   assertRoom(state, [bytes.byteLength]);
   name = nameSchema.parse(name);
   availableName(state, folder.id, name);

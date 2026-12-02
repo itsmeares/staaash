@@ -183,6 +183,22 @@ const events = createRoute({
   },
 });
 
+const lockedIds = createRoute({
+  method: "post",
+  path: "/api/sync/locked",
+  tags: ["Sync"],
+  summary:
+    "Which of these ids, all yours, are now in Locked. After a new snapshot, a backup asks about the items it no longer sees, so it keeps its copies instead of uploading them again.",
+  middleware: [requireUser],
+  request: {
+    body: jsonBody(z.object({ ids: z.array(z.string().min(1)).max(1000) })),
+  },
+  responses: {
+    200: json(z.object({ ids: z.array(z.string()) }), "The ids in Locked."),
+    ...errorResponses,
+  },
+});
+
 const keepMine = createRoute({
   method: "post",
   path: "/api/sync/conflicts/keep-mine",
@@ -285,6 +301,22 @@ export const syncRoutes = router()
       },
       200,
     );
+  })
+  // Only ids the caller sends, so it learns no more than the feed's "locked".
+  .openapi(lockedIds, async (c) => {
+    const ownerUserId = c.var.session.user.id;
+    const { ids } = c.req.valid("json");
+    const [files, folders] = await Promise.all([
+      getPrisma().file.findMany({
+        where: { id: { in: ids }, ownerUserId, folder: { locked: true } },
+        select: { id: true },
+      }),
+      getPrisma().folder.findMany({
+        where: { id: { in: ids }, ownerUserId, locked: true },
+        select: { id: true },
+      }),
+    ]);
+    return c.json({ ids: [...files, ...folders].map((item) => item.id) }, 200);
   })
   .openapi(keepMine, async (c) =>
     c.json(

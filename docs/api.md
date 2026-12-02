@@ -34,7 +34,9 @@ search, the sync snapshot and the change feed leave them out, and a request
 that names one answers `403 LOCKED`. An item moved into Locked shows in the
 change feed as `deleted` with `reason: "locked"`. It still exists, so a client
 keeps its copy and does not upload it again. An item moved out of Locked shows
-as `moved` with no previous path.
+as `moved` with no previous path. A client that starts over from a snapshot
+after the feed answers `410` can send the ids it knew to `POST /api/sync/locked`.
+The answer lists which of those ids are now in Locked, and nothing else.
 
 ## Large folder changes
 

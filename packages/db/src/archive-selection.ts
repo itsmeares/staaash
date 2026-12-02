@@ -117,6 +117,7 @@ export const describeArchiveSelection = (
   folderIds: string[],
   allFolders: FolderRecord[],
   filesToZip: StoredFileRecord[],
+  locked = false,
 ) => {
   const { folderMap, descendantsByRootId, allDescendantFolderIds } =
     buildArchiveFolderIndex(allFolders, folderIds);
@@ -172,6 +173,9 @@ export const describeArchiveSelection = (
       .update(
         JSON.stringify({
           userId,
+          // A Locked zip downloads only while Locked is open, so it never
+          // reuses a zip made of the same files outside Locked.
+          ...(locked ? { locked } : {}),
           fileName,
           fileIds: [...fileIds].sort(),
           folderIds: [...folderIds].sort(),
@@ -222,7 +226,8 @@ export const readArchiveSelection = (
           ownerUserId: userId,
           deletedAt: null,
           OR: [
-            { id: { in: fileIds } },
+            // Checked again here, as a file can move in or out after it was picked.
+            { id: { in: fileIds }, folder: { locked } },
             { folderId: { in: allFolders.map((folder) => folder.id) } },
           ],
         },
@@ -233,6 +238,7 @@ export const readArchiveSelection = (
         folderIds,
         allFolders,
         files,
+        locked,
       );
     },
     { isolationLevel: "RepeatableRead" },

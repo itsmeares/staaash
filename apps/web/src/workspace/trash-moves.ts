@@ -126,10 +126,11 @@ const verbs = {
   restore: { doing: "restore", to: "", still: "still being restored" },
 };
 
-let emptying: Promise<unknown> | null = null;
+// The main trash and Locked's empty on their own, so each has its own run.
+const emptying = new Set<string>();
 
 const busyDescription = () =>
-  emptying
+  emptying.size > 0
     ? "Trash is being emptied. Try again in a moment."
     : "Storage is busy with another change. Try again in a moment.";
 
@@ -385,23 +386,23 @@ export async function emptyTrash(
   refresh: () => unknown,
   { locked = false }: { locked?: boolean } = {},
 ) {
-  if (emptying) return;
   const trash = trashToEmpty(locked);
+  if (emptying.has(trash.key)) return;
   if (!(await confirmAction(trash.confirm))) return;
   const toastId = toastManager.add({
     title: "Emptying trash",
     type: "loading",
     timeout: 0,
   });
-  emptying = runEmptyTrash(
-    (operation) =>
-      toastManager.update(toastId, {
-        description: storageOperationProgress(operation),
-      }),
-    trash,
-  );
+  emptying.add(trash.key);
   try {
-    await emptying;
+    await runEmptyTrash(
+      (operation) =>
+        toastManager.update(toastId, {
+          description: storageOperationProgress(operation),
+        }),
+      trash,
+    );
     toastManager.update(toastId, {
       title: "Trash emptied",
       description: undefined,
@@ -426,7 +427,7 @@ export async function emptyTrash(
       timeout: 0,
     });
   } finally {
-    emptying = null;
+    emptying.delete(trash.key);
     await refresh();
   }
 }

@@ -625,3 +625,20 @@ it("never lets the owner clear their own PIN, even with no password", async () =
   });
   expect(await lockedService.hasPin(user.id)).toBe(true);
 });
+
+it("tells a backup which of its ids are now in Locked, and nothing about anyone else's", async () => {
+  const mine = await lockedDrive();
+  const theirs = await lockedDrive();
+  const outside = await placeFile(
+    mine.user.id,
+    mine.root.id,
+    `files/${mine.user.id}/outside.txt`,
+  );
+  const response = await mine.call("/api/sync/locked", "POST", {
+    ids: [mine.secret.id, mine.file.id, outside.id, theirs.file.id, "missing"],
+  });
+  expect(response.status).toBe(200);
+  expect(((await response.json()) as { ids: string[] }).ids.sort()).toEqual(
+    [mine.secret.id, mine.file.id].sort(),
+  );
+});

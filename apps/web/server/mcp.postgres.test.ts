@@ -250,6 +250,56 @@ describe("MCP", () => {
     ]);
   });
 
+  it("leaves Locked out of recent items, even ones opened while it was open", async () => {
+    const { id, trips } = await drive();
+    const token = await key(id);
+    const filesRoot = await db.folder.findFirstOrThrow({
+      where: { ownerUserId: id, isFilesRoot: true },
+    });
+    const lockedRoot = await db.folder.create({
+      data: {
+        ownerUserId: id,
+        name: ".staaash-locked",
+        parentId: filesRoot.id,
+        isLockedRoot: true,
+      },
+    });
+    const hidden = await db.folder.create({
+      data: { ownerUserId: id, name: "Hidden", parentId: lockedRoot.id },
+    });
+    const diary = await db.file.create({
+      data: {
+        ownerUserId: id,
+        folderId: hidden.id,
+        originalName: "diary.txt",
+        storageKey: randomUUID(),
+        mimeType: "text/plain",
+        sizeBytes: 1,
+      },
+    });
+    const plan = await db.file.findFirstOrThrow({
+      where: { ownerUserId: id, folderId: trips },
+    });
+    await db.recentFile.createMany({
+      data: [
+        { userId: id, fileId: plan.id, lastInteractedAt: new Date() },
+        { userId: id, fileId: diary.id, lastInteractedAt: new Date() },
+      ],
+    });
+    await db.recentFolder.createMany({
+      data: [lockedRoot, hidden].map((folder) => ({
+        userId: id,
+        folderId: folder.id,
+        lastInteractedAt: new Date(),
+      })),
+    });
+
+    const recent = json((await tool(token, "search")).text);
+    expect(recent.results).toEqual([
+      expect.objectContaining({ path: "/Trips/plan.md" }),
+    ]);
+  });
+
   it("lists a big folder a page at a time", async () => {
     const { id, work } = await drive();
     const token = await key(id);

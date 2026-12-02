@@ -193,6 +193,7 @@ const recentUnder = async (root: FolderSummary) => {
       UNION
       SELECT f.id FROM "Folder" f JOIN within ON f."parentId" = within.id
       WHERE f."ownerUserId" = ${userId} AND f."deletedAt" IS NULL
+        AND NOT f."locked"
     )
     SELECT id, kind FROM (
       SELECT f.id, 'file' AS kind, r."lastInteractedAt" AS at
@@ -203,7 +204,7 @@ const recentUnder = async (root: FolderSummary) => {
       SELECT f.id, 'folder', r."lastInteractedAt"
       FROM "RecentFolder" r JOIN "Folder" f ON f.id = r."folderId"
       WHERE r."userId" = ${userId} AND f."deletedAt" IS NULL
-        AND f."parentId" IN (SELECT id FROM within)
+        AND NOT f."locked" AND f."parentId" IN (SELECT id FROM within)
     ) recent
     WHERE ${storageReadPredicate(userId, Prisma.sql`recent.id`, Prisma.sql`recent.kind`)}
     ORDER BY at DESC, id LIMIT ${SEARCH_RESULTS}`);

@@ -8,7 +8,6 @@ import {
   type State,
   PreviewError,
   isDeleted,
-  password,
   pathOf,
   publicFolder,
   requireUser,
@@ -162,10 +161,15 @@ export function mountLocked(app: Hono<PreviewEnv>) {
         );
       }
     } else {
-      countTry(locked, body.password === password, [
-        "Use the sample password shown on the preview controls page.",
-        "LOCKED_PASSWORD_WRONG",
-      ]);
+      countTry(
+        locked,
+        body.password ===
+          c.var.state.passwords.get(requireUser(c.var.state).id),
+        [
+          "Use the sample password shown on the preview controls page.",
+          "LOCKED_PASSWORD_WRONG",
+        ],
+      );
     }
     locked.pin = pinSchema.parse(body.newPin);
     locked.open = true;
@@ -190,31 +194,5 @@ export function mountLocked(app: Hono<PreviewEnv>) {
           color: f.color ?? null,
         })),
     });
-  });
-  app.post("/api/locked/trash/clear", (c) => {
-    const state = c.var.state;
-    assertLockedOpen(state, { locked: true });
-    const trashed = [...state.files, ...state.folders].filter(
-      (i) => i.ownerUserId === state.userId && i.locked && i.deletedAt,
-    );
-    const ids = new Set(trashed.map((i) => i.id));
-    state.files = state.files.filter(
-      (f) => !ids.has(f.id) && !(f.folderId && ids.has(f.folderId)),
-    );
-    state.folders = state.folders.filter((f) => !ids.has(f.id));
-    // The preview has no worker, so the run has already finished.
-    return c.json(
-      {
-        operationId: crypto.randomUUID(),
-        status: "succeeded",
-        totalCount: ids.size,
-        doneCount: ids.size,
-        response: {
-          deletedFileCount: trashed.filter((i) => "mimeType" in i).length,
-          deletedFolderCount: trashed.filter((i) => !("mimeType" in i)).length,
-        },
-      },
-      202,
-    );
   });
 }

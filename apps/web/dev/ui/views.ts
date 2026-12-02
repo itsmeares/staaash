@@ -103,7 +103,8 @@ export function shareStatus(state: State, share: Share) {
   const item = [...state.files, ...state.folders].find(
     (i) => i.id === share.targetId,
   );
-  return !item || isDeleted(state, item)
+  // Like the server, a share never reaches Locked.
+  return !item || item.locked || isDeleted(state, item)
     ? ("target-unavailable" as const)
     : ("active" as const);
 }

@@ -45,10 +45,15 @@ export const buildSafeRenamedFileName = (
     : [originalName, ""];
 
   for (let attempt = 1; attempt < 10_000; attempt += 1) {
+    const number = ` (${attempt})`;
     // Trim the base, not the suffix, so the renamed name still fits on disk.
-    const suffix = ` (${attempt})${extension}`;
+    // An extension too long for that takes the number after it instead.
+    const [base, suffix] =
+      Buffer.byteLength(number + extension) < maxFilesystemComponentBytes
+        ? [baseName, number + extension]
+        : [originalName, number];
     const candidate = `${takeUtf8Bytes(
-      baseName,
+      base,
       maxFilesystemComponentBytes - Buffer.byteLength(suffix),
     )}${suffix}`;
 

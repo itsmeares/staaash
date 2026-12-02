@@ -211,6 +211,14 @@ export class Store {
       .all(pairId) as BaseEntry[];
   }
 
+  baseRemoteIds(pairId: string) {
+    return (
+      this.db
+        .prepare("SELECT remoteId FROM base WHERE pairId = ?")
+        .all(pairId) as { remoteId: string }[]
+    ).map((row) => row.remoteId);
+  }
+
   fileCount(pairId: string) {
     const row = this.db
       .prepare(

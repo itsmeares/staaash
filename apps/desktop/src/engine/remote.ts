@@ -87,6 +87,10 @@ export class RemoteTree {
     this.store.putRemote(item);
   }
 
+  has(id: string) {
+    return this.items.has(id);
+  }
+
   /** Every id in a subtree, the folder itself first. */
   subtree(id: string) {
     const ids = [id];

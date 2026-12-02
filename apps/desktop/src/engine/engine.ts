@@ -436,10 +436,29 @@ export class SyncEngine {
         this.store.setMeta("cursor", value);
       }
     };
+    // A new snapshot leaves out what went into Locked while the feed was out
+    // of reach. A backup keeps those copies, as the feed's "locked" would say.
+    const keepLockedAway = async (pairId: string) => {
+      const missing = this.store
+        .baseRemoteIds(pairId)
+        .filter((id) => !this.tree.has(id));
+      try {
+        for (let start = 0; start < missing.length; start += 1000) {
+          const { ids } = await api.lockedIds(
+            missing.slice(start, start + 1000),
+          );
+          this.store.markLockedAway(ids);
+        }
+      } catch (error) {
+        // A server from before Locked has nothing in it.
+        if (!(error instanceof ApiError) || error.status !== 404) throw error;
+      }
+    };
     const snapshotPair = async (pairId: string, folderId: string) => {
       try {
         const result = await snapshot(folderId);
         this.tree.replaceUnder(folderId, result.items);
+        await keepLockedAway(pairId);
         lowerCursor(result.changeCursor);
         this.store.setMeta(`ready:${pairId}`, "1");
         this.store.setMeta(`gone:${pairId}`, null);
