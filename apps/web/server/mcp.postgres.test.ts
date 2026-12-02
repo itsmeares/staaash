@@ -342,7 +342,7 @@ describe("MCP", () => {
     ]);
   });
 
-  it("keeps the old version in Trash when write_file replaces a file", async () => {
+  it("keeps the old content as a version when write_file replaces a file", async () => {
     const { id, trips } = await drive();
     const token = await key(id, { folderId: trips });
 
@@ -361,12 +361,12 @@ describe("MCP", () => {
     );
     const plans = await db.file.findMany({
       where: { ownerUserId: id, folderId: trips },
-      select: { originalName: true, deletedAt: true },
+      select: { id: true, originalName: true },
     });
-    expect(plans).toHaveLength(2);
-    expect(plans.filter((file) => file.deletedAt)).toEqual([
-      expect.objectContaining({ originalName: "plan.md" }),
-    ]);
+    expect(plans).toEqual([expect.objectContaining({ originalName: "plan.md" })]);
+    await expect(
+      db.fileVersion.count({ where: { fileId: plans[0]!.id } }),
+    ).resolves.toBe(1);
   });
 
   it("makes folders, moves, renames, and trashes inside the folder", async () => {

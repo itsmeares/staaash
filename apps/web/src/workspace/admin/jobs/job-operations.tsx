@@ -14,6 +14,7 @@ import {
   CloudDownload,
   Copy,
   Film,
+  History,
   ScanSearch,
   ScanText,
   Trash2,
@@ -138,6 +139,12 @@ const JOB_META: Record<
     icon: Trash2,
     group: "Clean up",
   },
+  "file.version.retention": {
+    name: "Remove old versions",
+    desc: "Deletes older versions of files once they pass the keep window.",
+    icon: History,
+    group: "Clean up",
+  },
   "media.derivative.cleanup": {
     name: "Clean preview files",
     desc: "Removes old preview files and ones whose video is gone.",
@@ -180,6 +187,7 @@ const JOB_META: Record<
 const MANUAL_RUN_JOB_KINDS = new Set([
   "staging.cleanup",
   "trash.retention",
+  "file.version.retention",
   "update.check",
   "restore.reconcile",
 ]);

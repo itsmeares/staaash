@@ -33,7 +33,8 @@ export type StorageMutationEntityType =
   | "derivative"
   | "archive"
   | "upload_session"
-  | "trash_entry";
+  | "trash_entry"
+  | "version";
 
 export class StorageEntityUnavailableError extends Error {
   readonly code:

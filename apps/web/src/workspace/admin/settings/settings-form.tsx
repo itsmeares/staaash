@@ -3,6 +3,7 @@ import {
   Cpu,
   Download,
   Film,
+  History,
   KeyRound,
   RefreshCw,
   ScanText,
@@ -159,6 +160,7 @@ const SECTIONS: Record<string, SettingsField[]> = {
     "mediaPreviewCrf",
     "mediaPreviewRetentionDays",
   ],
+  versions: ["fileVersionRetentionDays"],
   sessions: ["sessionMaxAgeDays", "shareMaxAgeDays"],
   downloads: ["zipArchiveRetentionDays"],
   search: ["ocrMode", "ocrLanguages"],
@@ -378,6 +380,21 @@ export function SettingsForm({
             "Keep unused video copies for",
             "Copies nobody played. 0 keeps them forever",
             unit("mediaPreviewRetentionDays", fixed("days")),
+          )}
+        </SettingsCard>
+      ),
+    },
+    {
+      id: "versions",
+      label: "Versions",
+      icon: History,
+      content: (
+        <SettingsCard>
+          {row(
+            "fileVersionRetentionDays",
+            "Keep older versions for",
+            "Counted in each person's storage until then",
+            unit("fileVersionRetentionDays", fixed("days")),
           )}
         </SettingsCard>
       ),

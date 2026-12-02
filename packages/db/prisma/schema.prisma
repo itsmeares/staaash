@@ -80,6 +80,8 @@ model SystemSettings {
   ocrMode                            String?
   /// Tesseract language codes used to read scans, such as "eng" or "tur".
   ocrLanguages                       String[] @default(["eng"])
+  /// Days an older version of a file is kept after newer content replaced it.
+  fileVersionRetentionDays           Int      @default(30)
   createdAt                          DateTime @default(now())
   updatedAt                          DateTime @updatedAt
 }
@@ -116,6 +118,7 @@ model User {
   zipArchives                     ZipArchive[]
   storageMutations                StorageMutation[]
   trashEntries                    TrashEntry[]
+  fileVersions                    FileVersion[]
 
   @@unique([oidcIssuer, oidcSubject])
   @@index([isOwner])
@@ -280,6 +283,7 @@ model File {
   text                    FileText?
   committedUploadSessions UploadSession[]   @relation("UploadSessionCommittedFile")
   trashEntry              TrashEntry?       @relation(fields: [trashEntryId], references: [id], onDelete: SetNull)
+  versions                FileVersion[]
 
   @@index([ownerUserId, folderId, deletedAt])
   @@index([ownerUserId, folderId, deletedAt, storageStatus])
@@ -287,6 +291,31 @@ model File {
   @@index([folderId], map: "File_live_folder_idx", where: raw("\"deletedAt\" IS NULL"))
   @@index([ownerUserId, folderId, originalName], map: "File_live_name_idx", where: raw("\"deletedAt\" IS NULL"))
   @@index([trashEntryId])
+}
+
+/// Older content of a file, kept when new content replaced it. The bytes
+/// live at storageKey under versions/<storageId>/ and count toward the
+/// owner's storage. A purge must delete versions with their file, so the
+/// foreign key refuses to drop them silently.
+model FileVersion {
+  id               String    @id @default(cuid())
+  fileId           String
+  ownerUserId      String
+  storageKey       String    @unique
+  mimeType         String
+  sizeBytes        BigInt
+  contentChecksum  String?
+  clientModifiedAt DateTime?
+  /// When this content was saved, before it was replaced.
+  savedAt          DateTime
+  storageRevision  Int       @default(0)
+  /// When newer content replaced it; retention counts from here.
+  createdAt        DateTime  @default(now())
+  file             File      @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  owner            User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@index([fileId, createdAt])
+  @@index([createdAt])
 }
 
 model FavoriteFile {

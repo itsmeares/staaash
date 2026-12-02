@@ -282,7 +282,7 @@ it("replaces a small upload only for the file and revision the client saw", asyn
   });
 });
 
-it("keeps mine: the file keeps its id and the old bytes go to the trash", async () => {
+it("keeps mine: the file keeps its id and the old bytes become a version", async () => {
   const { user, root, actor } = await createOwner();
   const original = await placeFile(
     user.id,
@@ -327,14 +327,14 @@ it("keeps mine: the file keeps its id and the old bytes go to the trash", async 
     "my version",
   );
 
-  const trashed = await db.file.findUniqueOrThrow({ where: { id: copy.id } });
-  expect(trashed).toMatchObject({
-    originalName: "plan.txt",
-    contentChecksum: original.contentChecksum,
+  await expect(
+    db.file.findUnique({ where: { id: copy.id } }),
+  ).resolves.toBeNull();
+  const version = await db.fileVersion.findFirstOrThrow({
+    where: { fileId: original.id },
   });
-  expect(trashed.deletedAt).not.toBeNull();
-  expect(trashed.trashEntryId).not.toBeNull();
-  expect(await readFile(getStoragePath(trashed.storageKey), "utf8")).toBe(
+  expect(version.contentChecksum).toBe(original.contentChecksum);
+  expect(await readFile(getStoragePath(version.storageKey), "utf8")).toBe(
     "server version",
   );
 
@@ -342,7 +342,7 @@ it("keeps mine: the file keeps its id and the old bytes go to the trash", async 
   expect(changes.map((c) => [c.kind, c.itemId])).toEqual(
     expect.arrayContaining([
       ["updated", original.id],
-      ["trashed", copy.id],
+      ["deleted", copy.id],
     ]),
   );
   expect(changes).toHaveLength(2);

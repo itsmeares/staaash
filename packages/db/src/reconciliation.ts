@@ -11,8 +11,10 @@ export const verifyCommittedStorageUsage = async () => {
   const mismatches = await client.$queryRaw<Array<{ id: string }>>`
     SELECT u.id FROM "User" u
     LEFT JOIN (
-      SELECT "ownerUserId", SUM("sizeBytes") AS bytes
-      FROM "File" GROUP BY "ownerUserId"
+      SELECT "ownerUserId", SUM("sizeBytes") AS bytes FROM (
+        SELECT "ownerUserId", "sizeBytes" FROM "File"
+        UNION ALL SELECT "ownerUserId", "sizeBytes" FROM "FileVersion"
+      ) rows GROUP BY "ownerUserId"
     ) totals ON totals."ownerUserId" = u.id
     WHERE u."committedStorageBytes" IS DISTINCT FROM COALESCE(totals.bytes, 0)
   `;
@@ -47,6 +49,12 @@ export type RestoreReconciliationIssueDetails = {
   }>;
   checksumMismatches?: Array<{
     fileId: string;
+    storageKey: string;
+  }>;
+  /** Older versions whose bytes are gone or differ from what was kept. */
+  damagedVersions?: Array<{
+    fileId: string;
+    versionId: string;
     storageKey: string;
   }>;
 };
@@ -327,7 +335,9 @@ export const completeRestoreReconciliationRun = async (
       data: {
         status: "succeeded",
         completedAt,
-        missingOriginalCount: details.missingOriginals.length,
+        missingOriginalCount:
+          details.missingOriginals.length +
+          (details.damagedVersions?.length ?? 0),
         orphanedStorageCount: details.orphanedStorageKeys.length,
         detailsJson: details,
         lastError: null,

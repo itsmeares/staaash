@@ -16,6 +16,7 @@ import type { Assets } from "./media";
 import { mountAuth } from "./auth";
 import { mountViews } from "./routes";
 import { mountFiles } from "./files";
+import { mountVersions } from "./versions";
 import { mountAdmin } from "./admin-routes";
 import { mountShares } from "./shares";
 import { mountUploads } from "./uploads";
@@ -121,6 +122,7 @@ export function createPreviewApp(session: MiddlewareHandler<PreviewEnv>) {
     return c.redirect("https://github.com/itsmeares/staaash/releases", 302);
   });
   mountViews(app);
+  mountVersions(app);
   mountFiles(app);
   mountAdmin(app);
   mountUploads(app);

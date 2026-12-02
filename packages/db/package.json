@@ -35,6 +35,10 @@
       "types": "./dist/reconciliation.d.ts",
       "default": "./dist/reconciliation.js"
     },
+    "./file-versions": {
+      "types": "./dist/file-versions.d.ts",
+      "default": "./dist/file-versions.js"
+    },
     "./media-derivatives": {
       "types": "./dist/media-derivatives.d.ts",
       "default": "./dist/media-derivatives.js"

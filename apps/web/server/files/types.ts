@@ -45,6 +45,19 @@ export type FileSummary = {
   updatedAt: Date;
 };
 
+/** Older content of a file, kept after newer content replaced it. */
+export type FileVersionSummary = {
+  id: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** What the file list showed as Modified while this was the content. */
+  savedAt: Date;
+  /** When newer content replaced it. */
+  replacedAt: Date;
+  /** When retention removes it. */
+  expiresAt: Date;
+};
+
 export type StoredFile = FileSummary & {
   storageKey: string;
   storageStatus: "available" | "missing";

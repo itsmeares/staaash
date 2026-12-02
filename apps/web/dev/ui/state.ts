@@ -42,6 +42,7 @@ export const password = "preview-password";
 export const jobKinds = [
   "staging.cleanup",
   "trash.retention",
+  "file.version.retention",
   "update.check",
   "restore.reconcile",
   "media.derivative.generate",
@@ -109,6 +110,47 @@ type User = UserRow & {
 const firstRunByScenario: Partial<
   Record<Scenario, Exclude<FirstRunKind, "owner-setup">>
 > = { invited: "member-password", onboarding: "member", password: "password" };
+type SampleVersion = {
+  id: string;
+  mimeType: string;
+  sizeBytes: number;
+  savedAt: string;
+  replacedAt: string;
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Older contents of one sample file, so the Versions section has something to show. */
+const seedVersions = (state: State) => {
+  const file = state.files.find((item) => item.id === "owner-notes");
+  if (!file) return;
+  const before = (days: number) =>
+    new Date(Date.parse(file.updatedAt) - days * DAY_MS).toISOString();
+  state.versions.set(
+    file.id,
+    [
+      {
+        id: "notes-v3",
+        savedAt: before(2),
+        replacedAt: before(0),
+        sizeBytes: 1840,
+      },
+      {
+        id: "notes-v2",
+        savedAt: before(5),
+        replacedAt: before(2),
+        sizeBytes: 1312,
+      },
+      {
+        id: "notes-v1",
+        savedAt: before(13),
+        replacedAt: before(5),
+        sizeBytes: 604,
+      },
+    ].map((version) => ({ ...version, mimeType: file.mimeType })),
+  );
+};
+
 export function createState(scenario: Scenario = "owner") {
   const demo = scenario === "demo";
   const people = demo
@@ -170,6 +212,7 @@ export function createState(scenario: Scenario = "owner") {
     shares: [] as Share[],
     uploads: new Map<string, Upload>(),
     blobs: new Map<string, Uint8Array<ArrayBuffer>>(),
+    versions: new Map<string, SampleVersion[]>(),
     previewStates: new Map<
       string,
       import("../../lib/media-preview-status").MediaPreviewStatus
@@ -248,6 +291,7 @@ export function createState(scenario: Scenario = "owner") {
   for (const user of users)
     if (demo) seedDemoDrive(state, user);
     else seedDrive(state, user);
+  seedVersions(state);
   return state;
 }
 // Videos that never got a preview, so the error state shows whose file it was.

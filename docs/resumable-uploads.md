@@ -124,7 +124,8 @@ admissions wait for capacity.
 ## Repairing committed usage
 
 Committed usage is database-maintained metadata. It includes trashed and missing
-files. A startup or restore audit compares each stored total with file rows.
+files and older file versions. A startup or restore audit compares each stored
+total with file and version rows.
 If they disagree, Staaash marks affected totals NULL. During startup, even one
 mismatched account prevents service for the entire instance: the worker exits,
 and the web process fails server preparation and returns 500. During restore,
@@ -139,11 +140,11 @@ run this transaction against the instance database:
 
 ```sql
 BEGIN;
-LOCK TABLE "User", "File" IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE "User", "File", "FileVersion" IN ACCESS EXCLUSIVE MODE;
 ALTER TABLE "User" DISABLE TRIGGER "User_protect_storage_usage";
-UPDATE "User" u SET "committedStorageBytes" = COALESCE(
-  (SELECT SUM("sizeBytes") FROM "File" WHERE "ownerUserId" = u.id), 0
-);
+UPDATE "User" u SET "committedStorageBytes" =
+  COALESCE((SELECT SUM("sizeBytes") FROM "File" WHERE "ownerUserId" = u.id), 0)
+  + COALESCE((SELECT SUM("sizeBytes") FROM "FileVersion" WHERE "ownerUserId" = u.id), 0);
 ALTER TABLE "User" ENABLE TRIGGER "User_protect_storage_usage";
 COMMIT;
 ```

@@ -84,6 +84,7 @@ needs atomic rename within the volume and working file and directory `fsync`.
 - Rename, move, trash and restore move real paths under a durable mutation
   journal in PostgreSQL.
 - Uploads wait under `UPLOAD_LOCATION/tmp/` until their checksum is verified.
+- Replaced content stays as an older version under `versions/<storageId>/`.
 
 PostgreSQL holds the intent, and the filesystem holds the bytes. Prepared
 mutations recover forward after a restart, except that a single user operation
@@ -114,40 +115,49 @@ with a reason that beats the one given.
 5. Generated derivatives and archives stay below `derivatives/` and
    `archives/`.
    Why: they can always be rebuilt, so they never mix with originals.
-6. Resumable uploads reserve bounded database capacity before staging, then
+6. Content that a replace, a kept conflict copy, or a version restore takes
+   off a file moves in the same journal entry to
+   `versions/<storageId>/<versionId><extension>` and gets a `FileVersion`
+   row. Versions count toward the owner's storage, stay until the admin's
+   retention days pass after they were replaced, and are purged with their
+   file. A version restore swaps bytes, so the current content becomes a
+   version in turn.
+   Why: overwriting never destroys bytes, and the id keeps every version path
+   unique through renames, moves and trash.
+7. Resumable uploads reserve bounded database capacity before staging, then
    verify the checksum and move the reservation to committed metadata
    atomically.
    Why: a half-finished upload never counts as a file and never breaks quota.
-7. Share links bind to files or folders by stable IDs.
+8. Share links bind to files or folders by stable IDs.
    Why: renaming or moving an item keeps its links working.
-8. Search is case-insensitive, accent-insensitive, and path-token aware, for
+9. Search is case-insensitive, accent-insensitive, and path-token aware, for
    names and for words inside files.
    Why: people search for a name, or a line they remember, the way they
    remember it.
-9. Text read from files lives only in the database, tied to the checksum and
-   size of the bytes it came from.
-   Why: it can always be read again, it never touches storage, and text from
-   older bytes never matches.
-10. Preview-capable media is viewed from original bytes; restore does not
+10. Text read from files lives only in the database, tied to the checksum and
+    size of the bytes it came from.
+    Why: it can always be read again, it never touches storage, and text from
+    older bytes never matches.
+11. Preview-capable media is viewed from original bytes; restore does not
     regenerate derivative previews.
     Why: a missing preview never blocks opening a file.
-11. Thumbnails supply file lists and link-card pictures, follow the Thumbnails
+12. Thumbnails supply file lists and link-card pictures, follow the Thumbnails
     setting, and are queued after upload, when a single file is shared, or when
     a private list or a share page finds one missing. Smaller video copies
     follow their own setting and its upload, first-play and share triggers.
     Thumbnails and posters from older releases stay until their file is purged;
     only smaller video copies expire after the unused-copy retention days.
     Why: lists stay fast, and only the costly copies expire.
-12. A link card offers a video only with a ready picture and either a ready web
+13. A link card offers a video only with a ready picture and either a ready web
     copy or an MP4 or WebM original below the web-copy threshold.
     Why: chat apps are never pointed at a large original.
-13. Admin health includes database reachability, storage writability, worker
+14. Admin health includes database reachability, storage writability, worker
     heartbeat, queue backlog, disk warnings, and version or update status.
     Why: the owner sees a problem before members do.
-14. Restore requires reconciliation instead of silent best effort.
+15. Restore requires reconciliation instead of silent best effort.
     Why: a database and a files folder restored from different moments must not
     be trusted blindly.
-15. Owner authority is operational. It is not a bypass into members' private
+16. Owner authority is operational. It is not a bypass into members' private
     files.
     Why: members trust the drive with private files.
 
@@ -188,7 +198,7 @@ while it backfills totals. Restore reconciliation rebuilds these display totals
 after the committed-usage audit succeeds. Display totals do not control quota.
 
 `User.committedStorageBytes` counts all retained file rows, including trash and
-missing originals. Statement triggers apply size and owner changes atomically,
+missing originals, and every `FileVersion` row. Statement triggers apply size and owner changes atomically,
 once per affected owner in ID order. Name-only and status-only changes do not
 update the owner row. Upload and journal reservations remain separate and keep
 their existing expiry and staging-release rules. The initial migration locks
@@ -218,7 +228,8 @@ investigate and rebuild usage with all writers stopped. See the repair procedure
 - `ifRevision` on rename, move, trash, and upload commit refuses a change to an
   item that moved on, and every journal update bumps `storageRevision` by one
 - keeping the device's copy after a conflict is one journal entry: the file
-  keeps its id, and its old bytes go to the trash
+  keeps its id, its old bytes become an older version, and the conflict copy's
+  row goes away
 
 The desktop app (`apps/desktop`) syncs pairs: one local folder with one server
 folder, two-way, download only, or upload only. Pairs never overlap.

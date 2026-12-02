@@ -12,6 +12,7 @@ import {
   dismissAdminJob,
   enqueueAdminStagingCleanup,
   enqueueAdminTrashRetention,
+  enqueueAdminFileVersionRetention,
   getAdminJobEvents,
   getAdminProblemJobIds,
   getAdminJobListResponse,
@@ -185,6 +186,7 @@ export const adminRoutes = admin
     const enqueue = {
       "staging.cleanup": () => enqueueAdminStagingCleanup(),
       "trash.retention": () => enqueueAdminTrashRetention(),
+      "file.version.retention": () => enqueueAdminFileVersionRetention(),
       "update.check": () => enqueueAdminUpdateCheck(),
       "restore.reconcile": () =>
         enqueueAdminRestoreReconciliation(c.var.session.user.id),

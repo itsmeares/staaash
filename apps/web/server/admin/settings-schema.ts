@@ -86,6 +86,7 @@ export const settingsSchema = z
     mediaPreviewRetentionDays: integerSetting(0),
     mediaPreviewMaxHeight: integerSetting(),
     zipArchiveRetentionDays: integerSetting(0),
+    fileVersionRetentionDays: integerSetting(1, 3650),
     mediaPreviewCrf: integerSetting(0, 51),
     // "auto" picks by the worker's CPU count.
     ocrMode: z
@@ -179,6 +180,7 @@ export const SETTINGS_DEFAULTS: SettingsValues = {
   mediaPreviewRetentionDays: "14",
   mediaPreviewMaxHeight: "1080",
   zipArchiveRetentionDays: "7",
+  fileVersionRetentionDays: "30",
   mediaPreviewCrf: "22",
   ocrMode: "auto",
   ocrLanguages: "eng",

@@ -40,8 +40,10 @@ const STORAGE_MUTATION_KINDS = [
   "upload_create",
   "upload_replace",
   "file_keep_mine",
+  "file_version_restore",
   "file_purge",
   "folder_purge",
+  "version_purge",
   "clear_trash",
   "trash_retention",
   "batch_move",
@@ -111,6 +113,7 @@ export const USER_STORAGE_MUTATION_KINDS: ReadonlySet<string> = new Set([
   "upload_create",
   "upload_replace",
   "file_keep_mine",
+  "file_version_restore",
 ] satisfies StorageMutationKind[]);
 export type StorageMutationStatus =
   | "preparing"
@@ -144,7 +147,13 @@ export type StorageMutationStepInput = {
 };
 
 export type StorageMutationEntityInput = {
-  entityType: "file" | "folder" | "derivative" | "archive" | "upload_session";
+  entityType:
+    | "file"
+    | "folder"
+    | "derivative"
+    | "archive"
+    | "upload_session"
+    | "version";
   entityId: string;
   preRevision: number;
   postRevision: number;
@@ -152,17 +161,24 @@ export type StorageMutationEntityInput = {
   afterJson?: Prisma.InputJsonValue | null;
 };
 
+type MetadataEntityType =
+  | "file"
+  | "folder"
+  | "derivative"
+  | "archive"
+  | "version";
+
 export type StorageMetadataOperation =
   | {
       action: "update";
-      entityType: "file" | "folder" | "derivative" | "archive";
+      entityType: MetadataEntityType;
       entityId: string;
       preRevision: number;
       data: Record<string, string | number | boolean | null>;
     }
   | {
       action: "delete";
-      entityType: "file" | "folder" | "derivative" | "archive";
+      entityType: MetadataEntityType;
       entityId: string;
       preRevision: number;
     }
@@ -179,6 +195,21 @@ export type StorageMetadataOperation =
         contentChecksum: string | null;
         /** ISO time; the modified time on the uploader's computer. */
         clientModifiedAt?: string | null;
+      };
+    }
+  | {
+      action: "create_file_version";
+      data: {
+        id: string;
+        fileId: string;
+        ownerUserId: string;
+        storageKey: string;
+        mimeType: string;
+        sizeBytes: string;
+        contentChecksum: string | null;
+        clientModifiedAt: string | null;
+        /** ISO time this content was saved, before it was replaced. */
+        savedAt: string;
       };
     }
   | {
@@ -367,7 +398,7 @@ export const storageMutationRejectionFromResult = (resultJson: unknown) => {
 
 const updateMetadataEntity = (
   tx: Prisma.TransactionClient,
-  entityType: "file" | "folder" | "derivative" | "archive",
+  entityType: MetadataEntityType,
   args: object,
 ) => {
   switch (entityType) {
@@ -381,6 +412,10 @@ const updateMetadataEntity = (
       );
     case "archive":
       return tx.zipArchive.updateMany(args as Prisma.ZipArchiveUpdateManyArgs);
+    case "version":
+      return tx.fileVersion.updateMany(
+        args as Prisma.FileVersionUpdateManyArgs,
+      );
   }
 };
 
@@ -414,11 +449,13 @@ const metadataTableByType = {
   folder: "Folder",
   derivative: "MediaDerivative",
   archive: "ZipArchive",
+  version: "FileVersion",
 } as const;
 
 const metadataColumnByKey: Record<string, string> = {
   name: "name",
   originalName: "originalName",
+  fileId: "fileId",
   folderId: "folderId",
   parentId: "parentId",
   storageKey: "storageKey",
@@ -446,6 +483,7 @@ const metadataColumnByKey: Record<string, string> = {
 const metadataCastByKey: Record<string, string> = {
   name: "text",
   originalName: "text",
+  fileId: "text",
   folderId: "text",
   parentId: "text",
   storageKey: "text",
@@ -731,6 +769,23 @@ const metadataOperationHandlers: Record<
       },
     });
   },
+  create_file_version: async (tx, raw) => {
+    const operation = raw as Extract<
+      NonUpdateMetadataOperation,
+      { action: "create_file_version" }
+    >;
+    await tx.fileVersion.create({
+      data: {
+        ...operation.data,
+        sizeBytes: BigInt(operation.data.sizeBytes),
+        clientModifiedAt: operation.data.clientModifiedAt
+          ? new Date(operation.data.clientModifiedAt)
+          : null,
+        savedAt: new Date(operation.data.savedAt),
+        storageRevision: 0,
+      },
+    });
+  },
   create_folder: async (tx, raw) => {
     const operation = raw as Extract<
       NonUpdateMetadataOperation,
@@ -943,7 +998,8 @@ const validatePreparedEntityRevisions = async (
   const folderIds = idsFor("folder");
   const derivativeIds = idsFor("derivative");
   const archiveIds = idsFor("archive");
-  const [files, folders, derivatives, archives] = await Promise.all([
+  const versionIds = idsFor("version");
+  const [files, folders, derivatives, archives, versions] = await Promise.all([
     fileIds.length
       ? tx.file.findMany({
           where: { id: { in: fileIds } },
@@ -968,11 +1024,18 @@ const validatePreparedEntityRevisions = async (
           select: { id: true, storageRevision: true },
         })
       : [],
+    versionIds.length
+      ? tx.fileVersion.findMany({
+          where: { id: { in: versionIds } },
+          select: { id: true, storageRevision: true },
+        })
+      : [],
   ]);
   validate("file", files);
   validate("folder", folders);
   validate("derivative", derivatives);
   validate("archive", archives);
+  validate("version", versions);
 };
 
 const validatePreparedFolderGuards = (
@@ -3221,6 +3284,11 @@ const listBlockingEntityOwners = async ({
       });
     case "trash_entry":
       return prisma.trashEntry.findMany({
+        where: { id: { in: entityIds } },
+        select: { id: true, ownerUserId: true },
+      });
+    case "version":
+      return prisma.fileVersion.findMany({
         where: { id: { in: entityIds } },
         select: { id: true, ownerUserId: true },
       });

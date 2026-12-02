@@ -60,4 +60,17 @@ Click a file to open it. Photos, videos, music, PDFs and text files open right i
 - Open the **⋯** menu on a file and click **Delete forever** to remove it now.
 - **Empty trash** removes everything in the trash, folders too. It is on the Trash page and in **Settings → Storage**.
 
+### Older versions
+
+:::note[Coming in v2.2.0]
+Older versions are not in a stable release yet.
+:::
+
+When a file is replaced, for example by an upload with the same name, the desktop app, a script or an AI app, Staaash keeps the old content as an older version. Open a file's details with the **i** button or the **i** key, and look under **Versions**.
+
+- **Restore** makes that version the file's content again. The content it replaces becomes a version too, so nothing is lost.
+- The **⋯** menu next to a version can **Download** it or **Delete** it for good.
+
+Each version stays 30 days after it is replaced, unless your owner changed that. Versions count toward your storage until they go. Moving a file to the trash keeps its versions, and deleting it for good deletes them too.
+
 Your settings live in [Your Account](/docs/your-account/).

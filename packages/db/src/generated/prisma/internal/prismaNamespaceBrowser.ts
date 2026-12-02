@@ -60,6 +60,7 @@ export const ModelName = {
   StorageChange: 'StorageChange',
   Folder: 'Folder',
   File: 'File',
+  FileVersion: 'FileVersion',
   FavoriteFile: 'FavoriteFile',
   FavoriteFolder: 'FavoriteFolder',
   RecentFile: 'RecentFile',
@@ -141,6 +142,7 @@ export const SystemSettingsScalarFieldEnum = {
   mediaPreviewCrf: 'mediaPreviewCrf',
   ocrMode: 'ocrMode',
   ocrLanguages: 'ocrLanguages',
+  fileVersionRetentionDays: 'fileVersionRetentionDays',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -293,6 +295,23 @@ export const FileScalarFieldEnum = {
 } as const
 
 export type FileScalarFieldEnum = (typeof FileScalarFieldEnum)[keyof typeof FileScalarFieldEnum]
+
+
+export const FileVersionScalarFieldEnum = {
+  id: 'id',
+  fileId: 'fileId',
+  ownerUserId: 'ownerUserId',
+  storageKey: 'storageKey',
+  mimeType: 'mimeType',
+  sizeBytes: 'sizeBytes',
+  contentChecksum: 'contentChecksum',
+  clientModifiedAt: 'clientModifiedAt',
+  savedAt: 'savedAt',
+  storageRevision: 'storageRevision',
+  createdAt: 'createdAt'
+} as const
+
+export type FileVersionScalarFieldEnum = (typeof FileVersionScalarFieldEnum)[keyof typeof FileVersionScalarFieldEnum]
 
 
 export const FavoriteFileScalarFieldEnum = {

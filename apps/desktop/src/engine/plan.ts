@@ -34,7 +34,7 @@ export type Action =
       local: LocalFile;
       replace: { remoteId: string; rev: number } | null;
     }
-  /** Upload-only folders: this computer wins, the server's version goes to trash. */
+  /** Upload-only folders: this computer wins, the server's content becomes an older version. */
   | { kind: "keep-mine"; rel: string; local: LocalFile; remote: RemoteItem }
   /** Renames the local version aside so both versions survive. */
   | {

@@ -12,6 +12,7 @@ export type FilesErrorCode =
   | "FILE_NAME_TOO_LONG"
   | "FILE_NAME_TRAILING_SPACE_OR_DOT"
   | "FILE_NOT_FOUND"
+  | "FILE_VERSION_NOT_FOUND"
   | "FOLDER_ALREADY_ACTIVE"
   | "FOLDER_MOVE_CYCLE"
   | "FOLDER_MOVE_NOOP"
@@ -47,6 +48,7 @@ const filesErrorMessages: Record<FilesErrorCode, string> = {
   FILE_NAME_TRAILING_SPACE_OR_DOT:
     "File names cannot end with a space or a dot.",
   FILE_NOT_FOUND: "That file does not exist.",
+  FILE_VERSION_NOT_FOUND: "That older version is no longer kept.",
   FOLDER_ALREADY_ACTIVE: "That folder is already active.",
   FOLDER_MOVE_CYCLE:
     "A folder cannot be moved into itself or one of its descendants.",
@@ -85,6 +87,7 @@ const filesErrorStatuses: Record<FilesErrorCode, number> = {
   FILE_NAME_TOO_LONG: 400,
   FILE_NAME_TRAILING_SPACE_OR_DOT: 400,
   FILE_NOT_FOUND: 404,
+  FILE_VERSION_NOT_FOUND: 404,
   FOLDER_ALREADY_ACTIVE: 409,
   FOLDER_MOVE_CYCLE: 409,
   FOLDER_MOVE_NOOP: 409,
