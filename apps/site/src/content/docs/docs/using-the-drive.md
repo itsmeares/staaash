@@ -66,7 +66,7 @@ Click a file to open it. Photos, videos, music, PDFs and text files open right i
 Older versions are not in a stable release yet.
 :::
 
-When the desktop app, a script or an AI app replaces a file, Staaash keeps the old content as an older version. Open a file's details with the **i** button, and look under **Versions**.
+When the desktop app, a script or an AI app replaces a file, Staaash keeps the old content as an older version. Open a file's details with the **i** button or the **i** key, and look under **Versions**.
 
 - **Restore** makes that version the file's content again. The content it replaces becomes a version too, so nothing is lost.
 - The **⋯** menu next to a version can **Download** it or **Delete** it for good.
