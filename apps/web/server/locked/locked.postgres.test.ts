@@ -9,6 +9,8 @@ import {
 } from "@staaash/db/storage-changes";
 import { beforeAll, expect, it } from "vite-plus/test";
 
+import { env, type OidcEnv } from "@/lib/env";
+
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { authCrypto } from "../auth/crypto";
 import { getRequestSession } from "../auth/guards";
@@ -648,6 +650,41 @@ it("gives the sign-in window only with no password, and a new PIN ends it elsewh
   await expect(
     lockedService.resetPin(await other(), undefined, "135790"),
   ).rejects.toMatchObject({ code: "LOCKED_SIGN_IN_FIRST" });
+});
+
+it("resets by signing in again while passwords are off, and by password once they are back on", async () => {
+  const { user, session } = await lockedDrive();
+  const identity = { issuer: "https://id.example.com", subject: user.id };
+  await db.user.update({
+    where: { id: user.id },
+    data: { oidcIssuer: identity.issuer, oidcSubject: identity.subject },
+  });
+  const before = env.oidc;
+  const passwordLogin = (on: boolean) => {
+    env.oidc = { providerName: "SSO", passwordLogin: on } as OidcEnv;
+  };
+  try {
+    passwordLogin(false);
+    expect(await lockedService.state(await session())).toMatchObject({
+      resetWith: "sign-in",
+    });
+    await expect(
+      lockedService.resetPin(await session(), PASSWORD, "975310"),
+    ).rejects.toMatchObject({ code: "LOCKED_NO_PASSWORD" });
+    await lockedService.allowReset(await session(), identity);
+    await lockedService.resetPin(await session(), undefined, "975310");
+
+    // An owner's way out when the provider can't do a fresh sign-in.
+    passwordLogin(true);
+    expect(await lockedService.state(await session())).toMatchObject({
+      resetWith: "password",
+    });
+    await lockedService.resetPin(await session(), PASSWORD, "135790");
+    await lockedService.lock(await session());
+    await lockedService.unlock(await session(), "135790");
+  } finally {
+    env.oidc = before;
+  }
 });
 
 it("never downloads a zip made before its file moved into Locked", async () => {

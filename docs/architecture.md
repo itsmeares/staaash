@@ -224,8 +224,8 @@ Locked is one PIN-gated folder per person.
   5 free tries, then waits of 1, 5, 15 and 60 minutes. A try is counted in the
   same row update that checks the wait, so tries sent together cannot skip it.
 - Forgot PIN needs proof the open browser alone can't give: the account
-  password, or, with no password, a new sign-in with the provider as the same
-  identity. The trip asks the provider to sign in again (`prompt=login`,
+  password, or, with no password or passwords off, a new sign-in with the
+  provider as the same identity. The trip asks the provider to sign in again (`prompt=login`,
   `max_age=0`) and refuses a sign-in older than 5 minutes, so a remembered
   provider session is not enough. That sign-in lets only that session pick
   one PIN within 10 minutes (`Session.lockedResetUntil`), and a new PIN ends
@@ -235,7 +235,9 @@ Locked is one PIN-gated folder per person.
   "name (1)" when the name is taken.
 - Owners see "Locked item" instead of names on review, reconciliation, and
   admin pages, and can clear a member's PIN without seeing the files. They
-  can never clear their own; that goes through Forgot PIN.
+  can never clear their own; that goes through Forgot PIN. Setup always gives
+  the owner a password, so if the provider can't do a fresh sign-in, turning
+  passwords back on lets them reset with it.
 
 Why: a person can hide private files from someone at their open browser, while
 every storage rule above still holds inside Locked.
