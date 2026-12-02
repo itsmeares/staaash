@@ -66,31 +66,25 @@ export const findFileVersions = (fileIds: string[]) =>
  * own delete, since the foreign key refuses to orphan them.
  */
 export const buildFileVersionPurge = (versions: StoredFileVersion[]) => ({
-  operations: versions.map(
-    (version): StorageMetadataOperation => ({
-      action: "delete",
-      entityType: "version",
-      entityId: version.id,
-      preRevision: version.storageRevision,
-    }),
-  ),
-  steps: versions.map(
-    (version): StorageMutationStepInput => ({
-      action: "delete_file",
-      targetKey: version.storageKey,
-      expectedNodeType: "file",
-      expectedSizeBytes: version.sizeBytes,
-      expectedChecksum: version.contentChecksum,
-    }),
-  ),
-  entities: versions.map(
-    (version): StorageMutationEntityInput => ({
-      entityType: "version",
-      entityId: version.id,
-      preRevision: version.storageRevision,
-      postRevision: version.storageRevision + 1,
-      beforeJson: { storageKey: version.storageKey },
-      afterJson: null,
-    }),
-  ),
+  operations: versions.map((version): StorageMetadataOperation => ({
+    action: "delete",
+    entityType: "version",
+    entityId: version.id,
+    preRevision: version.storageRevision,
+  })),
+  steps: versions.map((version): StorageMutationStepInput => ({
+    action: "delete_file",
+    targetKey: version.storageKey,
+    expectedNodeType: "file",
+    expectedSizeBytes: version.sizeBytes,
+    expectedChecksum: version.contentChecksum,
+  })),
+  entities: versions.map((version): StorageMutationEntityInput => ({
+    entityType: "version",
+    entityId: version.id,
+    preRevision: version.storageRevision,
+    postRevision: version.storageRevision + 1,
+    beforeJson: { storageKey: version.storageKey },
+    afterJson: null,
+  })),
 });

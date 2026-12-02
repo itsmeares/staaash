@@ -363,7 +363,9 @@ describe("MCP", () => {
       where: { ownerUserId: id, folderId: trips },
       select: { id: true, originalName: true },
     });
-    expect(plans).toEqual([expect.objectContaining({ originalName: "plan.md" })]);
+    expect(plans).toEqual([
+      expect.objectContaining({ originalName: "plan.md" }),
+    ]);
     await expect(
       db.fileVersion.count({ where: { fileId: plans[0]!.id } }),
     ).resolves.toBe(1);

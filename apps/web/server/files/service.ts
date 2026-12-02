@@ -5121,15 +5121,13 @@ export const createFilesService = ({
         metadataOperations: [
           version.operation,
           // The copy's own older versions now belong to the original.
-          ...copyVersions.map(
-            (item): StorageMetadataOperation => ({
-              action: "update",
-              entityType: "version",
-              entityId: item.id,
-              preRevision: item.storageRevision,
-              data: { fileId: original.id },
-            }),
-          ),
+          ...copyVersions.map((item): StorageMetadataOperation => ({
+            action: "update",
+            entityType: "version",
+            entityId: item.id,
+            preRevision: item.storageRevision,
+            data: { fileId: original.id },
+          })),
           {
             action: "update",
             entityType: "file",

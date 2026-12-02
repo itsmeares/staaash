@@ -885,7 +885,9 @@ const registerChanges = (server: McpServer, session: Session) => {
             conflictStrategy: existing ? "replace" : "fail",
             // Only the file this call looked at; a newer one is refused.
             ifFileId: existing?.item.id,
-            ifRevision: existing ? (existing.item.storageRevision ?? 0) : undefined,
+            ifRevision: existing
+              ? (existing.item.storageRevision ?? 0)
+              : undefined,
             file: new File([content], name, { type: textType(name) }),
           },
         ],

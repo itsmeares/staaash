@@ -191,9 +191,7 @@ it("restores a version and keeps the current content as a version", async () => 
   });
 
   expect(result.file).toMatchObject({ id: file.id, sizeBytes: 5 });
-  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe(
-    "draft",
-  );
+  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe("draft");
   await expect(
     db.fileVersion.findUnique({ where: { id: old!.id } }),
   ).resolves.toBeNull();
