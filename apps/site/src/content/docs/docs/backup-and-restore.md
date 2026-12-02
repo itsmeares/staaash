@@ -9,7 +9,7 @@ Staaash is not a backup system. It is a drive. If the disk dies, or you delete t
 
 Two folders, always together:
 
-- `library` holds your uploaded files and their older versions.
+- `library` holds your uploaded files, and from v2.2.0 their older versions.
 - `postgres` holds the database. It remembers file names, folders, people and share links.
 
 A backup with only one of them is not complete. Files without the database lose their names and folders. A database without the files has names that point to nothing.
