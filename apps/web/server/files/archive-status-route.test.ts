@@ -4,11 +4,13 @@ const {
   getRequestSession,
   findZipArchiveById,
   assertStorageEntityReadable,
+  getStorageMutationStateMap,
   readArchiveSelection,
 } = vi.hoisted(() => ({
   getRequestSession: vi.fn(),
   findZipArchiveById: vi.fn(),
   assertStorageEntityReadable: vi.fn(),
+  getStorageMutationStateMap: vi.fn(),
   readArchiveSelection: vi.fn(),
 }));
 
@@ -30,6 +32,7 @@ vi.mock("@staaash/db/archive-selection", async (importOriginal) => ({
 vi.mock("@/server/storage-read-guard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/storage-read-guard")>()),
   assertStorageEntityReadable,
+  getStorageMutationStateMap,
 }));
 
 import { StorageEntityUnavailableError } from "@/server/storage-read-guard";
@@ -188,6 +191,32 @@ describe("archive routes", () => {
       [],
       false,
     );
+  });
+
+  it("waits while a file in the zip is mid-move, so a move into Locked can't slip past", async () => {
+    getRequestSession.mockResolvedValueOnce({
+      user: { id: "alice", role: "member" },
+    });
+    findZipArchiveById.mockResolvedValueOnce(
+      makeArchive({ status: "ready", storageKey: "archives/archive-1.zip" }),
+    );
+    readArchiveSelection.mockResolvedValueOnce({
+      contentKey: "content-key",
+      filesToZip: [{ id: "file-1" }],
+      allFolders: [],
+    });
+    const moving = { id: "move-1", kind: "batch_move", status: "applying" };
+    getStorageMutationStateMap.mockImplementation(async (kind: string) =>
+      kind === "file" ? new Map([["file-1", moving]]) : new Map(),
+    );
+    const { app } = await import("@/server/http/app");
+    const response = await app.request(
+      new Request("http://localhost/api/files/archives/archive-1/download", {
+        headers: { Accept: "application/json" },
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(response.headers.get("X-Storage-Mutation-Id")).toBe("move-1");
   });
 
   it("denies another member without returning archive metadata", async () => {

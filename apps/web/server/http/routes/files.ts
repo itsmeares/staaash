@@ -1,5 +1,4 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { readArchiveSelection } from "@staaash/db/archive-selection";
 import { getPrisma } from "@staaash/db/client";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -20,7 +19,10 @@ import {
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { authService } from "@/server/auth/service";
 import { createRangeResponseFromPath } from "@/server/downloads/range-response";
-import { requestArchive } from "@/server/files/archive-request";
+import {
+  assertArchiveCurrent,
+  requestArchive,
+} from "@/server/files/archive-request";
 import { getReadableArchiveStatus } from "@/server/files/archive-status";
 import {
   batchMoveRequestSchema,
@@ -741,29 +743,6 @@ const assertArchiveAccess = (
     (archive.idsJson as { locked?: unknown } | null)?.locked === true;
   if (isLockedClosed(actor, { locked })) throw new FilesError("LOCKED");
   return { locked };
-};
-
-/**
- * A ready zip still matches its files when it downloads. One made before a
- * file moved into Locked, changed, or went to trash stays behind.
- */
-const assertArchiveCurrent = async (
-  archive: { userId: string; contentKey: string; idsJson: unknown },
-  locked: boolean,
-) => {
-  const { fileIds = [], folderIds = [] } = archive.idsJson as {
-    fileIds?: string[];
-    folderIds?: string[];
-  };
-  const current = await readArchiveSelection(
-    archive.userId,
-    fileIds,
-    folderIds,
-    locked,
-  );
-  if (current.contentKey !== archive.contentKey) {
-    throw new FilesError("FILE_NOT_FOUND");
-  }
 };
 
 const text = (value: FormDataEntryValue | null) =>

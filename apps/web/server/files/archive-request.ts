@@ -14,6 +14,50 @@ import { getSystemSettings } from "@/server/settings";
 
 const ZIP_ARCHIVE_RETENTION_DEFAULT_DAYS = 7;
 
+/** Nothing in the zip is mid-move, so a move into Locked can't slip past. */
+const assertSelectionSettled = async (
+  files: { id: string }[],
+  folders: { id: string }[],
+) => {
+  const [fileStates, folderStates] = await Promise.all([
+    getStorageMutationStateMap(
+      "file",
+      files.map((file) => file.id),
+    ),
+    getStorageMutationStateMap(
+      "folder",
+      folders.map((folder) => folder.id),
+    ),
+  ]);
+  const blocked =
+    fileStates.values().next().value ?? folderStates.values().next().value;
+  if (blocked) throw new StorageEntityUnavailableError(blocked);
+};
+
+/**
+ * A ready zip still matches its files when it downloads. One made before a
+ * file moved into Locked, changed, or went to trash stays behind.
+ */
+export const assertArchiveCurrent = async (
+  archive: { userId: string; contentKey: string; idsJson: unknown },
+  locked: boolean,
+) => {
+  const { fileIds = [], folderIds = [] } = archive.idsJson as {
+    fileIds?: string[];
+    folderIds?: string[];
+  };
+  const current = await readArchiveSelection(
+    archive.userId,
+    fileIds,
+    folderIds,
+    locked,
+  );
+  if (current.contentKey !== archive.contentKey) {
+    throw new FilesError("FILE_NOT_FOUND");
+  }
+  await assertSelectionSettled(current.filesToZip, current.allFolders);
+};
+
 // fallow-ignore-next-line complexity
 export const requestArchive = async (actor: FilesActor, ids: string[]) => {
   const fileIds: string[] = [];
@@ -68,19 +112,7 @@ export const requestArchive = async (actor: FilesActor, ids: string[]) => {
     folderIds,
     locked,
   );
-  const [fileStates, folderStates] = await Promise.all([
-    getStorageMutationStateMap(
-      "file",
-      filesToZip.map((file) => file.id),
-    ),
-    getStorageMutationStateMap(
-      "folder",
-      allFolders.map((folder) => folder.id),
-    ),
-  ]);
-  const blocked =
-    fileStates.values().next().value ?? folderStates.values().next().value;
-  if (blocked) throw new StorageEntityUnavailableError(blocked);
+  await assertSelectionSettled(filesToZip, allFolders);
   const { archive } = await findOrCreateZipArchive({
     userId: actor.actorUserId,
     contentKey,

@@ -678,6 +678,8 @@ it("never downloads a zip made before its file moved into Locked", async () => {
     items: [{ kind: "file", id: outside.id }],
   });
   expect(started.status).toBe(202);
+  // Mid-move, it waits rather than race the move.
+  expect((await download()).status).toBe(503);
   await recoverStorageMutations({
     storagePaths: storagePaths(),
     kinds: ["batch_move"],

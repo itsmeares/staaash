@@ -2,6 +2,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { api, ApiError, LOCKED_CLOSED_EVENT, read } from "@/lib/api";
+import { toastManager } from "@staaash/ui/components/toast";
 
 const locked = api.api.locked;
 
@@ -44,22 +45,45 @@ const forget = (queryClient: QueryClient) => {
   return queryClient.invalidateQueries({ queryKey: lockedQuery.queryKey });
 };
 
+/** One try at closing Locked on the server; signed out counts as closed. */
+const tryLock = () =>
+  read(locked.lock.$post()).then(
+    () => true,
+    (error: unknown) =>
+      error instanceof ApiError && error.status < 500 && error.status !== 429,
+  );
+
+/** Waits for the network to come back, or a little while after an error. */
+const beforeNextTry = (wait: number) =>
+  new Promise((resolve) => {
+    if (navigator.onLine) window.setTimeout(resolve, wait);
+    else window.addEventListener("online", resolve, { once: true });
+  });
+
 /**
- * Tells the server Locked closed. Offline, it tries again once the browser
- * is back, so a Lock pressed on a train still closes it on the server.
+ * Tells the server Locked closed, and keeps trying until it hears. Until
+ * then, a reload could still find Locked open there, so a toast says so.
  */
 const sendLock = async () => {
-  for (;;) {
-    try {
-      await read(locked.lock.$post());
-      return true;
-    } catch {
-      if (navigator.onLine) return false;
-    }
-    await new Promise((resolve) =>
-      window.addEventListener("online", resolve, { once: true }),
-    );
-  }
+  if (await tryLock()) return;
+  const toastId = toastManager.add({
+    title: "Locked is closed here",
+    description:
+      "The server hasn't heard yet. Staaash keeps trying, so keep this page open.",
+    type: "warning",
+    timeout: 0,
+  });
+  let wait = 1000;
+  do {
+    await beforeNextTry(wait);
+    wait = Math.min(wait * 2, 30_000);
+  } while (!(await tryLock()));
+  toastManager.update(toastId, {
+    title: "Locked is closed",
+    description: "The server has it closed too.",
+    type: "success",
+    timeout: 5_000,
+  });
 };
 
 /**
@@ -72,9 +96,8 @@ export const lockNow = async (queryClient: QueryClient) => {
   tabs?.postMessage("lock");
   tabs?.close();
   // Until the server agrees, asking it would only hear "open".
-  if (await sendLock()) {
-    await queryClient.invalidateQueries({ queryKey: lockedQuery.queryKey });
-  }
+  await sendLock();
+  await queryClient.invalidateQueries({ queryKey: lockedQuery.queryKey });
 };
 
 /** Tells the other tabs Locked opened, so they stop asking for the PIN. */
