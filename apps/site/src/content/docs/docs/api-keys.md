@@ -93,7 +93,7 @@ The Claude and ChatGPT websites cannot connect. They need a sign-in flow that St
 | `move`          | Moves or renames a file or folder.                                                                                                                |
 | `trash`         | Moves a file or folder to Trash.                                                                                                                  |
 
-A read-only key gets only the first four. When `read_file` asks for a file Staaash has not read yet, Staaash reads it first and the app waits up to 30 seconds. A long scanned PDF can take longer; then the app is told to ask again in a minute. What an AI app trashes waits in Trash, and the old content of a file it replaces stays in that file's [older versions](/docs/using-the-drive/#older-versions). To undo a move or rename, move or rename it back. An AI app cannot delete files for good, make share links, change your account, or open admin pages.
+A read-only key gets only the first four. When `read_file` asks for a file Staaash has not read yet, Staaash reads it first and the app waits up to 30 seconds. A long scanned PDF can take longer; then the app is told to ask again in a minute. What an AI app trashes waits in Trash, and from v2.2.0 the old content of a file it replaces stays in that file's [older versions](/docs/using-the-drive/#older-versions). To undo a move or rename, move or rename it back. An AI app cannot delete files for good, make share links, change your account, or open admin pages.
 
 A key held to one folder sees that folder as the top of the drive. It cannot reach anything outside it, even by name. If you trash or delete that folder, the key stops working.
 
