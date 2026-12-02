@@ -379,7 +379,7 @@ function signOutActions(userId: string, canEdit: boolean, devices: Device[]) {
   };
 }
 
-/** The way back into Locked for someone who forgot the PIN and has no password. */
+/** The way back into Locked for a member who forgot the PIN and can't reset it. */
 function LockedPinRow({ userId }: { userId: string }) {
   const refresh = useRefresh();
   const clear = async () => {
@@ -416,13 +416,13 @@ export function SignInRows({
   signInUrl,
   sso,
   oidcLinked,
-  hasLockedPin,
+  canClearLockedPin,
 }: {
   userId: string;
   signInUrl: string;
   sso: Sso | null;
   oidcLinked: boolean;
-  hasLockedPin: boolean;
+  canClearLockedPin: boolean;
 }) {
   const [result, setResult] = useState<SignInDetails | null>(null);
   // With passwords off, there is nothing to reset.
@@ -445,7 +445,7 @@ export function SignInRows({
           onReset={setResult}
         />
       ) : null}
-      {hasLockedPin ? <LockedPinRow userId={userId} /> : null}
+      {canClearLockedPin ? <LockedPinRow userId={userId} /> : null}
       <SignInDetailsDialog result={result} onClose={() => setResult(null)} />
     </>
   );

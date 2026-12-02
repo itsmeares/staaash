@@ -27,6 +27,8 @@ const lockedOf = (state: State) => {
   return locked;
 };
 
+const signInOnly = (state: State) => state.scenario === "locked-sign-in";
+
 const WAIT_MINUTES = [1, 5, 15, 60];
 
 /** The server's waits: 5 free wrong tries, then 1, 5, 15 and 60 minutes. */
@@ -108,7 +110,9 @@ export function mountLocked(app: Hono<PreviewEnv>) {
           ? new Date(locked.retryAt).toISOString()
           : null,
       clearedAt: null,
-      canResetWithPassword: true,
+      resetWith: signInOnly(c.var.state) ? "sign-in" : "password",
+      providerName: signInOnly(c.var.state) ? "Sample ID" : null,
+      resetReady: locked.resetReady ?? false,
       rootId: locked.pin ? lockedRootOf(c.var.state).id : null,
     });
   });
@@ -142,15 +146,30 @@ export function mountLocked(app: Hono<PreviewEnv>) {
     locked.pin = pinSchema.parse(body.newPin);
     return c.json(ok);
   });
+  // The sample provider says yes at once and sends the browser back.
+  app.post("/api/auth/oidc/locked-reset", (c) => {
+    lockedOf(c.var.state).resetReady = true;
+    return c.redirect("/locked", 303);
+  });
   app.post("/api/locked/pin/reset", async (c) => {
     const body = await jsonBody(c.req.raw);
     const locked = lockedOf(c.var.state);
-    countTry(locked, body.password === password, [
-      "Use the sample password shown on the preview controls page.",
-      "LOCKED_PASSWORD_WRONG",
-    ]);
+    if (body.password === undefined) {
+      if (!locked.resetReady) {
+        throw new PreviewError(
+          403,
+          "Sign in again on Forgot PIN, then pick a new PIN.",
+        );
+      }
+    } else {
+      countTry(locked, body.password === password, [
+        "Use the sample password shown on the preview controls page.",
+        "LOCKED_PASSWORD_WRONG",
+      ]);
+    }
     locked.pin = pinSchema.parse(body.newPin);
     locked.open = true;
+    locked.resetReady = false;
     return c.json(ok);
   });
   app.get("/api/locked/tree", (c) => {

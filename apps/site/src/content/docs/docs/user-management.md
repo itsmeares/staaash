@@ -56,7 +56,7 @@ Resetting signs them out everywhere and deletes their keys. You can also sign ou
 
 ## Clear a Locked PIN
 
-People who sign in without a password can't reset their [Locked](/docs/using-the-drive/#locked) PIN alone. Press the person, then **Clear PIN** next to **Locked PIN**. Their files stay in Locked, you never see their names, and the next time they open Locked they pick a new PIN and see that you cleared the old one.
+People reset their own [Locked](/docs/using-the-drive/#locked) PIN with **Forgot PIN?**, using their password or a new single sign-on sign-in. If someone still can't get back in, press the person, then **Clear PIN** next to **Locked PIN**. Their files stay in Locked, you never see their names, and the next time they open Locked they pick a new PIN and see that you cleared the old one. Your own PIN isn't listed here; use **Forgot PIN?** like everyone else.
 
 ## Sign-in time
 

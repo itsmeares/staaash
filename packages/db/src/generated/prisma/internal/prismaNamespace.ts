@@ -2743,6 +2743,7 @@ export const SessionScalarFieldEnum = {
   keyFolderId: 'keyFolderId',
   keyNoEnd: 'keyNoEnd',
   lockedUntil: 'lockedUntil',
+  lockedResetUntil: 'lockedResetUntil',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

@@ -21,6 +21,8 @@ type OidcFlow = {
   next: string | null;
   /** Set when a signed-in person pressed Connect. */
   connectUserId: string | null;
+  /** Set when a signed-in person with no password signs in again on Forgot PIN. */
+  lockedResetUserId: string | null;
   invite: string | null;
   expiresAt: number;
 };
@@ -88,6 +90,7 @@ export const startOidc = async (
   options: {
     next: string | null;
     connectUserId: string | null;
+    lockedResetUserId: string | null;
     invite: string | null;
   },
   now = Date.now(),

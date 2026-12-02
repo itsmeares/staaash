@@ -40,6 +40,7 @@ export type SessionMinAggregateOutputType = {
   keyFolderId: string | null
   keyNoEnd: boolean | null
   lockedUntil: Date | null
+  lockedResetUntil: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -60,6 +61,7 @@ export type SessionMaxAggregateOutputType = {
   keyFolderId: string | null
   keyNoEnd: boolean | null
   lockedUntil: Date | null
+  lockedResetUntil: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -80,6 +82,7 @@ export type SessionCountAggregateOutputType = {
   keyFolderId: number
   keyNoEnd: number
   lockedUntil: number
+  lockedResetUntil: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -102,6 +105,7 @@ export type SessionMinAggregateInputType = {
   keyFolderId?: true
   keyNoEnd?: true
   lockedUntil?: true
+  lockedResetUntil?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -122,6 +126,7 @@ export type SessionMaxAggregateInputType = {
   keyFolderId?: true
   keyNoEnd?: true
   lockedUntil?: true
+  lockedResetUntil?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -142,6 +147,7 @@ export type SessionCountAggregateInputType = {
   keyFolderId?: true
   keyNoEnd?: true
   lockedUntil?: true
+  lockedResetUntil?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -235,6 +241,7 @@ export type SessionGroupByOutputType = {
   keyFolderId: string | null
   keyNoEnd: boolean
   lockedUntil: Date | null
+  lockedResetUntil: Date | null
   createdAt: Date
   updatedAt: Date
   _count: SessionCountAggregateOutputType | null
@@ -276,6 +283,7 @@ export type SessionWhereInput = {
   keyFolderId?: Prisma.StringNullableFilter<"Session"> | string | null
   keyNoEnd?: Prisma.BoolFilter<"Session"> | boolean
   lockedUntil?: Prisma.DateTimeNullableFilter<"Session"> | Date | string | null
+  lockedResetUntil?: Prisma.DateTimeNullableFilter<"Session"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"Session"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Session"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
@@ -299,6 +307,7 @@ export type SessionOrderByWithRelationInput = {
   keyFolderId?: Prisma.SortOrderInput | Prisma.SortOrder
   keyNoEnd?: Prisma.SortOrder
   lockedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedResetUntil?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   user?: Prisma.UserOrderByWithRelationInput
@@ -325,6 +334,7 @@ export type SessionWhereUniqueInput = Prisma.AtLeast<{
   keyFolderId?: Prisma.StringNullableFilter<"Session"> | string | null
   keyNoEnd?: Prisma.BoolFilter<"Session"> | boolean
   lockedUntil?: Prisma.DateTimeNullableFilter<"Session"> | Date | string | null
+  lockedResetUntil?: Prisma.DateTimeNullableFilter<"Session"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"Session"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Session"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
@@ -348,6 +358,7 @@ export type SessionOrderByWithAggregationInput = {
   keyFolderId?: Prisma.SortOrderInput | Prisma.SortOrder
   keyNoEnd?: Prisma.SortOrder
   lockedUntil?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedResetUntil?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.SessionCountOrderByAggregateInput
@@ -374,6 +385,7 @@ export type SessionScalarWhereWithAggregatesInput = {
   keyFolderId?: Prisma.StringNullableWithAggregatesFilter<"Session"> | string | null
   keyNoEnd?: Prisma.BoolWithAggregatesFilter<"Session"> | boolean
   lockedUntil?: Prisma.DateTimeNullableWithAggregatesFilter<"Session"> | Date | string | null
+  lockedResetUntil?: Prisma.DateTimeNullableWithAggregatesFilter<"Session"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Session"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"Session"> | Date | string
 }
@@ -392,6 +404,7 @@ export type SessionCreateInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutSessionsInput
@@ -415,6 +428,7 @@ export type SessionUncheckedCreateInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   webSessions?: Prisma.SessionUncheckedCreateNestedManyWithoutDeviceSessionInput
@@ -434,6 +448,7 @@ export type SessionUpdateInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutSessionsNestedInput
@@ -457,6 +472,7 @@ export type SessionUncheckedUpdateInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   webSessions?: Prisma.SessionUncheckedUpdateManyWithoutDeviceSessionNestedInput
@@ -478,6 +494,7 @@ export type SessionCreateManyInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -496,6 +513,7 @@ export type SessionUpdateManyMutationInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -516,6 +534,7 @@ export type SessionUncheckedUpdateManyInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -551,6 +570,7 @@ export type SessionCountOrderByAggregateInput = {
   keyFolderId?: Prisma.SortOrder
   keyNoEnd?: Prisma.SortOrder
   lockedUntil?: Prisma.SortOrder
+  lockedResetUntil?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -571,6 +591,7 @@ export type SessionMaxOrderByAggregateInput = {
   keyFolderId?: Prisma.SortOrder
   keyNoEnd?: Prisma.SortOrder
   lockedUntil?: Prisma.SortOrder
+  lockedResetUntil?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -591,6 +612,7 @@ export type SessionMinOrderByAggregateInput = {
   keyFolderId?: Prisma.SortOrder
   keyNoEnd?: Prisma.SortOrder
   lockedUntil?: Prisma.SortOrder
+  lockedResetUntil?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -709,6 +731,7 @@ export type SessionCreateWithoutUserInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   deviceSession?: Prisma.SessionCreateNestedOneWithoutWebSessionsInput
@@ -730,6 +753,7 @@ export type SessionUncheckedCreateWithoutUserInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   webSessions?: Prisma.SessionUncheckedCreateNestedManyWithoutDeviceSessionInput
@@ -780,6 +804,7 @@ export type SessionScalarWhereInput = {
   keyFolderId?: Prisma.StringNullableFilter<"Session"> | string | null
   keyNoEnd?: Prisma.BoolFilter<"Session"> | boolean
   lockedUntil?: Prisma.DateTimeNullableFilter<"Session"> | Date | string | null
+  lockedResetUntil?: Prisma.DateTimeNullableFilter<"Session"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"Session"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Session"> | Date | string
 }
@@ -798,6 +823,7 @@ export type SessionCreateWithoutWebSessionsInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutSessionsInput
@@ -820,6 +846,7 @@ export type SessionUncheckedCreateWithoutWebSessionsInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -843,6 +870,7 @@ export type SessionCreateWithoutDeviceSessionInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutSessionsInput
@@ -864,6 +892,7 @@ export type SessionUncheckedCreateWithoutDeviceSessionInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   webSessions?: Prisma.SessionUncheckedCreateNestedManyWithoutDeviceSessionInput
@@ -904,6 +933,7 @@ export type SessionUpdateWithoutWebSessionsInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutSessionsNestedInput
@@ -926,6 +956,7 @@ export type SessionUncheckedUpdateWithoutWebSessionsInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -961,6 +992,7 @@ export type SessionCreateManyUserInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -979,6 +1011,7 @@ export type SessionUpdateWithoutUserInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deviceSession?: Prisma.SessionUpdateOneWithoutWebSessionsNestedInput
@@ -1000,6 +1033,7 @@ export type SessionUncheckedUpdateWithoutUserInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   webSessions?: Prisma.SessionUncheckedUpdateManyWithoutDeviceSessionNestedInput
@@ -1020,6 +1054,7 @@ export type SessionUncheckedUpdateManyWithoutUserInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1039,6 +1074,7 @@ export type SessionCreateManyDeviceSessionInput = {
   keyFolderId?: string | null
   keyNoEnd?: boolean
   lockedUntil?: Date | string | null
+  lockedResetUntil?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1057,6 +1093,7 @@ export type SessionUpdateWithoutDeviceSessionInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutSessionsNestedInput
@@ -1078,6 +1115,7 @@ export type SessionUncheckedUpdateWithoutDeviceSessionInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   webSessions?: Prisma.SessionUncheckedUpdateManyWithoutDeviceSessionNestedInput
@@ -1098,6 +1136,7 @@ export type SessionUncheckedUpdateManyWithoutDeviceSessionInput = {
   keyFolderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   keyNoEnd?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lockedUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedResetUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1149,6 +1188,7 @@ export type SessionSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   keyFolderId?: boolean
   keyNoEnd?: boolean
   lockedUntil?: boolean
+  lockedResetUntil?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -1173,6 +1213,7 @@ export type SessionSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   keyFolderId?: boolean
   keyNoEnd?: boolean
   lockedUntil?: boolean
+  lockedResetUntil?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -1195,6 +1236,7 @@ export type SessionSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   keyFolderId?: boolean
   keyNoEnd?: boolean
   lockedUntil?: boolean
+  lockedResetUntil?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -1217,11 +1259,12 @@ export type SessionSelectScalar = {
   keyFolderId?: boolean
   keyNoEnd?: boolean
   lockedUntil?: boolean
+  lockedResetUntil?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type SessionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "tokenHash" | "expiresAt" | "revokedAt" | "userAgent" | "ipAddress" | "lastSeenAt" | "deviceName" | "deviceSessionId" | "keyUse" | "keyReadOnly" | "keyFolderId" | "keyNoEnd" | "lockedUntil" | "createdAt" | "updatedAt", ExtArgs["result"]["session"]>
+export type SessionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "tokenHash" | "expiresAt" | "revokedAt" | "userAgent" | "ipAddress" | "lastSeenAt" | "deviceName" | "deviceSessionId" | "keyUse" | "keyReadOnly" | "keyFolderId" | "keyNoEnd" | "lockedUntil" | "lockedResetUntil" | "createdAt" | "updatedAt", ExtArgs["result"]["session"]>
 export type SessionInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   deviceSession?: boolean | Prisma.Session$deviceSessionArgs<ExtArgs>
@@ -1280,6 +1323,11 @@ export type $SessionPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
      * Until when this browser may open Locked. Devices and keys never can.
      */
     lockedUntil: Date | null
+    /**
+     * Until when this browser may pick a new Locked PIN, after signing in with
+     * the provider again on Forgot PIN.
+     */
+    lockedResetUntil: Date | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["session"]>
@@ -1723,6 +1771,7 @@ export interface SessionFieldRefs {
   readonly keyFolderId: Prisma.FieldRef<"Session", 'String'>
   readonly keyNoEnd: Prisma.FieldRef<"Session", 'Boolean'>
   readonly lockedUntil: Prisma.FieldRef<"Session", 'DateTime'>
+  readonly lockedResetUntil: Prisma.FieldRef<"Session", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"Session", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"Session", 'DateTime'>
 }

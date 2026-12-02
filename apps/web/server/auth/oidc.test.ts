@@ -150,6 +150,7 @@ const start = (options: Partial<Parameters<typeof startOidc>[2]> = {}) =>
   startOidc(oidc, SECRET, {
     next: null,
     connectUserId: null,
+    lockedResetUserId: null,
     invite: null,
     ...options,
   });
@@ -176,6 +177,17 @@ describe("single sign-on trip", () => {
       groups: ["family"],
     });
     expect(flow.next).toBe("/auth/device?port=4000");
+  });
+
+  it("remembers whose Forgot PIN the trip is for", async () => {
+    const { url, cookie } = await start({ lockedResetUserId: "user-1" });
+    const { flow } = await finishOidc(
+      oidc,
+      SECRET,
+      cookie,
+      await signInAtProvider(url),
+    );
+    expect(flow).toMatchObject({ lockedResetUserId: "user-1", next: null });
   });
 
   it("rejects a cookie that was changed or is too old", async () => {
@@ -215,6 +227,7 @@ describe("single sign-on trip", () => {
       startOidc(down, SECRET, {
         next: null,
         connectUserId: null,
+        lockedResetUserId: null,
         invite: null,
       }),
     ).rejects.toThrow();

@@ -88,7 +88,8 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
         isAdmin: user.role !== "member",
         hasPassword: true,
         oidcLinked: false,
-        hasLockedPin: Boolean(state.locked.get(user.id)?.pin),
+        canClearLockedPin:
+          user.id !== state.userId && Boolean(state.locked.get(user.id)?.pin),
       },
       sso: null,
       storage: {

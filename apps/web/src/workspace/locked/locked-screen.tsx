@@ -12,6 +12,7 @@ import {
 import { useShake } from "@/components/public/use-shake";
 import { useTime } from "@/components/time-provider";
 import { api, ApiError, read } from "@/lib/api";
+import { appPath } from "@/lib/app-path";
 import { formatDateTime } from "@/lib/time";
 import { Alert, AlertDescription } from "@staaash/ui/components/alert";
 import { Button } from "@staaash/ui/components/button";
@@ -218,14 +219,26 @@ function EnterPin({
   );
 }
 
-function SetUpPin({ state }: { state: LockedState }) {
+/** A new PIN, typed twice: the first one, or a new one after signing in again. */
+function NewPin({
+  title,
+  description,
+  notice,
+  action,
+  save,
+}: {
+  title: string;
+  description?: string;
+  notice?: ReactNode;
+  action: string;
+  save: (pin: string) => Promise<unknown>;
+}) {
   const open = useOpen();
-  const { timeZone } = useTime();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   return (
-    <Shell title="Set up Locked">
+    <Shell description={description} title={title}>
       <Form
         className="flex w-[min(100%,340px)] flex-col gap-4"
         validationMode="onBlur"
@@ -234,27 +247,75 @@ function SetUpPin({ state }: { state: LockedState }) {
           const pin = formText(new FormData(event.currentTarget), "pin");
           setPending(true);
           try {
-            await open(() => read(locked.pin.$post({ json: { pin } })));
+            await open(() => save(pin));
           } catch (caught) {
             setError(failureOf(caught).message);
             setPending(false);
           }
         }}
       >
-        {state.clearedAt ? (
+        {notice}
+        <NewPinFields autoFocus size="lg" />
+        <ErrorLine id="locked-new-pin-error" message={error} />
+        <Button className="mt-2" disabled={pending} size="lg" type="submit">
+          {action}
+        </Button>
+      </Form>
+    </Shell>
+  );
+}
+
+function SetUpPin({ state }: { state: LockedState }) {
+  const { timeZone } = useTime();
+  return (
+    <NewPin
+      action="Set PIN"
+      notice={
+        state.clearedAt ? (
           <Alert>
             <AlertDescription>
               The owner of this server cleared your PIN on{" "}
               {formatDateTime(state.clearedAt, timeZone)}. Set a new one.
             </AlertDescription>
           </Alert>
-        ) : null}
-        <NewPinFields autoFocus size="lg" />
-        <ErrorLine id="locked-setup-error" message={error} />
-        <Button className="mt-2" disabled={pending} size="lg" type="submit">
-          Set PIN
+        ) : null
+      }
+      save={(pin) => read(locked.pin.$post({ json: { pin } }))}
+      title="Set up Locked"
+    />
+  );
+}
+
+/** Forgot PIN with no password: the sign-in provider proves who you are. */
+function SignInAgain({
+  providerName,
+  onBack,
+}: {
+  providerName: string;
+  onBack: () => void;
+}) {
+  return (
+    <Shell
+      description={`Your account has no password. Sign in with ${providerName} again, then pick a new PIN.`}
+      title="Forgot PIN"
+    >
+      <form
+        action={appPath("/api/auth/oidc/locked-reset")}
+        className="flex w-[min(100%,340px)] flex-col gap-4"
+        method="post"
+      >
+        <Button size="lg" type="submit">
+          Sign in with {providerName}
         </Button>
-      </Form>
+        <Button
+          className="self-center"
+          type="button"
+          variant="link"
+          onClick={onBack}
+        >
+          Back
+        </Button>
+      </form>
     </Shell>
   );
 }
@@ -344,13 +405,27 @@ function ResetPin({
 /** What Locked shows while it is closed: set up, enter the PIN, or reset it. */
 export function LockedScreen({ state }: { state: LockedState }) {
   const [forgot, setForgot] = useState(false);
+  const back = () => setForgot(false);
   if (!state.hasPin) return <SetUpPin state={state} />;
+  if (state.resetReady) {
+    return (
+      <NewPin
+        action="Save PIN"
+        description="You signed in again. Pick a new PIN."
+        save={(newPin) => read(locked.pin.reset.$post({ json: { newPin } }))}
+        title="Forgot PIN"
+      />
+    );
+  }
   if (!forgot) {
     return <EnterPin state={state} onForgot={() => setForgot(true)} />;
   }
-  return state.canResetWithPassword ? (
-    <ResetPin state={state} onBack={() => setForgot(false)} />
+  if (state.resetWith === "password") {
+    return <ResetPin state={state} onBack={back} />;
+  }
+  return state.resetWith === "sign-in" && state.providerName ? (
+    <SignInAgain providerName={state.providerName} onBack={back} />
   ) : (
-    <NoPasswordReset onBack={() => setForgot(false)} />
+    <NoPasswordReset onBack={back} />
   );
 }

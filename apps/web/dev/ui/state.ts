@@ -32,6 +32,7 @@ export const scenarios = {
   review: "Storage changes that need review",
   recovered: "Member with a copy Staaash kept",
   demo: "The public demo drive",
+  "locked-sign-in": "Owner with no password, for Locked's Forgot PIN",
 } as const;
 export type Scenario = keyof typeof scenarios;
 export const timestamp = "2026-10-29T12:00:00.000Z";
@@ -183,7 +184,14 @@ export function createState(scenario: Scenario = "owner") {
     /** Each person's Locked: the sample PIN, and whether this preview opened it. */
     locked: new Map<
       string,
-      { pin: string | null; open: boolean; failures: number; retryAt: number }
+      {
+        pin: string | null;
+        open: boolean;
+        failures: number;
+        retryAt: number;
+        /** Back from the sample provider on Forgot PIN. */
+        resetReady?: boolean;
+      }
     >(),
     moves: new Map<
       string,

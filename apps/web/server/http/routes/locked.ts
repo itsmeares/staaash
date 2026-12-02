@@ -69,7 +69,8 @@ export const lockedRoutes = locked
   })
   .post(
     "/pin/reset",
-    json(z.object({ password: z.string(), newPin: z.string() })),
+    // No password after signing in again with the provider on Forgot PIN.
+    json(z.object({ password: z.string().optional(), newPin: z.string() })),
     async (c) => {
       const { password, newPin } = c.req.valid("json");
       await lockedService.resetPin(c.var.session, password, newPin);

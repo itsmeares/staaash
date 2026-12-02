@@ -565,3 +565,63 @@ it("lets the owner clear a member's PIN, and the member sees when", async () => 
     clearedAt: null,
   });
 });
+
+it("resets the PIN after signing in again with the provider, once, in that browser only", async () => {
+  const { user, session, call } = await lockedDrive();
+  const identity = { issuer: "https://id.example.com", subject: user.id };
+  await db.user.update({
+    where: { id: user.id },
+    data: {
+      passwordHash: null,
+      oidcIssuer: identity.issuer,
+      oidcSubject: identity.subject,
+    },
+  });
+  const { sessionToken: otherToken } = await authService.createSession(
+    user.id,
+    {},
+  );
+  const other = async () => (await getRequestSession(otherToken))!;
+  const reset = (pin: string) =>
+    call("/api/locked/pin/reset", "POST", { newPin: pin });
+
+  expect(await (await reset("975310")).json()).toMatchObject({
+    code: "LOCKED_SIGN_IN_FIRST",
+  });
+  await expect(
+    lockedService.allowReset(await session(), { ...identity, subject: "x" }),
+  ).rejects.toMatchObject({ code: "OIDC_OTHER_ACCOUNT" });
+
+  await lockedService.allowReset(await session(), identity);
+  expect(await lockedService.state(await session())).toMatchObject({
+    resetReady: true,
+  });
+  expect(await lockedService.state(await other())).toMatchObject({
+    resetReady: false,
+  });
+  expect((await reset("975310")).status).toBe(200);
+  expect(await lockedService.state(await session())).toMatchObject({
+    open: true,
+    resetReady: false,
+  });
+  expect((await reset("135790")).status).toBe(403);
+
+  const signedIn = new Date();
+  await lockedService.allowReset(await session(), identity, signedIn);
+  const late = new Date(signedIn.getTime() + 11 * 60_000);
+  await expect(
+    lockedService.resetPin(await session(), undefined, "135790", late),
+  ).rejects.toMatchObject({ code: "LOCKED_SIGN_IN_FIRST" });
+});
+
+it("never lets the owner clear their own PIN, even with no password", async () => {
+  const { user } = await lockedDrive();
+  await db.user.update({
+    where: { id: user.id },
+    data: { passwordHash: null },
+  });
+  await expect(lockedService.clearPin(user.id, user.id)).rejects.toMatchObject({
+    code: "LOCKED_OWN_PIN",
+  });
+  expect(await lockedService.hasPin(user.id)).toBe(true);
+});

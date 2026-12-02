@@ -9,6 +9,8 @@ import { isLockedOpen, type Session } from "@/server/http/core";
 
 /** Locked closes after this long without a click or key press. */
 const LOCKED_OPEN_MS = 15 * 60_000;
+/** How long after signing in again on Forgot PIN this browser may pick a PIN. */
+const RESET_WINDOW_MS = 10 * 60_000;
 const FREE_TRIES = 5;
 const WAIT_MINUTES = [1, 5, 15, 60];
 
@@ -20,9 +22,10 @@ const lockedErrors = {
   LOCKED_PIN_EXISTS: [409, "Locked already has a PIN."],
   LOCKED_PIN_WRONG: [401, "That PIN is wrong."],
   LOCKED_PASSWORD_WRONG: [401, "That is not your password."],
-  LOCKED_NO_PASSWORD: [
-    409,
-    "Your account has no password. Ask the owner of this server to clear your PIN.",
+  LOCKED_NO_PASSWORD: [409, "Your account has no password."],
+  LOCKED_SIGN_IN_FIRST: [
+    403,
+    "Sign in again on Forgot PIN, then pick a new PIN.",
   ],
   LOCKED_WAIT: [429, "Too many wrong tries. Wait, then try again."],
   LOCKED_OWN_PIN: [409, "Use Forgot PIN on the Locked page for your own PIN."],
@@ -53,6 +56,7 @@ const readPinState = (userId: string) =>
       lockedPinRetryAt: true,
       lockedPinClearedAt: true,
       passwordHash: true,
+      oidcSubject: true,
     },
   });
 
@@ -95,6 +99,26 @@ const failedTry = async (
   );
 };
 
+/** A counted password try for Forgot PIN that throws unless it is right. */
+const checkPassword = async (userId: string, password: string, now: Date) => {
+  const { passwordHash } = await readPinState(userId);
+  if (!passwordResetAllowed(passwordHash)) {
+    throw new LockedError("LOCKED_NO_PASSWORD");
+  }
+  await claimTry(userId, now);
+  if (!(await authCrypto.verifyPassword(password, passwordHash!))) {
+    await failedTry(userId, "LOCKED_PASSWORD_WRONG");
+  }
+};
+
+const resetReady = async (sessionId: string, now: Date) => {
+  const row = await getPrisma().session.findUnique({
+    where: { id: sessionId },
+    select: { lockedResetUntil: true },
+  });
+  return !!row?.lockedResetUntil && row.lockedResetUntil > now;
+};
+
 /** A counted PIN try that throws unless the PIN is right. */
 const checkPin = async (userId: string, pin: string, now: Date) => {
   const { lockedPinHash } = await readPinState(userId);
@@ -107,9 +131,10 @@ const checkPin = async (userId: string, pin: string, now: Date) => {
 
 const openFor = async (sessionId: string, now: Date) => {
   const lockedUntil = new Date(now.getTime() + LOCKED_OPEN_MS);
+  // Opening also ends a Forgot PIN window, so one sign-in sets one PIN.
   await getPrisma().session.update({
     where: { id: sessionId },
-    data: { lockedUntil },
+    data: { lockedUntil, lockedResetUntil: null },
   });
   return lockedUntil;
 };
@@ -127,6 +152,17 @@ const closeOtherBrowsers = (userId: string, keepSessionId: string | null) =>
 
 const passwordResetAllowed = (passwordHash: string | null) =>
   passwordHash !== null && (env.oidc?.passwordLogin ?? true);
+
+/** How Forgot PIN proves who you are: password, the provider, or the owner. */
+const resetWay = (user: {
+  passwordHash: string | null;
+  oidcSubject: string | null;
+}) => {
+  if (passwordResetAllowed(user.passwordHash)) return "password" as const;
+  return env.oidc && user.oidcSubject
+    ? ("sign-in" as const)
+    : ("owner" as const);
+};
 
 export const lockedService = {
   async hasPin(userId: string) {
@@ -149,7 +185,10 @@ export const lockedService = {
         user.lockedPinHash === null && user.lockedPinClearedAt
           ? user.lockedPinClearedAt.toISOString()
           : null,
-      canResetWithPassword: passwordResetAllowed(user.passwordHash),
+      resetWith: resetWay(user),
+      providerName: env.oidc?.providerName ?? null,
+      // Back from the provider on Forgot PIN: pick a new PIN without one.
+      resetReady: await resetReady(session.id, now),
       // Moving into Locked needs its folder, not the PIN.
       rootId: user.lockedPinHash
         ? (await filesService.ensureLockedRoot(session.user.id)).id
@@ -215,22 +254,48 @@ export const lockedService = {
     await closeOtherBrowsers(session.user.id, session.id);
   },
 
-  /** Forgot PIN: the account password proves who it is, and shares the wait. */
+  /**
+   * Forgot PIN for an account with no password: the provider just proved who
+   * it is, so this browser may pick a new PIN for a few minutes.
+   */
+  async allowReset(
+    session: Session,
+    identity: { issuer: string; subject: string },
+    now = new Date(),
+  ) {
+    assertBrowser(session);
+    const user = await getPrisma().user.findUniqueOrThrow({
+      where: { id: session.user.id },
+      select: { oidcIssuer: true, oidcSubject: true },
+    });
+    if (
+      user.oidcIssuer !== identity.issuer ||
+      user.oidcSubject !== identity.subject
+    ) {
+      throw new AuthError("OIDC_OTHER_ACCOUNT");
+    }
+    await getPrisma().session.update({
+      where: { id: session.id },
+      data: { lockedResetUntil: new Date(now.getTime() + RESET_WINDOW_MS) },
+    });
+  },
+
+  /**
+   * Forgot PIN: the account password, which shares the wait, or a sign-in
+   * with the provider moments ago proves who it is.
+   */
   async resetPin(
     session: Session,
-    password: string,
+    password: string | undefined,
     newPin: string,
     now = new Date(),
   ) {
     assertBrowser(session);
     const hash = await authCrypto.hashPassword(pinSchema.parse(newPin));
-    const { passwordHash } = await readPinState(session.user.id);
-    if (!passwordResetAllowed(passwordHash)) {
-      throw new LockedError("LOCKED_NO_PASSWORD");
-    }
-    await claimTry(session.user.id, now);
-    if (!(await authCrypto.verifyPassword(password, passwordHash!))) {
-      return failedTry(session.user.id, "LOCKED_PASSWORD_WRONG");
+    if (password !== undefined) {
+      await checkPassword(session.user.id, password, now);
+    } else if (!(await resetReady(session.id, now))) {
+      throw new LockedError("LOCKED_SIGN_IN_FIRST");
     }
     await filesService.ensureLockedRoot(session.user.id);
     await getPrisma().user.update({
@@ -247,19 +312,18 @@ export const lockedService = {
   },
 
   /**
-   * The owner's way out for someone with no password. Their files stay as
-   * they are; they set a new PIN and are told the owner cleared the old one.
+   * The owner's way back in for a member who can't reset alone. Their files
+   * stay as they are; they set a new PIN and are told the owner cleared it.
    */
   async clearPin(ownerUserId: string, targetUserId: string, now = new Date()) {
+    // Your own PIN resets on Forgot PIN, so someone at your open browser
+    // can't get around it here.
+    if (targetUserId === ownerUserId) throw new LockedError("LOCKED_OWN_PIN");
     const target = await getPrisma().user.findUnique({
       where: { id: targetUserId },
-      select: { passwordHash: true },
+      select: { id: true },
     });
     if (!target) throw new AuthError("USER_NOT_FOUND");
-    // Someone at the owner's open browser must not get around the PIN here.
-    if (targetUserId === ownerUserId && target.passwordHash !== null) {
-      throw new LockedError("LOCKED_OWN_PIN");
-    }
     await getPrisma().user.update({
       where: { id: targetUserId },
       data: {

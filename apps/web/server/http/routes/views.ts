@@ -741,7 +741,8 @@ const adminViews = admin
           createdAt: user.createdAt,
           hasPassword: user.hasPassword,
           oidcLinked: user.oidcLinked,
-          hasLockedPin,
+          // Your own PIN resets on Forgot PIN, never here.
+          canClearLockedPin: hasLockedPin && userId !== session.user.id,
           note: accountNote(user),
         },
         sso: ssoView(),

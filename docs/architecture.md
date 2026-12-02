@@ -223,11 +223,16 @@ Locked is one PIN-gated folder per person.
 - Wrong PINs and wrong passwords on Forgot PIN share one counter per person:
   5 free tries, then waits of 1, 5, 15 and 60 minutes. A try is counted in the
   same row update that checks the wait, so tries sent together cannot skip it.
+- Forgot PIN needs proof the open browser alone can't give: the account
+  password, or, with no password, a new sign-in with the provider as the same
+  identity. That sign-in lets only that session pick one PIN within 10
+  minutes (`Session.lockedResetUntil`).
 - Moving something in needs a browser but no PIN. The move deletes its share
   links, favorites and recent history in the same commit, and picks
   "name (1)" when the name is taken.
 - Owners see "Locked item" instead of names on review, reconciliation, and
-  admin pages, and can clear a member's PIN without seeing the files.
+  admin pages, and can clear a member's PIN without seeing the files. They
+  can never clear their own; that goes through Forgot PIN.
 
 Why: a person can hide private files from someone at their open browser, while
 every storage rule above still holds inside Locked.
