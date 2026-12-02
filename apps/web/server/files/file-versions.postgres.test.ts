@@ -241,6 +241,30 @@ it("deletes one version for good and frees its storage", async () => {
   ).rejects.toMatchObject({ code: "FILE_VERSION_NOT_FOUND" });
 });
 
+it("still lists and serves versions when the current content is missing", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "lost.txt", "kept");
+  await replace(owner, "lost.txt", "gone");
+  await db.file.update({
+    where: { id: file.id },
+    data: { storageStatus: "missing", storageMissingAt: new Date() },
+  });
+
+  const listed = await service.listFileVersions({
+    ...owner.actor,
+    fileId: file.id,
+  });
+  expect(listed.versions).toHaveLength(1);
+  const { version } = await service.getFileVersionContent({
+    ...owner.actor,
+    fileId: file.id,
+    versionId: listed.versions[0]!.id,
+  });
+  expect(await readFile(getStoragePath(version.storageKey), "utf8")).toBe(
+    "kept",
+  );
+});
+
 it("hides versions from another member", async () => {
   const owner = await createOwner();
   const other = await createOwner();
@@ -299,6 +323,7 @@ it("removes versions past the retention days and keeps newer ones", async () => 
   await handleFileVersionRetention(
     job as Parameters<typeof handleFileVersionRetention>[0],
     storagePaths(),
+    { signal: new AbortController().signal },
   );
 
   const left = await db.fileVersion.findMany({ where: { fileId: file.id } });

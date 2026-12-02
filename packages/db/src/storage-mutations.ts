@@ -206,7 +206,7 @@ export type StorageMetadataOperation =
         storageKey: string;
         mimeType: string;
         sizeBytes: string;
-        contentChecksum: string | null;
+        contentChecksum: string;
         clientModifiedAt: string | null;
         /** ISO time this content was saved, before it was replaced. */
         savedAt: string;

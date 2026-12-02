@@ -152,7 +152,8 @@ export const FileVersionSchema = z
       description: "When newer content replaced it.",
     }),
     expiresAt: z.date().openapi({
-      description: "When it is deleted for good, unless restored first.",
+      description:
+        "When the daily cleanup may delete it for good. It stays until the next cleanup run after this time, unless restored first.",
     }),
   })
   .openapi("FileVersion");

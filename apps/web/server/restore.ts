@@ -51,14 +51,19 @@ export const buildRestoreReconciliationHealthSummary = (
     };
   }
 
-  if (run.missingOriginalCount > 0 || run.orphanedStorageCount > 0) {
+  const damagedVersionCount = run.details.damagedVersions?.length ?? 0;
+  if (
+    run.missingOriginalCount > 0 ||
+    run.orphanedStorageCount > 0 ||
+    damagedVersionCount > 0
+  ) {
     return {
       status: "warning",
       runStatus: run.status,
       lastCompletedAt: run.completedAt?.toISOString() ?? null,
       missingOriginalCount: run.missingOriginalCount,
       orphanedStorageCount: run.orphanedStorageCount,
-      message: `Latest restore check found ${run.missingOriginalCount} missing originals and ${run.orphanedStorageCount} orphaned storage files.`,
+      message: `Latest restore check found ${run.missingOriginalCount} missing originals and ${run.orphanedStorageCount} orphaned storage files.${damagedVersionCount > 0 ? ` ${damagedVersionCount} older versions are missing or changed.` : ""}`,
     };
   }
 

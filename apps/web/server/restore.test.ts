@@ -51,4 +51,34 @@ describe("restore reconciliation", () => {
       }).status,
     ).toBe("error");
   });
+
+  it("names damaged older versions apart from missing originals", () => {
+    expect(
+      buildRestoreReconciliationHealthSummary({
+        id: "run-3",
+        status: "succeeded",
+        triggeredByUserId: "owner-1",
+        backgroundJobId: "job-3",
+        startedAt: new Date("2026-04-09T12:00:00.000Z"),
+        completedAt: new Date("2026-04-09T12:01:00.000Z"),
+        missingOriginalCount: 0,
+        orphanedStorageCount: 0,
+        details: {
+          missingOriginals: [],
+          orphanedStorageKeys: [],
+          damagedVersions: [
+            { fileId: "file-1", versionId: "version-1", storageKey: "v" },
+          ],
+        },
+        lastError: null,
+        createdAt: new Date("2026-04-09T12:00:00.000Z"),
+        updatedAt: new Date("2026-04-09T12:01:00.000Z"),
+      }),
+    ).toMatchObject({
+      status: "warning",
+      missingOriginalCount: 0,
+      message:
+        "Latest restore check found 0 missing originals and 0 orphaned storage files. 1 older versions are missing or changed.",
+    });
+  });
 });

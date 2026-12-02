@@ -139,6 +139,7 @@ const normalizeDetails = (
     mutationTrackedStorageKeys?: unknown;
     recoveryRequiredMutations?: unknown;
     checksumMismatches?: unknown;
+    damagedVersions?: unknown;
   };
 
   const details: RestoreReconciliationIssueDetails = {
@@ -159,6 +160,23 @@ const normalizeDetails = (
     details.checksumMismatches = missingOriginalsFrom(
       candidate.checksumMismatches,
     );
+  }
+  if (Array.isArray(candidate.damagedVersions)) {
+    details.damagedVersions = candidate.damagedVersions.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const row = item as Record<string, unknown>;
+      return typeof row.fileId === "string" &&
+        typeof row.versionId === "string" &&
+        typeof row.storageKey === "string"
+        ? [
+            {
+              fileId: row.fileId,
+              versionId: row.versionId,
+              storageKey: row.storageKey,
+            },
+          ]
+        : [];
+    });
   }
   return details;
 };
@@ -335,9 +353,7 @@ export const completeRestoreReconciliationRun = async (
       data: {
         status: "succeeded",
         completedAt,
-        missingOriginalCount:
-          details.missingOriginals.length +
-          (details.damagedVersions?.length ?? 0),
+        missingOriginalCount: details.missingOriginals.length,
         orphanedStorageCount: details.orphanedStorageKeys.length,
         detailsJson: details,
         lastError: null,

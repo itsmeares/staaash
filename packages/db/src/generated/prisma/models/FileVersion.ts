@@ -229,7 +229,7 @@ export type FileVersionGroupByOutputType = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint
-  contentChecksum: string | null
+  contentChecksum: string
   clientModifiedAt: Date | null
   savedAt: Date
   storageRevision: number
@@ -266,7 +266,7 @@ export type FileVersionWhereInput = {
   storageKey?: Prisma.StringFilter<"FileVersion"> | string
   mimeType?: Prisma.StringFilter<"FileVersion"> | string
   sizeBytes?: Prisma.BigIntFilter<"FileVersion"> | bigint | number
-  contentChecksum?: Prisma.StringNullableFilter<"FileVersion"> | string | null
+  contentChecksum?: Prisma.StringFilter<"FileVersion"> | string
   clientModifiedAt?: Prisma.DateTimeNullableFilter<"FileVersion"> | Date | string | null
   savedAt?: Prisma.DateTimeFilter<"FileVersion"> | Date | string
   storageRevision?: Prisma.IntFilter<"FileVersion"> | number
@@ -282,7 +282,7 @@ export type FileVersionOrderByWithRelationInput = {
   storageKey?: Prisma.SortOrder
   mimeType?: Prisma.SortOrder
   sizeBytes?: Prisma.SortOrder
-  contentChecksum?: Prisma.SortOrderInput | Prisma.SortOrder
+  contentChecksum?: Prisma.SortOrder
   clientModifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   savedAt?: Prisma.SortOrder
   storageRevision?: Prisma.SortOrder
@@ -301,7 +301,7 @@ export type FileVersionWhereUniqueInput = Prisma.AtLeast<{
   ownerUserId?: Prisma.StringFilter<"FileVersion"> | string
   mimeType?: Prisma.StringFilter<"FileVersion"> | string
   sizeBytes?: Prisma.BigIntFilter<"FileVersion"> | bigint | number
-  contentChecksum?: Prisma.StringNullableFilter<"FileVersion"> | string | null
+  contentChecksum?: Prisma.StringFilter<"FileVersion"> | string
   clientModifiedAt?: Prisma.DateTimeNullableFilter<"FileVersion"> | Date | string | null
   savedAt?: Prisma.DateTimeFilter<"FileVersion"> | Date | string
   storageRevision?: Prisma.IntFilter<"FileVersion"> | number
@@ -317,7 +317,7 @@ export type FileVersionOrderByWithAggregationInput = {
   storageKey?: Prisma.SortOrder
   mimeType?: Prisma.SortOrder
   sizeBytes?: Prisma.SortOrder
-  contentChecksum?: Prisma.SortOrderInput | Prisma.SortOrder
+  contentChecksum?: Prisma.SortOrder
   clientModifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   savedAt?: Prisma.SortOrder
   storageRevision?: Prisma.SortOrder
@@ -339,7 +339,7 @@ export type FileVersionScalarWhereWithAggregatesInput = {
   storageKey?: Prisma.StringWithAggregatesFilter<"FileVersion"> | string
   mimeType?: Prisma.StringWithAggregatesFilter<"FileVersion"> | string
   sizeBytes?: Prisma.BigIntWithAggregatesFilter<"FileVersion"> | bigint | number
-  contentChecksum?: Prisma.StringNullableWithAggregatesFilter<"FileVersion"> | string | null
+  contentChecksum?: Prisma.StringWithAggregatesFilter<"FileVersion"> | string
   clientModifiedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"FileVersion"> | Date | string | null
   savedAt?: Prisma.DateTimeWithAggregatesFilter<"FileVersion"> | Date | string
   storageRevision?: Prisma.IntWithAggregatesFilter<"FileVersion"> | number
@@ -351,7 +351,7 @@ export type FileVersionCreateInput = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint | number
-  contentChecksum?: string | null
+  contentChecksum: string
   clientModifiedAt?: Date | string | null
   savedAt: Date | string
   storageRevision?: number
@@ -367,7 +367,7 @@ export type FileVersionUncheckedCreateInput = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint | number
-  contentChecksum?: string | null
+  contentChecksum: string
   clientModifiedAt?: Date | string | null
   savedAt: Date | string
   storageRevision?: number
@@ -379,7 +379,7 @@ export type FileVersionUpdateInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -395,7 +395,7 @@ export type FileVersionUncheckedUpdateInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -409,7 +409,7 @@ export type FileVersionCreateManyInput = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint | number
-  contentChecksum?: string | null
+  contentChecksum: string
   clientModifiedAt?: Date | string | null
   savedAt: Date | string
   storageRevision?: number
@@ -421,7 +421,7 @@ export type FileVersionUpdateManyMutationInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -435,7 +435,7 @@ export type FileVersionUncheckedUpdateManyInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -593,7 +593,7 @@ export type FileVersionCreateWithoutOwnerInput = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint | number
-  contentChecksum?: string | null
+  contentChecksum: string
   clientModifiedAt?: Date | string | null
   savedAt: Date | string
   storageRevision?: number
@@ -607,7 +607,7 @@ export type FileVersionUncheckedCreateWithoutOwnerInput = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint | number
-  contentChecksum?: string | null
+  contentChecksum: string
   clientModifiedAt?: Date | string | null
   savedAt: Date | string
   storageRevision?: number
@@ -650,7 +650,7 @@ export type FileVersionScalarWhereInput = {
   storageKey?: Prisma.StringFilter<"FileVersion"> | string
   mimeType?: Prisma.StringFilter<"FileVersion"> | string
   sizeBytes?: Prisma.BigIntFilter<"FileVersion"> | bigint | number
-  contentChecksum?: Prisma.StringNullableFilter<"FileVersion"> | string | null
+  contentChecksum?: Prisma.StringFilter<"FileVersion"> | string
   clientModifiedAt?: Prisma.DateTimeNullableFilter<"FileVersion"> | Date | string | null
   savedAt?: Prisma.DateTimeFilter<"FileVersion"> | Date | string
   storageRevision?: Prisma.IntFilter<"FileVersion"> | number
@@ -662,7 +662,7 @@ export type FileVersionCreateWithoutFileInput = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint | number
-  contentChecksum?: string | null
+  contentChecksum: string
   clientModifiedAt?: Date | string | null
   savedAt: Date | string
   storageRevision?: number
@@ -676,7 +676,7 @@ export type FileVersionUncheckedCreateWithoutFileInput = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint | number
-  contentChecksum?: string | null
+  contentChecksum: string
   clientModifiedAt?: Date | string | null
   savedAt: Date | string
   storageRevision?: number
@@ -715,7 +715,7 @@ export type FileVersionCreateManyOwnerInput = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint | number
-  contentChecksum?: string | null
+  contentChecksum: string
   clientModifiedAt?: Date | string | null
   savedAt: Date | string
   storageRevision?: number
@@ -727,7 +727,7 @@ export type FileVersionUpdateWithoutOwnerInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -741,7 +741,7 @@ export type FileVersionUncheckedUpdateWithoutOwnerInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -754,7 +754,7 @@ export type FileVersionUncheckedUpdateManyWithoutOwnerInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -767,7 +767,7 @@ export type FileVersionCreateManyFileInput = {
   storageKey: string
   mimeType: string
   sizeBytes: bigint | number
-  contentChecksum?: string | null
+  contentChecksum: string
   clientModifiedAt?: Date | string | null
   savedAt: Date | string
   storageRevision?: number
@@ -779,7 +779,7 @@ export type FileVersionUpdateWithoutFileInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -793,7 +793,7 @@ export type FileVersionUncheckedUpdateWithoutFileInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -806,7 +806,7 @@ export type FileVersionUncheckedUpdateManyWithoutFileInput = {
   storageKey?: Prisma.StringFieldUpdateOperationsInput | string
   mimeType?: Prisma.StringFieldUpdateOperationsInput | string
   sizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  contentChecksum?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  contentChecksum?: Prisma.StringFieldUpdateOperationsInput | string
   clientModifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
@@ -904,7 +904,7 @@ export type $FileVersionPayload<ExtArgs extends runtime.Types.Extensions.Interna
     storageKey: string
     mimeType: string
     sizeBytes: bigint
-    contentChecksum: string | null
+    contentChecksum: string
     clientModifiedAt: Date | null
     /**
      * When this content was saved, before it was replaced.

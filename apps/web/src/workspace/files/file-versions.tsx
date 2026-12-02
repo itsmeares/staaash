@@ -96,13 +96,14 @@ export function FileVersionsSection({
       toast.success("Version restored", {
         description: "The content it replaced is now in Versions.",
       });
-      onChanged();
     } catch (error) {
       toast.error("Couldn't restore this version", {
         description: errorText(error),
       });
     } finally {
       setBusyId(null);
+      // Also after a failure: a newer revision elsewhere makes the next try fail too.
+      onChanged();
       setReload((value) => value + 1);
     }
   };

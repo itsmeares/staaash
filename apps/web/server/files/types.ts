@@ -54,7 +54,7 @@ export type FileVersionSummary = {
   savedAt: Date;
   /** When newer content replaced it. */
   replacedAt: Date;
-  /** When retention removes it. */
+  /** When the daily cleanup may remove it; it stays until the next run after this. */
   expiresAt: Date;
 };
 

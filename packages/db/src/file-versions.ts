@@ -47,7 +47,7 @@ export type StoredFileVersion = {
   fileId: string;
   storageKey: string;
   sizeBytes: bigint;
-  contentChecksum: string | null;
+  contentChecksum: string;
   storageRevision: number;
 };
 

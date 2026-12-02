@@ -903,7 +903,8 @@ const registerChanges = (server: McpServer, session: Session) => {
       return reply({
         path: joinPath(pathFrom(segments), name),
         bytes: Buffer.byteLength(content),
-        replaced: Boolean(existing),
+        // The file looked at may have moved away before the upload ran.
+        replaced: made.id === existing?.item.id,
       });
     }),
   );

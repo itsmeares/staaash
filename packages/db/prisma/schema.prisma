@@ -304,7 +304,7 @@ model FileVersion {
   storageKey       String    @unique
   mimeType         String
   sizeBytes        BigInt
-  contentChecksum  String?
+  contentChecksum  String
   clientModifiedAt DateTime?
   /// When this content was saved, before it was replaced.
   savedAt          DateTime

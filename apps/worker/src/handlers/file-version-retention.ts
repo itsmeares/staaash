@@ -6,6 +6,7 @@ import {
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 
 import { runWorkerStorageMutation } from "../durable-storage-mutation.js";
+import type { JobContext } from "../job-context.js";
 import type { WorkerStoragePaths } from "../storage-maintenance.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -44,6 +45,7 @@ const withoutBusyVersions = async <T extends { id: string }>(versions: T[]) => {
 export const handleFileVersionRetention = async (
   job: BackgroundJobRecord,
   storagePaths: WorkerStoragePaths,
+  { signal }: Pick<JobContext, "signal">,
 ) => {
   const prisma = getPrisma();
   const settings = await prisma.systemSettings.findUnique({
@@ -56,6 +58,8 @@ export const handleFileVersionRetention = async (
   let after = "";
   let deleted = 0;
   for (;;) {
+    // Pages commit on their own, so stopping between them is safe.
+    signal.throwIfAborted();
     const page = await prisma.fileVersion.findMany({
       where: { createdAt: { lte: cutoff }, id: { gt: after } },
       orderBy: { id: "asc" },

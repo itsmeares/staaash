@@ -9,7 +9,7 @@ CREATE TABLE "FileVersion" (
     "storageKey" TEXT NOT NULL,
     "mimeType" TEXT NOT NULL,
     "sizeBytes" BIGINT NOT NULL,
-    "contentChecksum" TEXT,
+    "contentChecksum" TEXT NOT NULL,
     "clientModifiedAt" TIMESTAMP(3),
     "savedAt" TIMESTAMP(3) NOT NULL,
     "storageRevision" INTEGER NOT NULL DEFAULT 0,

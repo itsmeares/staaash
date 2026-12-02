@@ -2019,7 +2019,7 @@ export function FilesView({
                   key={detailsItem.id}
                 />
               ) : null}
-              {"sizeBytes" in data ? (
+              {detailsItem.kind === "file" && "sizeBytes" in data ? (
                 <FileVersionsSection
                   file={{
                     id: detailsItem.id,

@@ -1256,6 +1256,13 @@ export const createFilesService = ({
     checksum: string | null | undefined;
     operationId: string;
   }) => {
+    // The executor moves and later deletes these bytes only against a
+    // checksum, so a version without one could never be purged.
+    if (!checksum) {
+      throw new StorageMutationAmbiguityError(
+        "The current content has no verifiable checksum.",
+      );
+    }
     const id = deterministicUuid(`file-version:${operationId}`);
     const storageKey = buildFileVersionStorageKey({
       storageId: file.ownerStorageId,
@@ -1271,7 +1278,7 @@ export const createFilesService = ({
         storageKey,
         mimeType: file.mimeType,
         sizeBytes: String(file.sizeBytes),
-        contentChecksum: checksum ?? null,
+        contentChecksum: checksum,
         clientModifiedAt: file.clientModifiedAt?.toISOString() ?? null,
         // The date the file list showed as Modified for this content.
         savedAt: (file.clientModifiedAt ?? file.updatedAt).toISOString(),
@@ -5202,7 +5209,14 @@ export const createFilesService = ({
       versions: FileVersionSummary[];
       retentionDays: number;
     }> {
-      const file = await getOwnedFile({ actorRole, actorUserId, fileId });
+      // Versions keep their own bytes, so they stay reachable when the
+      // current content is missing.
+      const file = await getOwnedFile({
+        actorRole,
+        actorUserId,
+        fileId,
+        includeMissing: true,
+      });
       const [versions, settings] = await Promise.all([
         getPrisma().fileVersion.findMany({
           where: { fileId: file.id },
@@ -5239,7 +5253,12 @@ export const createFilesService = ({
       fileId,
       versionId,
     }: FileLookupInput & { versionId: string }) {
-      const file = await getOwnedFile({ actorRole, actorUserId, fileId });
+      const file = await getOwnedFile({
+        actorRole,
+        actorUserId,
+        fileId,
+        includeMissing: true,
+      });
       const version = await getPrisma().fileVersion.findFirst({
         where: { id: versionId, fileId: file.id },
         select: { id: true, storageKey: true, mimeType: true, sizeBytes: true },
@@ -5412,7 +5431,12 @@ export const createFilesService = ({
         requestHashPayload,
       });
       if (replay) return { deletedVersionId: versionId };
-      const file = await getOwnedFile({ actorRole, actorUserId, fileId });
+      const file = await getOwnedFile({
+        actorRole,
+        actorUserId,
+        fileId,
+        includeMissing: true,
+      });
       const [version] = (await findFileVersions([file.id])).filter(
         (item) => item.id === versionId,
       );
