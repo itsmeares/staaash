@@ -399,6 +399,7 @@ beforeEach(async () => {
   await db.uploadChunk.deleteMany();
   await db.uploadSession.deleteMany();
   await db.storageMutation.deleteMany();
+  await db.fileVersion.deleteMany();
   await db.file.deleteMany();
   await db.folder.deleteMany();
   await db.session.deleteMany();

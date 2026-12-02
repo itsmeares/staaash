@@ -2027,7 +2027,7 @@ export function FilesView({
                     storageRevision: data.storageRevision,
                     modifiedAt: modifiedAt(data),
                   }}
-                  key={detailsItem.id}
+                  key={`versions:${detailsItem.id}`}
                   onChanged={() => startTransition(() => void refresh())}
                 />
               ) : null}
