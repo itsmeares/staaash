@@ -484,7 +484,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
     expect((await r.remote()).size).toBe(1);
   });
 
-  it("upload-only wins a conflict and sends the server's version to the trash", async () => {
+  it("upload-only wins a conflict and keeps the server's version as an older version", async () => {
     const r = await rig("upload");
     await writeOld(r.at("a.txt"), "base");
     await r.sync();
@@ -496,6 +496,14 @@ describe.skipIf(!origin)("sync against a real server", () => {
     expect(after?.id).toBe(original?.id);
     expect(await server.read(after?.id ?? "")).toBe("computer wins");
     expect((await r.remote()).size).toBe(1);
+    const versions = (await (
+      await fetch(new URL(`/api/files/files/${after?.id}/versions`, origin), {
+        headers: { cookie, origin: origin ?? "" },
+      })
+    ).json()) as { versions: { sizeBytes: number }[] };
+    expect(versions.versions.map((version) => version.sizeBytes)).toContain(
+      "server edit".length,
+    );
   });
 
   it("sends a big file in chunks and brings it back intact", async () => {
@@ -1143,11 +1151,15 @@ describe.skipIf(!origin)("sync against a real server", () => {
       expect(after?.contentChecksum).toBe(
         createHash("sha256").update(edit).digest("hex"),
       );
-      // The server's edit went to the trash, not under the old session.
-      const trash = (await (
-        await server.post("/api/views/trash", { query: {} })
-      ).json()) as { items: { name: string }[] };
-      expect(trash.items.some((item) => item.name === "report.txt")).toBe(true);
+      // The server's edit stays as an older version, not under the old session.
+      const versions = (await (
+        await fetch(new URL(`/api/files/files/${after?.id}/versions`, origin), {
+          headers: { cookie, origin: origin ?? "" },
+        })
+      ).json()) as { versions: { sizeBytes: number }[] };
+      expect(versions.versions.map((version) => version.sizeBytes)).toContain(
+        "server edit".length,
+      );
       const old = await fetch(
         new URL(`/api/uploads/sessions/${replacement}`, origin),
         { headers: { cookie, origin: origin ?? "" } },
