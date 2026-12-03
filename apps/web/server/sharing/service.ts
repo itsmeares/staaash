@@ -90,6 +90,7 @@ const buildShareUrl = (
     baseUrl,
   ).toString();
 
+// A share never reaches Locked, so a Locked item reads as gone.
 const isFolderDeletedInTree = ({
   folder,
   folderMap,
@@ -97,6 +98,7 @@ const isFolderDeletedInTree = ({
   folder: FolderSummary;
   folderMap: Map<string, FolderSummary>;
 }) => {
+  if (folder.locked) return true;
   let current: FolderSummary | undefined = folder;
   const seen = new Set<string>();
 
@@ -119,7 +121,7 @@ const isFileDeletedInTree = ({
   file: StoredFile;
   folderMap: Map<string, FolderSummary>;
 }) => {
-  if (file.deletedAt) {
+  if (file.deletedAt || file.locked) {
     return true;
   }
 
@@ -171,6 +173,7 @@ const toFileSummary = (file: StoredFile): FileSummary => ({
   mimeType: file.mimeType,
   sizeBytes: file.sizeBytes,
   viewerKind: file.viewerKind,
+  locked: file.locked,
   deletedAt: file.deletedAt,
   createdAt: file.createdAt,
   updatedAt: file.updatedAt,
@@ -1313,10 +1316,9 @@ export const createSharingService = ({
 
       const [childFolders, files] = access.isUnlocked
         ? await Promise.all([
-            filesRepo.listChildFolders(
-              context.share.createdByUserId,
-              currentFolder.id,
-            ),
+            filesRepo
+              .listChildFolders(context.share.createdByUserId, currentFolder.id)
+              .then((folders) => folders.filter((folder) => !folder.locked)),
             filesRepo.listChildFiles(
               context.share.createdByUserId,
               currentFolder.id,

@@ -54,6 +54,14 @@ A limit stops a person from storing more than it. The list shows each person's u
 
 Resetting signs them out everywhere and deletes their keys. You can also sign out a single device, or delete a single key, from the same screen.
 
+## Clear a Locked PIN
+
+:::note[Coming in v2.2.0]
+Locked is not in v2.1.
+:::
+
+People reset their own [Locked](/docs/using-the-drive/#locked) PIN with **Forgot PIN?**, using their password or a new single sign-on sign-in. If someone still can't get back in, press the person, then **Clear PIN** next to **Locked PIN**. Their files stay in Locked, Staaash never shows you their names (they are still normal files on the server's disk), and they are signed out in every browser, so only someone who signs in again can pick the new PIN. Their desktop apps and keys keep working. The next time they open Locked they pick a new PIN and see that you cleared the old one. Your own PIN isn't listed here; use **Forgot PIN?** like everyone else. If passwords are off and your provider won't ask you to sign in again, set `OIDC_PASSWORD_LOGIN=true`, run `docker compose up -d`, and use your password on **Forgot PIN?**. You always have one from setup. Then turn passwords off again.
+
 ## Sign-in time
 
 By default people stay signed in for a while and then sign in again. Change the time under admin **Settings**, **Sessions**. See [Configuration](/docs/configuration/).

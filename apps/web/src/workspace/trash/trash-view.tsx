@@ -33,6 +33,7 @@ import {
   type WorkspaceItemFilterType,
 } from "../workspace-item-helpers";
 import { moveWithUndo } from "../trash-moves";
+import { LockButton, LockedTabs } from "../locked/locked-header";
 import { EmptyTrashAction } from "./trash-file-actions";
 import {
   sortTrashItems,
@@ -46,6 +47,8 @@ type TrashViewProps = {
   items: TrashClientItem[];
   total: number;
   retentionDays: number;
+  /** Locked's own trash, kept apart from the main one. */
+  locked?: boolean;
 };
 
 type TrashListItem = FileListItem & { data: TrashClientItem };
@@ -53,11 +56,25 @@ type TrashListItem = FileListItem & { data: TrashClientItem };
 const kindPath = (item: TrashClientItem) =>
   item.kind === "folder" ? "folders" : "files";
 
+/** Locked's trash sits under Locked's tabs, with its own Lock button. */
+const trashPage = (locked: boolean) =>
+  locked
+    ? {
+        list: "locked-trash",
+        title: "Locked trash",
+        empty: "Locked's trash is empty",
+        before: <LockedTabs value="trash" />,
+        after: <LockButton />,
+      }
+    : { list: "trash", title: "Trash", empty: "Trash is empty" };
+
 export function TrashView({
   items: initialItems,
   total,
   retentionDays,
+  locked = false,
 }: TrashViewProps) {
+  const page = trashPage(locked);
   const refresh = useRefresh();
   const isCoarsePointer = useCoarsePointer();
   const { now, timeZone } = useTime();
@@ -65,7 +82,7 @@ export function TrashView({
   const sort = useListSort<TrashSortKey>("deletedAt", "desc");
   const finder = useListFind("Find in trash");
   const continuous = useContinuousList({
-    name: "trash",
+    name: page.list,
     items: initialItems,
     total,
     query: {
@@ -74,8 +91,8 @@ export function TrashView({
       filter: filterType,
       find: finder.find,
     },
-    load: loadTrash,
-    select: selectTrash,
+    load: (query) => loadTrash(query, locked),
+    select: (query) => selectTrash(query, locked),
   });
   const items = continuous.items;
 
@@ -204,15 +221,17 @@ export function TrashView({
       <PageHeader
         actions={
           <>
+            {page.before}
             <TypeFilter
               options={WORKSPACE_ITEM_FILTERS}
               value={filterType}
               onValueChange={setFilterType}
             />
-            <EmptyTrashAction disabled={total === 0} />
+            <EmptyTrashAction disabled={total === 0} locked={locked} />
+            {page.after}
           </>
         }
-        title="Trash"
+        title={page.title}
       />
 
       {finder.field}
@@ -224,7 +243,7 @@ export function TrashView({
           <Empty className="min-h-64">
             <EmptyHeader>
               <EmptyTitle>
-                {!continuous.filtered ? "Trash is empty" : "Nothing matches"}
+                {continuous.filtered ? "Nothing matches" : page.empty}
               </EmptyTitle>
             </EmptyHeader>
           </Empty>

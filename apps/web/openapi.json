@@ -252,6 +252,9 @@
           "showPinsInSidebar": {
             "type": "boolean"
           },
+          "showLockedInSidebar": {
+            "type": "boolean"
+          },
           "startPage": {
             "type": "string"
           },
@@ -275,6 +278,7 @@
           "showUpdateNotifications",
           "showFolderPreviews",
           "showPinsInSidebar",
+          "showLockedInSidebar",
           "startPage",
           "defaultView",
           "clockFormat",
@@ -438,7 +442,8 @@
                 "type": "string",
                 "enum": [
                   "original-parent",
-                  "files-root"
+                  "files-root",
+                  "locked-root"
                 ]
               },
               "folderId": {
@@ -620,7 +625,8 @@
                 "type": "string",
                 "enum": [
                   "original-parent",
-                  "files-root"
+                  "files-root",
+                  "locked-root"
                 ]
               },
               "folderId": {
@@ -1201,6 +1207,17 @@
             ],
             "description": "The device session that made the change, so it can skip its own echo."
           },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "locked",
+              null
+            ],
+            "description": "\"locked\" on a deleted item that went into Locked. It still exists, so keep the copy you have and do not upload it again."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -1221,6 +1238,7 @@
           "storageRevision",
           "clientModifiedAt",
           "originDeviceId",
+          "reason",
           "createdAt"
         ]
       },
@@ -1923,6 +1941,9 @@
                     "type": "boolean"
                   },
                   "showPinsInSidebar": {
+                    "type": "boolean"
+                  },
+                  "showLockedInSidebar": {
                     "type": "boolean"
                   },
                   "startPage": {
@@ -8546,6 +8567,120 @@
                     "items",
                     "next",
                     "changeCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or inaccessible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy or recovering. Retry after the Retry-After delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/locked": {
+      "post": {
+        "tags": [
+          "Sync"
+        ],
+        "summary": "Which of these ids, all yours, are now in Locked. After a new snapshot, a backup asks about the items it no longer sees, so it keeps its copies instead of uploading them again.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "maxItems": 1000
+                  }
+                },
+                "required": [
+                  "ids"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The ids in Locked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "ids"
                   ]
                 }
               }

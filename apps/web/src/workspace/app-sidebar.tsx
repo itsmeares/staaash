@@ -32,6 +32,7 @@ export type ShellPin = {
 export type ShellInfo = {
   instanceName: string;
   pins: ShellPin[];
+  showLocked: boolean;
   isOwner: boolean;
   appVersion: string;
   usedBytes: string;
@@ -112,7 +113,7 @@ export function AppSidebar({ info }: { info: ShellInfo }) {
           <div className="px-0.5">
             <NewMenu />
           </div>
-          <SidebarNav items={driveNavItems} label="Drive" />
+          <SidebarNav items={driveNavItems(info.showLocked)} label="Drive" />
           <SidebarPins pins={info.pins} />
         </>
       )}
@@ -160,7 +161,11 @@ export function AppRail({ info }: { info: ShellInfo }) {
       ) : (
         <>
           <NewMenu rail />
-          <SidebarNav items={driveNavItems} label="Drive" rail />
+          <SidebarNav
+            items={driveNavItems(info.showLocked)}
+            label="Drive"
+            rail
+          />
         </>
       )}
       <div className="mt-auto">

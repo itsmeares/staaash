@@ -32,6 +32,7 @@ export const scenarios = {
   review: "Storage changes that need review",
   recovered: "Member with a copy Staaash kept",
   demo: "The public demo drive",
+  "locked-sign-in": "Owner with no password, for Locked's Forgot PIN",
 } as const;
 export type Scenario = keyof typeof scenarios;
 export const timestamp = "2026-10-29T12:00:00.000Z";
@@ -81,7 +82,9 @@ export function sampleJob(
     updatedAt: timestamp,
   };
 }
-export type File = Plain<FileSummary> & {
+export type File = Omit<Plain<FileSummary>, "locked"> & {
+  /** Inside Locked; samples start outside it. */
+  locked?: boolean;
   asset: string;
   thumbnailAsset?: string;
   /** A demo backup's listed size; its bytes are a small sample. */
@@ -89,7 +92,9 @@ export type File = Plain<FileSummary> & {
   favorite: boolean;
   pinned: boolean;
 };
-export type Folder = Plain<FolderSummary> & {
+export type Folder = Omit<Plain<FolderSummary>, "locked" | "isLockedRoot"> & {
+  locked?: boolean;
+  isLockedRoot?: boolean;
   favorite: boolean;
   pinned: boolean;
 };
@@ -182,6 +187,7 @@ export function createState(scenario: Scenario = "owner") {
       showUpdateNotifications: true,
       showFolderPreviews: true,
       showPinsInSidebar: true,
+      showLockedInSidebar: true,
       startPage: "home",
       defaultView: "grid",
       clockFormat: "24h",
@@ -218,6 +224,18 @@ export function createState(scenario: Scenario = "owner") {
       import("../../lib/media-preview-status").MediaPreviewStatus
     >(),
     unlocked: new Set<string>(),
+    /** Each person's Locked: the sample PIN, and whether this preview opened it. */
+    locked: new Map<
+      string,
+      {
+        pin: string | null;
+        open: boolean;
+        failures: number;
+        retryAt: number;
+        /** Back from the sample provider on Forgot PIN. */
+        resetReady?: boolean;
+      }
+    >(),
     moves: new Map<
       string,
       import("../../server/files/types").BatchMoveOperationResponse
@@ -599,9 +617,10 @@ type Upload = {
 
 export class PreviewError extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 503,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 429 | 503,
     message: string,
     readonly code = "UI_PREVIEW_ERROR",
+    readonly details?: { retryAt: string },
   ) {
     super(message);
   }
@@ -692,8 +711,8 @@ export const pathOf = (state: State, folderId: string | null): string => {
   let id = folderId;
   while (id) {
     const folder = folderOf(state, id);
-    names.unshift(folder.name);
-    id = folder.parentId;
+    names.unshift(folder.isLockedRoot ? "Locked" : folder.name);
+    id = folder.isLockedRoot ? null : folder.parentId;
   }
   return names.join(" / ");
 };
@@ -705,12 +724,22 @@ export const publicFile = (file: File) => {
     pinned: _pinned,
     ...data
   } = file;
-  return data;
+  return { ...data, locked: file.locked ?? false };
 };
 export const publicFolder = (folder: Folder) => {
   const { favorite: _favorite, pinned: _pinned, ...data } = folder;
-  return data;
+  return {
+    ...data,
+    locked: folder.locked ?? false,
+    isLockedRoot: folder.isLockedRoot ?? false,
+  };
 };
+export const folderHref = (folder: Folder) =>
+  folder.isFilesRoot
+    ? "/files"
+    : folder.isLockedRoot
+      ? "/locked"
+      : `${folder.locked ? "/locked" : "/files"}/f/${folder.id}`;
 export const sizeOf = (state: State, folderId: string) =>
   state.files
     .filter((f) => !isDeleted(state, f) && within(state, f.folderId, folderId))
@@ -733,7 +762,7 @@ export function recentItem(
     return {
       ...common,
       kind: "file",
-      href: `/files/view/${item.id}`,
+      href: `${item.locked ? "/locked" : "/files"}/view/${item.id}`,
       folderId: item.folderId,
       mimeType: item.mimeType,
       sizeBytes: item.sizeBytes,
@@ -742,7 +771,7 @@ export function recentItem(
   return {
     ...common,
     kind: "folder",
-    href: `/files/f/${item.id}`,
+    href: folderHref(item),
     parentId: item.parentId,
     color: item.color,
     locationLabel: pathOf(state, item.parentId),

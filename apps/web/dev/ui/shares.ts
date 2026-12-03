@@ -155,6 +155,12 @@ export function mountShares(app: Hono<PreviewEnv>) {
         ? folderOf(state, targetId)
         : fileOf(state, targetId);
     owned(state, item);
+    if (item.locked || isDeleted(state, item))
+      throw new PreviewError(
+        410,
+        "That shared item is currently unavailable.",
+        "SHARE_TARGET_UNAVAILABLE",
+      );
     const share: Share = {
       id: crypto.randomUUID(),
       token: crypto.randomUUID(),

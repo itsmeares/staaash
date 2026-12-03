@@ -88,6 +88,48 @@ describe("archive cache with PostgreSQL", () => {
     });
     await expect(request()).rejects.toThrow("missing or unavailable");
   });
+  it("zips a picked file only while its Locked side still matches", async () => {
+    const { id, folder } = await fixture();
+    const lockedRoot = await db.folder.create({
+      data: {
+        ownerUserId: id,
+        parentId: folder.id,
+        name: ".staaash-locked",
+        isLockedRoot: true,
+      },
+    });
+    const file = await db.file.create({
+      data: {
+        ownerUserId: id,
+        folderId: folder.id,
+        originalName: "note.txt",
+        storageKey: `files/${id}/note.txt`,
+        mimeType: "text/plain",
+        sizeBytes: 1,
+        contentChecksum: "aaaa",
+      },
+    });
+    const outside = await readArchiveSelection(id, [file.id], []);
+    await expect(
+      readArchiveSelection(id, [file.id], [], true),
+    ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
+
+    await db.file.update({
+      where: { id: file.id },
+      data: { folderId: lockedRoot.id },
+    });
+    await expect(readArchiveSelection(id, [file.id], [])).rejects.toMatchObject(
+      { code: "FILE_NOT_FOUND" },
+    );
+    const inside = await readArchiveSelection(id, [file.id], [], true);
+    expect(inside.contentKey).not.toBe(outside.contentKey);
+
+    await db.file.update({ where: { id: file.id }, data: { folderId: null } });
+    await expect(
+      readArchiveSelection(id, [file.id], []),
+    ).resolves.toHaveProperty("contentKey");
+  });
+
   it("creates one archive and one job for concurrent requests", async () => {
     const { request } = await fixture();
     const results = await Promise.all(

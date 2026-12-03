@@ -25,6 +25,8 @@ export function StandaloneViewer({
   backHref: string;
 }) {
   const navigate = useNavigate();
+  const viewHref = (id: string) =>
+    `${backHref.startsWith("/locked") ? "/locked" : "/files"}/view/${id}`;
   const index = Math.max(
     0,
     files.findIndex((file) => file.id === fileId),
@@ -43,17 +45,13 @@ export function StandaloneViewer({
         load,
         onNavigate: (next) => {
           const file = files[next - start];
-          if (file)
-            void navigate({ replace: true, href: `/files/view/${file.id}` });
+          if (file) void navigate({ replace: true, href: viewHref(file.id) });
           else
             void loadViewerBatch(folderId, next)
               .then((page) => {
                 const nextFile = page.files[0];
                 if (nextFile)
-                  void navigate({
-                    replace: true,
-                    href: `/files/view/${nextFile.id}`,
-                  });
+                  void navigate({ replace: true, href: viewHref(nextFile.id) });
               })
               .catch(() => toast.error("The file could not load. Try again."));
         },
@@ -62,8 +60,7 @@ export function StandaloneViewer({
       onClose={() => void navigate({ href: backHref })}
       onIndexChange={(next) => {
         const file = files[next];
-        if (file)
-          void navigate({ replace: true, href: `/files/view/${file.id}` });
+        if (file) void navigate({ replace: true, href: viewHref(file.id) });
       }}
     />
   );

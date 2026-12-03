@@ -9,7 +9,7 @@ import {
   ResumableCompletionError,
   RevisionConflictError,
 } from "@/server/files/errors";
-import { jsonError, type Session } from "@/server/http/core";
+import { actorOf, jsonError, type Session } from "@/server/http/core";
 import { attachStorageMutationHeader } from "@/server/storage-idempotency";
 import { hasCompleteUploadChunkSet } from "@/server/uploads/chunk-protocol";
 import { UPLOAD_SESSION_STATUS_COMMITTING } from "@/server/uploads/session-state";
@@ -209,8 +209,7 @@ const commitResumableUpload = (
   stagedFileStat: string | null = null,
 ) =>
   filesService.commitResumableUpload({
-    actorUserId: session.user.id,
-    actorRole: session.user.role,
+    ...actorOf(session),
     uploadSessionId: uploadSession.id,
     tmpPath: uploadSession.tmpPath,
     folderId: uploadSession.folderId,

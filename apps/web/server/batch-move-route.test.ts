@@ -25,10 +25,12 @@ vi.mock("@/server/durable-storage-mutation", () => ({
 
 vi.mock("@staaash/db/client", () => ({
   getPrisma: () => ({
-    file: { findMany: mocks.fileFindMany },
+    // Nothing in these moves is in Locked.
+    file: { findMany: mocks.fileFindMany, count: async () => 0 },
     folder: {
       findMany: mocks.folderFindMany,
       findFirst: mocks.folderFindFirst,
+      count: async () => 0,
     },
   }),
 }));

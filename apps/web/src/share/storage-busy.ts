@@ -1,13 +1,7 @@
 import { appPath } from "@/lib/app-path";
 import { redirect } from "@tanstack/react-router";
 
-import { ApiError } from "@/lib/api";
-
-const STORAGE_BUSY = new Set([
-  "STORAGE_MUTATION_IN_PROGRESS",
-  "STORAGE_MUTATION_RECOVERING",
-  "STORAGE_RECOVERY_REQUIRED",
-]);
+import { isStorageBusy } from "@/lib/api";
 
 /**
  * A shared item in the middle of a storage change goes to the server's
@@ -19,9 +13,7 @@ export const throwIfStorageBusy = (
   returnTo: string,
   target: { fileId?: string; folderId?: string } = {},
 ) => {
-  if (!(error instanceof ApiError) || !STORAGE_BUSY.has(error.code ?? "")) {
-    return;
-  }
+  if (!isStorageBusy(error)) return;
   const query = new URLSearchParams({ ...target, returnTo });
   throw redirect({
     href: appPath(

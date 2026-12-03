@@ -20,6 +20,7 @@ import { mountVersions } from "./versions";
 import { mountAdmin } from "./admin-routes";
 import { mountShares } from "./shares";
 import { mountUploads } from "./uploads";
+import { mountLocked } from "./locked";
 
 function checkOrigin(request: Request) {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return;
@@ -46,7 +47,10 @@ export function createPreviewApp(session: MiddlewareHandler<PreviewEnv>) {
   const app = new Hono<PreviewEnv>();
   app.onError((error, c) => {
     if (error instanceof PreviewError)
-      return c.json({ error: error.message, code: error.code }, error.status);
+      return c.json(
+        { error: error.message, code: error.code, details: error.details },
+        error.status,
+      );
     if (error instanceof z.ZodError)
       return c.json(
         {
@@ -127,6 +131,7 @@ export function createPreviewApp(session: MiddlewareHandler<PreviewEnv>) {
   mountAdmin(app);
   mountUploads(app);
   mountShares(app);
+  mountLocked(app);
   app.notFound((c) => {
     console.error(`[ui preview] Unhandled ${c.req.method} ${c.req.path}`);
     return c.json(

@@ -106,11 +106,17 @@ function listOrder(scope: ListScope, query: ReturnType<typeof parseListQuery>) {
   }[scope];
 }
 
+/**
+ * `locked` picks Locked's own lists; every other list leaves Locked out. A
+ * trashed item counts as Locked when it was trashed from there, even after
+ * the folder it was in is gone.
+ */
 export function buildListSource(
   userId: string,
   scope: ListScope,
   query: ListQuery = {},
   folderId?: string,
+  locked = false,
 ) {
   const q = parseListQuery(query);
   const folderScope = scope === "folder";
@@ -125,7 +131,7 @@ export function buildListSource(
       AND (NOT ${favorites} OR f."deletedAt" IS NULL)
       AND (f."isFilesRoot" OR NOT EXISTS (SELECT 1 FROM "Folder" parent WHERE parent.id = f."parentId" AND parent."ownerUserId" = ${userId} AND (NOT ${favorites} OR parent."deletedAt" IS NULL)))
     UNION ALL
-    SELECT child.id, paths.path || ' / ' || child.name, visited || child.id
+    SELECT child.id, CASE WHEN child."isLockedRoot" THEN 'Locked' ELSE paths.path || ' / ' || child.name END, visited || child.id
     FROM paths JOIN "Folder" child ON child."parentId" = paths.id
     WHERE child."ownerUserId" = ${userId} AND NOT child.id = ANY(visited)
       AND (NOT ${favorites} OR child."deletedAt" IS NULL)
@@ -134,23 +140,30 @@ export function buildListSource(
       f."createdAt" AS created, f."updatedAt" AS modified, f."deletedAt" AS deleted,
       fav."createdAt" AS favorite_at, fav."quickAccessPinnedAt" AS pinned_at,
       r."lastInteractedAt" AS recent_at, f."parentId" AS parent_id, r."lastAction" AS action,
-      COALESCE(p.path, 'Files') AS path, f."trashEntryId" AS trash_entry, TRUE AS available
+      COALESCE(p.path, 'Files') AS path, f."trashEntryId" AS trash_entry, TRUE AS available,
+      f.locked OR COALESCE(te.locked, FALSE) AS locked
     FROM "Folder" f
     LEFT JOIN "FavoriteFolder" fav ON fav."folderId" = f.id AND fav."userId" = ${userId}
     LEFT JOIN "RecentFolder" r ON r."folderId" = f.id AND r."userId" = ${userId}
     LEFT JOIN paths p ON p.id = f."parentId"
-    WHERE f."ownerUserId" = ${userId} AND NOT f."isFilesRoot"
+    LEFT JOIN "TrashEntry" te ON te.id = f."trashEntryId"
+    WHERE f."ownerUserId" = ${userId} AND NOT f."isFilesRoot" AND NOT f."isLockedRoot"
     UNION ALL
     SELECT f.id, 'file', f."originalName", ${fileMimeTypeSql(Prisma.sql`f."mimeType"`, Prisma.sql`f."originalName"`)}, f."sizeBytes", f."createdAt", COALESCE(f."clientModifiedAt", f."updatedAt"), f."deletedAt",
       fav."createdAt", fav."quickAccessPinnedAt", r."lastInteractedAt", f."folderId", r."lastAction",
-      COALESCE(p.path, 'Files'), f."trashEntryId", f."storageStatus" = 'available'
+      COALESCE(p.path, 'Files'), f."trashEntryId", f."storageStatus" = 'available',
+      COALESCE(parent.locked, FALSE) OR COALESCE(te.locked, FALSE)
     FROM "File" f
     LEFT JOIN "FavoriteFile" fav ON fav."fileId" = f.id AND fav."userId" = ${userId}
     LEFT JOIN "RecentFile" r ON r."fileId" = f.id AND r."userId" = ${userId}
     LEFT JOIN paths p ON p.id = f."folderId"
+    LEFT JOIN "Folder" parent ON parent.id = f."folderId"
+    LEFT JOIN "TrashEntry" te ON te.id = f."trashEntryId"
     WHERE f."ownerUserId" = ${userId}
   ), matches AS NOT MATERIALIZED (
     SELECT * FROM items WHERE ${listTypeFilter(q.filter)}
+      -- A folder list shows a Locked folder only when the caller says Locked is open.
+      AND (locked = ${locked} OR (${folderScope} AND ${locked}))
       AND (NOT ${folderScope} OR (parent_id = ${folderId ?? null} AND available))
       AND (NOT ${active} OR deleted IS NULL)
       AND (NOT ${favorites} OR favorite_at IS NOT NULL)
@@ -183,6 +196,7 @@ export async function getListWindow({
   query = {},
   all = false,
   aroundId,
+  locked = false,
 }: {
   userId: string;
   scope: ListScope;
@@ -190,9 +204,20 @@ export async function getListWindow({
   query?: ListQuery;
   all?: boolean;
   aroundId?: string;
+  /**
+   * Locked's own list instead of everything outside Locked. For one folder it
+   * means Locked is open, so a Locked folder's items may show.
+   */
+  locked?: boolean;
 }) {
   const { offset, limit } = parseListQuery(query);
-  const { source, order } = buildListSource(userId, scope, query, folderId);
+  const { source, order } = buildListSource(
+    userId,
+    scope,
+    query,
+    folderId,
+    locked,
+  );
   const cutoff = recentWindowCutoff(scope, all, offset, limit);
   const select = aroundId
     ? Prisma.sql`${source}, ordered AS (

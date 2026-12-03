@@ -73,6 +73,7 @@ const makeFile = (
   storageCheckedAt: null,
   storageMissingAt: null,
   contentChecksum: null,
+  locked: false,
   ...overrides,
 });
 

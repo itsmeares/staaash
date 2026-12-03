@@ -122,7 +122,13 @@ const rootOf = async (session: Session) => {
   const root = folderId
     ? await repo.findFolderById(folderId)
     : await repo.findFilesRoot!(session.user.id);
-  if (!root || root.deletedAt || root.ownerUserId !== session.user.id) {
+  // A key never opens Locked, so a folder moved there counts as gone.
+  if (
+    !root ||
+    root.deletedAt ||
+    root.locked ||
+    root.ownerUserId !== session.user.id
+  ) {
     throw new ToolError(
       "This key's folder is gone or in the trash. Make a new key in Staaash Settings.",
     );
@@ -142,7 +148,8 @@ const lookUp = async (root: FolderSummary, path: string): Promise<Found> => {
             name,
           })
         : null;
-    if (!next) throw new ToolError(`Nothing is at ${path}.`);
+    if (!next || next.item.locked)
+      throw new ToolError(`Nothing is at ${path}.`);
     found = next;
   }
   return found;
@@ -186,6 +193,7 @@ const recentUnder = async (root: FolderSummary) => {
       UNION
       SELECT f.id FROM "Folder" f JOIN within ON f."parentId" = within.id
       WHERE f."ownerUserId" = ${userId} AND f."deletedAt" IS NULL
+        AND NOT f."locked"
     )
     SELECT id, kind FROM (
       SELECT f.id, 'file' AS kind, r."lastInteractedAt" AS at
@@ -196,7 +204,7 @@ const recentUnder = async (root: FolderSummary) => {
       SELECT f.id, 'folder', r."lastInteractedAt"
       FROM "RecentFolder" r JOIN "Folder" f ON f.id = r."folderId"
       WHERE r."userId" = ${userId} AND f."deletedAt" IS NULL
-        AND f."parentId" IN (SELECT id FROM within)
+        AND NOT f."locked" AND f."parentId" IN (SELECT id FROM within)
     ) recent
     WHERE ${storageReadPredicate(userId, Prisma.sql`recent.id`, Prisma.sql`recent.kind`)}
     ORDER BY at DESC, id LIMIT ${SEARCH_RESULTS}`);

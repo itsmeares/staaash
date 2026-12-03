@@ -1,3 +1,4 @@
+import { hideLockedPaths } from "@staaash/config/file-names";
 import { getPrisma } from "@staaash/db/client";
 import {
   applyStorageReviewChoice,
@@ -58,7 +59,7 @@ export const getStorageChangeView = async (mutationId: string) => {
     createdAt: review.createdAt,
     stoppedAt: review.recoveryRequiredAt,
     reviewedAt: review.reviewedAt,
-    lastError: review.lastError,
+    lastError: review.lastError && hideLockedPaths(review.lastError),
     ownerName: nameOf(review.ownerUserId) ?? "Unknown user",
     inspection: checking ? null : (review.review.inspection ?? null),
     fixes: review.review.fixes.map((fix) => ({

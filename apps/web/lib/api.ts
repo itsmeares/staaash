@@ -24,6 +24,19 @@ type Success<R> =
       : never
     : never;
 
+const STORAGE_BUSY = new Set([
+  "STORAGE_MUTATION_IN_PROGRESS",
+  "STORAGE_MUTATION_RECOVERING",
+  "STORAGE_RECOVERY_REQUIRED",
+]);
+
+/** The item is in the middle of a storage change, or waits for recovery. */
+export const isStorageBusy = (error: unknown) =>
+  error instanceof ApiError && STORAGE_BUSY.has(error.code ?? "");
+
+/** Fired when the server says Locked is closed, so the page asks for the PIN. */
+export const LOCKED_CLOSED_EVENT = "staaash:locked-closed";
+
 /** The body of a successful call; anything else throws an `ApiError`. */
 export const read = async <R extends ClientResponse<unknown>>(
   call: Promise<R>,
@@ -34,6 +47,8 @@ export const read = async <R extends ClientResponse<unknown>>(
     unknown
   > | null;
   if (response.ok) return body as Success<R>;
+  if (body?.code === "LOCKED")
+    window.dispatchEvent(new Event(LOCKED_CLOSED_EVENT));
   throw new ApiError(
     response.status,
     typeof body?.error === "string"

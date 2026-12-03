@@ -351,14 +351,23 @@ it("keeps complete folder Details counts across batches and filters", async () =
 it("opens a bounded viewer window around a file beyond the first batch", async () => {
   const { user, folder, files } = await fixture();
   const target = files.find((file) => file.originalName === "File 180.txt")!;
-  const page = await getViewerWindow(user.id, folder.id, {}, target.id);
+  const page = await getViewerWindow(
+    { actorUserId: user.id, lockedOpen: false },
+    folder.id,
+    {},
+    target.id,
+  );
   expect(page.files).toHaveLength(30);
   expect(page.files.findIndex((file) => file.id === target.id)).toBe(10);
   expect(page.start).toBeGreaterThan(100);
   expect(page.total).toBe(233);
-  const next = await getViewerWindow(user.id, folder.id, {
-    offset: page.start + 30,
-  });
+  const next = await getViewerWindow(
+    { actorUserId: user.id, lockedOpen: false },
+    folder.id,
+    {
+      offset: page.start + 30,
+    },
+  );
   expect(next.start).toBe(page.start + 30);
   expect(
     page.files.some((file) => next.files.some((other) => other.id === file.id)),
@@ -411,13 +420,25 @@ it("keeps recovering files out of quick search and the viewer without hiding pri
     },
   });
   try {
-    expect((await getViewerWindow(user.id, folder.id)).total).toBe(0);
+    expect(
+      (
+        await getViewerWindow(
+          { actorUserId: user.id, lockedOpen: false },
+          folder.id,
+        )
+      ).total,
+    ).toBe(0);
     expect(
       (await getSearchPage(user.id, "File", { usableOnly: true })).total,
     ).toBe(0);
-    expect((await getViewerWindow(other.user.id, other.folder.id)).total).toBe(
-      233,
-    );
+    expect(
+      (
+        await getViewerWindow(
+          { actorUserId: other.user.id, lockedOpen: false },
+          other.folder.id,
+        )
+      ).total,
+    ).toBe(233);
     await db.storageMutationResource.create({
       data: {
         mutationId: recovery.id,
@@ -425,16 +446,26 @@ it("keeps recovering files out of quick search and the viewer without hiding pri
         fenceToken: 1n,
       },
     });
-    expect((await getViewerWindow(other.user.id, other.folder.id)).total).toBe(
-      0,
-    );
+    expect(
+      (
+        await getViewerWindow(
+          { actorUserId: other.user.id, lockedOpen: false },
+          other.folder.id,
+        )
+      ).total,
+    ).toBe(0);
     await db.storageMutationResource.updateMany({
       where: { mutationId: recovery.id },
       data: { releasedAt: new Date() },
     });
-    expect((await getViewerWindow(other.user.id, other.folder.id)).total).toBe(
-      233,
-    );
+    expect(
+      (
+        await getViewerWindow(
+          { actorUserId: other.user.id, lockedOpen: false },
+          other.folder.id,
+        )
+      ).total,
+    ).toBe(233);
   } finally {
     await db.storageMutationResource.updateMany({
       where: { mutationId: recovery.id },

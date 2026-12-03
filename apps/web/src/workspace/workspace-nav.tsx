@@ -1,4 +1,5 @@
-import { useLocation } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useRefresh } from "@/lib/use-refresh";
 import {
   ArrowLeft,
@@ -8,6 +9,7 @@ import {
   Home,
   LayoutDashboard,
   ListChecks,
+  LockKeyhole,
   Settings,
   Share2,
   Shield,
@@ -29,6 +31,7 @@ import { dropTargetProps, type DraggedItems } from "./drag-items";
 import { submitMove } from "./files/files-move";
 import { reportMoved, showMoveFailure } from "./files/move-notifications";
 import { moveWithUndo } from "./trash-moves";
+import { moveToLocked } from "./locked/move-to-locked";
 
 export type WorkspaceNavItem = {
   href: string;
@@ -42,12 +45,20 @@ export type WorkspaceNavItem = {
   short?: string;
 };
 
-export const driveNavItems: WorkspaceNavItem[] = [
+export const lockedNavItem: WorkspaceNavItem = {
+  href: "/locked",
+  label: "Locked",
+  icon: LockKeyhole,
+};
+
+/** Locked sits just above Trash, unless the person hid it in Settings. */
+export const driveNavItems = (showLocked: boolean): WorkspaceNavItem[] => [
   { href: "/home", label: "Home", icon: Home },
   { href: "/files", label: "Files", icon: FolderOpen, matchPrefix: "/files" },
   { href: "/recent", label: "Recent", icon: Clock },
   { href: "/favorites", label: "Favorites", icon: Heart },
   { href: "/shared", label: "Shared", icon: Share2 },
+  ...(showLocked ? [lockedNavItem] : []),
   { href: "/trash", label: "Trash", icon: Trash2 },
 ];
 
@@ -109,9 +120,17 @@ const itemsLabel = (count: number) =>
 /** Items dropped on Trash go there at once, with Undo. */
 function useDropActions() {
   const refresh = useRefresh();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
   return {
     trash: ({ items }: DraggedItems) =>
       moveWithUndo(items, "trash", () => void refresh()),
+    lock: ({ items }: DraggedItems) =>
+      moveToLocked(items, {
+        queryClient,
+        refresh,
+        setUp: () => void navigate({ href: "/locked" }),
+      }),
     moveTo: async ({ items, from }: DraggedItems, folder: ShellPin) => {
       try {
         const moved = reportMoved(items, await submitMove(items, folder.id));
@@ -202,7 +221,12 @@ export function SidebarNav({
                   "Move to trash",
                   (dragged) => void drop.trash(dragged),
                 )
-              : {})}
+              : item.href === "/locked"
+                ? dropTargetProps(
+                    "Move to Locked",
+                    (dragged) => void drop.lock(dragged),
+                  )
+                : {})}
             aria-current={active ? "page" : undefined}
             className={cn(
               look.item,

@@ -4,7 +4,6 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  buildSafeRenamedFileName,
   createUploadDeadline,
   parseUploadManifest,
   stageUpload,
@@ -130,35 +129,6 @@ describe("upload guardrails", () => {
     expect(item("2024-08-09T10:11:12.345Z")).toEqual(
       new Date("2024-08-09T10:11:12.345Z"),
     );
-  });
-
-  it("generates keep-both filenames with numeric suffixes", () => {
-    expect(
-      buildSafeRenamedFileName("photo.jpg", ["photo.jpg", "photo (1).jpg"]),
-    ).toBe("photo (2).jpg");
-  });
-
-  it("skips names that differ only in letter case", () => {
-    expect(
-      buildSafeRenamedFileName("photo.jpg", ["Photo.JPG", "PHOTO (1).jpg"]),
-    ).toBe("photo (2).jpg");
-  });
-
-  it("trims the base name so a safe-rename suffix still fits 255 bytes", () => {
-    const original = `${"a".repeat(249)}.txt`;
-    const renamed = buildSafeRenamedFileName(original, [original]);
-
-    expect(Buffer.byteLength(original)).toBe(253);
-    expect(Buffer.byteLength(renamed)).toBe(255);
-    expect(renamed).toBe(`${"a".repeat(247)} (1).txt`);
-  });
-
-  it("never splits a multibyte character when trimming", () => {
-    const original = `${"東".repeat(84)}.txt`;
-    const renamed = buildSafeRenamedFileName(original, [original]);
-
-    expect(Buffer.byteLength(renamed)).toBeLessThanOrEqual(255);
-    expect(renamed).toMatch(/^東+ \(1\)\.txt$/);
   });
 
   it("times out staged uploads and removes temp files", async () => {

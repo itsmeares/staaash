@@ -27,7 +27,9 @@ import {
   sizeOf,
   timestamp,
   assertFolderReadable,
+  folderHref,
 } from "./state";
+import { assertLockedOpen } from "./locked";
 
 const listQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
@@ -82,14 +84,17 @@ export function windowItems<
     items: all ? sorted : sorted.slice(q.offset, q.offset + q.limit),
   };
 }
-export const ownedItems = (state: State, deleted = false) => {
+/** Everything outside Locked, or with `locked` only what is inside it. */
+export const ownedItems = (state: State, deleted = false, locked = false) => {
   const user = requireUser(state);
   return [
-    ...state.folders.filter((f) => !f.isFilesRoot),
+    ...state.folders.filter((f) => !f.isFilesRoot && !f.isLockedRoot),
     ...state.files,
   ].filter(
     (item) =>
-      item.ownerUserId === user.id && (deleted || !isDeleted(state, item)),
+      item.ownerUserId === user.id &&
+      (item.locked ?? false) === locked &&
+      (deleted || !isDeleted(state, item)),
   );
 };
 export function shareStatus(state: State, share: Share) {
@@ -98,7 +103,8 @@ export function shareStatus(state: State, share: Share) {
   const item = [...state.files, ...state.folders].find(
     (i) => i.id === share.targetId,
   );
-  return !item || isDeleted(state, item)
+  // Like the server, a share never reaches Locked.
+  return !item || item.locked || isDeleted(state, item)
     ? ("target-unavailable" as const)
     : ("active" as const);
 }
@@ -161,8 +167,9 @@ export function filesView(
   if (folder.ownerUserId !== user.id || isDeleted(state, folder))
     throw new PreviewError(404, "Folder not found.", "FOLDER_NOT_FOUND");
   assertFolderReadable(state, folder.id);
+  assertLockedOpen(state, folder);
   const folders = state.folders.filter(
-    (f) => f.parentId === folder.id && !isDeleted(state, f),
+    (f) => f.parentId === folder.id && !f.isLockedRoot && !isDeleted(state, f),
   );
   const files = state.files.filter(
     (f) => f.folderId === folder.id && !isDeleted(state, f),
@@ -183,10 +190,10 @@ export function filesView(
     const item = folderOf(state, parent);
     breadcrumbs.unshift({
       id: item.id,
-      name: item.name,
-      href: item.isFilesRoot ? "/files" : `/files/f/${item.id}`,
+      name: item.isLockedRoot ? "Locked" : item.name,
+      href: folderHref(item),
     });
-    parent = item.parentId;
+    parent = item.isLockedRoot ? null : item.parentId;
   }
   return {
     listing: {
@@ -246,6 +253,7 @@ export function viewerWindow(state: State, folderId: string, offset = 0) {
   const folder = folderOf(state, folderId);
   if (folder.ownerUserId !== user.id || isDeleted(state, folder))
     throw new PreviewError(404, "Folder not found.", "FOLDER_NOT_FOUND");
+  assertLockedOpen(state, folder);
   // Like the server's usableOnly: a file mid-mutation is neither listed nor counted.
   const all = state.files.filter(
     (f) =>
@@ -322,6 +330,7 @@ export function shellView(
     info: {
       instanceName: state.instanceName,
       pins: pinned,
+      showLocked: user.prefs.showLockedInSidebar,
       isOwner: user.role === "owner",
       canAdmin: user.role !== "member",
       appVersion: version,

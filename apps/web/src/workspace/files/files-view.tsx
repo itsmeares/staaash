@@ -1,4 +1,5 @@
 import { blockedLabel } from "../storage-recovery";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useRefresh } from "@/lib/use-refresh";
 import {
@@ -16,6 +17,8 @@ import {
   FolderPlus,
   Info,
   Link2,
+  LockKeyhole,
+  LockKeyholeOpen,
   RefreshCw,
   Scissors,
   Trash2,
@@ -31,6 +34,7 @@ import { Button } from "@staaash/ui/components/button";
 import {
   Empty,
   EmptyContent,
+  EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@staaash/ui/components/empty";
@@ -124,6 +128,9 @@ import { NewFolderRow, NewFolderSheet } from "./new-folder-row";
 import { isLeavingForTrash, useMoveToTrash } from "../trash-moves";
 import { useTransferContext } from "../transfer-context";
 import { useCoarsePointer } from "../use-coarse-pointer";
+import { LockButton, LockedTabs } from "../locked/locked-header";
+import { useKeepLockedOpenWhileUploading } from "../locked/locked-client";
+import { moveToLocked } from "../locked/move-to-locked";
 import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
 import type { Plain } from "@/lib/plain";
 
@@ -254,6 +261,10 @@ export function FilesView({
 }: FilesViewProps) {
   const navigate = useNavigate();
   const refresh = useRefresh();
+  const queryClient = useQueryClient();
+  // Locked uses this page too, without sharing or favorites.
+  const locked = initialListing.currentFolder.locked;
+  const base = locked ? "/locked" : "/files";
   const pathname = useLocation({ select: (location) => location.pathname });
   const rawSearchParamsStr = useLocation({
     select: (location) => location.searchStr,
@@ -267,6 +278,9 @@ export function FilesView({
   // ---- Transfer context (upload + download state lives in WorkspaceProvider) ----
   const { uploadingFiles, beginUpload, handleDownload, registerFileInput } =
     useTransferContext();
+  useKeepLockedOpenWhileUploading(
+    locked && uploadingFiles.some((upload) => upload.status === "uploading"),
+  );
   const { now, timeZone } = useTime();
   const [view, setView] = useViewMode("files");
   const details = useDetailsPanel();
@@ -711,7 +725,7 @@ export function FilesView({
     if (folder) {
       if (folder.storageMutation) return;
       void navigate({
-        href: folder.isFilesRoot ? "/files" : `/files/f/${folder.id}`,
+        href: folder.isFilesRoot ? "/files" : `${base}/f/${folder.id}`,
       });
       return;
     }
@@ -734,9 +748,27 @@ export function FilesView({
   const maskedPath = useLocation({
     select: (location) => location.maskedLocation?.pathname ?? "",
   });
-  const viewerId = maskedPath.startsWith("/files/view/")
-    ? decodeURIComponent(maskedPath.slice("/files/view/".length))
+  const viewerId = maskedPath.startsWith(`${base}/view/`)
+    ? decodeURIComponent(maskedPath.slice(`${base}/view/`.length))
     : null;
+  // The real location stays this folder; the state makes it a new entry.
+  const showViewer = (fileId: string, replace: boolean) => {
+    const options = {
+      to: ".",
+      search: true,
+      replace,
+      state: { viewerFileId: fileId },
+    } as const;
+    void (locked
+      ? navigate({
+          ...options,
+          mask: { to: "/locked/view/$fileId", params: { fileId } },
+        })
+      : navigate({
+          ...options,
+          mask: { to: "/files/view/$fileId", params: { fileId } },
+        }));
+  };
   const viewerFiles = privateViewerFiles(visibleFiles);
   const viewerIndex = viewerId
     ? viewerFiles.findIndex((file) => file.id === viewerId)
@@ -757,13 +789,7 @@ export function FilesView({
     );
     viewerOrigin.current = thumb?.getBoundingClientRect() ?? null;
     pushedViewer.current = true;
-    void navigate({
-      to: ".",
-      search: true,
-      // The real location stays this folder; the state makes it a new entry.
-      state: { viewerFileId: id },
-      mask: { to: "/files/view/$fileId", params: { fileId: id } },
-    });
+    showViewer(id, false);
     reportOpened(id);
   }
 
@@ -796,13 +822,7 @@ export function FilesView({
       );
       if (!next) return;
       viewerOrigin.current = null;
-      void navigate({
-        to: ".",
-        search: true,
-        replace: true,
-        state: { viewerFileId: next.id },
-        mask: { to: "/files/view/$fileId", params: { fileId: next.id } },
-      });
+      showViewer(next.id, true);
       reportOpened(next.id);
     } catch {
       toast.error("The next file could not load. Try again.");
@@ -1286,16 +1306,26 @@ export function FilesView({
     });
   };
 
-  const pickAndMove = async (items: BatchMoveItem[]) => {
+  const pickAndMove = async (
+    items: BatchMoveItem[],
+    { out = false }: { out?: boolean } = {},
+  ) => {
     const destination = await chooseMoveDestination(
       items.map((item) => ({
         ...item,
         name: getItemName(item),
         parentId: listing.currentFolder.id,
       })),
+      { locked: locked && !out },
     );
     if (destination) void startMove(items, destination);
   };
+  const lockItems = (items: BatchMoveItem[]) =>
+    void moveToLocked(items, {
+      queryClient,
+      refresh: () => startTransition(() => void refresh()),
+      setUp: () => void navigate({ href: "/locked" }),
+    });
 
   const folderNameIn = (id: string) =>
     listing.childFolders.find((folder) => folder.id === id)?.name ??
@@ -1836,12 +1866,33 @@ export function FilesView({
     selection.update(new Set());
   };
 
-  const getActions = (item: FilesListItem) => {
-    const targets = getInteractionItems(item.id, item.kind);
-    const bulk = targets.length > 1;
+  // Locked has no sharing or favorites, and its moves go in or out of it.
+  const modeActions = (
+    item: FilesListItem,
+    targets: ReturnType<typeof getInteractionItems>,
+  ) => {
+    if (locked) {
+      return { moveOut: () => void pickAndMove(targets, { out: true }) };
+    }
     const isFavorite = (
       item.kind === "folder" ? favoriteFolderSet : favoriteFileSet
     ).has(item.id);
+    return {
+      share: {
+        manage: shareFor(item.kind, item.id) !== null,
+        run: () => handleShare(item.kind, item.id),
+      },
+      lock: () => lockItems(targets),
+      favorite: {
+        isFavorite,
+        run: () => void toggleFavorite(item.id, item.kind, isFavorite),
+      },
+    };
+  };
+
+  const getActions = (item: FilesListItem) => {
+    const targets = getInteractionItems(item.id, item.kind);
+    const bulk = targets.length > 1;
     const viewable =
       item.kind === "folder" ||
       ("viewerKind" in item.data && Boolean(item.data.viewerKind));
@@ -1853,10 +1904,7 @@ export function FilesView({
       count: targets.length,
       open: () => openItem(item.id),
       openLabel: viewable ? "Open" : "Download",
-      share: {
-        manage: shareFor(item.kind, item.id) !== null,
-        run: () => handleShare(item.kind, item.id),
-      },
+      ...modeActions(item, targets),
       download: pickDownload({
         many: bulk || item.kind === "folder",
         viewable,
@@ -1873,10 +1921,6 @@ export function FilesView({
           : undefined,
       cut: () => cutItemsOf(targets),
       move: () => void pickAndMove(targets),
-      favorite: {
-        isFavorite,
-        run: () => void toggleFavorite(item.id, item.kind, isFavorite),
-      },
       details: () => {
         selection.selectOnly(item.id);
         details.setOpen(true);
@@ -1900,7 +1944,7 @@ export function FilesView({
           ?.sizeBytes
       : detailsItem?.sizeBytes;
   const locationLabel = listing.breadcrumbs
-    .map((crumb, index) => (index === 0 ? "Files" : crumb.name))
+    .map((crumb, index) => (index === 0 && !locked ? "Files" : crumb.name))
     .join(" / ");
   // Details dates read "2 days ago"; the exact time is on hover.
   const when = (value: Date | string) => (
@@ -1934,7 +1978,7 @@ export function FilesView({
       ["Modified", when(currentFolder.updatedAt)],
       ["Created", when(currentFolder.createdAt)],
     ],
-    sections: (
+    sections: locked ? null : (
       <DetailsSection title="Sharing">
         <p className="m-0 text-meta text-muted-foreground">
           {shareLookup.currentFolderShare?.status === "active"
@@ -1962,13 +2006,15 @@ export function FilesView({
           item: detailsItem,
           actions: (
             <>
-              <Button
-                size="sm"
-                onClick={() => handleShare(detailsItem.kind, detailsItem.id)}
-              >
-                <Link2 aria-hidden />
-                {share ? "Manage link" : "Share"}
-              </Button>
+              {locked ? null : (
+                <Button
+                  size="sm"
+                  onClick={() => handleShare(detailsItem.kind, detailsItem.id)}
+                >
+                  <Link2 aria-hidden />
+                  {share ? "Manage link" : "Share"}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -2004,15 +2050,17 @@ export function FilesView({
           ],
           sections: (
             <>
-              <DetailsSection title="Sharing">
-                <p className="m-0 text-meta text-muted-foreground">
-                  {share
-                    ? share.status === "active"
-                      ? "Anyone with the link can open this."
-                      : "The link is no longer active."
-                    : "Not shared."}
-                </p>
-              </DetailsSection>
+              {locked ? null : (
+                <DetailsSection title="Sharing">
+                  <p className="m-0 text-meta text-muted-foreground">
+                    {share
+                      ? share.status === "active"
+                        ? "Anyone with the link can open this."
+                        : "The link is no longer active."
+                      : "Not shared."}
+                  </p>
+                </DetailsSection>
+              )}
               {detailsItem.mimeType?.startsWith("video/") ? (
                 <MediaPreviewSection
                   fileId={detailsItem.id}
@@ -2093,10 +2141,11 @@ export function FilesView({
             data-explorer-header
           >
             <Breadcrumbs
-              className="min-w-0 flex-1"
+              // Locked's tabs and Lock button wrap below its name on phones.
+              className={locked ? "min-w-0 flex-1 basis-40" : "min-w-0 flex-1"}
               items={listing.breadcrumbs.map((crumb, index) => ({
                 id: crumb.id,
-                label: index === 0 ? "Files" : crumb.name,
+                label: index === 0 && !locked ? "Files" : crumb.name,
                 href: crumb.href,
                 isDropTarget: dropTargetId === crumb.id,
                 onDragOver: (event) => handleFolderDragOver(crumb.id, event),
@@ -2104,6 +2153,7 @@ export function FilesView({
                 onDrop: (event) => handleFolderDrop(crumb.id, event),
               }))}
             />
+            {locked ? <LockedTabs value="files" /> : null}
             {finder.field}
             <TypeFilter
               options={WORKSPACE_ITEM_FILTERS}
@@ -2121,6 +2171,7 @@ export function FilesView({
             >
               <Info aria-hidden />
             </Button>
+            {locked ? <LockButton /> : null}
             <input
               ref={fileInputRef}
               type="file"
@@ -2171,7 +2222,17 @@ export function FilesView({
               ) : (
                 <Empty className="min-h-[min(48vh,420px)]">
                   <EmptyHeader>
-                    <EmptyTitle>This folder is empty</EmptyTitle>
+                    <EmptyTitle>
+                      {listing.currentFolder.isLockedRoot
+                        ? "Locked is empty"
+                        : "This folder is empty"}
+                    </EmptyTitle>
+                    {listing.currentFolder.isLockedRoot ? (
+                      <EmptyDescription>
+                        Upload here, or pick Move to Locked on anything in
+                        Files.
+                      </EmptyDescription>
+                    ) : null}
                   </EmptyHeader>
                   <EmptyContent className="flex-row flex-wrap justify-center">
                     <Button onClick={() => fileInputRef.current?.click()}>
@@ -2314,15 +2375,19 @@ export function FilesView({
         ) : null}
         <SelectionBar
           actions={[
-            {
-              label: "Share",
-              icon: Link2,
-              disabled: selectedItems.length !== 1,
-              onClick: () => {
-                const only = selectedItems[0];
-                if (only) handleShare(only.kind, only.id);
-              },
-            },
+            ...(locked
+              ? []
+              : [
+                  {
+                    label: "Share",
+                    icon: Link2,
+                    disabled: selectedItems.length !== 1,
+                    onClick: () => {
+                      const only = selectedItems[0];
+                      if (only) handleShare(only.kind, only.id);
+                    },
+                  },
+                ]),
             {
               label: "Download",
               icon: Download,
@@ -2333,6 +2398,17 @@ export function FilesView({
               icon: FolderInput,
               onClick: () => void pickAndMove(selectedItems),
             },
+            locked
+              ? {
+                  label: "Move out",
+                  icon: LockKeyholeOpen,
+                  onClick: () => void pickAndMove(selectedItems, { out: true }),
+                }
+              : {
+                  label: "Locked",
+                  icon: LockKeyhole,
+                  onClick: () => lockItems(selectedItems),
+                },
             {
               label: "Trash",
               icon: Trash2,
@@ -2376,11 +2452,15 @@ export function FilesView({
           onClose={closeViewer}
           onIndexChange={moveViewer}
           actions={(file) => [
-            {
-              label: "Share",
-              icon: <Link2 aria-hidden />,
-              onClick: () => handleShare("file", file.id),
-            },
+            ...(locked
+              ? []
+              : [
+                  {
+                    label: "Share",
+                    icon: <Link2 aria-hidden />,
+                    onClick: () => handleShare("file", file.id),
+                  },
+                ]),
             {
               label: "Download",
               icon: <Download aria-hidden />,

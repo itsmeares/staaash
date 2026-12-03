@@ -1,6 +1,7 @@
 import path from "node:path";
 import { lstat, readdir } from "node:fs/promises";
 
+import { LOCKED_FOLDER_NAME } from "@staaash/config/file-names";
 import { getPrisma } from "@staaash/db/client";
 import {
   completeRestoreReconciliationRun,
@@ -30,6 +31,8 @@ type ReconciliationFileRecord = {
   storageKey: string;
   contentChecksum?: string | null;
   storageRevision?: number;
+  folder?: { locked: boolean } | null;
+  trashEntry?: { locked: boolean } | null;
 };
 
 type ReconciliationVersionRecord = ReconciliationFileRecord & {
@@ -89,8 +92,12 @@ type ReconciliationClient = {
 const toStorageKey = (filesRoot: string, absolutePath: string) =>
   path.relative(filesRoot, absolutePath).split(path.sep).join(path.posix.sep);
 
-const safeStorageLabel = (storageKey: string) => {
+// Owners see the area and the item's own name, except inside Locked.
+const safeStorageLabel = (storageKey: string, locked = false) => {
   const parts = storageKey.split("/");
+  if (locked || parts.includes(LOCKED_FOLDER_NAME)) {
+    return `${parts[0]}/…/Locked item`;
+  }
   return parts.length <= 2 ? storageKey : `${parts[0]}/…/${parts.at(-1)}`;
 };
 
@@ -204,7 +211,10 @@ const collectOriginalIntegrityIssues = async <
 
 const toFileIssue = (file: ReconciliationFileRecord) => ({
   fileId: file.id,
-  storageKey: safeStorageLabel(file.storageKey),
+  storageKey: safeStorageLabel(
+    file.storageKey,
+    Boolean(file.folder?.locked || file.trashEntry?.locked),
+  ),
 });
 
 export const collectMissingOriginals = async (
@@ -260,7 +270,9 @@ const findUntrackedStorageKeys = async ({
 export const collectOrphanedStorageKeys = async (
   input: Parameters<typeof findUntrackedStorageKeys>[0],
 ): Promise<string[]> =>
-  (await findUntrackedStorageKeys(input)).map(safeStorageLabel);
+  (await findUntrackedStorageKeys(input)).map((storageKey) =>
+    safeStorageLabel(storageKey),
+  );
 
 const findReconciliationIssues = async ({
   filesRoot,
@@ -307,7 +319,9 @@ const toIssueDetails = ({
   versions,
 }: FoundIssues): RestoreReconciliationIssueDetails => ({
   missingOriginals: missing.map(toFileIssue),
-  orphanedStorageKeys: orphans.map(safeStorageLabel),
+  orphanedStorageKeys: orphans.map((storageKey) =>
+    safeStorageLabel(storageKey),
+  ),
   ...(mismatched.length > 0
     ? { checksumMismatches: mismatched.map(toFileIssue) }
     : {}),
@@ -484,6 +498,8 @@ const loadReconciliationContext = async (
           storageKey: true,
           contentChecksum: true,
           storageRevision: true,
+          folder: { select: { locked: true } },
+          trashEntry: { select: { locked: true } },
         },
       }),
       client.fileVersion?.findMany({
@@ -720,8 +736,9 @@ export const handleRestoreReconciliation = async (
     storagePaths,
   );
   const details = toIssueDetails(confirmed);
-  details.mutationTrackedStorageKeys =
-    mutationTrackedStorageKeys.map(safeStorageLabel);
+  details.mutationTrackedStorageKeys = mutationTrackedStorageKeys.map(
+    (storageKey) => safeStorageLabel(storageKey),
+  );
   details.recoveryRequiredMutations = context.recoveryRequired.map(
     ({ id, kind }) => ({ id, kind }),
   );

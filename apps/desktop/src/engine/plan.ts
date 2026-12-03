@@ -106,8 +106,8 @@ export const covered = (key: string, ...sets: Set<string>[]) => {
   return false;
 };
 
-/** Folders whose subtree differs from the base on one side. */
-const dirtyFolders = (
+/** The folders above every key that is not clean. */
+export const dirtyFolders = (
   keys: Iterable<string>,
   isClean: (key: string) => boolean,
 ) => {

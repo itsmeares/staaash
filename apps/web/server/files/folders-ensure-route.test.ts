@@ -112,6 +112,7 @@ describe("ensure folder paths route", () => {
     expect(ensureFolderPaths).toHaveBeenCalledWith({
       actorUserId: "user-1",
       actorRole: "member",
+      lockedOpen: false,
       parentId: "root",
       paths: ["Project/src"],
       idempotencyKey: "mutation-1",

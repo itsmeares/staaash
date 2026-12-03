@@ -49,6 +49,7 @@ import {
   type Session,
 } from "@/server/http/core";
 import { getListWindow, listQuerySchema } from "@/server/list-window";
+import { lockedService } from "@/server/locked/service";
 import { getShareBaseUrl, getBaseUrl } from "@/server/request";
 import {
   getActivityPage,
@@ -72,6 +73,7 @@ import { getSharesPage } from "@/server/sharing/page";
 import { getPublicShareFilePreview } from "@/server/sharing/public-file-preview";
 import { isPublicShareFileNativeViewSafe } from "@/server/media/public-share-content-policy";
 import { getFolderSizeBytes } from "@/server/files/folder-size";
+import { folderHref } from "@/server/files/path-labels";
 import {
   toPublicFile,
   toPublicShare,
@@ -100,6 +102,10 @@ import { toTrashClientItems } from "@/src/workspace/trash/trash-helpers";
 
 const ListBody = z.object({ query: listQuerySchema.partial().default({}) });
 const listJson = validator("json", (value) => ListBody.parse(value));
+// Locked's trash lists on its own; the main trash never shows it.
+const trashJson = validator("json", (value) =>
+  ListBody.extend({ locked: z.boolean().optional() }).parse(value),
+);
 
 /** The signed-in person as the top bar and menus show them. */
 const personOf = (user: AuthUser) => {
@@ -205,6 +211,7 @@ const userViews = user
         info: {
           instanceName: name,
           pins,
+          showLocked: user.preferences?.showLockedInSidebar ?? true,
           isOwner,
           canAdmin: canAccessAdminSurface(user.role),
           appVersion: resolveAppVersion(),
@@ -315,6 +322,7 @@ const userViews = user
       folderId,
       query: { sort: "name", direction: "asc", ...query, offset: 0 },
       all: true,
+      locked: actor.lockedOpen,
     });
     const items: ReturnType<
       typeof folderBatchItems<Awaited<ReturnType<typeof loadFilesViewProps>>>
@@ -350,7 +358,7 @@ const userViews = user
       c.json(
         plain(
           await getViewerWindow(
-            c.var.session.user.id,
+            actorOf(c.var.session),
             c.req.param("folderId"),
             c.req.valid("query"),
           ),
@@ -370,21 +378,17 @@ const userViews = user
       fileId: file.id,
       action: "opened",
     });
-    const folderId =
-      file.folderId ??
-      (await prismaFilesRepository.findFilesRoot!(session.user.id))!.id;
-    const window = await getViewerWindow(
-      session.user.id,
-      folderId,
-      {},
-      file.id,
-    );
+    const folder = file.folderId
+      ? await prismaFilesRepository.findFolderById(file.folderId)
+      : await prismaFilesRepository.findFilesRoot!(session.user.id);
+    const folderId = folder!.id;
+    const window = await getViewerWindow(actor, folderId, {}, file.id);
     if (!window.files.some((entry) => entry.id === file.id)) {
       throw new FilesError("FILE_NOT_FOUND");
     }
     return c.json(
       plain({
-        backHref: file.folderId ? `/files/f/${file.folderId}` : "/files",
+        backHref: folderHref(folder!),
         fileId: file.id,
         files: window.files,
         start: window.start,
@@ -462,10 +466,12 @@ const userViews = user
       );
     },
   )
-  .post("/trash", listJson, async (c) => {
+  .post("/trash", trashJson, async (c) => {
+    const { query, locked = false } = c.req.valid("json");
     const listing = await filesService.listTrashFolders({
       ...actorOf(c.var.session),
-      query: c.req.valid("json").query,
+      query,
+      locked,
     });
     return c.json(
       plain({
@@ -476,20 +482,23 @@ const userViews = user
       }),
     );
   })
-  .post("/trash/selection", listJson, async (c) => {
+  .post("/trash/selection", trashJson, async (c) => {
     const { session } = c.var;
     const actor = actorOf(session);
-    const query = c.req.valid("json").query;
+    const { query, locked = false } = c.req.valid("json");
+    if (locked && !actor.lockedOpen) throw new FilesError("LOCKED");
     const refs = await getListWindow({
       userId: session.user.id,
       scope: "trash",
       query: { ...query, offset: 0 },
       all: true,
+      locked,
     });
     const items: ReturnType<typeof toTrashClientItems> = [];
     for (let offset = 0; offset < refs.items.length; offset += 1000) {
       const listing = await filesService.listTrashFolders({
         ...actor,
+        locked,
         selected: {
           total: refs.total,
           items: refs.items.slice(offset, offset + 1000),
@@ -533,15 +542,21 @@ const userViews = user
           q: z.string().default(""),
           page: z.coerce.number().int().min(1).catch(1),
           pageSize: z.coerce.number().int().min(1).max(200).catch(50),
+          locked: z.literal("1").optional(),
         })
         .parse(value),
     ),
     async (c) => {
       const { q, page, pageSize } = c.req.valid("query");
+      const locked = c.req.valid("query").locked === "1";
+      if (locked && !actorOf(c.var.session).lockedOpen) {
+        throw new FilesError("LOCKED");
+      }
       const query = q.trim();
       const result = await getSearchPage(c.var.session.user.id, query, {
         offset: (page - 1) * pageSize,
         limit: pageSize,
+        locked,
       });
       return c.json(
         plain({
@@ -567,6 +582,7 @@ const userViews = user
           showUpdateNotifications: prefs.showUpdateNotifications,
           showFolderPreviews: prefs.showFolderPreviews,
           showPinsInSidebar: prefs.showPinsInSidebar,
+          showLockedInSidebar: prefs.showLockedInSidebar,
           startPage: prefs.startPage as "home" | "files",
           defaultView: prefs.defaultView as "list" | "grid",
           clockFormat: prefs.clockFormat as "12h" | "24h",
@@ -701,12 +717,14 @@ const adminViews = admin
   .get("/users/:userId", async (c) => {
     const { session } = c.var;
     const userId = c.req.param("userId");
-    const [user, sessions, usage, storageSummary] = await Promise.all([
-      authService.getUser(session.user.id, userId),
-      authService.listUserSessions(session.user.id, userId),
-      getUserStorageUsed(userId),
-      getAdminStorageSummary(),
-    ]);
+    const [user, sessions, usage, storageSummary, hasLockedPin] =
+      await Promise.all([
+        authService.getUser(session.user.id, userId),
+        authService.listUserSessions(session.user.id, userId),
+        getUserStorageUsed(userId),
+        getAdminStorageSummary(),
+        lockedService.hasPin(userId).catch(() => false),
+      ]);
     const row = storageSummary.rows.find((entry) => entry.userId === user.id);
     return c.json(
       plain({
@@ -723,6 +741,8 @@ const adminViews = admin
           createdAt: user.createdAt,
           hasPassword: user.hasPassword,
           oidcLinked: user.oidcLinked,
+          // Your own PIN resets on Forgot PIN, never here.
+          canClearLockedPin: hasLockedPin && userId !== session.user.id,
           note: accountNote(user),
         },
         sso: ssoView(),

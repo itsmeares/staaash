@@ -487,6 +487,7 @@ export const createAuthService = ({
         deviceName: session.deviceName,
         deviceSessionId: session.deviceSessionId,
         key: session.key,
+        lockedUntil: session.lockedUntil ?? null,
         createdAt: session.createdAt,
         updatedAt: session.updatedAt,
         user: sessionUser(session.user),
@@ -718,6 +719,7 @@ export const createAuthService = ({
         showUpdateNotifications?: boolean;
         showFolderPreviews?: boolean;
         showPinsInSidebar?: boolean;
+        showLockedInSidebar?: boolean;
         startPage?: string;
         defaultView?: string;
         clockFormat?: string;

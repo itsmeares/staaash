@@ -37,6 +37,7 @@ const videoFile: FileSummary = {
   folderId: "folder-1",
   name: "source.mov",
   mimeType: "video/quicktime",
+  locked: false,
   sizeBytes: 10,
   viewerKind: "video",
   deletedAt: null,

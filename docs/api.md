@@ -27,6 +27,20 @@ folder, or the whole drive. A path is walked down from that root, so nothing
 outside it can be named. Changes go through the same services as the web app,
 and nothing there deletes for good or makes share links.
 
+## Locked
+
+Items in a person's Locked folder never reach keys, devices or `/mcp`. Lists,
+search, the sync snapshot, move status and the change feed leave them out,
+and a request that names one answers `404 NOT_FOUND`, as for a missing item.
+A browser gets `403 LOCKED` instead, so it can ask for the PIN. Only the batch
+move (`POST /api/files/move`) takes items into Locked without the PIN; the
+single-item moves answer `LOCKED` until Locked is open. An item moved into Locked shows in the
+change feed as `deleted` with `reason: "locked"`. It still exists, so a client
+keeps its copy and does not upload it again. An item moved out of Locked shows
+as `moved` with no previous path. A client that starts over from a snapshot
+after the feed answers `410` can send the ids it knew to `POST /api/sync/locked`.
+The answer lists which of those ids are now in Locked, and nothing else.
+
 ## Large folder changes
 
 A folder change sent with `Prefer: respond-async` whose tree holds more than

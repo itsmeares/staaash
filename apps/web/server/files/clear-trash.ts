@@ -11,6 +11,8 @@ import {
   hashDurableStorageRequest,
   prepareDurableStorageMutationParent,
 } from "@/server/durable-storage-mutation";
+import { isLockedClosed } from "@/server/access";
+import { FilesError } from "@/server/files/errors";
 import { operationStatus } from "@/server/files/move-operation";
 import { filesService } from "@/server/files/service";
 import type {
@@ -19,7 +21,10 @@ import type {
 } from "@/server/files/types";
 
 type ClearTrashInput = Parameters<typeof filesService.clearTrash>[0];
-type ClearTrashActor = Pick<ClearTrashInput, "actorUserId" | "actorRole">;
+type ClearTrashActor = Pick<
+  ClearTrashInput,
+  "actorUserId" | "actorRole" | "lockedOpen"
+>;
 type ClearTrashOrderedItems = NonNullable<
   ClearTrashInput["storageMutationOrderedItems"]
 >;
@@ -31,9 +36,16 @@ type PreparedClearTrash = Awaited<
   ReturnType<typeof prepareDurableStorageMutationParent>
 >;
 
-const CLEAR_TRASH_REQUEST_HASH = hashDurableStorageRequest({
-  action: "clear_trash",
-});
+// Locked's trash empties on its own, so a replay never mixes the two.
+const clearTrashRequestHash = (locked: boolean) =>
+  hashDurableStorageRequest(
+    locked ? { action: "clear_trash", locked } : { action: "clear_trash" },
+  );
+
+// Checked before any replay, so a closed Locked never learns of a running one.
+const assertLockedTrashOpen = (actor: ClearTrashActor, locked: boolean) => {
+  if (isLockedClosed(actor, { locked })) throw new FilesError("LOCKED");
+};
 
 const buildClearTrashItems = (
   listing: TrashListing,
@@ -71,16 +83,18 @@ const prepareClearTrash = async ({
   actor,
   idempotencyKey,
   orderedItems,
+  locked,
 }: {
   actor: ClearTrashActor;
   idempotencyKey: string;
   orderedItems: ClearTrashOrderedItems;
+  locked: boolean;
 }) =>
   prepareDurableStorageMutationParent({
     kind: "clear_trash",
     ownerUserId: actor.actorUserId,
     idempotencyKey,
-    requestHash: CLEAR_TRASH_REQUEST_HASH,
+    requestHash: clearTrashRequestHash(locked),
     intentJson: { version: 1, orderedItems },
   });
 
@@ -98,11 +112,13 @@ const executePreparedClearTrash = async ({
   actor,
   idempotencyKey,
   orderedItems,
+  locked,
 }: {
   parent: PreparedClearTrash;
   actor: ClearTrashActor;
   idempotencyKey: string;
   orderedItems: ClearTrashOrderedItems;
+  locked: boolean;
 }) => {
   if (parent.mutation.status === "succeeded") {
     return {
@@ -131,6 +147,7 @@ const executePreparedClearTrash = async ({
     storageMutationPriorChildren: readClearTrashPriorChildren(
       parent.mutation.resultJson,
     ),
+    locked,
   });
   await completeStorageMutationParent({
     parentId: claimedParent.id,
@@ -148,12 +165,14 @@ const executePreparedClearTrash = async ({
 export const clearTrash = async (
   actor: ClearTrashActor,
   idempotencyKey: string,
+  { locked = false }: { locked?: boolean } = {},
 ) => {
+  assertLockedTrashOpen(actor, locked);
   const replay = await findDurableStorageMutationReplay({
     kind: "clear_trash",
     ownerUserId: actor.actorUserId,
     idempotencyKey,
-    requestHash: CLEAR_TRASH_REQUEST_HASH,
+    requestHash: clearTrashRequestHash(locked),
   });
   if (replay) {
     return executePreparedClearTrash({
@@ -161,21 +180,24 @@ export const clearTrash = async (
       actor,
       idempotencyKey,
       orderedItems: [],
+      locked,
     });
   }
   const orderedItems = buildClearTrashItems(
-    await filesService.listTrashFolders(actor),
+    await filesService.listTrashFolders({ ...actor, locked }),
   );
   const parent = await prepareClearTrash({
     actor,
     idempotencyKey,
     orderedItems,
+    locked,
   });
   return executePreparedClearTrash({
     parent,
     actor,
     idempotencyKey,
     orderedItems,
+    locked,
   });
 };
 
@@ -230,11 +252,12 @@ export const toClearTrashOperationResponse = (mutation: {
   return { ...progress, status };
 };
 
-const findUnfinishedClearTrash = (ownerUserId: string) =>
+const findUnfinishedClearTrash = (ownerUserId: string, requestHash: string) =>
   getPrisma().storageMutation.findFirst({
     where: {
       ownerUserId,
       kind: "clear_trash",
+      requestHash,
       parentId: null,
       status: { in: ["prepared", "running", "retrying"] },
     },
@@ -249,29 +272,32 @@ const findUnfinishedClearTrash = (ownerUserId: string) =>
 export const startClearTrash = async (
   actor: ClearTrashActor,
   idempotencyKey: string,
+  { locked = false }: { locked?: boolean } = {},
 ) => {
+  assertLockedTrashOpen(actor, locked);
+  const requestHash = clearTrashRequestHash(locked);
   const replay = await findDurableStorageMutationReplay(
     {
       kind: "clear_trash",
       ownerUserId: actor.actorUserId,
       idempotencyKey,
-      requestHash: CLEAR_TRASH_REQUEST_HASH,
+      requestHash,
     },
     { allowInProgress: true },
   );
   const existing =
-    replay ?? (await findUnfinishedClearTrash(actor.actorUserId));
+    replay ?? (await findUnfinishedClearTrash(actor.actorUserId, requestHash));
   if (existing) return toClearTrashOperationResponse(existing);
   const parent = await prepareDurableStorageMutationParent(
     {
       kind: "clear_trash",
       ownerUserId: actor.actorUserId,
       idempotencyKey,
-      requestHash: CLEAR_TRASH_REQUEST_HASH,
+      requestHash,
       intentJson: {
         version: 1,
         orderedItems: buildClearTrashItems(
-          await filesService.listTrashFolders(actor),
+          await filesService.listTrashFolders({ ...actor, locked }),
         ),
       },
     },

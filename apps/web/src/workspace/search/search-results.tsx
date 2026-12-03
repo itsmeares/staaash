@@ -43,11 +43,14 @@ export function SearchResults({
   query,
   currentPath,
   title,
+  locked = false,
 }: {
   items: RecentClientItem[];
   query: string;
   currentPath: string;
   title: ReactNode;
+  /** Locked keeps no favorites, and its move picker is its own. */
+  locked?: boolean;
 }) {
   const navigate = useNavigate();
   const isCoarsePointer = useCoarsePointer();
@@ -56,6 +59,7 @@ export function SearchResults({
   const [filterType, setFilterType] = useState<WorkspaceItemFilterType>("all");
   const actions = useWorkspaceItemActions(currentPath);
   const nameQuery = query.replaceAll('"', "").trim();
+  const lockedMenu = locked ? { favorite: undefined, move: undefined } : {};
   const visible = filterWorkspaceItems(
     items.filter((item) => !actions.trashedIds.has(item.id)),
     filterType,
@@ -124,7 +128,13 @@ export function SearchResults({
               </div>
             ) : (
               <DashboardItemContextMenu
-                groups={liveItemMenu(actions, folder, [folder])}
+                groups={liveItemMenu(
+                  actions,
+                  folder,
+                  [folder],
+                  undefined,
+                  lockedMenu,
+                )}
                 key={folder.id}
               >
                 <button
@@ -153,7 +163,13 @@ export function SearchResults({
           coarse={isCoarsePointer}
           columns={columns}
           getActions={({ data: item }) =>
-            liveItemMenu(actions, item, targetsFor(item), selection.clear)
+            liveItemMenu(
+              actions,
+              item,
+              targetsFor(item),
+              selection.clear,
+              lockedMenu,
+            )
           }
           items={files.map(toWorkspaceListItem)}
           label={`Files matching ${query}`}
@@ -197,7 +213,11 @@ export function SearchResults({
       ) : null}
 
       <SelectionBar
-        actions={downloadAndTrash(actions, selectedItems, selection.clear)}
+        actions={downloadAndTrash(
+          actions,
+          selectedItems,
+          selection.clear,
+        ).filter((action) => !locked || action.label !== "Move")}
         count={selectedItems.length}
         onClear={selection.clear}
         onSelectAll={selection.selectAll}

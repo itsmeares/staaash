@@ -29,11 +29,13 @@ export type AggregateUser = {
 export type UserAvgAggregateOutputType = {
   storageLimitBytes: number | null
   committedStorageBytes: number | null
+  lockedPinFailures: number | null
 }
 
 export type UserSumAggregateOutputType = {
   storageLimitBytes: bigint | null
   committedStorageBytes: bigint | null
+  lockedPinFailures: number | null
 }
 
 export type UserMinAggregateOutputType = {
@@ -52,6 +54,10 @@ export type UserMinAggregateOutputType = {
   temporaryPasswordIssuedByUserId: string | null
   storageLimitBytes: bigint | null
   committedStorageBytes: bigint | null
+  lockedPinHash: string | null
+  lockedPinFailures: number | null
+  lockedPinRetryAt: Date | null
+  lockedPinClearedAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -72,6 +78,10 @@ export type UserMaxAggregateOutputType = {
   temporaryPasswordIssuedByUserId: string | null
   storageLimitBytes: bigint | null
   committedStorageBytes: bigint | null
+  lockedPinHash: string | null
+  lockedPinFailures: number | null
+  lockedPinRetryAt: Date | null
+  lockedPinClearedAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -92,6 +102,10 @@ export type UserCountAggregateOutputType = {
   temporaryPasswordIssuedByUserId: number
   storageLimitBytes: number
   committedStorageBytes: number
+  lockedPinHash: number
+  lockedPinFailures: number
+  lockedPinRetryAt: number
+  lockedPinClearedAt: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -101,11 +115,13 @@ export type UserCountAggregateOutputType = {
 export type UserAvgAggregateInputType = {
   storageLimitBytes?: true
   committedStorageBytes?: true
+  lockedPinFailures?: true
 }
 
 export type UserSumAggregateInputType = {
   storageLimitBytes?: true
   committedStorageBytes?: true
+  lockedPinFailures?: true
 }
 
 export type UserMinAggregateInputType = {
@@ -124,6 +140,10 @@ export type UserMinAggregateInputType = {
   temporaryPasswordIssuedByUserId?: true
   storageLimitBytes?: true
   committedStorageBytes?: true
+  lockedPinHash?: true
+  lockedPinFailures?: true
+  lockedPinRetryAt?: true
+  lockedPinClearedAt?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -144,6 +164,10 @@ export type UserMaxAggregateInputType = {
   temporaryPasswordIssuedByUserId?: true
   storageLimitBytes?: true
   committedStorageBytes?: true
+  lockedPinHash?: true
+  lockedPinFailures?: true
+  lockedPinRetryAt?: true
+  lockedPinClearedAt?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -164,6 +188,10 @@ export type UserCountAggregateInputType = {
   temporaryPasswordIssuedByUserId?: true
   storageLimitBytes?: true
   committedStorageBytes?: true
+  lockedPinHash?: true
+  lockedPinFailures?: true
+  lockedPinRetryAt?: true
+  lockedPinClearedAt?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -271,6 +299,10 @@ export type UserGroupByOutputType = {
   temporaryPasswordIssuedByUserId: string | null
   storageLimitBytes: bigint | null
   committedStorageBytes: bigint | null
+  lockedPinHash: string | null
+  lockedPinFailures: number
+  lockedPinRetryAt: Date | null
+  lockedPinClearedAt: Date | null
   createdAt: Date
   updatedAt: Date
   _count: UserCountAggregateOutputType | null
@@ -314,6 +346,10 @@ export type UserWhereInput = {
   temporaryPasswordIssuedByUserId?: Prisma.StringNullableFilter<"User"> | string | null
   storageLimitBytes?: Prisma.BigIntNullableFilter<"User"> | bigint | number | null
   committedStorageBytes?: Prisma.BigIntNullableFilter<"User"> | bigint | number | null
+  lockedPinHash?: Prisma.StringNullableFilter<"User"> | string | null
+  lockedPinFailures?: Prisma.IntFilter<"User"> | number
+  lockedPinRetryAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  lockedPinClearedAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
   sessions?: Prisma.SessionListRelationFilter
@@ -348,6 +384,10 @@ export type UserOrderByWithRelationInput = {
   temporaryPasswordIssuedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   storageLimitBytes?: Prisma.SortOrderInput | Prisma.SortOrder
   committedStorageBytes?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedPinHash?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedPinFailures?: Prisma.SortOrder
+  lockedPinRetryAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedPinClearedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   sessions?: Prisma.SessionOrderByRelationAggregateInput
@@ -386,6 +426,10 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   temporaryPasswordIssuedByUserId?: Prisma.StringNullableFilter<"User"> | string | null
   storageLimitBytes?: Prisma.BigIntNullableFilter<"User"> | bigint | number | null
   committedStorageBytes?: Prisma.BigIntNullableFilter<"User"> | bigint | number | null
+  lockedPinHash?: Prisma.StringNullableFilter<"User"> | string | null
+  lockedPinFailures?: Prisma.IntFilter<"User"> | number
+  lockedPinRetryAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  lockedPinClearedAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
   sessions?: Prisma.SessionListRelationFilter
@@ -420,6 +464,10 @@ export type UserOrderByWithAggregationInput = {
   temporaryPasswordIssuedByUserId?: Prisma.SortOrderInput | Prisma.SortOrder
   storageLimitBytes?: Prisma.SortOrderInput | Prisma.SortOrder
   committedStorageBytes?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedPinHash?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedPinFailures?: Prisma.SortOrder
+  lockedPinRetryAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  lockedPinClearedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.UserCountOrderByAggregateInput
@@ -448,6 +496,10 @@ export type UserScalarWhereWithAggregatesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
   storageLimitBytes?: Prisma.BigIntNullableWithAggregatesFilter<"User"> | bigint | number | null
   committedStorageBytes?: Prisma.BigIntNullableWithAggregatesFilter<"User"> | bigint | number | null
+  lockedPinHash?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
+  lockedPinFailures?: Prisma.IntWithAggregatesFilter<"User"> | number
+  lockedPinRetryAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
+  lockedPinClearedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"User"> | Date | string
 }
@@ -468,6 +520,10 @@ export type UserCreateInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -502,6 +558,10 @@ export type UserUncheckedCreateInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -536,6 +596,10 @@ export type UserUpdateInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -570,6 +634,10 @@ export type UserUncheckedUpdateInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -604,6 +672,10 @@ export type UserCreateManyInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -624,6 +696,10 @@ export type UserUpdateManyMutationInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -644,6 +720,10 @@ export type UserUncheckedUpdateManyInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -669,6 +749,10 @@ export type UserCountOrderByAggregateInput = {
   temporaryPasswordIssuedByUserId?: Prisma.SortOrder
   storageLimitBytes?: Prisma.SortOrder
   committedStorageBytes?: Prisma.SortOrder
+  lockedPinHash?: Prisma.SortOrder
+  lockedPinFailures?: Prisma.SortOrder
+  lockedPinRetryAt?: Prisma.SortOrder
+  lockedPinClearedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -676,6 +760,7 @@ export type UserCountOrderByAggregateInput = {
 export type UserAvgOrderByAggregateInput = {
   storageLimitBytes?: Prisma.SortOrder
   committedStorageBytes?: Prisma.SortOrder
+  lockedPinFailures?: Prisma.SortOrder
 }
 
 export type UserMaxOrderByAggregateInput = {
@@ -694,6 +779,10 @@ export type UserMaxOrderByAggregateInput = {
   temporaryPasswordIssuedByUserId?: Prisma.SortOrder
   storageLimitBytes?: Prisma.SortOrder
   committedStorageBytes?: Prisma.SortOrder
+  lockedPinHash?: Prisma.SortOrder
+  lockedPinFailures?: Prisma.SortOrder
+  lockedPinRetryAt?: Prisma.SortOrder
+  lockedPinClearedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -714,6 +803,10 @@ export type UserMinOrderByAggregateInput = {
   temporaryPasswordIssuedByUserId?: Prisma.SortOrder
   storageLimitBytes?: Prisma.SortOrder
   committedStorageBytes?: Prisma.SortOrder
+  lockedPinHash?: Prisma.SortOrder
+  lockedPinFailures?: Prisma.SortOrder
+  lockedPinRetryAt?: Prisma.SortOrder
+  lockedPinClearedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -721,6 +814,7 @@ export type UserMinOrderByAggregateInput = {
 export type UserSumOrderByAggregateInput = {
   storageLimitBytes?: Prisma.SortOrder
   committedStorageBytes?: Prisma.SortOrder
+  lockedPinFailures?: Prisma.SortOrder
 }
 
 export type UserScalarRelationFilter = {
@@ -955,6 +1049,10 @@ export type UserCreateWithoutPreferencesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -988,6 +1086,10 @@ export type UserUncheckedCreateWithoutPreferencesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1037,6 +1139,10 @@ export type UserUpdateWithoutPreferencesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1070,6 +1176,10 @@ export type UserUncheckedUpdateWithoutPreferencesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1103,6 +1213,10 @@ export type UserCreateWithoutSessionsInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   preferences?: Prisma.UserPreferenceCreateNestedOneWithoutUserInput
@@ -1136,6 +1250,10 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   preferences?: Prisma.UserPreferenceUncheckedCreateNestedOneWithoutUserInput
@@ -1185,6 +1303,10 @@ export type UserUpdateWithoutSessionsInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preferences?: Prisma.UserPreferenceUpdateOneWithoutUserNestedInput
@@ -1218,6 +1340,10 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preferences?: Prisma.UserPreferenceUncheckedUpdateOneWithoutUserNestedInput
@@ -1251,6 +1377,10 @@ export type UserCreateWithoutFoldersInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1284,6 +1414,10 @@ export type UserUncheckedCreateWithoutFoldersInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1333,6 +1467,10 @@ export type UserUpdateWithoutFoldersInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1366,6 +1504,10 @@ export type UserUncheckedUpdateWithoutFoldersInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1399,6 +1541,10 @@ export type UserCreateWithoutFilesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1432,6 +1578,10 @@ export type UserUncheckedCreateWithoutFilesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1481,6 +1631,10 @@ export type UserUpdateWithoutFilesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1514,6 +1668,10 @@ export type UserUncheckedUpdateWithoutFilesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1547,6 +1705,10 @@ export type UserCreateWithoutFileVersionsInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1580,6 +1742,10 @@ export type UserUncheckedCreateWithoutFileVersionsInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1629,6 +1795,10 @@ export type UserUpdateWithoutFileVersionsInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1662,6 +1832,10 @@ export type UserUncheckedUpdateWithoutFileVersionsInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1695,6 +1869,10 @@ export type UserCreateWithoutFavoriteFilesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1728,6 +1906,10 @@ export type UserUncheckedCreateWithoutFavoriteFilesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1777,6 +1959,10 @@ export type UserUpdateWithoutFavoriteFilesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1810,6 +1996,10 @@ export type UserUncheckedUpdateWithoutFavoriteFilesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1843,6 +2033,10 @@ export type UserCreateWithoutFavoriteFoldersInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1876,6 +2070,10 @@ export type UserUncheckedCreateWithoutFavoriteFoldersInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1925,6 +2123,10 @@ export type UserUpdateWithoutFavoriteFoldersInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1958,6 +2160,10 @@ export type UserUncheckedUpdateWithoutFavoriteFoldersInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1991,6 +2197,10 @@ export type UserCreateWithoutRecentFilesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2024,6 +2234,10 @@ export type UserUncheckedCreateWithoutRecentFilesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2073,6 +2287,10 @@ export type UserUpdateWithoutRecentFilesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2106,6 +2324,10 @@ export type UserUncheckedUpdateWithoutRecentFilesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2139,6 +2361,10 @@ export type UserCreateWithoutRecentFoldersInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2172,6 +2398,10 @@ export type UserUncheckedCreateWithoutRecentFoldersInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2221,6 +2451,10 @@ export type UserUpdateWithoutRecentFoldersInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2254,6 +2488,10 @@ export type UserUncheckedUpdateWithoutRecentFoldersInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2287,6 +2525,10 @@ export type UserCreateWithoutShareLinksInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2320,6 +2562,10 @@ export type UserUncheckedCreateWithoutShareLinksInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2369,6 +2615,10 @@ export type UserUpdateWithoutShareLinksInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2402,6 +2652,10 @@ export type UserUncheckedUpdateWithoutShareLinksInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2435,6 +2689,10 @@ export type UserCreateWithoutRestoreReconciliationRunsInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2468,6 +2726,10 @@ export type UserUncheckedCreateWithoutRestoreReconciliationRunsInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2517,6 +2779,10 @@ export type UserUpdateWithoutRestoreReconciliationRunsInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2550,6 +2816,10 @@ export type UserUncheckedUpdateWithoutRestoreReconciliationRunsInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2583,6 +2853,10 @@ export type UserCreateWithoutZipArchivesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2616,6 +2890,10 @@ export type UserUncheckedCreateWithoutZipArchivesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2665,6 +2943,10 @@ export type UserUpdateWithoutZipArchivesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2698,6 +2980,10 @@ export type UserUncheckedUpdateWithoutZipArchivesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2731,6 +3017,10 @@ export type UserCreateWithoutStorageMutationsInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2764,6 +3054,10 @@ export type UserUncheckedCreateWithoutStorageMutationsInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2813,6 +3107,10 @@ export type UserUpdateWithoutStorageMutationsInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2846,6 +3144,10 @@ export type UserUncheckedUpdateWithoutStorageMutationsInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2879,6 +3181,10 @@ export type UserCreateWithoutTrashEntriesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2912,6 +3218,10 @@ export type UserUncheckedCreateWithoutTrashEntriesInput = {
   temporaryPasswordIssuedByUserId?: string | null
   storageLimitBytes?: bigint | number | null
   committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2961,6 +3271,10 @@ export type UserUpdateWithoutTrashEntriesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2994,6 +3308,10 @@ export type UserUncheckedUpdateWithoutTrashEntriesInput = {
   temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
   committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -3166,6 +3484,10 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   temporaryPasswordIssuedByUserId?: boolean
   storageLimitBytes?: boolean
   committedStorageBytes?: boolean
+  lockedPinHash?: boolean
+  lockedPinFailures?: boolean
+  lockedPinRetryAt?: boolean
+  lockedPinClearedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
@@ -3201,6 +3523,10 @@ export type UserSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   temporaryPasswordIssuedByUserId?: boolean
   storageLimitBytes?: boolean
   committedStorageBytes?: boolean
+  lockedPinHash?: boolean
+  lockedPinFailures?: boolean
+  lockedPinRetryAt?: boolean
+  lockedPinClearedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["user"]>
@@ -3221,6 +3547,10 @@ export type UserSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   temporaryPasswordIssuedByUserId?: boolean
   storageLimitBytes?: boolean
   committedStorageBytes?: boolean
+  lockedPinHash?: boolean
+  lockedPinFailures?: boolean
+  lockedPinRetryAt?: boolean
+  lockedPinClearedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["user"]>
@@ -3241,11 +3571,15 @@ export type UserSelectScalar = {
   temporaryPasswordIssuedByUserId?: boolean
   storageLimitBytes?: boolean
   committedStorageBytes?: boolean
+  lockedPinHash?: boolean
+  lockedPinFailures?: boolean
+  lockedPinRetryAt?: boolean
+  lockedPinClearedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "storageId" | "displayName" | "avatarUrl" | "passwordHash" | "oidcIssuer" | "oidcSubject" | "isOwner" | "isAdmin" | "passwordChangeRequiredAt" | "temporaryPasswordIssuedAt" | "temporaryPasswordIssuedByUserId" | "storageLimitBytes" | "committedStorageBytes" | "createdAt" | "updatedAt", ExtArgs["result"]["user"]>
+export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "storageId" | "displayName" | "avatarUrl" | "passwordHash" | "oidcIssuer" | "oidcSubject" | "isOwner" | "isAdmin" | "passwordChangeRequiredAt" | "temporaryPasswordIssuedAt" | "temporaryPasswordIssuedByUserId" | "storageLimitBytes" | "committedStorageBytes" | "lockedPinHash" | "lockedPinFailures" | "lockedPinRetryAt" | "lockedPinClearedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["user"]>
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   preferences?: boolean | Prisma.User$preferencesArgs<ExtArgs>
@@ -3303,6 +3637,19 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     temporaryPasswordIssuedByUserId: string | null
     storageLimitBytes: bigint | null
     committedStorageBytes: bigint | null
+    /**
+     * The Locked PIN, hashed like a password. Null until the person sets one.
+     */
+    lockedPinHash: string | null
+    /**
+     * Wrong PINs and passwords since the last right one, counted per person.
+     */
+    lockedPinFailures: number
+    lockedPinRetryAt: Date | null
+    /**
+     * When the owner last cleared this person's PIN, so they can be told.
+     */
+    lockedPinClearedAt: Date | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["user"]>
@@ -3757,6 +4104,10 @@ export interface UserFieldRefs {
   readonly temporaryPasswordIssuedByUserId: Prisma.FieldRef<"User", 'String'>
   readonly storageLimitBytes: Prisma.FieldRef<"User", 'BigInt'>
   readonly committedStorageBytes: Prisma.FieldRef<"User", 'BigInt'>
+  readonly lockedPinHash: Prisma.FieldRef<"User", 'String'>
+  readonly lockedPinFailures: Prisma.FieldRef<"User", 'Int'>
+  readonly lockedPinRetryAt: Prisma.FieldRef<"User", 'DateTime'>
+  readonly lockedPinClearedAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"User", 'DateTime'>
 }

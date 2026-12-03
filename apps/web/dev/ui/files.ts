@@ -1,5 +1,5 @@
-import type { Hono } from "hono";
-import type { PreviewEnv } from "./state";
+import type { Context, Hono } from "hono";
+import type { File, Folder, PreviewEnv } from "./state";
 import { z } from "zod";
 import { jsonBody } from "./request";
 import {
@@ -20,6 +20,7 @@ import {
   createFolder,
 } from "./mutations";
 import { byteResponse, sampleBytes } from "./media";
+import { assertLockedOpen } from "./locked";
 
 export function mountFiles(app: Hono<PreviewEnv>) {
   app.post("/api/files/folders", async (c) => {
@@ -45,7 +46,9 @@ export function mountFiles(app: Hono<PreviewEnv>) {
       folders: c.var.state.folders
         .filter(
           (f) =>
-            f.ownerUserId === c.var.state.userId && !isDeleted(c.var.state, f),
+            f.ownerUserId === c.var.state.userId &&
+            !f.locked &&
+            !isDeleted(c.var.state, f),
         )
         .map((f) => ({
           ...publicFolder(f),
@@ -57,6 +60,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
   app.post("/api/files/folders/:id/appearance", async (c) => {
     const body = await jsonBody(c.req.raw);
     const folder = owned(c.var.state, folderOf(c.var.state, c.req.param("id")));
+    assertLockedOpen(c.var.state, folder);
     folder.color = z
       .string()
       .nullable()
@@ -131,14 +135,15 @@ export function mountFiles(app: Hono<PreviewEnv>) {
     if (!move) throw new PreviewError(404, "Move not found.");
     return c.json(move);
   });
-  app.post("/api/files/trash/clear", (c) => {
+  // Locked's trash empties alone, and the main one leaves Locked be.
+  const clearTrash = (c: Context<PreviewEnv>, locked: boolean) => {
     const state = c.var.state;
-    const files = state.files.filter(
-      (f) => f.ownerUserId === state.userId && isDeleted(state, f),
-    );
-    const folders = state.folders.filter(
-      (f) => f.ownerUserId === state.userId && isDeleted(state, f),
-    );
+    const inTrash = (item: File | Folder) =>
+      item.ownerUserId === state.userId &&
+      (item.locked ?? false) === locked &&
+      isDeleted(state, item);
+    const files = state.files.filter(inTrash);
+    const folders = state.folders.filter(inTrash);
     const ids = new Set([...files, ...folders].map((i) => i.id));
     state.files = state.files.filter((f) => !ids.has(f.id));
     state.folders = state.folders.filter((f) => !ids.has(f.id));
@@ -162,12 +167,18 @@ export function mountFiles(app: Hono<PreviewEnv>) {
       },
       202,
     );
+  };
+  app.post("/api/files/trash/clear", (c) => clearTrash(c, false));
+  app.post("/api/locked/trash/clear", (c) => {
+    assertLockedOpen(c.var.state, { locked: true });
+    return clearTrash(c, true);
   });
   app.get("/api/files/files/:id/:action", async (c) => {
     const state = c.var.state;
     const file = owned(state, fileOf(state, c.req.param("id")));
     if (isDeleted(state, file))
       throw new PreviewError(404, "File is in Trash.");
+    assertLockedOpen(state, file);
     const action = c.req.param("action");
     if (action === "derivative")
       return c.json({ status: previewStatus(state, file.id) });

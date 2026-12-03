@@ -4,9 +4,15 @@ export { StorageMutationConflictError } from "./storage-mutation-conflict";
 // fallow-ignore-file code-duplication
 import { createHash, randomUUID } from "node:crypto";
 
+import {
+  hideLockedPaths,
+  LOCKED_FOLDER_NAME,
+} from "@staaash/config/file-names";
+
 import { Prisma, getPrisma } from "./client";
 import {
   appendStorageChanges,
+  forgetLockedItems,
   readStorageItemSnapshot,
 } from "./storage-changes";
 import {
@@ -219,6 +225,8 @@ export type StorageMetadataOperation =
         ownerUserId: string;
         parentId: string | null;
         name: string;
+        /** Only for the Locked top folder. */
+        isLockedRoot?: boolean;
       };
     }
   | {
@@ -245,6 +253,8 @@ export type StorageMetadataOperation =
         storageRootKey: string | null;
         treeManifestDigest?: string | null;
         layoutVersion: "legacy" | "isolated";
+        /** Trashed from Locked; older intents leave it out. */
+        locked?: boolean;
       };
     }
   | {
@@ -2483,12 +2493,13 @@ export const commitStorageMutationMetadata = async <T>({
         changeFeedEntities,
       );
       const result = await callback(tx);
-      await appendStorageChanges(tx, {
+      const enteredLocked = await appendStorageChanges(tx, {
         mutationId,
         ownerUserId,
         before,
         only: changeFeedEntities,
       });
+      if (enteredLocked) await forgetLockedItems(tx, ownerUserId);
       const durableResult = resultJson?.(result);
       const updated = await tx.storageMutation.updateMany({
         where: {
@@ -3425,8 +3436,10 @@ export const getStorageMutationHealth = async (
       },
     }),
   ]);
+  // Owners see the area and the item's own name, except inside Locked.
   const safeLabel = (storageKey: string) => {
     const parts = storageKey.split("/");
+    if (parts.includes(LOCKED_FOLDER_NAME)) return `${parts[0]}/…/Locked item`;
     return parts.length <= 2 ? storageKey : `${parts[0]}/…/${parts.at(-1)}`;
   };
   return {
@@ -3447,7 +3460,7 @@ export const getStorageMutationHealth = async (
       ownerUserId: mutation.ownerUserId,
       createdAt: mutation.createdAt,
       ageMs: now.getTime() - mutation.createdAt.getTime(),
-      lastError: mutation.lastError,
+      lastError: mutation.lastError && hideLockedPaths(mutation.lastError),
       canRetryNow:
         mutation.leaseOwner === null &&
         (mutation.status === "retrying" || mutation.status === "finalizing"),

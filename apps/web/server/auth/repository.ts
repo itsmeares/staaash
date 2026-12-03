@@ -83,6 +83,7 @@ type SavePreferencesParams = {
   showUpdateNotifications?: boolean;
   showFolderPreviews?: boolean;
   showPinsInSidebar?: boolean;
+  showLockedInSidebar?: boolean;
   startPage?: string;
   defaultView?: string;
   clockFormat?: string;
@@ -206,6 +207,7 @@ const toAuthUser = (
         showUpdateNotifications: user.preferences.showUpdateNotifications,
         showFolderPreviews: user.preferences.showFolderPreviews,
         showPinsInSidebar: user.preferences.showPinsInSidebar,
+        showLockedInSidebar: user.preferences.showLockedInSidebar,
         startPage: user.preferences.startPage,
         defaultView: user.preferences.defaultView,
         clockFormat: user.preferences.clockFormat,
@@ -242,6 +244,7 @@ const toAuthSession = (
         noEnd: session.keyNoEnd,
       }
     : null,
+  lockedUntil: session.lockedUntil,
   createdAt: session.createdAt,
   updatedAt: session.updatedAt,
   user: toAuthUser(session.user),
@@ -716,6 +719,7 @@ const createPrismaAuthRepository = (
             "showUpdateNotifications",
             "showFolderPreviews",
             "showPinsInSidebar",
+            "showLockedInSidebar",
             "startPage",
             "defaultView",
             "clockFormat",
@@ -746,6 +750,7 @@ const createPrismaAuthRepository = (
         showUpdateNotifications: pref.showUpdateNotifications,
         showFolderPreviews: pref.showFolderPreviews,
         showPinsInSidebar: pref.showPinsInSidebar,
+        showLockedInSidebar: pref.showLockedInSidebar,
         startPage: pref.startPage,
         defaultView: pref.defaultView,
         clockFormat: pref.clockFormat,

@@ -19,6 +19,7 @@ export async function getSearchPage(
     kind,
     usableOnly = false,
     withinFolderId,
+    locked = false,
   }: {
     offset?: number;
     limit?: number;
@@ -26,6 +27,8 @@ export async function getSearchPage(
     usableOnly?: boolean;
     /** Only what is inside this folder, not the folder itself. */
     withinFolderId?: string;
+    /** Search Locked instead of everything outside it. */
+    locked?: boolean;
   } = {},
 ) {
   const { words, phrases } = splitSearchWords(text);
@@ -53,7 +56,7 @@ export async function getSearchPage(
       FROM "Folder" f WHERE f."ownerUserId" = ${userId} AND f."deletedAt" IS NULL
       AND (f."isFilesRoot" OR NOT EXISTS (SELECT 1 FROM "Folder" parent WHERE parent.id = f."parentId" AND parent."ownerUserId" = ${userId} AND parent."deletedAt" IS NULL))
       UNION ALL
-      SELECT child.id, paths.path || ' / ' || child.name, visited || child.id
+      SELECT child.id, CASE WHEN child."isLockedRoot" THEN 'Locked' ELSE paths.path || ' / ' || child.name END, visited || child.id
       FROM paths JOIN "Folder" child ON child."parentId" = paths.id
       WHERE child."ownerUserId" = ${userId} AND child."deletedAt" IS NULL AND NOT child.id = ANY(visited)
     ), path_matches(id) AS (
@@ -91,11 +94,14 @@ export async function getSearchPage(
       SELECT f.id, 'folder'::text AS kind, f.name, COALESCE(p.path, 'Files / ' || f.name) AS path, f."updatedAt" AS updated, f."parentId" AS parent, NULL::real AS score
       FROM "Folder" f LEFT JOIN paths p ON p.id = f.id
       WHERE ${kind !== "file"} AND f."ownerUserId" = ${userId} AND NOT f."isFilesRoot" AND f."deletedAt" IS NULL
+        AND NOT f."isLockedRoot" AND f.locked = ${locked}
       UNION ALL
       SELECT f.id, 'file', f."originalName", COALESCE(p.path, 'Files') || ' / ' || f."originalName", f."updatedAt", f."folderId", t.score
       FROM (SELECT id FROM file_ids UNION SELECT id FROM text_ids) selected JOIN "File" f ON f.id = selected.id
       LEFT JOIN text_ids t ON t.id = f.id LEFT JOIN paths p ON p.id = f."folderId"
+      LEFT JOIN "Folder" parent ON parent.id = f."folderId"
       WHERE ${kind !== "folder"} AND f."ownerUserId" = ${userId} AND f."deletedAt" IS NULL AND f."storageStatus" = 'available'
+        AND COALESCE(parent.locked, FALSE) = ${locked}
     ), normalized AS MATERIALIZED (
       SELECT *, staaash_list_search_text(name) AS n, staaash_list_search_text(path) AS p FROM candidates
     ), ranked AS (

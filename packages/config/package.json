@@ -42,6 +42,10 @@
     "./text": {
       "types": "./dist/text.d.ts",
       "default": "./dist/text.js"
+    },
+    "./file-names": {
+      "types": "./dist/file-names.d.ts",
+      "default": "./dist/file-names.js"
     }
   },
   "types": "./dist/index.d.ts",

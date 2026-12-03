@@ -45,7 +45,14 @@ const item = (
   id: string,
   ownerUserId = "alice",
   deletedAt: Date | null = null,
-) => ({ id, ownerUserId, deletedAt, sizeBytes: 10n });
+) => ({
+  id,
+  ownerUserId,
+  deletedAt,
+  sizeBytes: 10n,
+  locked: false,
+  isLockedRoot: false,
+});
 const request = (ids: string[]) =>
   app.request(
     new Request("http://localhost/api/files/archives", {
@@ -176,6 +183,19 @@ describe("archive selection", () => {
       expect(mocks.schedule).not.toHaveBeenCalled();
     },
   );
+
+  it("says someone else's Locked item is not found, like any of their items", async () => {
+    const theirs = { ...item("theirs", "bob"), locked: true };
+    for (const folders of [[theirs], [{ ...theirs, isLockedRoot: true }]]) {
+      mocks.selection.mockResolvedValue({ files: [item("own")], folders });
+      for (const ids of [["theirs"], ["own", "theirs"]]) {
+        const response = await request(ids);
+        expect(response.status).toBe(404);
+        expect(await response.json()).toMatchObject({ code: "FILE_NOT_FOUND" });
+      }
+    }
+    expect(mocks.archive).not.toHaveBeenCalled();
+  });
 
   it.each(["missing", "deleted-file", "deleted-folder"])(
     "rejects the entire selection for a %s",

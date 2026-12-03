@@ -16,10 +16,13 @@ import {
   DIRECT_UPLOAD_REQUEST_TOO_LARGE_MESSAGE,
   DIRECT_UPLOAD_MAX_REQUEST_BYTES,
 } from "@/lib/upload-limits";
-import { canAccessPrivateNamespace } from "@/server/access";
+import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { authService } from "@/server/auth/service";
 import { createRangeResponseFromPath } from "@/server/downloads/range-response";
-import { requestArchive } from "@/server/files/archive-request";
+import {
+  assertArchiveCurrent,
+  requestArchive,
+} from "@/server/files/archive-request";
 import { getReadableArchiveStatus } from "@/server/files/archive-status";
 import {
   batchMoveRequestSchema,
@@ -40,14 +43,19 @@ import {
 import { toBatchMoveOperationResponse } from "@/server/files/move-operation";
 import { filesService } from "@/server/files/service";
 import type { FilesActor, FolderMutationResult } from "@/server/files/types";
-import { getAccessiblePrivateFile } from "@/server/files/viewer";
+import {
+  getAccessiblePrivateFile,
+  keepLockedOutOfCache,
+} from "@/server/files/viewer";
 import {
   actorOf,
   type AppEnv,
   errorResponses,
   httpError,
+  isLockedOpen,
   requireUser,
   router,
+  type Session,
   storageMutation,
 } from "@/server/http/core";
 import {
@@ -757,7 +765,11 @@ const safePreview = async <T>(message: string, work: () => Promise<T>) => {
 const findOwnFile = async (actor: FilesActor, fileId: string) => {
   const file = await getPrisma().file.findFirst({
     where: { id: fileId, deletedAt: null },
-    select: { ownerUserId: true, mimeType: true },
+    select: {
+      ownerUserId: true,
+      mimeType: true,
+      folder: { select: { locked: true } },
+    },
   });
   if (
     !file ||
@@ -768,7 +780,63 @@ const findOwnFile = async (actor: FilesActor, fileId: string) => {
   ) {
     throw new FilesError("FILE_NOT_FOUND");
   }
+  if (isLockedClosed(actor, { locked: file.folder?.locked ?? false })) {
+    throw new FilesError("LOCKED");
+  }
   return file;
+};
+
+/** Moves that touch Locked stay hidden from keys and devices, which never see it. */
+const hideLockedMoves = async (
+  session: Session,
+  operations: ReturnType<typeof toBatchMoveOperationResponse>[],
+) => {
+  if (!session.deviceName && !session.key) return operations;
+  const ids = operations.flatMap((operation) => [
+    ...(operation.destinationFolderId ? [operation.destinationFolderId] : []),
+    ...(operation.items ?? []).map((item) => item.id),
+  ]);
+  const [files, folders] = await Promise.all([
+    getPrisma().file.findMany({
+      where: {
+        id: { in: ids },
+        OR: [{ folder: { locked: true } }, { trashEntry: { locked: true } }],
+      },
+      select: { id: true },
+    }),
+    getPrisma().folder.findMany({
+      where: {
+        id: { in: ids },
+        OR: [{ locked: true }, { trashEntry: { locked: true } }],
+      },
+      select: { id: true },
+    }),
+  ]);
+  const locked = new Set([...files, ...folders].map((item) => item.id));
+  return operations.filter(
+    (operation) =>
+      !locked.has(operation.destinationFolderId ?? "") &&
+      !(operation.items ?? []).some((item) => locked.has(item.id)),
+  );
+};
+
+/** A zip of Locked items opens only while Locked is open. */
+const assertArchiveAccess = (
+  actor: FilesActor,
+  archive: { userId: string; idsJson: unknown },
+) => {
+  if (
+    !canAccessPrivateNamespace({
+      ...actor,
+      namespaceOwnerUserId: archive.userId,
+    })
+  ) {
+    throw new FilesError("FILE_NOT_FOUND");
+  }
+  const locked =
+    (archive.idsJson as { locked?: unknown } | null)?.locked === true;
+  if (isLockedClosed(actor, { locked })) throw new FilesError("LOCKED");
+  return { locked };
 };
 
 const text = (value: FormDataEntryValue | null) =>
@@ -1105,10 +1173,15 @@ export const filesRoutes = router()
     );
   })
   .openapi(batchMove, async (c) => {
+    const { session } = c.var;
     const { mutationId, operation } = await startBatchMove({
-      ownerUserId: c.var.session.user.id,
+      ownerUserId: session.user.id,
       idempotencyKey: readStorageIdempotencyKey(c.req.raw),
       request: c.req.valid("json"),
+      access: {
+        lockedOpen: isLockedOpen(session),
+        browser: !session.deviceName && !session.key,
+      },
     });
     c.header("X-Storage-Mutation-Id", mutationId);
     return operation.status === "queued" || operation.status === "running"
@@ -1121,13 +1194,16 @@ export const filesRoutes = router()
     });
     c.header("cache-control", "no-store");
     return c.json(
-      mutations
-        .map(toBatchMoveOperationResponse)
-        .filter(
-          (operation) =>
-            operation.status !== "succeeded" ||
-            (operation.response?.failedCount ?? 0) > 0,
-        ),
+      await hideLockedMoves(
+        c.var.session,
+        mutations
+          .map(toBatchMoveOperationResponse)
+          .filter(
+            (operation) =>
+              operation.status !== "succeeded" ||
+              (operation.response?.failedCount ?? 0) > 0,
+          ),
+      ),
       200,
     );
   })
@@ -1145,9 +1221,15 @@ export const filesRoutes = router()
     ) {
       throw httpError(404, "MOVE_NOT_FOUND", "Move operation not found.");
     }
+    const [operation] = await hideLockedMoves(session, [
+      toBatchMoveOperationResponse(mutation),
+    ]);
+    if (!operation) {
+      throw httpError(404, "MOVE_NOT_FOUND", "Move operation not found.");
+    }
     c.header("cache-control", "no-store");
     c.header("X-Storage-Mutation-Id", mutation.id);
-    return c.json(toBatchMoveOperationResponse(mutation), 200);
+    return c.json(operation, 200);
   })
   .openapi(emptyTrash, async (c) => {
     const actor = actorOf(c.var.session);
@@ -1188,14 +1270,7 @@ export const filesRoutes = router()
   .openapi(archiveStatus, async (c) => {
     const archive = await findZipArchiveById(c.req.valid("param").archiveId);
     if (!archive) throw new FilesError("FILE_NOT_FOUND");
-    if (
-      !canAccessPrivateNamespace({
-        ...actorOf(c.var.session),
-        namespaceOwnerUserId: archive.userId,
-      })
-    ) {
-      throw new FilesError("FILE_NOT_FOUND");
-    }
+    assertArchiveAccess(actorOf(c.var.session), archive);
     return c.json(
       {
         status: await getReadableArchiveStatus(archive),
@@ -1217,15 +1292,9 @@ export const filesRoutes = router()
     ) {
       throw new FilesError("FILE_NOT_FOUND");
     }
-    if (
-      !canAccessPrivateNamespace({
-        ...actorOf(c.var.session),
-        namespaceOwnerUserId: archive.userId,
-      })
-    ) {
-      throw new FilesError("FILE_NOT_FOUND");
-    }
+    const { locked } = assertArchiveAccess(actorOf(c.var.session), archive);
     await assertStorageEntityReadable("archive", archive.id);
+    await assertArchiveCurrent(archive, locked);
     const response = await createRangeResponseFromPath(
       c.req.raw,
       getStoragePath(archive.storageKey),
@@ -1234,7 +1303,7 @@ export const filesRoutes = router()
       archive.fileName ?? "staaash-files.zip",
     );
     if (!response) throw new FilesError("FILE_NOT_FOUND");
-    return response;
+    return keepLockedOutOfCache({ locked }, response);
   })
   .openapi(download, (c) =>
     downloadPrivateFile({

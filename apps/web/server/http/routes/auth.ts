@@ -17,6 +17,7 @@ import {
   startOidc,
 } from "@/server/auth/oidc";
 import { resolveSecureCookie } from "@/server/cookie-security";
+import { lockedService } from "@/server/locked/service";
 
 import { canAccessAdminSurface } from "@/server/access";
 import { saveOwnerOnboardingSettings } from "@/server/admin/settings";
@@ -29,7 +30,7 @@ import {
 import { AuthError } from "@/server/auth/errors";
 import { createKey } from "@/server/auth/keys";
 import { authService } from "@/server/auth/service";
-import type { AuthSession } from "@/server/auth/types";
+import type { AuthSession, OidcIdentity } from "@/server/auth/types";
 import {
   buildClearedSessionCookie,
   buildSessionCookie,
@@ -317,6 +318,22 @@ const goToProvider = async (
   return c.redirect(url, 303);
 };
 
+/** Back from the provider on Forgot PIN, as the same person in the same browser. */
+const allowLockedReset = async (
+  c: Context,
+  userId: string,
+  identity: OidcIdentity,
+) => {
+  try {
+    const session = await getRequestSession(sessionToken(c));
+    if (session?.user.id !== userId) throw new AuthError("NOT_SIGNED_IN");
+    await lockedService.allowReset(session, identity);
+  } catch (error) {
+    return failedOidc(c, "/locked", error);
+  }
+  return c.redirect("/locked", 303);
+};
+
 /** Any session, onboarded or not. Onboarding and password changes need it. */
 const anySession = async (token: string | null) => {
   const session = await authService.getSession(token);
@@ -468,6 +485,7 @@ export const authRoutes = router()
     return goToProvider(c, {
       next,
       connectUserId: null,
+      lockedResetUserId: null,
       invite: c.req.query("invite") || null,
     }).catch((error: unknown) => failedOidc(c, "/", error, next));
   })
@@ -478,8 +496,20 @@ export const authRoutes = router()
     return goToProvider(c, {
       next: null,
       connectUserId: session.user.id,
+      lockedResetUserId: null,
       invite: null,
     }).catch((error: unknown) => failedOidc(c, "/settings", error));
+  })
+  // Forgot PIN for an account with no password, a same-origin form post.
+  .post("/api/auth/oidc/locked-reset", requireUser, async (c) => {
+    const { session } = c.var;
+    if (session.deviceName || session.key) throw new AuthError("ACCESS_DENIED");
+    return goToProvider(c, {
+      next: null,
+      connectUserId: null,
+      lockedResetUserId: session.user.id,
+      invite: null,
+    }).catch((error: unknown) => failedOidc(c, "/locked", error));
   })
   .get("/api/auth/oidc/callback", async (c) => {
     const cookie = getCookie(c, OIDC_FLOW_COOKIE_NAME);
@@ -499,6 +529,9 @@ export const authRoutes = router()
     }
     const { identity, flow } = finished;
 
+    if (flow.lockedResetUserId) {
+      return allowLockedReset(c, flow.lockedResetUserId, identity);
+    }
     if (flow.connectUserId) {
       try {
         const session = await getRequestSession(sessionToken(c));

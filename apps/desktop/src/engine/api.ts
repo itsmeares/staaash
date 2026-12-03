@@ -219,6 +219,8 @@ export const createApi = (
       ),
     changes: (after: string) =>
       read(client.api.sync.changes.$get({ query: { after, limit: "1000" } })),
+    lockedIds: (ids: string[]) =>
+      read(client.api.sync.locked.$post({ json: { ids } })),
     createFolder: (parentId: string, name: string) =>
       read(
         client.api.files.folders.$post({ json: { parentId, name } }, write()),

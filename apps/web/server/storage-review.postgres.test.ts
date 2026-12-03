@@ -31,6 +31,7 @@ import {
   markRecoveredNoticeSeen,
   readRecoveredNotice,
   readStorageReview,
+  readStorageReviewSummaries,
   refreshStorageReviewInspection,
   reviewStoppedStorageMutations,
 } from "@staaash/db/storage-review";
@@ -724,6 +725,33 @@ describe("storage review", () => {
       automatic: false,
       byUserId: drive.user.id,
     });
+  });
+
+  it("shows the owner no names from inside Locked", async () => {
+    const drive = await createDrive();
+    // The trigger marks Source and the tree made inside it as Locked.
+    await db.folder.update({
+      where: { id: drive.source.id },
+      data: { isLockedRoot: true },
+    });
+    const stopped = await stopFolderMove(drive, async ({ source, target }) => {
+      await rename(storagePath(source), storagePath(target));
+      await writeFile(storagePath(`${target}/child.bin`), Buffer.from("new"));
+      await writeAt(`${source}/child.bin`, Buffer.from("old"));
+    });
+    await reviewStoppedStorageMutations({ filesRoot: storageRoot() });
+
+    const review = (await readStorageReview(stopped.mutationId))!.review;
+    expect(review.inspection?.itemName).toBe("Locked item");
+    expect(review.inspection?.places.map((place) => place.label)).toEqual(
+      review.inspection?.places.map(() => "Files / … / Locked item"),
+    );
+    const summary = (
+      await readStorageReviewSummaries([stopped.mutationId])
+    ).get(stopped.mutationId);
+    expect(JSON.stringify([review, summary])).not.toMatch(
+      /Tree|child\.bin|Source|Destination/,
+    );
   });
 
   it("undoes a move, keeps the new copy, and ends the change as aborted", async () => {

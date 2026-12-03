@@ -47,6 +47,7 @@ import {
   requireUser,
   router,
 } from "@/server/http/core";
+import { lockedService } from "@/server/locked/service";
 import { getBaseUrl } from "@/server/request";
 import { validator } from "hono/validator";
 
@@ -334,6 +335,10 @@ export const adminRoutes = admin
       temporaryPassword: result.temporaryPassword,
       signInUrl: new URL("/", getBaseUrl(c.req.raw.headers)).toString(),
     });
+  })
+  .post("/users/:userId/locked-pin/clear", async (c) => {
+    await lockedService.clearPin(c.var.session.user.id, c.req.param("userId"));
+    return c.json({ ok: true as const });
   })
   .delete("/users/:userId/sessions", async (c) => {
     await authService.revokeAllUserSessions(

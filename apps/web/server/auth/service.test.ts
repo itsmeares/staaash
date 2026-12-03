@@ -35,6 +35,7 @@ const prefs: UserPreferences = {
   showUpdateNotifications: true,
   showFolderPreviews: true,
   showPinsInSidebar: false,
+  showLockedInSidebar: true,
   startPage: "home",
   defaultView: "list",
   clockFormat: "24h",
