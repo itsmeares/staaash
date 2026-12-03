@@ -30,8 +30,11 @@ and nothing there deletes for good or makes share links.
 ## Locked
 
 Items in a person's Locked folder never reach keys, devices or `/mcp`. Lists,
-search, the sync snapshot and the change feed leave them out, and a request
-that names one answers `403 LOCKED`. An item moved into Locked shows in the
+search, the sync snapshot, move status and the change feed leave them out,
+and a request that names one answers `404 NOT_FOUND`, as for a missing item.
+A browser gets `403 LOCKED` instead, so it can ask for the PIN. Only the batch
+move (`POST /api/files/move`) takes items into Locked without the PIN; the
+single-item moves answer `LOCKED` until Locked is open. An item moved into Locked shows in the
 change feed as `deleted` with `reason: "locked"`. It still exists, so a client
 keeps its copy and does not upload it again. An item moved out of Locked shows
 as `moved` with no previous path. A client that starts over from a snapshot

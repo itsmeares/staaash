@@ -386,7 +386,7 @@ function LockedPinRow({ userId }: { userId: string }) {
     const ok = await confirmAction({
       title: "Clear their Locked PIN?",
       description:
-        "Locked closes for them, and they set a new PIN next time. Their files stay as they are.",
+        "They are signed out in every browser and set a new PIN after signing in. Their files, desktop apps and keys stay as they are.",
       confirmLabel: "Clear PIN",
     });
     if (!ok) return;

@@ -11,6 +11,8 @@ import {
   hashDurableStorageRequest,
   prepareDurableStorageMutationParent,
 } from "@/server/durable-storage-mutation";
+import { isLockedClosed } from "@/server/access";
+import { FilesError } from "@/server/files/errors";
 import { operationStatus } from "@/server/files/move-operation";
 import { filesService } from "@/server/files/service";
 import type {
@@ -39,6 +41,11 @@ const clearTrashRequestHash = (locked: boolean) =>
   hashDurableStorageRequest(
     locked ? { action: "clear_trash", locked } : { action: "clear_trash" },
   );
+
+// Checked before any replay, so a closed Locked never learns of a running one.
+const assertLockedTrashOpen = (actor: ClearTrashActor, locked: boolean) => {
+  if (isLockedClosed(actor, { locked })) throw new FilesError("LOCKED");
+};
 
 const buildClearTrashItems = (
   listing: TrashListing,
@@ -160,6 +167,7 @@ export const clearTrash = async (
   idempotencyKey: string,
   { locked = false }: { locked?: boolean } = {},
 ) => {
+  assertLockedTrashOpen(actor, locked);
   const replay = await findDurableStorageMutationReplay({
     kind: "clear_trash",
     ownerUserId: actor.actorUserId,
@@ -266,6 +274,7 @@ export const startClearTrash = async (
   idempotencyKey: string,
   { locked = false }: { locked?: boolean } = {},
 ) => {
+  assertLockedTrashOpen(actor, locked);
   const requestHash = clearTrashRequestHash(locked);
   const replay = await findDurableStorageMutationReplay(
     {

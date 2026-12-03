@@ -55,6 +55,7 @@ import {
   isLockedOpen,
   requireUser,
   router,
+  type Session,
   storageMutation,
 } from "@/server/http/core";
 import {
@@ -726,6 +727,40 @@ const findOwnFile = async (actor: FilesActor, fileId: string) => {
   return file;
 };
 
+/** Moves that touch Locked stay hidden from keys and devices, which never see it. */
+const hideLockedMoves = async (
+  session: Session,
+  operations: ReturnType<typeof toBatchMoveOperationResponse>[],
+) => {
+  if (!session.deviceName && !session.key) return operations;
+  const ids = operations.flatMap((operation) => [
+    ...(operation.destinationFolderId ? [operation.destinationFolderId] : []),
+    ...(operation.items ?? []).map((item) => item.id),
+  ]);
+  const [files, folders] = await Promise.all([
+    getPrisma().file.findMany({
+      where: {
+        id: { in: ids },
+        OR: [{ folder: { locked: true } }, { trashEntry: { locked: true } }],
+      },
+      select: { id: true },
+    }),
+    getPrisma().folder.findMany({
+      where: {
+        id: { in: ids },
+        OR: [{ locked: true }, { trashEntry: { locked: true } }],
+      },
+      select: { id: true },
+    }),
+  ]);
+  const locked = new Set([...files, ...folders].map((item) => item.id));
+  return operations.filter(
+    (operation) =>
+      !locked.has(operation.destinationFolderId ?? "") &&
+      !(operation.items ?? []).some((item) => locked.has(item.id)),
+  );
+};
+
 /** A zip of Locked items opens only while Locked is open. */
 const assertArchiveAccess = (
   actor: FilesActor,
@@ -1049,13 +1084,16 @@ export const filesRoutes = router()
     });
     c.header("cache-control", "no-store");
     return c.json(
-      mutations
-        .map(toBatchMoveOperationResponse)
-        .filter(
-          (operation) =>
-            operation.status !== "succeeded" ||
-            (operation.response?.failedCount ?? 0) > 0,
-        ),
+      await hideLockedMoves(
+        c.var.session,
+        mutations
+          .map(toBatchMoveOperationResponse)
+          .filter(
+            (operation) =>
+              operation.status !== "succeeded" ||
+              (operation.response?.failedCount ?? 0) > 0,
+          ),
+      ),
       200,
     );
   })
@@ -1073,9 +1111,15 @@ export const filesRoutes = router()
     ) {
       throw httpError(404, "MOVE_NOT_FOUND", "Move operation not found.");
     }
+    const [operation] = await hideLockedMoves(session, [
+      toBatchMoveOperationResponse(mutation),
+    ]);
+    if (!operation) {
+      throw httpError(404, "MOVE_NOT_FOUND", "Move operation not found.");
+    }
     c.header("cache-control", "no-store");
     c.header("X-Storage-Mutation-Id", mutation.id);
-    return c.json(toBatchMoveOperationResponse(mutation), 200);
+    return c.json(operation, 200);
   })
   .openapi(emptyTrash, async (c) => {
     const actor = actorOf(c.var.session);

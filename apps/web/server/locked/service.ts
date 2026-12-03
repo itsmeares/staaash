@@ -143,12 +143,12 @@ const openFor = async (sessionId: string, now: Date) => {
  * A new PIN closes Locked everywhere else this person is signed in, and ends
  * any Forgot PIN window there, so it can't replace the new PIN.
  */
-const closeOtherBrowsers = (userId: string, keepSessionId: string | null) =>
+const closeOtherBrowsers = (userId: string, keepSessionId: string) =>
   getPrisma().session.updateMany({
     where: {
       userId,
       OR: [{ lockedUntil: { not: null } }, { lockedResetUntil: { not: null } }],
-      ...(keepSessionId ? { id: { not: keepSessionId } } : {}),
+      id: { not: keepSessionId },
     },
     data: { lockedUntil: null, lockedResetUntil: null },
   });
@@ -323,6 +323,8 @@ export const lockedService = {
   /**
    * The owner's way back in for a member who can't reset alone. Their files
    * stay as they are; they set a new PIN and are told the owner cleared it.
+   * Their browsers are signed out, so only someone who signs in again can
+   * pick that PIN. Desktop devices and keys never open Locked, so they stay.
    */
   async clearPin(ownerUserId: string, targetUserId: string, now = new Date()) {
     // Your own PIN resets on Forgot PIN, so someone at your open browser
@@ -333,15 +335,20 @@ export const lockedService = {
       select: { id: true },
     });
     if (!target) throw new AuthError("USER_NOT_FOUND");
-    await getPrisma().user.update({
-      where: { id: targetUserId },
-      data: {
-        lockedPinHash: null,
-        lockedPinFailures: 0,
-        lockedPinRetryAt: null,
-        lockedPinClearedAt: now,
-      },
-    });
-    await closeOtherBrowsers(targetUserId, null);
+    await getPrisma().$transaction([
+      getPrisma().user.update({
+        where: { id: targetUserId },
+        data: {
+          lockedPinHash: null,
+          lockedPinFailures: 0,
+          lockedPinRetryAt: null,
+          lockedPinClearedAt: now,
+        },
+      }),
+      getPrisma().session.updateMany({
+        where: { userId: targetUserId, deviceName: null, revokedAt: null },
+        data: { revokedAt: now, lockedUntil: null, lockedResetUntil: null },
+      }),
+    ]);
   },
 };

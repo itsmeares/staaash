@@ -4,6 +4,11 @@ export { StorageMutationConflictError } from "./storage-mutation-conflict";
 // fallow-ignore-file code-duplication
 import { createHash, randomUUID } from "node:crypto";
 
+import {
+  hideLockedPaths,
+  LOCKED_FOLDER_NAME,
+} from "@staaash/config/file-names";
+
 import { Prisma, getPrisma } from "./client";
 import {
   appendStorageChanges,
@@ -3363,8 +3368,10 @@ export const getStorageMutationHealth = async (
       },
     }),
   ]);
+  // Owners see the area and the item's own name, except inside Locked.
   const safeLabel = (storageKey: string) => {
     const parts = storageKey.split("/");
+    if (parts.includes(LOCKED_FOLDER_NAME)) return `${parts[0]}/…/Locked item`;
     return parts.length <= 2 ? storageKey : `${parts[0]}/…/${parts.at(-1)}`;
   };
   return {
@@ -3385,7 +3392,7 @@ export const getStorageMutationHealth = async (
       ownerUserId: mutation.ownerUserId,
       createdAt: mutation.createdAt,
       ageMs: now.getTime() - mutation.createdAt.getTime(),
-      lastError: mutation.lastError,
+      lastError: mutation.lastError && hideLockedPaths(mutation.lastError),
       canRetryNow:
         mutation.leaseOwner === null &&
         (mutation.status === "retrying" || mutation.status === "finalizing"),

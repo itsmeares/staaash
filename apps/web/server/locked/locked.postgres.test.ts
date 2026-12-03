@@ -14,8 +14,10 @@ import { env, type OidcEnv } from "@/lib/env";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { authCrypto } from "../auth/crypto";
 import { getRequestSession } from "../auth/guards";
+import { createKey } from "../auth/keys";
 import { authService } from "../auth/service";
 import { SESSION_COOKIE_NAME } from "../auth/session";
+import { clearTrash, startClearTrash } from "../files/clear-trash";
 import { createFilesService } from "../files/service";
 import type { TrashListing } from "../files/types";
 import { app } from "../http/app";
@@ -178,6 +180,18 @@ it("marks everything under Locked, and only that, as it moves in and out", async
     "Files:false",
     "Inner:false",
     "Outer:false",
+  ]);
+
+  // Only the tree sets the mark; a direct write keeps it.
+  await db.folder.updateMany({
+    where: { id: { in: [secret.id, outer.id] } },
+    data: { locked: false },
+  });
+  await db.folder.update({ where: { id: inner.id }, data: { locked: true } });
+  expect(await lockedOf(secret.id, outer.id, inner.id)).toEqual([
+    "Inner:false",
+    "Outer:false",
+    "Secret:true",
   ]);
 });
 
@@ -394,7 +408,7 @@ it("waits after five wrong tries, even when tries arrive together", async () => 
 });
 
 it("never opens Locked for a desktop device or a key", async () => {
-  const { session } = await lockedDrive();
+  const { session, user, file } = await lockedDrive();
   const browser = await session();
   const future = new Date(Date.now() + 60_000);
   expect(isLockedOpen({ ...browser, lockedUntil: future })).toBe(true);
@@ -404,6 +418,34 @@ it("never opens Locked for a desktop device or a key", async () => {
   await expect(
     lockedService.unlock({ ...browser, deviceName: "Laptop" }, PIN),
   ).rejects.toMatchObject({ code: "LOCKED_BROWSER_ONLY" });
+
+  // A key can't tell a Locked item from a missing one.
+  const { token } = await createKey(user.id, {
+    name: "Script",
+    use: "script",
+    readOnly: false,
+    folderId: null,
+    endsInDays: null,
+  });
+  const trash = async (fileId: string) => {
+    const response = await app.request(
+      `http://localhost:3000/api/files/files/${fileId}/trash`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          host: "localhost:3000",
+          "idempotency-key": randomUUID(),
+        },
+      },
+    );
+    return { status: response.status, ...((await response.json()) as object) };
+  };
+  expect(await trash(file.id)).toMatchObject({
+    status: 404,
+    code: "NOT_FOUND",
+  });
+  expect(await trash(randomUUID())).toMatchObject({ status: 404 });
 });
 
 it("closes after 15 quiet minutes, and a click keeps it open", async () => {
@@ -551,23 +593,73 @@ it("keeps Locked's trash apart and restores into Locked when the old folder is g
   ).toEqual({ folderId: lockedRoot.id, deletedAt: null });
 });
 
-it("lets the owner clear a member's PIN, and the member sees when", async () => {
+it("keeps names out of the change feed when Locked's trash empties", async () => {
+  const { secret, actor } = await lockedDrive();
+  const id = actor.actorUserId;
+  const inner = await db.folder.create({
+    data: { ownerUserId: id, name: "Diary", parentId: secret.id },
+  });
+  await mkdir(getStoragePath(`files/${id}/.staaash-locked/Secret/Diary`));
+  await placeFile(
+    id,
+    inner.id,
+    `files/${id}/.staaash-locked/Secret/Diary/day.txt`,
+  );
+  const open = { ...actor, lockedOpen: true };
+  // Trashed on its own first, so purging Secret leaves Diary with no parent.
+  await service.trashFolder({ ...open, folderId: inner.id });
+  await service.trashFolder({ ...open, folderId: secret.id });
+  const cursor = await currentStorageChangeCursor(db);
+
+  const key = randomUUID();
+  await clearTrash(open, key, { locked: true });
+  // A closed browser learns nothing from replaying it.
+  await expect(
+    startClearTrash(actor, key, { locked: true }),
+  ).rejects.toMatchObject({ code: "LOCKED" });
+
+  expect(
+    await db.folder.count({ where: { id: { in: [inner.id, secret.id] } } }),
+  ).toBe(0);
+  expect(await changesFor(id, cursor)).toEqual([]);
+});
+
+it("lets the owner clear a member's PIN, signs their browsers out, and they see when", async () => {
   const { user, session, call } = await lockedDrive();
+  const device = await db.session.create({
+    data: {
+      userId: user.id,
+      tokenHash: randomUUID(),
+      expiresAt: new Date(Date.now() + 86_400_000),
+      deviceName: "Laptop",
+    },
+  });
   const clearedAt = new Date();
   await lockedService.clearPin(randomUUID(), user.id, clearedAt);
 
-  const state = await lockedService.state(await session());
-  expect(state).toMatchObject({
+  // Someone at an old open browser can't pick the new PIN.
+  expect(await session()).toBeNull();
+  expect(
+    (await call("/api/locked/pin", "POST", { pin: "975310" })).status,
+  ).toBe(401);
+  expect(
+    await db.session.findUniqueOrThrow({
+      where: { id: device.id },
+      select: { revokedAt: true },
+    }),
+  ).toEqual({ revokedAt: null });
+  // The files stay.
+  expect(await db.file.count({ where: { ownerUserId: user.id } })).toBe(1);
+
+  const { sessionToken } = await authService.createSession(user.id, {});
+  const fresh = async () => (await getRequestSession(sessionToken))!;
+  expect(await lockedService.state(await fresh())).toMatchObject({
     hasPin: false,
     open: false,
     clearedAt: clearedAt.toISOString(),
   });
-  // The files stay.
-  expect(await db.file.count({ where: { ownerUserId: user.id } })).toBe(1);
-  expect(
-    (await call("/api/locked/pin", "POST", { pin: "975310" })).status,
-  ).toBe(200);
-  expect(await lockedService.state(await session())).toMatchObject({
+  await lockedService.setPin(await fresh(), "975310");
+  expect(await lockedService.state(await fresh())).toMatchObject({
     hasPin: true,
     open: true,
     clearedAt: null,
@@ -751,4 +843,116 @@ it("tells a backup which of its ids are now in Locked, and nothing about anyone 
   expect(((await response.json()) as { ids: string[] }).ids.sort()).toEqual(
     [mine.secret.id, mine.file.id].sort(),
   );
+});
+
+/**
+ * Every list, search, feed and admin page, read while Locked is closed,
+ * leaves out what is inside it. A new list that forgets Locked fails here.
+ */
+it("never shows a Locked name or id outside Locked", async () => {
+  const { user, root, lockedRoot, call, actor } = await lockedDrive();
+  const tag = randomUUID().slice(0, 8);
+  const hidden = (
+    await service.createFolder({
+      ...actor,
+      lockedOpen: true,
+      parentId: lockedRoot.id,
+      name: `canary-folder-${tag}`,
+    })
+  ).folder;
+  const file = await placeFile(
+    user.id,
+    hidden.id,
+    `files/${user.id}/.staaash-locked/canary-folder-${tag}/canary-file-${tag}.txt`,
+  );
+  await placeFile(user.id, root.id, `files/${user.id}/visible-${tag}.txt`);
+  expect((await call("/api/locked/lock", "POST")).status).toBe(200);
+
+  const { token } = await createKey(user.id, {
+    name: "Script",
+    use: "script",
+    readOnly: true,
+    folderId: null,
+    endsInDays: null,
+  });
+  const owner = await db.user.create({
+    data: {
+      email: `${randomUUID()}@locked.test`,
+      storageId: randomUUID(),
+      isOwner: true,
+      preferences: { create: { onboardingCompletedAt: new Date() } },
+    },
+  });
+  const { sessionToken: ownerToken } = await authService.createSession(
+    owner.id,
+    {},
+  );
+  const as =
+    (headers: Record<string, string>) => (path: string, body?: object) =>
+      app.request(`http://localhost:3000${path}`, {
+        method: body ? "POST" : "GET",
+        headers: {
+          host: "localhost:3000",
+          origin: "http://localhost:3000",
+          "content-type": "application/json",
+          ...headers,
+        },
+        body: body && JSON.stringify(body),
+      });
+  const browser = (path: string, body?: object) =>
+    call(path, body ? "POST" : "GET", body);
+  const key = as({ authorization: `Bearer ${token}` });
+  const admin = as({ cookie: `${SESSION_COOKIE_NAME}=${ownerToken}` });
+  const list = { query: {} };
+  const reads: [string, typeof browser, string, object?][] = [
+    ["browser", browser, "/api/views/shell"],
+    ["browser", browser, "/api/views/home"],
+    ["browser", browser, "/api/views/files"],
+    ["browser", browser, `/api/views/files/${root.id}`],
+    ["browser", browser, `/api/views/files/${root.id}/batch`, list],
+    ["browser", browser, `/api/views/files/${root.id}/selection`, list],
+    ["browser", browser, "/api/views/recovered-notice"],
+    ["browser", browser, "/api/views/settings"],
+    ["browser", browser, "/api/views/favorites", list],
+    ["browser", browser, "/api/views/recent/activity", list],
+    ["browser", browser, "/api/views/recent/added", list],
+    ["browser", browser, "/api/views/trash", list],
+    ["browser", browser, "/api/views/shares/live", list],
+    ["browser", browser, "/api/views/shares/off", list],
+    ["browser", browser, `/api/views/search?q=${tag}`],
+    ["browser", browser, `/api/search?q=${tag}`],
+    ["browser", browser, "/api/search"],
+    ["browser", browser, "/api/files/folders/tree"],
+    ["browser", browser, "/api/files/move"],
+    ["key", key, `/api/search?q=${tag}`],
+    ["key", key, "/api/files/folders/tree"],
+    ["key", key, "/api/files/move"],
+    ["key", key, "/api/sync/snapshot"],
+    ["key", key, "/api/sync/changes?after=0"],
+    ["owner", admin, "/api/views/admin/overview"],
+    ["owner", admin, "/api/views/admin/maintenance"],
+    ["owner", admin, "/api/views/admin/users"],
+    ["owner", admin, `/api/views/admin/users/${user.id}`],
+    ["owner", admin, "/api/views/admin/jobs"],
+  ];
+  const secrets = [
+    `canary-folder-${tag}`,
+    `canary-file-${tag}`,
+    hidden.id,
+    file.id,
+  ];
+  let sawVisible = false;
+  for (const [who, request, path, body] of reads) {
+    const response = await request(path, body);
+    const text = await response.text();
+    expect(`${who} ${path} ${response.status}`).toBe(`${who} ${path} 200`);
+    for (const secret of secrets) {
+      expect(text.includes(secret), `${who} ${path} shows ${secret}`).toBe(
+        false,
+      );
+    }
+    sawVisible ||= text.includes(`visible-${tag}`);
+  }
+  // The crawl reads real lists, so the file outside Locked does show.
+  expect(sawVisible).toBe(true);
 });

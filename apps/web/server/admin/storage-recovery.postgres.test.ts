@@ -53,3 +53,40 @@ it("finds a selected recovery beyond the health preview and drops it once finish
     (await getStorageMutationHealth(new Date(), selectedId)).active,
   ).toEqual([]);
 });
+
+it("shows no names from inside Locked on a stuck change", async () => {
+  const db = getPrisma();
+  const owner = await db.user.create({
+    data: {
+      email: `${randomUUID()}@recovery.test`,
+      storageId: randomUUID(),
+      passwordHash: "test-only",
+    },
+  });
+  const id = randomUUID();
+  const secret = `files/${owner.storageId}/.staaash-locked/Tax return.pdf`;
+  await db.storageMutation.create({
+    data: {
+      id,
+      ownerUserId: owner.id,
+      kind: "file_move",
+      status: "recovery_required",
+      intentJson: {},
+      lastError: `ENOENT: no such file or directory, rename '/srv/${secret}' -> '/srv/files/x/a.pdf'`,
+      steps: {
+        create: {
+          ordinal: 0,
+          action: "rename",
+          sourceKey: secret,
+          targetKey: `files/${owner.storageId}/Inbox/a.pdf`,
+        },
+      },
+    },
+  });
+  const [mutation] = (await getStorageMutationHealth(new Date(), id)).active;
+  expect(mutation).toMatchObject({
+    lastError:
+      "ENOENT: no such file or directory, rename 'Locked item' -> '/srv/files/x/a.pdf'",
+    safePathLabels: ["files/…/Locked item", "files/…/a.pdf"],
+  });
+});

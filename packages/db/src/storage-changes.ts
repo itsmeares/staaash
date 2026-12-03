@@ -85,6 +85,7 @@ export const readStorageItemSnapshot = async (
         id: true,
         folderId: true,
         folder: { select: { locked: true } },
+        trashEntry: { select: { locked: true } },
         originalName: true,
         deletedAt: true,
         sizeBytes: true,
@@ -100,6 +101,7 @@ export const readStorageItemSnapshot = async (
         parentId: true,
         name: true,
         locked: true,
+        trashEntry: { select: { locked: true } },
         deletedAt: true,
         storageRevision: true,
       },
@@ -116,7 +118,8 @@ export const readStorageItemSnapshot = async (
     snapshot.set(keyOf("folder", folder.id), {
       type: "folder",
       id: folder.id,
-      locked: folder.locked,
+      // Trashed from Locked still counts once a purged parent cleared the mark.
+      locked: folder.locked || (folder.trashEntry?.locked ?? false),
       parentId: folder.parentId,
       name: folder.name,
       path: paths.get(folder.id) ?? folder.name,
@@ -131,7 +134,8 @@ export const readStorageItemSnapshot = async (
     snapshot.set(keyOf("file", file.id), {
       type: "file",
       id: file.id,
-      locked: file.folder?.locked ?? false,
+      locked:
+        (file.folder?.locked ?? false) || (file.trashEntry?.locked ?? false),
       parentId: file.folderId,
       name: file.originalName,
       path: join(
@@ -441,7 +445,8 @@ export const readStorageSnapshotPage = async (
       SELECT id FROM "Folder" WHERE id = ${root.id}
       UNION
       SELECT child.id FROM "Folder" child JOIN tree ON child."parentId" = tree.id
-      WHERE child."ownerUserId" = ${ownerUserId}
+      -- Work inside Locked never shows here; a move in still blocks by its item.
+      WHERE child."ownerUserId" = ${ownerUserId} AND NOT child.locked
     )
     SELECT mutation.id, mutation.kind, mutation.status FROM "StorageMutation" mutation
     WHERE mutation.status IN ('prepared', 'running', 'retrying', 'metadata_committed', 'finalizing', 'recovery_required')

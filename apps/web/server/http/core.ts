@@ -269,8 +269,25 @@ export const jsonError = (error: unknown) => {
   return Response.json(body, { status, headers });
 };
 
-const onError = (error: Error) => {
-  const response = jsonError(error);
+// A key or device never opens Locked, so a Locked item reads to it as missing.
+const LOCKED_CODES = new Set([
+  "LOCKED",
+  "LOCKED_NOT_ALLOWED",
+  "LOCKED_ROOT_IMMUTABLE",
+]);
+
+const onError = (error: Error, c: Context<AppEnv>) => {
+  const session = c.get("session") as Session | undefined;
+  const code = (error as { code?: unknown }).code;
+  const response =
+    (session?.deviceName || session?.key) &&
+    typeof code === "string" &&
+    LOCKED_CODES.has(code)
+      ? Response.json(
+          { error: "Not found.", code: "NOT_FOUND" },
+          { status: 404 },
+        )
+      : jsonError(error);
   if (response.status >= 500) console.error("[http]", error);
   return response;
 };

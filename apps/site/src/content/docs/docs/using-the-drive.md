@@ -68,7 +68,7 @@ Locked is not in v2.1.
 
 **Locked**, just above **Trash** in the sidebar, keeps private files behind a PIN. What is inside never shows in search, **Recent**, **Favorites**, share links, the desktop app or keys.
 
-Locked is a PIN lock, not encryption. Its files stay normal files on the server's disk, so whoever runs the server can still read them there.
+Locked is a PIN lock, not encryption. Its files stay normal files on the server's disk, so whoever runs the server can still read them there. They live in a hidden `.staaash-locked` folder inside your folder in the library. If another app reads the library folder, such as a media server, exclude `.staaash-locked` there, or it shows them with no PIN.
 
 - The first time, pick a PIN of 6 or more digits.
 - To put things in, choose **Move to Locked** from the **⋯** menu or the selection bar, or drag them onto **Locked**. This needs no PIN. If a name is taken, the item gets a number, like `notes (1).txt`. Moving in deletes the item's share links and favorites.

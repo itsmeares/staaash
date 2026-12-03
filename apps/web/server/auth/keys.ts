@@ -31,6 +31,8 @@ const assertKeyFolder = async (userId: string, input: KeyInput) => {
             ownerUserId: userId,
             deletedAt: null,
             isFilesRoot: false,
+            // A key never opens Locked.
+            locked: false,
           },
           select: { id: true },
         })
@@ -87,7 +89,8 @@ export const toKeyViews = async (sessions: KeyRow[]) => {
   );
   const folders = folderIds.length
     ? await getPrisma().folder.findMany({
-        where: { id: { in: folderIds }, deletedAt: null },
+        // A folder moved into Locked reads as gone, as it does to the key.
+        where: { id: { in: folderIds }, deletedAt: null, locked: false },
         select: { id: true, name: true },
       })
     : [];

@@ -1,6 +1,20 @@
 /** Locked's top folder in each Files root, on disk and in metadata. */
 export const LOCKED_FOLDER_NAME = ".staaash-locked";
 
+const lockedPath = String.raw`\.staaash-locked(?:/|\b)`;
+
+/**
+ * Text an owner reads, such as an error, with every path inside Locked
+ * replaced. Node quotes paths, and a quoted name may have spaces.
+ */
+export const hideLockedPaths = (text: string) =>
+  text
+    .replace(
+      new RegExp(`(['"])[^'"]*${lockedPath}[^'"]*\\1`, "g"),
+      "$1Locked item$1",
+    )
+    .replace(new RegExp(`\\S*${lockedPath}\\S*`, "g"), "Locked item");
+
 /** The longest file or folder name a disk accepts, in bytes. */
 export const maxFilesystemComponentBytes = 255;
 

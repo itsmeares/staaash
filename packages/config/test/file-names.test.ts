@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildSafeRenamedFileName } from "../src/file-names.js";
+import {
+  buildSafeRenamedFileName,
+  hideLockedPaths,
+  maxFilesystemComponentBytes,
+} from "../src/file-names.js";
 
 describe("buildSafeRenamedFileName", () => {
   it("generates keep-both filenames with numeric suffixes", () => {
@@ -32,11 +36,36 @@ describe("buildSafeRenamedFileName", () => {
     expect(renamed).toMatch(/^東+ \(1\)\.txt$/);
   });
 
+  it("still fits on disk when the extension is very long", () => {
+    const name = `a.${"x".repeat(253)}`;
+    const renamed = buildSafeRenamedFileName(name, [name]);
+    expect(renamed).toContain(" (1)");
+    expect(Buffer.byteLength(renamed)).toBeLessThanOrEqual(
+      maxFilesystemComponentBytes,
+    );
+  });
+
   it("numbers a folder name at its end", () => {
     expect(
       buildSafeRenamedFileName("Taxes.2024", ["Taxes.2024"], {
         keepExtension: false,
       }),
     ).toBe("Taxes.2024 (1)");
+  });
+});
+
+describe("hideLockedPaths", () => {
+  it("hides every path inside Locked, quoted or not, and keeps the rest", () => {
+    expect(
+      hideLockedPaths(
+        "ENOENT: no such file or directory, rename '/srv/files/s1/.staaash-locked/Tax return 2024.pdf' -> '/srv/files/s1/Inbox/a.txt'",
+      ),
+    ).toBe(
+      "ENOENT: no such file or directory, rename 'Locked item' -> '/srv/files/s1/Inbox/a.txt'",
+    );
+    expect(hideLockedPaths("files/s1/.staaash-locked/Secret/plan.txt")).toBe(
+      "Locked item",
+    );
+    expect(hideLockedPaths("FILE_NAME_CONFLICT")).toBe("FILE_NAME_CONFLICT");
   });
 });

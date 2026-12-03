@@ -23,8 +23,11 @@ import {
 import { FileMutationSchema, json, jsonBody } from "@/server/http/schemas";
 import { subscribeLiveEvents } from "@/server/live-events";
 
-/** The oldest desktop app this server still speaks to. */
-const MIN_CLIENT_VERSION = "2.0.0";
+/**
+ * The oldest desktop app this server still speaks to. Older apps read a move
+ * into Locked as a delete, and a backup folder uploads the file again.
+ */
+const MIN_CLIENT_VERSION = "2.2.0";
 const HEARTBEAT_MS = 25_000;
 
 const Cursor = z
@@ -308,11 +311,19 @@ export const syncRoutes = router()
     const { ids } = c.req.valid("json");
     const [files, folders] = await Promise.all([
       getPrisma().file.findMany({
-        where: { id: { in: ids }, ownerUserId, folder: { locked: true } },
+        where: {
+          id: { in: ids },
+          ownerUserId,
+          OR: [{ folder: { locked: true } }, { trashEntry: { locked: true } }],
+        },
         select: { id: true },
       }),
       getPrisma().folder.findMany({
-        where: { id: { in: ids }, ownerUserId, locked: true },
+        where: {
+          id: { in: ids },
+          ownerUserId,
+          OR: [{ locked: true }, { trashEntry: { locked: true } }],
+        },
         select: { id: true },
       }),
     ]);

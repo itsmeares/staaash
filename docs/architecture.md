@@ -234,8 +234,9 @@ Locked is one PIN-gated folder per person.
   links, favorites and recent history in the same commit, and picks
   "name (1)" when the name is taken.
 - Owners see "Locked item" instead of names on review, reconciliation, and
-  admin pages, and can clear a member's PIN without seeing the files. They
-  can never clear their own; that goes through Forgot PIN. Setup always gives
+  admin pages, and can clear a member's PIN without seeing the files.
+  Clearing signs the member's browsers out, so only a fresh sign-in picks the
+  next PIN. Owners can never clear their own; that goes through Forgot PIN. Setup always gives
   the owner a password, so if the provider can't do a fresh sign-in, turning
   passwords back on lets them reset with it.
 
