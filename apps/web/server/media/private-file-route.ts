@@ -1,10 +1,13 @@
 import { FilesError } from "@/server/files/errors";
-import { getAccessiblePrivateFile } from "@/server/files/viewer";
+import {
+  getAccessiblePrivateFile,
+  keepLockedOutOfCache,
+} from "@/server/files/viewer";
 import {
   createMediaErrorResponse,
   MediaContentError,
 } from "@/server/media/content-response";
-import type { Session } from "@/server/http/core";
+import { actorOf, type Session } from "@/server/http/core";
 import {
   createStorageEntityUnavailableResponse,
   StorageEntityUnavailableError,
@@ -29,11 +32,10 @@ export async function respondWithPrivateFile({
 }) {
   try {
     const file = await getAccessiblePrivateFile({
-      actorRole: session.user.role,
-      actorUserId: session.user.id,
+      ...actorOf(session),
       fileId,
     });
-    return await respond(file);
+    return keepLockedOutOfCache(file, await respond(file));
   } catch (error) {
     if (error instanceof StorageEntityUnavailableError) {
       return createStorageEntityUnavailableResponse(error);

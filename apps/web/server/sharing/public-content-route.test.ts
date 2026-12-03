@@ -69,6 +69,7 @@ const makeFile = (
   folderId: "folder-1",
   sizeBytes: 0,
   viewerKind: null,
+  locked: false,
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,

@@ -38,6 +38,7 @@ type ZipArchiveGeneratePayload = {
 const zipArchiveIdsSchema = z.object({
   fileIds: z.array(z.string()),
   folderIds: z.array(z.string()),
+  locked: z.boolean().default(false),
 });
 
 export const handleZipArchiveGenerate = async (
@@ -59,7 +60,7 @@ export const handleZipArchiveGenerate = async (
   }
 
   const idsJson = parsedIds.data;
-  const { fileIds, folderIds } = idsJson;
+  const { fileIds, folderIds, locked } = idsJson;
   const userId = archive.userId;
   const publishMutationId = `archive-publish-${archiveId}-${job.id}`;
   if ((await assertWorkerMutationMayStart(publishMutationId)) === "succeeded") {
@@ -82,6 +83,7 @@ export const handleZipArchiveGenerate = async (
           userId,
           fileIds,
           folderIds,
+          locked,
         );
         const { filesToZip } = selection;
         const [blockedFiles, blockedFolders] = await Promise.all([
@@ -140,7 +142,8 @@ export const handleZipArchiveGenerate = async (
     await pipeline(output, createWriteStream(tmpPath));
 
     assertContentMatches(
-      (await readArchiveSelection(userId, fileIds, folderIds)).contentKey,
+      (await readArchiveSelection(userId, fileIds, folderIds, locked))
+        .contentKey,
     );
 
     // Move to final location

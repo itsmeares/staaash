@@ -26,3 +26,12 @@ export const canAccessPrivateNamespace = ({
 
   return false;
 };
+
+/**
+ * A Locked item opens only while Locked is open in this browser. Desktop
+ * devices and API keys never have it open.
+ */
+export const isLockedClosed = (
+  actor: { lockedOpen?: boolean },
+  item: { locked: boolean },
+) => item.locked && actor.lockedOpen !== true;

@@ -15,7 +15,7 @@ import type { LocalEntry, LocalScan } from "./local";
 import { hashFile, localPath, sameStat, scanLocal, statLocal } from "./local";
 import { baseName, leftOutOf, parentRel, pathKey } from "./names";
 import type { Action, Excluded, Hold, LocalFile } from "./plan";
-import { conflictCopyName, plan } from "./plan";
+import { conflictCopyName, dirtyFolders, plan } from "./plan";
 import type { RemoteTree } from "./remote";
 import type { BaseEntry, RemoteItem, Store } from "./store";
 import type { Throttle, UploadMeter } from "./transfer";
@@ -81,6 +81,42 @@ export type RunningPass = {
 };
 
 /** Enough to find a big file, without a status message the queue's size. */
+
+/**
+ * A backup folder keeps what its server copy took into Locked and never sends
+ * it back. A file stays kept while its size, time and inode all match, since
+ * a disk reuses inodes; a folder while nothing new is inside it. Anything
+ * else at those paths is backed up as usual.
+ */
+const keptFromLocked = (
+  store: Store,
+  pair: { id: string; mode: string },
+  entries: LocalEntry[],
+): Excluded[] => {
+  const rows = pair.mode === "upload" ? store.lockedAway(pair.id) : [];
+  if (rows.length === 0) return [];
+  const here = new Map(entries.map((entry) => [pathKey(entry.rel), entry]));
+  const same = new Set(
+    rows
+      .filter((row) => {
+        const entry = here.get(pathKey(row.rel));
+        if (entry?.type !== row.type) return false;
+        return row.type === "folder"
+          ? entry.ino === row.ino
+          : sameStat(entry, row);
+      })
+      .map((row) => pathKey(row.rel)),
+  );
+  const newInside = dirtyFolders(here.keys(), (key) => same.has(key));
+  return rows.flatMap((row) => {
+    const key = pathKey(row.rel);
+    if (same.has(key) && !newInside.has(key)) {
+      return [{ side: "local" as const, rel: row.rel }];
+    }
+    store.forgetLockedAway(pair.id, row.rel);
+    return [];
+  });
+};
 const LISTED = 100;
 
 export type PairResult = {
@@ -862,6 +898,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       skipped,
       excluded: [
         ...scan.excluded.map((each) => ({ side: "local" as const, ...each })),
+        ...keptFromLocked(store, pair, scan.entries),
         ...ignored.map((each) => ({
           side: "remote" as const,
           rel: each.rel,

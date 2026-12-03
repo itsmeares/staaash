@@ -61,7 +61,10 @@ export function getWorkspaceLocationLabel(item: WorkspaceLocationItem): string {
     parts.at(-1) === item.name ? parts.slice(0, -1) : parts;
   const withoutRoot =
     pathWithoutSelf.length > 1 ? pathWithoutSelf.slice(1) : [];
-  return withoutRoot.length > 0 ? withoutRoot.join(" / ") : "Files";
+  // The top folder is Files, or Locked for what is inside Locked.
+  return withoutRoot.length > 0
+    ? withoutRoot.join(" / ")
+    : (pathWithoutSelf[0] ?? "Files");
 }
 
 /** Sorts a retrieval list by name, path, size, or else its own date. */

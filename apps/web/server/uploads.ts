@@ -11,11 +11,7 @@ import { syncDirectory, syncFile } from "@staaash/db/storage-mutation-executor";
 
 import { getSystemSettings } from "@/server/settings";
 import { uploadSizeLimitError } from "@/server/uploads/admission";
-import {
-  maxFilesystemComponentBytes,
-  normalizeFileName,
-  takeUtf8Bytes,
-} from "@/server/files/storage-layout";
+import { normalizeFileName } from "@/server/files/storage-layout";
 import { getStorageRoot, getTmpUploadPath } from "@/server/storage";
 import {
   commitStagedUploadWithLock,
@@ -283,45 +279,4 @@ export const replaceCommittedUpload = async <T>({
     deadline,
     applyMetadataUpdate,
   });
-};
-
-const splitFileName = (name: string) => {
-  const extension = path.extname(name);
-  const baseName = extension ? name.slice(0, -extension.length) : name;
-  return {
-    baseName,
-    extension,
-  };
-};
-
-export const buildSafeRenamedFileName = (
-  originalName: string,
-  existingNames: Iterable<string>,
-) => {
-  // Skip case variants too, so the new name also fits on disks that ignore case.
-  const takenNames = new Set(
-    Array.from(existingNames, (name) => name.toLowerCase()),
-  );
-  const isTaken = (name: string) => takenNames.has(name.toLowerCase());
-
-  if (!isTaken(originalName)) {
-    return originalName;
-  }
-
-  const { baseName, extension } = splitFileName(originalName);
-
-  for (let attempt = 1; attempt < 10_000; attempt += 1) {
-    // Trim the base, not the suffix, so the renamed name still fits on disk.
-    const suffix = ` (${attempt})${extension}`;
-    const candidate = `${takeUtf8Bytes(
-      baseName,
-      maxFilesystemComponentBytes - Buffer.byteLength(suffix),
-    )}${suffix}`;
-
-    if (!isTaken(candidate)) {
-      return candidate;
-    }
-  }
-
-  throw new Error("Unable to generate a safe renamed filename.");
 };

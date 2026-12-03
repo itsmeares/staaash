@@ -117,6 +117,7 @@ export const describeArchiveSelection = (
   folderIds: string[],
   allFolders: FolderRecord[],
   filesToZip: StoredFileRecord[],
+  locked = false,
 ) => {
   const { folderMap, descendantsByRootId, allDescendantFolderIds } =
     buildArchiveFolderIndex(allFolders, folderIds);
@@ -172,6 +173,9 @@ export const describeArchiveSelection = (
       .update(
         JSON.stringify({
           userId,
+          // A Locked zip downloads only while Locked is open, so it never
+          // reuses a zip made of the same files outside Locked.
+          ...(locked ? { locked } : {}),
           fileName,
           fileIds: [...fileIds].sort(),
           folderIds: [...folderIds].sort(),
@@ -197,10 +201,15 @@ export const describeArchiveSelection = (
   };
 };
 
+/**
+ * A zip of Locked items holds only Locked items, and any other zip leaves
+ * Locked out, even when a selected folder reaches it.
+ */
 export const readArchiveSelection = (
   userId: string,
   fileIds: string[],
   folderIds: string[],
+  locked = false,
 ) =>
   getPrisma().$transaction(
     async (tx) => {
@@ -209,7 +218,7 @@ export const readArchiveSelection = (
         : [];
       const allFolders = subtree.length
         ? await tx.folder.findMany({
-            where: { id: { in: subtree.map((folder) => folder.id) } },
+            where: { id: { in: subtree.map((folder) => folder.id) }, locked },
           })
         : [];
       const files = await tx.file.findMany({
@@ -217,8 +226,15 @@ export const readArchiveSelection = (
           ownerUserId: userId,
           deletedAt: null,
           OR: [
-            { id: { in: fileIds } },
-            { folderId: { in: subtree.map((folder) => folder.id) } },
+            // Checked again here, as a file can move in or out after it was
+            // picked. A file with no folder is outside Locked.
+            {
+              id: { in: fileIds },
+              ...(locked
+                ? { folder: { locked: true } }
+                : { OR: [{ folderId: null }, { folder: { locked: false } }] }),
+            },
+            { folderId: { in: allFolders.map((folder) => folder.id) } },
           ],
         },
       });
@@ -228,6 +244,7 @@ export const readArchiveSelection = (
         folderIds,
         allFolders,
         files,
+        locked,
       );
     },
     { isolationLevel: "RepeatableRead" },

@@ -1,10 +1,11 @@
 import { open } from "node:fs/promises";
 
-import { canAccessPrivateNamespace } from "@/server/access";
+import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { createRangeResponseFromHandle } from "@/server/downloads/range-response";
 import { FilesError } from "@/server/files/errors";
 import { prismaFilesRepository } from "@/server/files/repository";
-import type { Session } from "@/server/http/core";
+import { keepLockedOutOfCache } from "@/server/files/viewer";
+import { actorOf, type Session } from "@/server/http/core";
 import { recordFileAccessBestEffort } from "@/server/retrieval/recent-tracking";
 import { getStoragePath } from "@/server/storage";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
@@ -46,6 +47,7 @@ export const downloadPrivateFile = async ({
   ) {
     throw new FilesError("FILE_NOT_FOUND");
   }
+  if (isLockedClosed(actorOf(session), file)) throw new FilesError("LOCKED");
 
   const storagePath = getStoragePath(file.storageKey);
   await assertStorageEntityReadable("file", file.id);
@@ -74,11 +76,14 @@ export const downloadPrivateFile = async ({
     action: "downloaded",
   });
 
-  return createRangeResponseFromHandle(
-    request,
-    fileHandle,
-    file.sizeBytes,
-    file.mimeType || "application/octet-stream",
-    file.name,
+  return keepLockedOutOfCache(
+    file,
+    createRangeResponseFromHandle(
+      request,
+      fileHandle,
+      file.sizeBytes,
+      file.mimeType || "application/octet-stream",
+      file.name,
+    ),
   );
 };

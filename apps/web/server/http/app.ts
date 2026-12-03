@@ -3,6 +3,7 @@ import { authRoutes } from "@/server/http/routes/auth";
 import { desktopRoutes } from "@/server/http/routes/desktop";
 import { filesRoutes } from "@/server/http/routes/files";
 import { healthRoutes } from "@/server/http/routes/health";
+import { lockedRoutes } from "@/server/http/routes/locked";
 import { mcpRoutes } from "@/server/http/routes/mcp";
 import { publicShareRoutes } from "@/server/http/routes/public-shares";
 import { searchRoutes } from "@/server/http/routes/search";
@@ -21,6 +22,7 @@ const app = createApp()
   .route("/", shareRoutes)
   .route("/", publicShareRoutes)
   .route("/", searchRoutes)
+  .route("/", lockedRoutes)
   .route("/", syncRoutes)
   .route("/", adminRoutes)
   .route("/", mcpRoutes)

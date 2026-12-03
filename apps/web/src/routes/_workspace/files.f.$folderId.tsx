@@ -1,16 +1,10 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 
-import { ApiError } from "@/lib/api";
+import { ApiError, isStorageBusy } from "@/lib/api";
 import { filesQuery } from "@/src/queries";
 import { FilesView } from "@/src/workspace/files/files-view";
 import { WorkspaceLoading } from "@/src/workspace/workspace-loading";
-
-const STORAGE_BUSY = new Set([
-  "STORAGE_MUTATION_IN_PROGRESS",
-  "STORAGE_MUTATION_RECOVERING",
-  "STORAGE_RECOVERY_REQUIRED",
-]);
 
 function FolderPage() {
   const { folderId } = Route.useParams();
@@ -33,9 +27,19 @@ export const Route = createFileRoute("/_workspace/files/f/$folderId")({
       if (props.listing.currentFolder.isFilesRoot) {
         throw redirect({ to: "/files" });
       }
+      if (props.listing.currentFolder.locked) {
+        // Locked's pages keep what they load apart, so Lock can forget it.
+        context.queryClient.removeQueries({
+          queryKey: filesQuery(folderId).queryKey,
+        });
+        throw redirect({ href: `/locked/f/${folderId}` });
+      }
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
-      if (error.code && STORAGE_BUSY.has(error.code)) {
+      if (error.code === "LOCKED") {
+        throw redirect({ href: `/locked/f/${folderId}` });
+      }
+      if (isStorageBusy(error)) {
         throw redirect({
           to: "/files/storage-unavailable",
           search: { folderId },

@@ -28,6 +28,8 @@ const startProvider = async () => {
     name: "Partner",
     groups: ["family"],
   };
+  // How long ago the person last typed their password at the provider.
+  const signedIn = { secondsAgo: 0 };
   let issuer = "";
 
   const jwt = (claims: object) => {
@@ -98,6 +100,7 @@ const startProvider = async () => {
           aud: form.get("client_id"),
           iat: now,
           exp: now + 300,
+          auth_time: now - signedIn.secondsAgo,
           nonce: grant.nonce,
         }),
       });
@@ -114,7 +117,7 @@ const startProvider = async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   issuer = `http://127.0.0.1:${typeof address === "object" ? address?.port : 0}`;
-  return { issuer, person, close: () => server.close() };
+  return { issuer, person, signedIn, close: () => server.close() };
 };
 
 let provider: Awaited<ReturnType<typeof startProvider>>;
@@ -150,6 +153,7 @@ const start = (options: Partial<Parameters<typeof startOidc>[2]> = {}) =>
   startOidc(oidc, SECRET, {
     next: null,
     connectUserId: null,
+    lockedResetUserId: null,
     invite: null,
     ...options,
   });
@@ -176,6 +180,49 @@ describe("single sign-on trip", () => {
       groups: ["family"],
     });
     expect(flow.next).toBe("/auth/device?port=4000");
+  });
+
+  it("remembers whose Forgot PIN the trip is for", async () => {
+    const { url, cookie } = await start({ lockedResetUserId: "user-1" });
+    const { flow } = await finishOidc(
+      oidc,
+      SECRET,
+      cookie,
+      await signInAtProvider(url),
+    );
+    expect(flow).toMatchObject({ lockedResetUserId: "user-1", next: null });
+  });
+
+  it("asks for a fresh sign-in on Forgot PIN and refuses an old one", async () => {
+    const reset = await start({ lockedResetUserId: "user-1" });
+    const params = new URL(reset.url).searchParams;
+    expect(params.get("prompt")).toBe("login");
+    expect(params.get("max_age")).toBe("0");
+    expect(new URL((await start()).url).searchParams.has("prompt")).toBe(false);
+
+    provider.signedIn.secondsAgo = 3600;
+    try {
+      await expect(
+        finishOidc(
+          oidc,
+          SECRET,
+          reset.cookie,
+          await signInAtProvider(reset.url),
+        ),
+      ).rejects.toMatchObject({ code: "OIDC_FAILED" });
+      // A normal sign-in may ride on the provider's own session.
+      const normal = await start();
+      await expect(
+        finishOidc(
+          oidc,
+          SECRET,
+          normal.cookie,
+          await signInAtProvider(normal.url),
+        ),
+      ).resolves.toHaveProperty("identity");
+    } finally {
+      provider.signedIn.secondsAgo = 0;
+    }
   });
 
   it("rejects a cookie that was changed or is too old", async () => {
@@ -215,6 +262,7 @@ describe("single sign-on trip", () => {
       startOidc(down, SECRET, {
         next: null,
         connectUserId: null,
+        lockedResetUserId: null,
         invite: null,
       }),
     ).rejects.toThrow();

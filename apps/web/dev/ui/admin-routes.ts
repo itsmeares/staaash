@@ -69,6 +69,18 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
   app.get("/api/views/admin/users", (c) =>
     c.json(adminUsers(c.var.state, c.var.site)),
   );
+  app.post("/api/admin/users/:id/locked-pin/clear", (c) => {
+    const state = c.var.state;
+    const locked = state.locked.get(c.req.param("id"));
+    if (locked)
+      Object.assign(locked, {
+        pin: null,
+        open: false,
+        failures: 0,
+        retryAt: 0,
+      });
+    return c.json({ ok: true as const });
+  });
   app.get("/api/views/admin/users/:id", (c) => {
     const state = c.var.state;
     const user = state.users.find((u) => u.id === c.req.param("id"));
@@ -82,6 +94,8 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
         isAdmin: user.role !== "member",
         hasPassword: true,
         oidcLinked: false,
+        canClearLockedPin:
+          user.id !== state.userId && Boolean(state.locked.get(user.id)?.pin),
       },
       sso: null,
       storage: {

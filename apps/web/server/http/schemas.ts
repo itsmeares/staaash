@@ -11,6 +11,7 @@ export const PreferencesSchema = z
     showUpdateNotifications: z.boolean(),
     showFolderPreviews: z.boolean(),
     showPinsInSidebar: z.boolean(),
+    showLockedInSidebar: z.boolean(),
     startPage: z.string(),
     defaultView: z.string(),
     clockFormat: z.string(),
@@ -125,7 +126,7 @@ export const FileSchema = z
   .openapi("File");
 
 const RestoreLocationSchema = z.object({
-  kind: z.enum(["original-parent", "files-root"]),
+  kind: z.enum(["original-parent", "files-root", "locked-root"]),
   folderId: z.string(),
   folderName: z.string(),
   pathLabel: z.string(),

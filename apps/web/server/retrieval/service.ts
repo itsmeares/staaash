@@ -65,6 +65,8 @@ const assertFolderAccess = (
   ) {
     throw new FilesError("FOLDER_NOT_FOUND");
   }
+  // Locked keeps no favorites, so they can't show anywhere else.
+  if (folder.locked) throw new FilesError("LOCKED_NOT_ALLOWED");
 
   return folder;
 };
@@ -83,6 +85,7 @@ const assertFileAccess = (actor: FilesActor, file: FileSummary | null) => {
   ) {
     throw new FilesError("FILE_NOT_FOUND");
   }
+  if (file.locked) throw new FilesError("LOCKED_NOT_ALLOWED");
 
   return file;
 };
@@ -278,13 +281,10 @@ export const createRetrievalService = ({
       action,
     }: FileAccessInput): Promise<void> {
       const activeRepo = await resolveRepo();
-      const file = assertFileAccess(
-        {
-          actorUserId,
-          actorRole,
-        },
-        await activeRepo.findFileById(fileId),
-      );
+      const found = await activeRepo.findFileById(fileId);
+      // Locked keeps no history, so Recent never names what is inside.
+      if (found?.locked) return;
+      const file = assertFileAccess({ actorUserId, actorRole }, found);
 
       await activeRepo.upsertRecentFile({
         userId: actorUserId,
@@ -301,13 +301,9 @@ export const createRetrievalService = ({
       action,
     }: FolderAccessInput): Promise<void> {
       const activeRepo = await resolveRepo();
-      const folder = assertFolderAccess(
-        {
-          actorUserId,
-          actorRole,
-        },
-        await activeRepo.findFolderById(folderId),
-      );
+      const found = await activeRepo.findFolderById(folderId);
+      if (found?.locked) return;
+      const folder = assertFolderAccess({ actorUserId, actorRole }, found);
 
       if (folder.isFilesRoot) {
         return;

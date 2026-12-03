@@ -41,11 +41,11 @@ export const selectRecent = (show: "activity" | "added", query: ListQuery) =>
 export const resolveActivity = (query: ListQuery, ids: string[]) =>
   read(views.recent.activity.resolve.$post({ json: { query, ids } }));
 
-export const loadTrash = (query: ListQuery) =>
-  read(views.trash.$post({ json: { query } }));
+export const loadTrash = (query: ListQuery, locked = false) =>
+  read(views.trash.$post({ json: { query, locked } }));
 
-export const selectTrash = (query: ListQuery) =>
-  read(views.trash.selection.$post({ json: { query } }));
+export const selectTrash = (query: ListQuery, locked = false) =>
+  read(views.trash.selection.$post({ json: { query, locked } }));
 
 export const loadShares = (active: boolean, query: ListQuery) =>
   read(

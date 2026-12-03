@@ -22,7 +22,11 @@ import {
 } from "@staaash/db/media-derivatives";
 import { getPrisma, Prisma } from "@staaash/db/client";
 
-import { canAccessPrivateNamespace } from "@/server/access";
+import {
+  buildSafeRenamedFileName,
+  LOCKED_FOLDER_NAME,
+} from "@staaash/config/file-names";
+import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { listFolderPreviewFileIds } from "@/server/files/folder-previews";
 import { shouldGenerateMediaPreview } from "@/server/media/preview-generation-policy";
 import { getSystemSettings } from "@/server/settings";
@@ -81,7 +85,6 @@ import {
   withStorageLocks,
 } from "@/server/storage-mutations";
 import {
-  buildSafeRenamedFileName,
   createUploadDeadline,
   cleanupStagedUpload,
   commitStagedUpload,
@@ -138,6 +141,8 @@ import {
   buildFilePathLabel,
   buildFolderMap,
   buildFolderPathLabel,
+  folderHref,
+  LOCKED_LABEL,
 } from "./path-labels";
 
 type CreateFilesServiceOptions = {
@@ -308,7 +313,7 @@ const restoreGuard = (
   const into = folderMap.get(location.folderId);
   // Trashed or purged after the restore picked it: a trashed folder's
   // revision is already the new one, and a purged one has no guard at all.
-  if (into?.deletedAt || (!into && location.kind === "original-parent")) {
+  if (into?.deletedAt || (!into && location.kind !== "files-root")) {
     throw new StorageMutationConflictError("STORAGE_MUTATION_IN_PROGRESS");
   }
   return into ? [folderGuardEntity(into)] : [];
@@ -373,6 +378,7 @@ const recoverFolderUploadConflict = async ({
 const ensureFolderUploadChild = async ({
   actorRole,
   actorUserId,
+  lockedOpen,
   ownerUserId,
   parentFolder,
   parsed,
@@ -387,6 +393,7 @@ const ensureFolderUploadChild = async ({
 }: {
   actorRole: FilesActor["actorRole"];
   actorUserId: string;
+  lockedOpen?: boolean;
   ownerUserId: string;
   parentFolder: FolderSummary;
   parsed: ParsedFolderUploadPath;
@@ -422,6 +429,7 @@ const ensureFolderUploadChild = async ({
       await createFolder({
         actorRole,
         actorUserId,
+        lockedOpen,
         parentId: parentFolder.id,
         name: segment,
         idempotencyKey: childIdempotencyKey,
@@ -445,6 +453,7 @@ const ensureFolderUploadChild = async ({
 const ensureFolderUploadPath = async ({
   actorRole,
   actorUserId,
+  lockedOpen,
   ownerUserId,
   targetFolder,
   parsed,
@@ -457,6 +466,7 @@ const ensureFolderUploadPath = async ({
 }: {
   actorRole: FilesActor["actorRole"];
   actorUserId: string;
+  lockedOpen?: boolean;
   ownerUserId: string;
   targetFolder: FolderSummary;
   parsed: ParsedFolderUploadPath;
@@ -472,6 +482,7 @@ const ensureFolderUploadPath = async ({
     parentFolder = await ensureFolderUploadChild({
       actorRole,
       actorUserId,
+      lockedOpen,
       ownerUserId,
       parentFolder,
       parsed,
@@ -556,9 +567,6 @@ const uploadCreateFileId = (ownerUserId: string, idempotencyKey: string) =>
 // case, the rule safe renames follow too.
 const uploadGroupNameKey = (name: string) => name.toLowerCase();
 
-const getFolderHref = (folder: Pick<FolderSummary, "id" | "isFilesRoot">) =>
-  folder.isFilesRoot ? "/files" : `/files/f/${folder.id}`;
-
 const toFileSummary = (
   file: Pick<
     StoredFile,
@@ -570,6 +578,7 @@ const toFileSummary = (
     | "mimeType"
     | "sizeBytes"
     | "viewerKind"
+    | "locked"
     | "storageRevision"
     | "trashEntryId"
     | "clientModifiedAt"
@@ -586,6 +595,7 @@ const toFileSummary = (
   mimeType: file.mimeType,
   sizeBytes: file.sizeBytes,
   viewerKind: file.viewerKind,
+  locked: file.locked,
   storageRevision: file.storageRevision,
   trashEntryId: file.trashEntryId,
   clientModifiedAt: file.clientModifiedAt ?? null,
@@ -611,6 +621,7 @@ const assertFolderAccess = (
   ) {
     throw new FilesError("FOLDER_NOT_FOUND");
   }
+  if (isLockedClosed(actor, folder)) throw new FilesError("LOCKED");
 
   return folder;
 };
@@ -629,6 +640,7 @@ const assertFileAccess = (actor: FilesActor, file: StoredFile | null) => {
   ) {
     throw new FilesError("FILE_NOT_FOUND");
   }
+  if (isLockedClosed(actor, file)) throw new FilesError("LOCKED");
 
   return file;
 };
@@ -653,6 +665,7 @@ const assertMutableFolder = (folder: FolderSummary) => {
   if (folder.isFilesRoot) {
     throw new FilesError("FOLDER_ROOT_IMMUTABLE");
   }
+  if (folder.isLockedRoot) throw new FilesError("LOCKED_ROOT_IMMUTABLE");
 };
 
 const cloneFolderMap = (folderMap: Map<string, FolderSummary>) =>
@@ -909,6 +922,7 @@ export const createFilesService = ({
   const findDirectMutationReplay = async ({
     actorRole,
     actorUserId,
+    lockedOpen,
     idempotencyKey,
     kind,
     entityType,
@@ -937,6 +951,7 @@ export const createFilesService = ({
       requestHashPayload,
       actorRole,
       actorUserId,
+      lockedOpen,
     });
     if (prior.status !== "preparing") onPrepared?.(prior.id);
     assertDirectMutationReplayComplete(prior);
@@ -1323,6 +1338,7 @@ export const createFilesService = ({
           storageRootKey: trashEntry.storageRootKey,
           treeManifestDigest: trashEntry.treeManifestDigest ?? null,
           layoutVersion: "isolated",
+          locked: file.locked,
         },
       });
     }
@@ -1521,6 +1537,7 @@ export const createFilesService = ({
           storageRootKey: trashEntry.storageRootKey,
           treeManifestDigest: trashEntry.treeManifestDigest ?? null,
           layoutVersion: "isolated",
+          locked: rootFolder.locked,
         },
       });
     }
@@ -1747,13 +1764,11 @@ export const createFilesService = ({
   const getOwnedFolder = async ({
     actorRole,
     actorUserId,
+    lockedOpen,
     folderId,
   }: FolderLookupInput) => {
     const folder = assertFolderAccess(
-      {
-        actorRole,
-        actorUserId,
-      },
+      { actorRole, actorUserId, lockedOpen },
       await (await resolveRepo()).findFolderById(folderId),
     );
     if (!repo) await assertStorageEntityReadable("folder", folder.id);
@@ -1763,14 +1778,12 @@ export const createFilesService = ({
   const getOwnedFile = async ({
     actorRole,
     actorUserId,
+    lockedOpen,
     fileId,
     includeMissing,
   }: FileLookupInput & { includeMissing?: boolean }) => {
     const file = assertFileAccess(
-      {
-        actorRole,
-        actorUserId,
-      },
+      { actorRole, actorUserId, lockedOpen },
       await (await resolveRepo()).findFileById(fileId, { includeMissing }),
     );
     if (!repo) await assertStorageEntityReadable("file", file.id);
@@ -1925,6 +1938,8 @@ export const createFilesService = ({
           parentId: parentFolder.id,
           name,
           isFilesRoot: false,
+          isLockedRoot: false,
+          locked: parentFolder.locked,
           deletedAt: null,
           createdAt: now(),
           updatedAt: now(),
@@ -2039,7 +2054,8 @@ export const createFilesService = ({
     ]);
     const trail: FolderSummary[] = [currentFolder];
     const seen = new Set([currentFolder.id]);
-    let parentId = currentFolder.parentId;
+    // Locked's path starts at Locked; its folder in Files never shows.
+    let parentId = currentFolder.isLockedRoot ? null : currentFolder.parentId;
     let reachedRoot = false;
 
     while (parentId && !seen.has(parentId)) {
@@ -2052,7 +2068,7 @@ export const createFilesService = ({
       trail.unshift(parent);
       seen.add(parent.id);
 
-      if (parent.id === filesRoot.id) {
+      if (parent.id === filesRoot.id || parent.isLockedRoot) {
         reachedRoot = true;
         break;
       }
@@ -2060,23 +2076,30 @@ export const createFilesService = ({
       parentId = parent.parentId;
     }
 
-    if (!reachedRoot) {
+    if (!reachedRoot && !currentFolder.isLockedRoot) {
       trail.unshift(filesRoot);
     }
 
     return trail.map((folder) => ({
       id: folder.id,
-      name: folder.name,
-      href: getFolderHref(folder),
+      name: folder.isLockedRoot ? LOCKED_LABEL : folder.name,
+      href: folderHref(folder),
     }));
   };
 
-  const buildMoveTargets = async (filesRoot: FolderSummary) => {
-    const folders = await (
-      await resolveRepo()
-    ).listFoldersByOwner(filesRoot.ownerUserId, {
-      includeDeleted: false,
-    });
+  /** The Files tree, or with `locked` the Locked tree; never both. */
+  const buildMoveTargets = async (filesRoot: FolderSummary, locked = false) => {
+    const folders = (
+      await (
+        await resolveRepo()
+      ).listFoldersByOwner(filesRoot.ownerUserId, {
+        includeDeleted: false,
+      })
+    ).filter((folder) => folder.locked === locked);
+    const top = locked
+      ? folders.find((folder) => folder.isLockedRoot)
+      : filesRoot;
+    if (!top) return [];
     const childrenByParent = new Map<string | null, FolderSummary[]>();
 
     for (const folder of folders) {
@@ -2102,9 +2125,9 @@ export const createFilesService = ({
       ordered.push({
         id: folder.id,
         parentId: folder.parentId,
-        name: folder.name,
+        name: folder.isLockedRoot ? LOCKED_LABEL : folder.name,
         pathLabel: pathNames.join(" / "),
-        isFilesRoot: folder.isFilesRoot,
+        isFilesRoot: folder.isFilesRoot || folder.isLockedRoot,
         color: folder.color ?? null,
       });
 
@@ -2115,11 +2138,12 @@ export const createFilesService = ({
       }
     };
 
-    visit(filesRoot, [filesRoot.name]);
+    const topName = locked ? LOCKED_LABEL : filesRoot.name;
+    visit(top, [topName]);
 
     for (const folder of folders) {
       if (!visited.has(folder.id)) {
-        visit(folder, [filesRoot.name, folder.name]);
+        visit(folder, [topName, folder.name]);
       }
     }
 
@@ -2136,7 +2160,7 @@ export const createFilesService = ({
   };
 
   const getRestoreLocation = async (
-    item: Pick<FolderSummary, "parentId" | "ownerUserId">,
+    item: Pick<FolderSummary, "parentId" | "ownerUserId" | "locked">,
     filesRoot: FolderSummary,
     knownFolders?: Map<string, FolderSummary>,
   ): Promise<FolderRestoreLocation> => {
@@ -2146,6 +2170,19 @@ export const createFilesService = ({
       parent.ownerUserId !== item.ownerUserId ||
       parent.deletedAt
     ) {
+      // Something trashed from Locked goes back to Locked, never into Files.
+      const lockedRoot = item.locked
+        ? await (await resolveRepo()).findLockedRoot?.(item.ownerUserId)
+        : null;
+      if (lockedRoot) {
+        return {
+          kind: "locked-root",
+          folderId: lockedRoot.id,
+          folderName: LOCKED_LABEL,
+          pathLabel: LOCKED_LABEL,
+        };
+      }
+      if (item.locked) throw new FilesError("LOCKED");
       return {
         kind: "files-root",
         folderId: filesRoot.id,
@@ -2172,8 +2209,9 @@ export const createFilesService = ({
 
   const readTrashRecords = async (
     actorUserId: string,
-    query?: ListQuery,
-    selected?: Awaited<ReturnType<typeof getListWindow>>,
+    query: ListQuery | undefined,
+    selected: Awaited<ReturnType<typeof getListWindow>> | undefined,
+    locked: boolean,
   ) => {
     const activeRepo = await resolveRepo();
     const window =
@@ -2185,6 +2223,7 @@ export const createFilesService = ({
             scope: "trash",
             query,
             all: !query,
+            locked,
           }));
     const ids = window?.items.map((item) => item.id);
     const files = ids
@@ -3013,12 +3052,13 @@ export const createFilesService = ({
     async setFolderAppearance({
       actorRole,
       actorUserId,
+      lockedOpen,
       folderId,
       color,
       icon,
     }: FolderLookupInput & { color?: string | null; icon?: string | null }) {
       const folder = assertActiveFolder(
-        await getOwnedFolder({ actorRole, actorUserId, folderId }),
+        await getOwnedFolder({ actorRole, actorUserId, lockedOpen, folderId }),
       );
       return (await resolveRepo()).updateFolder({
         id: folder.id,
@@ -3031,9 +3071,99 @@ export const createFilesService = ({
       return ensureFilesRoot(ownerUserId);
     },
 
+    /**
+     * Locked's top folder: a normal folder in the Files root on disk, made
+     * through the journal the first time a PIN is set.
+     */
+    async ensureLockedRoot(ownerUserId: string) {
+      const activeRepo = await resolveRepo();
+      const existing = await activeRepo.findLockedRoot?.(ownerUserId);
+      if (existing) return existing;
+      if (repo) throw new Error("Locked needs the database repository.");
+      const filesRoot = await ensureFilesRoot(ownerUserId);
+      if (
+        await activeRepo.findActiveNameConflict({
+          ownerUserId,
+          parentId: filesRoot.id,
+          name: LOCKED_FOLDER_NAME,
+        })
+      ) {
+        throw new FilesError("LOCKED_NAME_TAKEN");
+      }
+      const idempotencyKey = `locked-root:${ownerUserId}`;
+      const lockedRoot: FolderSummary = {
+        id: deterministicUuid(idempotencyKey),
+        ownerUserId,
+        ownerStorageId: filesRoot.ownerStorageId,
+        parentId: filesRoot.id,
+        name: LOCKED_FOLDER_NAME,
+        isFilesRoot: false,
+        isLockedRoot: true,
+        locked: true,
+        deletedAt: null,
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      await runDurableStorageMutation({
+        kind: "folder_create",
+        ownerUserId,
+        idempotencyKey,
+        requestHashPayload: { kind: "locked_root", ownerUserId },
+        resultJson: serializeFolderMutationResult({
+          folder: { ...lockedRoot, storageRevision: 0 },
+        }),
+        metadataOperations: [
+          {
+            action: "create_folder",
+            data: {
+              id: lockedRoot.id,
+              ownerUserId,
+              parentId: filesRoot.id,
+              name: LOCKED_FOLDER_NAME,
+              isLockedRoot: true,
+            },
+          },
+        ],
+        steps: [
+          {
+            action: "mkdir",
+            targetKey: buildFolderStorageKey({
+              folder: lockedRoot,
+              folderMap: new Map([
+                [filesRoot.id, filesRoot],
+                [lockedRoot.id, lockedRoot],
+              ]),
+              filesRoot,
+              trashed: false,
+            }),
+            expectedNodeType: "directory",
+            treeManifestDigest: EMPTY_TREE_MANIFEST_DIGEST,
+          },
+        ],
+        entities: [
+          {
+            entityType: "folder",
+            entityId: lockedRoot.id,
+            preRevision: -1,
+            postRevision: 0,
+            beforeJson: null,
+            afterJson: toMetadataJson({
+              parentId: filesRoot.id,
+              name: LOCKED_FOLDER_NAME,
+            }),
+          },
+        ],
+        folderGuards: [folderGuard(filesRoot)],
+      });
+      const created = await activeRepo.findLockedRoot?.(ownerUserId);
+      if (!created) throw new Error("Locked was created without metadata.");
+      return created;
+    },
+
     async getFilesListing({
       actorRole,
       actorUserId,
+      lockedOpen,
       folderId,
       query = {},
       selected,
@@ -3047,6 +3177,7 @@ export const createFilesService = ({
         ? await getActiveOwnedFolder({
             actorRole,
             actorUserId,
+            lockedOpen,
             folderId,
           })
         : filesRoot;
@@ -3060,6 +3191,7 @@ export const createFilesService = ({
               scope: "folder",
               folderId: currentFolder.id,
               query: { sort: "name", direction: "asc", ...query },
+              locked: currentFolder.locked,
             }));
       const ids = window?.items.map((item) => item.id);
       const order = new Map(ids?.map((id, index) => [id, index]));
@@ -3103,6 +3235,7 @@ export const createFilesService = ({
         folderPreviews,
         breadcrumbs: await buildBreadcrumbs(currentFolder, filesRoot),
         childFolders: childFolders
+          .filter((folder) => !folder.isLockedRoot)
           .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
           .map((folder) => ({
             ...folder,
@@ -3117,26 +3250,35 @@ export const createFilesService = ({
       };
     },
 
-    /** Every folder in the person's own drive, for the move picker. */
-    async listFolderTree({ actorUserId }: FilesActor): Promise<MoveTarget[]> {
-      return buildMoveTargets(await ensureFilesRoot(actorUserId));
+    /** Every folder in the person's own drive, or in Locked, for the move picker. */
+    async listFolderTree(
+      { actorUserId, lockedOpen }: FilesActor,
+      { locked = false }: { locked?: boolean } = {},
+    ): Promise<MoveTarget[]> {
+      if (locked && !lockedOpen) throw new FilesError("LOCKED");
+      return buildMoveTargets(await ensureFilesRoot(actorUserId), locked);
     },
 
     async listTrashFolders({
       actorRole,
       actorUserId,
+      lockedOpen,
       query,
       selected,
+      locked = false,
     }: FilesActor & {
       query?: ListQuery;
       selected?: Awaited<ReturnType<typeof getListWindow>>;
+      /** Locked's own trash instead of the main one; never both. */
+      locked?: boolean;
     }): Promise<TrashListing> {
+      if (locked && !lockedOpen) throw new FilesError("LOCKED");
       const filesRoot = await ensureFilesRoot(actorUserId);
       const {
         window,
         folders: allFolders,
         files: allFiles,
-      } = await readTrashRecords(actorUserId, query, selected);
+      } = await readTrashRecords(actorUserId, query, selected, locked);
       const folderMap = new Map(
         allFolders.map((folder) => [folder.id, folder]),
       );
@@ -3146,14 +3288,18 @@ export const createFilesService = ({
       const folders = allFolders.filter(
         (folder) =>
           isTrashFolderRoot(folder, folderMap) &&
+          folder.locked === locked &&
           (!listed || listed.has(folder.id)),
       );
       const retainedFiles = allFiles.filter(
-        (file) => file.deletedAt && !hasTrashAncestor(file, folderMap),
+        (file) =>
+          file.deletedAt &&
+          file.locked === locked &&
+          !hasTrashAncestor(file, folderMap),
       );
       const items: TrashFolderSummary[] = await Promise.all(
         folders.map(async (folder) => {
-          assertFolderAccess({ actorRole, actorUserId }, folder);
+          assertFolderAccess({ actorRole, actorUserId, lockedOpen }, folder);
           return {
             folder,
             originalPathLabel: buildFolderPathLabel({
@@ -3171,7 +3317,7 @@ export const createFilesService = ({
       );
       const files: TrashFileSummary[] = await Promise.all(
         retainedFiles.map(async (file) => {
-          assertFileAccess({ actorRole, actorUserId }, file);
+          assertFileAccess({ actorRole, actorUserId, lockedOpen }, file);
           return {
             file: toFileSummary(file),
             originalPathLabel: buildFilePathLabel({
@@ -3180,7 +3326,11 @@ export const createFilesService = ({
               filesRoot,
             }),
             restoreLocation: await getRestoreLocation(
-              { parentId: file.folderId, ownerUserId: file.ownerUserId },
+              {
+                parentId: file.folderId,
+                ownerUserId: file.ownerUserId,
+                locked: file.locked,
+              },
               filesRoot,
               folderMap,
             ),
@@ -3233,17 +3383,22 @@ export const createFilesService = ({
     async clearTrash({
       actorRole,
       actorUserId,
+      lockedOpen,
       idempotencyKey,
       storageMutationParentId,
       storageMutationParentLeaseOwner,
       storageMutationParentLeaseToken,
       storageMutationOrderedItems,
       storageMutationPriorChildren,
-    }: FilesActor & DurableRequest): Promise<TrashClearResult> {
+      locked = false,
+    }: FilesActor &
+      DurableRequest & { locked?: boolean }): Promise<TrashClearResult> {
       if (!repo) await assertStorageProtocolReady();
       const listing = await this.listTrashFolders({
         actorRole,
         actorUserId,
+        lockedOpen,
+        locked,
       });
 
       const currentFiles = new Map(
@@ -3281,7 +3436,7 @@ export const createFilesService = ({
         idempotencyKey,
         currentFiles,
         currentFolders,
-        actor: { actorRole, actorUserId },
+        actor: { actorRole, actorUserId, lockedOpen },
         lease: {
           parentId: storageMutationParentId,
           leaseOwner: storageMutationParentLeaseOwner,
@@ -3297,6 +3452,7 @@ export const createFilesService = ({
     async createFolder({
       actorRole,
       actorUserId,
+      lockedOpen,
       parentId,
       name,
       idempotencyKey,
@@ -3346,6 +3502,7 @@ export const createFilesService = ({
         ? await getActiveOwnedFolder({
             actorRole,
             actorUserId,
+            lockedOpen,
             folderId: parentId,
           })
         : await ensureFilesRoot(actorUserId);
@@ -3370,6 +3527,8 @@ export const createFilesService = ({
         parentId: parentFolder.id,
         name: normalizedName,
         isFilesRoot: false,
+        isLockedRoot: false,
+        locked: parentFolder.locked,
         deletedAt: null,
         createdAt: now(),
         updatedAt: now(),
@@ -3466,6 +3625,7 @@ export const createFilesService = ({
     async ensureFolderPaths({
       actorRole,
       actorUserId,
+      lockedOpen,
       parentId,
       paths,
       idempotencyKey,
@@ -3479,6 +3639,7 @@ export const createFilesService = ({
       const targetFolder = await getActiveOwnedFolder({
         actorRole,
         actorUserId,
+        lockedOpen,
         folderId: parentId,
       });
       const activeRepo = await resolveRepo();
@@ -3536,6 +3697,7 @@ export const createFilesService = ({
           folder = await ensureFolderUploadPath({
             actorRole,
             actorUserId,
+            lockedOpen,
             ownerUserId: targetFolder.ownerUserId,
             targetFolder,
             parsed,
@@ -3563,6 +3725,7 @@ export const createFilesService = ({
     async renameFolder({
       actorRole,
       actorUserId,
+      lockedOpen,
       ifRevision,
       folderId,
       name,
@@ -3579,6 +3742,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "folder_rename",
         entityType: "folder",
@@ -3590,6 +3754,7 @@ export const createFilesService = ({
       const folder = await getActiveOwnedFolder({
         actorRole,
         actorUserId,
+        lockedOpen,
         folderId,
       });
       assertRevision(folder, ifRevision);
@@ -3869,6 +4034,7 @@ export const createFilesService = ({
     async moveFolder({
       actorRole,
       actorUserId,
+      lockedOpen,
       ifRevision,
       folderId,
       destinationFolderId,
@@ -3891,6 +4057,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "folder_move",
         entityType: "folder",
@@ -3902,6 +4069,7 @@ export const createFilesService = ({
       const folder = await getActiveOwnedFolder({
         actorRole,
         actorUserId,
+        lockedOpen,
         folderId,
       });
       assertRevision(folder, ifRevision);
@@ -3911,6 +4079,7 @@ export const createFilesService = ({
         ? await getActiveOwnedFolder({
             actorRole,
             actorUserId,
+            lockedOpen,
             folderId: destinationFolderId,
           })
         : await ensureFilesRoot(actorUserId);
@@ -4127,6 +4296,7 @@ export const createFilesService = ({
     async trashFolder({
       actorRole,
       actorUserId,
+      lockedOpen,
       ifRevision,
       folderId,
       idempotencyKey,
@@ -4137,6 +4307,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "folder_trash",
         entityType: "folder",
@@ -4148,6 +4319,7 @@ export const createFilesService = ({
       const folder = await getActiveOwnedFolder({
         actorRole,
         actorUserId,
+        lockedOpen,
         folderId,
       });
       assertRevision(folder, ifRevision);
@@ -4311,6 +4483,7 @@ export const createFilesService = ({
             {
               actorRole,
               actorUserId,
+              lockedOpen,
             },
             await activeRepo.findFolderById(folder.id),
           ),
@@ -4341,6 +4514,7 @@ export const createFilesService = ({
     async restoreFolder({
       actorRole,
       actorUserId,
+      lockedOpen,
       folderId,
       idempotencyKey,
       onStorageMutationPrepared,
@@ -4350,6 +4524,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "folder_restore",
         entityType: "folder",
@@ -4361,6 +4536,7 @@ export const createFilesService = ({
       const folder = await getOwnedFolder({
         actorRole,
         actorUserId,
+        lockedOpen,
         folderId,
       });
       assertMutableFolder(folder);
@@ -4634,6 +4810,7 @@ export const createFilesService = ({
     async renameFile({
       actorRole,
       actorUserId,
+      lockedOpen,
       ifRevision,
       fileId,
       idempotencyKey,
@@ -4650,6 +4827,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "file_rename",
         entityType: "file",
@@ -4660,6 +4838,7 @@ export const createFilesService = ({
       const file = await getActiveOwnedFile({
         actorRole,
         actorUserId,
+        lockedOpen,
         fileId,
       });
       assertRevision(file, ifRevision);
@@ -4742,6 +4921,7 @@ export const createFilesService = ({
     async moveFile({
       actorRole,
       actorUserId,
+      lockedOpen,
       ifRevision,
       fileId,
       destinationFolderId,
@@ -4763,6 +4943,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "file_move",
         entityType: "file",
@@ -4773,6 +4954,7 @@ export const createFilesService = ({
       const file = await getActiveOwnedFile({
         actorRole,
         actorUserId,
+        lockedOpen,
         fileId,
       });
       assertRevision(file, ifRevision);
@@ -4781,6 +4963,7 @@ export const createFilesService = ({
         ? await getActiveOwnedFolder({
             actorRole,
             actorUserId,
+            lockedOpen,
             folderId: destinationFolderId,
           })
         : await ensureFilesRoot(actorUserId);
@@ -4868,6 +5051,7 @@ export const createFilesService = ({
     async trashFile({
       actorRole,
       actorUserId,
+      lockedOpen,
       ifRevision,
       fileId,
       idempotencyKey,
@@ -4877,6 +5061,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "file_trash",
         entityType: "file",
@@ -4887,6 +5072,7 @@ export const createFilesService = ({
       const file = await getActiveOwnedFile({
         actorRole,
         actorUserId,
+        lockedOpen,
         fileId,
       });
       assertRevision(file, ifRevision);
@@ -4979,6 +5165,7 @@ export const createFilesService = ({
     async keepMine({
       actorRole,
       actorUserId,
+      lockedOpen,
       fileId,
       conflictCopyId,
       ifRevision,
@@ -4998,6 +5185,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "file_keep_mine",
         entityType: "file",
@@ -5006,8 +5194,13 @@ export const createFilesService = ({
       });
       if (replay) return replayFileMutation(replay, fileId);
       const [original, copy] = await Promise.all([
-        getActiveOwnedFile({ actorRole, actorUserId, fileId }),
-        getActiveOwnedFile({ actorRole, actorUserId, fileId: conflictCopyId }),
+        getActiveOwnedFile({ actorRole, actorUserId, lockedOpen, fileId }),
+        getActiveOwnedFile({
+          actorRole,
+          actorUserId,
+          lockedOpen,
+          fileId: conflictCopyId,
+        }),
       ]);
       assertRevision(original, ifRevision);
       if (
@@ -5084,6 +5277,7 @@ export const createFilesService = ({
               storageRootKey: trashKey,
               treeManifestDigest: null,
               layoutVersion: "isolated",
+              locked: copy.locked,
             },
           },
           {
@@ -5148,6 +5342,7 @@ export const createFilesService = ({
     async restoreFile({
       actorRole,
       actorUserId,
+      lockedOpen,
       fileId,
       idempotencyKey,
     }: FileLookupInput): Promise<FileMutationResult> {
@@ -5156,6 +5351,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "file_restore",
         entityType: "file",
@@ -5167,6 +5363,7 @@ export const createFilesService = ({
       const file = await getOwnedFile({
         actorRole,
         actorUserId,
+        lockedOpen,
         fileId,
         includeMissing: true,
       });
@@ -5180,7 +5377,11 @@ export const createFilesService = ({
 
       const filesRoot = await ensureFilesRoot(file.ownerUserId);
       const restoreLocation = await getRestoreLocation(
-        { parentId: file.folderId, ownerUserId: file.ownerUserId },
+        {
+          parentId: file.folderId,
+          ownerUserId: file.ownerUserId,
+          locked: file.locked,
+        },
         filesRoot,
       );
 
@@ -5271,6 +5472,7 @@ export const createFilesService = ({
     async deleteFile({
       actorRole,
       actorUserId,
+      lockedOpen,
       fileId,
       idempotencyKey,
       storageMutationParentId,
@@ -5285,6 +5487,7 @@ export const createFilesService = ({
       const replay = await findDirectMutationReplay({
         actorRole,
         actorUserId,
+        lockedOpen,
         idempotencyKey,
         kind: "file_purge",
         entityType: "file",
@@ -5295,6 +5498,7 @@ export const createFilesService = ({
       const file = await getOwnedFile({
         actorRole,
         actorUserId,
+        lockedOpen,
         fileId,
       });
 
@@ -5463,6 +5667,7 @@ export const createFilesService = ({
     async uploadFiles({
       actorRole,
       actorUserId,
+      lockedOpen,
       folderId,
       items,
       idempotencyKey,
@@ -5517,7 +5722,7 @@ export const createFilesService = ({
                     item,
                   ),
                 ),
-                { actorRole, actorUserId },
+                { actorRole, actorUserId, lockedOpen },
               ),
             );
             preStagedUploads.delete(itemOrdinal);
@@ -5546,6 +5751,7 @@ export const createFilesService = ({
           ? await getActiveOwnedFolder({
               actorRole,
               actorUserId,
+              lockedOpen,
               folderId,
             })
           : await ensureFilesRoot(actorUserId);
@@ -5703,6 +5909,7 @@ export const createFilesService = ({
                   mimeType: stagedFile.mimeType,
                   sizeBytes: stagedFile.sizeBytes,
                   viewerKind: null,
+                  locked: targetFolder.locked,
                   deletedAt: null,
                   createdAt: now(),
                   updatedAt: now(),
@@ -6148,6 +6355,7 @@ export const createFilesService = ({
     async commitResumableUpload({
       actorRole,
       actorUserId,
+      lockedOpen,
       uploadSessionId,
       tmpPath,
       folderId,
@@ -6223,7 +6431,12 @@ export const createFilesService = ({
         }
       }
       const targetFolder = folderId
-        ? await getActiveOwnedFolder({ actorRole, actorUserId, folderId })
+        ? await getActiveOwnedFolder({
+            actorRole,
+            actorUserId,
+            lockedOpen,
+            folderId,
+          })
         : await ensureFilesRoot(actorUserId);
       const activeRepo = await resolveRepo();
       const filesRoot = await ensureFilesRoot(targetFolder.ownerUserId);

@@ -164,6 +164,10 @@ export const UserScalarFieldEnum = {
   temporaryPasswordIssuedByUserId: 'temporaryPasswordIssuedByUserId',
   storageLimitBytes: 'storageLimitBytes',
   committedStorageBytes: 'committedStorageBytes',
+  lockedPinHash: 'lockedPinHash',
+  lockedPinFailures: 'lockedPinFailures',
+  lockedPinRetryAt: 'lockedPinRetryAt',
+  lockedPinClearedAt: 'lockedPinClearedAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -182,6 +186,7 @@ export const UserPreferenceScalarFieldEnum = {
   defaultView: 'defaultView',
   clockFormat: 'clockFormat',
   showPinsInSidebar: 'showPinsInSidebar',
+  showLockedInSidebar: 'showLockedInSidebar',
   onboardingCompletedAt: 'onboardingCompletedAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
@@ -205,6 +210,8 @@ export const SessionScalarFieldEnum = {
   keyReadOnly: 'keyReadOnly',
   keyFolderId: 'keyFolderId',
   keyNoEnd: 'keyNoEnd',
+  lockedUntil: 'lockedUntil',
+  lockedResetUntil: 'lockedResetUntil',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -246,6 +253,7 @@ export const StorageChangeScalarFieldEnum = {
   storageRevision: 'storageRevision',
   clientModifiedAt: 'clientModifiedAt',
   originDeviceId: 'originDeviceId',
+  reason: 'reason',
   createdAt: 'createdAt'
 } as const
 
@@ -258,6 +266,8 @@ export const FolderScalarFieldEnum = {
   parentId: 'parentId',
   name: 'name',
   isFilesRoot: 'isFilesRoot',
+  isLockedRoot: 'isLockedRoot',
+  locked: 'locked',
   color: 'color',
   icon: 'icon',
   deletedAt: 'deletedAt',
@@ -635,6 +645,7 @@ export const TrashEntryScalarFieldEnum = {
   storageRootKey: 'storageRootKey',
   treeManifestDigest: 'treeManifestDigest',
   layoutVersion: 'layoutVersion',
+  locked: 'locked',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

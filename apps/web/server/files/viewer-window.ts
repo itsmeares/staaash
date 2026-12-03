@@ -3,7 +3,10 @@ import { getListWindow, type ListQuery } from "@/server/list-window";
 import { prismaFilesRepository } from "./repository";
 
 export async function getViewerWindow(
-  userId: string,
+  {
+    actorUserId: userId,
+    lockedOpen,
+  }: { actorUserId: string; lockedOpen: boolean },
   folderId: string,
   query: ListQuery = {},
   aroundId?: string,
@@ -13,6 +16,7 @@ export async function getViewerWindow(
     scope: "folder",
     folderId,
     aroundId,
+    locked: lockedOpen,
     query: {
       sort: "name",
       direction: "asc",

@@ -7,6 +7,8 @@ import {
   HeartOff,
   Info,
   Link2,
+  LockKeyhole,
+  LockKeyholeOpen,
   Palette,
   PencilLine,
   Pin,
@@ -32,6 +34,10 @@ export type ItemActionHandlers = {
   cut?: () => void;
   /** Opens the move picker. */
   move?: () => void;
+  /** Moves into Locked, after a confirm. */
+  lock?: () => void;
+  /** Inside Locked: picks a folder in Files to move back to. */
+  moveOut?: () => void;
   favorite?: { isFavorite: boolean; run: () => void };
   pin?: { pinned: boolean; run: () => void };
   details?: () => void;
@@ -135,6 +141,20 @@ export function buildItemActions({
           label: bulk ? `Move ${plural(count)}…` : "Move…",
           quick: "Move",
           onSelect: handlers.move,
+        },
+        {
+          hidden: !handlers.lock,
+          icon: <LockKeyhole className={icon} />,
+          label: bulk ? `Move ${plural(count)} to Locked` : "Move to Locked",
+          onSelect: handlers.lock,
+        },
+        {
+          hidden: !handlers.moveOut,
+          icon: <LockKeyholeOpen className={icon} />,
+          label: bulk
+            ? `Move ${plural(count)} out of Locked…`
+            : "Move out of Locked…",
+          onSelect: handlers.moveOut,
         },
         {
           hidden: !handlers.favorite || bulk,

@@ -15,11 +15,24 @@ export const findArchiveSelectionItems = async (ids: string[]) => {
   const [files, folders] = await Promise.all([
     client.file.findMany({
       where: { id: { in: ids }, storageStatus: "available" },
-      select: { ...select, sizeBytes: true },
+      select: {
+        ...select,
+        sizeBytes: true,
+        folder: { select: { locked: true } },
+      },
     }),
-    client.folder.findMany({ where: { id: { in: ids } }, select }),
+    client.folder.findMany({
+      where: { id: { in: ids } },
+      select: { ...select, locked: true, isLockedRoot: true },
+    }),
   ]);
-  return { files, folders };
+  return {
+    files: files.map(({ folder, ...file }) => ({
+      ...file,
+      locked: folder?.locked ?? false,
+    })),
+    folders,
+  };
 };
 
 const folderSelect = {
@@ -33,6 +46,9 @@ const folderSelect = {
   parentId: true,
   name: true,
   isFilesRoot: true,
+  isLockedRoot: true,
+  locked: true,
+  trashEntry: { select: { locked: true } },
   color: true,
   icon: true,
   deletedAt: true,
@@ -51,6 +67,8 @@ const fileSelect = {
     },
   },
   folderId: true,
+  folder: { select: { locked: true } },
+  trashEntry: { select: { locked: true } },
   originalName: true,
   storageKey: true,
   storageStatus: true,
@@ -189,6 +207,9 @@ const toFolderSummary = (
     | "parentId"
     | "name"
     | "isFilesRoot"
+    | "isLockedRoot"
+    | "locked"
+    | "trashEntry"
     | "color"
     | "icon"
     | "deletedAt"
@@ -204,6 +225,9 @@ const toFolderSummary = (
   parentId: folder.parentId,
   name: folder.name,
   isFilesRoot: folder.isFilesRoot,
+  isLockedRoot: folder.isLockedRoot,
+  // Trashed from Locked counts too, even once the folder it was in is gone.
+  locked: folder.locked || (folder.trashEntry?.locked ?? false),
   color: folder.color,
   icon: folder.icon,
   deletedAt: folder.deletedAt,
@@ -228,6 +252,7 @@ const toStoredFile = (file: FileRecord): StoredFile => ({
   contentChecksum: file.contentChecksum,
   clientModifiedAt: file.clientModifiedAt,
   viewerKind: resolveViewerKind(file.mimeType, file.originalName),
+  locked: (file.folder?.locked ?? false) || (file.trashEntry?.locked ?? false),
   deletedAt: file.deletedAt,
   storageRevision: file.storageRevision,
   trashEntryId: file.trashEntryId,
@@ -308,6 +333,7 @@ export type FilesRepository = {
   >;
   ensureFilesRoot(ownerUserId: string): Promise<FolderSummary>;
   findFilesRoot?(ownerUserId: string): Promise<FolderSummary | null>;
+  findLockedRoot?(ownerUserId: string): Promise<FolderSummary | null>;
   findFolderById(folderId: string): Promise<FolderSummary | null>;
   listFolderAncestors(
     ownerUserId: string,
@@ -444,6 +470,13 @@ export const createPrismaFilesRepository = (
       if (folder) return { kind: "folder", item: toFolderSummary(folder) };
       return file ? { kind: "file", item: toStoredFile(file) } : null;
     },
+    async findLockedRoot(ownerUserId) {
+      const folder = await getClient().folder.findFirst({
+        where: { ownerUserId, isLockedRoot: true },
+        select: folderSelect,
+      });
+      return folder ? toFolderSummary(folder) : null;
+    },
     async findFilesRoot(ownerUserId) {
       const roots = sortLegacyRoots(
         await listLegacyRoots(getClient(), ownerUserId),
@@ -575,7 +608,12 @@ export const createPrismaFilesRepository = (
       const client = getClient();
       const [folders, files] = await Promise.all([
         client.folder.count({
-          where: { ownerUserId, parentId: folderId, deletedAt: null },
+          where: {
+            ownerUserId,
+            parentId: folderId,
+            deletedAt: null,
+            isLockedRoot: false,
+          },
         }),
         client.file.count({
           where: {

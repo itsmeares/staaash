@@ -45,6 +45,36 @@ const writeRecentSearches = (list: string[]) => {
   }
 };
 
+const quickResults = (q: string, signal: AbortSignal) =>
+  fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal }).then((response) =>
+    response.ok
+      ? (response.json() as Promise<{ results: Result[]; total: number }>)
+      : null,
+  );
+
+/** The same quick list, from Locked's own search. */
+const lockedResults = (q: string, signal: AbortSignal) =>
+  fetch(`/api/views/search?locked=1&pageSize=8&q=${encodeURIComponent(q)}`, {
+    signal,
+  }).then(async (response) => {
+    if (!response.ok) return null;
+    const page = (await response.json()) as {
+      total: number;
+      items: (Omit<Result, "location" | "mimeType"> & {
+        mimeType?: string;
+        locationLabel: string;
+      })[];
+    };
+    return {
+      total: page.total,
+      results: page.items.map(({ locationLabel, mimeType, ...item }) => ({
+        ...item,
+        mimeType: mimeType ?? null,
+        location: locationLabel,
+      })),
+    };
+  });
+
 const isMedia = (result: Result) =>
   /^(image|video)\//.test(result.mimeType ?? "") &&
   thumbnailUrlFor({ ...result }) !== null;
@@ -130,16 +160,20 @@ export function WorkspaceSearch() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const paramsStr = useLocation({ select: (location) => location.searchStr });
   const params = useMemo(() => new URLSearchParams(paramsStr), [paramsStr]);
-  const pageQuery = pathname === "/search" ? (params.get("q") ?? "") : "";
+  // On Locked's pages the box searches Locked only, and remembers nothing.
+  const inLocked = pathname === "/locked" || pathname.startsWith("/locked/");
+  const resultsPage = inLocked ? "/locked/search" : "/search";
+  const pageQuery = pathname === resultsPage ? (params.get("q") ?? "") : "";
   const [searches, setSearches] = useState<string[]>([]);
 
   // The results page keeps its query in the box.
   useEffect(() => setQuery(pageQuery), [pageQuery]);
   useEffect(() => {
-    if (open) setSearches(readRecentSearches());
-  }, [open]);
+    if (open) setSearches(inLocked ? [] : readRecentSearches());
+  }, [open, inLocked]);
 
   const remember = (value: string) => {
+    if (inLocked) return;
     const next = [value, ...searches.filter((item) => item !== value)];
     setSearches(next);
     writeRecentSearches(next);
@@ -153,18 +187,18 @@ export function WorkspaceSearch() {
   useEffect(() => {
     const q = query.trim();
     // An empty box asks for recently opened items, shown on phones.
-    if (!q && !open) {
+    if ((!q && !open) || (!q && inLocked)) {
       setResults([]);
       setTotal(0);
       return;
     }
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      fetch(`/api/search?q=${encodeURIComponent(q)}`, {
-        signal: controller.signal,
-      })
-        .then((response) => (response.ok ? response.json() : null))
-        .then((data: { results: Result[]; total: number } | null) => {
+      (inLocked
+        ? lockedResults(q, controller.signal)
+        : quickResults(q, controller.signal)
+      )
+        .then((data) => {
           if (!data) return;
           setResults(data.results);
           setTotal(data.total);
@@ -176,7 +210,7 @@ export function WorkspaceSearch() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, open]);
+  }, [query, open, inLocked]);
 
   useEffect(() => {
     const onDown = (event: MouseEvent) => {
@@ -189,7 +223,9 @@ export function WorkspaceSearch() {
   const seeAll = () => {
     setOpen(false);
     remember(query.trim());
-    void navigate({ href: `/search?q=${encodeURIComponent(query.trim())}` });
+    void navigate({
+      href: `${resultsPage}?q=${encodeURIComponent(query.trim())}`,
+    });
   };
   const go = (result: Result) => {
     setOpen(false);
@@ -257,7 +293,7 @@ export function WorkspaceSearch() {
 
   return (
     <form
-      action="/search"
+      action={resultsPage}
       className={cn(
         "relative max-w-150 min-w-0 flex-1",
         open &&
@@ -276,7 +312,7 @@ export function WorkspaceSearch() {
       <div className="flex items-center gap-2">
         <div className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-full border border-border bg-card ps-3.5 pe-2 text-muted-foreground focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/24 lg:h-10">
           <label className="sr-only" htmlFor="workspace-search">
-            Search files and folders
+            {inLocked ? "Search Locked" : "Search files and folders"}
           </label>
           <Search aria-hidden className="size-4 shrink-0" />
           <input
@@ -290,7 +326,9 @@ export function WorkspaceSearch() {
             className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body text-foreground outline-none placeholder:text-muted-foreground"
             id="workspace-search"
             name="q"
-            placeholder="Search files and folders"
+            placeholder={
+              inLocked ? "Search Locked" : "Search files and folders"
+            }
             role="combobox"
             type="search"
             value={query}

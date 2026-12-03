@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 
+import { LOCKED_FOLDER_NAME } from "@staaash/config/file-names";
 import { resolveUploadMimeType } from "@staaash/config/media-types";
 import { normalizeTimeZone } from "@staaash/config/time-zone";
 
@@ -2474,6 +2475,8 @@ export const readRecoveredNotice = async (ownerUserId: string) => {
             .map((item) => item.itemId),
         },
         deletedAt: null,
+        // The notice shows outside Locked, so it leaves Locked's copies out.
+        NOT: { folder: { locked: true } },
       },
       select: { id: true, originalName: true, folderId: true },
     }),
@@ -2485,6 +2488,7 @@ export const readRecoveredNotice = async (ownerUserId: string) => {
             .map((item) => item.itemId),
         },
         deletedAt: null,
+        locked: false,
       },
       select: { id: true, name: true, parentId: true },
     }),
@@ -2552,6 +2556,49 @@ export const listReviewedStorageMutations = async (take = 10) =>
     };
   });
 
+const LOCKED_ITEM = "Locked item";
+const LOCKED_KEY = `/${LOCKED_FOLDER_NAME.replace(".", "\\.")}(/|$)`;
+
+/** The changes that touch Locked. Owners see no names from inside it. */
+const findLockedMutationIds = async (mutationIds: string[]) => {
+  if (mutationIds.length === 0) return new Set<string>();
+  const ids = Prisma.join(mutationIds);
+  const rows = await getPrisma().$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT e."mutationId" AS id FROM "StorageMutationEntity" e
+    LEFT JOIN "Folder" fo ON e."entityType" = 'folder' AND fo.id = e."entityId"
+    LEFT JOIN "File" fi ON e."entityType" = 'file' AND fi.id = e."entityId"
+    LEFT JOIN "Folder" parent ON parent.id = fi."folderId"
+    LEFT JOIN "TrashEntry" te ON te.id = COALESCE(fi."trashEntryId", fo."trashEntryId")
+    WHERE e."mutationId" IN (${ids}) AND (fo.locked OR parent.locked OR te.locked)
+    UNION
+    SELECT s."mutationId" FROM "StorageMutationStep" s
+    WHERE s."mutationId" IN (${ids})
+      AND (s."sourceKey" ~ ${LOCKED_KEY} OR s."targetKey" ~ ${LOCKED_KEY})`);
+  return new Set(rows.map((row) => row.id));
+};
+
+const hideLockedNames = (record: StorageReviewRecord): StorageReviewRecord => ({
+  ...(record.inspection
+    ? {
+        inspection: {
+          ...record.inspection,
+          itemName: record.inspection.itemName && LOCKED_ITEM,
+          places: record.inspection.places.map((place) => ({
+            ...place,
+            label: `${place.label.split(" / ")[0]} / … / ${LOCKED_ITEM}`,
+          })),
+          choices: record.inspection.choices.map((choice) =>
+            choice.copyName ? { ...choice, copyName: LOCKED_ITEM } : choice,
+          ),
+        },
+      }
+    : {}),
+  fixes: record.fixes.map((fix) => ({
+    ...fix,
+    kept: fix.kept.map((item) => ({ ...item, name: LOCKED_ITEM })),
+  })),
+});
+
 /** One change with its review, for the fix page. */
 export const readStorageReview = async (mutationId: string) => {
   const mutation = await getPrisma().storageMutation.findUnique({
@@ -2570,9 +2617,11 @@ export const readStorageReview = async (mutationId: string) => {
     },
   });
   if (!mutation) return null;
+  const review = readStorageReviewRecord(mutation.reviewJson);
+  const locked = (await findLockedMutationIds([mutation.id])).has(mutation.id);
   return {
     ...mutation,
-    review: readStorageReviewRecord(mutation.reviewJson),
+    review: locked ? hideLockedNames(review) : review,
     inspectionIsCurrent: storageReviewInspectionIsCurrent(mutation),
   };
 };
@@ -2584,9 +2633,12 @@ export const readStorageReviewSummaries = async (mutationIds: string[]) => {
         select: { id: true, reviewJson: true },
       })
     : [];
+  const locked = await findLockedMutationIds(rows.map((row) => row.id));
   return new Map(
     rows.map((row) => {
-      const inspection = readStorageReviewRecord(row.reviewJson).inspection;
+      const record = readStorageReviewRecord(row.reviewJson);
+      const inspection = (locked.has(row.id) ? hideLockedNames(record) : record)
+        .inspection;
       return [
         row.id,
         inspection

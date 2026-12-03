@@ -32,6 +32,7 @@ import { WorkspaceStorage } from "./workspace-storage";
 import {
   isAdminPath,
   isItemActive,
+  lockedNavItem,
   type WorkspaceNavItem,
 } from "./workspace-nav";
 
@@ -56,9 +57,10 @@ const sharedTab: WorkspaceNavItem = {
   icon: Share2,
 };
 
-const moreItems: WorkspaceNavItem[] = [
+const moreItems = (showLocked: boolean): WorkspaceNavItem[] => [
   { href: "/recent", label: "Recent", icon: Clock },
   { href: "/favorites", label: "Favorites", icon: Heart },
+  ...(showLocked ? [lockedNavItem] : []),
   { href: "/trash", label: "Trash", icon: Trash2 },
   { href: "/settings", label: "Settings", icon: Settings2 },
 ];
@@ -91,8 +93,11 @@ export function WorkspaceMobileNav({
   const pathname = useLocation({ select: (location) => location.pathname });
   const [open, setOpen] = useState(false);
   const items = info.isOwner
-    ? [...moreItems, { href: "/admin", label: "Admin", icon: Shield }]
-    : moreItems;
+    ? [
+        ...moreItems(info.showLocked),
+        { href: "/admin", label: "Admin", icon: Shield },
+      ]
+    : moreItems(info.showLocked);
   const moreActive = items.some((item) => isItemActive(pathname, item));
   // Settings pages have nothing to add to, and their save bar sits there.
   const showNew = !isAdminPath(pathname) && pathname !== "/settings";

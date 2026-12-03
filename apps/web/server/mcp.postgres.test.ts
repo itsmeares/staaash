@@ -5,7 +5,7 @@ import { getPrisma } from "@staaash/db/client";
 import { saveFileText } from "@staaash/db/file-text";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { createKey } from "@/server/auth/keys";
+import { createKey, toKeyViews } from "@/server/auth/keys";
 import { createFilesService } from "@/server/files/service";
 import { createApp } from "@/server/http/core";
 import { mcpRoutes } from "@/server/http/routes/mcp";
@@ -250,6 +250,56 @@ describe("MCP", () => {
     ]);
   });
 
+  it("leaves Locked out of recent items, even ones opened while it was open", async () => {
+    const { id, trips } = await drive();
+    const token = await key(id);
+    const filesRoot = await db.folder.findFirstOrThrow({
+      where: { ownerUserId: id, isFilesRoot: true },
+    });
+    const lockedRoot = await db.folder.create({
+      data: {
+        ownerUserId: id,
+        name: ".staaash-locked",
+        parentId: filesRoot.id,
+        isLockedRoot: true,
+      },
+    });
+    const hidden = await db.folder.create({
+      data: { ownerUserId: id, name: "Hidden", parentId: lockedRoot.id },
+    });
+    const diary = await db.file.create({
+      data: {
+        ownerUserId: id,
+        folderId: hidden.id,
+        originalName: "diary.txt",
+        storageKey: randomUUID(),
+        mimeType: "text/plain",
+        sizeBytes: 1,
+      },
+    });
+    const plan = await db.file.findFirstOrThrow({
+      where: { ownerUserId: id, folderId: trips },
+    });
+    await db.recentFile.createMany({
+      data: [
+        { userId: id, fileId: plan.id, lastInteractedAt: new Date() },
+        { userId: id, fileId: diary.id, lastInteractedAt: new Date() },
+      ],
+    });
+    await db.recentFolder.createMany({
+      data: [lockedRoot, hidden].map((folder) => ({
+        userId: id,
+        folderId: folder.id,
+        lastInteractedAt: new Date(),
+      })),
+    });
+
+    const recent = json((await tool(token, "search")).text);
+    expect(recent.results).toEqual([
+      expect.objectContaining({ path: "/Trips/plan.md" }),
+    ]);
+  });
+
   it("lists a big folder a page at a time", async () => {
     const { id, work } = await drive();
     const token = await key(id);
@@ -450,5 +500,37 @@ describe("MCP", () => {
       expiresAt: null,
       lastUsedAt: null,
     });
+
+    // Once in Locked, the folder can't take a key and its name never shows.
+    const lockedRoot = await db.folder.create({
+      data: {
+        ownerUserId: mine.id,
+        parentId: (
+          await db.folder.findFirstOrThrow({
+            where: { ownerUserId: mine.id, isFilesRoot: true },
+          })
+        ).id,
+        name: ".staaash-locked",
+        isLockedRoot: true,
+      },
+    });
+    await db.folder.update({
+      where: { id: mine.trips },
+      data: { parentId: lockedRoot.id },
+    });
+    await expect(make("ai", mine.trips)).rejects.toMatchObject({
+      code: "KEY_FOLDER_INVALID",
+    });
+    const [listed] = await toKeyViews([
+      {
+        id: made.id,
+        deviceName: "Test",
+        key: { use: "ai", readOnly: true, folderId: mine.trips, noEnd: true },
+        lastSeenAt: null,
+        expiresAt: new Date(),
+        createdAt: new Date(),
+      },
+    ]);
+    expect(listed!.folder).toEqual({ id: mine.trips, name: null });
   });
 });

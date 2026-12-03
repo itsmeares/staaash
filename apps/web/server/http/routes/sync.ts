@@ -23,8 +23,11 @@ import {
 import { FileMutationSchema, json, jsonBody } from "@/server/http/schemas";
 import { subscribeLiveEvents } from "@/server/live-events";
 
-/** The oldest desktop app this server still speaks to. */
-const MIN_CLIENT_VERSION = "2.0.0";
+/**
+ * The oldest desktop app this server still speaks to. Older apps read a move
+ * into Locked as a delete, and a backup folder uploads the file again.
+ */
+const MIN_CLIENT_VERSION = "2.2.0";
 const HEARTBEAT_MS = 25_000;
 
 const Cursor = z
@@ -66,6 +69,10 @@ const ChangeSchema = z
     originDeviceId: z.string().nullable().openapi({
       description:
         "The device session that made the change, so it can skip its own echo.",
+    }),
+    reason: z.enum(["locked"]).nullable().openapi({
+      description:
+        '"locked" on a deleted item that went into Locked. It still exists, so keep the copy you have and do not upload it again.',
     }),
     createdAt: z.date(),
   })
@@ -179,6 +186,22 @@ const events = createRoute({
   },
 });
 
+const lockedIds = createRoute({
+  method: "post",
+  path: "/api/sync/locked",
+  tags: ["Sync"],
+  summary:
+    "Which of these ids, all yours, are now in Locked. After a new snapshot, a backup asks about the items it no longer sees, so it keeps its copies instead of uploading them again.",
+  middleware: [requireUser],
+  request: {
+    body: jsonBody(z.object({ ids: z.array(z.string().min(1)).max(1000) })),
+  },
+  responses: {
+    200: json(z.object({ ids: z.array(z.string()) }), "The ids in Locked."),
+    ...errorResponses,
+  },
+});
+
 const keepMine = createRoute({
   method: "post",
   path: "/api/sync/conflicts/keep-mine",
@@ -232,6 +255,7 @@ export const syncRoutes = router()
             ...change,
             seq: String(change.seq),
             kind: change.kind as z.infer<typeof ChangeSchema>["kind"],
+            reason: change.reason === "locked" ? ("locked" as const) : null,
             itemType: change.itemType as z.infer<typeof ItemType>,
             sizeBytes: toNumber(change.sizeBytes),
           })),
@@ -280,6 +304,30 @@ export const syncRoutes = router()
       },
       200,
     );
+  })
+  // Only ids the caller sends, so it learns no more than the feed's "locked".
+  .openapi(lockedIds, async (c) => {
+    const ownerUserId = c.var.session.user.id;
+    const { ids } = c.req.valid("json");
+    const [files, folders] = await Promise.all([
+      getPrisma().file.findMany({
+        where: {
+          id: { in: ids },
+          ownerUserId,
+          OR: [{ folder: { locked: true } }, { trashEntry: { locked: true } }],
+        },
+        select: { id: true },
+      }),
+      getPrisma().folder.findMany({
+        where: {
+          id: { in: ids },
+          ownerUserId,
+          OR: [{ locked: true }, { trashEntry: { locked: true } }],
+        },
+        select: { id: true },
+      }),
+    ]);
+    return c.json({ ids: [...files, ...folders].map((item) => item.id) }, 200);
   })
   .openapi(keepMine, async (c) =>
     c.json(

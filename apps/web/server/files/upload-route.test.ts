@@ -139,6 +139,7 @@ describe("direct upload route", () => {
     expect(uploadFiles).toHaveBeenCalledWith({
       actorUserId: "user-1",
       actorRole: "member",
+      lockedOpen: false,
       folderId: null,
       items: ["upload-item"],
       idempotencyKey: "mutation-1",

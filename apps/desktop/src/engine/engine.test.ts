@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -29,6 +30,7 @@ import type {
   SyncPair,
 } from "../shared/types";
 import { SyncEngine } from "./engine";
+import { mtimeMsOf } from "./local";
 import * as pairSync from "./pair-sync";
 
 type Reply = (response: ServerResponse) => void;
@@ -52,6 +54,8 @@ let logged: { stage: string; error: unknown }[];
 let emitted: EngineStatus[];
 let cancelled: string[];
 let onCancel: (() => void) | null;
+let inLocked: Set<string>;
+let askedLocked: string[][];
 
 const docsFolder = {
   id: "docs",
@@ -341,6 +345,8 @@ beforeEach(async () => {
   emitted = [];
   cancelled = [];
   onCancel = null;
+  inLocked = new Set();
+  askedLocked = [];
   server = createServer((request, response) => {
     const { pathname, searchParams } = new URL(request.url ?? "", "http://x");
     if (
@@ -350,6 +356,16 @@ beforeEach(async () => {
       cancelled.push(path.basename(pathname));
       onCancel?.();
       return response.writeHead(204).end();
+    }
+    if (pathname === "/api/sync/locked") {
+      let raw = "";
+      request.on("data", (chunk) => (raw += chunk));
+      request.on("end", () => {
+        const { ids } = JSON.parse(raw) as { ids: string[] };
+        askedLocked.push(ids);
+        json(200, { ids: ids.filter((id) => inLocked.has(id)) })(response);
+      });
+      return;
     }
     if (pathname === "/api/version") return replies.version(response);
     if (pathname === "/api/sync/changes") return replies.changes(response);
@@ -669,6 +685,37 @@ describe("one failing folder", () => {
     await engine.syncNow();
     expect(engine.status().state).toBe("offline");
     expect(existsSync(path.join(b.localPath, "docs"))).toBe(false);
+  });
+});
+
+describe("a new snapshot after the change history ran out", () => {
+  it("keeps a backed up file that went into Locked meanwhile", async () => {
+    const pair = { ...pairOf("a"), mode: "upload" as const };
+    await syncOnce([pair]);
+    const file = path.join(pair.localPath, "photo.jpg");
+    writeFileSync(file, "private");
+    const stats = statSync(file, { bigint: true });
+    const db = new DatabaseSync(path.join(root, "data", "sync.db"));
+    db.prepare(
+      "INSERT INTO base VALUES ('a', 'photo.jpg', 'file', 'photo-id', 1, 'c', ?, ?, ?)",
+    ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
+    inLocked.add("photo-id");
+    let expired = true;
+    replies.changes = (response) => {
+      if (!expired) return FEED_OK(response);
+      expired = false;
+      json(410, {})(response);
+    };
+
+    await engine.syncNow();
+
+    expect(askedLocked).toEqual([["photo-id"]]);
+    expect(db.prepare("SELECT pairId, rel FROM locked_away").all()).toEqual([
+      { pairId: "a", rel: "photo.jpg" },
+    ]);
+    db.close();
+    expect(engine.status()).toMatchObject({ state: "idle", issues: [] });
+    expect(existsSync(file)).toBe(true);
   });
 });
 

@@ -1,6 +1,11 @@
 import path from "node:path";
 
 import {
+  LOCKED_FOLDER_NAME,
+  maxFilesystemComponentBytes,
+  takeUtf8Bytes,
+} from "@staaash/config/file-names";
+import {
   getActiveCommittedStorageKey,
   getActiveFolderStorageKey,
   getStoragePath,
@@ -39,21 +44,8 @@ const reservedWindowsNames = new Set([
 ]);
 
 const invalidSegmentCharacters = /[\u0000\\/<>\:"|?*]/;
-export const maxFilesystemComponentBytes = 255;
 // Linux PATH_MAX is 4096 bytes including the terminating NUL.
 const maxFilesystemPathBytes = 4095;
-
-export const takeUtf8Bytes = (value: string, maxBytes: number) => {
-  let result = "";
-  let usedBytes = 0;
-  for (const character of value) {
-    const characterBytes = Buffer.byteLength(character);
-    if (usedBytes + characterBytes > maxBytes) break;
-    result += character;
-    usedBytes += characterBytes;
-  }
-  return result;
-};
 
 const truncateStorageComponentName = ({
   name,
@@ -99,6 +91,8 @@ const findSegmentError = (rawValue: string, value: string) => {
   const reservedCandidate =
     value.split(".")[0]?.toUpperCase() ?? value.toUpperCase();
   if (reservedWindowsNames.has(reservedCandidate)) return "reserved";
+  // Locked's folder on disk; a second one would hide or block it.
+  if (value.toLowerCase() === LOCKED_FOLDER_NAME) return "reserved";
   return null;
 };
 
