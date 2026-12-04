@@ -5367,7 +5367,8 @@ export const createFilesService = ({
         copy.id === original.id ||
         copy.ownerUserId !== original.ownerUserId ||
         // Sync clients upload the conflict copy beside the original under a
-        // conflict name; a wrong id for any other file is refused.
+        // conflict name. Only such a name is accepted, though the name alone
+        // cannot prove the file came from a conflict.
         copy.folderId !== original.folderId ||
         !isConflictCopyName(copy.name, original.name)
       ) {
