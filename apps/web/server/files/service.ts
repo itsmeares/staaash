@@ -776,6 +776,25 @@ const hasStoredBytes = async (version: {
   }
 };
 
+/**
+ * A damaged version is deleted as the person found it: the step then expects
+ * the bytes on disk now, and still stops if they change before it runs.
+ */
+const asFoundOnDisk = async <
+  T extends { storageKey: string; sizeBytes: bigint; contentChecksum: string },
+>(
+  version: T,
+): Promise<T> => {
+  const stats = await lstat(getStoragePath(version.storageKey)).catch(
+    () => null,
+  );
+  if (!stats?.isFile()) return version;
+  const checksum = await fingerprintFileIfDeterminable(version.storageKey);
+  return checksum
+    ? { ...version, sizeBytes: BigInt(stats.size), contentChecksum: checksum }
+    : version;
+};
+
 const assertFileVersionIntact = async (version: {
   storageKey: string;
   sizeBytes: bigint;
@@ -5345,7 +5364,9 @@ export const createFilesService = ({
       assertRevision(original, ifRevision);
       if (
         copy.id === original.id ||
-        copy.ownerUserId !== original.ownerUserId
+        copy.ownerUserId !== original.ownerUserId ||
+        // Sync clients upload the conflict copy beside the original.
+        copy.folderId !== original.folderId
       ) {
         throw new FilesError("FILE_NOT_FOUND");
       }
@@ -5614,6 +5635,10 @@ export const createFilesService = ({
         resolveDurableFileFingerprint(file),
         buildDerivativeInvalidation(file.id),
       ]);
+      // The file already holds this content; a swap would only add a copy.
+      if (checksum === version.contentChecksum.toLowerCase()) {
+        return { file: toFileSummary(file) };
+      }
       const keep = planFileVersionKeep({
         file,
         checksum,
@@ -5743,7 +5768,7 @@ export const createFilesService = ({
         (item) => item.id === versionId,
       );
       if (!version) throw new FilesError("FILE_VERSION_NOT_FOUND");
-      const purge = buildFileVersionPurge([version]);
+      const purge = buildFileVersionPurge([await asFoundOnDisk(version)]);
       await runDurableStorageMutation({
         kind: "version_purge",
         ownerUserId: file.ownerUserId,

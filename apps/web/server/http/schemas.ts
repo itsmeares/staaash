@@ -154,7 +154,7 @@ export const FileVersionSchema = z
     }),
     expiresAt: z.date().openapi({
       description:
-        "When the daily cleanup may delete it for good. It stays until the next cleanup run after this time, unless restored first.",
+        "When it becomes old enough for the daily cleanup to delete it for good. The cleanup also deletes a file's oldest versions past its newest 100, which can be sooner.",
     }),
     available: z.boolean().openapi({
       description:

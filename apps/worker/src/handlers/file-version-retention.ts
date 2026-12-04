@@ -38,21 +38,37 @@ const withoutBusyVersions = async <T extends { id: string }>(versions: T[]) => {
   return versions.filter((version) => !busyIds.has(version.id));
 };
 
+/** Files holding more versions than the cap; ranked once per run. */
+const findFilesOverCap = async () =>
+  (
+    await getPrisma().$queryRaw<Array<{ fileId: string }>>`
+      SELECT "fileId" FROM "FileVersion"
+      GROUP BY "fileId"
+      HAVING count(*) > ${MAX_FILE_VERSIONS_PER_FILE}`
+  ).map((row) => row.fileId);
+
 /**
  * Ids of versions past the retention days, or past the newest
- * MAX_FILE_VERSIONS_PER_FILE of their file, after the given id.
+ * MAX_FILE_VERSIONS_PER_FILE of a file over the cap, after the given id.
  */
-const findExpiredVersionIds = async (cutoff: Date, after: string) =>
+const findExpiredVersionIds = async (
+  cutoff: Date,
+  overCap: string[],
+  after: string,
+) =>
   (
     await getPrisma().$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "FileVersion"
+      WHERE "createdAt" <= ${cutoff} AND id > ${after}
+      UNION
       SELECT id FROM (
-        SELECT id, "createdAt", row_number() OVER (
+        SELECT id, row_number() OVER (
           PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
         ) AS newest
         FROM "FileVersion"
+        WHERE "fileId" = ANY(${overCap}::text[])
       ) ranked
-      WHERE ("createdAt" <= ${cutoff} OR newest > ${MAX_FILE_VERSIONS_PER_FILE})
-        AND id > ${after}
+      WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE} AND id > ${after}
       ORDER BY id
       LIMIT ${PAGE_SIZE}`
   ).map((row) => row.id);
@@ -75,12 +91,13 @@ export const handleFileVersionRetention = async (
   const days =
     settings?.fileVersionRetentionDays ?? DEFAULT_FILE_VERSION_RETENTION_DAYS;
   const cutoff = new Date(job.createdAt.getTime() - days * DAY_MS);
+  const overCap = await findFilesOverCap();
   let after = "";
   let deleted = 0;
   for (;;) {
     // Each owner's purge commits on its own, so stopping between them is safe.
     signal.throwIfAborted();
-    const ids = await findExpiredVersionIds(cutoff, after);
+    const ids = await findExpiredVersionIds(cutoff, overCap, after);
     if (ids.length === 0) return { deleted };
     after = ids.at(-1)!;
     const page = await prisma.fileVersion.findMany({

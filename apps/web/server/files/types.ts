@@ -62,7 +62,7 @@ export type FileVersionSummary = {
   savedAt: Date;
   /** When newer content replaced it. */
   replacedAt: Date;
-  /** When the daily cleanup may remove it; it stays until the next run after this. */
+  /** When it is old enough for the daily cleanup; the 100-per-file cap can remove it sooner. */
   expiresAt: Date;
   /** False when its bytes are missing or a different size on disk. */
   available: boolean;

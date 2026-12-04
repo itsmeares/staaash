@@ -197,7 +197,7 @@ const findNameConflicts = async (folderId: string, names: string[]) => {
  * Asks about every name already taken in the folder. Skipped files drop out;
  * the others carry the file they replace, or nothing to keep both.
  */
-const settleNameConflicts = async <T extends { file: File }>(
+const askNameConflicts = async <T extends { file: File }>(
   folderId: string,
   folderName: string,
   uploads: T[],
@@ -248,6 +248,24 @@ const settleNameConflicts = async <T extends { file: File }>(
     );
   }
   return settled;
+};
+
+let asking: Promise<unknown> = Promise.resolve();
+
+/**
+ * One batch asks at a time: the dialog shows one question, so a second drop
+ * waits for the first batch's answers instead of replacing its question.
+ */
+const settleNameConflicts = <T extends { file: File }>(
+  folderId: string,
+  folderName: string,
+  uploads: T[],
+) => {
+  const run = asking.then(() =>
+    askNameConflicts(folderId, folderName, uploads),
+  );
+  asking = run.catch(() => undefined);
+  return run;
 };
 
 const isAbortError = (error: unknown) =>
@@ -842,7 +860,11 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     signal: AbortSignal,
     replace?: ReplaceTarget,
   ) => {
-    const sessionStorageKey = `${UPLOAD_SESSION_KEY_PREFIX}:${folderId}:${file.name}:${file.size}:${file.lastModified}`;
+    // A session is created for one choice, so Keep both never resumes a Replace.
+    const choice = replace
+      ? `:replace:${replace.fileId}:${replace.revision}`
+      : "";
+    const sessionStorageKey = `${UPLOAD_SESSION_KEY_PREFIX}:${folderId}:${file.name}:${file.size}:${file.lastModified}${choice}`;
     const legacySessionStorageKey = `${UPLOAD_SESSION_KEY_PREFIX}:${folderId}:${file.name}:${file.size}`;
     let sessionId: string | null = null;
     let receivedBytes = 0;
@@ -854,7 +876,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     try {
       const storedRaw =
         localStorage.getItem(sessionStorageKey) ??
-        localStorage.getItem(legacySessionStorageKey);
+        (replace ? null : localStorage.getItem(legacySessionStorageKey));
       const stored = JSON.parse(
         storedRaw ?? "null",
       ) as StoredUploadSession | null;

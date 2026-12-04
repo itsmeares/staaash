@@ -600,7 +600,7 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time",
-            "description": "When the daily cleanup may delete it for good. It stays until the next cleanup run after this time, unless restored first."
+            "description": "When it becomes old enough for the daily cleanup to delete it for good. The cleanup also deletes a file's oldest versions past its newest 100, which can be sooner."
           },
           "available": {
             "type": "boolean",
@@ -8994,7 +8994,7 @@
         "tags": [
           "Sync"
         ],
-        "summary": "Keep this device's version after a conflict. The file keeps its id and takes the conflict copy's content; its old content stays as an older version of the file. Send an Idempotency-Key.",
+        "summary": "Keep this device's version after a conflict. The file keeps its id and takes the conflict copy's content; its old content stays as an older version of the file. The conflict copy must be in the same folder. Send an Idempotency-Key.",
         "requestBody": {
           "required": true,
           "content": {

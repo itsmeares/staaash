@@ -348,6 +348,39 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
   expect(changes).toHaveLength(2);
 });
 
+it("keeps mine only with a conflict copy beside the original", async () => {
+  const { user, root, actor } = await createOwner();
+  const original = await placeFile(
+    user.id,
+    root.id,
+    `files/${user.id}/report.txt`,
+    "server version",
+  );
+  const elsewhere = await db.folder.create({
+    data: { ownerUserId: user.id, parentId: root.id, name: "Elsewhere" },
+  });
+  await mkdir(getStoragePath(`files/${user.id}/Elsewhere`));
+  const unrelated = await placeFile(
+    user.id,
+    elsewhere.id,
+    `files/${user.id}/Elsewhere/other.txt`,
+    "another file",
+  );
+
+  await expect(
+    service.keepMine({
+      ...actor,
+      fileId: original.id,
+      conflictCopyId: unrelated.id,
+      ifRevision: 0,
+      idempotencyKey: `keep-${randomUUID()}`,
+    }),
+  ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
+  await expect(
+    db.file.findUnique({ where: { id: unrelated.id } }),
+  ).resolves.not.toBeNull();
+});
+
 it("answers a retry of a finished change with the item as it is now", async () => {
   const { user, root, actor } = await createOwner();
   const original = await placeFile(

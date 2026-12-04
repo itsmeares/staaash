@@ -392,12 +392,25 @@ it("keeps only the newest versions of a file past the cap", async () => {
   const file = await placeFile(owner.id, owner.root.id, "busy.txt", "v0");
   await replace(owner, "busy.txt", "v1");
   const [first] = await db.fileVersion.findMany({ where: { fileId: file.id } });
+  // Every copy is newer than the real version and all are inside retention,
+  // so only the cap can remove the real one.
+  const hourAgo = Date.now() - 60 * 60 * 1000;
+  await db.fileVersion.update({
+    where: { id: first!.id },
+    data: { createdAt: new Date(hourAgo) },
+  });
   // Copies of the real version stand in for a cap's worth of newer edits.
   for (let index = 0; index < MAX_FILE_VERSIONS_PER_FILE; index += 1) {
     const storageKey = `versions/${owner.id}/copy-${index}.txt`;
     await writeFile(getStoragePath(storageKey), "v0");
     const { id: _id, createdAt: _createdAt, ...copy } = first!;
-    await db.fileVersion.create({ data: { ...copy, storageKey } });
+    await db.fileVersion.create({
+      data: {
+        ...copy,
+        storageKey,
+        createdAt: new Date(hourAgo + (index + 1) * 1000),
+      },
+    });
   }
 
   await runRetention();
@@ -466,4 +479,55 @@ it("dates each version by when its content was saved", async () => {
   expect(current.updatedAt.getTime()).toBeGreaterThanOrEqual(
     Math.max(...versions.map((v) => v.savedAt.getTime())),
   );
+});
+
+it("deletes a damaged version as it is now on disk", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "bent.txt", "old");
+  await replace(owner, "bent.txt", "current");
+  const [version] = await db.fileVersion.findMany({
+    where: { fileId: file.id },
+  });
+  await writeFile(getStoragePath(version!.storageKey), "changed bytes");
+
+  await service.deleteFileVersion({
+    ...owner.actor,
+    fileId: file.id,
+    versionId: version!.id,
+    idempotencyKey: `delete-${randomUUID()}`,
+  });
+
+  await expect(
+    db.fileVersion.count({ where: { fileId: file.id } }),
+  ).resolves.toBe(0);
+  expect(await exists(version!.storageKey)).toBe(false);
+  await expect(
+    db.storageMutation.count({
+      where: { ownerUserId: owner.id, status: "recovery_required" },
+    }),
+  ).resolves.toBe(0);
+});
+
+it("restores nothing when the file already holds that content", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "ab.txt", "A");
+  await replace(owner, "ab.txt", "B");
+  await replace(owner, "ab.txt", "A");
+  const versions = await db.fileVersion.findMany({
+    where: { fileId: file.id },
+    orderBy: { createdAt: "asc" },
+  });
+  const before = await db.file.findUniqueOrThrow({ where: { id: file.id } });
+
+  const result = await service.restoreFileVersion({
+    ...owner.actor,
+    fileId: file.id,
+    versionId: versions[0]!.id,
+    idempotencyKey: `restore-${randomUUID()}`,
+  });
+
+  expect(result.file?.storageRevision).toBe(before.storageRevision);
+  await expect(
+    db.fileVersion.count({ where: { fileId: file.id } }),
+  ).resolves.toBe(versions.length);
 });
