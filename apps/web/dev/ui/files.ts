@@ -148,7 +148,11 @@ export function mountFiles(app: Hono<PreviewEnv>) {
     state.files = state.files.filter((f) => !ids.has(f.id));
     state.folders = state.folders.filter((f) => !ids.has(f.id));
     state.shares = state.shares.filter((s) => !ids.has(s.targetId));
-    for (const id of ids) state.blobs.delete(id);
+    // Like the server, versions go with their file.
+    for (const id of ids) {
+      state.blobs.delete(id);
+      state.versions.delete(id);
+    }
     const response = {
       deletedFileCount: files.length,
       deletedFolderCount: folders.length,

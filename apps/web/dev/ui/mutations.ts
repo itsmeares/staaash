@@ -208,7 +208,11 @@ function deleteItem(state: State, item: File | Folder) {
   ]);
   state.files = state.files.filter((file) => !ids.has(file.id));
   state.folders = state.folders.filter((folder) => !ids.has(folder.id));
-  for (const id of ids) state.blobs.delete(id);
+  // Like the server, versions go with their file.
+  for (const id of ids) {
+    state.blobs.delete(id);
+    state.versions.delete(id);
+  }
   state.shares = state.shares.filter((share) => !ids.has(share.targetId));
   return { deletedFileId: item.id };
 }
