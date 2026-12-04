@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -104,6 +104,40 @@ describe("file downloads", () => {
       })(),
     ).rejects.toThrow("checksum");
     expect(received).toBeLessThan(4 * 1024 * 1024);
+  });
+
+  it("never sends bytes past the recorded size when the file grows", async () => {
+    const grown = path.join(dir, "grown.bin");
+    await writeFile(grown, "abc");
+    for (const checksum of [undefined, "0".repeat(64)]) {
+      await writeFile(grown, "abc");
+      const response = await createRangeResponseFromPath(
+        new Request("http://localhost/x"),
+        grown,
+        3,
+        "text/plain",
+        "grown.bin",
+        { checksum },
+      );
+      await appendFile(grown, "more bytes");
+      const body = response!.arrayBuffer();
+      if (checksum) await expect(body).rejects.toThrow("checksum");
+      else expect(Buffer.from(await body).toString()).toBe("abc");
+    }
+  });
+
+  it("sends an empty file", async () => {
+    const empty = path.join(dir, "empty.bin");
+    await writeFile(empty, "");
+    const response = await createRangeResponseFromPath(
+      new Request("http://localhost/x"),
+      empty,
+      0,
+      "text/plain",
+      "empty.bin",
+      { checksum: createHash("sha256").digest("hex") },
+    );
+    expect((await response!.arrayBuffer()).byteLength).toBe(0);
   });
 
   it("serves a range without the whole-file checksum", async () => {

@@ -269,8 +269,9 @@ every storage rule above still holds inside Locked.
   item that moved on, and every journal update bumps `storageRevision` by one
 - keeping the device's copy after a conflict is one journal entry: the file
   keeps its id, its old bytes become an older version, and the conflict copy's
-  row goes away. The server accepts only a copy beside the file and named by
-  `buildConflictCopyName`, so a wrong id cannot fold away an unrelated file
+  row goes away. The server accepts only a copy beside the file whose name
+  `buildConflictCopyName` could give it. It cannot tell a real conflict copy
+  from another file with such a name
 - nothing inside Locked reaches the log. An item moved in reads as `deleted`
   with `reason: "locked"`; two-way pairs trash their copy, and upload-only
   pairs keep it and never upload it again. An item moved out reads as a move

@@ -58,13 +58,14 @@ const holdBackUntilChecked = (checksum: string) => {
 };
 
 /**
- * The file's bytes, or one range of them; the handle closes when done. A
- * client that hangs up mid-download must not take the server down with it.
+ * One range of the file's bytes, checked when a checksum covers exactly that
+ * range; the handle closes when done. A client that hangs up mid-download
+ * must not take the server down with it.
  */
 const streamFile = (
   fileHandle: FileHandle,
   signal: AbortSignal,
-  range?: { start: number; end: number },
+  range: { start: number; end: number },
   checksum?: string | null,
 ) => {
   const bytes = fileHandle.createReadStream({
@@ -72,11 +73,9 @@ const streamFile = (
     highWaterMark: 512 * 1024,
     autoClose: false,
   });
-  // A range is part of the file, so only a whole download can be checked.
-  const body =
-    checksum && !range
-      ? pipeline(bytes, holdBackUntilChecked(checksum), () => {})
-      : bytes;
+  const body = checksum
+    ? pipeline(bytes, holdBackUntilChecked(checksum), () => {})
+    : bytes;
   return nodeBodyStream(body, signal, () => fileHandle.close());
 };
 
@@ -93,10 +92,17 @@ export const respondWithFile = (
   checksum?: string | null,
 ) => {
   if (range === undefined) {
-    return new Response(streamFile(fileHandle, signal, undefined, checksum), {
-      status: 200,
-      headers: { ...headers, "content-length": String(sizeBytes) },
-    });
+    // Only the recorded size: a file that grew since its size was checked
+    // must not send bytes past Content-Length.
+    const whole = sizeBytes > 0 ? { start: 0, end: sizeBytes - 1 } : null;
+    if (!whole) void fileHandle.close().catch(() => {});
+    return new Response(
+      whole && streamFile(fileHandle, signal, whole, checksum),
+      {
+        status: 200,
+        headers: { ...headers, "content-length": String(sizeBytes) },
+      },
+    );
   }
   if (range === null) {
     void fileHandle.close().catch(() => {});
