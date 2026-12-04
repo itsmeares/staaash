@@ -293,7 +293,7 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
   const copy = await placeFile(
     user.id,
     root.id,
-    `files/${user.id}/plan (conflict).txt`,
+    `files/${user.id}/plan (conflict, Laptop, 2026-12-04 10-30).txt`,
     "my version",
   );
   const before = await currentStorageChangeCursor(db);
@@ -367,18 +367,28 @@ it("keeps mine only with a conflict copy beside the original", async () => {
     "another file",
   );
 
-  await expect(
-    service.keepMine({
-      ...actor,
-      fileId: original.id,
-      conflictCopyId: unrelated.id,
-      ifRevision: 0,
-      idempotencyKey: `keep-${randomUUID()}`,
-    }),
-  ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
-  await expect(
-    db.file.findUnique({ where: { id: unrelated.id } }),
-  ).resolves.not.toBeNull();
+  // Beside the original, but not named as its conflict copy.
+  const neighbour = await placeFile(
+    user.id,
+    root.id,
+    `files/${user.id}/budget.xlsx`,
+    "another file",
+  );
+
+  for (const wrong of [unrelated, neighbour]) {
+    await expect(
+      service.keepMine({
+        ...actor,
+        fileId: original.id,
+        conflictCopyId: wrong.id,
+        ifRevision: 0,
+        idempotencyKey: `keep-${randomUUID()}`,
+      }),
+    ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
+    await expect(
+      db.file.findUnique({ where: { id: wrong.id } }),
+    ).resolves.not.toBeNull();
+  }
 });
 
 it("answers a retry of a finished change with the item as it is now", async () => {
@@ -392,7 +402,7 @@ it("answers a retry of a finished change with the item as it is now", async () =
   const copy = await placeFile(
     user.id,
     root.id,
-    `files/${user.id}/draft (conflict).txt`,
+    `files/${user.id}/Draft (conflict, Laptop, 2026-12-04 10-30 2).TXT`,
     "mine",
   );
   const keepKey = `keep-${randomUUID()}`;

@@ -35,6 +35,42 @@ const splitExtension = (name: string) => {
   return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
 };
 
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/**
+ * `report (conflict, Laptop, 2026-10-22 10-15).docx`, with " 2", " 3" and so
+ * on after the time when that name is taken. Sync clients keep their side of
+ * a conflict under this name.
+ */
+export const buildConflictCopyName = (
+  name: string,
+  deviceName: string,
+  now: Date,
+  attempt = 1,
+) => {
+  const [stem, extension] = splitExtension(name);
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}`;
+  const device =
+    deviceName.replace(/[<>:"/\\|?*()]/g, "").trim() || "this device";
+  const suffix = attempt === 1 ? "" : ` ${attempt}`;
+  return `${stem} (conflict, ${device}, ${stamp}${suffix})${extension}`;
+};
+
+const escapeRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether `copyName` is a name `buildConflictCopyName` gives `originalName`.
+ * A sync client may hold either name in another Unicode form or case.
+ */
+export const isConflictCopyName = (copyName: string, originalName: string) => {
+  const key = (name: string) => name.normalize("NFC").toLowerCase();
+  const [stem, extension] = splitExtension(key(originalName));
+  return new RegExp(
+    `^${escapeRegExp(stem)} \\(conflict, [^()]*\\)${escapeRegExp(extension)}$`,
+  ).test(key(copyName));
+};
+
 /**
  * The name, or "name (1).ext", "name (2).ext" and so on when it is taken.
  * Folders keep the number at the end of the whole name.

@@ -1,7 +1,9 @@
+import { buildConflictCopyName } from "@staaash/config/file-names";
+
 import type { Issue, SyncMode } from "../shared/types";
 import type { LocalEntry } from "./local";
 import { UNKNOWN_INO, sameStat } from "./local";
-import { baseName, parentRel, pathKey } from "./names";
+import { baseName, joinRel, parentRel, pathKey } from "./names";
 import type { ScopedItem, SkippedItem } from "./remote";
 import type { BaseEntry, RemoteItem } from "./store";
 
@@ -626,28 +628,18 @@ const checksumOf = (entry: LocalFile, previous: BaseEntry | undefined) => {
   return entry.checksum;
 };
 
-/** `report (conflict, Laptop, 2026-10-22 10-15).docx`, unique in its folder. */
-// Date parts and the first free name.
-// fallow-ignore-next-line complexity
+/** The first conflict copy name for `rel` that is free in its folder. */
 export const conflictCopyName = (
   rel: string,
   deviceName: string,
   now: Date,
   taken: (rel: string) => boolean,
 ) => {
-  const name = baseName(rel);
-  const dot = name.lastIndexOf(".");
-  const stem = dot > 0 ? name.slice(0, dot) : name;
-  const extension = dot > 0 ? name.slice(dot) : "";
-  const pad = (value: number) => String(value).padStart(2, "0");
-  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}`;
-  const device =
-    deviceName.replace(/[<>:"/\\|?*()]/g, "").trim() || "this device";
-  const folder = parentRel(rel);
   for (let attempt = 1; ; attempt += 1) {
-    const suffix = attempt === 1 ? "" : ` ${attempt}`;
-    const candidate = `${stem} (conflict, ${device}, ${stamp}${suffix})${extension}`;
-    const candidateRel = folder ? `${folder}/${candidate}` : candidate;
-    if (!taken(candidateRel)) return candidateRel;
+    const candidate = joinRel(
+      parentRel(rel),
+      buildConflictCopyName(baseName(rel), deviceName, now, attempt),
+    );
+    if (!taken(candidate)) return candidate;
   }
 };

@@ -24,6 +24,7 @@ import { getPrisma, Prisma } from "@staaash/db/client";
 
 import {
   buildSafeRenamedFileName,
+  isConflictCopyName,
   LOCKED_FOLDER_NAME,
 } from "@staaash/config/file-names";
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
@@ -5365,8 +5366,10 @@ export const createFilesService = ({
       if (
         copy.id === original.id ||
         copy.ownerUserId !== original.ownerUserId ||
-        // Sync clients upload the conflict copy beside the original.
-        copy.folderId !== original.folderId
+        // Sync clients upload the conflict copy beside the original, under a
+        // conflict name, so a wrong id cannot fold away an unrelated file.
+        copy.folderId !== original.folderId ||
+        !isConflictCopyName(copy.name, original.name)
       ) {
         throw new FilesError("FILE_NOT_FOUND");
       }
@@ -5569,6 +5572,7 @@ export const createFilesService = ({
           storageKey: true,
           mimeType: true,
           sizeBytes: true,
+          contentChecksum: true,
           savedAt: true,
         },
       });
