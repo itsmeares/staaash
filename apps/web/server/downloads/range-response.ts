@@ -1,5 +1,7 @@
 import { contentDisposition } from "@/server/downloads/content-disposition";
+import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
+import { pipeline, Transform } from "node:stream";
 
 import { nodeBodyStream } from "@/server/downloads/body-stream";
 import type { FileHandle } from "node:fs/promises";
@@ -29,6 +31,33 @@ const parseSingleByteRange = (
 };
 
 /**
+ * Passes the bytes on but holds the last chunk back until their SHA-256
+ * matches, so a client never finishes saving bytes that changed on disk.
+ */
+const holdBackUntilChecked = (checksum: string) => {
+  const hash = createHash("sha256");
+  let held: Buffer | undefined;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      hash.update(chunk);
+      const ready = held;
+      held = chunk;
+      done(null, ready);
+    },
+    flush(done) {
+      if (hash.digest("hex") === checksum.toLowerCase()) {
+        done(null, held);
+        return;
+      }
+      console.warn(
+        "[downloads] Stopped a download whose bytes changed on disk.",
+      );
+      done(new Error("The stored bytes do not match their checksum."));
+    },
+  });
+};
+
+/**
  * The file's bytes, or one range of them; the handle closes when done. A
  * client that hangs up mid-download must not take the server down with it.
  */
@@ -36,16 +65,20 @@ const streamFile = (
   fileHandle: FileHandle,
   signal: AbortSignal,
   range?: { start: number; end: number },
-) =>
-  nodeBodyStream(
-    fileHandle.createReadStream({
-      ...range,
-      highWaterMark: 512 * 1024,
-      autoClose: false,
-    }),
-    signal,
-    () => fileHandle.close(),
-  );
+  checksum?: string | null,
+) => {
+  const bytes = fileHandle.createReadStream({
+    ...range,
+    highWaterMark: 512 * 1024,
+    autoClose: false,
+  });
+  // A range is part of the file, so only a whole download can be checked.
+  const body =
+    checksum && !range
+      ? pipeline(bytes, holdBackUntilChecked(checksum), () => {})
+      : bytes;
+  return nodeBodyStream(body, signal, () => fileHandle.close());
+};
 
 /**
  * The whole file (no range asked), one range of it, or 416 when the range
@@ -57,9 +90,10 @@ export const respondWithFile = (
   headers: Record<string, string>,
   range: { start: number; end: number } | null | undefined,
   signal: AbortSignal,
+  checksum?: string | null,
 ) => {
   if (range === undefined) {
-    return new Response(streamFile(fileHandle, signal), {
+    return new Response(streamFile(fileHandle, signal, undefined, checksum), {
       status: 200,
       headers: { ...headers, "content-length": String(sizeBytes) },
     });
@@ -85,13 +119,23 @@ export const respondWithFile = (
   });
 };
 
-export const createRangeResponseFromHandle = (
+/**
+ * A download of stored bytes, or null when the file on disk is not the size
+ * its record says. With a checksum, a whole download also fails at the end
+ * when the bytes changed.
+ */
+export const createRangeResponseFromHandle = async (
   request: Request,
   fileHandle: FileHandle,
   sizeBytes: number,
   mimeType: string,
   fileName: string,
-): Response => {
+  checksum?: string | null,
+): Promise<Response | null> => {
+  if ((await fileHandle.stat()).size !== sizeBytes) {
+    await fileHandle.close().catch(() => {});
+    return null;
+  }
   const rangeHeader = request.headers.get("range");
   const baseHeaders: Record<string, string> = {
     "content-disposition": contentDisposition("attachment", fileName),
@@ -106,9 +150,11 @@ export const createRangeResponseFromHandle = (
     baseHeaders,
     rangeHeader ? parseSingleByteRange(rangeHeader, sizeBytes) : undefined,
     request.signal,
+    checksum,
   );
 };
 
+/** As `createRangeResponseFromHandle`, and null when the file can't be opened. */
 export const createRangeResponseFromPath = async (
   request: Request,
   storagePath: string,
@@ -116,6 +162,7 @@ export const createRangeResponseFromPath = async (
   mimeType: string,
   fileName: string,
   options: {
+    checksum?: string | null;
     onMissingStorageObject?: () => Promise<void> | void;
   } = {},
 ): Promise<Response | null> => {
@@ -130,12 +177,13 @@ export const createRangeResponseFromPath = async (
     return null;
   }
   try {
-    return createRangeResponseFromHandle(
+    return await createRangeResponseFromHandle(
       request,
       fileHandle,
       sizeBytes,
       mimeType,
       fileName,
+      options.checksum,
     );
   } catch (error) {
     await fileHandle.close().catch(() => {});

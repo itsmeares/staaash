@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -13,14 +14,27 @@ await writeFile(filePath, Buffer.alloc(4 * 1024 * 1024, 7));
 
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
-const download = (request: Request) =>
+const download = (
+  request: Request,
+  {
+    sizeBytes = 4 * 1024 * 1024,
+    checksum,
+  }: {
+    sizeBytes?: number;
+    checksum?: string;
+  } = {},
+) =>
   createRangeResponseFromPath(
     request,
     filePath,
-    4 * 1024 * 1024,
+    sizeBytes,
     "application/octet-stream",
     "big.bin",
+    { checksum },
   );
+const realChecksum = createHash("sha256")
+  .update(Buffer.alloc(4 * 1024 * 1024, 7))
+  .digest("hex");
 
 describe("file downloads", () => {
   it("streams one range of the file", async () => {
@@ -57,6 +71,48 @@ describe("file downloads", () => {
       );
       expect(response!.status, range).toBe(416);
     }
+  });
+
+  it("refuses a file whose size on disk is not the recorded size", async () => {
+    for (const sizeBytes of [4 * 1024 * 1024 - 1, 4 * 1024 * 1024 + 1]) {
+      await expect(
+        download(new Request("http://localhost/x"), { sizeBytes }),
+      ).resolves.toBeNull();
+    }
+  });
+
+  it("sends the whole file when its checksum matches", async () => {
+    const response = await download(new Request("http://localhost/x"), {
+      checksum: realChecksum.toUpperCase(),
+    });
+    expect((await response!.arrayBuffer()).byteLength).toBe(4 * 1024 * 1024);
+  });
+
+  it("fails a whole download before its last bytes when the checksum differs", async () => {
+    const response = await download(new Request("http://localhost/x"), {
+      checksum: "0".repeat(64),
+    });
+    const reader = response!.body!.getReader();
+    let received = 0;
+    await expect(
+      (async () => {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) return;
+          received += value.byteLength;
+        }
+      })(),
+    ).rejects.toThrow("checksum");
+    expect(received).toBeLessThan(4 * 1024 * 1024);
+  });
+
+  it("serves a range without the whole-file checksum", async () => {
+    const response = await download(
+      new Request("http://localhost/x", { headers: { range: "bytes=0-0" } }),
+      { checksum: "0".repeat(64) },
+    );
+    expect(response!.status).toBe(206);
+    expect((await response!.arrayBuffer()).byteLength).toBe(1);
   });
 
   it("keeps an apostrophe in the downloaded name", () => {

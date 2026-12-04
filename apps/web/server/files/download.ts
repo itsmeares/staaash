@@ -68,6 +68,16 @@ export const downloadPrivateFile = async ({
     throw openError;
   }
 
+  const response = await createRangeResponseFromHandle(
+    request,
+    fileHandle,
+    file.sizeBytes,
+    file.mimeType || "application/octet-stream",
+    file.name,
+    file.contentChecksum,
+  );
+  if (!response) throw new FilesError("FILE_CONTENT_CHANGED");
+
   // File is readable — record recents best-effort before streaming.
   await recordFileAccessBestEffort({
     actorUserId: session.user.id,
@@ -76,14 +86,5 @@ export const downloadPrivateFile = async ({
     action: "downloaded",
   });
 
-  return keepLockedOutOfCache(
-    file,
-    createRangeResponseFromHandle(
-      request,
-      fileHandle,
-      file.sizeBytes,
-      file.mimeType || "application/octet-stream",
-      file.name,
-    ),
-  );
+  return keepLockedOutOfCache(file, response);
 };

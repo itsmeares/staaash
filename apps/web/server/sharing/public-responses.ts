@@ -41,6 +41,7 @@ export const createFileDownloadResponse = async (
     contentType,
     file.name,
     {
+      checksum: file.contentChecksum,
       onMissingStorageObject: () =>
         prismaFilesRepository.markFileStorageMissing(file.id),
     },
