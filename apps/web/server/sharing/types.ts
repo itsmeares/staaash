@@ -119,6 +119,7 @@ export type ShareFilesLookup = {
 export type ShareDownloadResult = {
   file: FileSummary & {
     storageKey: string;
+    contentChecksum: string | null;
   };
   contentType: string;
   contentLength: number;

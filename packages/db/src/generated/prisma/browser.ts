@@ -65,6 +65,14 @@ export type Folder = Prisma.FolderModel
  */
 export type File = Prisma.FileModel
 /**
+ * Model FileVersion
+ * Older content of a file, kept when new content replaced it. The bytes
+ * live at storageKey under versions/<storageId>/ and count toward the
+ * owner's storage. A purge must delete versions with their file, so the
+ * foreign key refuses to drop them silently.
+ */
+export type FileVersion = Prisma.FileVersionModel
+/**
  * Model FavoriteFile
  * 
  */

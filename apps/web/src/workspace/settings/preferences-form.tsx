@@ -18,6 +18,7 @@ import { AUTO_TIME_ZONE } from "@staaash/config/time-zone";
 
 import { emptyTrash } from "@/src/workspace/trash-moves";
 import { confirmAction } from "@/components/confirm-dialog";
+import { submitStorageMutationPost } from "@/src/storage-mutation-submit";
 import { DeviceList } from "@/components/device-list";
 import { KeyList } from "@/components/key-list";
 import type { KeyView } from "@/server/auth/keys";
@@ -73,6 +74,7 @@ const KINDS = [
   { key: "audio", label: "Audio", color: "var(--file-audio)" },
   { key: "documents", label: "Documents", color: "var(--primary)" },
   { key: "trash", label: "Trash", color: "var(--muted-foreground)" },
+  { key: "versions", label: "Older versions", color: "var(--file-pdf)" },
 ] as const;
 
 type Preferences = {
@@ -619,6 +621,34 @@ function TimeSettings({ draft }: { draft: Draft }) {
 const countLabel = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
+async function deleteAllVersions(
+  storage: StorageBreakdown,
+  refresh: () => unknown,
+) {
+  const confirmed = await confirmAction({
+    title: "Delete all older versions?",
+    description: `They're removed for good and free ${formatBytes(storage.byKind.versions)}. Your files stay as they are. Versions of files in Locked stay unless Locked is open.`,
+    confirmLabel: "Delete all",
+    destructive: true,
+  });
+  if (!confirmed) return;
+  try {
+    const { deletedCount } = (await submitStorageMutationPost({
+      action: "/api/files/versions/delete-all",
+      logicalAction: "delete-all-versions",
+    })) as { deletedCount: number };
+    toast.success(
+      `Deleted ${countLabel(deletedCount, "older version", "older versions")}`,
+    );
+  } catch (caught) {
+    toast.error("Couldn't delete older versions", {
+      description: caught instanceof Error ? caught.message : undefined,
+    });
+  } finally {
+    refresh();
+  }
+}
+
 function StorageSettings({ storage }: { storage: StorageBreakdown }) {
   const refresh = useRefresh();
   const kinds = KINDS.filter((kind) => storage.byKind[kind.key] > 0);
@@ -681,6 +711,23 @@ function StorageSettings({ storage }: { storage: StorageBreakdown }) {
           onClick={() => void emptyTrash(refresh)}
         >
           Empty trash
+        </Button>
+      </SettingsRow>
+      <SettingsRow
+        hint={
+          storage.versionCount
+            ? `${countLabel(storage.versionCount, "version", "versions")} · ${formatBytes(storage.byKind.versions)}`
+            : "None"
+        }
+        label="Older versions"
+      >
+        <Button
+          disabled={storage.versionCount === 0}
+          size="sm"
+          variant="outline"
+          onClick={() => void deleteAllVersions(storage, refresh)}
+        >
+          Delete all
         </Button>
       </SettingsRow>
       <SettingsRow

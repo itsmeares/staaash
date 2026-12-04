@@ -41,6 +41,7 @@ Jobs are tasks the worker does in the background. Each row says when the job las
 | ----------------------- | ------------------------------------------------------------------------------------------------- | -------------- |
 | Clean temporary uploads | Removes leftovers of unfinished uploads.                                                          | Yes            |
 | Empty trash             | Permanently deletes files that stayed in trash too long.                                          | Yes            |
+| Remove old versions     | Deletes older versions of files once they pass the keep window. Coming in v2.2.0.                 | Yes            |
 | Check for updates       | Looks for a new Staaash release.                                                                  | Yes            |
 | Restore check           | Compares files on disk with the database. Run it after a restore.                                 | Yes            |
 | Create preview files    | Makes video preview files.                                                                        | Automatic only |

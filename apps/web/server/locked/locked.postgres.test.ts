@@ -956,3 +956,34 @@ it("never shows a Locked name or id outside Locked", async () => {
   // The crawl reads real lists, so the file outside Locked does show.
   expect(sawVisible).toBe(true);
 });
+
+it("shows a Locked file's older versions only while Locked is open", async () => {
+  const { secret, file, actor } = await lockedDrive();
+  await service.uploadFiles({
+    ...actor,
+    lockedOpen: true,
+    folderId: secret.id,
+    idempotencyKey: randomUUID(),
+    items: [
+      {
+        clientKey: "plan",
+        originalName: "plan.txt",
+        conflictStrategy: "replace",
+        file: new File(["newer plan"], "plan.txt"),
+      },
+    ],
+  });
+
+  const { versions } = await service.listFileVersions({
+    ...actor,
+    lockedOpen: true,
+    fileId: file.id,
+  });
+  expect(versions).toHaveLength(1);
+  await expect(
+    service.listFileVersions({ ...actor, fileId: file.id }),
+  ).rejects.toMatchObject({ code: "LOCKED" });
+  await expect(
+    service.deleteAllFileVersions({ ...actor, lockedOpen: false }),
+  ).resolves.toEqual({ deletedCount: 0 });
+});

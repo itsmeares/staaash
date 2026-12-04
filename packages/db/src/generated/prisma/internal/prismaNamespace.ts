@@ -406,6 +406,7 @@ export const ModelName = {
   StorageChange: 'StorageChange',
   Folder: 'Folder',
   File: 'File',
+  FileVersion: 'FileVersion',
   FavoriteFile: 'FavoriteFile',
   FavoriteFolder: 'FavoriteFolder',
   RecentFile: 'RecentFile',
@@ -441,7 +442,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "instance" | "systemSettings" | "user" | "userPreference" | "session" | "deviceAuthCode" | "storageChange" | "folder" | "file" | "favoriteFile" | "favoriteFolder" | "recentFile" | "recentFolder" | "shareLink" | "backgroundJob" | "workerInstance" | "backgroundJobEvent" | "restoreReconciliationRun" | "fileText" | "mediaDerivative" | "zipArchive" | "uploadSession" | "storageMutation" | "storageMutationStep" | "storageMutationEntity" | "storageMutationOperation" | "storageMutationResource" | "trashEntry" | "uploadChunk"
+    modelProps: "instance" | "systemSettings" | "user" | "userPreference" | "session" | "deviceAuthCode" | "storageChange" | "folder" | "file" | "fileVersion" | "favoriteFile" | "favoriteFolder" | "recentFile" | "recentFolder" | "shareLink" | "backgroundJob" | "workerInstance" | "backgroundJobEvent" | "restoreReconciliationRun" | "fileText" | "mediaDerivative" | "zipArchive" | "uploadSession" | "storageMutation" | "storageMutationStep" | "storageMutationEntity" | "storageMutationOperation" | "storageMutationResource" | "trashEntry" | "uploadChunk"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1108,6 +1109,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.FileCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.FileCountAggregateOutputType> | number
+        }
+      }
+    }
+    FileVersion: {
+      payload: Prisma.$FileVersionPayload<ExtArgs>
+      fields: Prisma.FileVersionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.FileVersionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.FileVersionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload>
+        }
+        findFirst: {
+          args: Prisma.FileVersionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.FileVersionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload>
+        }
+        findMany: {
+          args: Prisma.FileVersionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload>[]
+        }
+        create: {
+          args: Prisma.FileVersionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload>
+        }
+        createMany: {
+          args: Prisma.FileVersionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.FileVersionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload>[]
+        }
+        delete: {
+          args: Prisma.FileVersionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload>
+        }
+        update: {
+          args: Prisma.FileVersionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload>
+        }
+        deleteMany: {
+          args: Prisma.FileVersionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.FileVersionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.FileVersionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload>[]
+        }
+        upsert: {
+          args: Prisma.FileVersionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FileVersionPayload>
+        }
+        aggregate: {
+          args: Prisma.FileVersionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateFileVersion>
+        }
+        groupBy: {
+          args: Prisma.FileVersionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.FileVersionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.FileVersionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.FileVersionCountAggregateOutputType> | number
         }
       }
     }
@@ -2673,6 +2748,7 @@ export const SystemSettingsScalarFieldEnum = {
   mediaPreviewCrf: 'mediaPreviewCrf',
   ocrMode: 'ocrMode',
   ocrLanguages: 'ocrLanguages',
+  fileVersionRetentionDays: 'fileVersionRetentionDays',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -2835,6 +2911,23 @@ export const FileScalarFieldEnum = {
 } as const
 
 export type FileScalarFieldEnum = (typeof FileScalarFieldEnum)[keyof typeof FileScalarFieldEnum]
+
+
+export const FileVersionScalarFieldEnum = {
+  id: 'id',
+  fileId: 'fileId',
+  ownerUserId: 'ownerUserId',
+  storageKey: 'storageKey',
+  mimeType: 'mimeType',
+  sizeBytes: 'sizeBytes',
+  contentChecksum: 'contentChecksum',
+  clientModifiedAt: 'clientModifiedAt',
+  savedAt: 'savedAt',
+  storageRevision: 'storageRevision',
+  createdAt: 'createdAt'
+} as const
+
+export type FileVersionScalarFieldEnum = (typeof FileVersionScalarFieldEnum)[keyof typeof FileVersionScalarFieldEnum]
 
 
 export const FavoriteFileScalarFieldEnum = {
@@ -3586,6 +3679,7 @@ export type GlobalOmitConfig = {
   storageChange?: Prisma.StorageChangeOmit
   folder?: Prisma.FolderOmit
   file?: Prisma.FileOmit
+  fileVersion?: Prisma.FileVersionOmit
   favoriteFile?: Prisma.FavoriteFileOmit
   favoriteFolder?: Prisma.FavoriteFolderOmit
   recentFile?: Prisma.RecentFileOmit

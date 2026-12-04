@@ -55,6 +55,7 @@ const defaults = {
   mediaPreviewRetentionDays: 14,
   mediaPreviewMaxHeight: 1080,
   zipArchiveRetentionDays: 7,
+  fileVersionRetentionDays: 30,
   mediaPreviewCrf: 22,
   ocrMode: null,
   ocrLanguages: ["eng"],
@@ -172,11 +173,13 @@ describe("admin settings validation", () => {
     );
     data.set("mediaPreviewRetentionDays", "");
     data.set("mediaPreviewCrf", "52");
+    data.set("fileVersionRetentionDays", "3651");
     data.set("resumableMaxReservedBytesPerUser", "1");
     const result = await saveSystemSettings(Object.fromEntries(data));
     expect(result.fieldErrors).toMatchObject({
       mediaPreviewRetentionDays: "Enter a whole number.",
       mediaPreviewCrf: "Use 51 or less.",
+      fileVersionRetentionDays: "Use 3,650 or less.",
     });
     expect(mocks.upsert).toHaveBeenCalledTimes(1);
     const cross = form();

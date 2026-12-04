@@ -34,6 +34,7 @@ const defaultSystemSettings = {
   mediaPreviewRetentionDays: 14,
   mediaPreviewMaxHeight: 1080,
   zipArchiveRetentionDays: 7,
+  fileVersionRetentionDays: 30,
   mediaPreviewCrf: 22,
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),

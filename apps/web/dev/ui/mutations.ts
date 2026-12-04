@@ -208,7 +208,11 @@ function deleteItem(state: State, item: File | Folder) {
   ]);
   state.files = state.files.filter((file) => !ids.has(file.id));
   state.folders = state.folders.filter((folder) => !ids.has(folder.id));
-  for (const id of ids) state.blobs.delete(id);
+  // Like the server, versions go with their file.
+  for (const id of ids) {
+    state.blobs.delete(id);
+    state.versions.delete(id);
+  }
   state.shares = state.shares.filter((share) => !ids.has(share.targetId));
   return { deletedFileId: item.id };
 }
@@ -258,17 +262,90 @@ export function changeItem(
     ? { file: publicFile(item) }
     : { folder: publicFolder(item) };
 }
+export type UploadConflict = {
+  conflictStrategy?: "fail" | "safeRename" | "replace";
+  ifFileId?: string;
+  ifRevision?: number;
+};
+const siblingsOf = (state: State, parentId: string) =>
+  [
+    ...state.files.filter((f) => f.folderId === parentId),
+    ...state.folders.filter((f) => f.parentId === parentId),
+  ].filter((i) => !isDeleted(state, i));
+/** Names an upload would clash with in the folder, like the server's check. */
+export function nameConflicts(state: State, folderId: string, names: string[]) {
+  const siblings = siblingsOf(state, destination(state, folderId).id);
+  return names.flatMap((name) => {
+    const item = siblings.find((i) => i.name === name);
+    if (!item) return [];
+    const kind = "mimeType" in item ? ("file" as const) : ("folder" as const);
+    return [
+      { name, kind, id: item.id, storageRevision: item.storageRevision ?? 0 },
+    ];
+  });
+}
+/** Like the server: the replaced content becomes an older version. */
+function replaceFile(
+  state: State,
+  existing: File,
+  mimeType: string,
+  bytes: Uint8Array<ArrayBuffer>,
+  conflict: UploadConflict,
+) {
+  if (
+    (conflict.ifFileId !== undefined && conflict.ifFileId !== existing.id) ||
+    (conflict.ifRevision !== undefined &&
+      conflict.ifRevision !== (existing.storageRevision ?? 0))
+  )
+    throw new PreviewError(
+      409,
+      "This file changed since it was read.",
+      "REVISION_MISMATCH",
+    );
+  const now = changedAt(state);
+  state.versions.set(existing.id, [
+    {
+      id: crypto.randomUUID(),
+      mimeType: existing.mimeType,
+      sizeBytes: existing.sizeBytes,
+      savedAt: existing.clientModifiedAt ?? existing.updatedAt,
+      replacedAt: now,
+    },
+    ...(state.versions.get(existing.id) ?? []),
+  ]);
+  existing.mimeType = mimeType;
+  existing.viewerKind = resolveViewerKind(mimeType, existing.name);
+  existing.sizeBytes = bytes.byteLength;
+  existing.updatedAt = now;
+  existing.clientModifiedAt = now;
+  existing.storageRevision = (existing.storageRevision ?? 0) + 1;
+  state.blobs.set(existing.id, bytes);
+  return existing;
+}
 export function addFile(
   state: State,
   folderId: string,
   name: string,
   mimeType: string,
   bytes: Uint8Array<ArrayBuffer>,
+  conflict: UploadConflict = {},
 ) {
   const folder = destination(state, folderId);
   assertLockedOpen(state, folder);
   assertRoom(state, [bytes.byteLength]);
   name = nameSchema.parse(name);
+  const taken = siblingsOf(state, folder.id).find((i) => i.name === name);
+  if (taken && conflict.conflictStrategy === "replace" && "mimeType" in taken)
+    return replaceFile(state, taken, mimeType, bytes, conflict);
+  if (
+    conflict.conflictStrategy === "safeRename" ||
+    conflict.conflictStrategy === "replace"
+  )
+    name = buildSafeRenamedFileName(
+      name,
+      siblingsOf(state, folder.id).map((i) => i.name),
+      { keepExtension: true },
+    );
   availableName(state, folder.id, name);
   if (state.scenario === "error")
     throw new PreviewError(

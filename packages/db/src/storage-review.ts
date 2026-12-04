@@ -160,6 +160,7 @@ const SKIPPABLE_KINDS = new Set([
   "folder_purge",
   "derivative_purge",
   "archive_purge",
+  "version_purge",
 ]);
 const GENERATED_KINDS = new Set([
   "derivative_publish",
@@ -204,13 +205,14 @@ const AREA_LABELS: Record<string, string> = {
   tmp: "Staging",
   derivatives: "Generated",
   archives: "Generated",
+  versions: "Older versions",
 };
 
 /** A path the owner may see: the area and the item's own name, not its folders. */
 export const storageReviewPlaceLabel = (storageKey: string) => {
   const parts = storageKey.split("/");
   const area = AREA_LABELS[parts[0] ?? ""] ?? parts[0] ?? "";
-  const inside = ["files", ".trash"].includes(parts[0] ?? "")
+  const inside = ["files", ".trash", "versions"].includes(parts[0] ?? "")
     ? parts.slice(2)
     : parts.slice(1);
   if (inside.length === 0) return area;
@@ -1772,11 +1774,17 @@ const folderTree = (rootId: string) =>
     )
     SELECT id, "storageRevision", "trashEntryId", depth FROM tree`;
 
+const keepsVersions = async (fileIds: string[]) =>
+  fileIds.length > 0 &&
+  (await getPrisma().fileVersion.count({
+    where: { fileId: { in: fileIds } },
+  })) > 0;
+
 /**
  * The rows of an item that is in neither place: the file, or the folder with
  * everything inside it. Refuses when something inside keeps its bytes
- * elsewhere, such as an item trashed on its own, so no stored file loses its
- * row.
+ * elsewhere, such as an item trashed on its own or a file's older versions,
+ * so no stored file loses its row.
  */
 const removeItemOperations = async (
   mutation: Mutation,
@@ -1792,6 +1800,7 @@ const removeItemOperations = async (
     ? [{ action: "delete_trash_entry", entityId: trashEntry.id }]
     : [];
   if (root.entityType === "file") {
+    if (await keepsVersions([root.entityId])) return null;
     return {
       operations: [
         deleteOperation("file", root.entityId, root.preRevision),
@@ -1812,7 +1821,10 @@ const removeItemOperations = async (
     );
   if (
     !files.every((file) => inItem(file.storageKey)) ||
-    folders.some((folder) => (folder.trashEntryId ?? rootTrash) !== rootTrash)
+    folders.some(
+      (folder) => (folder.trashEntryId ?? rootTrash) !== rootTrash,
+    ) ||
+    (await keepsVersions(files.map((file) => file.id)))
   ) {
     return null;
   }

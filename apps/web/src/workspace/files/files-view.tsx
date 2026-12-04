@@ -111,6 +111,7 @@ import {
   formatWorkspaceFileSize,
 } from "../workspace-item-helpers";
 import styles from "./explorer.module.css";
+import { FileVersionsSection } from "./file-versions";
 import {
   buildBatchMoveFailureMessage,
   getMoveItemsForInteraction,
@@ -2064,6 +2065,18 @@ export function FilesView({
                 <MediaPreviewSection
                   fileId={detailsItem.id}
                   key={detailsItem.id}
+                />
+              ) : null}
+              {detailsItem.kind === "file" && "sizeBytes" in data ? (
+                <FileVersionsSection
+                  file={{
+                    id: detailsItem.id,
+                    sizeBytes: data.sizeBytes,
+                    storageRevision: data.storageRevision,
+                    modifiedAt: modifiedAt(data),
+                  }}
+                  key={`versions:${detailsItem.id}`}
+                  onChanged={() => startTransition(() => void refresh())}
                 />
               ) : null}
               {detailsItem.kind === "folder" ? (

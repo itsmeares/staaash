@@ -7,6 +7,7 @@ import {
 import { FILE_TEXT_READ_MAX_ATTEMPTS } from "@staaash/db/file-text";
 import {
   FILE_TEXT_READ_JOB_KIND,
+  FILE_VERSION_RETENTION_JOB_KIND,
   MEDIA_DERIVATIVE_CLEANUP_JOB_KIND,
   MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
   RESTORE_RECONCILE_JOB_KIND,
@@ -25,6 +26,7 @@ import type { WorkerStoragePaths } from "./storage-maintenance.js";
 import { handleStagingCleanup } from "./handlers/staging-cleanup.js";
 import { handleRestoreReconciliation } from "./handlers/restore-reconciliation.js";
 import { handleTrashRetention } from "./handlers/trash-retention.js";
+import { handleFileVersionRetention } from "./handlers/file-version-retention.js";
 import { handleUpdateCheck } from "./handlers/update-check.js";
 import { handleMediaDerivativeGenerate } from "./handlers/media-derivative.js";
 import { handleMediaDerivativeCleanup } from "./handlers/media-derivative-cleanup.js";
@@ -152,6 +154,15 @@ const JOB_REGISTRY: Record<SupportedBackgroundJobKind, JobRegistryEntry> = {
     scheduleDaily: true,
     parsePayload: parseWith(emptyPayloadSchema),
     run: async (job) => handleTrashRetention(job),
+  },
+  [FILE_VERSION_RETENTION_JOB_KIND]: {
+    kind: FILE_VERSION_RETENTION_JOB_KIND,
+    maxAttempts: 5,
+    timeoutMs: 60 * 60 * 1000,
+    cancellable: false,
+    scheduleDaily: true,
+    parsePayload: parseWith(emptyPayloadSchema),
+    run: handleFileVersionRetention,
   },
   [UPDATE_CHECK_JOB_KIND]: {
     kind: UPDATE_CHECK_JOB_KIND,

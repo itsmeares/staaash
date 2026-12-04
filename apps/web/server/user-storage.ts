@@ -123,8 +123,12 @@ export const getInstanceDiskInfo = async (): Promise<DiskInfo | null> => {
 export type StorageBreakdown = {
   usedBytes: number;
   limitBytes: number | null;
-  byKind: Record<"photos" | "videos" | "audio" | "documents" | "trash", number>;
+  byKind: Record<
+    "photos" | "videos" | "audio" | "documents" | "trash" | "versions",
+    number
+  >;
   trashItems: number;
+  versionCount: number;
   activeShares: number;
   passwordShares: number;
 };
@@ -135,8 +139,8 @@ export const getStorageBreakdown = async (
 ): Promise<StorageBreakdown> => {
   const client = getPrisma();
   const now = new Date();
-  const [usage, user, kinds, trash, shares, passwordShares] = await Promise.all(
-    [
+  const [usage, user, kinds, trash, versions, shares, passwordShares] =
+    await Promise.all([
       getUserStorageUsed(userId),
       client.user.findUnique({
         where: { id: userId },
@@ -160,6 +164,11 @@ export const getStorageBreakdown = async (
         _sum: { sizeBytes: true },
         _count: true,
       }),
+      client.fileVersion.aggregate({
+        where: { ownerUserId: userId },
+        _sum: { sizeBytes: true },
+        _count: true,
+      }),
       client.shareLink.count({
         where: {
           createdByUserId: userId,
@@ -175,9 +184,15 @@ export const getStorageBreakdown = async (
           passwordHash: { not: null },
         },
       }),
-    ],
-  );
-  const byKind = { photos: 0, videos: 0, audio: 0, documents: 0, trash: 0 };
+    ]);
+  const byKind = {
+    photos: 0,
+    videos: 0,
+    audio: 0,
+    documents: 0,
+    trash: 0,
+    versions: Number(versions._sum.sizeBytes ?? 0n),
+  };
   for (const row of kinds) {
     byKind[row.kind as keyof typeof byKind] = Number(row.bytes);
   }
@@ -190,6 +205,7 @@ export const getStorageBreakdown = async (
         : null,
     byKind,
     trashItems: trash._count,
+    versionCount: versions._count,
     activeShares: shares,
     passwordShares,
   };

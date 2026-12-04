@@ -10,6 +10,7 @@ export const MEDIA_DERIVATIVE_CLEANUP_JOB_KIND = "media.derivative.cleanup";
 export const ZIP_ARCHIVE_GENERATE_JOB_KIND = "zip.archive.generate" as const;
 export const ZIP_ARCHIVE_CLEANUP_JOB_KIND = "zip.archive.cleanup" as const;
 export const FILE_TEXT_READ_JOB_KIND = "file.text.read" as const;
+export const FILE_VERSION_RETENTION_JOB_KIND = "file.version.retention";
 
 export const DEFAULT_BACKGROUND_JOB_QUEUE = "default";
 const SMALL_ARCHIVE_PRIORITY = 1;
@@ -33,7 +34,8 @@ export type SupportedBackgroundJobKind =
   | typeof MEDIA_DERIVATIVE_CLEANUP_JOB_KIND
   | typeof ZIP_ARCHIVE_GENERATE_JOB_KIND
   | typeof ZIP_ARCHIVE_CLEANUP_JOB_KIND
-  | typeof FILE_TEXT_READ_JOB_KIND;
+  | typeof FILE_TEXT_READ_JOB_KIND
+  | typeof FILE_VERSION_RETENTION_JOB_KIND;
 
 export const ALL_SUPPORTED_JOB_KINDS: SupportedBackgroundJobKind[] = [
   STAGING_CLEANUP_JOB_KIND,
@@ -45,6 +47,7 @@ export const ALL_SUPPORTED_JOB_KINDS: SupportedBackgroundJobKind[] = [
   ZIP_ARCHIVE_GENERATE_JOB_KIND,
   ZIP_ARCHIVE_CLEANUP_JOB_KIND,
   FILE_TEXT_READ_JOB_KIND,
+  FILE_VERSION_RETENTION_JOB_KIND,
 ];
 
 export type BackgroundJobStatus =

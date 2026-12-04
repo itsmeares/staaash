@@ -40,6 +40,7 @@ export type SystemSettingsAvgAggregateOutputType = {
   mediaPreviewMaxHeight: number | null
   zipArchiveRetentionDays: number | null
   mediaPreviewCrf: number | null
+  fileVersionRetentionDays: number | null
 }
 
 export type SystemSettingsSumAggregateOutputType = {
@@ -56,6 +57,7 @@ export type SystemSettingsSumAggregateOutputType = {
   mediaPreviewMaxHeight: number | null
   zipArchiveRetentionDays: number | null
   mediaPreviewCrf: number | null
+  fileVersionRetentionDays: number | null
 }
 
 export type SystemSettingsMinAggregateOutputType = {
@@ -84,6 +86,7 @@ export type SystemSettingsMinAggregateOutputType = {
   zipArchiveRetentionDays: number | null
   mediaPreviewCrf: number | null
   ocrMode: string | null
+  fileVersionRetentionDays: number | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -114,6 +117,7 @@ export type SystemSettingsMaxAggregateOutputType = {
   zipArchiveRetentionDays: number | null
   mediaPreviewCrf: number | null
   ocrMode: string | null
+  fileVersionRetentionDays: number | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -145,6 +149,7 @@ export type SystemSettingsCountAggregateOutputType = {
   mediaPreviewCrf: number
   ocrMode: number
   ocrLanguages: number
+  fileVersionRetentionDays: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -165,6 +170,7 @@ export type SystemSettingsAvgAggregateInputType = {
   mediaPreviewMaxHeight?: true
   zipArchiveRetentionDays?: true
   mediaPreviewCrf?: true
+  fileVersionRetentionDays?: true
 }
 
 export type SystemSettingsSumAggregateInputType = {
@@ -181,6 +187,7 @@ export type SystemSettingsSumAggregateInputType = {
   mediaPreviewMaxHeight?: true
   zipArchiveRetentionDays?: true
   mediaPreviewCrf?: true
+  fileVersionRetentionDays?: true
 }
 
 export type SystemSettingsMinAggregateInputType = {
@@ -209,6 +216,7 @@ export type SystemSettingsMinAggregateInputType = {
   zipArchiveRetentionDays?: true
   mediaPreviewCrf?: true
   ocrMode?: true
+  fileVersionRetentionDays?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -239,6 +247,7 @@ export type SystemSettingsMaxAggregateInputType = {
   zipArchiveRetentionDays?: true
   mediaPreviewCrf?: true
   ocrMode?: true
+  fileVersionRetentionDays?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -270,6 +279,7 @@ export type SystemSettingsCountAggregateInputType = {
   mediaPreviewCrf?: true
   ocrMode?: true
   ocrLanguages?: true
+  fileVersionRetentionDays?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -388,6 +398,7 @@ export type SystemSettingsGroupByOutputType = {
   mediaPreviewCrf: number
   ocrMode: string | null
   ocrLanguages: string[]
+  fileVersionRetentionDays: number
   createdAt: Date
   updatedAt: Date
   _count: SystemSettingsCountAggregateOutputType | null
@@ -442,6 +453,7 @@ export type SystemSettingsWhereInput = {
   mediaPreviewCrf?: Prisma.IntFilter<"SystemSettings"> | number
   ocrMode?: Prisma.StringNullableFilter<"SystemSettings"> | string | null
   ocrLanguages?: Prisma.StringNullableListFilter<"SystemSettings">
+  fileVersionRetentionDays?: Prisma.IntFilter<"SystemSettings"> | number
   createdAt?: Prisma.DateTimeFilter<"SystemSettings"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"SystemSettings"> | Date | string
 }
@@ -473,6 +485,7 @@ export type SystemSettingsOrderByWithRelationInput = {
   mediaPreviewCrf?: Prisma.SortOrder
   ocrMode?: Prisma.SortOrderInput | Prisma.SortOrder
   ocrLanguages?: Prisma.SortOrder
+  fileVersionRetentionDays?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -507,6 +520,7 @@ export type SystemSettingsWhereUniqueInput = Prisma.AtLeast<{
   mediaPreviewCrf?: Prisma.IntFilter<"SystemSettings"> | number
   ocrMode?: Prisma.StringNullableFilter<"SystemSettings"> | string | null
   ocrLanguages?: Prisma.StringNullableListFilter<"SystemSettings">
+  fileVersionRetentionDays?: Prisma.IntFilter<"SystemSettings"> | number
   createdAt?: Prisma.DateTimeFilter<"SystemSettings"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"SystemSettings"> | Date | string
 }, "id">
@@ -538,6 +552,7 @@ export type SystemSettingsOrderByWithAggregationInput = {
   mediaPreviewCrf?: Prisma.SortOrder
   ocrMode?: Prisma.SortOrderInput | Prisma.SortOrder
   ocrLanguages?: Prisma.SortOrder
+  fileVersionRetentionDays?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.SystemSettingsCountOrderByAggregateInput
@@ -577,6 +592,7 @@ export type SystemSettingsScalarWhereWithAggregatesInput = {
   mediaPreviewCrf?: Prisma.IntWithAggregatesFilter<"SystemSettings"> | number
   ocrMode?: Prisma.StringNullableWithAggregatesFilter<"SystemSettings"> | string | null
   ocrLanguages?: Prisma.StringNullableListFilter<"SystemSettings">
+  fileVersionRetentionDays?: Prisma.IntWithAggregatesFilter<"SystemSettings"> | number
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"SystemSettings"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"SystemSettings"> | Date | string
 }
@@ -608,6 +624,7 @@ export type SystemSettingsCreateInput = {
   mediaPreviewCrf?: number
   ocrMode?: string | null
   ocrLanguages?: Prisma.SystemSettingsCreateocrLanguagesInput | string[]
+  fileVersionRetentionDays?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -639,6 +656,7 @@ export type SystemSettingsUncheckedCreateInput = {
   mediaPreviewCrf?: number
   ocrMode?: string | null
   ocrLanguages?: Prisma.SystemSettingsCreateocrLanguagesInput | string[]
+  fileVersionRetentionDays?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -670,6 +688,7 @@ export type SystemSettingsUpdateInput = {
   mediaPreviewCrf?: Prisma.IntFieldUpdateOperationsInput | number
   ocrMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   ocrLanguages?: Prisma.SystemSettingsUpdateocrLanguagesInput | string[]
+  fileVersionRetentionDays?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -701,6 +720,7 @@ export type SystemSettingsUncheckedUpdateInput = {
   mediaPreviewCrf?: Prisma.IntFieldUpdateOperationsInput | number
   ocrMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   ocrLanguages?: Prisma.SystemSettingsUpdateocrLanguagesInput | string[]
+  fileVersionRetentionDays?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -732,6 +752,7 @@ export type SystemSettingsCreateManyInput = {
   mediaPreviewCrf?: number
   ocrMode?: string | null
   ocrLanguages?: Prisma.SystemSettingsCreateocrLanguagesInput | string[]
+  fileVersionRetentionDays?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -763,6 +784,7 @@ export type SystemSettingsUpdateManyMutationInput = {
   mediaPreviewCrf?: Prisma.IntFieldUpdateOperationsInput | number
   ocrMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   ocrLanguages?: Prisma.SystemSettingsUpdateocrLanguagesInput | string[]
+  fileVersionRetentionDays?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -794,6 +816,7 @@ export type SystemSettingsUncheckedUpdateManyInput = {
   mediaPreviewCrf?: Prisma.IntFieldUpdateOperationsInput | number
   ocrMode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   ocrLanguages?: Prisma.SystemSettingsUpdateocrLanguagesInput | string[]
+  fileVersionRetentionDays?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -833,6 +856,7 @@ export type SystemSettingsCountOrderByAggregateInput = {
   mediaPreviewCrf?: Prisma.SortOrder
   ocrMode?: Prisma.SortOrder
   ocrLanguages?: Prisma.SortOrder
+  fileVersionRetentionDays?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -851,6 +875,7 @@ export type SystemSettingsAvgOrderByAggregateInput = {
   mediaPreviewMaxHeight?: Prisma.SortOrder
   zipArchiveRetentionDays?: Prisma.SortOrder
   mediaPreviewCrf?: Prisma.SortOrder
+  fileVersionRetentionDays?: Prisma.SortOrder
 }
 
 export type SystemSettingsMaxOrderByAggregateInput = {
@@ -879,6 +904,7 @@ export type SystemSettingsMaxOrderByAggregateInput = {
   zipArchiveRetentionDays?: Prisma.SortOrder
   mediaPreviewCrf?: Prisma.SortOrder
   ocrMode?: Prisma.SortOrder
+  fileVersionRetentionDays?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -909,6 +935,7 @@ export type SystemSettingsMinOrderByAggregateInput = {
   zipArchiveRetentionDays?: Prisma.SortOrder
   mediaPreviewCrf?: Prisma.SortOrder
   ocrMode?: Prisma.SortOrder
+  fileVersionRetentionDays?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -927,6 +954,7 @@ export type SystemSettingsSumOrderByAggregateInput = {
   mediaPreviewMaxHeight?: Prisma.SortOrder
   zipArchiveRetentionDays?: Prisma.SortOrder
   mediaPreviewCrf?: Prisma.SortOrder
+  fileVersionRetentionDays?: Prisma.SortOrder
 }
 
 export type SystemSettingsCreateocrLanguagesInput = {
@@ -979,6 +1007,7 @@ export type SystemSettingsSelect<ExtArgs extends runtime.Types.Extensions.Intern
   mediaPreviewCrf?: boolean
   ocrMode?: boolean
   ocrLanguages?: boolean
+  fileVersionRetentionDays?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["systemSettings"]>
@@ -1010,6 +1039,7 @@ export type SystemSettingsSelectCreateManyAndReturn<ExtArgs extends runtime.Type
   mediaPreviewCrf?: boolean
   ocrMode?: boolean
   ocrLanguages?: boolean
+  fileVersionRetentionDays?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["systemSettings"]>
@@ -1041,6 +1071,7 @@ export type SystemSettingsSelectUpdateManyAndReturn<ExtArgs extends runtime.Type
   mediaPreviewCrf?: boolean
   ocrMode?: boolean
   ocrLanguages?: boolean
+  fileVersionRetentionDays?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["systemSettings"]>
@@ -1072,11 +1103,12 @@ export type SystemSettingsSelectScalar = {
   mediaPreviewCrf?: boolean
   ocrMode?: boolean
   ocrLanguages?: boolean
+  fileVersionRetentionDays?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type SystemSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sessionMaxAgeDays" | "shareMaxAgeDays" | "maxUploadBytes" | "uploadTimeoutMinutes" | "uploadStagingRetentionHours" | "resumableMaxReservedBytesPerUser" | "resumableMaxReservedBytesInstance" | "workerHeartbeatMaxAgeSeconds" | "updateCheckEnabled" | "updateChannel" | "updateCheckRepository" | "timeZone" | "maintenanceRunTime" | "mediaThumbnailsEnabled" | "mediaPreviewEnabled" | "mediaPreviewGenerateOnUpload" | "mediaPreviewGenerateOnFirstView" | "mediaPreviewGenerateOnShare" | "mediaPreviewThresholdBytes" | "mediaPreviewRetentionDays" | "mediaPreviewMaxHeight" | "zipArchiveRetentionDays" | "mediaPreviewCrf" | "ocrMode" | "ocrLanguages" | "createdAt" | "updatedAt", ExtArgs["result"]["systemSettings"]>
+export type SystemSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sessionMaxAgeDays" | "shareMaxAgeDays" | "maxUploadBytes" | "uploadTimeoutMinutes" | "uploadStagingRetentionHours" | "resumableMaxReservedBytesPerUser" | "resumableMaxReservedBytesInstance" | "workerHeartbeatMaxAgeSeconds" | "updateCheckEnabled" | "updateChannel" | "updateCheckRepository" | "timeZone" | "maintenanceRunTime" | "mediaThumbnailsEnabled" | "mediaPreviewEnabled" | "mediaPreviewGenerateOnUpload" | "mediaPreviewGenerateOnFirstView" | "mediaPreviewGenerateOnShare" | "mediaPreviewThresholdBytes" | "mediaPreviewRetentionDays" | "mediaPreviewMaxHeight" | "zipArchiveRetentionDays" | "mediaPreviewCrf" | "ocrMode" | "ocrLanguages" | "fileVersionRetentionDays" | "createdAt" | "updatedAt", ExtArgs["result"]["systemSettings"]>
 
 export type $SystemSettingsPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "SystemSettings"
@@ -1120,6 +1152,10 @@ export type $SystemSettingsPayload<ExtArgs extends runtime.Types.Extensions.Inte
      * Tesseract language codes used to read scans, such as "eng" or "tur".
      */
     ocrLanguages: string[]
+    /**
+     * Days an older version of a file is kept after newer content replaced it.
+     */
+    fileVersionRetentionDays: number
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["systemSettings"]>
@@ -1571,6 +1607,7 @@ export interface SystemSettingsFieldRefs {
   readonly mediaPreviewCrf: Prisma.FieldRef<"SystemSettings", 'Int'>
   readonly ocrMode: Prisma.FieldRef<"SystemSettings", 'String'>
   readonly ocrLanguages: Prisma.FieldRef<"SystemSettings", 'String[]'>
+  readonly fileVersionRetentionDays: Prisma.FieldRef<"SystemSettings", 'Int'>
   readonly createdAt: Prisma.FieldRef<"SystemSettings", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"SystemSettings", 'DateTime'>
 }

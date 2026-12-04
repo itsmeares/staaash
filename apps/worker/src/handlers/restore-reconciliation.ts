@@ -35,10 +35,17 @@ type ReconciliationFileRecord = {
   trashEntry?: { locked: boolean } | null;
 };
 
+type ReconciliationVersionRecord = ReconciliationFileRecord & {
+  fileId: string;
+};
+
 type ReconciliationClient = {
   file: {
     findMany(args: object): Promise<ReconciliationFileRecord[]>;
     updateMany(args: object): Promise<unknown>;
+  };
+  fileVersion?: {
+    findMany(args: object): Promise<ReconciliationVersionRecord[]>;
   };
   mediaDerivative?: {
     findMany(args: object): Promise<
@@ -167,15 +174,19 @@ type FoundIssues = {
   missing: ReconciliationFileRecord[];
   mismatched: ReconciliationFileRecord[];
   orphans: string[];
+  /** Older versions whose bytes are gone or differ. */
+  versions: ReconciliationVersionRecord[];
 };
 
-const collectOriginalIntegrityIssues = async (
-  fileRecords: ReconciliationFileRecord[],
+const collectOriginalIntegrityIssues = async <
+  T extends ReconciliationFileRecord,
+>(
+  fileRecords: T[],
   filesRoot: string,
   ignoredFileIds = new Set<string>(),
 ) => {
-  const missing: ReconciliationFileRecord[] = [];
-  const mismatched: ReconciliationFileRecord[] = [];
+  const missing: T[] = [];
+  const mismatched: T[] = [];
 
   for (const file of fileRecords) {
     if (ignoredFileIds.has(file.id)) continue;
@@ -241,6 +252,10 @@ const findUntrackedStorageKeys = async ({
       filesRoot,
     )),
     ...(await walkCommittedStorageTree(
+      path.resolve(filesRoot, "versions"),
+      filesRoot,
+    )),
+    ...(await walkCommittedStorageTree(
       path.resolve(filesRoot, "tmp"),
       filesRoot,
     )),
@@ -262,39 +277,46 @@ export const collectOrphanedStorageKeys = async (
 const findReconciliationIssues = async ({
   filesRoot,
   fileRecords,
+  versionRecords = [],
   additionalKnownStorageKeys = [],
   additionalKnownStoragePrefixes = [],
   unresolvedFileIds = [],
 }: {
   filesRoot: string;
   fileRecords: ReconciliationFileRecord[];
+  versionRecords?: ReconciliationVersionRecord[];
   additionalKnownStorageKeys?: string[];
   additionalKnownStoragePrefixes?: string[];
   unresolvedFileIds?: string[];
 }): Promise<FoundIssues> => {
   const knownStorageKeys = new Set([
     ...fileRecords.map((file) => file.storageKey),
+    ...versionRecords.map((version) => version.storageKey),
     ...additionalKnownStorageKeys,
   ]);
-  const [{ missing, mismatched }, orphans] = await Promise.all([
-    collectOriginalIntegrityIssues(
-      fileRecords,
-      filesRoot,
-      new Set(unresolvedFileIds),
-    ),
+  const unresolved = new Set(unresolvedFileIds);
+  const [{ missing, mismatched }, versionIssues, orphans] = await Promise.all([
+    collectOriginalIntegrityIssues(fileRecords, filesRoot, unresolved),
+    collectOriginalIntegrityIssues(versionRecords, filesRoot, unresolved),
     findUntrackedStorageKeys({
       filesRoot,
       knownStorageKeys,
       knownStoragePrefixes: new Set(additionalKnownStoragePrefixes),
     }),
   ]);
-  return { missing, mismatched, orphans };
+  return {
+    missing,
+    mismatched,
+    orphans,
+    versions: [...versionIssues.missing, ...versionIssues.mismatched],
+  };
 };
 
 const toIssueDetails = ({
   missing,
   mismatched,
   orphans,
+  versions,
 }: FoundIssues): RestoreReconciliationIssueDetails => ({
   missingOriginals: missing.map(toFileIssue),
   orphanedStorageKeys: orphans.map((storageKey) =>
@@ -302,6 +324,15 @@ const toIssueDetails = ({
   ),
   ...(mismatched.length > 0
     ? { checksumMismatches: mismatched.map(toFileIssue) }
+    : {}),
+  ...(versions.length > 0
+    ? {
+        damagedVersions: versions.map((version) => ({
+          fileId: version.fileId,
+          versionId: version.id,
+          storageKey: safeStorageLabel(version.storageKey),
+        })),
+      }
     : {}),
 });
 
@@ -424,7 +455,7 @@ const loadReconciliationContext = async (
     }) ?? [],
     client.storageMutationEntity?.findMany({
       where: {
-        entityType: "file",
+        entityType: { in: ["file", "version"] },
         mutation: {
           status: {
             in: [
@@ -459,33 +490,44 @@ const loadReconciliationContext = async (
     }) ?? [],
     collectLiveCapabilityProbeKeys(filesRoot),
   ]);
-  const [fileRecords, derivatives, archives] = await Promise.all([
-    client.file.findMany({
-      select: {
-        id: true,
-        storageKey: true,
-        contentChecksum: true,
-        storageRevision: true,
-        folder: { select: { locked: true } },
-        trashEntry: { select: { locked: true } },
-      },
-    }),
-    client.mediaDerivative?.findMany({
-      select: {
-        id: true,
-        fileId: true,
-        kind: true,
-        profile: true,
-        storageKey: true,
-      },
-    }) ?? [],
-    client.zipArchive?.findMany({
-      where: { storageKey: { not: null } },
-      select: { storageKey: true },
-    }) ?? [],
-  ]);
+  const [fileRecords, versionRecords, derivatives, archives] =
+    await Promise.all([
+      client.file.findMany({
+        select: {
+          id: true,
+          storageKey: true,
+          contentChecksum: true,
+          storageRevision: true,
+          folder: { select: { locked: true } },
+          trashEntry: { select: { locked: true } },
+        },
+      }),
+      client.fileVersion?.findMany({
+        select: {
+          id: true,
+          fileId: true,
+          storageKey: true,
+          contentChecksum: true,
+          storageRevision: true,
+        },
+      }) ?? [],
+      client.mediaDerivative?.findMany({
+        select: {
+          id: true,
+          fileId: true,
+          kind: true,
+          profile: true,
+          storageKey: true,
+        },
+      }) ?? [],
+      client.zipArchive?.findMany({
+        where: { storageKey: { not: null } },
+        select: { storageKey: true },
+      }) ?? [],
+    ]);
   return {
     fileRecords,
+    versionRecords,
     derivatives,
     archives,
     mutationSteps,
@@ -588,6 +630,7 @@ const confirmIssues = async (
   };
   const known = new Set([
     ...current.fileRecords.map((file) => file.storageKey),
+    ...current.versionRecords.map((version) => version.storageKey),
     ...buildAdditionalKnownStorageKeys({
       storagePaths,
       context: current,
@@ -608,11 +651,23 @@ const confirmIssues = async (
       ),
     ),
   );
+  const versionRows = new Map(
+    current.versionRecords.map((version) => [version.id, version]),
+  );
+  const versionUnchanged = (version: ReconciliationFileRecord) => {
+    const row = versionRows.get(version.id);
+    return (
+      row?.storageKey === version.storageKey &&
+      row.storageRevision === version.storageRevision &&
+      !busy.has(version.id)
+    );
+  };
   return {
     confirmed: {
       missing: found.missing.filter(unchanged),
       mismatched: found.mismatched.filter(unchanged),
       orphans: untracked.filter((_, index) => present[index]),
+      versions: found.versions.filter(versionUnchanged),
     },
     changedFileIds: [...found.missing, ...found.mismatched]
       .filter((file) => !unchanged(file))
@@ -665,6 +720,7 @@ export const handleRestoreReconciliation = async (
   const found = await findReconciliationIssues({
     filesRoot: storagePaths.filesRoot,
     fileRecords: context.fileRecords,
+    versionRecords: context.versionRecords,
     additionalKnownStorageKeys: buildAdditionalKnownStorageKeys({
       storagePaths,
       context,

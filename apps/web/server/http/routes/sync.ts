@@ -207,7 +207,7 @@ const keepMine = createRoute({
   path: "/api/sync/conflicts/keep-mine",
   tags: ["Sync"],
   summary:
-    "Keep this device's version after a conflict. The file keeps its id and takes the conflict copy's content; its old content goes to the trash under the file's name. Send an Idempotency-Key.",
+    "Keep this device's version after a conflict. The file keeps its id and takes the conflict copy's content; its old content stays as an older version of the file. The conflict copy must be in the same folder. Send an Idempotency-Key.",
   middleware: [requireUser, storageMutation()],
   request: {
     body: jsonBody(

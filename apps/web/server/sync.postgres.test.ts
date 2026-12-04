@@ -282,7 +282,7 @@ it("replaces a small upload only for the file and revision the client saw", asyn
   });
 });
 
-it("keeps mine: the file keeps its id and the old bytes go to the trash", async () => {
+it("keeps mine: the file keeps its id and the old bytes become a version", async () => {
   const { user, root, actor } = await createOwner();
   const original = await placeFile(
     user.id,
@@ -293,7 +293,7 @@ it("keeps mine: the file keeps its id and the old bytes go to the trash", async 
   const copy = await placeFile(
     user.id,
     root.id,
-    `files/${user.id}/plan (conflict).txt`,
+    `files/${user.id}/plan (conflict, Laptop, 2026-12-04 10-30).txt`,
     "my version",
   );
   const before = await currentStorageChangeCursor(db);
@@ -327,14 +327,14 @@ it("keeps mine: the file keeps its id and the old bytes go to the trash", async 
     "my version",
   );
 
-  const trashed = await db.file.findUniqueOrThrow({ where: { id: copy.id } });
-  expect(trashed).toMatchObject({
-    originalName: "plan.txt",
-    contentChecksum: original.contentChecksum,
+  await expect(
+    db.file.findUnique({ where: { id: copy.id } }),
+  ).resolves.toBeNull();
+  const version = await db.fileVersion.findFirstOrThrow({
+    where: { fileId: original.id },
   });
-  expect(trashed.deletedAt).not.toBeNull();
-  expect(trashed.trashEntryId).not.toBeNull();
-  expect(await readFile(getStoragePath(trashed.storageKey), "utf8")).toBe(
+  expect(version.contentChecksum).toBe(original.contentChecksum);
+  expect(await readFile(getStoragePath(version.storageKey), "utf8")).toBe(
     "server version",
   );
 
@@ -342,10 +342,53 @@ it("keeps mine: the file keeps its id and the old bytes go to the trash", async 
   expect(changes.map((c) => [c.kind, c.itemId])).toEqual(
     expect.arrayContaining([
       ["updated", original.id],
-      ["trashed", copy.id],
+      ["deleted", copy.id],
     ]),
   );
   expect(changes).toHaveLength(2);
+});
+
+it("keeps mine only with a conflict copy beside the original", async () => {
+  const { user, root, actor } = await createOwner();
+  const original = await placeFile(
+    user.id,
+    root.id,
+    `files/${user.id}/report.txt`,
+    "server version",
+  );
+  const elsewhere = await db.folder.create({
+    data: { ownerUserId: user.id, parentId: root.id, name: "Elsewhere" },
+  });
+  await mkdir(getStoragePath(`files/${user.id}/Elsewhere`));
+  const unrelated = await placeFile(
+    user.id,
+    elsewhere.id,
+    `files/${user.id}/Elsewhere/other.txt`,
+    "another file",
+  );
+
+  // Beside the original, but not named as its conflict copy.
+  const neighbour = await placeFile(
+    user.id,
+    root.id,
+    `files/${user.id}/budget.xlsx`,
+    "another file",
+  );
+
+  for (const wrong of [unrelated, neighbour]) {
+    await expect(
+      service.keepMine({
+        ...actor,
+        fileId: original.id,
+        conflictCopyId: wrong.id,
+        ifRevision: 0,
+        idempotencyKey: `keep-${randomUUID()}`,
+      }),
+    ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
+    await expect(
+      db.file.findUnique({ where: { id: wrong.id } }),
+    ).resolves.not.toBeNull();
+  }
 });
 
 it("answers a retry of a finished change with the item as it is now", async () => {
@@ -359,7 +402,7 @@ it("answers a retry of a finished change with the item as it is now", async () =
   const copy = await placeFile(
     user.id,
     root.id,
-    `files/${user.id}/draft (conflict).txt`,
+    `files/${user.id}/Draft (conflict, Laptop, 2026-12-04 10-30 2).TXT`,
     "mine",
   );
   const keepKey = `keep-${randomUUID()}`;

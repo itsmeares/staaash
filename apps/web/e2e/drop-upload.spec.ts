@@ -4,12 +4,20 @@ import { getMemberCredentials, signIn } from "./helpers";
 
 // Playwright cannot drag files from the desktop, so this fires the same
 // events a browser sends for a file drop.
-const dropFile = async (page: Page, target: Locator, name: string) => {
-  const dataTransfer = await page.evaluateHandle((fileName) => {
-    const transfer = new DataTransfer();
-    transfer.items.add(new File(["dropped"], fileName, { type: "text/plain" }));
-    return transfer;
-  }, name);
+const dropFile = async (
+  page: Page,
+  target: Locator,
+  name: string,
+  content = "dropped",
+) => {
+  const dataTransfer = await page.evaluateHandle(
+    ([fileName, text]) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([text], fileName, { type: "text/plain" }));
+      return transfer;
+    },
+    [name, content],
+  );
   for (const type of ["dragenter", "dragover", "drop"]) {
     await target.dispatchEvent(type, { dataTransfer });
   }
@@ -80,4 +88,43 @@ test("a file dragged onto a folder moves into it", async ({ page }) => {
     page.getByRole("heading", { name: folderName, exact: true }),
   ).toBeVisible();
   await expect(file).toBeVisible();
+});
+
+test("uploading a taken name asks to replace or keep both", async ({
+  page,
+}) => {
+  const name = `same-name-${Date.now()}.txt`;
+  const heading = page.getByRole("heading", {
+    name: "Files",
+    exact: true,
+    level: 1,
+  });
+  const question = page.getByRole("dialog", {
+    name: `${name} already exists in Files`,
+  });
+
+  await signIn(page, getMemberCredentials());
+  await dropFile(page, heading, name);
+  await expect(page.getByRole("row").filter({ hasText: name })).toBeVisible();
+
+  await dropFile(page, heading, name, "newer content");
+  const replaced = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/files/files") &&
+      response.request().method() === "POST",
+  );
+  await question.getByRole("button", { name: "Replace" }).click();
+  expect((await replaced).ok()).toBe(true);
+  await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(1);
+  // The replaced content shows up as one older version of the same file.
+  await page.getByRole("button", { name: `Actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: "Details", exact: true }).click();
+  const details = page.getByRole("complementary", { name: "Details" });
+  await expect(details.getByRole("button", { name: "Restore" })).toHaveCount(1);
+
+  await dropFile(page, heading, name);
+  await question.getByRole("button", { name: "Keep both" }).click();
+  await expect(
+    page.getByRole("row").filter({ hasText: name.replace(".txt", " (1).txt") }),
+  ).toBeVisible();
 });

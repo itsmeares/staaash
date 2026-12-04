@@ -10,6 +10,7 @@ import {
   MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
   STAGING_CLEANUP_JOB_KIND,
   TRASH_RETENTION_JOB_KIND,
+  FILE_VERSION_RETENTION_JOB_KIND,
   ZIP_ARCHIVE_GENERATE_JOB_KIND,
   cancelBackgroundJob,
   ensureBackgroundJobScheduled,
@@ -168,6 +169,15 @@ export const dismissAdminJob = async (jobId: string, actorUserId: string) =>
 export const enqueueAdminStagingCleanup = async (now = new Date()) =>
   ensureBackgroundJobScheduled({
     kind: STAGING_CLEANUP_JOB_KIND,
+    runAt: now,
+    payloadJson: { source: "admin-manual-trigger" },
+    windowEnd: now,
+    now,
+  });
+
+export const enqueueAdminFileVersionRetention = async (now = new Date()) =>
+  ensureBackgroundJobScheduled({
+    kind: FILE_VERSION_RETENTION_JOB_KIND,
     runAt: now,
     payloadJson: { source: "admin-manual-trigger" },
     windowEnd: now,

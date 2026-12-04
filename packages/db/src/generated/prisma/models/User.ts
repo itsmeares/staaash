@@ -365,6 +365,7 @@ export type UserWhereInput = {
   zipArchives?: Prisma.ZipArchiveListRelationFilter
   storageMutations?: Prisma.StorageMutationListRelationFilter
   trashEntries?: Prisma.TrashEntryListRelationFilter
+  fileVersions?: Prisma.FileVersionListRelationFilter
 }
 
 export type UserOrderByWithRelationInput = {
@@ -402,6 +403,7 @@ export type UserOrderByWithRelationInput = {
   zipArchives?: Prisma.ZipArchiveOrderByRelationAggregateInput
   storageMutations?: Prisma.StorageMutationOrderByRelationAggregateInput
   trashEntries?: Prisma.TrashEntryOrderByRelationAggregateInput
+  fileVersions?: Prisma.FileVersionOrderByRelationAggregateInput
 }
 
 export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -443,6 +445,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   zipArchives?: Prisma.ZipArchiveListRelationFilter
   storageMutations?: Prisma.StorageMutationListRelationFilter
   trashEntries?: Prisma.TrashEntryListRelationFilter
+  fileVersions?: Prisma.FileVersionListRelationFilter
 }, "id" | "email" | "storageId" | "oidcIssuer_oidcSubject">
 
 export type UserOrderByWithAggregationInput = {
@@ -536,6 +539,7 @@ export type UserCreateInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateInput = {
@@ -573,6 +577,7 @@ export type UserUncheckedCreateInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUpdateInput = {
@@ -610,6 +615,7 @@ export type UserUpdateInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateInput = {
@@ -647,6 +653,7 @@ export type UserUncheckedUpdateInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateManyInput = {
@@ -884,6 +891,20 @@ export type UserUpdateOneRequiredWithoutFilesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutFilesInput, Prisma.UserUpdateWithoutFilesInput>, Prisma.UserUncheckedUpdateWithoutFilesInput>
 }
 
+export type UserCreateNestedOneWithoutFileVersionsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutFileVersionsInput, Prisma.UserUncheckedCreateWithoutFileVersionsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutFileVersionsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutFileVersionsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutFileVersionsInput, Prisma.UserUncheckedCreateWithoutFileVersionsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutFileVersionsInput
+  upsert?: Prisma.UserUpsertWithoutFileVersionsInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutFileVersionsInput, Prisma.UserUpdateWithoutFileVersionsInput>, Prisma.UserUncheckedUpdateWithoutFileVersionsInput>
+}
+
 export type UserCreateNestedOneWithoutFavoriteFilesInput = {
   create?: Prisma.XOR<Prisma.UserCreateWithoutFavoriteFilesInput, Prisma.UserUncheckedCreateWithoutFavoriteFilesInput>
   connectOrCreate?: Prisma.UserCreateOrConnectWithoutFavoriteFilesInput
@@ -1046,6 +1067,7 @@ export type UserCreateWithoutPreferencesInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutPreferencesInput = {
@@ -1082,6 +1104,7 @@ export type UserUncheckedCreateWithoutPreferencesInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutPreferencesInput = {
@@ -1134,6 +1157,7 @@ export type UserUpdateWithoutPreferencesInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutPreferencesInput = {
@@ -1170,6 +1194,7 @@ export type UserUncheckedUpdateWithoutPreferencesInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutSessionsInput = {
@@ -1206,6 +1231,7 @@ export type UserCreateWithoutSessionsInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutSessionsInput = {
@@ -1242,6 +1268,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutSessionsInput = {
@@ -1294,6 +1321,7 @@ export type UserUpdateWithoutSessionsInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSessionsInput = {
@@ -1330,6 +1358,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutFoldersInput = {
@@ -1366,6 +1395,7 @@ export type UserCreateWithoutFoldersInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutFoldersInput = {
@@ -1402,6 +1432,7 @@ export type UserUncheckedCreateWithoutFoldersInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutFoldersInput = {
@@ -1454,6 +1485,7 @@ export type UserUpdateWithoutFoldersInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFoldersInput = {
@@ -1490,6 +1522,7 @@ export type UserUncheckedUpdateWithoutFoldersInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutFilesInput = {
@@ -1526,6 +1559,7 @@ export type UserCreateWithoutFilesInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutFilesInput = {
@@ -1562,6 +1596,7 @@ export type UserUncheckedCreateWithoutFilesInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutFilesInput = {
@@ -1614,6 +1649,7 @@ export type UserUpdateWithoutFilesInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFilesInput = {
@@ -1641,6 +1677,171 @@ export type UserUncheckedUpdateWithoutFilesInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   preferences?: Prisma.UserPreferenceUncheckedUpdateOneWithoutUserNestedInput
   folders?: Prisma.FolderUncheckedUpdateManyWithoutOwnerNestedInput
+  favoriteFiles?: Prisma.FavoriteFileUncheckedUpdateManyWithoutUserNestedInput
+  favoriteFolders?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutUserNestedInput
+  recentFiles?: Prisma.RecentFileUncheckedUpdateManyWithoutUserNestedInput
+  recentFolders?: Prisma.RecentFolderUncheckedUpdateManyWithoutUserNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutCreatedByNestedInput
+  restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUncheckedUpdateManyWithoutTriggeredByNestedInput
+  zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
+  storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
+  trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
+}
+
+export type UserCreateWithoutFileVersionsInput = {
+  id?: string
+  email: string
+  storageId: string
+  displayName?: string | null
+  avatarUrl?: string | null
+  passwordHash?: string | null
+  oidcIssuer?: string | null
+  oidcSubject?: string | null
+  isOwner?: boolean
+  isAdmin?: boolean
+  passwordChangeRequiredAt?: Date | string | null
+  temporaryPasswordIssuedAt?: Date | string | null
+  temporaryPasswordIssuedByUserId?: string | null
+  storageLimitBytes?: bigint | number | null
+  committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  preferences?: Prisma.UserPreferenceCreateNestedOneWithoutUserInput
+  folders?: Prisma.FolderCreateNestedManyWithoutOwnerInput
+  files?: Prisma.FileCreateNestedManyWithoutOwnerInput
+  favoriteFiles?: Prisma.FavoriteFileCreateNestedManyWithoutUserInput
+  favoriteFolders?: Prisma.FavoriteFolderCreateNestedManyWithoutUserInput
+  recentFiles?: Prisma.RecentFileCreateNestedManyWithoutUserInput
+  recentFolders?: Prisma.RecentFolderCreateNestedManyWithoutUserInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutCreatedByInput
+  restoreReconciliationRuns?: Prisma.RestoreReconciliationRunCreateNestedManyWithoutTriggeredByInput
+  zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
+  storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
+  trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+}
+
+export type UserUncheckedCreateWithoutFileVersionsInput = {
+  id?: string
+  email: string
+  storageId: string
+  displayName?: string | null
+  avatarUrl?: string | null
+  passwordHash?: string | null
+  oidcIssuer?: string | null
+  oidcSubject?: string | null
+  isOwner?: boolean
+  isAdmin?: boolean
+  passwordChangeRequiredAt?: Date | string | null
+  temporaryPasswordIssuedAt?: Date | string | null
+  temporaryPasswordIssuedByUserId?: string | null
+  storageLimitBytes?: bigint | number | null
+  committedStorageBytes?: bigint | number | null
+  lockedPinHash?: string | null
+  lockedPinFailures?: number
+  lockedPinRetryAt?: Date | string | null
+  lockedPinClearedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  preferences?: Prisma.UserPreferenceUncheckedCreateNestedOneWithoutUserInput
+  folders?: Prisma.FolderUncheckedCreateNestedManyWithoutOwnerInput
+  files?: Prisma.FileUncheckedCreateNestedManyWithoutOwnerInput
+  favoriteFiles?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutUserInput
+  favoriteFolders?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutUserInput
+  recentFiles?: Prisma.RecentFileUncheckedCreateNestedManyWithoutUserInput
+  recentFolders?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutUserInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutCreatedByInput
+  restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUncheckedCreateNestedManyWithoutTriggeredByInput
+  zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
+  storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
+  trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+}
+
+export type UserCreateOrConnectWithoutFileVersionsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutFileVersionsInput, Prisma.UserUncheckedCreateWithoutFileVersionsInput>
+}
+
+export type UserUpsertWithoutFileVersionsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutFileVersionsInput, Prisma.UserUncheckedUpdateWithoutFileVersionsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutFileVersionsInput, Prisma.UserUncheckedCreateWithoutFileVersionsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutFileVersionsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutFileVersionsInput, Prisma.UserUncheckedUpdateWithoutFileVersionsInput>
+}
+
+export type UserUpdateWithoutFileVersionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  storageId?: Prisma.StringFieldUpdateOperationsInput | string
+  displayName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  oidcIssuer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  oidcSubject?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isOwner?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  passwordChangeRequiredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  temporaryPasswordIssuedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  preferences?: Prisma.UserPreferenceUpdateOneWithoutUserNestedInput
+  folders?: Prisma.FolderUpdateManyWithoutOwnerNestedInput
+  files?: Prisma.FileUpdateManyWithoutOwnerNestedInput
+  favoriteFiles?: Prisma.FavoriteFileUpdateManyWithoutUserNestedInput
+  favoriteFolders?: Prisma.FavoriteFolderUpdateManyWithoutUserNestedInput
+  recentFiles?: Prisma.RecentFileUpdateManyWithoutUserNestedInput
+  recentFolders?: Prisma.RecentFolderUpdateManyWithoutUserNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutCreatedByNestedInput
+  restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUpdateManyWithoutTriggeredByNestedInput
+  zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
+  storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
+  trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+}
+
+export type UserUncheckedUpdateWithoutFileVersionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  storageId?: Prisma.StringFieldUpdateOperationsInput | string
+  displayName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  oidcIssuer?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  oidcSubject?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isOwner?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  passwordChangeRequiredAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  temporaryPasswordIssuedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  temporaryPasswordIssuedByUserId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  storageLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  committedStorageBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  lockedPinHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
+  lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  preferences?: Prisma.UserPreferenceUncheckedUpdateOneWithoutUserNestedInput
+  folders?: Prisma.FolderUncheckedUpdateManyWithoutOwnerNestedInput
+  files?: Prisma.FileUncheckedUpdateManyWithoutOwnerNestedInput
   favoriteFiles?: Prisma.FavoriteFileUncheckedUpdateManyWithoutUserNestedInput
   favoriteFolders?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutUserNestedInput
   recentFiles?: Prisma.RecentFileUncheckedUpdateManyWithoutUserNestedInput
@@ -1686,6 +1887,7 @@ export type UserCreateWithoutFavoriteFilesInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutFavoriteFilesInput = {
@@ -1722,6 +1924,7 @@ export type UserUncheckedCreateWithoutFavoriteFilesInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutFavoriteFilesInput = {
@@ -1774,6 +1977,7 @@ export type UserUpdateWithoutFavoriteFilesInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFavoriteFilesInput = {
@@ -1810,6 +2014,7 @@ export type UserUncheckedUpdateWithoutFavoriteFilesInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutFavoriteFoldersInput = {
@@ -1846,6 +2051,7 @@ export type UserCreateWithoutFavoriteFoldersInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutFavoriteFoldersInput = {
@@ -1882,6 +2088,7 @@ export type UserUncheckedCreateWithoutFavoriteFoldersInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutFavoriteFoldersInput = {
@@ -1934,6 +2141,7 @@ export type UserUpdateWithoutFavoriteFoldersInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFavoriteFoldersInput = {
@@ -1970,6 +2178,7 @@ export type UserUncheckedUpdateWithoutFavoriteFoldersInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutRecentFilesInput = {
@@ -2006,6 +2215,7 @@ export type UserCreateWithoutRecentFilesInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutRecentFilesInput = {
@@ -2042,6 +2252,7 @@ export type UserUncheckedCreateWithoutRecentFilesInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutRecentFilesInput = {
@@ -2094,6 +2305,7 @@ export type UserUpdateWithoutRecentFilesInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutRecentFilesInput = {
@@ -2130,6 +2342,7 @@ export type UserUncheckedUpdateWithoutRecentFilesInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutRecentFoldersInput = {
@@ -2166,6 +2379,7 @@ export type UserCreateWithoutRecentFoldersInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutRecentFoldersInput = {
@@ -2202,6 +2416,7 @@ export type UserUncheckedCreateWithoutRecentFoldersInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutRecentFoldersInput = {
@@ -2254,6 +2469,7 @@ export type UserUpdateWithoutRecentFoldersInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutRecentFoldersInput = {
@@ -2290,6 +2506,7 @@ export type UserUncheckedUpdateWithoutRecentFoldersInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutShareLinksInput = {
@@ -2326,6 +2543,7 @@ export type UserCreateWithoutShareLinksInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutShareLinksInput = {
@@ -2362,6 +2580,7 @@ export type UserUncheckedCreateWithoutShareLinksInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutShareLinksInput = {
@@ -2414,6 +2633,7 @@ export type UserUpdateWithoutShareLinksInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutShareLinksInput = {
@@ -2450,6 +2670,7 @@ export type UserUncheckedUpdateWithoutShareLinksInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutRestoreReconciliationRunsInput = {
@@ -2486,6 +2707,7 @@ export type UserCreateWithoutRestoreReconciliationRunsInput = {
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutRestoreReconciliationRunsInput = {
@@ -2522,6 +2744,7 @@ export type UserUncheckedCreateWithoutRestoreReconciliationRunsInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutRestoreReconciliationRunsInput = {
@@ -2574,6 +2797,7 @@ export type UserUpdateWithoutRestoreReconciliationRunsInput = {
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutRestoreReconciliationRunsInput = {
@@ -2610,6 +2834,7 @@ export type UserUncheckedUpdateWithoutRestoreReconciliationRunsInput = {
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutZipArchivesInput = {
@@ -2646,6 +2871,7 @@ export type UserCreateWithoutZipArchivesInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunCreateNestedManyWithoutTriggeredByInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutZipArchivesInput = {
@@ -2682,6 +2908,7 @@ export type UserUncheckedCreateWithoutZipArchivesInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUncheckedCreateNestedManyWithoutTriggeredByInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutZipArchivesInput = {
@@ -2734,6 +2961,7 @@ export type UserUpdateWithoutZipArchivesInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUpdateManyWithoutTriggeredByNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutZipArchivesInput = {
@@ -2770,6 +2998,7 @@ export type UserUncheckedUpdateWithoutZipArchivesInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUncheckedUpdateManyWithoutTriggeredByNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutStorageMutationsInput = {
@@ -2806,6 +3035,7 @@ export type UserCreateWithoutStorageMutationsInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunCreateNestedManyWithoutTriggeredByInput
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   trashEntries?: Prisma.TrashEntryCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutStorageMutationsInput = {
@@ -2842,6 +3072,7 @@ export type UserUncheckedCreateWithoutStorageMutationsInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUncheckedCreateNestedManyWithoutTriggeredByInput
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   trashEntries?: Prisma.TrashEntryUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutStorageMutationsInput = {
@@ -2894,6 +3125,7 @@ export type UserUpdateWithoutStorageMutationsInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUpdateManyWithoutTriggeredByNestedInput
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   trashEntries?: Prisma.TrashEntryUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutStorageMutationsInput = {
@@ -2930,6 +3162,7 @@ export type UserUncheckedUpdateWithoutStorageMutationsInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUncheckedUpdateManyWithoutTriggeredByNestedInput
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   trashEntries?: Prisma.TrashEntryUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserCreateWithoutTrashEntriesInput = {
@@ -2966,6 +3199,7 @@ export type UserCreateWithoutTrashEntriesInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunCreateNestedManyWithoutTriggeredByInput
   zipArchives?: Prisma.ZipArchiveCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionCreateNestedManyWithoutOwnerInput
 }
 
 export type UserUncheckedCreateWithoutTrashEntriesInput = {
@@ -3002,6 +3236,7 @@ export type UserUncheckedCreateWithoutTrashEntriesInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUncheckedCreateNestedManyWithoutTriggeredByInput
   zipArchives?: Prisma.ZipArchiveUncheckedCreateNestedManyWithoutUserInput
   storageMutations?: Prisma.StorageMutationUncheckedCreateNestedManyWithoutOwnerInput
+  fileVersions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutOwnerInput
 }
 
 export type UserCreateOrConnectWithoutTrashEntriesInput = {
@@ -3054,6 +3289,7 @@ export type UserUpdateWithoutTrashEntriesInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUpdateManyWithoutTriggeredByNestedInput
   zipArchives?: Prisma.ZipArchiveUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUpdateManyWithoutOwnerNestedInput
 }
 
 export type UserUncheckedUpdateWithoutTrashEntriesInput = {
@@ -3090,6 +3326,7 @@ export type UserUncheckedUpdateWithoutTrashEntriesInput = {
   restoreReconciliationRuns?: Prisma.RestoreReconciliationRunUncheckedUpdateManyWithoutTriggeredByNestedInput
   zipArchives?: Prisma.ZipArchiveUncheckedUpdateManyWithoutUserNestedInput
   storageMutations?: Prisma.StorageMutationUncheckedUpdateManyWithoutOwnerNestedInput
+  fileVersions?: Prisma.FileVersionUncheckedUpdateManyWithoutOwnerNestedInput
 }
 
 
@@ -3110,6 +3347,7 @@ export type UserCountOutputType = {
   zipArchives: number
   storageMutations: number
   trashEntries: number
+  fileVersions: number
 }
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -3125,6 +3363,7 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   zipArchives?: boolean | UserCountOutputTypeCountZipArchivesArgs
   storageMutations?: boolean | UserCountOutputTypeCountStorageMutationsArgs
   trashEntries?: boolean | UserCountOutputTypeCountTrashEntriesArgs
+  fileVersions?: boolean | UserCountOutputTypeCountFileVersionsArgs
 }
 
 /**
@@ -3221,6 +3460,13 @@ export type UserCountOutputTypeCountTrashEntriesArgs<ExtArgs extends runtime.Typ
   where?: Prisma.TrashEntryWhereInput
 }
 
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountFileVersionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.FileVersionWhereInput
+}
+
 
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -3257,6 +3503,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   zipArchives?: boolean | Prisma.User$zipArchivesArgs<ExtArgs>
   storageMutations?: boolean | Prisma.User$storageMutationsArgs<ExtArgs>
   trashEntries?: boolean | Prisma.User$trashEntriesArgs<ExtArgs>
+  fileVersions?: boolean | Prisma.User$fileVersionsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -3347,6 +3594,7 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   zipArchives?: boolean | Prisma.User$zipArchivesArgs<ExtArgs>
   storageMutations?: boolean | Prisma.User$storageMutationsArgs<ExtArgs>
   trashEntries?: boolean | Prisma.User$trashEntriesArgs<ExtArgs>
+  fileVersions?: boolean | Prisma.User$fileVersionsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type UserIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -3368,6 +3616,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     zipArchives: Prisma.$ZipArchivePayload<ExtArgs>[]
     storageMutations: Prisma.$StorageMutationPayload<ExtArgs>[]
     trashEntries: Prisma.$TrashEntryPayload<ExtArgs>[]
+    fileVersions: Prisma.$FileVersionPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -3810,6 +4059,7 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   zipArchives<T extends Prisma.User$zipArchivesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$zipArchivesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ZipArchivePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   storageMutations<T extends Prisma.User$storageMutationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$storageMutationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$StorageMutationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   trashEntries<T extends Prisma.User$trashEntriesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$trashEntriesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TrashEntryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  fileVersions<T extends Prisma.User$fileVersionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$fileVersionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FileVersionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -4557,6 +4807,30 @@ export type User$trashEntriesArgs<ExtArgs extends runtime.Types.Extensions.Inter
   take?: number
   skip?: number
   distinct?: Prisma.TrashEntryScalarFieldEnum | Prisma.TrashEntryScalarFieldEnum[]
+}
+
+/**
+ * User.fileVersions
+ */
+export type User$fileVersionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the FileVersion
+   */
+  select?: Prisma.FileVersionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the FileVersion
+   */
+  omit?: Prisma.FileVersionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.FileVersionInclude<ExtArgs> | null
+  where?: Prisma.FileVersionWhereInput
+  orderBy?: Prisma.FileVersionOrderByWithRelationInput | Prisma.FileVersionOrderByWithRelationInput[]
+  cursor?: Prisma.FileVersionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.FileVersionScalarFieldEnum | Prisma.FileVersionScalarFieldEnum[]
 }
 
 /**

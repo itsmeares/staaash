@@ -140,6 +140,29 @@ export const FileMutationSchema = z
   })
   .openapi("FileMutation");
 
+export const FileVersionSchema = z
+  .object({
+    id: z.string(),
+    mimeType: z.string(),
+    sizeBytes: z.number().int(),
+    savedAt: z.date().openapi({
+      description:
+        "What the file list showed as modified while this was the content.",
+    }),
+    replacedAt: z.date().openapi({
+      description: "When newer content replaced it.",
+    }),
+    expiresAt: z.date().openapi({
+      description:
+        "When it becomes old enough for the daily cleanup to delete it for good. The cleanup also deletes a file's oldest versions past its newest 100, which can be sooner.",
+    }),
+    available: z.boolean().openapi({
+      description:
+        "False when its bytes are missing or a different size on disk. Such a version can only be deleted.",
+    }),
+  })
+  .openapi("FileVersion");
+
 export const FolderMutationSchema = z
   .object({
     folder: FolderSchema,

@@ -277,7 +277,16 @@ function storageKind(kind: File["viewerKind"]) {
 export function storageView(state: State, ownerId: string) {
   const user = state.users.find((u) => u.id === ownerId)!;
   const files = state.files.filter((f) => f.ownerUserId === ownerId);
-  const byKind = { photos: 0, videos: 0, audio: 0, documents: 0, trash: 0 };
+  const versions = files.flatMap((file) => state.versions.get(file.id) ?? []);
+  const versionBytes = versions.reduce((sum, v) => sum + v.sizeBytes, 0);
+  const byKind = {
+    photos: 0,
+    videos: 0,
+    audio: 0,
+    documents: 0,
+    trash: 0,
+    versions: versionBytes,
+  };
   for (const file of files) {
     const kind = isDeleted(state, file)
       ? "trash"
@@ -288,10 +297,11 @@ export function storageView(state: State, ownerId: string) {
     (s) => s.ownerId === ownerId && shareStatus(state, s) === "active",
   );
   return {
-    usedBytes: files.reduce((sum, f) => sum + f.sizeBytes, 0),
+    usedBytes: files.reduce((sum, f) => sum + f.sizeBytes, versionBytes),
     limitBytes: user.storageLimitBytes ? Number(user.storageLimitBytes) : null,
     byKind,
     trashItems: files.filter((f) => isDeleted(state, f)).length,
+    versionCount: versions.length,
     activeShares: shares.length,
     passwordShares: shares.filter((s) => s.password).length,
   };

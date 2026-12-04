@@ -24,6 +24,7 @@ import { getPrisma, Prisma } from "@staaash/db/client";
 
 import {
   buildSafeRenamedFileName,
+  isConflictCopyName,
   LOCKED_FOLDER_NAME,
 } from "@staaash/config/file-names";
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
@@ -31,6 +32,11 @@ import { listFolderPreviewFileIds } from "@/server/files/folder-previews";
 import { shouldGenerateMediaPreview } from "@/server/media/preview-generation-policy";
 import { getSystemSettings } from "@/server/settings";
 import { scheduleFileTextRead } from "@staaash/db/file-text";
+import {
+  buildFileVersionPurge,
+  buildFileVersionStorageKey,
+  findFileVersions,
+} from "@staaash/db/file-versions";
 import {
   assertUserStorageQuotaAvailable,
   withUserQuotaWrite,
@@ -57,6 +63,7 @@ import type {
   FilesActor,
   FilesBreadcrumb,
   FileSummary,
+  FileVersionSummary,
   FolderSummary,
   FilesListing,
   MoveTarget,
@@ -756,6 +763,51 @@ const fingerprintFileIfDeterminable = async (storageKey: string) => {
   }
 };
 
+/** Whether a version's bytes are still there at the size it was kept with. */
+const hasStoredBytes = async (version: {
+  storageKey: string;
+  sizeBytes: bigint;
+}) => {
+  try {
+    const stats = await lstat(getStoragePath(version.storageKey));
+    return stats.isFile() && BigInt(stats.size) === version.sizeBytes;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+};
+
+/**
+ * A damaged version is deleted as the person found it: the step then expects
+ * the bytes on disk now, and still stops if they change before it runs.
+ */
+const asFoundOnDisk = async <
+  T extends { storageKey: string; sizeBytes: bigint; contentChecksum: string },
+>(
+  version: T,
+): Promise<T> => {
+  const stats = await lstat(getStoragePath(version.storageKey)).catch(
+    () => null,
+  );
+  if (!stats?.isFile()) return version;
+  const checksum = await fingerprintFileIfDeterminable(version.storageKey);
+  return checksum
+    ? { ...version, sizeBytes: BigInt(stats.size), contentChecksum: checksum }
+    : version;
+};
+
+const assertFileVersionIntact = async (version: {
+  storageKey: string;
+  sizeBytes: bigint;
+  contentChecksum: string;
+}) => {
+  const intact =
+    (await hasStoredBytes(version)) &&
+    (await fingerprintFileIfDeterminable(version.storageKey)) ===
+      version.contentChecksum.toLowerCase();
+  if (!intact) throw new FilesError("FILE_VERSION_DAMAGED");
+};
+
 const fingerprintTreeIfDeterminable = async (storageKey: string) => {
   const absolutePath = getStoragePath(storageKey);
   try {
@@ -873,7 +925,7 @@ export const createFilesService = ({
       entities: Array<{ entityType: string; entityId: string }>;
     };
     kind: StorageMutationKind;
-    entityType: "file" | "folder";
+    entityType: "file" | "folder" | "version";
     entityId: string;
     requestHashPayload: unknown;
   } & FilesActor) => {
@@ -932,7 +984,7 @@ export const createFilesService = ({
   }: FilesActor & {
     idempotencyKey?: string | null;
     kind: StorageMutationKind;
-    entityType: "file" | "folder";
+    entityType: "file" | "folder" | "version";
     entityId: string;
     requestHashPayload: unknown;
     onPrepared?: (mutationId: string) => void;
@@ -1248,6 +1300,102 @@ export const createFilesService = ({
     return {
       folder,
       restoredTo: parseFolderMutationReplay(replay.resultJson)?.restoredTo,
+    };
+  };
+
+  /**
+   * Replaced bytes stay as an older version of the file instead of being
+   * deleted. The id follows the operation, so a retried plan names the same
+   * path.
+   */
+  const planFileVersionKeep = ({
+    file,
+    checksum,
+    operationId,
+  }: {
+    file: StoredFile;
+    checksum: string | null | undefined;
+    operationId: string;
+  }) => {
+    // The executor moves and later deletes these bytes only against a
+    // checksum, so a version without one could never be purged.
+    if (!checksum) {
+      throw new StorageMutationAmbiguityError(
+        "The current content has no verifiable checksum.",
+      );
+    }
+    const id = deterministicUuid(`file-version:${operationId}`);
+    const storageKey = buildFileVersionStorageKey({
+      storageId: file.ownerStorageId,
+      versionId: id,
+      name: file.name,
+    });
+    const operation: StorageMetadataOperation = {
+      action: "create_file_version",
+      data: {
+        id,
+        fileId: file.id,
+        ownerUserId: file.ownerUserId,
+        storageKey,
+        mimeType: file.mimeType,
+        sizeBytes: String(file.sizeBytes),
+        contentChecksum: checksum,
+        clientModifiedAt: file.clientModifiedAt?.toISOString() ?? null,
+        // The date the file list showed as Modified for this content.
+        savedAt: (file.clientModifiedAt ?? file.updatedAt).toISOString(),
+      },
+    };
+    return { id, storageKey, operation };
+  };
+
+  /**
+   * Where a replace moves the content it takes off a file. New bytes leave the
+   * old ones as a version; identical bytes need no version, so the old copy
+   * goes through a backup that is deleted after the swap.
+   */
+  const planReplacedContent = ({
+    file,
+    oldChecksum,
+    newChecksum,
+    operationId,
+  }: {
+    file: StoredFile;
+    oldChecksum: string | null | undefined;
+    newChecksum: string | null | undefined;
+    operationId: string;
+  }) => {
+    if (oldChecksum && oldChecksum === newChecksum) {
+      const targetKey = path.posix.join(
+        "tmp",
+        "backup",
+        deterministicUuid(`replaced-content:${operationId}`),
+        file.name,
+      );
+      return {
+        targetKey,
+        keptBytes: 0n,
+        operations: [] as StorageMetadataOperation[],
+        cleanupSteps: [
+          {
+            action: "delete_file",
+            targetKey,
+            expectedNodeType: "file",
+            expectedSizeBytes: BigInt(file.sizeBytes),
+            expectedChecksum: oldChecksum,
+          },
+        ] satisfies StorageMutationStepInput[],
+      };
+    }
+    const version = planFileVersionKeep({
+      file,
+      checksum: oldChecksum,
+      operationId,
+    });
+    return {
+      targetKey: version.storageKey,
+      keptBytes: BigInt(file.sizeBytes),
+      operations: [version.operation],
+      cleanupSteps: [] as StorageMutationStepInput[],
     };
   };
 
@@ -2368,12 +2516,15 @@ export const createFilesService = ({
     descendants,
     files,
     derivatives,
+    versions,
   }: {
     currentFolder: FolderSummary;
     descendants: FolderSummary[];
     files: StoredFile[];
     derivatives: FolderPurgeDerivative[];
+    versions: ReturnType<typeof buildFileVersionPurge>;
   }): StorageMetadataOperation[] => [
+    ...versions.operations,
     ...derivatives.map((item): StorageMetadataOperation => ({
       action: "delete",
       entityType: "derivative",
@@ -2492,12 +2643,15 @@ export const createFilesService = ({
     descendants,
     files,
     derivatives,
+    versions,
   }: {
     currentFolder: FolderSummary;
     descendants: FolderSummary[];
     files: StoredFile[];
     derivatives: FolderPurgeDerivative[];
+    versions: ReturnType<typeof buildFileVersionPurge>;
   }): StorageMutationEntityInput[] => [
+    ...versions.entities,
     ...derivatives.map((item) => ({
       entityType: "derivative" as const,
       entityId: item.id,
@@ -2581,9 +2735,12 @@ export const createFilesService = ({
         folderIds,
       })
     ).filter((item) => item.trashEntryId === currentFolder.trashEntryId);
-    const derivatives = await findStoredMediaDerivatives(
-      files.map((item) => item.id),
-    );
+    const [derivatives, versions] = await Promise.all([
+      findStoredMediaDerivatives(files.map((item) => item.id)),
+      findFileVersions(files.map((item) => item.id)).then(
+        buildFileVersionPurge,
+      ),
+    ]);
     const quarantineKey = path.posix.join(
       "tmp",
       "quarantine",
@@ -2599,6 +2756,7 @@ export const createFilesService = ({
             quarantineKey,
           });
     await appendDerivativePurgeSteps(steps, derivatives);
+    steps.push(...versions.steps);
     const counts = {
       deletedFolderCount: 1 + descendants.length,
       deletedFileCount: files.length,
@@ -2608,6 +2766,7 @@ export const createFilesService = ({
       descendants,
       files,
       derivatives,
+      versions,
     });
     await runDurableStorageMutation({
       kind: "folder_purge",
@@ -2627,6 +2786,7 @@ export const createFilesService = ({
         descendants,
         files,
         derivatives,
+        versions,
       }),
       resultJson: counts,
     });
@@ -5157,8 +5317,8 @@ export const createFilesService = ({
 
     /**
      * Resolves a sync conflict for the device's version. The original keeps
-     * its id and takes the conflict copy's bytes; its old bytes go to the
-     * trash as the copy's row, under the original name. One journal entry.
+     * its id and takes the conflict copy's bytes; its old bytes stay as an
+     * older version, and the copy's row goes away. One journal entry.
      */
     // Builds one journal entry for both files; each branch is a guard.
     // fallow-ignore-next-line complexity
@@ -5205,50 +5365,47 @@ export const createFilesService = ({
       assertRevision(original, ifRevision);
       if (
         copy.id === original.id ||
-        copy.ownerUserId !== original.ownerUserId
+        copy.ownerUserId !== original.ownerUserId ||
+        // Sync clients upload the conflict copy beside the original under a
+        // conflict name. Only such a name is accepted, though the name alone
+        // cannot prove the file came from a conflict.
+        copy.folderId !== original.folderId ||
+        !isConflictCopyName(copy.name, original.name)
       ) {
         throw new FilesError("FILE_NOT_FOUND");
       }
-      const deletedAt = now();
-      const trashEntryId = idempotencyKey
-        ? deterministicUuid(`file-keep-mine:${copy.id}:${idempotencyKey}`)
-        : randomUUID();
-      const trashKey = buildIsolatedTrashStorageKey({
-        ownerStorageId: original.ownerStorageId,
-        kind: "file",
-        name: original.name,
-        deletedAt,
-        trashEntryId,
-      });
       const [
         originalChecksum,
         copyChecksum,
         originalDerivatives,
         copyDerivatives,
+        copyVersions,
       ] = await Promise.all([
         resolveDurableFileFingerprint(original),
         resolveDurableFileFingerprint(copy),
         buildDerivativeInvalidation(original.id),
         buildDerivativeInvalidation(copy.id),
+        findFileVersions([copy.id]),
       ]);
+      const replaced = planReplacedContent({
+        file: original,
+        oldChecksum: originalChecksum,
+        newChecksum: copyChecksum,
+        operationId: idempotencyKey
+          ? `file-keep-mine:${copy.id}:${idempotencyKey}`
+          : randomUUID(),
+      });
       const originalData = {
         mimeType: copy.mimeType,
         sizeBytes: String(copy.sizeBytes),
         contentChecksum: copyChecksum,
         clientModifiedAt: copy.clientModifiedAt?.toISOString() ?? null,
+        updatedAt: now().toISOString(),
       };
-      const copyData = {
-        originalName: original.name,
-        folderId: original.folderId,
-        mimeType: original.mimeType,
-        sizeBytes: String(original.sizeBytes),
-        contentChecksum: originalChecksum,
-        clientModifiedAt: original.clientModifiedAt?.toISOString() ?? null,
-        storageKey: trashKey,
-        deletedAt: deletedAt.toISOString(),
-        trashEntryId,
-      };
-      const entity = (file: StoredFile, after: Record<string, unknown>) => ({
+      const entity = (
+        file: StoredFile,
+        after: Record<string, unknown> | null,
+      ) => ({
         entityType: "file" as const,
         entityId: file.id,
         preRevision: file.storageRevision ?? 0,
@@ -5258,7 +5415,7 @@ export const createFilesService = ({
           sizeBytes: file.sizeBytes,
           contentChecksum: file.contentChecksum,
         }),
-        afterJson: toMetadataJson(after),
+        afterJson: after ? toMetadataJson(after) : null,
       });
       await runDurableStorageMutation({
         kind: "file_keep_mine",
@@ -5266,27 +5423,15 @@ export const createFilesService = ({
         idempotencyKey,
         requestHashPayload,
         metadataOperations: [
-          {
-            action: "create_trash_entry",
-            data: {
-              id: trashEntryId,
-              ownerUserId: original.ownerUserId,
-              rootKind: "file",
-              rootEntityId: copy.id,
-              deletedAt: deletedAt.toISOString(),
-              storageRootKey: trashKey,
-              treeManifestDigest: null,
-              layoutVersion: "isolated",
-              locked: copy.locked,
-            },
-          },
-          {
+          ...replaced.operations,
+          // The copy's own older versions now belong to the original.
+          ...copyVersions.map((item): StorageMetadataOperation => ({
             action: "update",
-            entityType: "file",
-            entityId: copy.id,
-            preRevision: copy.storageRevision ?? 0,
-            data: toMetadataJson(copyData),
-          },
+            entityType: "version",
+            entityId: item.id,
+            preRevision: item.storageRevision,
+            data: { fileId: original.id },
+          })),
           {
             action: "update",
             entityType: "file",
@@ -5296,6 +5441,12 @@ export const createFilesService = ({
           },
           ...originalDerivatives.operations,
           ...copyDerivatives.operations,
+          {
+            action: "delete",
+            entityType: "file",
+            entityId: copy.id,
+            preRevision: copy.storageRevision ?? 0,
+          },
         ],
         // The old bytes leave before the new ones take their place.
         steps: [
@@ -5304,7 +5455,7 @@ export const createFilesService = ({
           {
             action: "rename",
             sourceKey: original.storageKey,
-            targetKey: trashKey,
+            targetKey: replaced.targetKey,
             expectedNodeType: "file",
             expectedSizeBytes: BigInt(original.sizeBytes),
             expectedChecksum: originalChecksum,
@@ -5317,13 +5468,22 @@ export const createFilesService = ({
             expectedSizeBytes: BigInt(copy.sizeBytes),
             expectedChecksum: copyChecksum,
           },
+          ...replaced.cleanupSteps,
         ],
         entities: [
           entity(original, {
             ...originalData,
             storageKey: original.storageKey,
           }),
-          entity(copy, copyData),
+          entity(copy, null),
+          ...copyVersions.map((item) => ({
+            entityType: "version" as const,
+            entityId: item.id,
+            preRevision: item.storageRevision,
+            postRevision: item.storageRevision + 1,
+            beforeJson: toMetadataJson({ fileId: copy.id }),
+            afterJson: toMetadataJson({ fileId: original.id }),
+          })),
           ...originalDerivatives.entities,
           ...copyDerivatives.entities,
         ],
@@ -5337,6 +5497,394 @@ export const createFilesService = ({
         serializeFileMutationResult(result),
       );
       return result;
+    },
+
+    async listFileVersions({
+      actorRole,
+      actorUserId,
+      lockedOpen,
+      fileId,
+    }: FileLookupInput): Promise<{
+      versions: FileVersionSummary[];
+      retentionDays: number;
+    }> {
+      // Versions keep their own bytes, so they stay reachable when the
+      // current content is missing.
+      const file = await getOwnedFile({
+        actorRole,
+        actorUserId,
+        lockedOpen,
+        fileId,
+        includeMissing: true,
+      });
+      const [versions, settings] = await Promise.all([
+        getPrisma().fileVersion.findMany({
+          where: { fileId: file.id },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            mimeType: true,
+            sizeBytes: true,
+            savedAt: true,
+            createdAt: true,
+            storageKey: true,
+          },
+        }),
+        getSystemSettings(),
+      ]);
+      const present = await Promise.all(
+        versions.map((version) => hasStoredBytes(version)),
+      );
+      const retentionDays = settings.fileVersionRetentionDays;
+      const keepMs = retentionDays * 24 * 60 * 60 * 1000;
+      return {
+        retentionDays,
+        versions: versions.map((version, index) => ({
+          id: version.id,
+          mimeType: version.mimeType,
+          sizeBytes: Number(version.sizeBytes),
+          savedAt: version.savedAt,
+          replacedAt: version.createdAt,
+          expiresAt: new Date(version.createdAt.getTime() + keepMs),
+          available: present[index]!,
+        })),
+      };
+    },
+
+    /** The version's bytes, for a download route that checked nothing else. */
+    async getFileVersionContent({
+      actorRole,
+      actorUserId,
+      lockedOpen,
+      fileId,
+      versionId,
+    }: FileLookupInput & { versionId: string }) {
+      const file = await getOwnedFile({
+        actorRole,
+        actorUserId,
+        lockedOpen,
+        fileId,
+        includeMissing: true,
+      });
+      const version = await getPrisma().fileVersion.findFirst({
+        where: { id: versionId, fileId: file.id },
+        select: {
+          id: true,
+          storageKey: true,
+          mimeType: true,
+          sizeBytes: true,
+          contentChecksum: true,
+          savedAt: true,
+        },
+      });
+      if (!version) throw new FilesError("FILE_VERSION_NOT_FOUND");
+      await assertStorageEntityReadable("version", version.id);
+      // The date keeps it from overwriting the current copy in Downloads.
+      const { name, ext } = path.posix.parse(file.name);
+      const day = version.savedAt.toISOString().slice(0, 10);
+      return { file, version, downloadName: `${name} (${day})${ext}` };
+    },
+
+    /**
+     * Makes an older version the file's content again. The current bytes
+     * become a version in turn, so restoring never loses anything, and the
+     * file keeps its id, name and links.
+     */
+    async restoreFileVersion({
+      actorRole,
+      actorUserId,
+      lockedOpen,
+      fileId,
+      versionId,
+      ifRevision,
+      idempotencyKey,
+    }: FileLookupInput & {
+      versionId: string;
+      ifRevision?: number;
+    }): Promise<FileMutationResult> {
+      if (repo) throw new Error("Version restore needs the storage journal.");
+      await assertStorageProtocolReady();
+      const requestHashPayload = {
+        kind: "file_version_restore",
+        fileId,
+        versionId,
+        ifRevision: ifRevision ?? null,
+      };
+      const replay = await findDirectMutationReplay({
+        actorRole,
+        actorUserId,
+        lockedOpen,
+        idempotencyKey,
+        kind: "file_version_restore",
+        entityType: "file",
+        entityId: fileId,
+        requestHashPayload,
+      });
+      if (replay) return replayFileMutation(replay, fileId);
+      const file = await getOwnedFile({
+        actorRole,
+        actorUserId,
+        lockedOpen,
+        fileId,
+      });
+      if (file.deletedAt) throw new FilesError("FILE_VERSION_FILE_IN_TRASH");
+      assertRevision(file, ifRevision);
+      const version = await getPrisma().fileVersion.findFirst({
+        where: { id: versionId, fileId: file.id },
+      });
+      if (!version) throw new FilesError("FILE_VERSION_NOT_FOUND");
+      // The current content leaves first, so a version with missing or
+      // changed bytes must be refused before anything moves.
+      await assertFileVersionIntact(version);
+      const [checksum, derivatives] = await Promise.all([
+        resolveDurableFileFingerprint(file),
+        buildDerivativeInvalidation(file.id),
+      ]);
+      // The file already holds this content; a swap would only add a copy.
+      // Read the bytes, since the recorded checksum can trail a disk change.
+      if (
+        checksum === version.contentChecksum.toLowerCase() &&
+        (await fingerprintFileIfDeterminable(file.storageKey)) === checksum
+      ) {
+        return { file: toFileSummary(file) };
+      }
+      const keep = planFileVersionKeep({
+        file,
+        checksum,
+        operationId: idempotencyKey
+          ? `file-version-restore:${version.id}:${idempotencyKey}`
+          : randomUUID(),
+      });
+      const fileData = {
+        mimeType: version.mimeType,
+        sizeBytes: String(version.sizeBytes),
+        contentChecksum: version.contentChecksum,
+        // Restored content is the newest change, for sync and the file list.
+        clientModifiedAt: now().toISOString(),
+        updatedAt: now().toISOString(),
+      };
+      await runDurableStorageMutation({
+        kind: "file_version_restore",
+        ownerUserId: file.ownerUserId,
+        idempotencyKey,
+        requestHashPayload,
+        // Sizes swap between the file and its versions, so usage stays even.
+        metadataOperations: [
+          {
+            action: "delete",
+            entityType: "version",
+            entityId: version.id,
+            preRevision: version.storageRevision,
+          },
+          keep.operation,
+          {
+            action: "update",
+            entityType: "file",
+            entityId: file.id,
+            preRevision: file.storageRevision ?? 0,
+            data: fileData,
+          },
+          ...derivatives.operations,
+        ],
+        steps: [
+          {
+            action: "rename",
+            sourceKey: file.storageKey,
+            targetKey: keep.storageKey,
+            expectedNodeType: "file",
+            expectedSizeBytes: BigInt(file.sizeBytes),
+            expectedChecksum: checksum,
+          },
+          {
+            action: "rename",
+            sourceKey: version.storageKey,
+            targetKey: file.storageKey,
+            expectedNodeType: "file",
+            expectedSizeBytes: version.sizeBytes,
+            expectedChecksum: version.contentChecksum,
+          },
+          ...derivatives.steps,
+        ],
+        entities: [
+          {
+            entityType: "file",
+            entityId: file.id,
+            preRevision: file.storageRevision ?? 0,
+            postRevision: (file.storageRevision ?? 0) + 1,
+            beforeJson: toMetadataJson({
+              storageKey: file.storageKey,
+              sizeBytes: file.sizeBytes,
+              contentChecksum: checksum,
+            }),
+            afterJson: toMetadataJson({
+              storageKey: file.storageKey,
+              ...fileData,
+            }),
+          },
+          {
+            entityType: "version",
+            entityId: version.id,
+            preRevision: version.storageRevision,
+            postRevision: version.storageRevision + 1,
+            beforeJson: toMetadataJson({ storageKey: version.storageKey }),
+            afterJson: null,
+          },
+          ...derivatives.entities,
+        ],
+        details: { entityType: "file", entityId: file.id },
+      });
+      const updated = await (await resolveRepo()).findFileById(file.id);
+      if (!updated) throw new Error("Version restore lost the file.");
+      const result = { file: toFileSummary(updated) };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFileMutationResult(result),
+      );
+      scheduleUploadWork([result.file]);
+      return result;
+    },
+
+    async deleteFileVersion({
+      actorRole,
+      actorUserId,
+      lockedOpen,
+      fileId,
+      versionId,
+      idempotencyKey,
+    }: FileLookupInput & { versionId: string }) {
+      if (repo) throw new Error("Version delete needs the storage journal.");
+      await assertStorageProtocolReady();
+      const requestHashPayload = { kind: "version_purge", fileId, versionId };
+      const replay = await findDirectMutationReplay({
+        actorRole,
+        actorUserId,
+        lockedOpen,
+        idempotencyKey,
+        kind: "version_purge",
+        entityType: "version",
+        entityId: versionId,
+        requestHashPayload,
+      });
+      if (replay) return { deletedVersionId: versionId };
+      const file = await getOwnedFile({
+        actorRole,
+        actorUserId,
+        lockedOpen,
+        fileId,
+        includeMissing: true,
+      });
+      const [version] = (await findFileVersions([file.id])).filter(
+        (item) => item.id === versionId,
+      );
+      if (!version) throw new FilesError("FILE_VERSION_NOT_FOUND");
+      const purge = buildFileVersionPurge([await asFoundOnDisk(version)]);
+      await runDurableStorageMutation({
+        kind: "version_purge",
+        ownerUserId: file.ownerUserId,
+        idempotencyKey,
+        requestHashPayload,
+        metadataOperations: purge.operations,
+        steps: purge.steps,
+        entities: purge.entities,
+      });
+      return { deletedVersionId: version.id };
+    },
+
+    /**
+     * Which of these names an upload into the folder would clash with, so the
+     * person can choose Replace or Keep both before any byte is sent.
+     */
+    async findUploadNameConflicts({
+      actorRole,
+      actorUserId,
+      lockedOpen,
+      folderId,
+      names,
+    }: FolderLookupInput & { names: string[] }) {
+      const folder = await getActiveOwnedFolder({
+        actorRole,
+        actorUserId,
+        lockedOpen,
+        folderId,
+      });
+      const activeRepo = await resolveRepo();
+      const taken: Array<{
+        name: string;
+        kind: "file" | "folder";
+        id: string;
+        storageRevision: number;
+      }> = [];
+      for (const name of new Set(names)) {
+        let normalized: string;
+        try {
+          normalized = normalizeFileName(name);
+        } catch {
+          continue;
+        }
+        const conflict = await activeRepo.findActiveNameConflict({
+          ownerUserId: folder.ownerUserId,
+          parentId: folder.id,
+          name: normalized,
+        });
+        if (conflict) {
+          taken.push({
+            name,
+            kind: conflict.kind,
+            id: conflict.item.id,
+            storageRevision: conflict.item.storageRevision ?? 0,
+          });
+        }
+      }
+      return { taken };
+    },
+
+    /**
+     * Deletes every older version the person keeps, one journal entry per
+     * page. Versions of Locked files stay unless Locked is open here.
+     */
+    async deleteAllFileVersions({ actorUserId, lockedOpen }: FilesActor) {
+      if (repo) throw new Error("Version delete needs the storage journal.");
+      await assertStorageProtocolReady();
+      const outsideLocked = {
+        folder: { locked: false },
+        OR: [{ trashEntryId: null }, { trashEntry: { locked: false } }],
+      };
+      let after = "";
+      let deletedCount = 0;
+      for (;;) {
+        const page = await getPrisma().fileVersion.findMany({
+          where: {
+            ownerUserId: actorUserId,
+            id: { gt: after },
+            ...(lockedOpen ? {} : { file: outsideLocked }),
+          },
+          orderBy: { id: "asc" },
+          take: 500,
+          select: {
+            id: true,
+            fileId: true,
+            storageKey: true,
+            sizeBytes: true,
+            contentChecksum: true,
+            storageRevision: true,
+          },
+        });
+        if (page.length === 0) return { deletedCount };
+        after = page.at(-1)!.id;
+        const purge = buildFileVersionPurge(page);
+        await runDurableStorageMutation({
+          kind: "version_purge",
+          ownerUserId: actorUserId,
+          requestHashPayload: {
+            kind: "version_purge",
+            versionIds: page.map((version) => version.id),
+          },
+          metadataOperations: purge.operations,
+          steps: purge.steps,
+          entities: purge.entities,
+        });
+        deletedCount += page.length;
+      }
     },
 
     async restoreFile({
@@ -5508,15 +6056,18 @@ export const createFilesService = ({
 
       const activeRepo = await resolveRepo();
       if (!repo) {
-        const derivatives = await getPrisma().mediaDerivative.findMany({
-          where: { fileId: file.id, storageKey: { not: null } },
-          select: {
-            id: true,
-            storageKey: true,
-            sizeBytes: true,
-            storageRevision: true,
-          },
-        });
+        const [derivatives, versions] = await Promise.all([
+          getPrisma().mediaDerivative.findMany({
+            where: { fileId: file.id, storageKey: { not: null } },
+            select: {
+              id: true,
+              storageKey: true,
+              sizeBytes: true,
+              storageRevision: true,
+            },
+          }),
+          findFileVersions([file.id]).then(buildFileVersionPurge),
+        ]);
         const derivativeSteps: StorageMutationStepInput[] = [];
         for (const derivative of derivatives) {
           if (!derivative.storageKey) continue;
@@ -5540,6 +6091,7 @@ export const createFilesService = ({
           file.name,
         );
         const operations: StorageMetadataOperation[] = [
+          ...versions.operations,
           ...derivatives.map((derivative): StorageMetadataOperation => ({
             action: "delete",
             entityType: "derivative",
@@ -5583,8 +6135,10 @@ export const createFilesService = ({
               expectedChecksum,
             },
             ...derivativeSteps,
+            ...versions.steps,
           ],
           entities: [
+            ...versions.entities,
             ...derivatives.map((derivative) => ({
               entityType: "derivative" as const,
               entityId: derivative.id,
@@ -6022,17 +6576,23 @@ export const createFilesService = ({
                       operationId,
                       existing.name,
                     );
-                    const backupKey = path.posix.join(
-                      "tmp",
-                      "backup",
-                      operationId,
-                      existing.name,
-                    );
                     const oldChecksum =
                       existing.contentChecksum ??
                       (await fingerprintFileIfDeterminable(
                         existing.storageKey,
                       ));
+                    const replaced = planReplacedContent({
+                      file: existing,
+                      oldChecksum,
+                      newChecksum: stagedFile.actualChecksum,
+                      operationId,
+                    });
+                    // Kept old bytes still count, so only a same-content
+                    // replace frees what the new bytes take.
+                    const addedBytes =
+                      BigInt(stagedFile.sizeBytes) -
+                      BigInt(existing.sizeBytes) +
+                      replaced.keptBytes;
                     const derivativeInvalidation =
                       await buildDerivativeInvalidation(existing.id);
                     await runDurableStorageMutation({
@@ -6040,9 +6600,7 @@ export const createFilesService = ({
                       kind: "upload_replace",
                       ownerUserId: targetFolder.ownerUserId,
                       idempotencyKey: itemIdempotencyKey,
-                      reservedBytes: BigInt(
-                        Math.max(0, stagedFile.sizeBytes - existing.sizeBytes),
-                      ),
+                      reservedBytes: addedBytes > 0n ? addedBytes : 0n,
                       requestHashPayload: uploadRequestHash(
                         folderId,
                         normalizedName,
@@ -6053,10 +6611,9 @@ export const createFilesService = ({
                         {
                           action: "assert_owner_quota",
                           ownerUserId: targetFolder.ownerUserId,
-                          additionalBytes: String(
-                            stagedFile.sizeBytes - existing.sizeBytes,
-                          ),
+                          additionalBytes: String(addedBytes),
                         },
+                        ...replaced.operations,
                         {
                           action: "update",
                           entityType: "file",
@@ -6069,6 +6626,7 @@ export const createFilesService = ({
                             clientModifiedAt:
                               stagedFile.clientModifiedAt?.toISOString() ??
                               null,
+                            updatedAt: now().toISOString(),
                             deletedAt: null,
                             folderId: targetFolder.id,
                           },
@@ -6087,7 +6645,7 @@ export const createFilesService = ({
                         {
                           action: "rename",
                           sourceKey: existing.storageKey,
-                          targetKey: backupKey,
+                          targetKey: replaced.targetKey,
                           expectedNodeType: "file",
                           expectedSizeBytes: BigInt(existing.sizeBytes),
                           expectedChecksum: oldChecksum,
@@ -6100,13 +6658,7 @@ export const createFilesService = ({
                           expectedSizeBytes: BigInt(stagedFile.sizeBytes),
                           expectedChecksum: stagedFile.actualChecksum,
                         },
-                        {
-                          action: "delete_file",
-                          targetKey: backupKey,
-                          expectedNodeType: "file",
-                          expectedSizeBytes: BigInt(existing.sizeBytes),
-                          expectedChecksum: oldChecksum,
-                        },
+                        ...replaced.cleanupSteps,
                         ...derivativeInvalidation.steps,
                       ],
                       entities: [
@@ -6128,7 +6680,11 @@ export const createFilesService = ({
                         },
                         ...derivativeInvalidation.entities,
                       ],
-                      details: { stagedStorageKey, incomingKey, backupKey },
+                      details: {
+                        stagedStorageKey,
+                        incomingKey,
+                        replacedKey: replaced.targetKey,
+                      },
                       resultJson: serializeFileMutationResult({
                         file: toFileSummary({
                           ...existing,
@@ -6495,15 +7051,15 @@ export const createFilesService = ({
                   operationId,
                   existing.name,
                 );
-                const backupKey = path.posix.join(
-                  "tmp",
-                  "backup",
-                  operationId,
-                  existing.name,
-                );
                 const oldChecksum =
                   existing.contentChecksum ??
                   (await fingerprintFileIfDeterminable(existing.storageKey));
+                const replaced = planReplacedContent({
+                  file: existing,
+                  oldChecksum,
+                  newChecksum: durableContentChecksum,
+                  operationId,
+                });
                 const derivativeInvalidation =
                   await buildDerivativeInvalidation(existing.id);
                 await runDurableStorageMutation({
@@ -6524,6 +7080,7 @@ export const createFilesService = ({
                         contentChecksum: durableContentChecksum,
                         clientModifiedAt:
                           clientModifiedAt?.toISOString() ?? null,
+                        updatedAt: now().toISOString(),
                         deletedAt: null,
                         folderId: targetFolder.id,
                       },
@@ -6536,6 +7093,7 @@ export const createFilesService = ({
                       completedAt: now().toISOString(),
                       storageMutationId: durableMutationId,
                     },
+                    ...replaced.operations,
                     ...derivativeInvalidation.operations,
                   ],
                   steps: [
@@ -6551,7 +7109,7 @@ export const createFilesService = ({
                     {
                       action: "rename",
                       sourceKey: existing.storageKey,
-                      targetKey: backupKey,
+                      targetKey: replaced.targetKey,
                       expectedNodeType: "file",
                       expectedSizeBytes: BigInt(existing.sizeBytes),
                       expectedChecksum: oldChecksum,
@@ -6565,13 +7123,7 @@ export const createFilesService = ({
                       expectedSizeBytes: BigInt(totalSizeBytes),
                       expectedChecksum: durableContentChecksum,
                     },
-                    {
-                      action: "delete_file",
-                      targetKey: backupKey,
-                      expectedNodeType: "file",
-                      expectedSizeBytes: BigInt(existing.sizeBytes),
-                      expectedChecksum: oldChecksum,
-                    },
+                    ...replaced.cleanupSteps,
                   ],
                   entities: [
                     {
@@ -6598,7 +7150,11 @@ export const createFilesService = ({
                     },
                     ...derivativeInvalidation.entities,
                   ],
-                  details: { stagedStorageKey, incomingKey, backupKey },
+                  details: {
+                    stagedStorageKey,
+                    incomingKey,
+                    replacedKey: replaced.targetKey,
+                  },
                   requestHashPayload: {
                     uploadSessionId,
                     ownerUserId: targetFolder.ownerUserId,

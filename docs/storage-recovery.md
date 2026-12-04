@@ -215,8 +215,10 @@ available for seven days; `recovery_required` records and their artifacts remain
 until the worker or the instance owner resolves them.
 
 Run restore reconciliation only after journal recovery. It classifies current
-originals, derivatives, archives, mutation-owned transition paths, unexplained
-orphans, missing originals, and recovery-required mutations.
+originals, older versions, derivatives, archives, mutation-owned transition
+paths, unexplained orphans, missing originals, damaged versions, and
+recovery-required mutations. A damaged version is only reported; nothing
+deletes its row.
 
 ## Crash validation
 

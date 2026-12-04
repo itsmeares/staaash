@@ -64,6 +64,7 @@ import {
   FavoriteBody,
   FileMutationSchema,
   FileSchema,
+  FileVersionSchema,
   FolderMutationSchema,
   FolderOperationSchema,
   json,
@@ -219,6 +220,106 @@ const deleteFile = fileRoute(
   "delete",
   "Delete a trashed file for good. The bytes are removed.",
 );
+
+const VersionParams = z.object({ fileId: z.string(), versionId: z.string() });
+
+const listVersions = createRoute({
+  method: "get",
+  path: "/api/files/files/{fileId}/versions",
+  tags: ["Files"],
+  summary:
+    "Older versions of a file, newest first. Replacing a file keeps its old content here until the admin's retention days pass.",
+  middleware: user,
+  request: { params: FileParams },
+  responses: {
+    200: json(
+      z.object({
+        versions: z.array(FileVersionSchema),
+        retentionDays: z.number().int().openapi({
+          description: "How long a replaced version is kept.",
+        }),
+      }),
+      "Versions.",
+    ),
+    ...errorResponses,
+  },
+});
+
+const restoreVersion = createRoute({
+  method: "post",
+  path: "/api/files/files/{fileId}/versions/{versionId}/restore",
+  tags: ["Files"],
+  summary:
+    "Make an older version the file's content again. The current content becomes a version in turn.",
+  middleware: mutation,
+  request: { params: VersionParams, query: RevisionQuery },
+  responses: { 200: json(FileMutationSchema, "Done."), ...errorResponses },
+});
+
+const deleteVersion = createRoute({
+  method: "post",
+  path: "/api/files/files/{fileId}/versions/{versionId}/delete",
+  tags: ["Files"],
+  summary: "Delete an older version for good. The bytes are removed.",
+  middleware: mutation,
+  request: { params: VersionParams },
+  responses: {
+    200: json(z.object({ deletedVersionId: z.string() }), "Deleted."),
+    ...errorResponses,
+  },
+});
+
+const downloadVersion = createRoute({
+  method: "get",
+  path: "/api/files/files/{fileId}/versions/{versionId}/download",
+  tags: ["Files"],
+  summary: "Download an older version as an attachment. Supports Range.",
+  middleware: user,
+  request: { params: VersionParams },
+  responses: { 200: { description: "The bytes." }, ...errorResponses },
+});
+
+const uploadNameConflicts = createRoute({
+  method: "post",
+  path: "/api/files/folders/{folderId}/name-conflicts",
+  tags: ["Files"],
+  summary:
+    "Which of these file names are already taken in the folder, with the item that holds each one. Ask this before an upload to offer Replace or Keep both.",
+  middleware: user,
+  request: {
+    params: FolderParams,
+    body: jsonBody(z.object({ names: z.array(z.string()).max(1000) })),
+  },
+  responses: {
+    200: json(
+      z.object({
+        taken: z.array(
+          z.object({
+            name: z.string(),
+            kind: z.enum(["file", "folder"]),
+            id: z.string(),
+            storageRevision: z.number().int(),
+          }),
+        ),
+      }),
+      "Taken names.",
+    ),
+    ...errorResponses,
+  },
+});
+
+const deleteAllVersions = createRoute({
+  method: "post",
+  path: "/api/files/versions/delete-all",
+  tags: ["Files"],
+  summary:
+    "Delete every older version you keep, for good, to free storage. Versions of files in Locked stay unless Locked is open in this browser.",
+  middleware: mutation,
+  responses: {
+    200: json(z.object({ deletedCount: z.number().int() }), "Deleted."),
+    ...errorResponses,
+  },
+});
 
 const renameFolder = folderBodyRoute("rename", "Rename a folder.", NameBody);
 const moveFolder = folderBodyRoute(
@@ -900,6 +1001,75 @@ export const filesRoutes = router()
       200,
     ),
   )
+  .openapi(listVersions, async (c) =>
+    c.json(
+      await filesService.listFileVersions({
+        ...actorOf(c.var.session),
+        fileId: c.req.valid("param").fileId,
+      }),
+      200,
+    ),
+  )
+  .openapi(restoreVersion, async (c) => {
+    const actor = actorOf(c.var.session);
+    const { fileId, versionId } = c.req.valid("param");
+    const result = await filesService.restoreFileVersion({
+      ...actor,
+      fileId,
+      versionId,
+      ifRevision: c.req.valid("query").ifRevision,
+      idempotencyKey: c.var.idempotencyKey,
+    });
+    await recordFileAccessBestEffort({ ...actor, fileId, action: "uploaded" });
+    return c.json(result, 200);
+  })
+  .openapi(deleteVersion, async (c) => {
+    const { fileId, versionId } = c.req.valid("param");
+    return c.json(
+      await filesService.deleteFileVersion({
+        ...actorOf(c.var.session),
+        fileId,
+        versionId,
+        idempotencyKey: c.var.idempotencyKey,
+      }),
+      200,
+    );
+  })
+  .openapi(uploadNameConflicts, async (c) =>
+    c.json(
+      await filesService.findUploadNameConflicts({
+        ...actorOf(c.var.session),
+        folderId: c.req.valid("param").folderId,
+        names: c.req.valid("json").names,
+      }),
+      200,
+    ),
+  )
+  .openapi(deleteAllVersions, async (c) =>
+    c.json(
+      await filesService.deleteAllFileVersions(actorOf(c.var.session)),
+      200,
+    ),
+  )
+  .openapi(downloadVersion, async (c) => {
+    const { fileId, versionId } = c.req.valid("param");
+    const { file, version, downloadName } =
+      await filesService.getFileVersionContent({
+        ...actorOf(c.var.session),
+        fileId,
+        versionId,
+      });
+    const response = await createRangeResponseFromPath(
+      c.req.raw,
+      getStoragePath(version.storageKey),
+      Number(version.sizeBytes),
+      version.mimeType || "application/octet-stream",
+      downloadName,
+      { checksum: version.contentChecksum },
+    );
+    if (!response) throw new FilesError("FILE_VERSION_DAMAGED");
+    return keepLockedOutOfCache(file, response);
+  })
   .openapi(renameFolder, async (c) => {
     const { folderId } = c.req.valid("param");
     const { ifRevision } = c.req.valid("query");

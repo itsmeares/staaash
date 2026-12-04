@@ -7,6 +7,10 @@ import { buildSafeRenamedFileName } from "@staaash/config/file-names";
 import { getPrisma, type Prisma } from "@staaash/db/client";
 import { findStoredMediaDerivatives } from "@staaash/db/media-derivatives";
 import {
+  buildFileVersionPurge,
+  findFileVersions,
+} from "@staaash/db/file-versions";
+import {
   readFolderAncestorIds,
   readFolderSubtreeIds,
 } from "@staaash/db/folder-tree";
@@ -1102,9 +1106,12 @@ const buildClearTrashFilePlan = async ({
     String(ordinal),
     file.id,
   );
-  const derivatives = await prisma.mediaDerivative.findMany({
-    where: { fileId: file.id, storageKey: { not: null } },
-  });
+  const [derivatives, versions] = await Promise.all([
+    prisma.mediaDerivative.findMany({
+      where: { fileId: file.id, storageKey: { not: null } },
+    }),
+    findFileVersions([file.id]).then(buildFileVersionPurge),
+  ]);
   const derivativeChecksums = new Map(
     await Promise.all(
       derivatives.flatMap((derivative) =>
@@ -1122,6 +1129,7 @@ const buildClearTrashFilePlan = async ({
   return {
     replay: null,
     operations: [
+      ...versions.operations,
       ...derivatives.map((derivative): StorageMetadataOperation => ({
         action: "delete",
         entityType: "derivative",
@@ -1172,8 +1180,10 @@ const buildClearTrashFilePlan = async ({
             ]
           : [],
       ),
+      ...versions.steps,
     ],
     entities: [
+      ...versions.entities,
       ...derivatives.map((derivative) => ({
         entityType: "derivative" as const,
         entityId: derivative.id,
@@ -1219,6 +1229,7 @@ const buildTrashFolderOperations = ({
   folders,
   files,
   derivatives,
+  versionOperations,
 }: {
   rootTrashEntryId: string;
   folders: Array<{
@@ -1228,10 +1239,12 @@ const buildTrashFolderOperations = ({
   }>;
   files: Array<{ id: string; storageRevision: number }>;
   derivatives: Array<{ id: string; storageRevision: number }>;
+  versionOperations: StorageMetadataOperation[];
 }): StorageMetadataOperation[] => {
   const depth = trashFolderDepthResolver(folders);
   // The top folders and the trash entry go last; see trashFolderBulkEnd.
   return [
+    ...versionOperations,
     ...derivatives.map((derivative) => ({
       action: "delete" as const,
       entityType: "derivative" as const,
@@ -1412,10 +1425,11 @@ const buildClearTrashFolderPlan = async ({
     prisma.folder.findMany({ where: { trashEntryId: root.trashEntryId } }),
     prisma.file.findMany({ where: { trashEntryId: root.trashEntryId } }),
   ]);
-  const derivatives = await findStoredMediaDerivatives(
-    files.map((file) => file.id),
-  );
-  const steps =
+  const [derivatives, versions] = await Promise.all([
+    findStoredMediaDerivatives(files.map((file) => file.id)),
+    findFileVersions(files.map((file) => file.id)).then(buildFileVersionPurge),
+  ]);
+  const steps: StorageMutationStepInput[] =
     root.trashEntry!.layoutVersion === "isolated"
       ? buildIsolatedTrashTreeSteps({
           parent,
@@ -1432,11 +1446,13 @@ const buildClearTrashFolderPlan = async ({
           storagePaths,
         });
   await appendDerivativePurgeSteps({ steps, derivatives, storagePaths });
+  steps.push(...versions.steps);
   const operations = buildTrashFolderOperations({
     rootTrashEntryId: root.trashEntryId!,
     folders,
     files,
     derivatives,
+    versionOperations: versions.operations,
   });
   return {
     replay: null,
@@ -1444,6 +1460,7 @@ const buildClearTrashFolderPlan = async ({
     bulkOperationsEnd: trashFolderBulkEnd(operations, folders),
     steps,
     entities: [
+      ...versions.entities,
       ...derivatives.map((derivative) => ({
         entityType: "derivative" as const,
         entityId: derivative.id,

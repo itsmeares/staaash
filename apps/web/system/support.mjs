@@ -131,7 +131,10 @@ export async function reconcile(owner) {
 export async function auditTotals() {
   expect(
     await sql(`SELECT u.id FROM "User" u LEFT JOIN
-    (SELECT "ownerUserId", SUM("sizeBytes") AS bytes FROM "File" GROUP BY "ownerUserId") f
+    (SELECT "ownerUserId", SUM("sizeBytes") AS bytes FROM (
+      SELECT "ownerUserId", "sizeBytes" FROM "File"
+      UNION ALL SELECT "ownerUserId", "sizeBytes" FROM "FileVersion"
+    ) retained GROUP BY "ownerUserId") f
     ON f."ownerUserId" = u.id WHERE u."committedStorageBytes" IS DISTINCT FROM COALESCE(f.bytes, 0)`),
   ).toEqual([]);
   expect(

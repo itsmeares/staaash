@@ -11,8 +11,10 @@ export const verifyCommittedStorageUsage = async () => {
   const mismatches = await client.$queryRaw<Array<{ id: string }>>`
     SELECT u.id FROM "User" u
     LEFT JOIN (
-      SELECT "ownerUserId", SUM("sizeBytes") AS bytes
-      FROM "File" GROUP BY "ownerUserId"
+      SELECT "ownerUserId", SUM("sizeBytes") AS bytes FROM (
+        SELECT "ownerUserId", "sizeBytes" FROM "File"
+        UNION ALL SELECT "ownerUserId", "sizeBytes" FROM "FileVersion"
+      ) rows GROUP BY "ownerUserId"
     ) totals ON totals."ownerUserId" = u.id
     WHERE u."committedStorageBytes" IS DISTINCT FROM COALESCE(totals.bytes, 0)
   `;
@@ -47,6 +49,12 @@ export type RestoreReconciliationIssueDetails = {
   }>;
   checksumMismatches?: Array<{
     fileId: string;
+    storageKey: string;
+  }>;
+  /** Older versions whose bytes are gone or differ from what was kept. */
+  damagedVersions?: Array<{
+    fileId: string;
+    versionId: string;
     storageKey: string;
   }>;
 };
@@ -131,6 +139,7 @@ const normalizeDetails = (
     mutationTrackedStorageKeys?: unknown;
     recoveryRequiredMutations?: unknown;
     checksumMismatches?: unknown;
+    damagedVersions?: unknown;
   };
 
   const details: RestoreReconciliationIssueDetails = {
@@ -151,6 +160,23 @@ const normalizeDetails = (
     details.checksumMismatches = missingOriginalsFrom(
       candidate.checksumMismatches,
     );
+  }
+  if (Array.isArray(candidate.damagedVersions)) {
+    details.damagedVersions = candidate.damagedVersions.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const row = item as Record<string, unknown>;
+      return typeof row.fileId === "string" &&
+        typeof row.versionId === "string" &&
+        typeof row.storageKey === "string"
+        ? [
+            {
+              fileId: row.fileId,
+              versionId: row.versionId,
+              storageKey: row.storageKey,
+            },
+          ]
+        : [];
+    });
   }
   return details;
 };
