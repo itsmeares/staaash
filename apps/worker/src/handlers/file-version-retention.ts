@@ -56,6 +56,28 @@ const findVersionsOverCap = async () =>
       WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE}`
   ).map((row) => row.id);
 
+/**
+ * Of the run's over-cap ids, those still past their file's newest
+ * MAX_FILE_VERSIONS_PER_FILE now, so a version deleted since the run began
+ * never lets the cap take one more.
+ */
+const stillOverCap = async (ids: string[]) =>
+  new Set(
+    (
+      await getPrisma().$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM (
+          SELECT id, row_number() OVER (
+            PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
+          ) AS newest
+          FROM "FileVersion"
+          WHERE "fileId" IN (
+            SELECT "fileId" FROM "FileVersion" WHERE id = ANY(${ids}::text[])
+          )
+        ) ranked
+        WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE} AND id = ANY(${ids}::text[])`
+    ).map((row) => row.id),
+  );
+
 /** Ids past the retention days or over the cap, after the given id. */
 const findExpiredVersionIds = async (
   cutoff: Date,
@@ -104,6 +126,7 @@ export const handleFileVersionRetention = async (
       orderBy: { id: "asc" },
       select: {
         id: true,
+        createdAt: true,
         fileId: true,
         ownerUserId: true,
         storageKey: true,
@@ -112,8 +135,16 @@ export const handleFileVersionRetention = async (
         storageRevision: true,
       },
     });
+    const overCapNow = await stillOverCap(
+      page
+        .filter((version) => version.createdAt > cutoff)
+        .map((version) => version.id),
+    );
+    const due = page.filter(
+      (version) => version.createdAt <= cutoff || overCapNow.has(version.id),
+    );
     const byOwner = new Map<string, typeof page>();
-    for (const version of await withoutBusyVersions(page)) {
+    for (const version of await withoutBusyVersions(due)) {
       byOwner.set(version.ownerUserId, [
         ...(byOwner.get(version.ownerUserId) ?? []),
         version,

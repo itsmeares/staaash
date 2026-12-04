@@ -5636,7 +5636,11 @@ export const createFilesService = ({
         buildDerivativeInvalidation(file.id),
       ]);
       // The file already holds this content; a swap would only add a copy.
-      if (checksum === version.contentChecksum.toLowerCase()) {
+      // Read the bytes, since the recorded checksum can trail a disk change.
+      if (
+        checksum === version.contentChecksum.toLowerCase() &&
+        (await fingerprintFileIfDeterminable(file.storageKey)) === checksum
+      ) {
         return { file: toFileSummary(file) };
       }
       const keep = planFileVersionKeep({

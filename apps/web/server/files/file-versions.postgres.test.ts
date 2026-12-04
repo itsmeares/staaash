@@ -531,3 +531,26 @@ it("restores nothing when the file already holds that content", async () => {
     db.fileVersion.count({ where: { fileId: file.id } }),
   ).resolves.toBe(versions.length);
 });
+
+it("does not call a restore done when the file's bytes drifted on disk", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "drift.txt", "A");
+  await replace(owner, "drift.txt", "B");
+  await replace(owner, "drift.txt", "A");
+  const [older] = await db.fileVersion.findMany({
+    where: { fileId: file.id },
+    orderBy: { createdAt: "asc" },
+  });
+  await writeFile(getStoragePath(file.storageKey), "Z");
+
+  await expect(
+    service.restoreFileVersion({
+      ...owner.actor,
+      fileId: file.id,
+      versionId: older!.id,
+      idempotencyKey: `restore-${randomUUID()}`,
+    }),
+  ).rejects.toBeTruthy();
+  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe("Z");
+  expect(await readFile(getStoragePath(older!.storageKey), "utf8")).toBe("A");
+});
