@@ -2,6 +2,7 @@ import { getPrisma } from "@staaash/db/client";
 import {
   buildFileVersionPurge,
   DEFAULT_FILE_VERSION_RETENTION_DAYS,
+  MAX_FILE_VERSIONS_PER_FILE,
 } from "@staaash/db/file-versions";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 
@@ -38,9 +39,28 @@ const withoutBusyVersions = async <T extends { id: string }>(versions: T[]) => {
 };
 
 /**
+ * Ids of versions past the retention days, or past the newest
+ * MAX_FILE_VERSIONS_PER_FILE of their file, after the given id.
+ */
+const findExpiredVersionIds = async (cutoff: Date, after: string) =>
+  (
+    await getPrisma().$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM (
+        SELECT id, "createdAt", row_number() OVER (
+          PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
+        ) AS newest
+        FROM "FileVersion"
+      ) ranked
+      WHERE ("createdAt" <= ${cutoff} OR newest > ${MAX_FILE_VERSIONS_PER_FILE})
+        AND id > ${after}
+      ORDER BY id
+      LIMIT ${PAGE_SIZE}`
+  ).map((row) => row.id);
+
+/**
  * Deletes older versions that newer content replaced more than the admin's
- * retention days before this run, oldest pages first, one journal entry per
- * owner and page.
+ * retention days before this run, and the oldest past the per-file cap, one
+ * journal entry per owner and page.
  */
 export const handleFileVersionRetention = async (
   job: BackgroundJobRecord,
@@ -60,10 +80,12 @@ export const handleFileVersionRetention = async (
   for (;;) {
     // Each owner's purge commits on its own, so stopping between them is safe.
     signal.throwIfAborted();
+    const ids = await findExpiredVersionIds(cutoff, after);
+    if (ids.length === 0) return { deleted };
+    after = ids.at(-1)!;
     const page = await prisma.fileVersion.findMany({
-      where: { createdAt: { lte: cutoff }, id: { gt: after } },
+      where: { id: { in: ids } },
       orderBy: { id: "asc" },
-      take: PAGE_SIZE,
       select: {
         id: true,
         fileId: true,
@@ -74,8 +96,6 @@ export const handleFileVersionRetention = async (
         storageRevision: true,
       },
     });
-    if (page.length === 0) return { deleted };
-    after = page.at(-1)!.id;
     const byOwner = new Map<string, typeof page>();
     for (const version of await withoutBusyVersions(page)) {
       byOwner.set(version.ownerUserId, [

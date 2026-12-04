@@ -156,6 +156,10 @@ export const FileVersionSchema = z
       description:
         "When the daily cleanup may delete it for good. It stays until the next cleanup run after this time, unless restored first.",
     }),
+    available: z.boolean().openapi({
+      description:
+        "False when its bytes are missing or a different size on disk. Such a version can only be deleted.",
+    }),
   })
   .openapi("FileVersion");
 

@@ -66,12 +66,16 @@ Click a file to open it. Photos, videos, music, PDFs and text files open right i
 Older versions are not in a stable release yet.
 :::
 
-When the desktop app, a script or an AI app replaces a file, Staaash keeps the old content as an older version. Open a file's details with the **i** button or the **i** key, and look under **Versions**.
+When you upload a file whose name is already taken, Staaash asks whether to **Replace** it or **Keep both**. Keep both saves the upload with a number added, like `notes (1).txt`. When several names clash, you can also **Skip** a file, or turn on the switch to give the same answer for the rest.
+
+When you replace a file, or the desktop app, a script or an AI app does, Staaash keeps the old content as an older version. Uploading the exact same content again makes no new version. Open a file's details with the **i** button or the **i** key, and look under **Versions**.
 
 - **Restore** makes that version the file's content again. The content it replaces becomes a version too, so nothing is lost.
 - The **⋯** menu next to a version can **Download** it or **Delete** it for good.
 
-Each version stays 30 days after it is replaced, unless your owner changed that. Versions count toward your storage until they go. Moving a file to the trash keeps its versions, and deleting it for good deletes them too.
+Each version stays 30 days after it is replaced, unless your owner changed that, and a file keeps at most its 100 newest versions. Versions count toward your storage until they go. **Settings → Storage** shows how much they use and can delete them all at once. Moving a file to the trash keeps its versions, and deleting it for good deletes them too.
+
+A version marked **Damaged** lost its content on disk, so it can only be deleted.
 
 ## Locked
 

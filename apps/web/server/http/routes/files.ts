@@ -279,6 +279,48 @@ const downloadVersion = createRoute({
   responses: { 200: { description: "The bytes." }, ...errorResponses },
 });
 
+const uploadNameConflicts = createRoute({
+  method: "post",
+  path: "/api/files/folders/{folderId}/name-conflicts",
+  tags: ["Files"],
+  summary:
+    "Which of these file names are already taken in the folder, with the item that holds each one. Ask this before an upload to offer Replace or Keep both.",
+  middleware: user,
+  request: {
+    params: FolderParams,
+    body: jsonBody(z.object({ names: z.array(z.string()).max(1000) })),
+  },
+  responses: {
+    200: json(
+      z.object({
+        taken: z.array(
+          z.object({
+            name: z.string(),
+            kind: z.enum(["file", "folder"]),
+            id: z.string(),
+            storageRevision: z.number().int(),
+          }),
+        ),
+      }),
+      "Taken names.",
+    ),
+    ...errorResponses,
+  },
+});
+
+const deleteAllVersions = createRoute({
+  method: "post",
+  path: "/api/files/versions/delete-all",
+  tags: ["Files"],
+  summary:
+    "Delete every older version you keep, for good, to free storage. Versions of files in Locked stay unless Locked is open in this browser.",
+  middleware: mutation,
+  responses: {
+    200: json(z.object({ deletedCount: z.number().int() }), "Deleted."),
+    ...errorResponses,
+  },
+});
+
 const renameFolder = folderBodyRoute("rename", "Rename a folder.", NameBody);
 const moveFolder = folderBodyRoute(
   "move",
@@ -993,22 +1035,39 @@ export const filesRoutes = router()
       200,
     );
   })
+  .openapi(uploadNameConflicts, async (c) =>
+    c.json(
+      await filesService.findUploadNameConflicts({
+        ...actorOf(c.var.session),
+        folderId: c.req.valid("param").folderId,
+        names: c.req.valid("json").names,
+      }),
+      200,
+    ),
+  )
+  .openapi(deleteAllVersions, async (c) =>
+    c.json(
+      await filesService.deleteAllFileVersions(actorOf(c.var.session)),
+      200,
+    ),
+  )
   .openapi(downloadVersion, async (c) => {
     const { fileId, versionId } = c.req.valid("param");
-    const { file, version } = await filesService.getFileVersionContent({
-      ...actorOf(c.var.session),
-      fileId,
-      versionId,
-    });
+    const { file, version, downloadName } =
+      await filesService.getFileVersionContent({
+        ...actorOf(c.var.session),
+        fileId,
+        versionId,
+      });
     const response = await createRangeResponseFromPath(
       c.req.raw,
       getStoragePath(version.storageKey),
       Number(version.sizeBytes),
       version.mimeType || "application/octet-stream",
-      file.name,
+      downloadName,
     );
-    if (!response) throw new FilesError("FILE_VERSION_NOT_FOUND");
-    return response;
+    if (!response) throw new FilesError("FILE_VERSION_DAMAGED");
+    return keepLockedOutOfCache(file, response);
   })
   .openapi(renameFolder, async (c) => {
     const { folderId } = c.req.valid("param");

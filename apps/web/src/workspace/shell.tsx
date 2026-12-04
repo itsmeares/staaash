@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Suspense, type ReactNode } from "react";
 
 import { ConfirmHost } from "@/components/confirm-dialog";
+import { UploadConflictHost } from "@/components/upload-conflict-dialog";
 import { isDemo } from "@/lib/demo";
 import { DemoBar, DemoUpdates } from "@/src/workspace/demo-bar";
 import { DriveGlyph } from "@staaash/ui/drive-glyph";
@@ -97,6 +98,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           </Suspense>
           {isDemo ? <DemoUpdates /> : null}
           <ConfirmHost />
+          <UploadConflictHost />
           <MoveHost />
         </UpdatesProvider>
       </DefaultViewProvider>

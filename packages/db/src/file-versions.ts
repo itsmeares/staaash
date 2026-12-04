@@ -8,6 +8,8 @@ import type {
 } from "./storage-mutations";
 
 export const DEFAULT_FILE_VERSION_RETENTION_DAYS = 30;
+/** The daily cleanup also drops the oldest versions past this many per file. */
+export const MAX_FILE_VERSIONS_PER_FILE = 100;
 
 const SAFE_EXTENSION = /^\.[A-Za-z0-9]{1,16}$/;
 

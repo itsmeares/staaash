@@ -2,6 +2,16 @@ import type { RestoreReconciliationRunRecord } from "@staaash/db/reconciliation"
 
 import type { RestoreReconciliationHealthSummary } from "@/server/types";
 
+/** "2 missing originals and 1 damaged older version", leaving out zeros. */
+const listFindings = (counts: Array<[number, string, string]>) => {
+  const found = counts
+    .filter(([count]) => count > 0)
+    .map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
+  return found.length > 1
+    ? `${found.slice(0, -1).join(", ")} and ${found.at(-1)}`
+    : found.join("");
+};
+
 export const buildRestoreReconciliationHealthSummary = (
   run: RestoreReconciliationRunRecord | null,
 ): RestoreReconciliationHealthSummary => {
@@ -63,7 +73,19 @@ export const buildRestoreReconciliationHealthSummary = (
       lastCompletedAt: run.completedAt?.toISOString() ?? null,
       missingOriginalCount: run.missingOriginalCount,
       orphanedStorageCount: run.orphanedStorageCount,
-      message: `Latest restore check found ${run.missingOriginalCount} missing originals and ${run.orphanedStorageCount} orphaned storage files.${damagedVersionCount > 0 ? ` ${damagedVersionCount} older versions are missing or changed.` : ""}`,
+      message: `Latest restore check found ${listFindings([
+        [run.missingOriginalCount, "missing original", "missing originals"],
+        [
+          run.orphanedStorageCount,
+          "orphaned storage file",
+          "orphaned storage files",
+        ],
+        [
+          damagedVersionCount,
+          "damaged older version",
+          "damaged older versions",
+        ],
+      ])}.`,
     };
   }
 

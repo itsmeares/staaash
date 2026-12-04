@@ -118,10 +118,11 @@ with a reason that beats the one given.
 6. Content that a replace, a kept conflict copy, or a version restore takes
    off a file moves in the same journal entry to
    `versions/<storageId>/<versionId><extension>` and gets a `FileVersion`
-   row. Versions count toward the owner's storage, stay until the admin's
-   retention days pass after they were replaced, and are purged with their
-   file. A version restore swaps bytes, so the current content becomes a
-   version in turn.
+   row, unless the new bytes match the old checksum. Versions count toward
+   the owner's storage, stay until the admin's retention days pass after
+   they were replaced or until 100 newer ones exist, and are purged with
+   their file. A version restore checks the version's bytes first, then
+   swaps them, so the current content becomes a version in turn.
    Why: overwriting never destroys bytes, and the id keeps every version path
    unique through renames, moves and trash.
 7. Resumable uploads reserve bounded database capacity before staging, then

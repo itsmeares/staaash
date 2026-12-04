@@ -127,9 +127,10 @@ export function createPreviewApp(session: MiddlewareHandler<PreviewEnv>) {
   });
   mountViews(app);
   mountVersions(app);
+  // Before mountFiles, whose catch-all would take the name check.
+  mountUploads(app);
   mountFiles(app);
   mountAdmin(app);
-  mountUploads(app);
   mountShares(app);
   mountLocked(app);
   app.notFound((c) => {

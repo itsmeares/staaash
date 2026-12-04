@@ -11,6 +11,11 @@ import {
   useState,
 } from "react";
 import { toast } from "@staaash/ui/components/toast";
+import { api, read } from "@/lib/api";
+import {
+  askUploadConflict,
+  type UploadConflictChoice,
+} from "@/components/upload-conflict-dialog";
 import { randomClientId } from "@/lib/client-id";
 import {
   computeFileSha256,
@@ -58,7 +63,12 @@ export type UploadingFile = {
   folderUploadRootId?: string;
   /** The folder's name the person uploaded into, for "Uploading to …". */
   destination?: string;
+  /** The file the person chose to replace, kept for a retry. */
+  replace?: ReplaceTarget;
 };
+
+/** An existing file an upload takes the place of, as the person saw it. */
+type ReplaceTarget = { fileId: string; revision: number };
 
 export type DownloadProgressState =
   | { status: "queued" }
@@ -141,6 +151,103 @@ type UploadRequest = {
   clientKey: string;
   storageMutationKey: string;
   file: File;
+  replace?: ReplaceTarget;
+};
+
+/**
+ * A failed Replace may have failed because the file changed after the person
+ * chose, so a retry asks again with what is there now. Null means skip.
+ */
+const askReplaceAgain = async (upload: UploadingFile, file: File) => {
+  const { replace, storageMutationKey, folderId } = upload;
+  if (!replace || !folderId) return { replace, storageMutationKey };
+  const [settled] = await settleNameConflicts(
+    folderId,
+    upload.destination ?? "this folder",
+    [{ file }],
+  );
+  if (!settled) return null;
+  const same =
+    settled.replace?.fileId === replace.fileId &&
+    settled.replace?.revision === replace.revision;
+  return {
+    replace: settled.replace,
+    // A new target is a new change; the old key would replay the old one.
+    storageMutationKey: same ? storageMutationKey : randomClientId(),
+  };
+};
+
+const NAME_CHECK_BATCH = 1000;
+
+const findNameConflicts = async (folderId: string, names: string[]) => {
+  const taken = [];
+  for (let start = 0; start < names.length; start += NAME_CHECK_BATCH) {
+    const result = await read(
+      api.api.files.folders[":folderId"]["name-conflicts"].$post({
+        param: { folderId },
+        json: { names: names.slice(start, start + NAME_CHECK_BATCH) },
+      }),
+    );
+    taken.push(...result.taken);
+  }
+  return taken;
+};
+
+/**
+ * Asks about every name already taken in the folder. Skipped files drop out;
+ * the others carry the file they replace, or nothing to keep both.
+ */
+const settleNameConflicts = async <T extends { file: File }>(
+  folderId: string,
+  folderName: string,
+  uploads: T[],
+): Promise<Array<T & { replace?: ReplaceTarget }>> => {
+  let taken: Awaited<ReturnType<typeof findNameConflicts>>;
+  try {
+    taken = await findNameConflicts(
+      folderId,
+      uploads.map((upload) => upload.file.name),
+    );
+  } catch {
+    // Without an answer every upload keeps both, which loses nothing.
+    return uploads;
+  }
+  const byName = new Map(taken.map((item) => [item.name, item]));
+  const clashing = uploads.filter((upload) => byName.has(upload.file.name));
+  const settled: Array<T & { replace?: ReplaceTarget }> = [];
+  let sticky: UploadConflictChoice | null = null;
+  for (const upload of uploads) {
+    const conflict = byName.get(upload.file.name);
+    if (!conflict) {
+      settled.push(upload);
+      continue;
+    }
+    const remaining = clashing.length - clashing.indexOf(upload) - 1;
+    let choice = sticky;
+    if (!choice) {
+      const answer = await askUploadConflict({
+        name: upload.file.name,
+        folderName,
+        takenByFolder: conflict.kind === "folder",
+        remaining,
+      });
+      choice = answer.choice;
+      if (answer.forAll) sticky = answer.choice;
+    }
+    if (choice === "skip") continue;
+    settled.push(
+      choice === "replace" && conflict.kind === "file"
+        ? {
+            ...upload,
+            replace: {
+              fileId: conflict.id,
+              revision: conflict.storageRevision,
+            },
+          }
+        : upload,
+    );
+  }
+  return settled;
 };
 
 const isAbortError = (error: unknown) =>
@@ -178,10 +285,12 @@ const ensureUploadFolders = async ({
 const createResumableUploadSession = async ({
   folderId,
   file,
+  replace,
   signal,
 }: {
   folderId: string;
   file: File;
+  replace?: ReplaceTarget;
   signal: AbortSignal;
 }): Promise<ResumableSessionResponse> => {
   const response = await queuedFetch(
@@ -198,7 +307,7 @@ const createResumableUploadSession = async ({
         originalName: file.name,
         mimeType: file.type || "application/octet-stream",
         totalSizeBytes: file.size,
-        conflictStrategy: "safeRename",
+        conflictStrategy: replace ? "replace" : "safeRename",
         clientModifiedAt: new Date(file.lastModified).toISOString(),
       }),
     },
@@ -262,24 +371,33 @@ const uploadResumableChunk = async ({
 const completeResumableUploadSession = async ({
   sessionId,
   expectedChecksum,
+  replace,
   signal,
 }: {
   sessionId: string;
   expectedChecksum?: string;
+  replace?: ReplaceTarget;
   signal: AbortSignal;
 }): Promise<{ id?: string }> => {
+  const body = {
+    ...(expectedChecksum ? { expectedChecksum } : {}),
+    ...(replace
+      ? { ifFileId: replace.fileId, ifRevision: replace.revision }
+      : {}),
+  };
+  const hasBody = Object.keys(body).length > 0;
   const response = await queuedFetch(
     "upload",
     `/api/uploads/sessions/${sessionId}/complete`,
     {
       method: "POST",
-      headers: expectedChecksum
+      headers: hasBody
         ? {
             Accept: "application/json",
             "Content-Type": "application/json",
           }
         : { Accept: "application/json" },
-      body: expectedChecksum ? JSON.stringify({ expectedChecksum }) : undefined,
+      body: hasBody ? JSON.stringify(body) : undefined,
     },
     {
       retries: 3,
@@ -584,11 +702,15 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     formData.append(
       "manifest",
       JSON.stringify(
-        members.map(({ clientKey, storageMutationKey, file }) => ({
+        members.map(({ clientKey, storageMutationKey, file, replace }) => ({
           clientKey,
           idempotencyKey: storageMutationKey,
           originalName: file.name,
-          conflictStrategy: "fail",
+          // A name taken after the person was asked keeps both.
+          conflictStrategy: replace ? "replace" : "safeRename",
+          ...(replace
+            ? { ifFileId: replace.fileId, ifRevision: replace.revision }
+            : {}),
           clientModifiedAt: new Date(file.lastModified).toISOString(),
         })),
       ),
@@ -718,6 +840,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     file: File,
     folderId: string,
     signal: AbortSignal,
+    replace?: ReplaceTarget,
   ) => {
     const sessionStorageKey = `${UPLOAD_SESSION_KEY_PREFIX}:${folderId}:${file.name}:${file.size}:${file.lastModified}`;
     const legacySessionStorageKey = `${UPLOAD_SESSION_KEY_PREFIX}:${folderId}:${file.name}:${file.size}`;
@@ -824,6 +947,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         const data = await createResumableUploadSession({
           folderId,
           file,
+          replace,
           signal,
         });
         sessionId = data.id;
@@ -911,6 +1035,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         });
         const data = await completeResumableUploadSession({
           sessionId,
+          replace,
           signal,
         });
         markUploadComplete({
@@ -1024,6 +1149,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       const data = await completeResumableUploadSession({
         sessionId,
         expectedChecksum,
+        replace,
         signal,
       });
       markUploadComplete({
@@ -1053,11 +1179,17 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         small.push(upload);
         continue;
       }
-      const { clientKey, file } = upload;
+      const { clientKey, file, replace } = upload;
       uploadAbortControllers.current.get(clientKey)?.abort();
       const controller = new AbortController();
       uploadAbortControllers.current.set(clientKey, controller);
-      void uploadLargeFile(clientKey, file, folderId, controller.signal);
+      void uploadLargeFile(
+        clientKey,
+        file,
+        folderId,
+        controller.signal,
+        replace,
+      );
     }
     for (const group of groupUploads(small)) {
       void uploadGroup(group, folderId, currentPath);
@@ -1073,23 +1205,57 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     if (selection.files.length === 0 && selection.directoryPaths.length === 0) {
       return;
     }
+    // Folder uploads keep today's rule; plain files ask about taken names.
+    if (selection.directoryPaths.length > 0) {
+      queueUpload(folderId, currentPath, selection, destination);
+      return;
+    }
+    void settleNameConflicts(
+      folderId,
+      destination ?? "this folder",
+      selection.files,
+    ).then((files) =>
+      queueUpload(
+        folderId,
+        currentPath,
+        { files, directoryPaths: [] },
+        destination,
+      ),
+    );
+  };
 
+  const queueUpload = (
+    folderId: string,
+    currentPath: string,
+    selection: {
+      files: Array<
+        FolderUploadSelection["files"][number] & { replace?: ReplaceTarget }
+      >;
+      directoryPaths: string[];
+    },
+    destination?: string,
+  ) => {
     const folderUpload = selection.directoryPaths.length > 0;
-    const uploadKeys = selection.files.map(({ file, relativePath }) => ({
-      clientKey: randomClientId(),
-      storageMutationKey: randomClientId(),
-      file,
-      relativePath,
-    }));
+    if (selection.files.length === 0 && !folderUpload) return;
+    const uploadKeys = selection.files.map(
+      ({ file, relativePath, replace }) => ({
+        clientKey: randomClientId(),
+        storageMutationKey: randomClientId(),
+        file,
+        relativePath,
+        replace,
+      }),
+    );
     // One update for the whole batch: a large selection is thousands of
     // rows, and adding them one at a time copies the list for each.
     // A batch that just finished does not count toward this one.
     setUploadingFiles((prev) => [
       ...settleUploads(prev),
       ...uploadKeys.map(
-        ({ clientKey, storageMutationKey, file, relativePath }) => ({
+        ({ clientKey, storageMutationKey, file, relativePath, replace }) => ({
           clientKey,
           storageMutationKey,
+          replace,
           name: relativePath,
           size: file.size,
           status: "uploading" as const,
@@ -1237,6 +1403,10 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       ),
     );
     void (async () => {
+      const again = await askReplaceAgain(file, fileRef);
+      if (!again) return dismissUpload(clientKey);
+      const { replace, storageMutationKey } = again;
+      updateUploadingFile(clientKey, { replace, storageMutationKey });
       let targetFolderId = file.folderId;
       if (!targetFolderId && file.folderUploadRootId) {
         if (uploadDirectoryPath === "") {
@@ -1263,8 +1433,9 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         [
           {
             clientKey,
-            storageMutationKey: file.storageMutationKey,
+            storageMutationKey,
             file: fileRef,
+            replace,
           },
         ],
         targetFolderId,

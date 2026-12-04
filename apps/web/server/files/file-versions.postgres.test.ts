@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getPrisma } from "@staaash/db/client";
+import { MAX_FILE_VERSIONS_PER_FILE } from "@staaash/db/file-versions";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import {
   currentStorageChangeCursor,
@@ -331,4 +332,138 @@ it("removes versions past the retention days and keeps newer ones", async () => 
   expect(await exists(older!.storageKey)).toBe(false);
   expect(await exists(newer!.storageKey)).toBe(true);
   await expect(verifyCommittedStorageUsage()).resolves.toBeUndefined();
+});
+
+const runRetention = () =>
+  handleFileVersionRetention(
+    { id: randomUUID(), createdAt: new Date() } as Parameters<
+      typeof handleFileVersionRetention
+    >[0],
+    storagePaths(),
+    { signal: new AbortController().signal },
+  );
+
+it("keeps no version when the new content is the same", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "same.txt", "same");
+
+  await replace(owner, "same.txt", "same");
+
+  await expect(
+    db.fileVersion.count({ where: { fileId: file.id } }),
+  ).resolves.toBe(0);
+  expect(await usageOf(owner.id)).toBe(4n);
+});
+
+it("refuses to restore a version whose bytes are gone and leaves the file alone", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "gone.txt", "old");
+  await replace(owner, "gone.txt", "current");
+  const [version] = await db.fileVersion.findMany({
+    where: { fileId: file.id },
+  });
+  await rm(getStoragePath(version!.storageKey));
+
+  const listed = await service.listFileVersions({
+    ...owner.actor,
+    fileId: file.id,
+  });
+  expect(listed.versions).toEqual([
+    expect.objectContaining({ id: version!.id, available: false }),
+  ]);
+  await expect(
+    service.restoreFileVersion({
+      ...owner.actor,
+      fileId: file.id,
+      versionId: version!.id,
+      idempotencyKey: `restore-${randomUUID()}`,
+    }),
+  ).rejects.toMatchObject({ code: "FILE_VERSION_DAMAGED" });
+  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe(
+    "current",
+  );
+  await expect(
+    db.file.findUniqueOrThrow({ where: { id: file.id } }),
+  ).resolves.toMatchObject({ storageStatus: "available" });
+});
+
+it("keeps only the newest versions of a file past the cap", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "busy.txt", "v0");
+  await replace(owner, "busy.txt", "v1");
+  const [first] = await db.fileVersion.findMany({ where: { fileId: file.id } });
+  // Copies of the real version stand in for a cap's worth of newer edits.
+  for (let index = 0; index < MAX_FILE_VERSIONS_PER_FILE; index += 1) {
+    const storageKey = `versions/${owner.id}/copy-${index}.txt`;
+    await writeFile(getStoragePath(storageKey), "v0");
+    const { id: _id, createdAt: _createdAt, ...copy } = first!;
+    await db.fileVersion.create({ data: { ...copy, storageKey } });
+  }
+
+  await runRetention();
+
+  const left = await db.fileVersion.findMany({ where: { fileId: file.id } });
+  expect(left).toHaveLength(MAX_FILE_VERSIONS_PER_FILE);
+  expect(left.map((version) => version.id)).not.toContain(first!.id);
+  expect(await exists(first!.storageKey)).toBe(false);
+  await expect(verifyCommittedStorageUsage()).resolves.toBeUndefined();
+});
+
+it("deletes every older version the person keeps at once", async () => {
+  const owner = await createOwner();
+  const other = await createOwner();
+  await placeFile(owner.id, owner.root.id, "x.txt", "x1");
+  await placeFile(owner.id, owner.root.id, "y.txt", "y1");
+  await placeFile(other.id, other.root.id, "z.txt", "z1");
+  await replace(owner, "x.txt", "x2");
+  await replace(owner, "y.txt", "y2");
+  await replace(other, "z.txt", "z2");
+
+  await expect(
+    service.deleteAllFileVersions({ ...owner.actor, lockedOpen: false }),
+  ).resolves.toEqual({ deletedCount: 2 });
+
+  await expect(
+    db.fileVersion.count({ where: { ownerUserId: owner.id } }),
+  ).resolves.toBe(0);
+  await expect(
+    db.fileVersion.count({ where: { ownerUserId: other.id } }),
+  ).resolves.toBe(1);
+  expect(await usageOf(owner.id)).toBe(4n);
+});
+
+it("names the items an upload would clash with", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "taken.txt", "t");
+  const folder = await db.folder.create({
+    data: { ownerUserId: owner.id, parentId: owner.root.id, name: "Photos" },
+  });
+
+  const { taken } = await service.findUploadNameConflicts({
+    ...owner.actor,
+    folderId: owner.root.id,
+    names: ["taken.txt", "Photos", "free.txt"],
+  });
+
+  expect(taken).toEqual([
+    { name: "taken.txt", kind: "file", id: file.id, storageRevision: 0 },
+    { name: "Photos", kind: "folder", id: folder.id, storageRevision: 0 },
+  ]);
+});
+
+it("dates each version by when its content was saved", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "dated.txt", "d1");
+  await replace(owner, "dated.txt", "d2");
+  await replace(owner, "dated.txt", "d3");
+
+  const { versions } = await service.listFileVersions({
+    ...owner.actor,
+    fileId: file.id,
+  });
+  const current = await db.file.findUniqueOrThrow({ where: { id: file.id } });
+  expect(new Set(versions.map((v) => v.savedAt.getTime())).size).toBe(2);
+  expect(current.updatedAt.getTime()).toBeGreaterThanOrEqual(
+    Math.max(...versions.map((v) => v.savedAt.getTime())),
+  );
 });

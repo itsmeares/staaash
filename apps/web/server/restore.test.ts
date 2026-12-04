@@ -77,8 +77,7 @@ describe("restore reconciliation", () => {
     ).toMatchObject({
       status: "warning",
       missingOriginalCount: 0,
-      message:
-        "Latest restore check found 0 missing originals and 0 orphaned storage files. 1 older versions are missing or changed.",
+      message: "Latest restore check found 1 damaged older version.",
     });
   });
 });

@@ -23,6 +23,7 @@ type FileVersion = {
   id: string;
   sizeBytes: number;
   savedAt: string;
+  available: boolean;
 };
 
 type VersionList = { versions: FileVersion[]; retentionDays: number };
@@ -171,12 +172,20 @@ export function FileVersionsSection({
             <Dot />
             <span className="grid min-w-0 flex-1">
               <span className="truncate">{when(version.savedAt)}</span>
-              <span className="text-muted-foreground">
-                {formatWorkspaceFileSize(version.sizeBytes)}
+              <span
+                className={
+                  version.available
+                    ? "text-muted-foreground"
+                    : "text-destructive-foreground"
+                }
+              >
+                {version.available
+                  ? formatWorkspaceFileSize(version.sizeBytes)
+                  : "Damaged. Only Delete works."}
               </span>
             </span>
             <Button
-              disabled={busyId !== null}
+              disabled={busyId !== null || !version.available}
               size="xs"
               variant="outline"
               onClick={() => void restore(version)}
@@ -193,7 +202,10 @@ export function FileVersionsSection({
                 <MoreHorizontal aria-hidden />
               </MenuTrigger>
               <MenuPopup align="end">
-                <MenuItem onClick={() => void download(version)}>
+                <MenuItem
+                  disabled={!version.available}
+                  onClick={() => void download(version)}
+                >
                   <Download aria-hidden />
                   Download
                 </MenuItem>

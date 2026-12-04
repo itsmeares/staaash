@@ -121,6 +121,8 @@ type SampleVersion = {
   sizeBytes: number;
   savedAt: string;
   replacedAt: string;
+  /** False when its bytes are gone from disk, like the server's check. */
+  available?: boolean;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -151,6 +153,7 @@ const seedVersions = (state: State) => {
         savedAt: before(13),
         replacedAt: before(5),
         sizeBytes: 604,
+        available: false,
       },
     ].map((version) => ({ ...version, mimeType: file.mimeType })),
   );
@@ -613,6 +616,7 @@ type Upload = {
   total: number;
   chunks: Map<number, Uint8Array<ArrayBuffer>>;
   received: number;
+  conflictStrategy?: "fail" | "safeRename" | "replace";
 };
 
 export class PreviewError extends Error {

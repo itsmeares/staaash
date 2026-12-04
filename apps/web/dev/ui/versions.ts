@@ -2,7 +2,13 @@ import type { Hono } from "hono";
 
 import { byteResponse, sampleBytes } from "./media";
 import { owned } from "./mutations";
-import { PreviewError, fileOf, type PreviewEnv, type State } from "./state";
+import {
+  PreviewError,
+  fileOf,
+  requireUser,
+  type PreviewEnv,
+  type State,
+} from "./state";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -24,6 +30,7 @@ export function mountVersions(app: Hono<PreviewEnv>) {
       retentionDays,
       versions: (state.versions.get(file.id) ?? []).map((version) => ({
         ...version,
+        available: version.available ?? true,
         expiresAt: new Date(
           Date.parse(version.replacedAt) + retentionDays * DAY_MS,
         ).toISOString(),
@@ -34,6 +41,12 @@ export function mountVersions(app: Hono<PreviewEnv>) {
     const state = c.var.state;
     const file = owned(state, fileOf(state, c.req.param("id")));
     const version = versionOf(state, file.id, c.req.param("versionId"));
+    if (version.available === false)
+      throw new PreviewError(
+        409,
+        "That older version's content is missing or changed on disk, so it can't be restored or downloaded.",
+        "FILE_VERSION_DAMAGED",
+      );
     const now = new Date().toISOString();
     state.versions.set(file.id, [
       {
@@ -63,6 +76,16 @@ export function mountVersions(app: Hono<PreviewEnv>) {
       ),
     );
     return c.json({ deletedVersionId: version.id });
+  });
+  app.post("/api/files/versions/delete-all", (c) => {
+    const state = c.var.state;
+    let deletedCount = 0;
+    for (const [fileId, versions] of state.versions) {
+      if (fileOf(state, fileId).ownerUserId !== requireUser(state).id) continue;
+      deletedCount += versions.length;
+      state.versions.delete(fileId);
+    }
+    return c.json({ deletedCount });
   });
   app.get("/api/files/files/:id/versions/:versionId/download", async (c) => {
     const state = c.var.state;

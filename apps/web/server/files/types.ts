@@ -64,6 +64,8 @@ export type FileVersionSummary = {
   replacedAt: Date;
   /** When the daily cleanup may remove it; it stays until the next run after this. */
   expiresAt: Date;
+  /** False when its bytes are missing or a different size on disk. */
+  available: boolean;
 };
 
 export type StoredFile = FileSummary & {

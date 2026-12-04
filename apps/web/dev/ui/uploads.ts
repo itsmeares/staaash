@@ -9,7 +9,20 @@ import {
   publicFile,
   rootOf,
 } from "./state";
-import { addFile, createFolder, destination, nameSchema } from "./mutations";
+import {
+  addFile,
+  createFolder,
+  destination,
+  nameConflicts,
+  nameSchema,
+  type UploadConflict,
+} from "./mutations";
+
+const conflictSchema = z.object({
+  conflictStrategy: z.enum(["fail", "safeRename", "replace"]).optional(),
+  ifFileId: z.string().optional(),
+  ifRevision: z.number().int().optional(),
+});
 
 const sessionView = (
   upload: State["uploads"] extends Map<string, infer U> ? U : never,
@@ -66,6 +79,14 @@ export function mountUploads(app: Hono<PreviewEnv>) {
     });
     return c.json({ folders }, 201);
   });
+  app.post("/api/files/folders/:folderId/name-conflicts", async (c) => {
+    const { names } = z
+      .object({ names: z.array(z.string()).max(1000) })
+      .parse(await jsonBody(c.req.raw));
+    return c.json({
+      taken: nameConflicts(c.var.state, c.req.param("folderId"), names),
+    });
+  });
   app.post("/api/files/files", async (c) => {
     const form = await c.req.formData();
     const folderId = z
@@ -79,8 +100,11 @@ export function mountUploads(app: Hono<PreviewEnv>) {
       c.var.state,
       files.map((file) => file.size),
     );
+    const manifest = z
+      .array(conflictSchema)
+      .parse(JSON.parse(String(form.get("manifest") ?? "[]")));
     const uploadedFiles = [];
-    for (const file of files)
+    for (const [index, file] of files.entries())
       uploadedFiles.push(
         publicFile(
           addFile(
@@ -89,6 +113,7 @@ export function mountUploads(app: Hono<PreviewEnv>) {
             file.name,
             file.type || "application/octet-stream",
             new Uint8Array(await file.arrayBuffer()),
+            manifest[index],
           ),
         ),
       );
@@ -101,6 +126,7 @@ export function mountUploads(app: Hono<PreviewEnv>) {
         mimeType: z.string(),
         totalSizeBytes: z.number().int().min(0),
         folderId: z.string().nullable().optional(),
+        conflictStrategy: conflictSchema.shape.conflictStrategy,
       })
       .parse(await jsonBody(c.req.raw));
     const folder = destination(
@@ -116,6 +142,7 @@ export function mountUploads(app: Hono<PreviewEnv>) {
       total: body.totalSizeBytes,
       chunks: new Map<number, Uint8Array<ArrayBuffer>>(),
       received: 0,
+      conflictStrategy: body.conflictStrategy,
     };
     c.var.state.uploads.set(upload.id, upload);
     return c.json(sessionView(upload), 201);
@@ -150,8 +177,13 @@ export function mountUploads(app: Hono<PreviewEnv>) {
     c.var.state.uploads.delete(c.req.param("id"));
     return c.body(null, 204);
   });
-  app.post("/api/uploads/sessions/:id/complete", (c) => {
+  app.post("/api/uploads/sessions/:id/complete", async (c) => {
     const upload = uploadOf(c.var.state, c.req.param("id"));
+    const text = await c.req.text();
+    const conflict: UploadConflict = {
+      ...conflictSchema.parse(text ? JSON.parse(text) : {}),
+      conflictStrategy: upload.conflictStrategy,
+    };
     if (upload.received !== upload.total)
       throw new PreviewError(409, "Finish sending the sample upload first.");
     const bytes = new Uint8Array(upload.total);
@@ -166,6 +198,7 @@ export function mountUploads(app: Hono<PreviewEnv>) {
             upload.name,
             upload.mimeType,
             bytes,
+            conflict,
           ),
         ),
         201,

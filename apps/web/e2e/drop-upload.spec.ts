@@ -81,3 +81,28 @@ test("a file dragged onto a folder moves into it", async ({ page }) => {
   ).toBeVisible();
   await expect(file).toBeVisible();
 });
+
+test("uploading a taken name asks to replace or keep both", async ({
+  page,
+}) => {
+  const name = `same-name-${Date.now()}.txt`;
+  const heading = page.getByRole("heading", { name: "Files", exact: true });
+  const question = page.getByRole("dialog", {
+    name: `${name} already exists in Files`,
+  });
+
+  await signIn(page, getMemberCredentials());
+  await dropFile(page, heading, name);
+  await expect(page.getByRole("row").filter({ hasText: name })).toBeVisible();
+
+  await dropFile(page, heading, name);
+  await question.getByRole("button", { name: "Replace" }).click();
+  await expect(question).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(1);
+
+  await dropFile(page, heading, name);
+  await question.getByRole("button", { name: "Keep both" }).click();
+  await expect(
+    page.getByRole("row").filter({ hasText: name.replace(".txt", " (1).txt") }),
+  ).toBeVisible();
+});
