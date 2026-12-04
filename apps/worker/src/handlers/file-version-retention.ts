@@ -38,37 +38,36 @@ const withoutBusyVersions = async <T extends { id: string }>(versions: T[]) => {
   return versions.filter((version) => !busyIds.has(version.id));
 };
 
-/** Files holding more versions than the cap; ranked once per run. */
-const findFilesOverCap = async () =>
-  (
-    await getPrisma().$queryRaw<Array<{ fileId: string }>>`
-      SELECT "fileId" FROM "FileVersion"
-      GROUP BY "fileId"
-      HAVING count(*) > ${MAX_FILE_VERSIONS_PER_FILE}`
-  ).map((row) => row.fileId);
-
-/**
- * Ids of versions past the retention days, or past the newest
- * MAX_FILE_VERSIONS_PER_FILE of a file over the cap, after the given id.
- */
-const findExpiredVersionIds = async (
-  cutoff: Date,
-  overCap: string[],
-  after: string,
-) =>
+/** Versions past the newest MAX_FILE_VERSIONS_PER_FILE of their file; ranked once per run. */
+const findVersionsOverCap = async () =>
   (
     await getPrisma().$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "FileVersion"
-      WHERE "createdAt" <= ${cutoff} AND id > ${after}
-      UNION
       SELECT id FROM (
         SELECT id, row_number() OVER (
           PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
         ) AS newest
         FROM "FileVersion"
-        WHERE "fileId" = ANY(${overCap}::text[])
+        WHERE "fileId" IN (
+          SELECT "fileId" FROM "FileVersion"
+          GROUP BY "fileId"
+          HAVING count(*) > ${MAX_FILE_VERSIONS_PER_FILE}
+        )
       ) ranked
-      WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE} AND id > ${after}
+      WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE}`
+  ).map((row) => row.id);
+
+/** Ids past the retention days or over the cap, after the given id. */
+const findExpiredVersionIds = async (
+  cutoff: Date,
+  overCap: string[],
+  after: string,
+) =>
+  // One array parameter, so a long over-cap list never hits the bind limit.
+  (
+    await getPrisma().$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "FileVersion"
+      WHERE ("createdAt" <= ${cutoff} OR id = ANY(${overCap}::text[]))
+        AND id > ${after}
       ORDER BY id
       LIMIT ${PAGE_SIZE}`
   ).map((row) => row.id);
@@ -91,7 +90,7 @@ export const handleFileVersionRetention = async (
   const days =
     settings?.fileVersionRetentionDays ?? DEFAULT_FILE_VERSION_RETENTION_DAYS;
   const cutoff = new Date(job.createdAt.getTime() - days * DAY_MS);
-  const overCap = await findFilesOverCap();
+  const overCap = await findVersionsOverCap();
   let after = "";
   let deleted = 0;
   for (;;) {
