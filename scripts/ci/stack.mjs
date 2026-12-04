@@ -314,6 +314,8 @@ async function validateCurrent(state) {
   if (suites.browser)
     await run(["--filter", "web", "e2e", ...args], testEnv(state));
   if (!suites.system) return;
+  // The sync engine imports the shared config package from its build output.
+  await run(["--filter", "@staaash/config", "build"], process.env);
   await run(
     [
       "--filter",
