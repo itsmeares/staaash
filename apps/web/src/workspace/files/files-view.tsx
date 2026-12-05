@@ -549,6 +549,18 @@ export function FilesView({
   const favoriteFileSet = new Set(favoriteFileIds);
   const favoriteFolderSet = new Set(favoriteFolderIds);
   const storageMutationItemIds = getStorageMutationItemIds(listing);
+  // Rows stay disabled while a storage change finishes, such as the worker
+  // saving a new thumbnail after a replace, so look again until they clear.
+  const finishing = [...listing.childFolders, ...listing.files].some(
+    (item) =>
+      item.storageMutation &&
+      item.storageMutation.status !== "recovery_required",
+  );
+  useEffect(() => {
+    if (!finishing) return;
+    const timer = setInterval(() => void refresh(), 2_000);
+    return () => clearInterval(timer);
+  }, [finishing, refresh]);
   const movingIds = new Set(
     Array.from(moveOperations.values())
       .filter(
