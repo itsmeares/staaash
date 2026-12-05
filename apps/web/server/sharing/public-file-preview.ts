@@ -6,12 +6,14 @@ import {
   DERIVATIVE_KIND_PREVIEW,
   DERIVATIVE_PROFILE_OF,
   DERIVATIVE_STATUS_READY,
+  findDerivative,
   findReadyDerivative,
   type DerivativeKind,
   type MediaDerivativeRecord,
 } from "@staaash/db/media-derivatives";
 
 import type { FileSummary } from "@/server/files/types";
+import { queuePhotoPreview } from "@/server/media/derivative-content-response";
 import { getPublicShareSafeInlineMimeType } from "@/server/media/public-share-content-policy";
 import { getStoragePath } from "@/server/storage";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
@@ -49,6 +51,22 @@ const isReadableDerivativeFile = async (storageKey: string) => {
   }
 };
 
+// A visitor opening a share is a first view too, so a photo shared before
+// photo previews existed still gets its JPEG.
+const preparePhoto = async (
+  fileId: string,
+): Promise<PublicShareFilePreview> => {
+  const photo = await findDerivative(
+    fileId,
+    DERIVATIVE_KIND_PHOTO,
+    DERIVATIVE_PROFILE_OF[DERIVATIVE_KIND_PHOTO],
+  );
+  return {
+    safeInlineMimeType: null,
+    previewComing: await queuePhotoPreview(fileId, photo?.status),
+  };
+};
+
 export const getPublicShareFilePreview = async (
   file: FileSummary,
 ): Promise<PublicShareFilePreview | null> => {
@@ -60,14 +78,16 @@ export const getPublicShareFilePreview = async (
   if (!kind) return null;
   await assertStorageEntityReadable("file", file.id);
 
-  const derivative = await findPreviewDerivative(file.id, kind);
-  if (!isStoredReadyDerivative(derivative)) return null;
-  await assertStorageEntityReadable("derivative", derivative.id);
-  if (!(await isReadableDerivativeFile(derivative.storageKey))) return null;
+  const found = await findPreviewDerivative(file.id, kind);
+  const ready = isStoredReadyDerivative(found) ? found : null;
+  if (ready) await assertStorageEntityReadable("derivative", ready.id);
+  if (!ready || !(await isReadableDerivativeFile(ready.storageKey))) {
+    return kind === DERIVATIVE_KIND_PHOTO
+      ? preparePhoto(file.id).catch(() => null)
+      : null;
+  }
 
   return {
-    safeInlineMimeType: getPublicShareSafeInlineMimeType(
-      derivative.mimeType ?? "",
-    ),
+    safeInlineMimeType: getPublicShareSafeInlineMimeType(ready.mimeType ?? ""),
   };
 };

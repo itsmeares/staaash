@@ -195,6 +195,7 @@ export function MediaViewer({
   const attempt = needsPreview && status === "ready" ? "ready" : "first";
   const loadFailed = failed === `${fileId}:${isVideo ? "video" : attempt}`;
   const fail = () => setFailed(`${fileId}:${isVideo ? "video" : attempt}`);
+  const [noPicture, setNoPicture] = useState<string | null>(null);
   // The viewer lives in <body>, which a page link renders without at first.
   const inBrowser = useSyncExternalStore(
     noSubscription,
@@ -250,20 +251,37 @@ export function MediaViewer({
 
   const href = contentHref(file.id);
   const download = downloadHref?.(file.id);
+  const imageStatus =
+    needsPreview && firstTryFailed && isPreviewComing(status) ? (
+      <PreparingPhoto thumbnailUrl={file.thumbnailUrl} />
+    ) : loadFailed ||
+      (needsPreview && firstTryFailed && attempt === "first") ? (
+      <ViewerNotice
+        downloadHref={download}
+        title={
+          needsPreview
+            ? "No preview for this file"
+            : "This picture can't be shown here"
+        }
+      />
+    ) : null;
   const content =
     file.viewerKind === "image" ? (
-      needsPreview && firstTryFailed && isPreviewComing(status) ? (
-        <PreparingPhoto thumbnailUrl={file.thumbnailUrl} />
-      ) : loadFailed ||
-        (needsPreview && firstTryFailed && attempt === "first") ? (
-        <ViewerNotice
-          downloadHref={download}
-          title={
-            needsPreview
-              ? "No preview for this file"
-              : "This picture can't be shown here"
-          }
-        />
+      imageStatus ? (
+        // Swipes and taps still work with the controls hidden.
+        <div
+          {...gestures.handlers}
+          className="flex size-full items-center justify-center"
+          // A press on Download stays a click, not the start of a swipe.
+          onPointerDown={(event) => {
+            if (!(event.target as Element).closest("a")) {
+              gestures.handlers.onPointerDown(event);
+            }
+          }}
+          style={gestures.style}
+        >
+          {imageStatus}
+        </div>
       ) : (
         <img
           {...gestures.handlers}
@@ -289,6 +307,12 @@ export function MediaViewer({
             <span className="absolute top-2 z-10">
               <ViewerChip>Making a smaller copy</ViewerChip>
             </span>
+          ) : noPicture === fileId ? (
+            <span className="absolute top-2 z-10">
+              <ViewerChip busy={false}>
+                This browser can't show a picture for this file
+              </ViewerChip>
+            </span>
           ) : null}
           <video
             autoPlay
@@ -299,9 +323,10 @@ export function MediaViewer({
             preload="metadata"
             src={href}
             onError={fail}
-            // A video track the browser cannot decode loads with no picture.
+            // A video track the browser cannot decode, or none at all, loads
+            // with no picture. Its sound may still play, so the player stays.
             onLoadedMetadata={(event) => {
-              if (event.currentTarget.videoWidth === 0) fail();
+              if (event.currentTarget.videoWidth === 0) setNoPicture(fileId);
             }}
           >
             Your browser can't play this video.

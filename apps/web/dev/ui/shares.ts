@@ -1,3 +1,4 @@
+import { needsPhotoPreview } from "@staaash/config/media-types";
 import { jsonBody } from "./request";
 import {
   isPublicShareFileNativeViewSafe,
@@ -8,6 +9,7 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import type { PreviewEnv } from "./state";
 import {
+  type File,
   type State,
   type Share,
   PreviewError,
@@ -21,10 +23,28 @@ import {
   changedAt,
   assertFolderReadable,
   within,
+  previewStatus,
 } from "./state";
 import { byteResponse, sampleBytes } from "./media";
 import { owned } from "./mutations";
 import { shareStatus, shareView } from "./views";
+
+// Like the server: such a photo shows the JPEG the worker made, once it is ready.
+function photoPreview(state: State, file: File) {
+  if (!needsPhotoPreview(file)) return null;
+  const status = previewStatus(state, file.id);
+  return status === "ready"
+    ? { safeInlineMimeType: "image/jpeg" }
+    : { safeInlineMimeType: null, previewComing: status !== "failed" };
+}
+
+function fileView(state: State, file: File) {
+  const preview = photoPreview(state, file);
+  return {
+    nativeInline: isPublicShareFileNativeViewSafe(file, preview),
+    previewComing: preview?.previewComing ?? false,
+  };
+}
 
 function shareFailure(error: unknown) {
   if (!(error instanceof PreviewError) || error.status === 503) throw error;
@@ -112,6 +132,7 @@ function folderShareView(state: State, share: Share, folderId: string) {
       },
     },
     nativeInline: false,
+    previewComing: false,
     folderSizeBytes: sizeOf(state, folderId),
   };
 }
@@ -222,6 +243,7 @@ export function mountShares(app: Hono<PreviewEnv>) {
           kind: "share",
           resolution: { kind: "locked" },
           nativeInline: false,
+          previewComing: false,
           folderSizeBytes: 0,
         });
       if (share.targetType === "file")
@@ -232,9 +254,7 @@ export function mountShares(app: Hono<PreviewEnv>) {
             share: shareSettings(share),
             file: publicFile(fileOf(state, share.targetId)),
           },
-          nativeInline: isPublicShareFileNativeViewSafe(
-            fileOf(state, share.targetId),
-          ),
+          ...fileView(state, fileOf(state, share.targetId)),
           folderSizeBytes: 0,
         });
       return c.json(
@@ -275,7 +295,7 @@ export function mountShares(app: Hono<PreviewEnv>) {
         contentHref: `/s/${share.token}/files/${file.id}/content`,
         downloadHref: `/s/${share.token}/files/${file.id}/download`,
         file: publicFile(file),
-        nativeInline: isPublicShareFileNativeViewSafe(file),
+        ...fileView(state, file),
         share: shareSettings(share),
       });
     } catch (error) {
@@ -332,7 +352,8 @@ export function mountShares(app: Hono<PreviewEnv>) {
           file.id,
           ["thumbnail", "poster"].includes(action!),
         ),
-        ["thumbnail", "poster"].includes(action!)
+        ["thumbnail", "poster"].includes(action!) ||
+          (action === "content" && needsPhotoPreview(file))
           ? "image/jpeg"
           : file.mimeType,
         c.req.raw,

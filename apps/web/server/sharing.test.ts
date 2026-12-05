@@ -33,6 +33,7 @@ const shareElement = ({
     nativeInline:
       resolution.kind === "file" &&
       isPublicShareFileNativeViewSafe(resolution.file, filePreview),
+    previewComing: filePreview?.previewComing ?? false,
     resolution: plain(toPublicShareView(resolution)),
     token,
   });
@@ -383,7 +384,15 @@ describe("folder public link behavior", () => {
           }),
         );
 
-      expect(await render(null)).toContain("preview isn&#x27;t ready yet");
+      expect(
+        await render({ safeInlineMimeType: null, previewComing: true }),
+      ).toContain("preview isn&#x27;t ready yet");
+      const failed = await render({
+        safeInlineMimeType: null,
+        previewComing: false,
+      });
+      expect(failed).toContain("This photo has no preview.");
+      expect(failed).not.toContain("Reload");
       expect(await render({ safeInlineMimeType: "image/jpeg" })).toContain(
         `<img alt="${name}" src="/s/token/content"`,
       );

@@ -6,6 +6,8 @@ import type { FileSummary } from "@/server/files/types";
 
 const mocks = vi.hoisted(() => ({
   findReadyDerivative: vi.fn(),
+  findDerivative: vi.fn(),
+  scheduleDerivativeGenerate: vi.fn(),
   getStoragePath: vi.fn(),
   stat: vi.fn(),
   assertStorageEntityReadable: vi.fn(),
@@ -19,6 +21,8 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
 vi.mock("@staaash/db/media-derivatives", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@staaash/db/media-derivatives")>()),
   findReadyDerivative: mocks.findReadyDerivative,
+  findDerivative: mocks.findDerivative,
+  scheduleDerivativeGenerate: mocks.scheduleDerivativeGenerate,
 }));
 
 vi.mock("@/server/storage", () => ({
@@ -172,5 +176,58 @@ describe("public share file preview metadata", () => {
       "photo",
       "photo-jpeg",
     );
+  });
+
+  describe("a shared RAW photo with no JPEG yet", () => {
+    const rawFile = {
+      ...videoFile,
+      name: "DSC_0001.NEF",
+      mimeType: "application/octet-stream",
+      viewerKind: "image" as const,
+    };
+
+    it.each([
+      ["never made", null],
+      ["made before its file went missing", "ready"],
+    ])("starts making it when it was %s", async (_label, status) => {
+      mocks.findReadyDerivative.mockResolvedValue(null);
+      mocks.findDerivative.mockResolvedValue(status ? { status } : null);
+      const { getPublicShareFilePreview } =
+        await import("./public-file-preview");
+
+      await expect(getPublicShareFilePreview(rawFile)).resolves.toEqual({
+        safeInlineMimeType: null,
+        previewComing: true,
+      });
+      expect(mocks.scheduleDerivativeGenerate).toHaveBeenCalledWith(
+        expect.objectContaining({ fileId: rawFile.id, kind: "photo" }),
+      );
+    });
+
+    it("waits for one already being made", async () => {
+      mocks.findReadyDerivative.mockResolvedValue(null);
+      mocks.findDerivative.mockResolvedValue({ status: "processing" });
+      const { getPublicShareFilePreview } =
+        await import("./public-file-preview");
+
+      await expect(getPublicShareFilePreview(rawFile)).resolves.toEqual({
+        safeInlineMimeType: null,
+        previewComing: true,
+      });
+      expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
+    });
+
+    it("says none is coming when making it failed", async () => {
+      mocks.findReadyDerivative.mockResolvedValue(null);
+      mocks.findDerivative.mockResolvedValue({ status: "failed" });
+      const { getPublicShareFilePreview } =
+        await import("./public-file-preview");
+
+      await expect(getPublicShareFilePreview(rawFile)).resolves.toEqual({
+        safeInlineMimeType: null,
+        previewComing: false,
+      });
+      expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
+    });
   });
 });

@@ -23,6 +23,7 @@ function SharedFilePage() {
       downloadHref={data.downloadHref}
       file={data.file}
       nativeInline={data.nativeInline}
+      previewComing={data.previewComing}
       share={data.share}
     />
   );

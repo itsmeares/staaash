@@ -6,6 +6,7 @@ import {
   readdir,
   readFile,
   rm,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 
@@ -21,13 +22,29 @@ import {
 const mocks = vi.hoisted(() => ({
   runProcess: vi.fn(),
   runFfprobe: vi.fn(),
+  linkFails: false,
 }));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    link: (from: string, to: string) =>
+      mocks.linkFails
+        ? Promise.reject(
+            Object.assign(new Error("no links"), { code: "EPERM" }),
+          )
+        : fs.link(from, to),
+  };
+});
 
 vi.mock("./process.js", () => ({ runProcess: mocks.runProcess }));
 vi.mock("./ffmpeg.js", () => ({ runFfprobe: mocks.runFfprobe }));
 
-const { RawUnreadableError, removeRawWorkFolders, withRawPicture } =
+const { RawUnreadableError, removeStaleRawWorkFolders, withRawPicture } =
   await import("./raw.js");
+
+const sourceBytes: string[] = [];
 
 /** Fakes LibRaw: writes what the real tools write, where they write it. */
 const fakeLibraw = ({
@@ -46,6 +63,9 @@ const fakeLibraw = ({
         const thumb = `${args[1]}.thumb.jpg`;
         await writeFile(thumb, "camera jpeg");
         sizes.set(thumb, cameraJpeg);
+      }
+      if (command === "simple_dcraw" && args[1]) {
+        sourceBytes.push(await readFile(args[1], "utf8"));
       }
       if (command === "dcraw_emu" && decodes) {
         await writeFile(args[4]!, "decoded tiff");
@@ -75,6 +95,8 @@ describe("reading a camera RAW photo", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mocks.linkFails = false;
+    sourceBytes.length = 0;
     root = await mkdtemp(path.join(os.tmpdir(), "staaash-raw-"));
     tmpRoot = path.join(root, "tmp");
     original = path.join(root, "files", "owner-1", "DSC_0001.NEF");
@@ -133,6 +155,26 @@ describe("reading a camera RAW photo", () => {
     await expectOnlyTheOriginal();
   });
 
+  it("reads a copy on storage without hard links", async () => {
+    mocks.linkFails = true;
+    fakeLibraw({ cameraJpeg: { width: 6016, height: 4016 }, decodes: true });
+
+    expect((await read()).name).toBe("source.nef.thumb.jpg");
+    expect(sourceBytes).toEqual(["raw bytes"]);
+    await expectOnlyTheOriginal();
+  });
+
+  it("retries a killed decode instead of keeping the small JPEG", async () => {
+    fakeLibraw({
+      cameraJpeg: { width: 800, height: 600 },
+      decodes: false,
+      killed: true,
+    });
+
+    await expect(read()).rejects.toThrow("LibRaw stopped");
+    await expectOnlyTheOriginal();
+  });
+
   it("fails and cleans up when LibRaw cannot read the file", async () => {
     fakeLibraw({ cameraJpeg: null, decodes: false });
 
@@ -149,13 +191,22 @@ describe("reading a camera RAW photo", () => {
     await expectOnlyTheOriginal();
   });
 
-  it("removes folders a stopped worker left behind", async () => {
-    await mkdir(path.join(tmpRoot, "raw", "read-old"), { recursive: true });
-    await writeFile(path.join(tmpRoot, "raw", "read-old", "source.nef"), "x");
+  it("removes old folders a stopped worker left, not ones in use", async () => {
+    const raw = path.join(tmpRoot, "raw");
+    for (const name of ["read-old", "read-busy"]) {
+      await mkdir(path.join(raw, name), { recursive: true });
+      await writeFile(path.join(raw, name, "source.nef"), "x");
+    }
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000);
+    await utimes(path.join(raw, "read-old"), twoHoursAgo, twoHoursAgo);
 
-    await removeRawWorkFolders(tmpRoot);
+    await removeStaleRawWorkFolders(tmpRoot);
 
-    await expect(readdir(path.join(tmpRoot, "raw"))).rejects.toThrow();
+    expect(await readdir(raw)).toEqual(["read-busy"]);
     expect(await readFile(original, "utf8")).toBe("raw bytes");
+  });
+
+  it("does nothing before any RAW photo was read", async () => {
+    await expect(removeStaleRawWorkFolders(tmpRoot)).resolves.toBeUndefined();
   });
 });

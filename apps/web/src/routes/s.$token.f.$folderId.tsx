@@ -13,6 +13,7 @@ function SharedFolderPage() {
     <ShareView
       folderSizeBytes={data.folderSizeBytes}
       nativeInline={data.nativeInline}
+      previewComing={data.previewComing}
       resolution={data.resolution}
       token={token}
     />

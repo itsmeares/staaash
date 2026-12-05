@@ -1,5 +1,14 @@
 import path from "node:path";
-import { link, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import {
+  constants,
+  copyFile,
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  stat,
+} from "node:fs/promises";
 
 import { runFfprobe } from "./ffmpeg.js";
 import { runProcess } from "./process.js";
@@ -36,15 +45,42 @@ export const getLibrawVersion = () => librawVersion;
 /** LibRaw ran to the end and cannot read this file, so a retry cannot help. */
 export class RawUnreadableError extends Error {}
 
+/** LibRaw was killed, for example for memory, so the job tries again. */
+class RawStoppedError extends Error {
+  constructor() {
+    super("LibRaw stopped before it finished reading this file.");
+  }
+}
+
 const rawRoot = (tmpRoot: string) => path.resolve(tmpRoot, "raw");
 
+/** Far longer than any job that reads a RAW photo runs. */
+const STALE_WORK_FOLDER_MS = 60 * 60_000;
+
 /**
- * Each folder holds a hard link to an original, which keeps its bytes on disk
- * even after the photo is purged. A worker that died mid-read left its folder
- * behind, so a starting worker removes them all.
+ * Each folder holds a link to or copy of an original, which keeps its bytes on
+ * disk even after the photo is purged. A worker that died mid-read left its
+ * folder behind. Only old folders go: another worker may be reading the rest.
  */
-export const removeRawWorkFolders = (tmpRoot: string) =>
-  rm(rawRoot(tmpRoot), { recursive: true, force: true });
+export const removeStaleRawWorkFolders = async (
+  tmpRoot: string,
+  now = Date.now(),
+) => {
+  const root = rawRoot(tmpRoot);
+  const names = await readdir(root).catch(() => []);
+  await Promise.all(
+    names.map(async (name) => {
+      const folder = path.join(root, name);
+      const changed = await stat(folder).then(
+        (info) => info.mtimeMs,
+        () => now,
+      );
+      if (now - changed > STALE_WORK_FOLDER_MS) {
+        await rm(folder, { recursive: true, force: true });
+      }
+    }),
+  );
+};
 
 const longEdge = async (picture: string, signal: AbortSignal) => {
   const probe = await runFfprobe(picture, signal);
@@ -67,7 +103,8 @@ const libraw = async (command: string, args: string[], signal: AbortSignal) =>
  * JPEG is missing or small. LibRaw writes beside the file it reads, so it
  * reads a hard link in a folder of its own under tmp, never the original's
  * folder. A hard link needs no copy and no Windows symlink right, and tmp is
- * on the same disk as the files. The folder is removed afterwards.
+ * on the same disk as the files. Storage without hard links gets a copy. The
+ * folder is removed afterwards.
  */
 export const withRawPicture = async <T>(
   inputPath: string,
@@ -82,10 +119,13 @@ export const withRawPicture = async <T>(
       folder,
       `source${path.extname(inputPath).toLowerCase()}`,
     );
-    await link(inputPath, source);
+    await link(inputPath, source).catch(() =>
+      copyFile(inputPath, source, constants.COPYFILE_FICLONE),
+    );
 
     // LibRaw names it source.<ext>.thumb.jpg, or .ppm for a bitmap thumbnail.
     const extracted = await libraw("simple_dcraw", ["-e", source], signal);
+    if (extracted === null) throw new RawStoppedError();
     const thumbName = (await readdir(folder)).find((name) =>
       name.startsWith(`${path.basename(source)}.thumb.`),
     );
@@ -104,11 +144,9 @@ export const withRawPicture = async <T>(
       ["-h", "-w", "-T", "-Z", decoded, source],
       signal,
     );
+    if (decodedCode === null) throw new RawStoppedError();
     if (decodedCode === 0) return await use(decoded);
     if (cameraJpeg) return await use(cameraJpeg);
-    if (extracted === null || decodedCode === null) {
-      throw new Error("LibRaw stopped before it finished reading this file.");
-    }
     throw new RawUnreadableError(
       "LibRaw cannot read this RAW file. A newer LibRaw may support this camera.",
     );

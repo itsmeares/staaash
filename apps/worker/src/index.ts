@@ -16,7 +16,7 @@ import {
   writeHeartbeat,
 } from "./storage-maintenance.js";
 import { detectFfmpeg } from "./ffmpeg.js";
-import { detectLibraw, removeRawWorkFolders } from "./raw.js";
+import { detectLibraw, removeStaleRawWorkFolders } from "./raw.js";
 import { detectTextTools } from "./text/read.js";
 import { schedulePeriodicJobs } from "./job-registry.js";
 import { WorkerRunner } from "./runner.js";
@@ -62,6 +62,7 @@ const runMaintenance = async () => {
     new Date(Date.now() - 7 * 24 * 60 * 60 * 1_000),
   );
   await finalizeStorageProtocol({ storagePaths });
+  await removeStaleRawWorkFolders(storagePaths.tmpRoot);
 };
 
 let maintenanceInFlight: Promise<void> | null = null;
@@ -88,7 +89,6 @@ const main = async () => {
   await writeHeartbeat(storagePaths.heartbeatPath);
   await waitForMigrations({ heartbeatPath: storagePaths.heartbeatPath });
   await verifyCommittedStorageUsage();
-  await removeRawWorkFolders(storagePaths.tmpRoot);
   const [ffmpegHealth, textTools, librawVersion] = await Promise.all([
     detectFfmpeg(),
     detectTextTools(),

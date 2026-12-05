@@ -172,6 +172,29 @@ export const createReadyDerivativeContentResponse = async ({
  * instead of getting bytes it cannot show. The web server never decodes the
  * photo itself.
  */
+/**
+ * Queues the JPEG of a photo someone opened without one. False when making it
+ * failed for good, so none is coming.
+ */
+export const queuePhotoPreview = async (
+  fileId: string,
+  status: string | undefined,
+) => {
+  if (status === DERIVATIVE_STATUS_FAILED) return false;
+  if (
+    status !== DERIVATIVE_STATUS_QUEUED &&
+    status !== DERIVATIVE_STATUS_PROCESSING
+  ) {
+    await scheduleDerivativeGenerate({
+      fileId,
+      kind: DERIVATIVE_KIND_PHOTO,
+      profile: DERIVATIVE_PROFILE_PHOTO,
+      reason: "first-view",
+    });
+  }
+  return true;
+};
+
 export const createPhotoPreviewResponse = async ({
   request,
   file,
@@ -205,20 +228,9 @@ export const createPhotoPreviewResponse = async ({
     if (response) return response;
   }
 
-  if (photo?.status === DERIVATIVE_STATUS_FAILED) {
+  if (!(await queuePhotoPreview(file.id, photo?.status))) {
     throw new MediaContentError(404, "This photo has no preview.", {
       headers: { "cache-control": "no-store" },
-    });
-  }
-  if (
-    photo?.status !== DERIVATIVE_STATUS_QUEUED &&
-    photo?.status !== DERIVATIVE_STATUS_PROCESSING
-  ) {
-    await scheduleDerivativeGenerate({
-      fileId: file.id,
-      kind: DERIVATIVE_KIND_PHOTO,
-      profile: DERIVATIVE_PROFILE_PHOTO,
-      reason: "first-view",
     });
   }
   throw new MediaContentError(503, "Preview not ready.", {

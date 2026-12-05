@@ -20,7 +20,10 @@ export function usePreviewStatus(fileId: string, watching: boolean) {
     return watchMediaPreviewStatus(
       fileId,
       ({ status }) => setState({ fileId, status }),
-      () => {},
+      // Access changed, so checks wait for the window to get focus again.
+      (_message, stopped) => {
+        if (stopped) setState({ fileId, status: "failed" });
+      },
     );
   }, [fileId, watching]);
   return watching && state?.fileId === fileId ? state.status : null;
@@ -30,10 +33,16 @@ export const isPreviewComing = (status: MediaPreviewStatus | null) =>
   status === null || status === "queued" || status === "processing";
 
 /** A short line on the photo or video, like the viewer's own controls. */
-export function ViewerChip({ children }: { children: ReactNode }) {
+export function ViewerChip({
+  busy = true,
+  children,
+}: {
+  busy?: boolean;
+  children: ReactNode;
+}) {
   return (
     <span className="inline-flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-label text-white shadow-sm ring-1 ring-white/20">
-      <Spinner aria-hidden className="size-4" />
+      {busy ? <Spinner aria-hidden className="size-4" /> : null}
       {children}
     </span>
   );

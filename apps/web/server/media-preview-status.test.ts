@@ -93,10 +93,11 @@ describe("Properties preview status tracking", () => {
     expect(onState).toHaveBeenLastCalledWith({ status: "processing" });
     expect(onError).toHaveBeenLastCalledWith(
       "Couldn't check preview status. Checking again automatically.",
+      false,
     );
     await vi.advanceTimersByTimeAsync(10_000);
     expect(onState).toHaveBeenLastCalledWith({ status: "ready" });
-    expect(onError).toHaveBeenLastCalledWith(null);
+    expect(onError).toHaveBeenLastCalledWith(null, false);
   });
 
   it.each(["{", '{"error":"internal"}', '{"status":"constructor"}', "null"])(
@@ -108,6 +109,7 @@ describe("Properties preview status tracking", () => {
       expect(onState).not.toHaveBeenCalled();
       expect(onError).toHaveBeenCalledWith(
         expect.stringContaining("Checking again automatically"),
+        false,
       );
       await vi.advanceTimersByTimeAsync(2_000);
       expect(onState).toHaveBeenCalledWith({ status: "ready" });
@@ -127,6 +129,7 @@ describe("Properties preview status tracking", () => {
       expect(onState).not.toHaveBeenCalled();
       expect(onError).toHaveBeenCalledWith(
         "Preview status unavailable. Access to this file may have changed.",
+        true,
       );
       browser.dispatchEvent(new Event("focus"));
       await flush();
@@ -201,6 +204,7 @@ describe("Properties preview status tracking", () => {
     await vi.advanceTimersByTimeAsync(15_000);
     expect(onError).toHaveBeenCalledWith(
       expect.stringContaining("Checking again automatically"),
+      false,
     );
     await vi.advanceTimersByTimeAsync(2_000);
     expect(onState).toHaveBeenCalledWith({ status: "ready" });

@@ -141,8 +141,10 @@ with a reason that beats the one given.
     older bytes never matches.
 11. Preview-capable media is viewed from original bytes, except photos the
     browser cannot draw (camera RAW, HEIC, TIFF). Those are viewed from a
-    full-size JPEG the worker makes after upload, when shared, or when someone
-    opens one without it. LibRaw reads RAW files and FFmpeg the rest. The web
+    JPEG the worker makes after upload, when shared, or when someone opens one
+    without it. HEIC and TIFF keep their full size. A RAW file gives the JPEG
+    its camera stored, or a half-size decode when that JPEG is under 1440
+    pixels. LibRaw reads RAW files and FFmpeg the rest. The web
     server never decodes a photo. Restore does not regenerate derivative
     previews.
     Why: a missing preview never blocks opening a file for long, and a browser

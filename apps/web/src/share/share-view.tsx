@@ -218,6 +218,7 @@ export function ShareFilePage({
   downloadHref,
   file,
   nativeInline: safeNativeInline,
+  previewComing,
   share,
 }: {
   backHref?: string;
@@ -227,6 +228,8 @@ export function ShareFilePage({
   file: PublicFile;
   /** Whether the browser may show the file itself; the server decides. */
   nativeInline: boolean;
+  /** A photo whose JPEG is still being made. */
+  previewComing: boolean;
   share: PublicShare;
 }) {
   const canViewTextSource =
@@ -300,9 +303,11 @@ export function ShareFilePage({
         </section>
       ) : (
         <p className="m-0 rounded-xl border border-dashed border-border px-4 py-10 text-center text-body text-muted-foreground">
-          {file.viewerKind === "image" && needsPhotoPreview(file)
-            ? "This photo's preview isn't ready yet. Reload the page in a moment."
-            : "This file can't be shown here."}
+          {file.viewerKind !== "image" || !needsPhotoPreview(file)
+            ? "This file can't be shown here."
+            : previewComing
+              ? "This photo's preview isn't ready yet. Reload the page in a moment."
+              : "This photo has no preview."}
           {!share.downloadDisabled && downloadHref
             ? " Download it to open it."
             : ""}
@@ -315,6 +320,7 @@ export function ShareFilePage({
 type ShareViewProps = {
   resolution: Plain<PublicShareView>;
   nativeInline: boolean;
+  previewComing: boolean;
   folderSizeBytes: number;
   token: string;
 };
@@ -322,6 +328,7 @@ type ShareViewProps = {
 export function ShareView({
   resolution,
   nativeInline,
+  previewComing,
   folderSizeBytes,
   token,
 }: ShareViewProps) {
@@ -334,6 +341,7 @@ export function ShareView({
         downloadHref={`/s/${encodeURIComponent(token)}/download`}
         file={resolution.file}
         nativeInline={nativeInline}
+        previewComing={previewComing}
         share={resolution.share}
       />
     );
