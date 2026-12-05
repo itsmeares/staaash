@@ -23,6 +23,7 @@ export type FavoriteClientItem = {
   parentId?: string | null;
   quickAccessPinnedAt: string | null;
   sizeBytes?: number;
+  storageRevision?: number;
   storageMutationStatus?: string;
   storageMutationId?: string;
 };

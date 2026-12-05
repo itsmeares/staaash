@@ -132,7 +132,7 @@ const loadPins = async (user: AuthUser) => {
     name: item.name,
     href: item.href,
     ...(item.kind === "file"
-      ? { mimeType: item.mimeType }
+      ? { mimeType: item.mimeType, storageRevision: item.storageRevision }
       : { color: item.color ?? null }),
   }));
 };
@@ -879,7 +879,7 @@ const shareViews = router()
             file.folderId === resolution.listing.rootFolder.id
               ? root
               : `${root}/f/${file.folderId}`,
-          contentHref: `${root}/files/${file.id}/content`,
+          contentHref: `${root}/files/${file.id}/content?v=${file.storageRevision ?? 0}`,
           downloadHref: `${root}/files/${file.id}/download`,
           file: toPublicFile(file),
           nativeInline: isPublicShareFileNativeViewSafe(file, preview),

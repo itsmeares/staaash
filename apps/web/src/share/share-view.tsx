@@ -337,7 +337,7 @@ export function ShareView({
   if (resolution.kind === "file") {
     return (
       <ShareFilePage
-        contentHref={`/s/${encodeURIComponent(token)}/content`}
+        contentHref={`/s/${encodeURIComponent(token)}/content?v=${resolution.file.storageRevision}`}
         downloadHref={`/s/${encodeURIComponent(token)}/download`}
         file={resolution.file}
         nativeInline={nativeInline}

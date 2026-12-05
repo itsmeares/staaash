@@ -19,6 +19,7 @@ type Result = {
   name: string;
   href: string;
   mimeType: string | null;
+  storageRevision?: number;
   location: string;
   /** Words around the match, when only the file's text matched. */
   snippet?: string;

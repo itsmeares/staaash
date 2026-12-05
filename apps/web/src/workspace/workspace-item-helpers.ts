@@ -98,6 +98,7 @@ export const toWorkspaceListFields = (item: RetrievalItem) => ({
         folderId: item.folderId,
         mimeType: item.mimeType,
         sizeBytes: item.sizeBytes,
+        storageRevision: item.storageRevision,
       }
     : { color: item.color ?? null, parentId: item.parentId }),
 });

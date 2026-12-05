@@ -34,6 +34,7 @@ export type ShareTargetSummary =
       folderId: string | null;
       mimeType: string;
       sizeBytes: number;
+      storageRevision?: number;
       pathLabel: string;
       deletedAt: Date | null;
     }

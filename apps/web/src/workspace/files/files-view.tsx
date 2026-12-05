@@ -25,7 +25,11 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { privateViewerFiles, nextLoadedViewer } from "@/lib/private-viewer";
+import {
+  privateFileUrl,
+  privateViewerFiles,
+  nextLoadedViewer,
+} from "@/lib/private-viewer";
 import { useFolderList } from "./use-folder-list";
 import { Spinner } from "@staaash/ui/components/spinner";
 import { toast, toastManager } from "@staaash/ui/components/toast";
@@ -545,6 +549,18 @@ export function FilesView({
   const favoriteFileSet = new Set(favoriteFileIds);
   const favoriteFolderSet = new Set(favoriteFolderIds);
   const storageMutationItemIds = getStorageMutationItemIds(listing);
+  // Rows stay disabled while a storage change finishes, such as the worker
+  // saving a new thumbnail after a replace, so look again until they clear.
+  const finishing = [...listing.childFolders, ...listing.files].some(
+    (item) =>
+      item.storageMutation &&
+      item.storageMutation.status !== "recovery_required",
+  );
+  useEffect(() => {
+    if (!finishing) return;
+    const timer = setInterval(() => void refresh(), 2_000);
+    return () => clearInterval(timer);
+  }, [finishing, refresh]);
   const movingIds = new Set(
     Array.from(moveOperations.values())
       .filter(
@@ -1801,8 +1817,8 @@ export function FilesView({
       icon: FOLDER_ICON_MAP[iconOf(folder) ?? ""],
       color: colorOf(folder),
       previewUrls: showFolderPreviews
-        ? (listing.folderPreviews[folder.id] ?? []).map(
-            (id) => `/api/files/files/${id}/thumbnail`,
+        ? (listing.folderPreviews[folder.id] ?? []).map((file) =>
+            privateFileUrl(file, "thumbnail"),
           )
         : undefined,
       blocked: movingIds.has(folder.id) ? "Moving…" : mutationLabel(folder),

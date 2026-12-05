@@ -32,6 +32,7 @@ export type RetrievalItem =
       folderId: string | null;
       mimeType: string;
       sizeBytes: number;
+      storageRevision: number;
       storageMutation?: StorageMutationState | null;
     };
 

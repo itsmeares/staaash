@@ -343,9 +343,11 @@ export const createThumbnailResponse = async ({
     thumbnail.sizeBytes !== null
   ) {
     await assertStorageEntityReadable("derivative", thumbnail.id);
-    // The URL stays the same when a file is replaced, so the browser checks
-    // back each time; a match costs a 304 with no bytes. Vary keeps one
-    // account's cached thumbnail from another account in the same browser.
+    // Pages put the file's revision in the URL, since a browser reuses a
+    // picture it already holds for the same address without asking. A rebuilt
+    // thumbnail keeps the address, so the browser still checks back; a match
+    // costs a 304 with no bytes. Vary keeps one account's cached thumbnail
+    // from another account in the same browser.
     const etag = `"${thumbnail.id}.${thumbnail.storageRevision ?? 0}.${thumbnail.generatedAt?.getTime() ?? 0}"`;
     const cacheHeaders = {
       "cache-control": "private, no-cache",
