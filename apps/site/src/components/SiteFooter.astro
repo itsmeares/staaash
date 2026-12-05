@@ -18,7 +18,7 @@ const groups = [
   {
     label: "Project",
     items: [
-      { label: "GitHub", href: links.repo },
+      { label: "GitHub", href: links.repo, event: "github" },
       { label: "Releases", href: links.releases },
       { label: "Discussions", href: links.discussions },
       { label: "Report a bug", href: links.issues },
@@ -76,7 +76,7 @@ const social = [
           <ul class="mt-4 grid list-none gap-2.5 p-0">
             {group.items.map((item) => (
               <li>
-                <a href={item.href} class="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                <a href={item.href} class="text-sm text-muted-foreground transition-colors hover:text-foreground" data-umami-event={item.event}>
                   {item.label}
                   {isExternal(item.href) && <ExternalArrow />}
                 </a>
