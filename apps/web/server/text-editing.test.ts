@@ -84,6 +84,18 @@ describe("parseCsv", () => {
     ]);
   });
 
+  it("reads a quote inside a field as text when picking a separator", () => {
+    expect(parseCsv('size;note\n5" wide;ok', "a.csv", 10).rows).toEqual([
+      ["size", "note"],
+      ['5" wide', "ok"],
+    ]);
+    expect(parseCsv('a 5" b;c;d,e\n1;2;3', "a.csv", 10).rows[0]).toEqual([
+      'a 5" b',
+      "c",
+      "d,e",
+    ]);
+  });
+
   it("ignores separators inside quotes when picking one", () => {
     expect(parseCsv('"a;b;c",d\n1,2', "a.csv", 10).rows).toEqual([
       ["a;b;c", "d"],

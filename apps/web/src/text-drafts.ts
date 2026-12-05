@@ -80,11 +80,22 @@ export const saveDraft = (
     }),
   );
 
-export const dropDraft = (fileId: string) =>
+/**
+ * Removes the draft of a file. With `id`, only a draft this editor wrote:
+ * another tab's draft of the same file stays.
+ */
+export const dropDraft = (fileId: string, id?: string) =>
   quietly(() =>
     run([BASES, EDITS], "readwrite", (tx) => {
-      tx.objectStore(BASES).delete(fileId);
-      tx.objectStore(EDITS).delete(fileId);
+      const drop = () => {
+        tx.objectStore(BASES).delete(fileId);
+        tx.objectStore(EDITS).delete(fileId);
+      };
+      if (id === undefined) return drop();
+      const stored = tx.objectStore(EDITS).get(fileId);
+      stored.onsuccess = () => {
+        if ((stored.result as { id?: string } | undefined)?.id === id) drop();
+      };
     }),
   );
 

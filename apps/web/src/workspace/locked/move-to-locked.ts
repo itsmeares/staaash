@@ -59,7 +59,7 @@ export async function moveToLocked(
   if (!ok) return;
   try {
     const moved = reportMoved(items, await submitMove(items, state.rootId));
-    dropDrafts(items);
+    dropDrafts(moved);
     void refresh();
     if (moved.length > 0) {
       toastManager.add({

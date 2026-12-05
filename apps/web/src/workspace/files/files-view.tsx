@@ -817,6 +817,8 @@ export function FilesView({
   // it is open could drop the edited file from the loaded rows, and the
   // editor with it.
   const savedInViewer = useRef(false);
+  const viewerOpen = useRef(false);
+  viewerOpen.current = viewerId !== null;
   const refreshAfterViewer = useEffectEvent(() => {
     if (!savedInViewer.current) return;
     savedInViewer.current = false;
@@ -2527,7 +2529,9 @@ export function FilesView({
           edit={{
             startFileId: editFileId,
             onSaved: () => {
-              savedInViewer.current = true;
+              // A save that lands after the viewer closed refreshes now.
+              if (viewerOpen.current) savedInViewer.current = true;
+              else startTransition(() => void refresh());
             },
           }}
           actions={(file) => [

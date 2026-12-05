@@ -307,8 +307,8 @@ function useEditSession({
     session.current.dirty = value;
     setDirty(value);
   };
-  // Locked keeps no draft, and this also clears one left from before.
-  const dropStored = () => dropDraft(fileId);
+  // Only this editor's draft: another tab may keep its own of the file.
+  const dropStored = (id = session.current.draftId) => dropDraft(fileId, id);
   const cancelDraft = () => clearTimeout(draftTimer.current);
   const scheduleDraft = () => {
     cancelDraft();
@@ -447,13 +447,14 @@ function useSave({
       if (result.kind === "failed") return void toast.error(result.message);
       return openConflict(() => handle.text(), folderAfter(result, folderId));
     }
+    const storedId = current.draftId;
     Object.assign(current, {
       base: text,
       baseDoc: savedDoc,
       revision: result.file.storageRevision ?? current.revision + 1,
       draftId: randomClientId(),
     });
-    await edits.dropStored();
+    await edits.dropStored(storedId);
     const pending = current.changes as ChangeSet | null;
     edits.markDirty(Boolean(pending && !pending.empty));
     setJustSaved(true);

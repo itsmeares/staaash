@@ -70,13 +70,19 @@ export type CsvTable = { rows: string[][]; truncated: boolean };
 function separatorOf(text: string, name: string) {
   if (/\.tsv$/i.test(name)) return "\t";
   // Quoted fields don't count, and may hold line breaks of the first record.
+  // As in readRow, only a quote that starts a field opens one.
   const counts = { ";": 0, ",": 0 };
-  let quoted = false;
-  for (const char of text) {
-    if (char === '"') quoted = !quoted;
-    else if (quoted) continue;
-    else if (char === "\n" || char === "\r") break;
-    else if (char === ";" || char === ",") counts[char]++;
+  const start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  let at = start;
+  while (at < text.length) {
+    const char = text[at]!;
+    if (char === "\n" || char === "\r") break;
+    if (char === '"' && (at === start || text[at - 1]! in counts))
+      at = readQuoted(text, at).end;
+    else {
+      if (char in counts) counts[char as keyof typeof counts]++;
+      at++;
+    }
   }
   return counts[";"] > counts[","] ? ";" : ",";
 }
