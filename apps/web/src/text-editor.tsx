@@ -301,6 +301,8 @@ function useEditSession({
     changes: openingChanges(opening, start),
     /** Names this base in the draft store; a new base gets a new id. */
     draftId: randomClientId(),
+    /** The draft this editor opened from, which settling the work also clears. */
+    opened: opening.kind === "saved" ? null : start.draft,
     saving: false,
     dirty: opening.kind !== "saved",
   });
@@ -311,7 +313,12 @@ function useEditSession({
     setDirty(value);
   };
   // Only this editor's draft: another tab may keep its own of the file.
-  const dropStored = (id = session.current.draftId) => dropDraft(fileId, id);
+  const dropStored = async (id = session.current.draftId) => {
+    await dropDraft(fileId, id);
+    const opened = session.current.opened;
+    // Only as read: a newer write from another tab stays.
+    if (opened) await dropDraft(fileId, opened.id, opened.savedAt);
+  };
   const cancelDraft = () => clearTimeout(draftTimer.current);
   const scheduleDraft = () => {
     cancelDraft();

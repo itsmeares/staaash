@@ -13,6 +13,7 @@ const EDITS = "edits";
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type TextDraft = {
+  id: string;
   revision: number;
   base: string;
   /** A CodeMirror ChangeSet in JSON, from base to the draft. */
@@ -148,6 +149,6 @@ export async function readDraft(fileId: string) {
     return null;
   }
   const { revision, base } = found.base;
-  const { changes, savedAt } = found.edits;
-  return { revision, base, changes, savedAt } satisfies TextDraft;
+  const { id, changes, savedAt } = found.edits;
+  return { id, revision, base, changes, savedAt } satisfies TextDraft;
 }
