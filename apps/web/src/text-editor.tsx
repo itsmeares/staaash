@@ -500,16 +500,18 @@ function useConflictActions({
     if (mine === undefined || !theirs) return;
     setSaving(true);
     const result = await saveText(fileId, theirs.revision, mine);
-    setSaving(false);
+    if (result.kind !== "saved") setSaving(false);
     if (result.kind === "failed") return void toast.error(result.message);
     if (result.kind !== "saved")
       return saver.openConflict(
         () => compare.current?.mine() ?? mine,
         folderAfter(result, conflict.folderId),
       );
-    setConflict(null);
+    // The compare stays read-only until the editor shows the saved text.
     await edits.dropStored();
+    setConflict(null);
     edits.showSaved(mine, result.file.storageRevision ?? theirs.revision + 1);
+    setSaving(false);
     saver.setJustSaved(true);
     onSaved(result.file);
   };

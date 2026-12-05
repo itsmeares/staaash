@@ -29,12 +29,31 @@ const open = () =>
       request.result.createObjectStore(BASES);
       request.result.createObjectStore(EDITS);
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      dropOld(request.result);
+      resolve(request.result);
+    };
     request.onerror = () => reject(request.error);
   }).catch((error: unknown) => {
     opening = null;
     throw error;
   }));
+
+/** Once per page load, so a draft whose file never opens again still goes. */
+const dropOld = (db: IDBDatabase) => {
+  const tx = db.transaction([BASES, EDITS], "readwrite");
+  const cutoff = Date.now() - KEEP_MS;
+  tx.objectStore(EDITS).openCursor().onsuccess = (event) => {
+    const cursor = (event.target as IDBRequest<IDBCursorWithValue | null>)
+      .result;
+    if (!cursor) return;
+    if ((cursor.value as { savedAt: number }).savedAt < cutoff) {
+      tx.objectStore(BASES).delete(cursor.key);
+      cursor.delete();
+    }
+    cursor.continue();
+  };
+};
 
 const run = async <T>(
   stores: string[],
@@ -117,10 +136,6 @@ export async function readDraft(fileId: string) {
   });
   // Edits made on another text than the stored one can't be replayed on it.
   if (!found?.base || found.edits?.id !== found.base.id) return null;
-  if (Date.now() - found.edits.savedAt > KEEP_MS) {
-    await dropDraft(fileId);
-    return null;
-  }
   const { revision, base } = found.base;
   const { changes, savedAt } = found.edits;
   return { revision, base, changes, savedAt } satisfies TextDraft;
