@@ -54,9 +54,6 @@ class RawStoppedError extends Error {
 
 const rawRoot = (tmpRoot: string) => path.resolve(tmpRoot, "raw");
 
-/** Far longer than any job that reads a RAW photo runs. */
-const STALE_WORK_FOLDER_MS = 60 * 60_000;
-
 /**
  * Each folder holds a link to or copy of an original, which keeps its bytes on
  * disk even after the photo is purged. A worker that died mid-read left its
@@ -64,6 +61,7 @@ const STALE_WORK_FOLDER_MS = 60 * 60_000;
  */
 export const removeStaleRawWorkFolders = async (
   tmpRoot: string,
+  olderThanMs: number,
   now = Date.now(),
 ) => {
   const root = rawRoot(tmpRoot);
@@ -75,7 +73,7 @@ export const removeStaleRawWorkFolders = async (
         (info) => info.mtimeMs,
         () => now,
       );
-      if (now - changed > STALE_WORK_FOLDER_MS) {
+      if (now - changed > olderThanMs) {
         await rm(folder, { recursive: true, force: true });
       }
     }),

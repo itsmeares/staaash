@@ -236,13 +236,15 @@ describe("reading a camera RAW photo", () => {
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000);
     await utimes(path.join(raw, "read-old"), twoHoursAgo, twoHoursAgo);
 
-    await removeStaleRawWorkFolders(tmpRoot);
+    await removeStaleRawWorkFolders(tmpRoot, 60 * 60_000);
 
     expect(await readdir(raw)).toEqual(["read-busy"]);
     expect(await readFile(original, "utf8")).toBe("raw bytes");
   });
 
   it("does nothing before any RAW photo was read", async () => {
-    await expect(removeStaleRawWorkFolders(tmpRoot)).resolves.toBeUndefined();
+    await expect(
+      removeStaleRawWorkFolders(tmpRoot, 60 * 60_000),
+    ).resolves.toBeUndefined();
   });
 });

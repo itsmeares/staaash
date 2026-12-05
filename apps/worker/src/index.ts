@@ -18,7 +18,7 @@ import {
 import { detectFfmpeg } from "./ffmpeg.js";
 import { detectLibraw, removeStaleRawWorkFolders } from "./raw.js";
 import { detectTextTools } from "./text/read.js";
-import { schedulePeriodicJobs } from "./job-registry.js";
+import { LONGEST_JOB_MS, schedulePeriodicJobs } from "./job-registry.js";
 import { WorkerRunner } from "./runner.js";
 import { resolveWorkerVersion } from "./runtime-version.js";
 import { recoverStorageMutations } from "./handlers/storage-mutation-recovery.js";
@@ -62,7 +62,12 @@ const runMaintenance = async () => {
     new Date(Date.now() - 7 * 24 * 60 * 60 * 1_000),
   );
   await finalizeStorageProtocol({ storagePaths });
-  await removeStaleRawWorkFolders(storagePaths.tmpRoot);
+  // A file copy inside a RAW read has no timeout of its own, so a folder is
+  // only known to be left over once the job that made it was stopped.
+  await removeStaleRawWorkFolders(
+    storagePaths.tmpRoot,
+    LONGEST_JOB_MS + 60 * 60_000,
+  );
 };
 
 let maintenanceInFlight: Promise<void> | null = null;
