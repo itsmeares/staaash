@@ -347,7 +347,7 @@ describe("folder public link behavior", () => {
       }),
     );
 
-    expect(markup).toContain('<img alt="safe.png" src="/s/token/content"');
+    expect(markup).toContain('<img alt="safe.png" src="/s/token/content?v=0"');
   });
 
   it.each([
@@ -394,7 +394,7 @@ describe("folder public link behavior", () => {
       expect(failed).toContain("This photo has no preview.");
       expect(failed).not.toContain("Reload");
       expect(await render({ safeInlineMimeType: "image/jpeg" })).toContain(
-        `<img alt="${name}" src="/s/token/content"`,
+        `<img alt="${name}" src="/s/token/content?v=0"`,
       );
     },
   );
@@ -417,7 +417,7 @@ describe("folder public link behavior", () => {
     );
 
     expect(markup).toContain('<video controls="" playsInline=""');
-    expect(markup).toContain('src="/s/token/content"');
+    expect(markup).toContain('src="/s/token/content?v=0"');
     expect(markup).toContain("Downloads are off");
   });
 
@@ -468,7 +468,7 @@ describe("folder public link behavior", () => {
       }),
     );
 
-    expect(markup).toContain('src="/s/token/content"');
+    expect(markup).toContain('src="/s/token/content?v=0"');
     expect(markup).toContain("<video");
   });
 

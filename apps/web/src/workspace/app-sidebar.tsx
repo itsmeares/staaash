@@ -25,6 +25,7 @@ export type ShellPin = {
   kind: "file" | "folder";
   name: string;
   mimeType?: string;
+  storageRevision?: number;
   color?: string | null;
   href: string;
 };

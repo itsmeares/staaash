@@ -31,7 +31,7 @@ import {
 } from "@staaash/config/file-names";
 import { needsPhotoPreview } from "@staaash/config/media-types";
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
-import { listFolderPreviewFileIds } from "@/server/files/folder-previews";
+import { listFolderPreviewFiles } from "@/server/files/folder-previews";
 import { shouldGenerateMediaPreview } from "@/server/media/preview-generation-policy";
 import { getSystemSettings } from "@/server/settings";
 import { scheduleFileTextRead } from "@staaash/db/file-text";
@@ -3386,9 +3386,7 @@ export const createFilesService = ({
         activeRepo.countChildren(currentFolder.ownerUserId, currentFolder.id),
       ]);
       const folderPreviews = !repo
-        ? await listFolderPreviewFileIds(
-            childFolders.map((folder) => folder.id),
-          )
+        ? await listFolderPreviewFiles(childFolders.map((folder) => folder.id))
         : {};
       const [folderMutationStates, fileMutationStates] = !repo
         ? await Promise.all([

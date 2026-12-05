@@ -24,6 +24,7 @@ export type ShareListEntry = {
   name: string;
   mimeType?: string;
   sizeBytes?: number;
+  storageRevision?: number;
   hasViewer?: boolean;
   updatedAt: string;
 };
@@ -55,7 +56,7 @@ export function ShareFolderList({
   const base = `/s/${encodeURIComponent(token)}`;
   const thumbnailOf = (entry: ShareListEntry) =>
     entry.kind === "file" && canHaveThumbnail(entry.mimeType ?? "", entry.name)
-      ? `${base}/files/${entry.id}/thumbnail`
+      ? `${base}/files/${entry.id}/thumbnail?v=${entry.storageRevision ?? 0}`
       : null;
   const gallery = entries.filter(
     (entry) => isMedia(entry) && thumbnailOf(entry),

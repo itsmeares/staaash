@@ -179,6 +179,7 @@ const toFileSummary = (file: StoredFile): FileSummary => ({
   sizeBytes: file.sizeBytes,
   viewerKind: file.viewerKind,
   locked: file.locked,
+  storageRevision: file.storageRevision,
   deletedAt: file.deletedAt,
   createdAt: file.createdAt,
   updatedAt: file.updatedAt,
@@ -465,6 +466,7 @@ export const createSharingService = ({
         folderId: file.folderId,
         mimeType: file.mimeType,
         sizeBytes: file.sizeBytes,
+        storageRevision: file.storageRevision ?? 0,
         pathLabel: buildFilePathLabel({
           file: toFileSummary(file),
           folderMap,

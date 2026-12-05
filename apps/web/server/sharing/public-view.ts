@@ -19,8 +19,18 @@ export const toPublicFile = ({
   mimeType,
   sizeBytes,
   viewerKind,
+  storageRevision = 0,
   updatedAt,
-}: FileSummary) => ({ id, name, mimeType, sizeBytes, viewerKind, updatedAt });
+}: FileSummary) => ({
+  id,
+  name,
+  mimeType,
+  sizeBytes,
+  viewerKind,
+  // Already public as the content ETag; it keeps a replaced file's address new.
+  storageRevision,
+  updatedAt,
+});
 
 /** A share page's data; a locked link says only that it is locked. */
 export const toPublicShareView = (resolution: PublicShareResolution) => {

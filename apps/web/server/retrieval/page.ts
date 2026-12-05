@@ -137,6 +137,7 @@ export async function hydrateRetrievalPage(
             folderId: item.folderId,
             mimeType: item.mimeType,
             sizeBytes: item.sizeBytes,
+            storageRevision: item.storageRevision ?? 0,
             href: item.viewerKind
               ? fileViewHref(item)
               : `/api/files/files/${item.id}/download`,

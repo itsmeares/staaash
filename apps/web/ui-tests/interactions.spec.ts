@@ -619,7 +619,7 @@ test("Try again opens a file whose first part failed", async ({ page }) => {
       buffer: Buffer.from("hello\n"),
     });
   let failing = true;
-  await page.route("**/api/files/files/*/content", (route) =>
+  await page.route("**/api/files/files/*/content?*", (route) =>
     failing ? route.abort() : route.fallback(),
   );
   await page.getByRole("row").filter({ hasText: "Flaky.txt" }).dblclick();
@@ -721,7 +721,7 @@ async function serveText(
   text: Buffer,
   version: () => string = () => '"1"',
 ) {
-  await page.route("**/api/files/files/*/content", (route) => {
+  await page.route("**/api/files/files/*/content?*", (route) => {
     const [, start = "0", end = String(text.length - 1)] =
       /bytes=(\d+)-(\d+)/.exec(route.request().headers().range ?? "") ?? [];
     const last = Math.min(Number(end), text.length - 1);
@@ -794,7 +794,7 @@ test("Try again repeats the jump that failed", async ({ page }) => {
   const lines = 500_000;
   await serveText(page, Buffer.from(numberedLines(lines)));
   const viewer = await openText(page, "Big log.txt", "small");
-  await page.route("**/api/files/files/*/content", (route) => route.abort(), {
+  await page.route("**/api/files/files/*/content?*", (route) => route.abort(), {
     times: 1,
   });
   await viewer.getByRole("button", { name: "Jump to end" }).click();

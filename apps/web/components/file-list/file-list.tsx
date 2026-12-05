@@ -26,6 +26,7 @@ import { Button } from "@staaash/ui/components/button";
 import { Menu, MenuPopup, MenuTrigger } from "@staaash/ui/components/menu";
 import { canHaveThumbnail } from "@staaash/config/media-types";
 import { cn } from "@staaash/ui/utils";
+import { privateFileUrl } from "@/lib/private-viewer";
 
 import type { ListSelection } from "./use-list-selection";
 
@@ -306,7 +307,7 @@ function useThumbnail(thumbnailUrl: string | null | undefined) {
     !thumbnailUrl || current?.waiting
       ? null
       : current
-        ? `${thumbnailUrl}?try=${current.failures}`
+        ? `${thumbnailUrl}${thumbnailUrl.includes("?") ? "&" : "?"}try=${current.failures}`
         : thumbnailUrl;
   return {
     url,
@@ -895,9 +896,10 @@ export const thumbnailUrlFor = (file: {
   kind: "file" | "folder";
   name: string;
   mimeType?: string | null;
+  storageRevision?: number;
 }) =>
   file.kind === "file" && canHaveThumbnail(file.mimeType ?? "", file.name)
-    ? `${PRIVATE_THUMBNAIL_PREFIX}${file.id}/thumbnail`
+    ? privateFileUrl(file, "thumbnail")
     : null;
 
 /** The name with the matched part marked. */

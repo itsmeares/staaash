@@ -5,11 +5,26 @@ import type { ViewerFile } from "@/components/file-list/media-viewer";
 // Runs on the server and in the browser, so it only needs these fields.
 type ViewableFile = Pick<
   FileSummary,
-  "id" | "name" | "mimeType" | "viewerKind" | "storageMutation"
+  | "id"
+  | "name"
+  | "mimeType"
+  | "viewerKind"
+  | "storageMutation"
+  | "storageRevision"
 >;
 type FolderItems = Array<
   { id: string } & ({ kind: "file"; data: ViewableFile } | { kind: "folder" })
 >;
+
+/**
+ * Replace and version restore keep the file id, and a browser reuses a picture
+ * it already loaded from the same address without asking again. The revision
+ * changes with the content, so new bytes always get a new address.
+ */
+export const privateFileUrl = (
+  file: { id: string; storageRevision?: number },
+  part: "content" | "thumbnail",
+) => `/api/files/files/${file.id}/${part}?v=${file.storageRevision ?? 0}`;
 
 export const privateViewerFiles = (files: ViewableFile[]): ViewerFile[] =>
   files.flatMap((file) =>
@@ -20,8 +35,9 @@ export const privateViewerFiles = (files: ViewableFile[]): ViewerFile[] =>
             name: file.name,
             mimeType: file.mimeType,
             viewerKind: file.viewerKind,
+            contentUrl: privateFileUrl(file, "content"),
             thumbnailUrl: canHaveThumbnail(file.mimeType, file.name)
-              ? `/api/files/files/${file.id}/thumbnail`
+              ? privateFileUrl(file, "thumbnail")
               : null,
           },
         ]

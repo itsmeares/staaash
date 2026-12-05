@@ -20,6 +20,7 @@ const makeFile = (
   name: "hero.png",
   pathLabel: "Files / Design / hero.png",
   sizeBytes: 2400000,
+  storageRevision: 0,
   updatedAt: new Date("2026-05-19T10:00:00.000Z"),
   deletedAt: null,
   ...overrides,

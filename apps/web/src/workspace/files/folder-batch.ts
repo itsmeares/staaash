@@ -1,9 +1,11 @@
+import type { FolderPreviewFile } from "@/server/files/folder-previews";
+
 type BatchProps = {
   listing: {
     total: number;
     childFolders: Array<{ id: string }>;
     files: Array<{ id: string }>;
-    folderPreviews: Record<string, string[]>;
+    folderPreviews: Record<string, FolderPreviewFile[]>;
   };
   shareLookup: {
     sharesByFolderId: Record<string, unknown>;
@@ -41,7 +43,7 @@ export function folderBatchItems<P extends BatchProps>(props: P) {
         data: data as File<P>,
         favorite: favoriteFiles.has(data.id),
         share: shareOf(props.shareLookup.sharesByFileId, data.id),
-        previews: [] as string[],
+        previews: [] as FolderPreviewFile[],
       })),
     ],
   };

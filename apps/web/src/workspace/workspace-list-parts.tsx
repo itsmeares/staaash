@@ -20,6 +20,7 @@ type ListedItem = {
   kind: "file" | "folder";
   name: string;
   mimeType?: string;
+  storageRevision?: number;
   locationLabel: string;
   storageMutationStatus?: string;
   storageMutationId?: string;

@@ -25,7 +25,11 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { privateViewerFiles, nextLoadedViewer } from "@/lib/private-viewer";
+import {
+  privateFileUrl,
+  privateViewerFiles,
+  nextLoadedViewer,
+} from "@/lib/private-viewer";
 import { useFolderList } from "./use-folder-list";
 import { Spinner } from "@staaash/ui/components/spinner";
 import { toast, toastManager } from "@staaash/ui/components/toast";
@@ -1801,8 +1805,8 @@ export function FilesView({
       icon: FOLDER_ICON_MAP[iconOf(folder) ?? ""],
       color: colorOf(folder),
       previewUrls: showFolderPreviews
-        ? (listing.folderPreviews[folder.id] ?? []).map(
-            (id) => `/api/files/files/${id}/thumbnail`,
+        ? (listing.folderPreviews[folder.id] ?? []).map((file) =>
+            privateFileUrl(file, "thumbnail"),
           )
         : undefined,
       blocked: movingIds.has(folder.id) ? "Moving…" : mutationLabel(folder),

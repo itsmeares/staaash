@@ -102,6 +102,7 @@ export type ViewerFile = {
   name: string;
   mimeType: string;
   viewerKind: ViewerKind;
+  contentUrl: string;
   thumbnailUrl?: string | null;
 };
 
@@ -131,7 +132,6 @@ export function MediaViewer({
   onIndexChange,
   onClose,
   origin,
-  contentHref = (id) => `/api/files/files/${id}/content`,
   downloadHref = (id) => `/api/files/files/${id}/download`,
   actions,
   navigation,
@@ -152,7 +152,6 @@ export function MediaViewer({
   onIndexChange: (index: number) => void;
   onClose: () => void;
   origin?: DOMRect | null;
-  contentHref?: (id: string) => string;
   downloadHref?: ((id: string) => string) | null;
   /** Phones show these along the bottom: Share, Download, Details, Trash. */
   actions?: (file: ViewerFile) => ViewerAction[];
@@ -256,7 +255,7 @@ export function MediaViewer({
     );
   };
 
-  const href = contentHref(file.id);
+  const href = file.contentUrl;
   const download = downloadHref?.(file.id);
   const imageStatus =
     needsPreview && firstTryFailed && isPreviewComing(status) ? (

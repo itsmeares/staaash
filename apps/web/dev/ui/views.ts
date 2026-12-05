@@ -220,7 +220,10 @@ export function filesView(
                 withinFolder(state, file, f.id) && file.viewerKind === "image",
             )
             .slice(0, 2)
-            .map((file) => file.id),
+            .map(({ id, storageRevision }) => ({
+              id,
+              storageRevision: storageRevision ?? 0,
+            })),
         ]),
       ),
     },
@@ -333,7 +336,10 @@ export function shellView(
       href:
         "mimeType" in item ? `/files/view/${item.id}` : `/files/f/${item.id}`,
       ...("mimeType" in item
-        ? { mimeType: item.mimeType }
+        ? {
+            mimeType: item.mimeType,
+            storageRevision: item.storageRevision ?? 0,
+          }
         : { color: item.color ?? null }),
     }));
   return {

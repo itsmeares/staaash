@@ -1,6 +1,7 @@
 import type { UserRole } from "@/server/types";
 import type { ViewerKind } from "@staaash/config/media-types";
 import type { StorageMutationState } from "@/server/storage-read-guard";
+import type { FolderPreviewFile } from "@/server/files/folder-previews";
 
 export type FilesActor = {
   actorUserId: string;
@@ -140,7 +141,7 @@ export type FilesListing = {
   childFolders: FolderSummary[];
   files: FileSummary[];
   /** Up to two file ids per child folder whose thumbnails can peek out. */
-  folderPreviews: Record<string, string[]>;
+  folderPreviews: Record<string, FolderPreviewFile[]>;
 };
 
 export type FolderRestoreLocation = {
