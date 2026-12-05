@@ -39,7 +39,7 @@ const open = () =>
     throw error;
   }));
 
-/** Once per page load, so a draft whose file never opens again still goes. */
+/** On a page's first draft use, so drafts of files never reopened still go. */
 const dropOld = (db: IDBDatabase) => {
   const tx = db.transaction([BASES, EDITS], "readwrite");
   const cutoff = Date.now() - KEEP_MS;
@@ -136,6 +136,11 @@ export async function readDraft(fileId: string) {
   });
   // Edits made on another text than the stored one can't be replayed on it.
   if (!found?.base || found.edits?.id !== found.base.id) return null;
+  // A tab can stay open past the sweep that runs when drafts first open.
+  if (Date.now() - found.edits.savedAt > KEEP_MS) {
+    await dropDraft(fileId);
+    return null;
+  }
   const { revision, base } = found.base;
   const { changes, savedAt } = found.edits;
   return { revision, base, changes, savedAt } satisfies TextDraft;
