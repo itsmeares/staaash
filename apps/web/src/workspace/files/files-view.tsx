@@ -1770,12 +1770,12 @@ export function FilesView({
         },
         {
           icon: <FileText size={13} />,
-          label: "Text file",
+          label: "New text file",
           onSelect: () => setNewItem("text"),
         },
         {
           icon: <FileText size={13} />,
-          label: "Markdown file",
+          label: "New Markdown file",
           onSelect: () => setNewItem("markdown"),
         },
         {

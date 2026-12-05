@@ -18,7 +18,7 @@ The sidebar has **Home**, **Files**, **Recent**, **Favorites**, **Shared** and *
 
 Uploads show their progress while they run. Staaash checks every file after it arrives, so a broken upload never shows up as a file.
 
-To make a folder, click **New**, then **New folder**. **Text file** and **Markdown file** make an empty file and open it for editing. Coming in v2.2.0.
+To make a folder, click **New**, then **New folder**. **New text file** and **New Markdown file** make an empty file and open it for editing. Coming in v2.2.0.
 
 ## Work with files and folders
 
@@ -70,7 +70,7 @@ Text, Markdown and CSV files up to 16 MB can be edited in the browser. Open the 
 - A CSV file up to 4 MB opens as a table. **Source** shows its text.
 - While you edit a Markdown or CSV file, **Split** shows the text and the result side by side, and **Preview** shows only the result. Phones have **Edit** and **Preview**.
 - Save before you close the tab. The browser asks first, and it also tries to keep unsaved changes: click **Edit** on the file again, then **Restore**. If the file changed since, click **Compare** instead. Typing since your last pause of a second may be missing, and nothing is kept when browser storage is full or turned off, or for files in Locked.
-- If the file changed somewhere else while you were editing, both versions show side by side. Take what you need from the saved version, then click **Save mine**. On a phone they show in one column, with **Keep mine** and **Use saved** on each change. **Save as a copy** saves your text as a new file instead, and **Discard mine** drops it.
+- If the file changed somewhere else while you were editing, both versions show side by side. Take what you need from the saved version, then click **Save mine**. The arrow next to a change copies that part of the saved version into yours. On a phone they show in one column, with **Keep mine** and **Use saved** on each change. **Keep both** saves your text as a new file next to the saved one, and **Use saved version** drops your text.
 - A file that isn't UTF-8 text, or that mixes Windows and Unix line breaks, can only be read. Saving it could change parts you never touched.
 
 ## Get things back

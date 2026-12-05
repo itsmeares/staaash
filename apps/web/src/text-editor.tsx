@@ -756,10 +756,10 @@ function ConflictBar({
 }) {
   return (
     <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 text-label">
-      <span className="min-w-0 flex-1 text-muted-foreground max-sm:basis-full">
+      <span className="min-w-0 flex-1 font-medium max-sm:basis-full">
         {gone
-          ? "This file was moved to Trash or deleted while you were editing."
-          : "This file changed while you were editing. Take what you need from the saved version, then save."}
+          ? "This file was deleted while you were editing."
+          : "This file changed while you were editing."}
       </span>
       <Button
         className="max-sm:flex-1"
@@ -768,7 +768,7 @@ function ConflictBar({
         variant="ghost-muted"
         onClick={onDiscard}
       >
-        Discard mine
+        {gone ? "Discard mine" : "Use saved version"}
       </Button>
       <Button
         className="max-sm:flex-1"
@@ -777,7 +777,7 @@ function ConflictBar({
         variant="outline"
         onClick={onCopy}
       >
-        Save as a copy
+        {gone ? "Save as a copy" : "Keep both"}
       </Button>
       {gone ? null : (
         <Button

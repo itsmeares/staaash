@@ -5,7 +5,6 @@ import {
   FileText,
   FolderPlus,
   FolderUp,
-  Info,
   Plus,
   Upload,
 } from "lucide-react";
@@ -43,7 +42,6 @@ function useNewActions() {
   const { currentFilesViewFolderId } = useTransferContext();
   const inFolder = Boolean(currentFilesViewFolderId);
   return {
-    inFolder,
     newFolder: () => {
       if (inFolder) window.dispatchEvent(new Event("staaash:new-folder"));
       else void navigate({ href: "/files?new=folder" });
@@ -117,11 +115,11 @@ export function NewMenu({ rail = false }: { rail?: boolean }) {
         </MenuItem>
         <MenuItem onClick={() => actions.newFile("text")}>
           <FileText aria-hidden />
-          Text file
+          New text file
         </MenuItem>
         <MenuItem onClick={() => actions.newFile("markdown")}>
           <FileText aria-hidden />
-          Markdown file
+          New Markdown file
         </MenuItem>
         <MenuSeparator />
         <MenuItem onClick={actions.uploadFiles}>
@@ -132,15 +130,6 @@ export function NewMenu({ rail = false }: { rail?: boolean }) {
           <FolderUp aria-hidden />
           Upload folder
         </MenuItem>
-        {actions.inFolder ? (
-          <div className="pointer-coarse:hidden">
-            <MenuSeparator />
-            <p className="m-0 flex items-center gap-2 px-2 py-1.5 text-label text-muted-foreground">
-              <Info aria-hidden className="size-3.5" />
-              Or drop files anywhere
-            </p>
-          </div>
-        ) : null}
       </MenuPopup>
     </Menu>
   );

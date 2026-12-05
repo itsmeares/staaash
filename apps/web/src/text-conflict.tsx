@@ -135,6 +135,10 @@ export default function ConflictCompare({
           EditorState.readOnly.of(true),
           EditorView.editable.of(false),
           EditorView.contentAttributes.of({ "aria-label": "Saved version" }),
+          // The arrow between the sides; "Revert" doesn't say what it does.
+          EditorState.phrases.of({
+            "Revert this chunk": "Use this part of the saved version",
+          }),
         ],
       },
       b: { doc: ours, extensions: [...shared, ...mineEditing] },
