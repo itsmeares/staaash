@@ -14,7 +14,6 @@ export type SavedFile = {
 /** Only on the person's own files: never on a share page. */
 export type TextEditOptions = {
   fileId: string;
-  mimeType: string;
   /** Where a copy goes when the file can't take the save. */
   folderId: string | null;
   /** Locked keeps no draft in browser storage. */

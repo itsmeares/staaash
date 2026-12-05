@@ -56,8 +56,9 @@ export function revisionOf(etag: string | null) {
   return match ? Number(match[1]) : null;
 }
 
-export const isMarkdownName = (name: string) =>
-  /\.(md|markdown|mdown)$/i.test(name);
+// A new Markdown file named without an extension is known by its type alone.
+export const isMarkdown = (name: string, mimeType: string) =>
+  /\.(md|markdown|mdown)$/i.test(name) || mimeType === "text/markdown";
 
 export const isCsvName = (name: string) => /\.(csv|tsv)$/i.test(name);
 

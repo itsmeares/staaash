@@ -24,7 +24,7 @@ import { randomClientId } from "@/lib/client-id";
 import CodeView, { type CodeViewHandle } from "./code-view";
 import type { ConflictHandle } from "./text-conflict";
 import { dropDraft, saveDraft, type TextDraft } from "./text-drafts";
-import { FORMATTED_MAX_BYTES, isCsvName, isMarkdownName } from "./text-editing";
+import { FORMATTED_MAX_BYTES, isCsvName, isMarkdown } from "./text-editing";
 import { FindField, useFindShortcut } from "./text-find";
 import {
   readTextToEdit,
@@ -225,8 +225,8 @@ const statusOf = (saving: boolean, dirty: boolean, justSaved: boolean) => {
 };
 
 /** Edit, Split or Preview, remembered in this browser, and line wrap. */
-function useEditLayout(name: string) {
-  const previewable = isMarkdownName(name) || isCsvName(name);
+function useEditLayout(name: string, mimeType: string) {
+  const previewable = isMarkdown(name, mimeType) || isCsvName(name);
   const [layout, setLayout] = useState(readLayout);
   const [wrap, setWrap] = useState(true);
   const toggleWrap = () => setWrap((value) => !value);
@@ -912,9 +912,7 @@ function EditPane({
             name={name}
             partial={preview.length > preview.text.length}
             text={preview.text}
-            tooLarge={
-              isMarkdownName(name) && preview.length > FORMATTED_MAX_BYTES
-            }
+            tooLarge={!isCsvName(name) && preview.length > FORMATTED_MAX_BYTES}
           />
         </div>
       )}
@@ -925,6 +923,7 @@ function EditPane({
 type EditorProps = {
   contentHref: string;
   edit: TextEditOptions;
+  mimeType: string;
   name: string;
   start: EditStart;
   onExit: () => void;
@@ -958,15 +957,16 @@ export default function TextEditor(props: EditorProps) {
 function EditSession({
   contentHref,
   edit,
+  mimeType,
   name,
   start,
   opening,
   onExit,
 }: EditorProps & { opening: Opening }) {
-  const { fileId, folderId, locked, mimeType, onSaved } = edit;
+  const { fileId, folderId, locked, onSaved } = edit;
   const view = useRef<CodeViewHandle>(null);
   const preview = usePreviewText(name, openingText(opening, start), view);
-  const layout = useEditLayout(name);
+  const layout = useEditLayout(name, mimeType);
   const edits = useEditSession({
     fileId,
     name,

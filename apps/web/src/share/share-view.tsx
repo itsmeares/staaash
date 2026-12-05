@@ -269,7 +269,11 @@ export function ShareFilePage({
         />
       ) : canViewTextSource ? (
         <div className="flex max-h-[75vh] flex-col overflow-hidden rounded-xl border border-border bg-card">
-          <TextFileViewer contentHref={contentHref} name={file.name} />
+          <TextFileViewer
+            contentHref={contentHref}
+            mimeType={file.mimeType}
+            name={file.name}
+          />
         </div>
       ) : (file.viewerKind === "image" || file.viewerKind === "video") &&
         safeNativeInline ? (

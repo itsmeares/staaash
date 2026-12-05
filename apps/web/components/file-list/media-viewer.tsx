@@ -369,11 +369,11 @@ export function MediaViewer({
       <div className="flex size-full max-w-4xl overflow-hidden rounded-xl bg-card text-card-foreground has-data-split:max-w-7xl">
         <TextFileViewer
           contentHref={href}
+          mimeType={file.mimeType}
           edit={
             edit
               ? {
                   fileId: file.id,
-                  mimeType: file.mimeType,
                   folderId: file.folderId ?? null,
                   locked: file.locked ?? false,
                   start: edit.startFileId === file.id,

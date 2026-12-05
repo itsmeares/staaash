@@ -30,7 +30,7 @@ import {
   EDIT_MAX_BYTES,
   FORMATTED_MAX_BYTES,
   isCsvName,
-  isMarkdownName,
+  isMarkdown,
 } from "./text-editing";
 import { FindField, useFindShortcut } from "./text-find";
 import {
@@ -180,10 +180,12 @@ const Note = ({ children }: { children: string }) => (
  */
 export function TextFileViewer({
   contentHref,
+  mimeType,
   name,
   edit,
 }: {
   contentHref: string;
+  mimeType: string;
   name: string;
   edit?: TextEditOptions;
 }) {
@@ -194,6 +196,7 @@ export function TextFileViewer({
       contentHref={contentHref}
       edit={edit}
       key={contentHref}
+      mimeType={mimeType}
       name={name}
     />
   );
@@ -250,10 +253,12 @@ function useEditStart(
 
 function TextFile({
   contentHref,
+  mimeType,
   name,
   edit,
 }: {
   contentHref: string;
+  mimeType: string;
   name: string;
   edit?: TextEditOptions;
 }) {
@@ -266,6 +271,7 @@ function TextFile({
         <TextEditor
           contentHref={contentHref}
           edit={edit}
+          mimeType={mimeType}
           name={name}
           start={session.editing}
           onExit={session.exit}
@@ -299,6 +305,7 @@ function TextFile({
             : null
         }
         first={first}
+        mimeType={mimeType}
         name={name}
       />
     </Suspense>
@@ -463,10 +470,10 @@ function StatusBar({ parts }: { parts: ReturnType<typeof useParts> }) {
 /** Can be shown formatted: markdown up to its limit, and any CSV. */
 // A table needs the whole file in its first part: loading more parts only
 // works in Source, and the two would show different text.
-const hasFormatted = (name: string, size: number) =>
+const hasFormatted = (name: string, mimeType: string, size: number) =>
   isCsvName(name)
     ? size <= PART_BYTES
-    : isMarkdownName(name) && size <= FORMATTED_MAX_BYTES;
+    : isMarkdown(name, mimeType) && size <= FORMATTED_MAX_BYTES;
 
 /**
  * Formatted or Source for markdown, Table or Source for CSV, or why only
@@ -474,17 +481,19 @@ const hasFormatted = (name: string, size: number) =>
  */
 function ShowAs({
   name,
+  mimeType,
   size,
   mode,
   onMode,
 }: {
   name: string;
+  mimeType: string;
   size: number;
   mode: Mode;
   onMode: (mode: Mode) => void;
 }) {
-  if (!isMarkdownName(name) && !isCsvName(name)) return null;
-  if (!hasFormatted(name, size))
+  if (!isMarkdown(name, mimeType) && !isCsvName(name)) return null;
+  if (!hasFormatted(name, mimeType, size))
     return (
       <span className="truncate px-1">
         {isCsvName(name)
@@ -524,6 +533,7 @@ function Toolbar({
   editing,
   find,
   mode,
+  mimeType,
   name,
   size,
   wrap,
@@ -535,6 +545,7 @@ function Toolbar({
   editing: EditButton | null;
   find: Parameters<typeof FindField>[0] | null;
   mode: Mode;
+  mimeType: string;
   name: string;
   size: number;
   wrap: boolean;
@@ -549,7 +560,13 @@ function Toolbar({
         <FindField {...find} />
       ) : (
         <>
-          <ShowAs mode={mode} name={name} size={size} onMode={onMode} />
+          <ShowAs
+            mimeType={mimeType}
+            mode={mode}
+            name={name}
+            size={size}
+            onMode={onMode}
+          />
           <span className="flex-1" />
           {source ? (
             <Button
@@ -621,15 +638,17 @@ function LoadedText({
   contentHref,
   editing,
   first,
+  mimeType,
   name,
 }: {
   contentHref: string;
   editing: EditButton | null;
   first: Part;
+  mimeType: string;
   name: string;
 }) {
   const [mode, setMode] = useState<Mode>(
-    hasFormatted(name, first.size) ? "formatted" : "source",
+    hasFormatted(name, mimeType, first.size) ? "formatted" : "source",
   );
   const [wrap, setWrap] = useState(true);
   const [finding, setFinding] = useState(false);
@@ -663,6 +682,7 @@ function LoadedText({
             : null
         }
         mode={mode}
+        mimeType={mimeType}
         name={name}
         size={first.size}
         wrap={wrap}
