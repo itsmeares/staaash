@@ -157,7 +157,7 @@ function DraftChoice({
 }) {
   const discard = () => {
     // Only as shown: a newer draft from another tab stays.
-    void dropDraft(fileId, draft.id, draft.savedAt);
+    void dropDraft(fileId, draft.id, draft.write);
     onChoose({ kind: "saved" });
   };
   const take = () => {
@@ -318,7 +318,7 @@ function useEditSession({
     await dropDraft(fileId, id);
     const opened = session.current.opened;
     // Only as read: a newer write from another tab stays.
-    if (opened) await dropDraft(fileId, opened.id, opened.savedAt);
+    if (opened) await dropDraft(fileId, opened.id, opened.write);
   };
   const cancelDraft = () => clearTimeout(draftTimer.current);
   const scheduleDraft = () => {

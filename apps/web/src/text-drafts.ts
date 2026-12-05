@@ -1,3 +1,5 @@
+import { randomClientId } from "@/lib/client-id";
+
 /**
  * Unsaved edits kept in this browser, so a closed tab or a crash keeps them
  * when storage allows. The text the edit started from is written once; after
@@ -14,6 +16,8 @@ const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type TextDraft = {
   id: string;
+  /** Names this one write, so clean-up can tell it from a later one. */
+  write: string;
   revision: number;
   base: string;
   /** A CodeMirror ChangeSet in JSON, from base to the draft. */
@@ -95,17 +99,20 @@ export const saveDraft = (
         const { id, revision, base, changes } = draft;
         if ((stored.result as { id?: string } | undefined)?.id !== id)
           tx.objectStore(BASES).put({ id, revision, base }, fileId);
-        edits.put({ id, changes, savedAt: Date.now() }, fileId);
+        edits.put(
+          { id, write: randomClientId(), changes, savedAt: Date.now() },
+          fileId,
+        );
       };
     }),
   );
 
 /**
  * Removes the draft of a file. With `id`, only a draft this editor wrote:
- * another tab's draft of the same file stays. With `savedAt` too, only that
+ * another tab's draft of the same file stays. With `write` too, only that
  * one write of it.
  */
-export const dropDraft = (fileId: string, id?: string, savedAt?: number) =>
+export const dropDraft = (fileId: string, id?: string, write?: string) =>
   quietly(() =>
     run([BASES, EDITS], "readwrite", (tx) => {
       const drop = () => {
@@ -116,10 +123,10 @@ export const dropDraft = (fileId: string, id?: string, savedAt?: number) =>
       const stored = tx.objectStore(EDITS).get(fileId);
       stored.onsuccess = () => {
         const found = stored.result as
-          | { id: string; savedAt: number }
+          | { id: string; write?: string }
           | undefined;
         if (found?.id !== id) return;
-        if (savedAt === undefined || found.savedAt === savedAt) drop();
+        if (write === undefined || found.write === write) drop();
       };
     }),
   );
@@ -137,7 +144,7 @@ export async function readDraft(fileId: string) {
     const [base, edits] = await Promise.all([read(BASES), read(EDITS)]);
     return { base, edits } as {
       base?: { id: string; revision: number; base: string };
-      edits?: { id: string; changes: unknown; savedAt: number };
+      edits?: { id: string; write: string; changes: unknown; savedAt: number };
     };
   });
   // Edits made on another text than the stored one can't be replayed on it.
@@ -145,10 +152,10 @@ export async function readDraft(fileId: string) {
   // A tab can stay open past the sweep that runs when drafts first open.
   if (Date.now() - found.edits.savedAt > KEEP_MS) {
     // Only the write read here: an editor may have written fresh edits since.
-    await dropDraft(fileId, found.edits.id, found.edits.savedAt);
+    await dropDraft(fileId, found.edits.id, found.edits.write);
     return null;
   }
   const { revision, base } = found.base;
-  const { id, changes, savedAt } = found.edits;
-  return { id, revision, base, changes, savedAt } satisfies TextDraft;
+  const { id, write, changes, savedAt } = found.edits;
+  return { id, write, revision, base, changes, savedAt } satisfies TextDraft;
 }

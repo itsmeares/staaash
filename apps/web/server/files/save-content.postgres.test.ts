@@ -166,6 +166,50 @@ it("makes no new file when the file left its name before the save landed", async
   expect(await onDisk(file.id)).toBe("first\n");
 });
 
+it("points a stale save at where the file went when another file took its name", async () => {
+  const owner = await drive();
+  const moved = await db.folder.create({
+    data: { ownerUserId: owner.id, parentId: owner.root.id, name: "Moved" },
+  });
+  // Read as Files/notes.txt; then it moved and another file took the name.
+  const file = await owner.place(
+    "notes.txt",
+    "first\n",
+    moved.id,
+    `files/${owner.id}/Moved`,
+  );
+  const other = await owner.place("notes.txt", "other\n");
+  const save = () =>
+    service.uploadFiles({
+      ...owner.actor,
+      folderId: owner.root.id,
+      idempotencyKey: randomUUID(),
+      items: [
+        {
+          clientKey: "save",
+          originalName: "notes.txt",
+          conflictStrategy: "replace",
+          ifFileId: file.id,
+          ifRevision: file.storageRevision,
+          replaceOnly: true,
+          file: new File(["edited\n"], "notes.txt"),
+        },
+      ],
+    });
+
+  await expect(save()).rejects.toMatchObject({
+    code: "REVISION_MISMATCH",
+    details: { parentId: moved.id },
+  });
+  await db.file.update({
+    where: { id: file.id },
+    data: { deletedAt: new Date() },
+  });
+  await expect(save()).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
+  expect(await onDisk(other.id)).toBe("other\n");
+  expect(await onDisk(file.id)).toBe("first\n");
+});
+
 it("hides where the file went when it moved into a closed Locked", async () => {
   const owner = await drive();
   expect((await owner.post("/api/locked/pin", { pin: "246810" })).status).toBe(

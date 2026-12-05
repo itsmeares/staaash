@@ -6573,7 +6573,12 @@ export const createFilesService = ({
                 parentId: targetFolder.id,
                 name: normalizedName,
               });
-              if (item.replaceOnly && activeConflict?.kind !== "file") {
+              // Another file holding the name means the target left it too.
+              if (
+                item.replaceOnly &&
+                (activeConflict?.kind !== "file" ||
+                  activeConflict.item.id !== item.ifFileId)
+              ) {
                 await throwReplaceTargetGone(
                   activeRepo,
                   { actorRole, actorUserId, lockedOpen },
