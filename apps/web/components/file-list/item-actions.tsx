@@ -2,6 +2,7 @@ import {
   ClipboardCopy,
   Download,
   ExternalLink,
+  FilePen,
   FolderInput,
   Heart,
   HeartOff,
@@ -24,6 +25,8 @@ import { copyText } from "@/lib/clipboard";
 
 export type ItemActionHandlers = {
   open?: () => void;
+  /** Text files the editor can open. */
+  edit?: () => void;
   /** "Open" by default; "Download" for files with no viewer. */
   openLabel?: string;
   share?: { manage: boolean; run: () => void };
@@ -76,6 +79,12 @@ export function buildItemActions({
           label: handlers.openLabel ?? "Open",
           shortcut: "↵",
           onSelect: handlers.open,
+        },
+        {
+          hidden: !handlers.edit || bulk,
+          icon: <FilePen className={icon} />,
+          label: "Edit",
+          onSelect: handlers.edit,
         },
         {
           hidden: !handlers.share || bulk,

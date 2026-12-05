@@ -696,6 +696,48 @@ const content = fileBytes(
   "content",
   "The file inline, or its browser-friendly preview. Supports Range. The original bytes carry the storageRevision as their ETag.",
 );
+const saveContent = createRoute({
+  method: "post",
+  path: "/api/files/files/{fileId}/content",
+  tags: ["Files"],
+  summary:
+    "Replace a file's content with the request body, as after editing it. The file keeps its id, name and place, and its old content stays as an older version. If the file changed, moved or was renamed since `ifRevision`, nothing is saved: 409 REVISION_MISMATCH with its current state in `details`. Send an Idempotency-Key.",
+  middleware: [
+    requireUser,
+    bodyLimit({
+      maxSize: DIRECT_UPLOAD_MAX_REQUEST_BYTES,
+      onError: () => {
+        throw httpError(
+          413,
+          "UPLOAD_REQUEST_TOO_LARGE",
+          DIRECT_UPLOAD_REQUEST_TOO_LARGE_MESSAGE,
+        );
+      },
+    }),
+    storageMutation((key) => `${key}:0`),
+  ],
+  request: {
+    params: FileParams,
+    query: z.object({
+      ifRevision: z.coerce.number().int().min(0).openapi({
+        description: "The storageRevision of the content that was edited.",
+      }),
+    }),
+    body: {
+      required: true,
+      content: {
+        "application/octet-stream": {
+          schema: { type: "string", format: "binary" },
+        },
+      },
+    },
+  },
+  responses: {
+    200: json(z.object({ file: FileSchema }), "Saved."),
+    413: { description: "Too large for a single request." },
+    ...errorResponses,
+  },
+});
 const thumbnail = fileBytes("thumbnail", "A small image of the file.");
 const preview = createRoute({
   method: "get",
@@ -817,6 +859,7 @@ const findOwnFile = async (actor: FilesActor, fileId: string) => {
       ownerUserId: true,
       mimeType: true,
       originalName: true,
+      folderId: true,
       folder: { select: { locked: true } },
     },
   });
@@ -1388,6 +1431,35 @@ export const filesRoutes = router()
         createInlineContentResponse({ request: c.req.raw, file }),
     }),
   )
+  .openapi(saveContent, async (c) => {
+    const actor = actorOf(c.var.session);
+    const { fileId } = c.req.valid("param");
+    const file = await findOwnFile(actor, fileId);
+    const result = await filesService.uploadFiles({
+      ...actor,
+      folderId: file.folderId,
+      items: [
+        {
+          clientKey: "save",
+          originalName: file.originalName,
+          conflictStrategy: "replace",
+          ifFileId: fileId,
+          ifRevision: c.req.valid("query").ifRevision,
+          replaceOnly: true,
+          clientModifiedAt: new Date(),
+          file: new File([await c.req.raw.arrayBuffer()], file.originalName, {
+            type: file.mimeType,
+          }),
+        },
+      ],
+      signal: c.req.raw.signal,
+      idempotencyKey: c.var.idempotencyKey,
+    });
+    const saved = result.uploadedFiles[0];
+    if (!saved) throw new FilesError("FILE_NOT_FOUND");
+    await recordFileAccessBestEffort({ ...actor, fileId, action: "edited" });
+    return c.json({ file: saved }, 200);
+  })
   .openapi(thumbnail, (c) =>
     respondWithPrivateFile({
       session: c.var.session,

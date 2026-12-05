@@ -57,7 +57,8 @@ export type RecentAction =
   | "moved"
   | "downloaded"
   | "trashed"
-  | "restored";
+  | "restored"
+  | "edited";
 
 export type RecentRetrievalItem = RetrievalItem & {
   lastInteractedAt: Date;

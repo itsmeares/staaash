@@ -2,44 +2,54 @@ import {
   ArrowDownToLine,
   ArrowUpToLine,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
+  PencilLine,
   RefreshCw,
   Search,
   WrapText,
-  X,
 } from "lucide-react";
 import {
   lazy,
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type RefObject,
 } from "react";
 
 import { Button } from "@staaash/ui/components/button";
-import { Input } from "@staaash/ui/components/input";
 import { Tabs, TabsList, TabsTab } from "@staaash/ui/components/tabs";
+import { toast } from "@staaash/ui/components/toast";
 import { copyText } from "@/lib/clipboard";
 import { formatBytes } from "@/lib/format-bytes";
-import type { CodeViewHandle, FindResult } from "./code-view";
+import type { CodeViewHandle } from "./code-view";
+import { readDraft } from "./text-drafts";
+import {
+  EDIT_MAX_BYTES,
+  FORMATTED_MAX_BYTES,
+  isCsvName,
+  isMarkdownName,
+} from "./text-editing";
+import { FindField, useFindShortcut } from "./text-find";
+import {
+  readTextToEdit,
+  type EditStart,
+  type TextEditOptions,
+} from "./text-requests";
 
 // Only text files pay for the viewer, and only markdown for the renderer.
 const CodeView = lazy(() => import("./code-view"));
 const MarkdownView = lazy(() => import("./markdown-view"));
-
-const isMarkdown = (name: string) => /\.(md|markdown|mdown)$/i.test(name);
+const CsvTable = lazy(() => import("./csv-table"));
+const TextEditor = lazy(() => import("./text-editor"));
 
 // The first part arrives in a few seconds on a slow phone link; more parts
 // load as the reader scrolls.
 const PART_BYTES = 4 * 1024 * 1024;
 // Past this the tab holds too much; the rest is a download away.
 const MAX_LOADED_BYTES = 64 * 1024 * 1024;
-// Reading markdown slows down faster than it grows: 3 s at 256 KB, 24 s at 1 MB.
-const FORMATTED_MAX_BYTES = 256 * 1024;
 
 const NEWLINE = 10;
 const RETURN = 13;
@@ -160,130 +170,101 @@ function CopyButton({ text }: { text: () => string }) {
   );
 }
 
-const NO_MATCHES: FindResult = { index: 0, total: 0, more: false };
-
-function findStatus({ index, total, more }: FindResult, partial: boolean) {
-  if (!total) return partial ? "Not in loaded text" : "No matches";
-  const count = `${total.toLocaleString()}${more ? "+" : ""}`;
-  return index ? `${index.toLocaleString()} of ${count}` : `${count} found`;
-}
-
-function FindField({
-  input,
-  view,
-  loaded,
-  partial,
-  onClose,
-}: {
-  input: RefObject<HTMLInputElement | null>;
-  view: RefObject<CodeViewHandle | null>;
-  /** Changes when a part is added, so the count is taken again. */
-  loaded: unknown;
-  /** Only part of the file is loaded, and find only sees that part. */
-  partial: boolean;
-  onClose: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [result, setResult] = useState(NO_MATCHES);
-  useEffect(() => {
-    const timer = setTimeout(
-      () => setResult(view.current?.find(query) ?? NO_MATCHES),
-      150,
-    );
-    return () => clearTimeout(timer);
-  }, [query, view]);
-  const latestQuery = useRef(query);
-  latestQuery.current = query;
-  useEffect(() => {
-    if (latestQuery.current)
-      setResult(view.current?.find(latestQuery.current, 0) ?? NO_MATCHES);
-  }, [loaded, view]);
-  const step = (direction: 1 | -1) =>
-    setResult(view.current?.find(query, direction) ?? result);
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
-      <Input
-        ref={input}
-        aria-label="Find in file"
-        autoFocus
-        className="max-w-64"
-        placeholder={partial ? "Find in loaded text" : "Find in file"}
-        size="sm"
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            step(event.shiftKey ? -1 : 1);
-          } else if (event.key === "Escape") {
-            // Handled here, so the viewer window stays open.
-            event.preventDefault();
-            onClose();
-          }
-        }}
-      />
-      <span
-        aria-live="polite"
-        className="min-w-16 px-1 whitespace-nowrap text-muted-foreground tabular-nums"
-      >
-        {query ? findStatus(result, partial) : ""}
-      </span>
-      <Button
-        aria-label="Previous match"
-        disabled={!result.total}
-        size="icon-sm"
-        variant="ghost-muted"
-        onClick={() => step(-1)}
-      >
-        <ChevronUp aria-hidden />
-      </Button>
-      <Button
-        aria-label="Next match"
-        disabled={!result.total}
-        size="icon-sm"
-        variant="ghost-muted"
-        onClick={() => step(1)}
-      >
-        <ChevronDown aria-hidden />
-      </Button>
-      <Button
-        aria-label="Close find"
-        size="icon-sm"
-        variant="ghost-muted"
-        onClick={onClose}
-      >
-        <X aria-hidden />
-      </Button>
-    </div>
-  );
-}
-
 const Note = ({ children }: { children: string }) => (
   <p className="m-0 p-6 text-muted-foreground">{children}</p>
 );
 
-/** Text files: a code view with line numbers; markdown opens formatted. */
+/**
+ * Text files: a code view with line numbers; markdown opens formatted and
+ * CSV as a table. With `edit`, the file can be edited and saved.
+ */
 export function TextFileViewer({
   contentHref,
   name,
+  edit,
 }: {
   contentHref: string;
   name: string;
+  edit?: TextEditOptions;
 }) {
   // The view and the loaded range belong to one file, so another file starts
   // a new viewer rather than reusing this one.
-  return <TextFile contentHref={contentHref} key={contentHref} name={name} />;
+  return (
+    <TextFile
+      contentHref={contentHref}
+      edit={edit}
+      key={contentHref}
+      name={name}
+    />
+  );
+}
+
+/** Reads the whole file and any draft of it, ready for the editor. */
+function useEditStart(
+  contentHref: string,
+  edit: TextEditOptions | undefined,
+  onDone: () => void,
+) {
+  const [editing, setEditing] = useState<EditStart | null>(null);
+  const [starting, setStarting] = useState(false);
+  const begin = async () => {
+    if (!edit || starting) return;
+    setStarting(true);
+    try {
+      const read = await readTextToEdit(contentHref);
+      if ("gone" in read) toast.error("This file is no longer here.");
+      else if ("reason" in read) toast.error(read.reason);
+      else
+        setEditing({
+          revision: read.revision,
+          base: read.text,
+          draft: edit.locked ? null : await readDraft(edit.fileId),
+        });
+    } catch {
+      toast.error("The file couldn't be opened for editing. Try again.");
+    } finally {
+      setStarting(false);
+    }
+  };
+  const asked = useRef(false);
+  const startOnOpen = useEffectEvent(() => {
+    if (!edit?.start || asked.current) return;
+    asked.current = true;
+    void begin();
+  });
+  // Only the first open asks; Edit in the toolbar asks after that.
+  useEffect(() => startOnOpen(), []);
+  const exit = () => {
+    setEditing(null);
+    onDone();
+  };
+  return { editing, starting, begin, exit };
 }
 
 function TextFile({
   contentHref,
   name,
+  edit,
 }: {
   contentHref: string;
   name: string;
+  edit?: TextEditOptions;
 }) {
   const [first, retry] = useFirstPart(contentHref);
+  // Back from the editor, the view reads the file again.
+  const session = useEditStart(contentHref, edit, retry);
+  if (edit && session.editing)
+    return (
+      <Suspense fallback={<Note>Loading…</Note>}>
+        <TextEditor
+          contentHref={contentHref}
+          edit={edit}
+          name={name}
+          start={session.editing}
+          onExit={session.exit}
+        />
+      </Suspense>
+    );
   if (first === "failed")
     return (
       <div className="flex flex-wrap items-center gap-2 p-6 text-muted-foreground">
@@ -299,7 +280,20 @@ function TextFile({
   // reach a view that is not there yet.
   return (
     <Suspense fallback={<Note>Loading…</Note>}>
-      <LoadedText contentHref={contentHref} first={first} name={name} />
+      <LoadedText
+        contentHref={contentHref}
+        editing={
+          edit
+            ? {
+                starting: session.starting,
+                tooLarge: first.size > EDIT_MAX_BYTES,
+                begin: () => void session.begin(),
+              }
+            : null
+        }
+        first={first}
+        name={name}
+      />
     </Suspense>
   );
 }
@@ -413,39 +407,6 @@ function useParts(
   };
 }
 
-// The browser's find only sees the lines on screen, so Ctrl+F opens ours.
-// Pressed again in our field, it reaches the browser.
-function useFindShortcut(
-  enabled: boolean,
-  root: RefObject<HTMLElement | null>,
-  input: RefObject<HTMLInputElement | null>,
-  open: () => void,
-) {
-  useEffect(() => {
-    if (!enabled) return;
-    const onKey = (event: KeyboardEvent) => {
-      const { target } = event;
-      const shortcut =
-        event.key === "f" &&
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        !event.shiftKey;
-      // Typing in another field on the page keeps the browser's find.
-      const otherField =
-        target instanceof HTMLElement &&
-        !root.current?.contains(target) &&
-        (target.isContentEditable || target.matches("input, textarea, select"));
-      if (!shortcut || otherField || target === input.current) return;
-      event.preventDefault();
-      open();
-      input.current?.focus();
-      input.current?.select();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [enabled, root, input, open]);
-}
-
 const STATUS_NOTES: Record<LoadStatus, string | null> = {
   idle: null,
   loading: "Loading more…",
@@ -492,7 +453,14 @@ function StatusBar({ parts }: { parts: ReturnType<typeof useParts> }) {
   );
 }
 
-/** Formatted or Source for markdown, or why only Source is offered. */
+/** Can be shown formatted: markdown up to its limit, and any CSV. */
+const hasFormatted = (name: string, size: number) =>
+  isCsvName(name) || (isMarkdownName(name) && size <= FORMATTED_MAX_BYTES);
+
+/**
+ * Formatted or Source for markdown, Table or Source for CSV, or why only
+ * Source is offered.
+ */
 function ShowAs({
   name,
   size,
@@ -504,8 +472,8 @@ function ShowAs({
   mode: Mode;
   onMode: (mode: Mode) => void;
 }) {
-  if (!isMarkdown(name)) return null;
-  if (size > FORMATTED_MAX_BYTES)
+  if (!isMarkdownName(name) && !isCsvName(name)) return null;
+  if (!hasFormatted(name, size))
     return <span className="truncate px-1">Too large to show formatted</span>;
   return (
     <Tabs
@@ -515,18 +483,28 @@ function ShowAs({
       }}
     >
       <TabsList aria-label="Show as" size="sm">
-        <TabsTab value="formatted">Formatted</TabsTab>
+        <TabsTab value="formatted">
+          {isCsvName(name) ? "Table" : "Formatted"}
+        </TabsTab>
         <TabsTab value="source">Source</TabsTab>
       </TabsList>
     </Tabs>
   );
 }
 
+type EditButton = {
+  starting: boolean;
+  /** Over the editor's limit: shown, but says why it can't be used. */
+  tooLarge: boolean;
+  begin: () => void;
+};
+
 type Mode = "formatted" | "source";
 
-/** Show as, Find, Wrap and Copy; the find field takes Show as's place. */
+/** Show as, Find, Wrap, Copy and Edit; the find field takes Show as's place. */
 function Toolbar({
   copy,
+  editing,
   find,
   mode,
   name,
@@ -537,6 +515,7 @@ function Toolbar({
   onWrap,
 }: {
   copy: () => string;
+  editing: EditButton | null;
   find: Parameters<typeof FindField>[0] | null;
   mode: Mode;
   name: string;
@@ -581,23 +560,59 @@ function Toolbar({
         </Button>
       ) : null}
       <CopyButton text={copy} />
+      {editing ? (
+        <Button
+          disabled={editing.tooLarge}
+          loading={editing.starting}
+          size="sm"
+          title={
+            editing.tooLarge
+              ? "Files over 16 MB can't be edited here"
+              : undefined
+          }
+          variant="outline"
+          onClick={editing.begin}
+        >
+          <PencilLine aria-hidden />
+          Edit
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Markdown as a page, or a CSV file as a table. */
+function Formatted({
+  name,
+  text,
+  partial,
+}: {
+  name: string;
+  text: string;
+  partial: boolean;
+}) {
+  if (isCsvName(name))
+    return <CsvTable name={name} partial={partial} text={text} />;
+  return (
+    <div className="min-h-0 flex-1 overflow-auto">
+      <MarkdownView text={text} />
     </div>
   );
 }
 
 function LoadedText({
   contentHref,
+  editing,
   first,
   name,
 }: {
   contentHref: string;
+  editing: EditButton | null;
   first: Part;
   name: string;
 }) {
   const [mode, setMode] = useState<Mode>(
-    isMarkdown(name) && first.size <= FORMATTED_MAX_BYTES
-      ? "formatted"
-      : "source",
+    hasFormatted(name, first.size) ? "formatted" : "source",
   );
   const [wrap, setWrap] = useState(true);
   const [finding, setFinding] = useState(false);
@@ -618,6 +633,7 @@ function LoadedText({
     <div ref={root} className="flex min-h-0 w-full flex-col" data-text-viewer>
       <Toolbar
         copy={() => view.current?.text() ?? first.text}
+        editing={editing}
         find={
           finding && source
             ? {
@@ -647,9 +663,7 @@ function LoadedText({
             onNearEdge={parts.onNearEdge}
           />
         ) : (
-          <div className="min-h-0 flex-1 overflow-auto">
-            <MarkdownView text={first.text} />
-          </div>
+          <Formatted name={name} partial={!parts.whole} text={first.text} />
         )}
       </div>
       {parts.whole ? null : <StatusBar parts={parts} />}

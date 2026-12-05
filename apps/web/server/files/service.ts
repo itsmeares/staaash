@@ -573,6 +573,16 @@ const FOLDER_CREATE_GROUP_LIMIT = 100;
 const uploadCreateFileId = (ownerUserId: string, idempotencyKey: string) =>
   deterministicUuid(`upload-create:${ownerUserId}:${idempotencyKey}`);
 
+/** A save of a file that moved, was renamed or went away since it was read. */
+const throwReplaceTargetGone = async (
+  repo: FilesRepository,
+  fileId: string | undefined,
+): Promise<never> => {
+  const current = fileId ? await repo.findFileById(fileId) : null;
+  if (!current) throw new FilesError("FILE_NOT_FOUND");
+  throw new RevisionConflictError(conflictDetails(current));
+};
+
 // A group splits where two names might be one file on a disk that ignores
 // case, the rule safe renames follow too.
 const uploadGroupNameKey = (name: string) => name.toLowerCase();
@@ -6560,6 +6570,9 @@ export const createFilesService = ({
                 parentId: targetFolder.id,
                 name: normalizedName,
               });
+              if (item.replaceOnly && activeConflict?.kind !== "file") {
+                await throwReplaceTargetGone(activeRepo, item.ifFileId);
+              }
 
               let finalName = normalizedName;
 
