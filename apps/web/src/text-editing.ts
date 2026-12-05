@@ -64,27 +64,15 @@ export const isCsvName = (name: string) => /\.(csv|tsv)$/i.test(name);
 export type CsvTable = { rows: string[][]; truncated: boolean };
 
 /**
- * A file whose first line has more semicolons than commas uses semicolons,
- * as spreadsheets in many countries save it.
+ * A file whose first record has more fields split on semicolons than on
+ * commas uses semicolons, as spreadsheets in many countries save it.
  */
-function separatorOf(text: string, name: string) {
+function separatorOf(text: string, name: string, start: number) {
   if (/\.tsv$/i.test(name)) return "\t";
-  // Quoted fields don't count, and may hold line breaks of the first record.
-  // As in readRow, only a quote that starts a field opens one.
-  const counts = { ";": 0, ",": 0 };
-  const start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
-  let at = start;
-  while (at < text.length) {
-    const char = text[at]!;
-    if (char === "\n" || char === "\r") break;
-    if (char === '"' && (at === start || text[at - 1]! in counts))
-      at = readQuoted(text, at).end;
-    else {
-      if (char in counts) counts[char as keyof typeof counts]++;
-      at++;
-    }
-  }
-  return counts[";"] > counts[","] ? ";" : ",";
+  // Read the first record the way the table will, once per separator.
+  const fields = (separator: string) =>
+    readRow(text, start, separator).row.length;
+  return fields(";") > fields(",") ? ";" : ",";
 }
 
 /** A quoted field read from its opening quote, and where it ends. */
@@ -134,9 +122,9 @@ export function parseCsv(
   name: string,
   maxRows: number,
 ): CsvTable {
-  const separator = separatorOf(text, name);
-  const rows: string[][] = [];
   let at = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const separator = separatorOf(text, name, at);
+  const rows: string[][] = [];
   while (at < text.length) {
     if (rows.length === maxRows) return { rows, truncated: true };
     const read = readRow(text, at, separator);

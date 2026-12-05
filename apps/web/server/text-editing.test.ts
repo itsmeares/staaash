@@ -94,6 +94,11 @@ describe("parseCsv", () => {
       "c",
       "d,e",
     ]);
+    expect(parseCsv('size;5," wide;note\n1;2;3', "a.csv", 10).rows[0]).toEqual([
+      "size",
+      '5," wide',
+      "note",
+    ]);
   });
 
   it("ignores separators inside quotes when picking one", () => {

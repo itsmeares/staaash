@@ -138,7 +138,8 @@ export async function readDraft(fileId: string) {
   if (!found?.base || found.edits?.id !== found.base.id) return null;
   // A tab can stay open past the sweep that runs when drafts first open.
   if (Date.now() - found.edits.savedAt > KEEP_MS) {
-    await dropDraft(fileId);
+    // By id: another tab may have written a fresh draft since the read.
+    await dropDraft(fileId, found.edits.id);
     return null;
   }
   const { revision, base } = found.base;
