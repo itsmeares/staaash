@@ -51,10 +51,13 @@ const fakeLibraw = ({
   cameraJpeg,
   decodes,
   killed = false,
+  error = "Cannot open source.nef: Unsupported file format or not RAW file",
 }: {
-  cameraJpeg: { width: number; height: number } | null;
+  cameraJpeg: { width: number; height: number } | "broken" | null;
   decodes: boolean;
   killed?: boolean;
+  /** What dcraw_emu prints when it fails. */
+  error?: string;
 }) => {
   const sizes = new Map<string, { width: number; height: number }>();
   mocks.runProcess.mockImplementation(
@@ -62,7 +65,7 @@ const fakeLibraw = ({
       if (command === "simple_dcraw" && cameraJpeg) {
         const thumb = `${args[1]}.thumb.jpg`;
         await writeFile(thumb, "camera jpeg");
-        sizes.set(thumb, cameraJpeg);
+        if (cameraJpeg !== "broken") sizes.set(thumb, cameraJpeg);
       }
       if (command === "simple_dcraw" && args[1]) {
         sourceBytes.push(await readFile(args[1], "utf8"));
@@ -72,19 +75,25 @@ const fakeLibraw = ({
       }
       const ok = command === "simple_dcraw" ? Boolean(cameraJpeg) : decodes;
       return {
-        code: ok ? 0 : killed ? null : 1,
+        // simple_dcraw exits 0 even when it fails.
+        code: ok || command === "simple_dcraw" ? 0 : killed ? null : 2,
         stdout: Buffer.alloc(0),
-        stderr: "",
+        stderr: ok || command === "simple_dcraw" ? "" : error,
         cut: false,
       };
     },
   );
-  mocks.runFfprobe.mockImplementation(async (picture: string) => ({
-    streams: [
-      { codec_type: "video", codec_name: "mjpeg", ...sizes.get(picture) },
-    ],
-    format: {},
-  }));
+  mocks.runFfprobe.mockImplementation(async (picture: string) => {
+    if (!sizes.has(picture) && !picture.endsWith(".tiff")) {
+      throw new Error("ffprobe failed");
+    }
+    return {
+      streams: [
+        { codec_type: "video", codec_name: "mjpeg", ...sizes.get(picture) },
+      ],
+      format: {},
+    };
+  });
 };
 
 describe("reading a camera RAW photo", () => {
@@ -172,6 +181,33 @@ describe("reading a camera RAW photo", () => {
     });
 
     await expect(read()).rejects.toThrow("LibRaw stopped");
+    await expectOnlyTheOriginal();
+  });
+
+  it("decodes the sensor data when the camera's JPEG is unreadable", async () => {
+    fakeLibraw({ cameraJpeg: "broken", decodes: true });
+
+    expect((await read()).name).toBe("decoded.tiff");
+    await expectOnlyTheOriginal();
+  });
+
+  it("does not keep an unreadable camera JPEG when decoding fails", async () => {
+    fakeLibraw({ cameraJpeg: "broken", decodes: false });
+
+    await expect(read()).rejects.toBeInstanceOf(RawUnreadableError);
+    await expectOnlyTheOriginal();
+  });
+
+  it("retries when LibRaw cannot write its picture", async () => {
+    fakeLibraw({
+      cameraJpeg: null,
+      decodes: false,
+      error: "Cannot write decoded.tiff: Unknown error code",
+    });
+
+    const failure = read();
+    await expect(failure).rejects.toThrow("Cannot write");
+    await expect(failure).rejects.not.toBeInstanceOf(RawUnreadableError);
     await expectOnlyTheOriginal();
   });
 

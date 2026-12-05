@@ -88,14 +88,19 @@ const longEdge = async (picture: string, signal: AbortSignal) => {
   return Math.max(video?.width ?? 0, video?.height ?? 0);
 };
 
-/** The exit code, or null when the tool was killed, for example for memory. */
-const libraw = async (command: string, args: string[], signal: AbortSignal) =>
-  (
-    await runProcess(command, args, {
-      signal,
-      timeoutMs: RAW_TIMEOUT_MS,
-    })
-  ).code;
+/**
+ * The exit code, or null when the tool was killed, for example for memory,
+ * and what it printed. simple_dcraw exits 0 even when it fails.
+ */
+const libraw = (command: string, args: string[], signal: AbortSignal) =>
+  runProcess(command, args, { signal, timeoutMs: RAW_TIMEOUT_MS });
+
+/**
+ * LibRaw's words when the file's bytes are the problem. A failed write
+ * ("Cannot write"), a missing file or memory exit with the same code, so
+ * they stay retryable.
+ */
+const UNREADABLE_RAW = /Unsupported file format|Data error/;
 
 /**
  * Runs `use` with a picture FFmpeg can read for a camera RAW file: the JPEG
@@ -125,31 +130,39 @@ export const withRawPicture = async <T>(
 
     // LibRaw names it source.<ext>.thumb.jpg, or .ppm for a bitmap thumbnail.
     const extracted = await libraw("simple_dcraw", ["-e", source], signal);
-    if (extracted === null) throw new RawStoppedError();
+    if (extracted.code === null) throw new RawStoppedError();
     const thumbName = (await readdir(folder)).find((name) =>
       name.startsWith(`${path.basename(source)}.thumb.`),
     );
-    const cameraJpeg = thumbName ? path.join(folder, thumbName) : null;
-    if (
-      cameraJpeg &&
-      (await longEdge(cameraJpeg, signal)) >= MIN_CAMERA_JPEG_EDGE
-    ) {
+    const thumb = thumbName ? path.join(folder, thumbName) : null;
+    // A camera JPEG FFmpeg cannot read is skipped; the sensor data may decode.
+    const cameraEdge = thumb
+      ? await longEdge(thumb, signal).catch(() => {
+          signal.throwIfAborted();
+          return 0;
+        })
+      : 0;
+    const cameraJpeg = cameraEdge > 0 ? thumb : null;
+    if (cameraJpeg && cameraEdge >= MIN_CAMERA_JPEG_EDGE) {
       return await use(cameraJpeg);
     }
 
     const decoded = path.join(folder, "decoded.tiff");
     // -h half size, -w the camera's white balance, -T a TIFF, -Z the output.
-    const decodedCode = await libraw(
+    const decodedRun = await libraw(
       "dcraw_emu",
       ["-h", "-w", "-T", "-Z", decoded, source],
       signal,
     );
-    if (decodedCode === null) throw new RawStoppedError();
-    if (decodedCode === 0) return await use(decoded);
+    if (decodedRun.code === null) throw new RawStoppedError();
+    if (decodedRun.code === 0) return await use(decoded);
     if (cameraJpeg) return await use(cameraJpeg);
-    throw new RawUnreadableError(
-      "LibRaw cannot read this RAW file. A newer LibRaw may support this camera.",
-    );
+    if (UNREADABLE_RAW.test(decodedRun.stderr)) {
+      throw new RawUnreadableError(
+        "LibRaw cannot read this RAW file. A newer LibRaw may support this camera.",
+      );
+    }
+    throw new Error(`LibRaw failed: ${decodedRun.stderr.trim()}`);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
