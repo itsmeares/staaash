@@ -147,14 +147,15 @@ test("files rows move focus with keyboard and open selected item", async ({
   expect(new URL(page.url()).pathname).toBe("/files");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
-  const fileRow = list.locator('[data-list-item="e2e-share-file"]');
+  const fileRow = list
+    .locator("[data-list-item]")
+    .filter({ hasText: "shared-preview.png" });
+  const fileId = await fileRow.getAttribute("data-list-item");
   await fileRow.click();
   await expect(fileRow).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
 
-  await page.waitForURL(/\/files\/view\/e2e-share-file/, {
-    timeout: 10_000,
-  });
+  await page.waitForURL(`**/files/view/${fileId}`, { timeout: 10_000 });
 });
 
 test("share dialog traps focus and returns focus on Escape", async ({

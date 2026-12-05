@@ -1,75 +1,42 @@
 import { readFileSync } from "node:fs";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
+type Account = { identifier: string; password: string };
 type BootstrapState = {
-  ownerIdentifier?: string;
-  ownerPassword?: string;
-  memberIdentifier?: string;
-  memberPassword?: string;
-  onboardingIdentifier?: string;
-  onboardingPassword?: string;
-  shareUrl?: string;
+  owners: Account[];
+  members: Account[];
+  onboarding: Account;
+  shareUrl: string;
 };
 
-let bootstrapState: BootstrapState | null | undefined;
+let bootstrapState: BootstrapState | undefined;
 
-const readBootstrapState = () => {
-  if (bootstrapState !== undefined) {
-    return bootstrapState;
+const readBootstrapState = () =>
+  (bootstrapState ??= JSON.parse(
+    readFileSync(process.env.STAAASH_E2E_STATE_FILE ?? "", "utf8"),
+  ) as BootstrapState);
+
+/** Tests running at the same time get different accounts, never the same one. */
+const workerAccount = (accounts: Account[]) => {
+  const { parallelIndex } = test.info();
+  const account = accounts[parallelIndex];
+  if (!account) {
+    throw new Error(
+      `No E2E account for worker ${parallelIndex}. Seed as many as STAAASH_E2E_WORKERS.`,
+    );
   }
-
-  try {
-    bootstrapState = JSON.parse(
-      readFileSync(process.env.STAAASH_E2E_STATE_FILE ?? "", "utf8"),
-    ) as BootstrapState;
-  } catch {
-    bootstrapState = null;
-  }
-
-  return bootstrapState;
+  return account;
 };
 
-const getRequiredValue = (name: string, fallback?: string) => {
-  const value = process.env[name]?.trim() || fallback?.trim();
-  if (!value) throw new Error(`Missing required E2E value: ${name}`);
-  return value;
-};
+export const getOwnerCredentials = () =>
+  workerAccount(readBootstrapState().owners);
 
-export const getOwnerCredentials = () => ({
-  identifier: getRequiredValue(
-    "STAAASH_E2E_OWNER_IDENTIFIER",
-    readBootstrapState()?.ownerIdentifier,
-  ),
-  password: getRequiredValue(
-    "STAAASH_E2E_OWNER_PASSWORD",
-    readBootstrapState()?.ownerPassword,
-  ),
-});
+export const getMemberCredentials = () =>
+  workerAccount(readBootstrapState().members);
 
-export const getMemberCredentials = () => ({
-  identifier: getRequiredValue(
-    "STAAASH_E2E_MEMBER_IDENTIFIER",
-    readBootstrapState()?.memberIdentifier,
-  ),
-  password: getRequiredValue(
-    "STAAASH_E2E_MEMBER_PASSWORD",
-    readBootstrapState()?.memberPassword,
-  ),
-});
+export const getOnboardingCredentials = () => readBootstrapState().onboarding;
 
-export const getOnboardingCredentials = () => ({
-  identifier: getRequiredValue(
-    "STAAASH_E2E_ONBOARDING_IDENTIFIER",
-    readBootstrapState()?.onboardingIdentifier,
-  ),
-  password: getRequiredValue(
-    "STAAASH_E2E_ONBOARDING_PASSWORD",
-    readBootstrapState()?.onboardingPassword,
-  ),
-});
-
-export const getShareUrl = () =>
-  getRequiredValue("STAAASH_E2E_SHARE_URL", readBootstrapState()?.shareUrl);
+export const getShareUrl = () => readBootstrapState().shareUrl;
 
 export const signIn = async (
   page: Page,

@@ -1,4 +1,4 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 import { useMediaQuery } from "@/src/workspace/use-media-query";
 import {
   useEffect,
@@ -36,6 +36,26 @@ const rowHeight = (
   return tiles ? cardWidth + GAP : cardWidth * 0.75 + 76;
 };
 
+/** The cells the mounted rows hold, and where the first row starts. */
+const mountedCells = (rows: VirtualItem[], columns: number, cells: number) => ({
+  first: (rows[0]?.index ?? 0) * columns,
+  last: Math.min(cells, ((rows.at(-1)?.index ?? -1) + 1) * columns),
+  top: rows[0]?.start ?? 0,
+});
+
+/** Leading cells come first, then items, each keyed by its item. */
+const cellAt = <T extends { id: string }>(
+  cell: number,
+  leading: ReactNode[],
+  items: T[],
+  renderItem: (item: T, index: number) => ReactNode,
+) => {
+  const index = cell - leading.length;
+  return index < 0
+    ? { key: `leading-${cell}`, node: leading[cell] }
+    : { key: items[index]!.id, node: renderItem(items[index]!, index) };
+};
+
 /**
  * Only the rows near the screen are mounted. Rows scroll with the workspace
  * page, and a grid row holds as many cards as fit across.
@@ -65,11 +85,12 @@ function VirtualRows<T extends { id: string }>({
   // are mounted only near the screen like items, however many there are.
   const leadingCells = leading.length;
   const cells = leadingCells + items.length;
+  const gap = grid ? GAP : 1;
   const virtualizer = useVirtualizer({
     count: Math.ceil(cells / columns),
     getScrollElement: () => scroller,
-    estimateSize: () =>
-      rowHeight(width, columns, grid, tiles, mobile) + (grid ? GAP : 1),
+    estimateSize: () => rowHeight(width, columns, grid, tiles, mobile) + gap,
+    measureElement: (element) => element.getBoundingClientRect().height + gap,
     overscan: 6,
     scrollMargin: offset,
   });
@@ -98,9 +119,8 @@ function VirtualRows<T extends { id: string }>({
     [virtualizer, width, grid, tiles, mobile],
   );
 
-  const rows = virtualizer.getVirtualItems();
-  const lastCell = Math.min(cells, ((rows.at(-1)?.index ?? -1) + 1) * columns);
-  const lastItem = items[lastCell - leadingCells - 1];
+  const mounted = mountedCells(virtualizer.getVirtualItems(), columns, cells);
+  const lastItem = items[mounted.last - leadingCells - 1];
   useEffect(() => {
     if (lastItem) browse?.(lastItem.id);
   }, [lastItem, browse]);
@@ -128,33 +148,38 @@ function VirtualRows<T extends { id: string }>({
       className="relative"
       style={{ height: virtualizer.getTotalSize() }}
     >
-      {rows.map((row) => {
-        const first = row.index * columns;
-        const slots = Array.from(
-          { length: Math.min(columns, cells - first) },
-          (_, slot) => first + slot,
-        );
-        return (
-          <div
-            className={layoutFor(grid, tiles)}
-            data-index={row.index}
-            key={row.key}
-            ref={virtualizer.measureElement}
-            style={{
-              position: "absolute",
-              insetInline: 0,
-              top: row.start - offset,
-              paddingBottom: grid ? GAP : 1,
-            }}
-          >
-            {slots.map((cell) => {
-              if (cell < leadingCells) return leading[cell];
-              const index = cell - leadingCells;
-              return renderItem(items[index]!, index);
-            })}
-          </div>
-        );
-      })}
+      {/* Every mounted cell sits in one grid, keyed by its item. A change
+          above an item then moves it instead of mounting it again, which
+          would close its open menu and drop its focus. */}
+      <div
+        className="grid"
+        style={{
+          position: "absolute",
+          insetInline: 0,
+          gap,
+          top: mounted.top - offset,
+          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+        }}
+      >
+        {Array.from({ length: mounted.last - mounted.first }, (_, slot) => {
+          const cell = mounted.first + slot;
+          const { key, node } = cellAt(cell, leading, items, renderItem);
+          return (
+            <div
+              className="grid"
+              data-index={Math.floor(cell / columns)}
+              key={key}
+              // A grid row is as tall as its tallest cell, so the first
+              // cell's height measures the whole row.
+              ref={
+                cell % columns === 0 ? virtualizer.measureElement : undefined
+              }
+            >
+              {node}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
