@@ -173,6 +173,19 @@ describe("reading a camera RAW photo", () => {
     await expectOnlyTheOriginal();
   });
 
+  it("stops a copy when its job is stopped", async () => {
+    mocks.linkFails = true;
+    fakeLibraw({ cameraJpeg: { width: 6016, height: 4016 }, decodes: true });
+    const stopped = new AbortController();
+    stopped.abort();
+
+    await expect(
+      withRawPicture(original, tmpRoot, stopped.signal, async () => "used"),
+    ).rejects.toThrow();
+    expect(mocks.runProcess).not.toHaveBeenCalled();
+    await expectOnlyTheOriginal();
+  });
+
   it("retries a killed decode instead of keeping the small JPEG", async () => {
     fakeLibraw({
       cameraJpeg: { width: 800, height: 600 },

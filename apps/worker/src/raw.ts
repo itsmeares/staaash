@@ -1,14 +1,7 @@
 import path from "node:path";
-import {
-  constants,
-  copyFile,
-  link,
-  mkdir,
-  mkdtemp,
-  readdir,
-  rm,
-  stat,
-} from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { link, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 
 import { runFfprobe } from "./ffmpeg.js";
 import { runProcess } from "./process.js";
@@ -123,7 +116,10 @@ export const withRawPicture = async <T>(
       `source${path.extname(inputPath).toLowerCase()}`,
     );
     await link(inputPath, source).catch(() =>
-      copyFile(inputPath, source, constants.COPYFILE_FICLONE),
+      // The copy stops with its job, so no folder outlives the job's limit.
+      pipeline(createReadStream(inputPath), createWriteStream(source), {
+        signal,
+      }),
     );
 
     // LibRaw names it source.<ext>.thumb.jpg, or .ppm for a bitmap thumbnail.
