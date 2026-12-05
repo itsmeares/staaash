@@ -235,8 +235,16 @@ export const lockedService = {
   /** A click or key press keeps Locked open; a page left alone does not. */
   async touch(session: Session, now = new Date()) {
     if (!isLockedOpen(session, now)) return null;
-    await openFor(session.id, now);
-    return LOCKED_OPEN_MS;
+    // The session was read when the request came in. A Lock saved since
+    // then must win, so the update checks again instead of reopening.
+    const { count } = await getPrisma().session.updateMany({
+      where: { id: session.id, lockedUntil: { gt: now } },
+      data: {
+        lockedUntil: new Date(now.getTime() + LOCKED_OPEN_MS),
+        lockedResetUntil: null,
+      },
+    });
+    return count === 1 ? LOCKED_OPEN_MS : null;
   },
 
   async changePin(

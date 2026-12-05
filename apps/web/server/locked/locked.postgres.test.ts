@@ -473,6 +473,15 @@ it("closes after 15 quiet minutes, and a click keeps it open", async () => {
   ).toBeNull();
 });
 
+it("a click sent just before Lock does not reopen Locked", async () => {
+  const { session } = await lockedDrive();
+  const readBeforeLock = await session();
+  await lockedService.lock(await session());
+
+  expect(await lockedService.touch(readBeforeLock)).toBeNull();
+  expect(isLockedOpen(await session())).toBe(false);
+});
+
 it("moves into Locked with a new name, forgets links and favorites, and tells devices to keep their copy", async () => {
   const { user, root, lockedRoot, call, actor } = await lockedDrive();
   await placeFile(
