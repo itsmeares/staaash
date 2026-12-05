@@ -1,5 +1,7 @@
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { RegExpCursor } from "@codemirror/search";
 import {
+  type ChangeSet,
   Compartment,
   EditorState,
   RangeSetBuilder,
@@ -31,6 +33,10 @@ export type CodeViewHandle = {
    * or previous one; 0 only counts again.
    */
   find: (query: string, step?: 1 | -1 | 0) => FindResult;
+  focus: () => void;
+  /** The document as CodeMirror holds it, with "\n" breaks. */
+  doc: () => Text;
+  /** The text with the file's own line breaks. */
   text: () => string;
 };
 
@@ -54,6 +60,7 @@ const theme = EditorView.theme({
     lineHeight: "1.625",
   },
   ".cm-content": { padding: "12px 0" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
   ".cm-line": { padding: "0 16px" },
   "&.cm-numbered .cm-line": {
     position: "relative",
@@ -323,27 +330,46 @@ const findMarks = [
 const wrapping = new Compartment();
 const numbering = new Compartment();
 
-/** Read-only text with line numbers. Only the lines on screen are drawn. */
+// Read only, or the editor's keys and undo history.
+const access = (editable: boolean) =>
+  editable
+    ? [history(), keymap.of([...defaultKeymap, ...historyKeymap])]
+    : [
+        EditorState.readOnly.of(true),
+        EditorView.editable.of(false),
+        // Focusable, so keyboard scrolling and select all work.
+        EditorView.contentAttributes.of({ tabindex: "0" }),
+      ];
+
+/** Text with line numbers. Only the lines on screen are drawn. */
 export default function CodeView({
   ref,
   text,
   wrap,
   numbered,
   onNearEdge,
+  editable = false,
+  onEdit,
 }: {
   ref: Ref<CodeViewHandle>;
   text: string;
   wrap: boolean;
   numbered: boolean;
   /** Called while the reader is a few screens from the top or bottom. */
-  onNearEdge: (edge: "top" | "bottom") => void;
+  onNearEdge?: (edge: "top" | "bottom") => void;
+  /** Set once: another value needs a new view. */
+  editable?: boolean;
+  /** Each change the person makes, as CodeMirror changes. */
+  onEdit?: (changes: ChangeSet) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const nearEdge = useRef(onNearEdge);
   nearEdge.current = onNearEdge;
+  const edited = useRef(onEdit);
+  edited.current = onEdit;
   // The view is built once; later text and settings arrive as changes.
-  const initial = useRef({ text, numbered, wrap });
+  const initial = useRef({ text, numbered, wrap, editable });
   // CodeMirror keeps "\n" breaks, so Copy gives back the file's own. Any
   // part can be the first with a break, as after one very long line.
   const crlf = useRef(false);
@@ -354,8 +380,8 @@ export default function CodeView({
     const checkEdges = ({ scrollTop, scrollHeight, clientHeight }: Element) => {
       const margin = clientHeight * 4;
       if (scrollTop + clientHeight > scrollHeight - margin)
-        nearEdge.current("bottom");
-      if (scrollTop < margin) nearEdge.current("top");
+        nearEdge.current?.("bottom");
+      if (scrollTop < margin) nearEdge.current?.("top");
     };
     crlf.current = initial.current.text.includes("\r\n");
     const editor = new EditorView({
@@ -363,10 +389,8 @@ export default function CodeView({
       state: EditorState.create({
         doc: initial.current.text,
         extensions: [
-          EditorState.readOnly.of(true),
-          EditorView.editable.of(false),
-          // Focusable, so keyboard scrolling and select all work.
-          EditorView.contentAttributes.of({ tabindex: "0" }),
+          access(initial.current.editable),
+          EditorView.contentAttributes.of({ "aria-label": "File text" }),
           numbering.of(initial.current.numbered ? lineNumbers() : []),
           drawSelection(),
           findMarks,
@@ -386,7 +410,8 @@ export default function CodeView({
           // its height checks the edges. Only then: right after a load the
           // reader can still be at the bottom, and checking would load again.
           EditorView.updateListener.of(
-            ({ geometryChanged, view: { scrollDOM } }) => {
+            ({ geometryChanged, docChanged, changes, view: { scrollDOM } }) => {
+              if (docChanged) edited.current?.(changes);
               if (
                 geometryChanged &&
                 scrollDOM.scrollHeight <= scrollDOM.clientHeight
@@ -461,6 +486,8 @@ export default function CodeView({
       });
       return countMatches(doc, query, target.from);
     },
+    focus: () => view.current!.focus(),
+    doc: () => view.current!.state.doc,
     text: () =>
       view.current!.state.doc.sliceString(
         0,

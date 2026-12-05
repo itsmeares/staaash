@@ -26,6 +26,8 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     /** The file the Files viewer shows over the list. */
     viewerFileId?: string;
+    /** A new file, which its viewer opens in the editor. */
+    editFileId?: string;
   }
 }
 

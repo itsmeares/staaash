@@ -378,6 +378,7 @@ enum RecentAction {
   downloaded
   trashed
   restored
+  edited
 }
 
 model RecentFile {

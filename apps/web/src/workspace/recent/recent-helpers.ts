@@ -69,6 +69,7 @@ export const ACTION_LABELS: Record<RecentAction, string> = {
   downloaded: "Downloaded",
   trashed: "Trashed",
   restored: "Restored",
+  edited: "Edited",
 };
 
 /** A row of the activity list: one item, or a burst of them as one row. */

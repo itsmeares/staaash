@@ -5,6 +5,7 @@ import type { PreviewEnv } from "./state";
 import {
   type State,
   assertRoom,
+  fileOf,
   PreviewError,
   publicFile,
   rootOf,
@@ -15,6 +16,8 @@ import {
   destination,
   nameConflicts,
   nameSchema,
+  owned,
+  saveContent,
   type UploadConflict,
 } from "./mutations";
 
@@ -118,6 +121,19 @@ export function mountUploads(app: Hono<PreviewEnv>) {
         ),
       );
     return c.json({ uploadedFiles, failedFiles: [] }, 201);
+  });
+  app.post("/api/files/files/:id/content", async (c) => {
+    const state = c.var.state;
+    const file = owned(state, fileOf(state, c.req.param("id")));
+    const ifRevision = z.coerce
+      .number()
+      .int()
+      .min(0)
+      .parse(c.req.query("ifRevision"));
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    return c.json({
+      file: publicFile(saveContent(state, file, bytes, ifRevision)),
+    });
   });
   app.post("/api/uploads/sessions", async (c) => {
     const body = z

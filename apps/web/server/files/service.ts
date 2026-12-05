@@ -573,6 +573,19 @@ const FOLDER_CREATE_GROUP_LIMIT = 100;
 const uploadCreateFileId = (ownerUserId: string, idempotencyKey: string) =>
   deterministicUuid(`upload-create:${ownerUserId}:${idempotencyKey}`);
 
+/** A save of a file that moved, was renamed or went away since it was read. */
+const throwReplaceTargetGone = async (
+  repo: FilesRepository,
+  actor: FilesActor,
+  fileId: string | undefined,
+): Promise<never> => {
+  const current = fileId ? await repo.findFileById(fileId) : null;
+  if (!current || current.deletedAt) throw new FilesError("FILE_NOT_FOUND");
+  // Moved into a closed Locked meanwhile: its new name and place stay hidden.
+  assertFileAccess(actor, current);
+  throw new RevisionConflictError(conflictDetails(current));
+};
+
 // A group splits where two names might be one file on a disk that ignores
 // case, the rule safe renames follow too.
 const uploadGroupNameKey = (name: string) => name.toLowerCase();
@@ -6560,6 +6573,18 @@ export const createFilesService = ({
                 parentId: targetFolder.id,
                 name: normalizedName,
               });
+              // Another file holding the name means the target left it too.
+              if (
+                item.replaceOnly &&
+                (activeConflict?.kind !== "file" ||
+                  activeConflict.item.id !== item.ifFileId)
+              ) {
+                await throwReplaceTargetGone(
+                  activeRepo,
+                  { actorRole, actorUserId, lockedOpen },
+                  item.ifFileId,
+                );
+              }
 
               let finalName = normalizedName;
 
