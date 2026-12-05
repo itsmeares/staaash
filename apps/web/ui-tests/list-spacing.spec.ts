@@ -9,10 +9,14 @@ test("keeps list spacing when details opens and the window resizes", async ({
   const list = page.locator("[data-file-list]");
   const rows = list.locator("[data-index]");
   await expect(rows.first()).toBeVisible();
+  // Mounted rows sit in a grid inside the box sized for the whole list.
   const totalHeight = () =>
     rows
       .first()
-      .evaluate((row) => row.parentElement!.getBoundingClientRect().height);
+      .evaluate(
+        (row) =>
+          row.parentElement!.parentElement!.getBoundingClientRect().height,
+      );
   const count = Number(await list.getAttribute("aria-rowcount")) - 1;
   expect(count).toBeGreaterThan(20);
   await expect.poll(totalHeight).toBe(count * 45);

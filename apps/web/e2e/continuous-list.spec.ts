@@ -309,3 +309,53 @@ test("failed bulk link loading shows an error while the list is collapsed", asyn
       .filter({ hasText: /Failed to fetch|could not load|Load failed/ }),
   ).toBeVisible();
 });
+
+test("an open menu stays open when a new item lands above its row", async ({
+  page,
+}) => {
+  await signIn(page, getMemberCredentials());
+  const headers = {
+    Origin: new URL(page.url()).origin,
+    Accept: "application/json",
+  };
+  const created = await page.request.post("/api/files/folders", {
+    headers,
+    data: { name: `Open menu ${Date.now()}` },
+  });
+  expect(created.status()).toBe(201);
+  const { folder } = await created.json();
+  const form = new FormData();
+  form.append("files", new File(["kept"], "Kept.txt", { type: "text/plain" }));
+  form.append(
+    "manifest",
+    JSON.stringify([{ clientKey: "1", originalName: "Kept.txt" }]),
+  );
+  form.append("folderId", folder.id);
+  const upload = await page.request.post("/api/files/files", {
+    headers,
+    multipart: form,
+  });
+  expect(upload.status(), await upload.text()).toBe(201);
+
+  await page.goto(`/files/f/${folder.id}`);
+  await page.getByRole("button", { name: "Actions for Kept.txt" }).click();
+  const details = page.getByRole("menuitem", { name: "Details", exact: true });
+  await expect(details).toBeVisible();
+
+  // An upload that finishes reloads the list, and this name sorts above.
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: "Arrived later.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("later"),
+    });
+  await expect(
+    page.locator("[data-list-item]").filter({ hasText: "Arrived later.txt" }),
+  ).toBeVisible();
+  await details.click();
+  await expect(
+    page.getByRole("complementary", { name: "Details" }),
+  ).toBeVisible();
+});
