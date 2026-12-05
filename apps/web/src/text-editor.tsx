@@ -124,7 +124,8 @@ const savedAt = (time: number) =>
 type Opening =
   | { kind: "saved" }
   | { kind: "restore"; text: string; changes: ChangeSet }
-  | { kind: "compare"; text: string };
+  /** revision: the older file the draft was made on. */
+  | { kind: "compare"; text: string; revision: number };
 
 const openingText = (opening: Opening, start: EditStart) =>
   opening.kind === "restore" ? opening.text : start.base;
@@ -164,7 +165,7 @@ function DraftChoice({
     onChoose(
       current
         ? { kind: "restore", text, changes: ChangeSet.fromJSON(draft.changes) }
-        : { kind: "compare", text },
+        : { kind: "compare", text, revision: draft.revision },
     );
   };
   return (
@@ -293,7 +294,9 @@ function useEditSession({
   const session = useRef({
     base: start.base,
     baseDoc: null as Text | null,
-    revision: start.revision,
+    // Until the compare is settled, a draft keeps the older revision, so a
+    // reload offers the compare again instead of a plain restore.
+    revision: opening.kind === "compare" ? opening.revision : start.revision,
     /** Changes from base to the person's text; null when there are none. */
     changes: openingChanges(opening, start),
     /** Names this base in the draft store; a new base gets a new id. */
