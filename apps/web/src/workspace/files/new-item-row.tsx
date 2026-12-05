@@ -2,6 +2,7 @@ import { FileText, Folder } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { submitStorageMutationPost } from "@/src/storage-mutation-submit";
+import { resolveUploadMimeType } from "@staaash/config/media-types";
 import { uploadText } from "@/src/text-requests";
 import { Button } from "@staaash/ui/components/button";
 import {
@@ -58,6 +59,14 @@ function useCreateItem({ kind, parentId, onDone }: NewItemProps) {
           folderId: parentId,
           name: trimmed,
           text: "",
+          // The name's extension decides; one without, like README, still
+          // opens as the kind of file chosen.
+          mimeType:
+            resolveUploadMimeType("", trimmed) === "application/octet-stream"
+              ? kind === "markdown"
+                ? "text/markdown"
+                : "text/plain"
+              : "",
           conflict: "fail",
         });
         onDone({ kind: "file", id: file.id });

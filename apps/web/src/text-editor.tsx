@@ -315,6 +315,8 @@ function useEditSession({
   };
   // Only this editor's draft: another tab may keep its own of the file.
   const dropStored = async (id = session.current.draftId) => {
+    // A write queued after the delete would bring the draft back.
+    cancelDraft();
     await dropDraft(fileId, id);
     const opened = session.current.opened;
     // Only as read: a newer write from another tab stays.
@@ -385,7 +387,16 @@ function useEditSession({
     onShow(text);
   };
 
-  return { session, dirty, shown, markDirty, onEdit, dropStored, showSaved };
+  return {
+    session,
+    dirty,
+    shown,
+    markDirty,
+    onEdit,
+    scheduleDraft,
+    dropStored,
+    showSaved,
+  };
 }
 
 /** Folds edits made while a save ran into the ones it didn't save. */
@@ -451,9 +462,9 @@ function useSave({
     current.saving = true;
     setSaving(true);
     const result = await saveText(fileId, current.revision, text);
-    current.saving = false;
-    setSaving(false);
     if (result.kind !== "saved") {
+      current.saving = false;
+      setSaving(false);
       current.changes = mergeChanges(before, current.changes);
       if (result.kind === "failed") return void toast.error(result.message);
       return openConflict(() => handle.text(), folderAfter(result, folderId));
@@ -466,8 +477,13 @@ function useSave({
       draftId: randomClientId(),
     });
     await edits.dropStored(storedId);
+    current.saving = false;
+    setSaving(false);
     const pending = current.changes as ChangeSet | null;
-    edits.markDirty(Boolean(pending && !pending.empty));
+    const unsaved = Boolean(pending && !pending.empty);
+    edits.markDirty(unsaved);
+    // Typed during the save: kept as a draft like any other edit.
+    if (unsaved) edits.scheduleDraft();
     setJustSaved(true);
     onSaved(result.file);
   };
@@ -504,65 +520,80 @@ function useConflictActions({
 }) {
   const { conflict, setConflict, setSaving } = saver;
   const compare = useRef<ConflictHandle>(null);
+  const session = edits.session.current;
 
-  const keepMine = async () => {
-    const mine = compare.current?.mine();
-    const theirs = conflict?.theirs;
-    if (mine === undefined || !theirs) return;
-    setSaving(true);
-    const result = await saveText(fileId, theirs.revision, mine);
-    if (result.kind !== "saved") setSaving(false);
-    if (result.kind === "failed") return void toast.error(result.message);
-    if (result.kind !== "saved")
-      return saver.openConflict(
-        () => compare.current?.mine() ?? mine,
-        folderAfter(result, conflict.folderId),
-      );
-    // The compare stays read-only until the editor shows the saved text.
-    await edits.dropStored();
-    setConflict(null);
-    edits.showSaved(mine, result.file.storageRevision ?? theirs.revision + 1);
-    setSaving(false);
-    saver.setJustSaved(true);
-    onSaved(result.file);
-  };
-
-  const saveCopy = async () => {
-    if (!conflict) return;
-    // With the file gone there is no compare, only the text kept for it.
-    const mine = compare.current?.mine() ?? conflict.mine;
+  /**
+   * One action at a time, held until the screen shows its outcome, so Ctrl+S
+   * during a copy or a click during a refresh can't start a second one.
+   */
+  const busy = async (action: () => Promise<void>) => {
+    if (session.saving) return;
+    session.saving = true;
     setSaving(true);
     try {
-      const copy = await uploadText({
-        folderId: conflict.folderId,
-        name,
-        text: mine,
-        mimeType,
-        conflict: "safeRename",
-      });
-      await edits.dropStored();
-      edits.markDirty(false);
-      toast.success(`Saved as ${copy.name}`);
-      onSaved(copy);
-      onExit();
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "The copy couldn't be saved.",
-      );
+      await action();
     } finally {
+      session.saving = false;
       setSaving(false);
     }
   };
 
-  const discardMine = async () => {
-    if (!conflict) return;
-    await edits.dropStored();
-    setConflict(null);
-    if (conflict.theirs)
-      return edits.showSaved(conflict.theirs.text, conflict.theirs.revision);
-    edits.markDirty(false);
-    onExit();
-  };
+  const keepMine = () =>
+    busy(async () => {
+      const mine = compare.current?.mine();
+      const theirs = conflict?.theirs;
+      if (mine === undefined || !theirs) return;
+      const result = await saveText(fileId, theirs.revision, mine);
+      if (result.kind === "failed") return void toast.error(result.message);
+      if (result.kind !== "saved")
+        return saver.openConflict(
+          () => compare.current?.mine() ?? mine,
+          folderAfter(result, conflict.folderId),
+        );
+      await edits.dropStored();
+      setConflict(null);
+      edits.showSaved(mine, result.file.storageRevision ?? theirs.revision + 1);
+      saver.setJustSaved(true);
+      onSaved(result.file);
+    });
+
+  const saveCopy = () =>
+    busy(async () => {
+      if (!conflict) return;
+      // With the file gone there is no compare, only the text kept for it.
+      const mine = compare.current?.mine() ?? conflict.mine;
+      try {
+        const copy = await uploadText({
+          folderId: conflict.folderId,
+          name,
+          text: mine,
+          mimeType,
+          conflict: "safeRename",
+        });
+        await edits.dropStored();
+        edits.markDirty(false);
+        toast.success(`Saved as ${copy.name}`);
+        onSaved(copy);
+        onExit();
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "The copy couldn't be saved.",
+        );
+      }
+    });
+
+  const discardMine = () =>
+    busy(async () => {
+      if (!conflict) return;
+      await edits.dropStored();
+      setConflict(null);
+      if (conflict.theirs)
+        return edits.showSaved(conflict.theirs.text, conflict.theirs.revision);
+      edits.markDirty(false);
+      onExit();
+    });
 
   useSaveShortcut(conflict ? keepMine : saver.save);
   return { compare, keepMine, saveCopy, discardMine };
