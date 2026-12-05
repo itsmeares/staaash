@@ -69,9 +69,16 @@ export type CsvTable = { rows: string[][]; truncated: boolean };
  */
 function separatorOf(text: string, name: string) {
   if (/\.tsv$/i.test(name)) return "\t";
-  const firstLine = text.slice(0, text.search(/\r?\n|$/));
-  const count = (char: string) => firstLine.split(char).length - 1;
-  return count(";") > count(",") ? ";" : ",";
+  // Quoted fields don't count, and may hold line breaks of the first record.
+  const counts = { ";": 0, ",": 0 };
+  let quoted = false;
+  for (const char of text) {
+    if (char === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (char === "\n" || char === "\r") break;
+    else if (char === ";" || char === ",") counts[char]++;
+  }
+  return counts[";"] > counts[","] ? ";" : ",";
 }
 
 /** A quoted field read from its opening quote, and where it ends. */

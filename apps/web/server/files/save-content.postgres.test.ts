@@ -166,6 +166,43 @@ it("makes no new file when the file left its name before the save landed", async
   expect(await onDisk(file.id)).toBe("first\n");
 });
 
+it("hides where the file went when it moved into a closed Locked", async () => {
+  const owner = await drive();
+  expect((await owner.post("/api/locked/pin", { pin: "246810" })).status).toBe(
+    200,
+  );
+  const lockedRoot = await db.folder.findFirstOrThrow({
+    where: { ownerUserId: owner.id, isLockedRoot: true },
+  });
+  // Read in Files, then moved into Locked before the save landed.
+  const file = await owner.place(
+    "secret.txt",
+    "secret\n",
+    lockedRoot.id,
+    `files/${owner.id}/.staaash-locked`,
+  );
+
+  await expect(
+    service.uploadFiles({
+      ...owner.actor,
+      folderId: owner.root.id,
+      idempotencyKey: randomUUID(),
+      items: [
+        {
+          clientKey: "save",
+          originalName: "secret.txt",
+          conflictStrategy: "replace",
+          ifFileId: file.id,
+          ifRevision: file.storageRevision,
+          replaceOnly: true,
+          file: new File(["edited\n"], "secret.txt"),
+        },
+      ],
+    }),
+  ).rejects.toMatchObject({ code: "LOCKED" });
+  expect(await onDisk(file.id)).toBe("secret\n");
+});
+
 it("does not save into a trashed file or another person's file", async () => {
   const owner = await drive();
   const other = await drive();

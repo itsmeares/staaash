@@ -576,10 +576,13 @@ const uploadCreateFileId = (ownerUserId: string, idempotencyKey: string) =>
 /** A save of a file that moved, was renamed or went away since it was read. */
 const throwReplaceTargetGone = async (
   repo: FilesRepository,
+  actor: FilesActor,
   fileId: string | undefined,
 ): Promise<never> => {
   const current = fileId ? await repo.findFileById(fileId) : null;
-  if (!current) throw new FilesError("FILE_NOT_FOUND");
+  if (!current || current.deletedAt) throw new FilesError("FILE_NOT_FOUND");
+  // Moved into a closed Locked meanwhile: its new name and place stay hidden.
+  assertFileAccess(actor, current);
   throw new RevisionConflictError(conflictDetails(current));
 };
 
@@ -6571,7 +6574,11 @@ export const createFilesService = ({
                 name: normalizedName,
               });
               if (item.replaceOnly && activeConflict?.kind !== "file") {
-                await throwReplaceTargetGone(activeRepo, item.ifFileId);
+                await throwReplaceTargetGone(
+                  activeRepo,
+                  { actorRole, actorUserId, lockedOpen },
+                  item.ifFileId,
+                );
               }
 
               let finalName = normalizedName;

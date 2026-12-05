@@ -1,8 +1,10 @@
 import { parseCsv } from "./text-editing";
 
-// Every cell is a page element, so a big file shows its start; the rest is
-// in Source.
+// Every cell is a page element, so a big or very wide file shows its start;
+// the rest is in Source.
 const MAX_ROWS = 1000;
+const MAX_COLUMNS = 200;
+const MAX_CELLS = 100_000;
 
 /** A CSV or TSV file as a read-only table, first row as the header. */
 export default function CsvTable({
@@ -15,9 +17,19 @@ export default function CsvTable({
   /** Only the start of the file is loaded. */
   partial: boolean;
 }) {
-  const { rows, truncated } = parseCsv(text, name, MAX_ROWS);
+  const parsed = parseCsv(text, name, MAX_ROWS);
+  const widest = parsed.rows.reduce(
+    (most, row) => Math.max(most, row.length),
+    0,
+  );
+  const columns = Math.min(widest, MAX_COLUMNS);
+  const rows = parsed.rows.slice(
+    0,
+    Math.floor(MAX_CELLS / Math.max(columns, 1)),
+  );
+  const cut =
+    parsed.truncated || rows.length < parsed.rows.length || columns < widest;
   const [header = [], ...body] = rows;
-  const columns = Math.max(0, ...rows.map((row) => row.length));
   const cells = (row: string[]) =>
     Array.from({ length: columns }, (_, at) => row[at] ?? "");
   if (rows.length === 0)
@@ -53,10 +65,11 @@ export default function CsvTable({
           ))}
         </tbody>
       </table>
-      {truncated || partial ? (
+      {cut || partial ? (
         <p className="m-0 px-3 py-3 text-label text-muted-foreground">
-          Showing the first {(rows.length - 1).toLocaleString()} rows. Source
-          has the rest.
+          Showing the first {(rows.length - 1).toLocaleString()} rows
+          {columns < widest ? ` and ${columns} columns` : ""}. Source has the
+          rest.
         </p>
       ) : null}
     </div>

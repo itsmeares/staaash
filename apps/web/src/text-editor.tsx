@@ -19,14 +19,11 @@ import { toast } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 import { confirmAction } from "@/components/confirm-dialog";
 
+import { randomClientId } from "@/lib/client-id";
+
 import CodeView, { type CodeViewHandle } from "./code-view";
 import type { ConflictHandle } from "./text-conflict";
-import {
-  dropDraft,
-  saveDraftEdits,
-  startDraft,
-  type TextDraft,
-} from "./text-drafts";
+import { dropDraft, saveDraft, type TextDraft } from "./text-drafts";
 import { FORMATTED_MAX_BYTES, isCsvName, isMarkdownName } from "./text-editing";
 import { FindField, useFindShortcut } from "./text-find";
 import {
@@ -46,6 +43,8 @@ const CsvTable = lazy(() => import("./csv-table"));
 type Shown = { key: number; text: string; base: string; revision: number };
 
 type Conflict = {
+  /** A new compare mounts for each new saved text. */
+  key: number;
   mine: string;
   /** Null when the file went to Trash or away. */
   theirs: { revision: number; text: string } | null;
@@ -129,6 +128,18 @@ type Opening =
 
 const openingText = (opening: Opening, start: EditStart) =>
   opening.kind === "restore" ? opening.text : start.base;
+
+/** Changes from the saved file to the text the editor opens with. */
+function openingChanges(opening: Opening, start: EditStart) {
+  if (opening.kind === "saved") return null;
+  if (opening.kind === "restore") return opening.changes;
+  // A draft on an older file: the person's whole text replaces the saved one.
+  const length = toDoc(start.base).length;
+  return ChangeSet.of(
+    { from: 0, to: length, insert: toDoc(opening.text) },
+    length,
+  );
+}
 
 /** Bring back or discard a draft found when the editor opens. */
 function DraftChoice({
@@ -283,10 +294,10 @@ function useEditSession({
     base: start.base,
     baseDoc: null as Text | null,
     revision: start.revision,
-    /** Changes from base to the editor's text; null when there are none. */
-    changes: opening.kind === "restore" ? opening.changes : null,
-    // A restored draft is already stored, base and all.
-    baseStored: opening.kind === "restore",
+    /** Changes from base to the person's text; null when there are none. */
+    changes: openingChanges(opening, start),
+    /** Names this base in the draft store; a new base gets a new id. */
+    draftId: randomClientId(),
     saving: false,
     dirty: opening.kind !== "saved",
   });
@@ -296,10 +307,8 @@ function useEditSession({
     session.current.dirty = value;
     setDirty(value);
   };
-  const dropStored = async () => {
-    session.current.baseStored = false;
-    if (!locked) await dropDraft(fileId);
-  };
+  // Locked keeps no draft, and this also clears one left from before.
+  const dropStored = () => dropDraft(fileId);
   const cancelDraft = () => clearTimeout(draftTimer.current);
   const scheduleDraft = () => {
     cancelDraft();
@@ -315,15 +324,16 @@ function useEditSession({
     if (!changes || changes.empty || view.current?.doc().eq(current.baseDoc)) {
       current.changes = null;
       markDirty(false);
-      if (current.baseStored) await dropStored();
+      await dropStored();
       return;
     }
     if (locked) return;
-    if (!current.baseStored) {
-      current.baseStored = true;
-      await startDraft(fileId, current.revision, current.base);
-    }
-    await saveDraftEdits(fileId, changes.toJSON());
+    await saveDraft(fileId, {
+      id: current.draftId,
+      revision: current.revision,
+      base: current.base,
+      changes: changes.toJSON(),
+    });
   };
 
   const onEdit = (changes: ChangeSet) => {
@@ -357,7 +367,7 @@ function useEditSession({
       baseDoc: null,
       revision,
       changes: null,
-      baseStored: false,
+      draftId: randomClientId(),
     });
     markDirty(false);
     setShown((last) => ({ key: last.key + 1, text, base: text, revision }));
@@ -399,14 +409,20 @@ function useSave({
   const [justSaved, setJustSaved] = useState(false);
   const [conflict, setConflict] = useState(initialConflict);
 
-  const openConflict = async (mine: string, target: string | null) => {
+  /**
+   * Reads the saved file, then shows it beside the person's text. The text is
+   * taken only once the read is back, so typing during the read is kept, and
+   * a failed read leaves the screen as it was.
+   */
+  const openConflict = async (mine: () => string, target: string | null) => {
     try {
       const read = await readTextToEdit(contentHref);
-      setConflict({
-        mine,
+      setConflict((last) => ({
+        key: (last?.key ?? 0) + 1,
+        mine: mine(),
         theirs: "text" in read ? read : null,
         folderId: target,
-      });
+      }));
     } catch {
       toast.error("The saved file couldn't be read. Try again.");
     }
@@ -429,12 +445,13 @@ function useSave({
     if (result.kind !== "saved") {
       current.changes = mergeChanges(before, current.changes);
       if (result.kind === "failed") return void toast.error(result.message);
-      return openConflict(handle.text(), folderAfter(result, folderId));
+      return openConflict(() => handle.text(), folderAfter(result, folderId));
     }
     Object.assign(current, {
       base: text,
       baseDoc: savedDoc,
       revision: result.file.storageRevision ?? current.revision + 1,
+      draftId: randomClientId(),
     });
     await edits.dropStored();
     const pending = current.changes as ChangeSet | null;
@@ -484,9 +501,12 @@ function useConflictActions({
     const result = await saveText(fileId, theirs.revision, mine);
     setSaving(false);
     if (result.kind === "failed") return void toast.error(result.message);
-    setConflict(null);
     if (result.kind !== "saved")
-      return saver.openConflict(mine, folderAfter(result, conflict.folderId));
+      return saver.openConflict(
+        () => compare.current?.mine() ?? mine,
+        folderAfter(result, conflict.folderId),
+      );
+    setConflict(null);
     await edits.dropStored();
     edits.showSaved(mine, result.file.storageRevision ?? theirs.revision + 1);
     saver.setJustSaved(true);
@@ -494,8 +514,9 @@ function useConflictActions({
   };
 
   const saveCopy = async () => {
-    const mine = compare.current?.mine();
-    if (!conflict || mine === undefined) return;
+    if (!conflict) return;
+    // With the file gone there is no compare, only the text kept for it.
+    const mine = compare.current?.mine() ?? conflict.mine;
     setSaving(true);
     try {
       const copy = await uploadText({
@@ -566,13 +587,30 @@ function useEditorFind(
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [finding, setFinding] = useState(false);
+  // Typing changes the matches; the count is taken again after a pause.
+  const [edits, setEdits] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const open = useCallback(() => setFinding(true), []);
   useFindShortcut(editorShown, root, input, open);
   const close = () => {
     setFinding(false);
     view.current?.find("");
   };
-  return { root, input, finding: finding && editorShown, open, close };
+  const edited = () => {
+    if (!finding) return;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setEdits((count) => count + 1), 300);
+  };
+  return {
+    root,
+    input,
+    finding: finding && editorShown,
+    edits,
+    open,
+    close,
+    edited,
+  };
 }
 
 /** A draft made before the file changed opens as a compare. */
@@ -583,6 +621,7 @@ const conflictFrom = (
 ): Conflict | null =>
   opening.kind === "compare"
     ? {
+        key: 0,
         mine: opening.text,
         theirs: { revision: start.revision, text: start.base },
         folderId,
@@ -745,9 +784,13 @@ function ConflictBar({
 function ConflictBody({
   conflict,
   compare,
+  busy,
+  onEdit,
 }: {
   conflict: Conflict;
   compare: RefObject<ConflictHandle | null>;
+  busy: boolean;
+  onEdit: (changes: ChangeSet) => void;
 }) {
   if (!conflict.theirs)
     return (
@@ -758,9 +801,12 @@ function ConflictBody({
   return (
     <Suspense fallback={null}>
       <ConflictCompare
+        busy={busy}
+        key={conflict.key}
         mine={conflict.mine}
         ref={compare}
         theirs={conflict.theirs.text}
+        onEdit={onEdit}
       />
     </Suspense>
   );
@@ -909,6 +955,7 @@ function EditSession({
 
   const onEdit = (changes: ChangeSet) => {
     edits.onEdit(changes);
+    find.edited();
     saver.setJustSaved(false);
     if (layout.previewable) preview.schedule();
   };
@@ -928,7 +975,7 @@ function EditSession({
   const findField = find.finding ? (
     <FindField
       input={find.input}
-      loaded={edits.shown.key}
+      loaded={`${edits.shown.key}:${find.edits}`}
       partial={false}
       view={view}
       onClose={find.close}
@@ -968,7 +1015,12 @@ function EditSession({
         />
       )}
       {conflict ? (
-        <ConflictBody compare={compare} conflict={conflict} />
+        <ConflictBody
+          busy={saving}
+          compare={compare}
+          conflict={conflict}
+          onEdit={edits.onEdit}
+        />
       ) : (
         <EditPane
           layout={layout.shown}

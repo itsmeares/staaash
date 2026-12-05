@@ -159,6 +159,7 @@ export function NewTiles({ className }: { className?: string }) {
   const [choosingFile, setChoosingFile] = useState(false);
   const run = (action: () => void) => () => {
     setOpen(false);
+    setChoosingFile(false);
     action();
   };
   const tiles = choosingFile

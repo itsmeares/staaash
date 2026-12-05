@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
-import { EditorState, type Extension } from "@codemirror/state";
+import { EditorState, type ChangeSet, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 
@@ -84,18 +84,32 @@ export default function ConflictCompare({
   ref,
   mine,
   theirs,
+  busy,
+  onEdit,
 }: {
   ref: Ref<ConflictHandle>;
   mine: string;
   theirs: string;
+  /** A save is running: nothing changes until it is back. */
+  busy: boolean;
+  /** Changes to the person's text, so the draft keeps them. */
+  onEdit: (changes: ChangeSet) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const edited = useRef(onEdit);
+  edited.current = onEdit;
   const result = useRef<() => EditorView | null>(() => null);
   const initial = useRef({ mine, theirs });
   const crlf = useRef(mine.includes("\r\n") || theirs.includes("\r\n"));
 
   useEffect(() => {
     const { mine: ours, theirs: saved } = initial.current;
+    const mineEditing = [
+      ...editing,
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) edited.current(update.changes);
+      }),
+    ];
     const narrow = window.matchMedia("(max-width: 639px)").matches;
     if (narrow) {
       const view = new EditorView({
@@ -104,7 +118,7 @@ export default function ConflictCompare({
           doc: ours,
           extensions: [
             ...shared,
-            ...editing,
+            ...mineEditing,
             unifiedMergeView({ original: saved, collapseUnchanged: collapse }),
           ],
         }),
@@ -123,7 +137,7 @@ export default function ConflictCompare({
           EditorView.contentAttributes.of({ "aria-label": "Saved version" }),
         ],
       },
-      b: { doc: ours, extensions: [...shared, ...editing] },
+      b: { doc: ours, extensions: [...shared, ...mineEditing] },
       revertControls: "a-to-b",
       collapseUnchanged: collapse,
     });
@@ -147,6 +161,7 @@ export default function ConflictCompare({
       <div
         ref={host}
         className="min-h-0 flex-1 overflow-auto [&_.cm-mergeView]:min-h-full"
+        inert={busy}
       />
     </div>
   );

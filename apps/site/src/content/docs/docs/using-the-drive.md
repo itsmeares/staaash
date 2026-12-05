@@ -67,10 +67,10 @@ Editing is not in a stable release yet.
 
 Text, Markdown and CSV files up to 16 MB can be edited in the browser. Open the file and click **Edit**, or choose **Edit** from the **⋯** menu. Click **Save** or press `Ctrl+S` (`⌘S` on a Mac). Each save keeps the old content as an [older version](#older-versions).
 
-- A CSV file opens as a table. **Source** shows its text.
+- A CSV file up to 4 MB opens as a table. **Source** shows its text.
 - While you edit a Markdown or CSV file, **Split** shows the text and the result side by side, and **Preview** shows only the result. Phones have **Edit** and **Preview**.
-- If you close the tab before saving, the browser keeps your changes. Click **Edit** on the file again, then **Restore**. Changes to files in Locked are not kept this way.
-- If the file changed somewhere else while you were editing, both versions show side by side. Copy what you need from the saved version, then click **Save mine**. **Save as a copy** saves your text as a new file instead, and **Discard mine** drops it.
+- Save before you close the tab. The browser asks first, and it also tries to keep unsaved changes: click **Edit** on the file again, then **Restore**. If the file changed since, click **Compare** instead. The last second of typing may be missing, and nothing is kept when browser storage is full or turned off, or for files in Locked.
+- If the file changed somewhere else while you were editing, both versions show side by side. Take what you need from the saved version, then click **Save mine**. On a phone they show in one column, with **Keep mine** and **Use saved** on each change. **Save as a copy** saves your text as a new file instead, and **Discard mine** drops it.
 - A file that isn't UTF-8 text, or that mixes Windows and Unix line breaks, can only be read. Saving it could change parts you never touched.
 
 ## Get things back

@@ -6257,14 +6257,11 @@
           },
           {
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "description": "The storageRevision of the content that was edited."
+              "type": "integer",
+              "description": "The storageRevision of the content that was edited.",
+              "minimum": 0
             },
-            "required": false,
+            "required": true,
             "description": "The storageRevision of the content that was edited.",
             "name": "ifRevision",
             "in": "query"

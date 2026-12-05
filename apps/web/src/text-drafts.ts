@@ -1,9 +1,9 @@
 /**
- * Unsaved edits kept in this browser, so a closed tab or a crash loses
- * nothing. The text the edit started from is written once; after that only
- * the edits are, so a keystroke in a 16 MB file writes a few bytes, not the
- * file. Storage can be missing or full, as in a private window: then there
- * is simply no draft.
+ * Unsaved edits kept in this browser, so a closed tab or a crash keeps them
+ * when storage allows. The text the edit started from is written once; after
+ * that only the edits are, so a pause in typing in a 16 MB file writes a few
+ * bytes, not the file. Storage can be missing or full, as in a private
+ * window: then there is simply no draft.
  */
 
 const DB_NAME = "staaash-text-drafts";
@@ -58,19 +58,25 @@ const quietly = async <T>(work: () => Promise<T>) => {
   }
 };
 
-/** Starts a draft from the text the edit begins with. */
-export const startDraft = (fileId: string, revision: number, base: string) =>
+/**
+ * Writes the edits, and the text they were made on unless it is already
+ * stored. `id` names that text: another tab, or this one after a save, may
+ * have stored a different one, and edits are only ever kept beside their own.
+ */
+export const saveDraft = (
+  fileId: string,
+  draft: { id: string; revision: number; base: string; changes: unknown },
+) =>
   quietly(() =>
     run([BASES, EDITS], "readwrite", (tx) => {
-      tx.objectStore(EDITS).delete(fileId);
-      tx.objectStore(BASES).put({ revision, base }, fileId);
-    }),
-  );
-
-export const saveDraftEdits = (fileId: string, changes: unknown) =>
-  quietly(() =>
-    run([EDITS], "readwrite", (tx) => {
-      tx.objectStore(EDITS).put({ changes, savedAt: Date.now() }, fileId);
+      const edits = tx.objectStore(EDITS);
+      const stored = edits.get(fileId);
+      stored.onsuccess = () => {
+        const { id, revision, base, changes } = draft;
+        if ((stored.result as { id?: string } | undefined)?.id !== id)
+          tx.objectStore(BASES).put({ id, revision, base }, fileId);
+        edits.put({ id, changes, savedAt: Date.now() }, fileId);
+      };
     }),
   );
 
@@ -94,14 +100,17 @@ export async function readDraft(fileId: string) {
       });
     const [base, edits] = await Promise.all([read(BASES), read(EDITS)]);
     return { base, edits } as {
-      base?: { revision: number; base: string };
-      edits?: { changes: unknown; savedAt: number };
+      base?: { id: string; revision: number; base: string };
+      edits?: { id: string; changes: unknown; savedAt: number };
     };
   });
-  if (!found?.base || !found.edits) return null;
+  // Edits made on another text than the stored one can't be replayed on it.
+  if (!found?.base || found.edits?.id !== found.base.id) return null;
   if (Date.now() - found.edits.savedAt > KEEP_MS) {
     await dropDraft(fileId);
     return null;
   }
-  return { ...found.base, ...found.edits } satisfies TextDraft;
+  const { revision, base } = found.base;
+  const { changes, savedAt } = found.edits;
+  return { revision, base, changes, savedAt } satisfies TextDraft;
 }

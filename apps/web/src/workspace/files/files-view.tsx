@@ -813,8 +813,19 @@ export function FilesView({
     ? viewerFiles.findIndex((file) => file.id === viewerId)
     : -1;
 
+  // A save in the viewer refreshes the list once it closes: a refresh while
+  // it is open could drop the edited file from the loaded rows, and the
+  // editor with it.
+  const savedInViewer = useRef(false);
+  const refreshAfterViewer = useEffectEvent(() => {
+    if (!savedInViewer.current) return;
+    savedInViewer.current = false;
+    startTransition(() => void refresh());
+  });
   useEffect(() => {
-    if (!viewerId) pushedViewer.current = false;
+    if (viewerId) return;
+    pushedViewer.current = false;
+    refreshAfterViewer();
   }, [viewerId]);
 
   const reportOpened = (id: string) =>
@@ -825,11 +836,13 @@ export function FilesView({
   // Edit in a menu, or a new text file: the viewer opens in the editor.
   const [editFileId, setEditFileId] = useState<string | null>(null);
   const openToEdit = (id: string) => {
-    setEditFileId(id);
     openViewer(id);
+    setEditFileId(id);
   };
 
   function openViewer(id: string) {
+    // Open is not Edit, also after Back left an Edit behind.
+    setEditFileId(null);
     const thumb = document.querySelector(
       `[data-list-item="${CSS.escape(id)}"] img`,
     );
@@ -2513,7 +2526,9 @@ export function FilesView({
           onIndexChange={moveViewer}
           edit={{
             startFileId: editFileId,
-            onSaved: () => startTransition(() => void refresh()),
+            onSaved: () => {
+              savedInViewer.current = true;
+            },
           }}
           actions={(file) => [
             ...(locked

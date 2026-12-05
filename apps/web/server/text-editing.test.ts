@@ -84,6 +84,13 @@ describe("parseCsv", () => {
     ]);
   });
 
+  it("ignores separators inside quotes when picking one", () => {
+    expect(parseCsv('"a;b;c",d\n1,2', "a.csv", 10).rows).toEqual([
+      ["a;b;c", "d"],
+      ["1", "2"],
+    ]);
+  });
+
   it("uses tabs for .tsv and skips a byte order mark", () => {
     expect(parseCsv(`${BOM}a\tb\n1\t2`, "a.TSV", 10).rows).toEqual([
       ["a", "b"],

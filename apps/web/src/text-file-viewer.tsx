@@ -25,7 +25,7 @@ import { toast } from "@staaash/ui/components/toast";
 import { copyText } from "@/lib/clipboard";
 import { formatBytes } from "@/lib/format-bytes";
 import type { CodeViewHandle } from "./code-view";
-import { readDraft } from "./text-drafts";
+import { dropDraft, readDraft } from "./text-drafts";
 import {
   EDIT_MAX_BYTES,
   FORMATTED_MAX_BYTES,
@@ -199,6 +199,13 @@ export function TextFileViewer({
   );
 }
 
+/** Locked keeps no draft: one made before the file moved in goes. */
+async function draftToOffer({ fileId, locked }: TextEditOptions) {
+  if (!locked) return readDraft(fileId);
+  await dropDraft(fileId);
+  return null;
+}
+
 /** Reads the whole file and any draft of it, ready for the editor. */
 function useEditStart(
   contentHref: string,
@@ -218,7 +225,7 @@ function useEditStart(
         setEditing({
           revision: read.revision,
           base: read.text,
-          draft: edit.locked ? null : await readDraft(edit.fileId),
+          draft: await draftToOffer(edit),
         });
     } catch {
       toast.error("The file couldn't be opened for editing. Try again.");
@@ -454,8 +461,12 @@ function StatusBar({ parts }: { parts: ReturnType<typeof useParts> }) {
 }
 
 /** Can be shown formatted: markdown up to its limit, and any CSV. */
+// A table needs the whole file in its first part: loading more parts only
+// works in Source, and the two would show different text.
 const hasFormatted = (name: string, size: number) =>
-  isCsvName(name) || (isMarkdownName(name) && size <= FORMATTED_MAX_BYTES);
+  isCsvName(name)
+    ? size <= PART_BYTES
+    : isMarkdownName(name) && size <= FORMATTED_MAX_BYTES;
 
 /**
  * Formatted or Source for markdown, Table or Source for CSV, or why only
@@ -474,7 +485,13 @@ function ShowAs({
 }) {
   if (!isMarkdownName(name) && !isCsvName(name)) return null;
   if (!hasFormatted(name, size))
-    return <span className="truncate px-1">Too large to show formatted</span>;
+    return (
+      <span className="truncate px-1">
+        {isCsvName(name)
+          ? "Too large to show as a table"
+          : "Too large to show formatted"}
+      </span>
+    );
   return (
     <Tabs
       value={mode}

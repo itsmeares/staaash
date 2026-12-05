@@ -85,11 +85,18 @@ export async function saveText(
   } catch {
     return { kind: "failed", message: "Couldn't reach the server. Try again." };
   }
-  if (response.ok)
-    return {
-      kind: "saved",
-      file: ((await response.json()) as { file: SavedFile }).file,
-    };
+  if (response.ok) {
+    const saved = (await response.json().catch(() => null)) as {
+      file?: SavedFile;
+    } | null;
+    // Saved or not, the editor can't tell: it keeps the text as unsaved.
+    if (!saved?.file)
+      return {
+        kind: "failed",
+        message: "The file couldn't be saved. Try again.",
+      };
+    return { kind: "saved", file: saved.file };
+  }
   const failure = await readFailure(response);
   if (failure.code === "REVISION_MISMATCH") {
     const details = failure.details as { parentId?: string | null } | undefined;

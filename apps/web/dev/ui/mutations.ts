@@ -304,6 +304,8 @@ function replaceFile(
       409,
       "This file changed since it was read.",
       "REVISION_MISMATCH",
+      // Like the server: where the file is now, for a copy of the edit.
+      { parentId: existing.folderId ?? null },
     );
   const now = changedAt(state);
   state.versions.set(existing.id, [

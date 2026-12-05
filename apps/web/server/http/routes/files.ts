@@ -719,9 +719,18 @@ const saveContent = createRoute({
   request: {
     params: FileParams,
     query: z.object({
-      ifRevision: z.coerce.number().int().min(0).openapi({
-        description: "The storageRevision of the content that was edited.",
-      }),
+      ifRevision: z.coerce
+        .number()
+        .int()
+        .min(0)
+        .openapi({
+          description: "The storageRevision of the content that was edited.",
+          // Coercion reads as "anything" to the schema writer; the route
+          // requires a whole number.
+          type: "integer",
+          minimum: 0,
+          param: { required: true },
+        }),
     }),
     body: {
       required: true,
