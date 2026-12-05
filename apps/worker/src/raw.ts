@@ -87,11 +87,12 @@ const libraw = (command: string, args: string[], signal: AbortSignal) =>
   runProcess(command, args, { signal, timeoutMs: RAW_TIMEOUT_MS });
 
 /**
- * LibRaw's words when the file's bytes are the problem. A failed write
- * ("Cannot write"), a missing file or memory exit with the same code, so
- * they stay retryable.
+ * LibRaw's words when the file's bytes are the problem: a format it can't
+ * read, or a cut-off or corrupt file. A failed write ("Cannot write"), a
+ * missing file or memory exit with the same code, so they stay retryable.
  */
-const UNREADABLE_RAW = /Unsupported file format|Data error/;
+const UNREADABLE_RAW =
+  /Unsupported file format|Unexpected end of file|Corrupted data|data corrupted/;
 
 /**
  * Runs `use` with a picture FFmpeg can read for a camera RAW file: the JPEG

@@ -224,6 +224,30 @@ describe("reading a camera RAW photo", () => {
     await expectOnlyTheOriginal();
   });
 
+  it("fails once for a cut-off file instead of retrying", async () => {
+    fakeLibraw({
+      cameraJpeg: null,
+      decodes: false,
+      // What LibRaw 0.22 prints for a NEF cut off at 3 MB.
+      error:
+        "source.nef: Unexpected end of file\nCannot unpack source.nef: Input/output error",
+    });
+
+    await expect(read()).rejects.toBeInstanceOf(RawUnreadableError);
+    await expectOnlyTheOriginal();
+  });
+
+  it("retries when the original could not be opened", async () => {
+    fakeLibraw({
+      cameraJpeg: null,
+      decodes: false,
+      error: "Cannot open source.nef: Input/output error",
+    });
+
+    await expect(read()).rejects.not.toBeInstanceOf(RawUnreadableError);
+    await expectOnlyTheOriginal();
+  });
+
   it("fails and cleans up when LibRaw cannot read the file", async () => {
     fakeLibraw({ cameraJpeg: null, decodes: false });
 

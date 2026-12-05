@@ -188,7 +188,12 @@ export function MediaViewer({
   const needsPreview = file?.viewerKind === "image" && needsPhotoPreview(file);
   const [failed, setFailed] = useState<string | null>(null);
   // Coming back to a file tries it again, in case the failure was the network.
-  useEffect(() => setFailed(null), [fileId]);
+  // Reset while rendering, so the new file's own load error is never lost.
+  const [shownId, setShownId] = useState(fileId);
+  if (shownId !== fileId) {
+    setShownId(fileId);
+    setFailed(null);
+  }
   const firstTryFailed = failed === `${fileId}:first`;
   const status = usePreviewStatus(
     fileId,
