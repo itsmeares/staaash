@@ -14,7 +14,10 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import type { ViewerKind } from "@staaash/config/media-types";
+import {
+  needsPhotoPreview,
+  type ViewerKind,
+} from "@staaash/config/media-types";
 
 import { TextFileViewer } from "@/src/text-file-viewer";
 import { Button } from "@staaash/ui/components/button";
@@ -24,6 +27,13 @@ import { AudioPlayer } from "./audio-player";
 import { ViewerFilmstrip } from "./viewer-filmstrip";
 import { MiddleName } from "./middle-name";
 import { useViewerGestures } from "./use-viewer-gestures";
+import {
+  isPreviewComing,
+  PreparingPhoto,
+  usePreviewStatus,
+  ViewerChip,
+  ViewerNotice,
+} from "./viewer-status";
 
 /** A button in the phone viewer's bottom bar. */
 export type ViewerAction = {
@@ -169,6 +179,22 @@ export function MediaViewer({
   );
   const closeRef = useRef<HTMLButtonElement>(null);
   const grownFrom = useRef<string | null>(null);
+
+  // A RAW, HEIC or TIFF photo shows the JPEG the worker saves. Asking for it
+  // queues it when it is missing, so its status is watched once that first
+  // try fails, and the photo loads again when it is ready.
+  const fileId = file?.id ?? "";
+  const isVideo = file?.viewerKind === "video";
+  const needsPreview = file?.viewerKind === "image" && needsPhotoPreview(file);
+  const [failed, setFailed] = useState<string | null>(null);
+  const firstTryFailed = failed === `${fileId}:first`;
+  const status = usePreviewStatus(
+    fileId,
+    isVideo || (needsPreview && failed?.startsWith(`${fileId}:`) === true),
+  );
+  const attempt = needsPreview && status === "ready" ? "ready" : "first";
+  const loadFailed = failed === `${fileId}:${isVideo ? "video" : attempt}`;
+  const fail = () => setFailed(`${fileId}:${isVideo ? "video" : attempt}`);
   // The viewer lives in <body>, which a page link renders without at first.
   const inBrowser = useSyncExternalStore(
     noSubscription,
@@ -223,30 +249,65 @@ export function MediaViewer({
   };
 
   const href = contentHref(file.id);
+  const download = downloadHref?.(file.id);
   const content =
     file.viewerKind === "image" ? (
-      <img
-        {...gestures.handlers}
-        alt={file.name}
-        className="max-h-full max-w-full object-contain select-none"
-        draggable={false}
-        key={file.id}
-        onLoad={(event) => growFromOrigin(event.currentTarget)}
-        src={href}
-        style={gestures.style}
-      />
+      needsPreview && firstTryFailed && isPreviewComing(status) ? (
+        <PreparingPhoto thumbnailUrl={file.thumbnailUrl} />
+      ) : loadFailed ||
+        (needsPreview && firstTryFailed && attempt === "first") ? (
+        <ViewerNotice
+          downloadHref={download}
+          title={
+            needsPreview
+              ? "No preview for this file"
+              : "This picture can't be shown here"
+          }
+        />
+      ) : (
+        <img
+          {...gestures.handlers}
+          alt={file.name}
+          className="max-h-full max-w-full object-contain select-none"
+          draggable={false}
+          key={`${file.id}:${attempt}`}
+          onError={fail}
+          onLoad={(event) => growFromOrigin(event.currentTarget)}
+          src={href}
+          style={gestures.style}
+        />
+      )
     ) : file.viewerKind === "video" ? (
-      <video
-        autoPlay
-        className="max-h-full max-w-full"
-        controls
-        key={file.id}
-        playsInline
-        preload="metadata"
-        src={href}
-      >
-        Your browser could not play this video.
-      </video>
+      loadFailed ? (
+        <ViewerNotice
+          downloadHref={download}
+          title="Your browser can't play this video"
+        />
+      ) : (
+        <>
+          {status === "queued" || status === "processing" ? (
+            <span className="absolute top-2 z-10">
+              <ViewerChip>Making a smaller copy</ViewerChip>
+            </span>
+          ) : null}
+          <video
+            autoPlay
+            className="max-h-full max-w-full"
+            controls
+            key={file.id}
+            playsInline
+            preload="metadata"
+            src={href}
+            onError={fail}
+            // A video track the browser cannot decode loads with no picture.
+            onLoadedMetadata={(event) => {
+              if (event.currentTarget.videoWidth === 0) fail();
+            }}
+          >
+            Your browser can't play this video.
+          </video>
+        </>
+      )
     ) : file.viewerKind === "audio" ? (
       <AudioPlayer
         coverUrl={file.thumbnailUrl}

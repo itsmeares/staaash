@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   canHaveThumbnail,
-  isHeicFile,
+  photoPreviewSource,
   resolveUploadMimeType,
   resolveViewerKind,
 } from "./media-types.js";
@@ -47,7 +47,7 @@ describe("HEIC recognition", () => {
   ])("recognizes old photos without rewriting %s", (name, mimeType) => {
     expect(resolveViewerKind(mimeType, name)).toBe("image");
     expect(canHaveThumbnail(mimeType, name)).toBe(true);
-    expect(isHeicFile({ mimeType, name })).toBe(true);
+    expect(photoPreviewSource({ mimeType, name })).toBe("heic");
   });
 
   it("preserves declared viewer types and rejects active SVG thumbnails", () => {
@@ -65,7 +65,51 @@ describe("HEIC recognition", () => {
   it.each(["image/jpeg", "image/png", "image/svg+xml", "application/pdf"])(
     "does not decode declared %s bytes as HEIC based on the name",
     (mimeType) => {
-      expect(isHeicFile({ mimeType, name: "photo.heic" })).toBe(false);
+      expect(photoPreviewSource({ mimeType, name: "photo.heic" })).toBeNull();
     },
   );
+});
+
+describe("RAW and TIFF recognition", () => {
+  it.each([
+    ["DSC_0001.NEF", "application/octet-stream"],
+    ["DSC00001.arw", ""],
+    ["IMG_0001.CR3", "image/x-canon-cr3"],
+    ["photo.dng", "image/x-adobe-dng"],
+    // Some systems call a DNG a TIFF; it still needs a RAW reader.
+    ["photo.dng", "image/tiff"],
+    ["DSCF0001.RAF", " IMAGE/X-FUJI-RAF; charset=binary "],
+  ])("reads %s sent as %j as a camera RAW photo", (name, mimeType) => {
+    expect(photoPreviewSource({ mimeType, name })).toBe("raw");
+    expect(resolveViewerKind(mimeType, name)).toBe("image");
+    expect(canHaveThumbnail(mimeType, name)).toBe(true);
+  });
+
+  it.each([
+    ["scan.TIF", "application/octet-stream"],
+    ["scan.tiff", ""],
+    ["scan.bin", "image/tiff"],
+  ])("reads %s sent as %j as a TIFF photo", (name, mimeType) => {
+    expect(photoPreviewSource({ mimeType, name })).toBe("tiff");
+    expect(resolveViewerKind(mimeType, name)).toBe("image");
+  });
+
+  it.each([
+    ["DSC_0001.nef", "image/jpeg"],
+    ["DSC_0001.nef", "application/pdf"],
+    ["notes.raw.txt", "text/plain"],
+    ["nef", "application/octet-stream"],
+    ["photo.jpg", "image/jpeg"],
+  ])("keeps the declared type of %s sent as %j", (name, mimeType) => {
+    expect(photoPreviewSource({ mimeType, name })).toBeNull();
+  });
+
+  it("stores TIFF uploads with no type as image/tiff", () => {
+    expect(resolveUploadMimeType("application/octet-stream", "scan.tif")).toBe(
+      "image/tiff",
+    );
+    expect(resolveUploadMimeType("", "DSC_0001.NEF")).toBe(
+      "application/octet-stream",
+    );
+  });
 });

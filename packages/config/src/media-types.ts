@@ -20,17 +20,96 @@ const heicMimeTypes = new Set([
   "image/heif-sequence",
 ]);
 
+const TIFF_EXTENSIONS = ["tif", "tiff"];
+export const TIFF_NAME_PATTERN = `[.](${TIFF_EXTENSIONS.join("|")})$`;
+const tiffNamePattern = new RegExp(TIFF_NAME_PATTERN, "i");
+
+/** Camera RAW files. Browsers cannot draw them, so they show a JPEG preview. */
+const RAW_EXTENSIONS = [
+  "3fr",
+  "arw",
+  "cr2",
+  "cr3",
+  "crw",
+  "dcr",
+  "dng",
+  "erf",
+  "fff",
+  "iiq",
+  "k25",
+  "kdc",
+  "mef",
+  "mos",
+  "mrw",
+  "nef",
+  "nrw",
+  "orf",
+  "ori",
+  "pef",
+  "raf",
+  "raw",
+  "rw2",
+  "rwl",
+  "sr2",
+  "srf",
+  "srw",
+  "x3f",
+];
+export const RAW_NAME_PATTERN = `[.](${RAW_EXTENSIONS.join("|")})$`;
+const rawNamePattern = new RegExp(RAW_NAME_PATTERN, "i");
+
+/** Pictures every browser draws itself. */
+const BROWSER_IMAGE_TYPES = new Set([
+  "image/avif",
+  "image/bmp",
+  "image/gif",
+  "image/jpeg",
+  "image/png",
+  "image/svg+xml",
+  "image/webp",
+]);
+
 export const normalizeMimeType = (mimeType: string) =>
   mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
 
-export const isHeicFile = (file: { mimeType: string; name: string }) => {
+const hasViewerMimeType = (mime: string) =>
+  VIEWER_MIME_PREFIXES.some(([prefix]) => mime.startsWith(prefix));
+
+const isHeicFile = (mime: string, name: string) =>
+  heicMimeTypes.has(mime) ||
+  (!hasViewerMimeType(mime) && heicNamePattern.test(name));
+
+const isTiffFile = (mime: string, name: string) =>
+  mime === "image/tiff" ||
+  (!hasViewerMimeType(mime) && tiffNamePattern.test(name));
+
+// Systems name RAW types differently (image/x-nikon-nef, image/tiff for DNG),
+// so any non-browser image type with a RAW name counts.
+const isRawFile = (mime: string, name: string) =>
+  rawNamePattern.test(name) &&
+  (!hasViewerMimeType(mime) ||
+    (mime.startsWith("image/") && !BROWSER_IMAGE_TYPES.has(mime)));
+
+export type PhotoPreviewSource = "raw" | "heic" | "tiff";
+
+/**
+ * Photos the browser cannot draw. The worker saves a JPEG of each, which the
+ * viewer shows; downloads stay the original. A declared browser type wins
+ * over the name, so a JPEG named .heic is never decoded as one.
+ */
+export const photoPreviewSource = (file: {
+  mimeType: string;
+  name: string;
+}): PhotoPreviewSource | null => {
   const mime = normalizeMimeType(file.mimeType);
-  return (
-    heicMimeTypes.has(mime) ||
-    (!VIEWER_MIME_PREFIXES.some(([prefix]) => mime.startsWith(prefix)) &&
-      heicNamePattern.test(file.name))
-  );
+  if (isRawFile(mime, file.name)) return "raw";
+  if (isHeicFile(mime, file.name)) return "heic";
+  if (isTiffFile(mime, file.name)) return "tiff";
+  return null;
 };
+
+export const needsPhotoPreview = (file: { mimeType: string; name: string }) =>
+  photoPreviewSource(file) !== null;
 
 /**
  * Types the viewer can show, for uploads that name none, like the desktop app.
@@ -45,6 +124,8 @@ const EXTENSION_MIME_TYPES = new Map([
   ["jpeg", "image/jpeg"],
   ["jpg", "image/jpeg"],
   ["png", "image/png"],
+  ["tif", "image/tiff"],
+  ["tiff", "image/tiff"],
   ["webp", "image/webp"],
   ["avi", "video/x-msvideo"],
   ["m4v", "video/mp4"],
@@ -91,13 +172,14 @@ export const resolveViewerKind = (
     }
   }
 
-  if (fileName && heicNamePattern.test(fileName)) return "image";
+  if (fileName && photoPreviewSource({ mimeType: normalized, name: fileName }))
+    return "image";
 
   return null;
 };
 
 /**
- * Files that get a small thumbnail: photos (HEIC too) and video frames.
+ * Files that get a small thumbnail: photos (RAW, HEIC and TIFF too) and video frames.
  * SVG is left out because it can carry scripts and FFmpeg cannot draw it.
  */
 export const canHaveThumbnail = (mimeType: string, fileName?: string) => {

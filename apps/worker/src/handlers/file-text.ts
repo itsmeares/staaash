@@ -1,5 +1,6 @@
 import os from "node:os";
 
+import { photoPreviewSource } from "@staaash/config/media-types";
 import { OCR_MODES, automaticOcrMode, scanPlan } from "@staaash/config/ocr";
 import { textSourceOf, type FileTextSource } from "@staaash/config/text";
 import { getPrisma } from "@staaash/db/client";
@@ -15,6 +16,7 @@ import {
 import { findBlockingStorageMutationForEntity } from "@staaash/db/storage-mutations";
 
 import type { JobContext } from "../job-context.js";
+import { withRawPicture } from "../raw.js";
 import {
   safeResolveStoragePath,
   type WorkerStoragePaths,
@@ -182,10 +184,16 @@ const scanOne = async (
       signal,
       AbortSignal.timeout(SCAN_TIMEOUT_MS),
     ]);
+    const scan = (picture: string) => scanPicture(picture, languages, timed);
     pageText =
       file.source === "pdf"
         ? await scanPdfPage(filePath, page, languages, timed)
-        : await scanPicture(filePath, languages, timed);
+        : photoPreviewSource({
+              mimeType: file.mimeType,
+              name: file.originalName,
+            }) === "raw"
+          ? await withRawPicture(filePath, storagePaths.tmpRoot, timed, scan)
+          : await scan(filePath);
   } catch (error) {
     signal.throwIfAborted();
     if (isMissingFile(error)) return "skip";

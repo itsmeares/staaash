@@ -31,8 +31,8 @@ Guides for people running Staaash are at
   its own separate limit
 
 All four job slots use the default database queue. The small-media slot accepts
-thumbnail jobs, including existing queued jobs and retries, and finishes poster
-jobs left by older releases without generating anything. Full video
+thumbnail and photo preview jobs, including existing queued jobs and retries,
+and finishes poster jobs left by older releases without generating anything. Full video
 previews and unknown payload kinds stay in the general slot. Payload validation
 rejects unsupported media kinds before starting a handler. Media decoders, filters
 and encoders use one thread each. Probes have a one-minute limit and individual
@@ -139,15 +139,22 @@ with a reason that beats the one given.
     size of the bytes it came from.
     Why: it can always be read again, it never touches storage, and text from
     older bytes never matches.
-11. Preview-capable media is viewed from original bytes; restore does not
-    regenerate derivative previews.
-    Why: a missing preview never blocks opening a file.
+11. Preview-capable media is viewed from original bytes, except photos the
+    browser cannot draw (camera RAW, HEIC, TIFF). Those are viewed from a
+    full-size JPEG the worker makes after upload, when shared, or when someone
+    opens one without it. LibRaw reads RAW files and FFmpeg the rest. The web
+    server never decodes a photo. Restore does not regenerate derivative
+    previews.
+    Why: a missing preview never blocks opening a file for long, and a browser
+    is never handed bytes it cannot draw.
 12. Thumbnails supply file lists and link-card pictures, follow the Thumbnails
     setting, and are queued after upload, when a single file is shared, or when
     a private list or a share page finds one missing. Smaller video copies
     follow their own setting and its upload, first-play and share triggers.
-    Thumbnails and posters from older releases stay until their file is purged;
-    only smaller video copies expire after the unused-copy retention days.
+    Photo previews have no setting, since without one the photo cannot be
+    opened. Thumbnails and photo previews stay until their file is purged, as
+    do posters from older releases; only smaller video copies expire after the
+    unused-copy retention days.
     Why: lists stay fast, and only the costly copies expire.
 13. A link card offers a video only with a ready picture and either a ready web
     copy or an MP4 or WebM original below the web-copy threshold.

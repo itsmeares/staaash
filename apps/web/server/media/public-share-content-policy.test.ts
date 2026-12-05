@@ -102,19 +102,22 @@ describe("public share browser content policy", () => {
     }
   });
 
-  it("models HEIC and HEIF as safe JPEG output without allowlisting raw MIME", () => {
+  it("shows RAW, HEIC and TIFF photos only through their saved JPEG", () => {
     for (const [mimeType, name] of [
       ["image/heic", "photo.heic"],
       ["image/heif", "photo.heif"],
+      ["image/tiff", "scan.tiff"],
+      ["application/octet-stream", "DSC_0001.NEF"],
+      ["image/x-sony-arw", "DSC00001.ARW"],
     ]) {
       expect(applyPolicy(mimeType).headers.get("content-disposition")).toMatch(
         /^attachment;/u,
       );
+      const file = { mimeType, name, viewerKind: "image" as const };
+      expect(isPublicShareFileNativeViewSafe(file)).toBe(false);
       expect(
-        isPublicShareFileNativeViewSafe({
-          mimeType,
-          name,
-          viewerKind: "image",
+        isPublicShareFileNativeViewSafe(file, {
+          safeInlineMimeType: "image/jpeg",
         }),
       ).toBe(true);
     }

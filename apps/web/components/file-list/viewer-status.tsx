@@ -1,0 +1,96 @@
+import { appPath } from "@/lib/app-path";
+import {
+  watchMediaPreviewStatus,
+  type MediaPreviewStatus,
+} from "@/lib/media-preview-status";
+import { Download } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+
+import { Button } from "@staaash/ui/components/button";
+import { Spinner } from "@staaash/ui/components/spinner";
+
+/** The status of the file's preview while `watching`, else null. */
+export function usePreviewStatus(fileId: string, watching: boolean) {
+  const [state, setState] = useState<{
+    fileId: string;
+    status: MediaPreviewStatus;
+  } | null>(null);
+  useEffect(() => {
+    if (!watching) return;
+    return watchMediaPreviewStatus(
+      fileId,
+      ({ status }) => setState({ fileId, status }),
+      () => {},
+    );
+  }, [fileId, watching]);
+  return watching && state?.fileId === fileId ? state.status : null;
+}
+
+export const isPreviewComing = (status: MediaPreviewStatus | null) =>
+  status === null || status === "queued" || status === "processing";
+
+/** A short line on the photo or video, like the viewer's own controls. */
+export function ViewerChip({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-label text-white shadow-sm ring-1 ring-white/20">
+      <Spinner aria-hidden className="size-4" />
+      {children}
+    </span>
+  );
+}
+
+/** The thumbnail, dimmed, while the full photo is made. */
+export function PreparingPhoto({
+  thumbnailUrl,
+}: {
+  thumbnailUrl?: string | null;
+}) {
+  return (
+    <div
+      aria-live="polite"
+      className="relative flex size-full items-center justify-center"
+    >
+      {thumbnailUrl ? (
+        <img
+          alt=""
+          className="max-h-full max-w-full object-contain opacity-60 blur-[2px] select-none"
+          draggable={false}
+          src={thumbnailUrl}
+        />
+      ) : null}
+      <span className="absolute">
+        <ViewerChip>Preparing preview</ViewerChip>
+      </span>
+    </div>
+  );
+}
+
+/** What to do when the browser has nothing to show for this file. */
+export function ViewerNotice({
+  title,
+  downloadHref,
+}: {
+  title: string;
+  downloadHref?: string | null;
+}) {
+  return (
+    <div className="grid max-w-sm justify-items-center gap-3 text-center">
+      <p className="m-0 text-body font-medium text-white">{title}</p>
+      {downloadHref ? (
+        <>
+          <p className="m-0 text-label text-white/80">
+            Download it to open it on your device.
+          </p>
+          <Button
+            render={<a href={appPath(downloadHref)} />}
+            size="sm"
+            variant="media-close"
+          >
+            <Download aria-hidden />
+            Download
+          </Button>
+        </>
+      ) : null}
+    </div>
+  );
+}

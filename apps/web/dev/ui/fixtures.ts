@@ -14,6 +14,14 @@ export const sampleFiles = [
     viewerKind: "image" as const,
   })),
   {
+    // A camera RAW photo: the viewer shows the JPEG the worker saves.
+    key: "raw",
+    name: "Lisbon beach.NEF",
+    mimeType: "application/octet-stream",
+    viewerKind: "image",
+    asset: "demo/img-4228.jpg",
+  },
+  {
     key: "film",
     name: "Morning light.mp4",
     mimeType: "video/mp4",

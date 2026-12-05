@@ -1,0 +1,118 @@
+import path from "node:path";
+import { link, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+
+import { runFfprobe } from "./ffmpeg.js";
+import { runProcess } from "./process.js";
+
+const RAW_TIMEOUT_MS = 2 * 60_000;
+/**
+ * A camera JPEG narrower than this is too soft for the viewer, so the sensor
+ * data is decoded at half size instead. Immich uses the same preview size.
+ */
+const MIN_CAMERA_JPEG_EDGE = 1440;
+
+let librawVersion: string | null = null;
+
+/** Finds LibRaw's tools. Without them RAW photos keep only their download. */
+export const detectLibraw = async () => {
+  try {
+    // With no file, simple_dcraw prints its usage, which names the version.
+    const { stdout, stderr } = await runProcess("simple_dcraw", [], {
+      timeoutMs: 10_000,
+      maxOutputBytes: 64 * 1024,
+    });
+    await runProcess("dcraw_emu", [], { timeoutMs: 10_000 });
+    librawVersion =
+      /LibRaw (\d+\.\d+\.\d+)/.exec(`${stdout.toString()}\n${stderr}`)?.[1] ??
+      "";
+  } catch {
+    librawVersion = null;
+  }
+  return librawVersion;
+};
+
+export const getLibrawVersion = () => librawVersion;
+
+/** LibRaw ran to the end and cannot read this file, so a retry cannot help. */
+export class RawUnreadableError extends Error {}
+
+const rawRoot = (tmpRoot: string) => path.resolve(tmpRoot, "raw");
+
+/**
+ * Each folder holds a hard link to an original, which keeps its bytes on disk
+ * even after the photo is purged. A worker that died mid-read left its folder
+ * behind, so a starting worker removes them all.
+ */
+export const removeRawWorkFolders = (tmpRoot: string) =>
+  rm(rawRoot(tmpRoot), { recursive: true, force: true });
+
+const longEdge = async (picture: string, signal: AbortSignal) => {
+  const probe = await runFfprobe(picture, signal);
+  const video = probe.streams.find((stream) => stream.codec_type === "video");
+  return Math.max(video?.width ?? 0, video?.height ?? 0);
+};
+
+/** The exit code, or null when the tool was killed, for example for memory. */
+const libraw = async (command: string, args: string[], signal: AbortSignal) =>
+  (
+    await runProcess(command, args, {
+      signal,
+      timeoutMs: RAW_TIMEOUT_MS,
+    })
+  ).code;
+
+/**
+ * Runs `use` with a picture FFmpeg can read for a camera RAW file: the JPEG
+ * the camera stored in it, or a half-size decode of the sensor data when that
+ * JPEG is missing or small. LibRaw writes beside the file it reads, so it
+ * reads a hard link in a folder of its own under tmp, never the original's
+ * folder. A hard link needs no copy and no Windows symlink right, and tmp is
+ * on the same disk as the files. The folder is removed afterwards.
+ */
+export const withRawPicture = async <T>(
+  inputPath: string,
+  tmpRoot: string,
+  signal: AbortSignal,
+  use: (picture: string) => Promise<T>,
+): Promise<T> => {
+  await mkdir(rawRoot(tmpRoot), { recursive: true });
+  const folder = await mkdtemp(path.join(rawRoot(tmpRoot), "read-"));
+  try {
+    const source = path.join(
+      folder,
+      `source${path.extname(inputPath).toLowerCase()}`,
+    );
+    await link(inputPath, source);
+
+    // LibRaw names it source.<ext>.thumb.jpg, or .ppm for a bitmap thumbnail.
+    const extracted = await libraw("simple_dcraw", ["-e", source], signal);
+    const thumbName = (await readdir(folder)).find((name) =>
+      name.startsWith(`${path.basename(source)}.thumb.`),
+    );
+    const cameraJpeg = thumbName ? path.join(folder, thumbName) : null;
+    if (
+      cameraJpeg &&
+      (await longEdge(cameraJpeg, signal)) >= MIN_CAMERA_JPEG_EDGE
+    ) {
+      return await use(cameraJpeg);
+    }
+
+    const decoded = path.join(folder, "decoded.tiff");
+    // -h half size, -w the camera's white balance, -T a TIFF, -Z the output.
+    const decodedCode = await libraw(
+      "dcraw_emu",
+      ["-h", "-w", "-T", "-Z", decoded, source],
+      signal,
+    );
+    if (decodedCode === 0) return await use(decoded);
+    if (cameraJpeg) return await use(cameraJpeg);
+    if (extracted === null || decodedCode === null) {
+      throw new Error("LibRaw stopped before it finished reading this file.");
+    }
+    throw new RawUnreadableError(
+      "LibRaw cannot read this RAW file. A newer LibRaw may support this camera.",
+    );
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+};

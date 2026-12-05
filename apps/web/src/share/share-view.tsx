@@ -3,6 +3,7 @@ import React from "react";
 import { formatBytes } from "@/lib/format-bytes";
 import { AppLink } from "@/components/app-link";
 import { Download } from "lucide-react";
+import { needsPhotoPreview } from "@staaash/config/media-types";
 
 import { DriveGlyph } from "@staaash/ui/drive-glyph";
 import { EntryShell } from "@/components/public/entry-shell";
@@ -293,13 +294,15 @@ export function ShareFilePage({
               src={contentHref}
               className="block max-h-[72vh] max-w-full"
             >
-              Your browser could not play this video inline.
+              Your browser can't play this video.
             </video>
           )}
         </section>
       ) : (
         <p className="m-0 rounded-xl border border-dashed border-border px-4 py-10 text-center text-body text-muted-foreground">
-          This file can't be shown here.
+          {file.viewerKind === "image" && needsPhotoPreview(file)
+            ? "This photo's preview isn't ready yet. Reload the page in a moment."
+            : "This file can't be shown here."}
           {!share.downloadDisabled && downloadHref
             ? " Download it to open it."
             : ""}

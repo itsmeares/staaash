@@ -27,8 +27,11 @@ export const findStoredMediaDerivatives = (fileIds: string[]) =>
 
 export const DERIVATIVE_KIND_PREVIEW = "preview" as const;
 export const DERIVATIVE_KIND_THUMBNAIL = "thumbnail" as const;
+/** The full-size JPEG the viewer shows for a photo the browser cannot draw. */
+export const DERIVATIVE_KIND_PHOTO = "photo" as const;
 export const DERIVATIVE_PROFILE_1080P = "preview-1080p" as const;
 export const DERIVATIVE_PROFILE_THUMB = "thumb-480" as const;
+export const DERIVATIVE_PROFILE_PHOTO = "photo-jpeg" as const;
 
 export const DERIVATIVE_STATUS_QUEUED = "queued" as const;
 export const DERIVATIVE_STATUS_PROCESSING = "processing" as const;
@@ -38,10 +41,19 @@ export const DERIVATIVE_STATUS_STALE = "stale" as const;
 
 export type DerivativeKind =
   | typeof DERIVATIVE_KIND_PREVIEW
-  | typeof DERIVATIVE_KIND_THUMBNAIL;
+  | typeof DERIVATIVE_KIND_THUMBNAIL
+  | typeof DERIVATIVE_KIND_PHOTO;
 export type DerivativeProfile =
   | typeof DERIVATIVE_PROFILE_1080P
-  | typeof DERIVATIVE_PROFILE_THUMB;
+  | typeof DERIVATIVE_PROFILE_THUMB
+  | typeof DERIVATIVE_PROFILE_PHOTO;
+
+/** The one profile each kind is made in. */
+export const DERIVATIVE_PROFILE_OF = {
+  [DERIVATIVE_KIND_PREVIEW]: DERIVATIVE_PROFILE_1080P,
+  [DERIVATIVE_KIND_THUMBNAIL]: DERIVATIVE_PROFILE_THUMB,
+  [DERIVATIVE_KIND_PHOTO]: DERIVATIVE_PROFILE_PHOTO,
+} as const;
 
 export type DerivativeStatus =
   | typeof DERIVATIVE_STATUS_QUEUED
@@ -51,16 +63,18 @@ export type DerivativeStatus =
   | typeof DERIVATIVE_STATUS_STALE;
 
 /**
- * Thumbnails are small stills on their own switch; only smaller
- * video copies (`preview`) follow the heavier video switch.
+ * Thumbnails are small stills on their own switch, and smaller video copies
+ * (`preview`) follow the heavier video switch. Photo previews have no switch:
+ * without one a RAW, HEIC or TIFF photo cannot be opened at all.
  */
 export const isDerivativeKindEnabled = (
   settings: { mediaThumbnailsEnabled: boolean; mediaPreviewEnabled: boolean },
   kind: DerivativeKind,
 ) =>
-  kind === DERIVATIVE_KIND_PREVIEW
+  kind === DERIVATIVE_KIND_PHOTO ||
+  (kind === DERIVATIVE_KIND_PREVIEW
     ? settings.mediaPreviewEnabled
-    : settings.mediaThumbnailsEnabled;
+    : settings.mediaThumbnailsEnabled);
 
 export type DerivativeGenerateReason =
   | "share-created"
@@ -119,7 +133,11 @@ export const buildDerivativeStorageKey = (
   profile: DerivativeProfile,
 ): string => {
   const fileName =
-    profile === DERIVATIVE_PROFILE_THUMB ? "thumb-480.jpg" : `${profile}.mp4`;
+    profile === DERIVATIVE_PROFILE_THUMB
+      ? "thumb-480.jpg"
+      : profile === DERIVATIVE_PROFILE_PHOTO
+        ? "photo.jpg"
+        : `${profile}.mp4`;
   return `derivatives/${ownerUserId}/${fileId}/${fileName}`;
 };
 

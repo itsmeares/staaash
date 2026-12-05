@@ -1,4 +1,4 @@
-import { isHeicFile, normalizeMimeType } from "./media-types.js";
+import { needsPhotoPreview, normalizeMimeType } from "./media-types.js";
 
 /**
  * Decodes one page of a UTF-8 file, or returns null for bytes that are not
@@ -55,7 +55,7 @@ export const textSourceOf = (file: {
   if (mime === "image/svg+xml" || extension === "svg") return null;
   if (
     mime.startsWith("image/") ||
-    isHeicFile({ mimeType: mime, name: file.name })
+    needsPhotoPreview({ mimeType: mime, name: file.name })
   )
     return "image";
   if (mime.startsWith("video/") || mime.startsWith("audio/")) return null;

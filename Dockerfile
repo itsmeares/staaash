@@ -37,8 +37,9 @@ RUN for model in $(awk '{print $2}' /tmp/tessdata.sha256); do \
 
 # ── Runner ────────────────────────────────────────────────────────────────────
 FROM node:24.22.3-alpine AS runner
-# Poppler reads PDFs and Tesseract reads scans, for search.
-RUN apk add --no-cache openssl ffmpeg poppler-utils tesseract-ocr
+# Poppler reads PDFs and Tesseract reads scans, for search. LibRaw reads
+# camera RAW photos for their previews.
+RUN apk add --no-cache openssl ffmpeg libraw-tools poppler-utils tesseract-ocr
 COPY --link --from=tessdata /tessdata/ /usr/share/tessdata/
 WORKDIR /app
 ENV NODE_ENV=production

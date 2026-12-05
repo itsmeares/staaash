@@ -52,6 +52,35 @@ describe("ffmpeg helpers", () => {
     );
   });
 
+  it("scales a tiled photo's thumbnail from its whole tile grid", async () => {
+    const spawnMock = vi.fn().mockReturnValue(createProcess(0));
+    vi.doMock("node:child_process", () => ({
+      execFile: vi.fn(),
+      spawn: spawnMock,
+    }));
+    vi.resetModules();
+    const { findTileGrid, runFfmpegThumbnail } = await import("./ffmpeg.js");
+    const tileGrid = findTileGrid({
+      streams: [],
+      format: {},
+      stream_groups: [{ index: 2, type: "Tile Grid" }],
+    });
+
+    await runFfmpegThumbnail(
+      "photo.heic",
+      "thumb.jpg",
+      false,
+      undefined,
+      tileGrid,
+    );
+
+    const args = spawnMock.mock.calls[0]?.[1] as string[];
+    expect(args[args.indexOf("-filter_complex") + 1]).toMatch(
+      /^\[0:g:2\]scale=/,
+    );
+    expect(args).not.toContain("-vf");
+  });
+
   it("stream copies only when the source fits the max height", async () => {
     const { isStreamCopyCompatible } = await import("./ffmpeg.js");
     const probe = (height?: number) => ({

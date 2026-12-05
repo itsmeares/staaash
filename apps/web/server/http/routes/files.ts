@@ -2,7 +2,12 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { getPrisma } from "@staaash/db/client";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { scheduleDerivativeGenerate } from "@staaash/db/media-derivatives";
+import { needsPhotoPreview } from "@staaash/config/media-types";
+import {
+  DERIVATIVE_KIND_PHOTO,
+  DERIVATIVE_KIND_PREVIEW,
+  scheduleDerivativeGenerate,
+} from "@staaash/db/media-derivatives";
 import {
   findStorageMutation,
   listRecentBatchMoveMutations,
@@ -711,7 +716,8 @@ const derivativeStatus = createRoute({
   method: "get",
   path: "/api/files/files/{fileId}/derivative",
   tags: ["Files"],
-  summary: "Whether the video's browser-friendly preview is ready.",
+  summary:
+    "Whether the file's browser-friendly preview is ready: a smaller video copy, or the JPEG of a photo the browser cannot draw (RAW, HEIC, TIFF).",
   middleware: user,
   request: { params: FileParams },
   responses: { 200: json(PreviewStatus, "Status."), ...errorResponses },
@@ -810,6 +816,7 @@ const findOwnFile = async (actor: FilesActor, fileId: string) => {
     select: {
       ownerUserId: true,
       mimeType: true,
+      originalName: true,
       folder: { select: { locked: true } },
     },
   });
@@ -1409,8 +1416,16 @@ export const filesRoutes = router()
     const status = await safePreview(
       "Preview status unavailable.",
       async () => {
-        await findOwnFile(actorOf(c.var.session), fileId);
-        return getPrivatePreviewStatus(fileId);
+        const file = await findOwnFile(actorOf(c.var.session), fileId);
+        return getPrivatePreviewStatus(
+          fileId,
+          needsPhotoPreview({
+            mimeType: file.mimeType,
+            name: file.originalName,
+          })
+            ? DERIVATIVE_KIND_PHOTO
+            : DERIVATIVE_KIND_PREVIEW,
+        );
       },
     );
     return c.json(status, 200);

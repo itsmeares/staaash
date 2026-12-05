@@ -1,8 +1,11 @@
+import { needsPhotoPreview } from "@staaash/config/media-types";
+
 import type { StoredFile } from "@/server/files/types";
 import { ShareError } from "@/server/sharing/errors";
 
 import {
   createInlineContentResponse,
+  createPhotoPreviewResponse,
   createReadyDerivativeContentResponse,
 } from "./derivative-content-response";
 import {
@@ -42,15 +45,17 @@ export const createPublicShareContentResponse = async ({
   file: StoredFile;
   downloadDisabled: boolean;
 }): Promise<Response> => {
-  const publicFile = {
-    ...file,
-    mimeType: getPublicShareResponseMimeType(file.mimeType),
-    viewerKind: file.viewerKind ?? ("text" as const),
-  };
-  const response = await createInlineContentResponse({
-    request,
-    file: publicFile,
-  });
+  // The stored type decides, before it is narrowed to what visitors may get.
+  const response = needsPhotoPreview(file)
+    ? await createPhotoPreviewResponse({ request, file })
+    : await createInlineContentResponse({
+        request,
+        file: {
+          ...file,
+          mimeType: getPublicShareResponseMimeType(file.mimeType),
+          viewerKind: file.viewerKind ?? ("text" as const),
+        },
+      });
 
   return applyAndEnforcePublicShareContentPolicy({
     response,

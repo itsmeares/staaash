@@ -135,12 +135,42 @@ describe("public share file preview metadata", () => {
     },
   );
 
-  it("does not query derivatives for other viewer kinds", async () => {
+  it("does not query derivatives for photos the browser draws itself", async () => {
     const { getPublicShareFilePreview } = await import("./public-file-preview");
 
     await expect(
-      getPublicShareFilePreview({ ...videoFile, viewerKind: "image" }),
+      getPublicShareFilePreview({
+        ...videoFile,
+        name: "photo.jpg",
+        mimeType: "image/jpeg",
+        viewerKind: "image",
+      }),
     ).resolves.toBeNull();
     expect(mocks.findReadyDerivative).not.toHaveBeenCalled();
+  });
+
+  it("offers a RAW photo's saved JPEG", async () => {
+    mocks.findReadyDerivative.mockResolvedValue(
+      makeDerivative({
+        kind: "photo",
+        profile: "photo-jpeg",
+        mimeType: "image/jpeg",
+      }),
+    );
+    const { getPublicShareFilePreview } = await import("./public-file-preview");
+
+    await expect(
+      getPublicShareFilePreview({
+        ...videoFile,
+        name: "DSC_0001.NEF",
+        mimeType: "application/octet-stream",
+        viewerKind: "image",
+      }),
+    ).resolves.toEqual({ safeInlineMimeType: "image/jpeg" });
+    expect(mocks.findReadyDerivative).toHaveBeenCalledWith(
+      videoFile.id,
+      "photo",
+      "photo-jpeg",
+    );
   });
 });

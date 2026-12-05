@@ -10,7 +10,7 @@ import { createResumableSession } from "./uploads/session-service";
 import { stageUpload } from "./uploads";
 import { getSystemSettings } from "./settings";
 
-it("agrees on legacy HEIC photos across SQL, lists, activity, and storage", async () => {
+it("agrees on photos known by name across SQL, lists, activity, and storage", async () => {
   const db = getPrisma();
   const user = await db.user.create({
     data: {
@@ -37,6 +37,11 @@ it("agrees on legacy HEIC photos across SQL, lists, activity, and storage", asyn
     ["video.heic", "video/mp4"],
     ["notes.txt", "application/octet-stream"],
     ["heic", "application/octet-stream"],
+    ["DSC_0001.NEF", "application/octet-stream"],
+    ["IMG_0001.CR3", ""],
+    ["DSC00001.ARW", "image/x-sony-arw"],
+    ["notes.nef", "text/plain"],
+    ["scan.TIFF", "application/octet-stream"],
   ] as const;
   const created = [];
   for (const [name, mimeType] of entries) {

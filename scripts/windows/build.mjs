@@ -196,6 +196,22 @@ for (const part of ["bin/ffmpeg.exe", "bin/ffprobe.exe", "LICENSE"]) {
 }
 rmSync(ffmpegScratch, { recursive: true });
 
+// simple_dcraw and dcraw_emu read camera RAW photos for their previews.
+const librawScratch = path.join(work, "libraw");
+rmSync(librawScratch, { recursive: true, force: true });
+unzipFlat(await download("libraw"), librawScratch);
+for (const part of [
+  "bin/simple_dcraw.exe",
+  "bin/dcraw_emu.exe",
+  "bin/libraw.dll",
+  "COPYRIGHT",
+  "LICENSE.CDDL",
+  "LICENSE.LGPL",
+]) {
+  cpSync(path.join(librawScratch, part), path.join(payload, "libraw", part));
+}
+rmSync(librawScratch, { recursive: true });
+
 // pdftotext and pdftoppm read PDFs for search. The fonts and encodings in
 // share/poppler sit beside bin, where the programs look for them.
 const popplerScratch = path.join(work, "poppler");

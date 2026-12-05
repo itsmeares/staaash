@@ -16,6 +16,7 @@ import {
   writeHeartbeat,
 } from "./storage-maintenance.js";
 import { detectFfmpeg } from "./ffmpeg.js";
+import { detectLibraw, removeRawWorkFolders } from "./raw.js";
 import { detectTextTools } from "./text/read.js";
 import { schedulePeriodicJobs } from "./job-registry.js";
 import { WorkerRunner } from "./runner.js";
@@ -87,9 +88,11 @@ const main = async () => {
   await writeHeartbeat(storagePaths.heartbeatPath);
   await waitForMigrations({ heartbeatPath: storagePaths.heartbeatPath });
   await verifyCommittedStorageUsage();
-  const [ffmpegHealth, textTools] = await Promise.all([
+  await removeRawWorkFolders(storagePaths.tmpRoot);
+  const [ffmpegHealth, textTools, librawVersion] = await Promise.all([
     detectFfmpeg(),
     detectTextTools(),
+    detectLibraw(),
   ]);
 
   for (const worker of workers) {
@@ -125,6 +128,14 @@ const main = async () => {
       ffmpegVersion: ffmpegHealth.ffmpegVersion,
       ffprobeVersion: ffmpegHealth.ffprobeVersion,
     });
+  }
+
+  if (librawVersion === null) {
+    console.warn(
+      "[worker] LibRaw not available — RAW photos keep only their download.",
+    );
+  } else {
+    console.info("[worker] LibRaw detected.", { librawVersion });
   }
 
   if (!textTools.pdftotext || !textTools.tesseract) {
