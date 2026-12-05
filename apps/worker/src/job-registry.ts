@@ -63,7 +63,7 @@ const restorePayloadSchema = z
   .passthrough();
 const derivativePayloadSchema = z.object({
   fileId: z.string().min(1),
-  kind: z.enum(["thumbnail", "poster", "preview"]),
+  kind: z.enum(["thumbnail", "poster", "preview", "photo"]),
   profile: z.string().min(1),
   reason: z.string().min(1),
 });
@@ -229,6 +229,11 @@ const JOB_REGISTRY: Record<SupportedBackgroundJobKind, JobRegistryEntry> = {
     run: handleFileTextRead,
   },
 };
+
+/** No job runs longer than this; the runner stops it. */
+export const LONGEST_JOB_MS = Math.max(
+  ...Object.values(JOB_REGISTRY).map((entry) => entry.timeoutMs),
+);
 
 export const getJobRegistryEntry = (kind: string) =>
   JOB_REGISTRY[kind as SupportedBackgroundJobKind] ?? null;

@@ -182,7 +182,7 @@ export const scanPdfPage = async (
     signal,
   );
 
-/** OCR of a picture. FFmpeg decodes every kind, HEIC included, the same way thumbnails do. */
+/** OCR of a picture. FFmpeg decodes every kind but RAW the same way thumbnails do. */
 export const scanPicture = async (
   file: string,
   languages: string[],

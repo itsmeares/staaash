@@ -1305,6 +1305,54 @@ describe("sharing service", () => {
     );
   });
 
+  it("queues a shared RAW photo's JPEG even when thumbnails are off", async () => {
+    settingsMocks.getSystemSettings.mockResolvedValueOnce({
+      shareMaxAgeDays: 14,
+      mediaThumbnailsEnabled: false,
+      mediaPreviewEnabled: false,
+      mediaPreviewGenerateOnShare: false,
+      mediaPreviewThresholdBytes: 1n,
+    });
+    const rawPhoto: StoredFile = {
+      ...smallVideoFile,
+      id: "file-raw",
+      name: "DSC_0001.NEF",
+      storageKey: "files/alice/Projects/DSC_0001.NEF",
+      mimeType: "application/octet-stream",
+      viewerKind: "image",
+    };
+    const service = createSharingService({
+      repo: createFakeSharingRepository().repo,
+      filesRepo: {
+        ...fakeFilesRepo,
+        async findFileById(fileId: string) {
+          if (fileId === rawPhoto.id) return rawPhoto;
+          return fakeFilesRepo.findFileById(fileId);
+        },
+      } as unknown as FilesRepository,
+      now: () => fixedNow,
+    });
+
+    await service.createOrReissueShare({
+      actorUserId: "user-1",
+      actorRole: "member",
+      targetType: "file",
+      fileId: rawPhoto.id,
+      expiresAt: addDays(7),
+    });
+
+    await waitForAssertion(() => {
+      expect(derivativeMocks.scheduleDerivativeGenerate).toHaveBeenCalledWith({
+        fileId: rawPhoto.id,
+        kind: "photo",
+        profile: "photo-jpeg",
+        reason: "share-created",
+        now: fixedNow,
+      });
+    });
+    expect(derivativeMocks.scheduleDerivativeGenerate).toHaveBeenCalledTimes(1);
+  });
+
   it("queues no thumbnails for a shared folder's files", async () => {
     settingsMocks.getSystemSettings.mockResolvedValueOnce({
       shareMaxAgeDays: 14,

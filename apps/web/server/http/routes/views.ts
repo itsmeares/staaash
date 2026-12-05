@@ -838,6 +838,7 @@ const shareViews = router()
             nativeInline:
               resolution.kind === "file" &&
               isPublicShareFileNativeViewSafe(resolution.file, filePreview),
+            previewComing: filePreview?.previewComing ?? false,
             folderSizeBytes:
               resolution.kind === "folder" && resolution.access.isUnlocked
                 ? await getFolderSizeBytes(resolution.listing.currentFolder.id)
@@ -882,6 +883,7 @@ const shareViews = router()
           downloadHref: `${root}/files/${file.id}/download`,
           file: toPublicFile(file),
           nativeInline: isPublicShareFileNativeViewSafe(file, preview),
+          previewComing: preview?.previewComing ?? false,
           share: toPublicShare(resolution.share),
         }),
       );

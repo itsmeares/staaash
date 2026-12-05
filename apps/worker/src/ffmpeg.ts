@@ -93,7 +93,16 @@ type FfprobeFormat = {
 export type FfprobeResult = {
   streams: FfprobeStream[];
   format: FfprobeFormat;
+  stream_groups?: { index: number; type: string }[];
 };
+
+/**
+ * The index of a HEIC or AVIF photo's tile grid. FFmpeg joins the tiles in a
+ * filter of its own, so a filter on that photo must start from the grid.
+ */
+export const findTileGrid = (probe: FfprobeResult | null) =>
+  probe?.stream_groups?.find((group) => group.type === "Tile Grid")?.index ??
+  null;
 
 export const runFfprobe = async (
   inputPath: string,
@@ -111,6 +120,7 @@ export const runFfprobe = async (
       "json",
       "-show_streams",
       "-show_format",
+      "-show_stream_groups",
       inputPath,
     ],
     { signal, timeout: PROBE_TIMEOUT_MS, killSignal: "SIGKILL" },
@@ -202,11 +212,14 @@ export const runFfmpegTranscode = (
     signal,
   );
 
+const THUMBNAIL_SCALE = "scale=480:480:force_original_aspect_ratio=decrease";
+
 const runFfmpegThumbnailFrame = (
   inputPath: string,
   outputPath: string,
   seekSeconds: number | null,
   signal?: AbortSignal,
+  tileGrid: number | null = null,
 ): Promise<void> =>
   runFfmpegProcess(
     [
@@ -218,10 +231,39 @@ const runFfmpegThumbnailFrame = (
       "1",
       "-threads",
       "1",
-      "-vf",
-      "scale=480:480:force_original_aspect_ratio=decrease",
+      ...(tileGrid === null
+        ? ["-vf", THUMBNAIL_SCALE]
+        : ["-filter_complex", `[0:g:${tileGrid}]${THUMBNAIL_SCALE}`]),
       "-q:v",
       "4",
+      "-f",
+      "image2",
+      outputPath,
+    ],
+    signal,
+    FRAME_TIMEOUT_MS,
+  );
+
+/**
+ * A full-size JPEG of a photo the browser cannot draw, for the viewer. FFmpeg
+ * turns it upright from its EXIF orientation and drops the metadata.
+ */
+export const runFfmpegPhoto = (
+  inputPath: string,
+  outputPath: string,
+  signal?: AbortSignal,
+): Promise<void> =>
+  runFfmpegProcess(
+    [
+      "-y",
+      "-i",
+      inputPath,
+      "-frames:v",
+      "1",
+      "-threads",
+      "1",
+      "-q:v",
+      "2",
       "-f",
       "image2",
       outputPath,
@@ -239,9 +281,16 @@ export const runFfmpegThumbnail = async (
   outputPath: string,
   isVideo: boolean,
   signal?: AbortSignal,
+  tileGrid: number | null = null,
 ): Promise<void> => {
   if (!isVideo) {
-    await runFfmpegThumbnailFrame(inputPath, outputPath, null, signal);
+    await runFfmpegThumbnailFrame(
+      inputPath,
+      outputPath,
+      null,
+      signal,
+      tileGrid,
+    );
     return;
   }
   try {

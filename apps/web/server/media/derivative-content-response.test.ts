@@ -38,9 +38,11 @@ vi.mock("@staaash/db/client", () => ({
 }));
 
 vi.mock("@staaash/db/media-derivatives", async () => ({
+  DERIVATIVE_KIND_PHOTO: "photo",
   DERIVATIVE_KIND_PREVIEW: "preview",
   DERIVATIVE_KIND_THUMBNAIL: "thumbnail",
   DERIVATIVE_PROFILE_1080P: "preview-1080p",
+  DERIVATIVE_PROFILE_PHOTO: "photo-jpeg",
   DERIVATIVE_PROFILE_THUMB: "thumb-480",
   canHaveThumbnail: (await import("@staaash/config/media-types"))
     .canHaveThumbnail,
@@ -453,5 +455,108 @@ describe("public derivative content responses", () => {
       }),
     ).rejects.toMatchObject({ status: 404 });
     expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
+  });
+
+  describe("photos the browser cannot draw", () => {
+    const rawPhoto = (overrides: Partial<StoredFile> = {}) =>
+      makeVideoFile({
+        name: "DSC_0001.NEF",
+        mimeType: "application/octet-stream",
+        viewerKind: "image",
+        storageKey: "original",
+        ...overrides,
+      });
+
+    it("shows a share visitor the saved JPEG, never the RAW bytes", async () => {
+      mocks.findFirst.mockResolvedValue({
+        id: "photo-1",
+        status: "ready",
+        storageKey: "derivative",
+        sizeBytes: 10n,
+        mimeType: "image/jpeg",
+      });
+      const { createPublicShareContentResponse } =
+        await import("./public-share-content-response");
+
+      const response = await createPublicShareContentResponse({
+        request: new Request("http://localhost/content"),
+        downloadDisabled: true,
+        file: rawPhoto(),
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("image/jpeg");
+      expect(response.headers.get("content-disposition")).toMatch(/^inline;/u);
+      expect(mocks.findFirst).toHaveBeenCalledWith({
+        where: { fileId: "video-1", kind: "photo", profile: "photo-jpeg" },
+      });
+      expect(mocks.getStoragePath).not.toHaveBeenCalledWith("original");
+      expect(await response.text()).toBe("0123456789");
+    });
+
+    it("queues a missing preview and answers 503 instead of converting", async () => {
+      mocks.findFirst.mockResolvedValueOnce(null);
+      const { createInlineContentResponse } =
+        await import("./derivative-content-response");
+
+      await expect(
+        createInlineContentResponse({
+          request: new Request("http://localhost/content"),
+          file: rawPhoto({ name: "IMG_0001.HEIC", mimeType: "image/heic" }),
+        }),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(mocks.scheduleDerivativeGenerate).toHaveBeenCalledWith({
+        fileId: "video-1",
+        kind: "photo",
+        profile: "photo-jpeg",
+        reason: "first-view",
+      });
+      expect(mocks.getStoragePath).not.toHaveBeenCalled();
+    });
+
+    it("queues it even with thumbnails off, since the photo cannot open without it", async () => {
+      mocks.getSystemSettings.mockResolvedValue({
+        mediaThumbnailsEnabled: false,
+        mediaPreviewEnabled: false,
+      });
+      mocks.findFirst.mockResolvedValueOnce(null);
+      const { createInlineContentResponse } =
+        await import("./derivative-content-response");
+
+      await expect(
+        createInlineContentResponse({
+          request: new Request("http://localhost/content"),
+          file: rawPhoto({ name: "scan.tif", mimeType: "image/tiff" }),
+        }),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(mocks.scheduleDerivativeGenerate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["queued", 503, 0],
+      ["processing", 503, 0],
+      ["failed", 404, 0],
+    ])(
+      "answers a %s preview with %i and queues it %i times",
+      async (status, code, queued) => {
+        mocks.findFirst.mockResolvedValueOnce({
+          id: "photo-1",
+          status,
+          storageKey: null,
+          sizeBytes: null,
+          mimeType: null,
+        });
+        const { createInlineContentResponse } =
+          await import("./derivative-content-response");
+
+        await expect(
+          createInlineContentResponse({
+            request: new Request("http://localhost/content"),
+            file: rawPhoto(),
+          }),
+        ).rejects.toMatchObject({ status: code });
+        expect(mocks.scheduleDerivativeGenerate).toHaveBeenCalledTimes(queued);
+      },
+    );
   });
 });

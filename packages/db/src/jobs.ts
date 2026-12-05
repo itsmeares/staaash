@@ -449,7 +449,7 @@ export const claimDueBackgroundJob = async ({
       kind: MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
       AND: [
         {
-          OR: ["thumbnail", "poster"].map((kind) => ({
+          OR: ["thumbnail", "poster", "photo"].map((kind) => ({
             payloadJson: { path: ["kind"], equals: kind },
           })),
         },

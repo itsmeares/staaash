@@ -3,20 +3,16 @@ import { MEDIA_DERIVATIVE_GENERATE_JOB_KIND } from "@staaash/db/jobs";
 import {
   buildDerivativeDedupeKey,
   DERIVATIVE_KIND_PREVIEW,
-  DERIVATIVE_PROFILE_1080P,
-  DERIVATIVE_KIND_THUMBNAIL,
-  DERIVATIVE_PROFILE_THUMB,
+  DERIVATIVE_PROFILE_OF,
+  type DerivativeKind,
 } from "@staaash/db/media-derivatives";
 
 /** The caller must authorize access to the private file before reading its job state. */
 export async function getPrivatePreviewStatus(
   fileId: string,
-  kind: "preview" | "thumbnail" = DERIVATIVE_KIND_PREVIEW,
+  kind: DerivativeKind = DERIVATIVE_KIND_PREVIEW,
 ) {
-  const profile =
-    kind === DERIVATIVE_KIND_THUMBNAIL
-      ? DERIVATIVE_PROFILE_THUMB
-      : DERIVATIVE_PROFILE_1080P;
+  const profile = DERIVATIVE_PROFILE_OF[kind];
   const db = getPrisma();
   // Read one snapshot: a job can finish between the two status queries.
   const [job, derivative] = await db.$transaction(

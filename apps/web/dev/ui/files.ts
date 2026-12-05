@@ -1,5 +1,6 @@
 import type { Context, Hono } from "hono";
 import type { File, Folder, PreviewEnv } from "./state";
+import { needsPhotoPreview } from "@staaash/config/media-types";
 import { z } from "zod";
 import { jsonBody } from "./request";
 import {
@@ -188,6 +189,13 @@ export function mountFiles(app: Hono<PreviewEnv>) {
       return c.json({ status: previewStatus(state, file.id) });
     if (!["content", "download", "thumbnail", "preview"].includes(action))
       throw new PreviewError(404, "Unknown sample file request.");
+    // Like the server, a RAW, HEIC or TIFF photo has no content until its JPEG is made.
+    if (
+      action === "content" &&
+      needsPhotoPreview(file) &&
+      previewStatus(state, file.id) !== "ready"
+    )
+      throw new PreviewError(503, "Preview not ready.");
     return byteResponse(
       await sampleBytes(state, c.var.assets, file.id, action === "thumbnail"),
       action === "thumbnail" ? "image/jpeg" : file.mimeType,

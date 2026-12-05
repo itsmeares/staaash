@@ -38,6 +38,7 @@ describe("textSourceOf", () => {
     ["Book.epub", "application/epub+zip", "epub"],
     ["Saved page.htm", "text/html; charset=utf-8", "html"],
     ["Scan.heic", "application/octet-stream", "image"],
+    ["DSC_0001.NEF", "application/octet-stream", "image"],
     ["Receipt.jpg", "image/jpeg", "image"],
     ["Logo.svg", "image/svg+xml", null],
     ["Song.mp3", "audio/mpeg", null],

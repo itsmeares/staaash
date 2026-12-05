@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   settleDerivativeIfOwned: vi.fn(),
   markDerivativeReady: vi.fn(),
   runFfmpegThumbnail: vi.fn(),
+  runFfmpegPhoto: vi.fn(),
+  getLibrawVersion: vi.fn(),
+  withRawPicture: vi.fn(),
   runFfmpegStreamCopy: vi.fn(),
   runFfmpegTranscode: vi.fn(),
   runFfprobe: vi.fn(),
@@ -34,10 +37,14 @@ vi.mock("@staaash/db/client", () => ({
 }));
 
 vi.mock("@staaash/db/media-derivatives", async () => ({
+  DERIVATIVE_KIND_PHOTO: "photo",
   DERIVATIVE_KIND_PREVIEW: "preview",
   DERIVATIVE_KIND_THUMBNAIL: "thumbnail",
-  DERIVATIVE_PROFILE_1080P: "preview-1080p",
-  DERIVATIVE_PROFILE_THUMB: "thumb-480",
+  DERIVATIVE_PROFILE_OF: {
+    photo: "photo-jpeg",
+    preview: "preview-1080p",
+    thumbnail: "thumb-480",
+  },
   canHaveThumbnail: (await import("@staaash/config/media-types"))
     .canHaveThumbnail,
   DERIVATIVE_STATUS_FAILED: "failed",
@@ -61,13 +68,23 @@ vi.mock("@staaash/db/storage-mutations", () => ({
     mocks.findStorageMutationByIdempotencyKey,
 }));
 
-vi.mock("../ffmpeg.js", () => ({
+vi.mock("../ffmpeg.js", async (importOriginal) => ({
+  findTileGrid: (await importOriginal<typeof import("../ffmpeg.js")>())
+    .findTileGrid,
   getFfmpegHealth: mocks.getFfmpegHealth,
   isStreamCopyCompatible: mocks.isStreamCopyCompatible,
   runFfmpegThumbnail: mocks.runFfmpegThumbnail,
+  runFfmpegPhoto: mocks.runFfmpegPhoto,
   runFfmpegStreamCopy: mocks.runFfmpegStreamCopy,
   runFfmpegTranscode: mocks.runFfmpegTranscode,
   runFfprobe: mocks.runFfprobe,
+}));
+
+vi.mock("../raw.js", async (importOriginal) => ({
+  RawUnreadableError: (await importOriginal<typeof import("../raw.js")>())
+    .RawUnreadableError,
+  getLibrawVersion: mocks.getLibrawVersion,
+  withRawPicture: mocks.withRawPicture,
 }));
 
 vi.mock("../durable-storage-mutation.js", async (importOriginal) => ({
@@ -116,6 +133,15 @@ describe("media derivative handler", () => {
       "derivatives/owner-1/file-1/preview-1080p.mp4",
     );
     mocks.isStreamCopyCompatible.mockReturnValue(false);
+    mocks.getLibrawVersion.mockReturnValue("0.22.2");
+    mocks.withRawPicture.mockImplementation(
+      async (
+        _input: string,
+        _tmpRoot: string,
+        _signal: AbortSignal,
+        use: (picture: string) => Promise<unknown>,
+      ) => use("/tmp/raw/read-1/source.nef.thumb.jpg"),
+    );
     mocks.upsertDerivativeQueued.mockResolvedValue({
       id: "derivative-1",
       status: "queued",
@@ -424,6 +450,7 @@ describe("media derivative handler", () => {
       path.join(tmpRoot, "derivatives", "thumb-derivative-1.jpg.tmp"),
       false,
       expect.any(AbortSignal),
+      null,
     );
     expect(mocks.runWorkerStorageMutation).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -440,6 +467,175 @@ describe("media derivative handler", () => {
         ],
       }),
     );
+  });
+
+  const photoSetup: typeof thumbnailSetup = async (...args) => {
+    const setup = await thumbnailSetup(...args);
+    setup.job.payloadJson = {
+      fileId: "file-1",
+      kind: "photo",
+      profile: "photo-jpeg",
+      reason: "upload",
+    };
+    mocks.runFfmpegPhoto.mockImplementation(
+      async (_inputPath: string, outputPath: string) => {
+        await mkdir(path.dirname(outputPath), { recursive: true });
+        await writeFile(outputPath, "photo", "utf8");
+      },
+    );
+    mocks.runFfprobe.mockResolvedValue({
+      streams: [
+        { codec_type: "video", codec_name: "mjpeg", width: 4032, height: 3024 },
+      ],
+      format: {},
+    });
+    return setup;
+  };
+
+  it("draws a HEIC photo's preview from the original", async () => {
+    const { job, storagePaths, sourcePath, tmpRoot } = await photoSetup(
+      "image/heic",
+      "IMG_0001.HEIC",
+    );
+
+    await handleMediaDerivativeGenerate(job, storagePaths);
+
+    expect(mocks.runFfmpegPhoto).toHaveBeenCalledWith(
+      sourcePath,
+      path.join(tmpRoot, "derivatives", "thumb-derivative-1.jpg.tmp"),
+      expect.any(AbortSignal),
+    );
+    expect(mocks.withRawPicture).not.toHaveBeenCalled();
+    expect(mocks.runWorkerStorageMutation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "derivative_publish",
+        metadataOperations: [
+          expect.objectContaining({
+            data: expect.objectContaining({
+              mimeType: "image/jpeg",
+              width: 4032,
+              height: 3024,
+              durationSeconds: null,
+              videoCodec: null,
+              audioCodec: null,
+            }),
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("reads a RAW photo through LibRaw for its preview and thumbnail", async () => {
+    for (const setup of [photoSetup, thumbnailSetup]) {
+      vi.clearAllMocks();
+      mocks.getLibrawVersion.mockReturnValue("0.22.2");
+      mocks.withRawPicture.mockImplementation(
+        async (
+          _input: string,
+          _tmpRoot: string,
+          _signal: AbortSignal,
+          use: (picture: string) => Promise<unknown>,
+        ) => use("/tmp/raw/read-1/source.nef.thumb.jpg"),
+      );
+      mocks.findStorageMutationByIdempotencyKey.mockResolvedValue(null);
+      mocks.findBlockingStorageMutationForEntity.mockResolvedValue(null);
+      mocks.runWorkerStorageMutation.mockResolvedValue({ id: "mutation-1" });
+      const { job, storagePaths, sourcePath, tmpRoot } = await setup(
+        "application/octet-stream",
+        "DSC_0001.NEF",
+      );
+
+      await handleMediaDerivativeGenerate(job, storagePaths);
+
+      expect(mocks.withRawPicture).toHaveBeenCalledWith(
+        sourcePath,
+        tmpRoot,
+        expect.any(AbortSignal),
+        expect.any(Function),
+      );
+      const draw =
+        setup === photoSetup ? mocks.runFfmpegPhoto : mocks.runFfmpegThumbnail;
+      expect(draw).toHaveBeenCalledWith(
+        "/tmp/raw/read-1/source.nef.thumb.jpg",
+        expect.any(String),
+        ...(setup === photoSetup
+          ? [expect.any(AbortSignal)]
+          : [false, expect.any(AbortSignal), null]),
+      );
+      expect(mocks.runWorkerStorageMutation).toHaveBeenCalled();
+      await rm(tempRoot!, { recursive: true, force: true });
+      tempRoot = null;
+    }
+  });
+
+  it("draws a tiled HEIC photo's thumbnail from the whole grid", async () => {
+    const { job, storagePaths, sourcePath } = await thumbnailSetup(
+      "image/heic",
+      "IMG_0001.HEIC",
+    );
+    mocks.runFfprobe.mockResolvedValue({
+      streams: [{ codec_type: "video", codec_name: "hevc" }],
+      format: {},
+      stream_groups: [{ index: 0, type: "Tile Grid" }],
+    });
+
+    await handleMediaDerivativeGenerate(job, storagePaths);
+
+    expect(mocks.runFfmpegThumbnail).toHaveBeenCalledWith(
+      sourcePath,
+      expect.any(String),
+      false,
+      expect.any(AbortSignal),
+      0,
+    );
+  });
+
+  it("settles a RAW photo LibRaw cannot read once, without retrying", async () => {
+    const { RawUnreadableError } = await import("../raw.js");
+    mocks.getLibrawVersion.mockReturnValue("0.22.2");
+    mocks.withRawPicture.mockRejectedValue(
+      new RawUnreadableError("LibRaw cannot read this RAW file."),
+    );
+    const { job, storagePaths } = await photoSetup(
+      "application/octet-stream",
+      "DSC00001.ARW",
+    );
+
+    await expect(
+      handleMediaDerivativeGenerate(job, storagePaths),
+    ).resolves.toBeUndefined();
+
+    expect(mocks.settleDerivativeIfOwned).toHaveBeenCalledWith(
+      "thumb-derivative-1",
+      job.id,
+      { status: "failed", error: "LibRaw cannot read this RAW file." },
+    );
+    expect(mocks.runWorkerStorageMutation).not.toHaveBeenCalled();
+  });
+
+  it("fails a RAW photo's job when LibRaw is missing, before any work", async () => {
+    mocks.getLibrawVersion.mockReturnValue(null);
+    const { job, storagePaths } = await photoSetup(
+      "image/x-sony-arw",
+      "DSC00001.ARW",
+    );
+
+    await expect(
+      handleMediaDerivativeGenerate(job, storagePaths),
+    ).rejects.toThrow("LibRaw not found");
+    expect(mocks.upsertDerivativeQueued).not.toHaveBeenCalled();
+  });
+
+  it("makes photo previews with thumbnails off, and only for those photos", async () => {
+    const off = { mediaThumbnailsEnabled: false, mediaPreviewEnabled: false };
+    const tiff = await photoSetup("image/tiff", "scan.tif", off);
+    await handleMediaDerivativeGenerate(tiff.job, tiff.storagePaths);
+    expect(mocks.runFfmpegPhoto).toHaveBeenCalledTimes(1);
+
+    await rm(tempRoot!, { recursive: true, force: true });
+    const jpeg = await photoSetup("image/jpeg", "photo.jpg");
+    await handleMediaDerivativeGenerate(jpeg.job, jpeg.storagePaths);
+    expect(mocks.runFfmpegPhoto).toHaveBeenCalledTimes(1);
   });
 
   it("makes thumbnails while smaller video copies are off", async () => {
@@ -512,6 +708,7 @@ describe("media derivative handler", () => {
       expect.any(String),
       false,
       expect.any(AbortSignal),
+      null,
     );
   });
 

@@ -24,7 +24,6 @@
     "brand": "playwright test -c playwright.brand.config.ts"
   },
   "dependencies": {
-    "heic-convert": "^2.1.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {

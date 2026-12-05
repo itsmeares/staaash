@@ -4,11 +4,12 @@ import { access, mkdir, rm, stat } from "node:fs/promises";
 import { getPrisma } from "@staaash/db/client";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 import { StorageAdmissionCancelledError } from "@staaash/db/storage-transactions";
+import { photoPreviewSource } from "@staaash/config/media-types";
 import {
+  DERIVATIVE_KIND_PHOTO,
   DERIVATIVE_KIND_PREVIEW,
   DERIVATIVE_KIND_THUMBNAIL,
-  DERIVATIVE_PROFILE_1080P,
-  DERIVATIVE_PROFILE_THUMB,
+  DERIVATIVE_PROFILE_OF,
   DERIVATIVE_STATUS_FAILED,
   DERIVATIVE_STATUS_PROCESSING,
   DERIVATIVE_STATUS_STALE,
@@ -30,11 +31,18 @@ import { safeResolveStoragePath } from "../storage-maintenance.js";
 import {
   getFfmpegHealth,
   isStreamCopyCompatible,
+  runFfmpegPhoto,
   runFfmpegStreamCopy,
+  findTileGrid,
   runFfmpegThumbnail,
   runFfmpegTranscode,
   runFfprobe,
 } from "../ffmpeg.js";
+import {
+  getLibrawVersion,
+  RawUnreadableError,
+  withRawPicture,
+} from "../raw.js";
 import {
   buildArtifactPublishSteps,
   runWorkerStorageMutation,
@@ -143,9 +151,13 @@ export const handleMediaDerivativeGenerate = async (
   const settings: SystemSettingsRecord = rawSettings ?? DEFAULT_SETTINGS;
 
   const isThumbnail = payload.kind === DERIVATIVE_KIND_THUMBNAIL;
+  const isPhoto = payload.kind === DERIVATIVE_KIND_PHOTO;
   const kind = isThumbnail
     ? DERIVATIVE_KIND_THUMBNAIL
-    : DERIVATIVE_KIND_PREVIEW;
+    : isPhoto
+      ? DERIVATIVE_KIND_PHOTO
+      : DERIVATIVE_KIND_PREVIEW;
+  const isVideoCopy = kind === DERIVATIVE_KIND_PREVIEW;
   if (!isDerivativeKindEnabled(settings, kind)) {
     return;
   }
@@ -168,15 +180,22 @@ export const handleMediaDerivativeGenerate = async (
   }
 
   const isVideo = file.mimeType.startsWith("video/");
-  if (
-    isThumbnail ? !canHaveThumbnail(file.mimeType, file.storageKey) : !isVideo
-  ) {
-    return;
+  // The storage key ends in the file's name, which is all the type rules read.
+  const photoSource = photoPreviewSource({
+    mimeType: file.mimeType,
+    name: file.storageKey,
+  });
+  const eligible = isThumbnail
+    ? canHaveThumbnail(file.mimeType, file.storageKey)
+    : isPhoto
+      ? photoSource !== null
+      : isVideo;
+  if (!eligible) return;
+  if (photoSource === "raw" && getLibrawVersion() === null) {
+    throw new Error("RAW photo previews unavailable: LibRaw not found.");
   }
 
-  const profile = isThumbnail
-    ? DERIVATIVE_PROFILE_THUMB
-    : DERIVATIVE_PROFILE_1080P;
+  const profile = DERIVATIVE_PROFILE_OF[kind];
 
   if (
     kind === DERIVATIVE_KIND_PREVIEW &&
@@ -230,7 +249,7 @@ export const handleMediaDerivativeGenerate = async (
   const tmpDir = path.resolve(storagePaths.tmpRoot, "derivatives");
   const tmpPath = path.resolve(
     tmpDir,
-    `${derivative.id}.${isThumbnail ? "jpg" : "mp4"}.tmp`,
+    `${derivative.id}.${isVideoCopy ? "mp4" : "jpg"}.tmp`,
   );
 
   await mkdir(tmpDir, { recursive: true });
@@ -272,8 +291,13 @@ export const handleMediaDerivativeGenerate = async (
     if (context?.signal.aborted) abortFromContext();
     controller.signal.throwIfAborted();
     await context?.updateProgress({ stage: "probing", fileId: file.id });
-    const probe = await runFfprobe(inputPath, controller.signal);
+    // FFprobe cannot read most RAW files.
+    const probe =
+      photoSource === "raw"
+        ? null
+        : await runFfprobe(inputPath, controller.signal);
     if (
+      probe &&
       isThumbnail &&
       file.mimeType.startsWith("audio/") &&
       !probe.streams.some((stream) => stream.codec_type === "video")
@@ -285,12 +309,36 @@ export const handleMediaDerivativeGenerate = async (
       return;
     }
     await context?.updateProgress({
-      stage: isThumbnail ? "capturing-thumbnail" : "encoding",
+      stage: isThumbnail
+        ? "capturing-thumbnail"
+        : isPhoto
+          ? "drawing-photo"
+          : "encoding",
       fileId: file.id,
     });
-    if (isThumbnail) {
-      await runFfmpegThumbnail(inputPath, tmpPath, isVideo, controller.signal);
-    } else if (isStreamCopyCompatible(probe, settings.mediaPreviewMaxHeight)) {
+    const draw = (picture: string) =>
+      isPhoto
+        ? runFfmpegPhoto(picture, tmpPath, controller.signal)
+        : runFfmpegThumbnail(
+            picture,
+            tmpPath,
+            isVideo,
+            controller.signal,
+            findTileGrid(probe),
+          );
+    if (!isVideoCopy) {
+      await (photoSource === "raw"
+        ? withRawPicture(
+            inputPath,
+            storagePaths.tmpRoot,
+            controller.signal,
+            draw,
+          )
+        : draw(inputPath));
+    } else if (
+      probe &&
+      isStreamCopyCompatible(probe, settings.mediaPreviewMaxHeight)
+    ) {
       await runFfmpegStreamCopy(inputPath, tmpPath, controller.signal);
     } else {
       await runFfmpegTranscode(
@@ -315,8 +363,9 @@ export const handleMediaDerivativeGenerate = async (
     }
     await settleDerivativeIfOwned(derivative.id, job.id, {
       status: DERIVATIVE_STATUS_FAILED,
-      error: String(err),
+      error: err instanceof RawUnreadableError ? err.message : String(err),
     });
+    if (err instanceof RawUnreadableError) return;
     throw err;
   } finally {
     clearInterval(cancelPollId);
@@ -326,11 +375,11 @@ export const handleMediaDerivativeGenerate = async (
   const visualStream = outputProbe.streams.find(
     (s) => s.codec_type === "video",
   );
-  const audioStream = isThumbnail
-    ? null
-    : outputProbe.streams.find((s) => s.codec_type === "audio");
+  const audioStream = isVideoCopy
+    ? outputProbe.streams.find((s) => s.codec_type === "audio")
+    : null;
   const durationSeconds =
-    !isThumbnail && outputProbe.format.duration
+    isVideoCopy && outputProbe.format.duration
       ? parseFloat(outputProbe.format.duration)
       : null;
 
@@ -366,12 +415,12 @@ export const handleMediaDerivativeGenerate = async (
   const generatedAt = job.createdAt;
   const readyData = {
     storageKey,
-    mimeType: isThumbnail ? "image/jpeg" : "video/mp4",
+    mimeType: isVideoCopy ? "video/mp4" : "image/jpeg",
     sizeBytes: String(outputStats.size),
     width: visualStream?.width ?? null,
     height: visualStream?.height ?? null,
     durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : null,
-    videoCodec: isThumbnail ? null : (visualStream?.codec_name ?? null),
+    videoCodec: isVideoCopy ? (visualStream?.codec_name ?? null) : null,
     audioCodec: audioStream?.codec_name ?? null,
     generatedAt: generatedAt.toISOString(),
     status: "ready",

@@ -33,6 +33,7 @@ const shareElement = ({
     nativeInline:
       resolution.kind === "file" &&
       isPublicShareFileNativeViewSafe(resolution.file, filePreview),
+    previewComing: filePreview?.previewComing ?? false,
     resolution: plain(toPublicShareView(resolution)),
     token,
   });
@@ -352,35 +353,51 @@ describe("folder public link behavior", () => {
   it.each([
     ["image/heic", "photo.heic"],
     ["image/heif", "photo.heif"],
-  ])("keeps converted %s images native-inline", async (mimeType, name) => {
-    const resolution: PublicShareResolution = {
-      ...lockedFileResolution,
-      share: {
-        ...lockedFileResolution.share,
-        hasPassword: false,
-      },
-      access: {
-        requiresPassword: false,
-        isUnlocked: true,
-      },
-      file: {
-        ...lockedFileResolution.file,
-        name,
-        mimeType,
-        viewerKind: "image",
-      },
-    };
+    ["application/octet-stream", "DSC_0001.NEF"],
+  ])(
+    "shows a %s photo once its JPEG preview is ready",
+    async (mimeType, name) => {
+      const resolution: PublicShareResolution = {
+        ...lockedFileResolution,
+        share: {
+          ...lockedFileResolution.share,
+          hasPassword: false,
+        },
+        access: {
+          requiresPassword: false,
+          isUnlocked: true,
+        },
+        file: {
+          ...lockedFileResolution.file,
+          name,
+          mimeType,
+          viewerKind: "image",
+        },
+      };
+      const render = (filePreview: PublicShareFilePreview | null) =>
+        renderMarkup(
+          shareElement({
+            resolution,
+            filePreview,
+            searchParams: {},
+            token: "token",
+          }),
+        );
 
-    const markup = await renderMarkup(
-      shareElement({
-        resolution,
-        searchParams: {},
-        token: "token",
-      }),
-    );
-
-    expect(markup).toContain(`<img alt="${name}" src="/s/token/content"`);
-  });
+      expect(
+        await render({ safeInlineMimeType: null, previewComing: true }),
+      ).toContain("preview isn&#x27;t ready yet");
+      const failed = await render({
+        safeInlineMimeType: null,
+        previewComing: false,
+      });
+      expect(failed).toContain("This photo has no preview.");
+      expect(failed).not.toContain("Reload");
+      expect(await render({ safeInlineMimeType: "image/jpeg" })).toContain(
+        `<img alt="${name}" src="/s/token/content"`,
+      );
+    },
+  );
 
   it("renders a ready safe preview for a non-allowlisted original video", async () => {
     const resolution = makeUnlockedFileResolution({

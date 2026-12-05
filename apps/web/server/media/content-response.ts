@@ -6,8 +6,6 @@ import { getStoragePath } from "@/server/storage";
 import { prismaFilesRepository } from "@/server/files/repository";
 import type { StoredFile } from "@/server/files/types";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
-import { isHeicFile } from "@staaash/config/media-types";
-import { convertHeicToJpeg } from "./heic-converter";
 import {
   getPublicShareSafeInlineMimeType,
   PUBLIC_SHARE_CONTENT_SECURITY_POLICY,
@@ -227,21 +225,6 @@ export const createInlineOriginalContentResponse = async ({
     };
 
     if (file.viewerKind === "image") {
-      if (isHeicFile(file)) {
-        const inputBuffer = await fileHandle.readFile();
-        streamCreated = true;
-        await fileHandle.close().catch(() => {});
-        const outputBuffer = await convertHeicToJpeg(inputBuffer);
-        return new Response(outputBuffer, {
-          status: 200,
-          headers: {
-            ...createBaseHeaders(file),
-            "content-type": "image/jpeg",
-            "content-length": String(outputBuffer.byteLength),
-          },
-        });
-      }
-
       return new Response(createStream(), {
         status: 200,
         headers: {

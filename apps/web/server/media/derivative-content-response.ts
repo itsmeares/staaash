@@ -1,11 +1,14 @@
 import { contentDisposition } from "@/server/downloads/content-disposition";
 import { open } from "node:fs/promises";
 
+import { needsPhotoPreview } from "@staaash/config/media-types";
 import { getPrisma } from "@staaash/db/client";
 import {
+  DERIVATIVE_KIND_PHOTO,
   DERIVATIVE_KIND_PREVIEW,
   DERIVATIVE_KIND_THUMBNAIL,
   DERIVATIVE_PROFILE_1080P,
+  DERIVATIVE_PROFILE_PHOTO,
   DERIVATIVE_PROFILE_THUMB,
   DERIVATIVE_STATUS_FAILED,
   DERIVATIVE_STATUS_PROCESSING,
@@ -163,6 +166,78 @@ export const createReadyDerivativeContentResponse = async ({
   return response;
 };
 
+/**
+ * The saved JPEG of a photo the browser cannot draw (RAW, HEIC, TIFF). Until
+ * the worker has made it, this queues it and answers 503, so the viewer waits
+ * instead of getting bytes it cannot show. The web server never decodes the
+ * photo itself.
+ */
+/**
+ * Queues the JPEG of a photo someone opened without one. False when making it
+ * failed for good, so none is coming.
+ */
+export const queuePhotoPreview = async (
+  fileId: string,
+  status: string | undefined,
+) => {
+  if (status === DERIVATIVE_STATUS_FAILED) return false;
+  if (
+    status !== DERIVATIVE_STATUS_QUEUED &&
+    status !== DERIVATIVE_STATUS_PROCESSING
+  ) {
+    await scheduleDerivativeGenerate({
+      fileId,
+      kind: DERIVATIVE_KIND_PHOTO,
+      profile: DERIVATIVE_PROFILE_PHOTO,
+      reason: "first-view",
+    });
+  }
+  return true;
+};
+
+export const createPhotoPreviewResponse = async ({
+  request,
+  file,
+}: {
+  request: Request;
+  file: StoredFile;
+}): Promise<Response> => {
+  await assertStorageEntityReadable("file", file.id);
+  const db = getPrisma() as unknown as DbClient;
+  const photo = await db.mediaDerivative.findFirst({
+    where: {
+      fileId: file.id,
+      kind: DERIVATIVE_KIND_PHOTO,
+      profile: DERIVATIVE_PROFILE_PHOTO,
+    } as object,
+  });
+
+  if (
+    photo?.status === DERIVATIVE_STATUS_READY &&
+    photo.storageKey &&
+    photo.sizeBytes !== null
+  ) {
+    await assertStorageEntityReadable("derivative", photo.id);
+    const response = await serveDerivativeBytes(
+      request,
+      photo.storageKey,
+      Number(photo.sizeBytes),
+      "image/jpeg",
+      `${file.name}.jpg`,
+    );
+    if (response) return response;
+  }
+
+  if (!(await queuePhotoPreview(file.id, photo?.status))) {
+    throw new MediaContentError(404, "This photo has no preview.", {
+      headers: { "cache-control": "no-store" },
+    });
+  }
+  throw new MediaContentError(503, "Preview not ready.", {
+    headers: { "cache-control": "no-store", "retry-after": "5" },
+  });
+};
+
 // Ranged, full, and refused inline responses each answer differently.
 // fallow-ignore-next-line complexity
 export const createInlineContentResponse = async ({
@@ -172,6 +247,9 @@ export const createInlineContentResponse = async ({
   request: Request;
   file: StoredFile;
 }): Promise<Response> => {
+  if (needsPhotoPreview(file)) {
+    return createPhotoPreviewResponse({ request, file });
+  }
   if (file.viewerKind !== "video") {
     return createInlineOriginalContentResponse({ request, file });
   }

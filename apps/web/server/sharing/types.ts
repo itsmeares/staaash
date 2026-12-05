@@ -108,6 +108,8 @@ export type PublicShareContext =
 
 export type PublicShareFilePreview = {
   safeInlineMimeType: string | null;
+  /** A photo whose JPEG is still being made, so a reload will show it. */
+  previewComing?: boolean;
 };
 
 export type ShareFilesLookup = {

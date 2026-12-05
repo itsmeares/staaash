@@ -1655,6 +1655,44 @@ describe("files service", { concurrent: false }, () => {
     expect(scheduleDerivativeGenerate).toHaveBeenCalledTimes(1);
   });
 
+  it("queues the viewer's JPEG for a new RAW photo along with its thumbnail", async () => {
+    await cleanDataRoot();
+    scheduleDerivativeGenerate.mockClear();
+    const { repo } = createMemoryRepository();
+    const service = createService(repo);
+    const root = await service.ensureFilesRoot("member-1");
+
+    const result = await service.uploadFiles({
+      actorUserId: "member-1",
+      actorRole: "member",
+      folderId: root.id,
+      items: [
+        {
+          clientKey: "raw",
+          originalName: "DSC_0001.NEF",
+          conflictStrategy: "fail",
+          file: new File(["sensor"], "DSC_0001.NEF"),
+        },
+      ],
+    });
+
+    const fileId = result.uploadedFiles[0]?.id;
+    await vi.waitFor(() =>
+      expect(scheduleDerivativeGenerate).toHaveBeenCalledTimes(2),
+    );
+    expect(scheduleDerivativeGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ fileId, kind: "thumbnail", reason: "upload" }),
+    );
+    expect(scheduleDerivativeGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileId,
+        kind: "photo",
+        profile: "photo-jpeg",
+        reason: "upload",
+      }),
+    );
+  });
+
   it("returns a saved upload even when cleanup scheduling fails", async () => {
     await cleanDataRoot();
     const { repo, state } = createMemoryRepository();

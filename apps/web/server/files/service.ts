@@ -13,7 +13,9 @@ import {
 } from "@staaash/db/storage-transactions";
 
 import {
+  DERIVATIVE_KIND_PHOTO,
   DERIVATIVE_KIND_THUMBNAIL,
+  DERIVATIVE_PROFILE_PHOTO,
   DERIVATIVE_PROFILE_THUMB,
   canHaveThumbnail,
   findStoredMediaDerivatives,
@@ -27,6 +29,7 @@ import {
   isConflictCopyName,
   LOCKED_FOLDER_NAME,
 } from "@staaash/config/file-names";
+import { needsPhotoPreview } from "@staaash/config/media-types";
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { listFolderPreviewFileIds } from "@/server/files/folder-previews";
 import { shouldGenerateMediaPreview } from "@/server/media/preview-generation-policy";
@@ -2461,6 +2464,18 @@ export const createFilesService = ({
                   fileId: file.id,
                   kind: DERIVATIVE_KIND_THUMBNAIL,
                   profile: DERIVATIVE_PROFILE_THUMB,
+                  reason: "upload",
+                  now: now(),
+                }),
+              ]
+            : []),
+          // The viewer has nothing to show these photos without it.
+          ...(needsPhotoPreview(file)
+            ? [
+                scheduleDerivativeGenerate({
+                  fileId: file.id,
+                  kind: DERIVATIVE_KIND_PHOTO,
+                  profile: DERIVATIVE_PROFILE_PHOTO,
                   reason: "upload",
                   now: now(),
                 }),

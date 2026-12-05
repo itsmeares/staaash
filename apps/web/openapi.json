@@ -6413,7 +6413,7 @@
         "tags": [
           "Files"
         ],
-        "summary": "Whether the video's browser-friendly preview is ready.",
+        "summary": "Whether the file's browser-friendly preview is ready: a smaller video copy, or the JPEG of a photo the browser cannot draw (RAW, HEIC, TIFF).",
         "parameters": [
           {
             "schema": {

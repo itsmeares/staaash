@@ -11,6 +11,10 @@
     "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip",
     "sha256": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
   },
+  "libraw": {
+    "url": "https://www.libraw.org/data/LibRaw-0.22.3-Win64.zip",
+    "sha256": "4e2213a0b10e32199a30b9114a61376cdb40f94df861262b4a6dca659701276b"
+  },
   "poppler": {
     "url": "https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip",
     "sha256": "7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0"

@@ -1,7 +1,7 @@
 import { contentDisposition } from "@/server/downloads/content-disposition";
 import type { FileSummary } from "@/server/files/types";
 
-import { isHeicFile } from "@staaash/config/media-types";
+import { needsPhotoPreview } from "@staaash/config/media-types";
 
 const MIME_TOKEN = "[!#$%&'*+\\-.^_`|~0-9A-Za-z]+";
 const MIME_QUOTED_VALUE = '"(?:[\\t !#-\\[\\]-~]|\\\\[\\t !-~])*"';
@@ -66,19 +66,19 @@ export const isPublicShareFileNativeViewSafe = (
   file: Pick<FileSummary, "mimeType" | "name" | "viewerKind">,
   preview?: { safeInlineMimeType: string | null } | null,
 ): boolean => {
-  if (file.viewerKind === "video" && preview) {
+  const photo = needsPhotoPreview(file);
+  if ((file.viewerKind === "video" || photo) && preview) {
     return (
       preview.safeInlineMimeType !== null &&
       isPublicShareMimeSafeInline(preview.safeInlineMimeType)
     );
   }
+  // Until its JPEG is saved, such a photo has nothing a browser can show.
+  if (photo) return false;
 
-  const emittedMimeType =
-    file.viewerKind === "image" && isHeicFile(file)
-      ? "image/jpeg"
-      : getPublicShareResponseMimeType(file.mimeType);
-
-  return isPublicShareMimeSafeInline(emittedMimeType);
+  return isPublicShareMimeSafeInline(
+    getPublicShareResponseMimeType(file.mimeType),
+  );
 };
 
 const createPublicShareContentHeaders = ({

@@ -52,6 +52,12 @@ New uploads are usually searchable within a minute. When the server is busy read
 
 Click a file to open it. Photos, videos, music, PDFs and text files open right in the browser. Use the arrow keys to go to the next file in the folder.
 
+:::note[Coming in v2.2.0]
+Camera RAW and TIFF photos open only as downloads in v2.1.
+:::
+
+Camera RAW photos (such as NEF, ARW, CR3, RAF and DNG), HEIC and TIFF photos open too. The server makes a JPEG of each one to show, which takes a few seconds after upload; until then the viewer says **Preparing preview**. **Download** always gives you the original file. A camera that came out after the server's RAW reader was last updated shows only **Download** until an update adds it.
+
 ## Get things back
 
 **Move to trash** does not delete a file. It waits in **Trash**, which shows how many days are left before it goes for good. That is 30 days unless your owner changed it.

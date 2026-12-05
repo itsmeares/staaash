@@ -80,7 +80,8 @@ export async function generateMediaPreview(
 export function watchMediaPreviewStatus(
   fileId: string,
   onState: (state: MediaPreviewState) => void,
-  onError: (message: string | null) => void,
+  /** `stopped` when access changed: checks wait for the window's focus. */
+  onError: (message: string | null, stopped: boolean) => void,
 ) {
   let stopped = false;
   let running = false;
@@ -93,7 +94,7 @@ export function watchMediaPreviewStatus(
   const publish = (data: MediaPreviewState, controller: AbortController) => {
     if (stopped || controller.signal.aborted) return;
     onState(data);
-    onError(null);
+    onError(null, false);
     failures = 0;
     return isActive(data.status) ? 2_000 : undefined;
   };
@@ -104,6 +105,7 @@ export function watchMediaPreviewStatus(
       accessChanged
         ? "Preview status unavailable. Access to this file may have changed."
         : "Couldn't check preview status. Checking again automatically.",
+      accessChanged,
     );
     if (!accessChanged) return Math.min(2_000 * 2 ** failures++, 10_000);
   };

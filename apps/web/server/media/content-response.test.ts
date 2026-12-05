@@ -6,7 +6,6 @@ const openMock = vi.fn();
 const getStoragePathMock = vi.fn();
 const markFileStorageMissingMock = vi.fn();
 const findFileByIdMock = vi.fn(async () => ({}));
-const convertHeicToJpegMock = vi.fn();
 
 vi.mock("@/server/storage-read-guard", () => ({
   assertStorageEntityReadable: vi.fn(async () => undefined),
@@ -26,15 +25,6 @@ vi.mock("@/server/files/repository", () => ({
     findFileById: findFileByIdMock,
   },
 }));
-
-vi.mock("@/server/media/heic-converter", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/server/media/heic-converter")>();
-  return {
-    ...actual,
-    convertHeicToJpeg: convertHeicToJpegMock,
-  };
-});
 
 const makeFile = (
   overrides: Partial<{
@@ -296,46 +286,6 @@ describe("media content response", () => {
     expect(await response.text()).toBe("<h1>private</h1>");
   });
 
-  it("applies public policy to emitted JPEG after HEIC conversion", async () => {
-    const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
-    const fakeHandle = {
-      stat: vi.fn().mockResolvedValue({ size: 12 }),
-      readFile: vi.fn().mockResolvedValue(Buffer.from("heic-source")),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(),
-    };
-    openMock.mockResolvedValueOnce(fakeHandle);
-    getStoragePathMock.mockReturnValueOnce("C:\\temp\\photo.heic");
-    convertHeicToJpegMock.mockResolvedValueOnce(jpegBytes.buffer);
-
-    const { createPublicShareContentResponse } =
-      await import("@/server/media/public-share-content-response");
-    const response = await createPublicShareContentResponse({
-      request: new Request("http://localhost/content"),
-      downloadDisabled: false,
-      file: makeFile({
-        name: "photo.heic",
-        mimeType: "image/heic",
-        sizeBytes: 12,
-        viewerKind: "image",
-      }),
-    });
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("image/jpeg");
-    expect(response.headers.get("content-disposition")).toBe(
-      "inline; filename*=UTF-8''photo.heic",
-    );
-    expect(response.headers.get("content-security-policy")).toBe(
-      "sandbox; default-src 'none'; form-action 'none'; base-uri 'none'",
-    );
-    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(jpegBytes);
-    expect(convertHeicToJpegMock).toHaveBeenCalledWith(
-      Buffer.from("heic-source"),
-    );
-  });
-
   it("streams declared JPEG bytes with a HEIC name without conversion", async () => {
     const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     openMock.mockResolvedValueOnce({
@@ -357,41 +307,6 @@ describe("media content response", () => {
     });
     expect(response.headers.get("content-type")).toBe("image/jpeg");
     expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
-    expect(convertHeicToJpegMock).not.toHaveBeenCalled();
-  });
-
-  it("does not fall back to original HEIC bytes when conversion fails", async () => {
-    const fakeHandle = {
-      stat: vi.fn().mockResolvedValue({ size: 12 }),
-      readFile: vi.fn().mockResolvedValue(Buffer.from("heic-source")),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(),
-    };
-    openMock.mockResolvedValueOnce(fakeHandle);
-    getStoragePathMock.mockReturnValueOnce("C:\\temp\\photo.heif");
-    convertHeicToJpegMock.mockRejectedValueOnce(
-      new Error("HEIF conversion failed"),
-    );
-
-    const { createPublicShareContentResponse } =
-      await import("@/server/media/public-share-content-response");
-
-    await expect(
-      createPublicShareContentResponse({
-        request: new Request("http://localhost/content"),
-        downloadDisabled: false,
-        file: makeFile({
-          name: "photo.heif",
-          mimeType: "image/heif",
-          sizeBytes: 12,
-          viewerKind: "image",
-        }),
-      }),
-    ).rejects.toThrow("HEIF conversion failed");
-
-    expect(fakeHandle.readFile).toHaveBeenCalledTimes(1);
-    expect(fakeHandle.createReadStream).not.toHaveBeenCalled();
-    expect(fakeHandle.close).toHaveBeenCalledTimes(1);
   });
 
   it("cancels and closes an attachment stream blocked by download policy", async () => {

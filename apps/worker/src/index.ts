@@ -16,8 +16,9 @@ import {
   writeHeartbeat,
 } from "./storage-maintenance.js";
 import { detectFfmpeg } from "./ffmpeg.js";
+import { detectLibraw, removeStaleRawWorkFolders } from "./raw.js";
 import { detectTextTools } from "./text/read.js";
-import { schedulePeriodicJobs } from "./job-registry.js";
+import { LONGEST_JOB_MS, schedulePeriodicJobs } from "./job-registry.js";
 import { WorkerRunner } from "./runner.js";
 import { resolveWorkerVersion } from "./runtime-version.js";
 import { recoverStorageMutations } from "./handlers/storage-mutation-recovery.js";
@@ -61,6 +62,12 @@ const runMaintenance = async () => {
     new Date(Date.now() - 7 * 24 * 60 * 60 * 1_000),
   );
   await finalizeStorageProtocol({ storagePaths });
+  // A file copy inside a RAW read has no timeout of its own, so a folder is
+  // only known to be left over once the job that made it was stopped.
+  await removeStaleRawWorkFolders(
+    storagePaths.tmpRoot,
+    LONGEST_JOB_MS + 60 * 60_000,
+  );
 };
 
 let maintenanceInFlight: Promise<void> | null = null;
@@ -87,9 +94,10 @@ const main = async () => {
   await writeHeartbeat(storagePaths.heartbeatPath);
   await waitForMigrations({ heartbeatPath: storagePaths.heartbeatPath });
   await verifyCommittedStorageUsage();
-  const [ffmpegHealth, textTools] = await Promise.all([
+  const [ffmpegHealth, textTools, librawVersion] = await Promise.all([
     detectFfmpeg(),
     detectTextTools(),
+    detectLibraw(),
   ]);
 
   for (const worker of workers) {
@@ -125,6 +133,14 @@ const main = async () => {
       ffmpegVersion: ffmpegHealth.ffmpegVersion,
       ffprobeVersion: ffmpegHealth.ffprobeVersion,
     });
+  }
+
+  if (librawVersion === null) {
+    console.warn(
+      "[worker] LibRaw not available — RAW photos keep only their download.",
+    );
+  } else {
+    console.info("[worker] LibRaw detected.", { librawVersion });
   }
 
   if (!textTools.pdftotext || !textTools.tesseract) {

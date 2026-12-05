@@ -46,8 +46,12 @@ const sameOriginPost = (method = "POST") =>
     },
   });
 
-const setFile = (ownerUserId = "member-1", mimeType = "video/mp4") => {
-  mocks.findFile.mockResolvedValueOnce({ ownerUserId, mimeType });
+const setFile = (
+  ownerUserId = "member-1",
+  mimeType = "video/mp4",
+  originalName = "clip.mp4",
+) => {
+  mocks.findFile.mockResolvedValueOnce({ ownerUserId, mimeType, originalName });
 };
 
 const setSession = (id: string, role: "owner" | "member") => {
@@ -152,6 +156,32 @@ describe("private media derivative routes", () => {
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Array), {
       isolationLevel: "RepeatableRead",
     });
+  });
+
+  it("reads a RAW photo's JPEG status instead of a video copy's", async () => {
+    setSession("member-1", "member");
+    setFile("member-1", "application/octet-stream", "DSC_0001.NEF");
+    const response = await app.request(sameOriginPost("GET"));
+    expect(response.status).toBe(200);
+    expect(mocks.findDerivative).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          fileId_kind_profile: {
+            fileId: "file-1",
+            kind: "photo",
+            profile: "photo-jpeg",
+          },
+        },
+      }),
+    );
+    expect(mocks.findJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          kind: "media.derivative.generate",
+          dedupeKey: "media.derivative.generate:file-1:photo:photo-jpeg",
+        },
+      }),
+    );
   });
 
   it.each([

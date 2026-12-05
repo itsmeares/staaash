@@ -2,6 +2,7 @@
 // fallow-ignore-file code-duplication
 import { createHash, randomBytes } from "node:crypto";
 
+import { needsPhotoPreview } from "@staaash/config/media-types";
 import type { ShareTargetType } from "@staaash/db/client";
 import {
   DERIVATIVE_KIND_THUMBNAIL,
@@ -10,9 +11,13 @@ import {
   touchDerivativeShared,
   findReadyDerivative,
   DERIVATIVE_PROFILE_THUMB,
+  DERIVATIVE_KIND_PHOTO,
   DERIVATIVE_KIND_PREVIEW,
   DERIVATIVE_PROFILE_1080P,
+  DERIVATIVE_PROFILE_PHOTO,
   isDerivativeKindEnabled,
+  type DerivativeKind,
+  type DerivativeProfile,
 } from "@staaash/db/media-derivatives";
 
 import { canAccessPrivateNamespace } from "@/server/access";
@@ -224,6 +229,9 @@ const sharedDerivativesFor = (
   canHaveThumbnail(file.mimeType, file.name)
     ? [{ kind: DERIVATIVE_KIND_THUMBNAIL, profile: DERIVATIVE_PROFILE_THUMB }]
     : []),
+  ...(needsPhotoPreview(file)
+    ? [{ kind: DERIVATIVE_KIND_PHOTO, profile: DERIVATIVE_PROFILE_PHOTO }]
+    : []),
   ...(file.viewerKind === "video" &&
   shouldGenerateMediaPreview(settings, "share") &&
   BigInt(file.sizeBytes) >= settings.mediaPreviewThresholdBytes
@@ -238,8 +246,8 @@ const ensureSharedDerivative = async ({
   now,
 }: {
   fileId: string;
-  kind: "preview" | "thumbnail";
-  profile: "preview-1080p" | "thumb-480";
+  kind: DerivativeKind;
+  profile: DerivativeProfile;
   now: Date;
 }) => {
   const existing = await findReadyDerivative(fileId, kind, profile);
