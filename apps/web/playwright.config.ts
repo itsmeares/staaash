@@ -13,9 +13,9 @@ export default defineConfig({
   testIgnore: ["visual/**"],
   timeout: 60_000,
   fullyParallel: false,
-  workers: process.env.STAAASH_E2E_WORKERS
-    ? Number(process.env.STAAASH_E2E_WORKERS)
-    : undefined,
+  // The e2e seed creates one owner and one member per worker, from the
+  // same setting.
+  workers: Number(process.env.STAAASH_E2E_WORKERS ?? 1),
   retries: process.env.CI ? 2 : 0,
   failOnFlakyTests: Boolean(process.env.CI),
   use: {

@@ -137,9 +137,11 @@ const seedE2EData = async ({ filesRoot, authSecret, databaseUrl }) => {
       );
     }
 
-    // Every owner starts with the same sample image; the share link points
-    // at the first one.
+    // Every owner starts with the same sample image and a link sharing it.
+    // Tests that open a link anonymously use the first owner's.
+    const shareUrls = [];
     for (const [n, owner] of owners.entries()) {
+      const suffix = n ? `-${n + 1}` : "";
       const storageKey = `files/${owner.id}/${SHARE_FILE_NAME}`;
       const absolutePath = path.join(filesRoot, ...storageKey.split("/"));
       await mkdir(path.dirname(absolutePath), { recursive: true });
@@ -148,7 +150,7 @@ const seedE2EData = async ({ filesRoot, authSecret, databaseUrl }) => {
         `INSERT INTO "File" ("id", "ownerUserId", "folderId", "originalName", "storageKey", "mimeType", "sizeBytes", "contentChecksum", "deletedAt", "createdAt", "updatedAt")
          VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, NOW(), NOW())`,
         [
-          n ? `${SHARE_FILE_ID}-${n + 1}` : SHARE_FILE_ID,
+          `${SHARE_FILE_ID}${suffix}`,
           owner.id,
           `${owner.id}-root`,
           SHARE_FILE_NAME,
@@ -157,24 +159,24 @@ const seedE2EData = async ({ filesRoot, authSecret, databaseUrl }) => {
           SHARE_IMAGE_BYTES.length,
         ],
       );
+
+      const tokenLookupKey = randomBytes(24).toString("base64url");
+      const shareToken = buildShareToken(authSecret, tokenLookupKey);
+      await client.query(
+        `INSERT INTO "ShareLink" ("id", "createdByUserId", "targetType", "fileId", "folderId", "tokenLookupKey", "tokenHash", "passwordHash", "downloadDisabled", "expiresAt", "revokedAt", "createdAt", "updatedAt")
+         VALUES ($1, $2, $3::"ShareTargetType", $4, NULL, $5, $6, NULL, TRUE, $7, NULL, NOW(), NOW())`,
+        [
+          `${SHARE_LINK_ID}${suffix}`,
+          owner.id,
+          "file",
+          `${SHARE_FILE_ID}${suffix}`,
+          tokenLookupKey,
+          hashOpaqueToken(authSecret, shareToken),
+          new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        ],
+      );
+      shareUrls.push(`/s/${encodeURIComponent(shareToken)}`);
     }
-
-    const tokenLookupKey = randomBytes(24).toString("base64url");
-    const shareToken = buildShareToken(authSecret, tokenLookupKey);
-
-    await client.query(
-      `INSERT INTO "ShareLink" ("id", "createdByUserId", "targetType", "fileId", "folderId", "tokenLookupKey", "tokenHash", "passwordHash", "downloadDisabled", "expiresAt", "revokedAt", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3::"ShareTargetType", $4, NULL, $5, $6, NULL, TRUE, $7, NULL, NOW(), NOW())`,
-      [
-        SHARE_LINK_ID,
-        owners[0].id,
-        "file",
-        SHARE_FILE_ID,
-        tokenLookupKey,
-        hashOpaqueToken(authSecret, shareToken),
-        new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-      ],
-    );
 
     await mkdir(path.dirname(stateFilePath), { recursive: true });
     await writeFile(
@@ -184,7 +186,7 @@ const seedE2EData = async ({ filesRoot, authSecret, databaseUrl }) => {
           owners: owners.map(account),
           members: members.map(account),
           onboarding: account(onboarding),
-          shareUrl: `/s/${encodeURIComponent(shareToken)}`,
+          shareUrl: shareUrls[0],
         },
         null,
         2,

@@ -170,9 +170,13 @@ function VirtualRows<T extends { id: string }>({
               data-index={Math.floor(cell / columns)}
               key={key}
               // A grid row is as tall as its tallest cell, so the first
-              // cell's height measures the whole row.
+              // cell's height measures the whole row. A new callback each
+              // render registers a cell again after a change above moves it
+              // to another row without mounting it.
               ref={
-                cell % columns === 0 ? virtualizer.measureElement : undefined
+                cell % columns === 0
+                  ? (element) => virtualizer.measureElement(element)
+                  : undefined
               }
             >
               {node}
