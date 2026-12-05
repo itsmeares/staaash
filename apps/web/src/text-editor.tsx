@@ -156,7 +156,8 @@ function DraftChoice({
   onChoose: (opening: Opening) => void;
 }) {
   const discard = () => {
-    void dropDraft(fileId);
+    // Only as shown: a newer draft from another tab stays.
+    void dropDraft(fileId, draft.id, draft.savedAt);
     onChoose({ kind: "saved" });
   };
   const take = () => {
