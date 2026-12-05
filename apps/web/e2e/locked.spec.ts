@@ -47,6 +47,19 @@ test("member hides a file in Locked, out of Files and search, behind the PIN", a
   const row = page.getByRole("row").filter({ hasText: fileName });
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Move to Locked" }).click();
+  // Another move into this folder blocks reading it for a moment.
+  let busy = 2;
+  await page.route("**/api/views/files/*/batch", (route) =>
+    busy-- > 0
+      ? route.fulfill({
+          status: 503,
+          json: {
+            error: "Storage operation is being recovered.",
+            code: "STORAGE_MUTATION_RECOVERING",
+          },
+        })
+      : route.fallback(),
+  );
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Move to Locked" })

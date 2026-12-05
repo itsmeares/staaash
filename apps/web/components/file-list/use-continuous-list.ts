@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "@/lib/api";
 import { LIST_REFRESH_EVENT } from "@/lib/use-refresh";
 import { useListHistory } from "./list-history";
 import type { ListPage, ListQuery } from "@/server/list-window";
@@ -14,6 +15,16 @@ function appendPage<T extends { id: string }>(
   }
   return { items: [...items.values()], total: next.total };
 }
+
+const BUSY_RETRY_MS = 500;
+const BUSY_RETRIES = 60;
+
+/** A change that is still running, like a move into this folder. Recovery
+ * required is left out: it waits for a person, not for time. */
+const isChangeRunning = (cause: unknown) =>
+  cause instanceof ApiError &&
+  (cause.code === "STORAGE_MUTATION_IN_PROGRESS" ||
+    cause.code === "STORAGE_MUTATION_RECOVERING");
 
 async function readPrefix<T extends { id: string }>(
   load: (query: ListQuery) => Promise<ListPage<T>>,
@@ -85,9 +96,26 @@ export function useContinuousList<T extends { id: string }>({
     setLoading(true);
     setError(null);
     retry.current = () => execute(task, browsing);
+    const settled = async () => {
+      // The server blocks the read until the change lands, so ask again
+      // instead of leaving rows that already moved on screen.
+      for (let retries = 0; ; retries++) {
+        try {
+          return await task();
+        } catch (cause) {
+          if (
+            !isChangeRunning(cause) ||
+            retries >= BUSY_RETRIES ||
+            generation !== current.current.generation
+          )
+            throw cause;
+          await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
+        }
+      }
+    };
     const run = async () => {
       try {
-        const result = await task();
+        const result = await settled();
         if (generation !== current.current.generation) return [];
         current.current.page = result;
         current.current.positions = new Map(
