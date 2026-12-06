@@ -720,11 +720,6 @@ function glbJson(bytes: Uint8Array) {
 const glbTriangles = (mode: number, corners: number) =>
   mode === 4 ? corners / 3 : mode > 4 ? Math.max(corners - 2, 0) : 0;
 
-/**
- * Throws `ModelTooBigError` when a GLB draws more than the viewer allows,
- * from its JSON alone. The viewer reads GLB with three.js for its textures
- * and checks this first.
- */
 /** GPU instancing draws a node's mesh once per entry in its lists. */
 const glbCopies = (gltf: Gltf, node: NonNullable<Gltf["nodes"]>[number]) => {
   const lists = node.extensions?.EXT_mesh_gpu_instancing?.attributes;
@@ -732,6 +727,11 @@ const glbCopies = (gltf: Gltf, node: NonNullable<Gltf["nodes"]>[number]) => {
   return gltf.accessors?.[Object.values(lists)[0] ?? -1]?.count ?? 1;
 };
 
+/**
+ * Throws `ModelTooBigError` when a GLB draws more than the viewer allows,
+ * from its JSON alone. The viewer reads GLB with three.js for its textures
+ * and checks this first.
+ */
 export function checkGlbSize(bytes: Uint8Array) {
   const { gltf } = glbJson(bytes);
   const budget = new TriangleBudget();
@@ -821,6 +821,12 @@ export function readGlb(bytes: Uint8Array): ModelScene {
     const node = gltf.nodes?.[nodeIndex];
     if (!node || depth > 64) return;
     budget.place();
+    // The card picture would show one copy where the viewer shows them all.
+    if (node.extensions?.EXT_mesh_gpu_instancing) {
+      throw new Error(
+        "This GLB file stores its model in a way Staaash can't read.",
+      );
+    }
     const transform = compose(nodeTransform(node), parent);
     for (const primitive of gltf.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
       if (

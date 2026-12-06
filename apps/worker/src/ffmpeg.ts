@@ -314,10 +314,6 @@ export const runFfmpegThumbnail = async (
   }
 };
 
-/**
- * The card thumbnail for a 3D print file: its picture centred on a plain
- * background, the way slicers show a print.
- */
 /** Whether FFmpeg can decode `picture`, writing nothing to disk. */
 export const canDecodePicture = async (
   picture: Uint8Array,
@@ -345,6 +341,10 @@ export const canDecodePicture = async (
   return code === 0;
 };
 
+/**
+ * The card thumbnail for a 3D print file: its picture centred on a plain
+ * background, the way slicers show a print.
+ */
 export const runFfmpegCardPicture = (
   picture: Uint8Array,
   outputPath: string,

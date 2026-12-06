@@ -381,6 +381,9 @@ describe("readGlb", () => {
     expect(() => checkGlbSize(glb(instanced, bin))).toThrow(
       "too many triangles",
     );
+    // The card picture can't draw the copies, so it refuses the file.
+    instanced.accessors[1]!.count = 2;
+    expect(() => readGlb(glb(instanced, bin))).toThrow("can't read");
   });
 
   it("stops at too many placed parts, even with no triangles", () => {
