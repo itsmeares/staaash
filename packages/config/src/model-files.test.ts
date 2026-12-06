@@ -361,6 +361,18 @@ describe("readGlb", () => {
     expect(() => readGlb(glb(shared, bin))).toThrow("too many parts");
   });
 
+  it("refuses buffers it would read as noise", () => {
+    const meshopt = gltf({});
+    Object.assign(meshopt.bufferViews[0]!, {
+      extensions: { EXT_meshopt_compression: { buffer: 0 } },
+    });
+    expect(() => readGlb(glb(meshopt, bin))).toThrow("can't read");
+
+    const outside = gltf({});
+    Object.assign(outside.bufferViews[0]!, { buffer: 1 });
+    expect(() => readGlb(glb(outside, bin))).toThrow("can't read");
+  });
+
   it("refuses Draco-compressed meshes", () => {
     const compressed = gltf({
       extensions: { KHR_draco_mesh_compression: { bufferView: 0 } },

@@ -624,6 +624,8 @@ type Gltf = {
     sparse?: unknown;
   }>;
   bufferViews?: Array<{
+    buffer?: number;
+    extensions?: Record<string, unknown>;
     byteOffset?: number;
     byteLength: number;
     byteStride?: number;
@@ -741,17 +743,26 @@ export function readGlb(bytes: Uint8Array): ModelScene {
     if (accessor && accessor.count > MAX_MODEL_TRIANGLES * 3) {
       throw new ModelTooBigError();
     }
-    if (!accessor || accessor.sparse || accessor.bufferView === undefined) {
+    const bufferView = gltf.bufferViews?.[accessor?.bufferView ?? -1];
+    const size = { 5121: 1, 5123: 2, 5125: 4 }[accessor?.componentType ?? 0];
+    // Only plain bytes in the file's own BIN chunk read as they are; meshopt
+    // and other extensions, or outside buffers, would read as noise.
+    if (
+      !accessor ||
+      accessor.sparse ||
+      !bufferView ||
+      (bufferView.buffer ?? 0) !== 0 ||
+      bufferView.extensions ||
+      (kind === "indices" && !size)
+    ) {
       throw new Error(
         "This GLB file stores its model in a way Staaash can't read.",
       );
     }
-    const bufferView = gltf.bufferViews![accessor.bufferView]!;
     const start =
       binStart + (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
     if (kind === "indices") {
       const out = new Uint32Array(accessor.count);
-      const size = { 5121: 1, 5123: 2, 5125: 4 }[accessor.componentType];
       for (let i = 0; i < accessor.count; i++) {
         out[i] =
           size === 1
