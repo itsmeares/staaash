@@ -459,6 +459,13 @@ const serverFolders = async () => {
 // fallow-ignore-next-line complexity
 const checkPairs = async (pairs: SyncPair[]) => {
   if (!token || !settings.serverUrl) return "Not signed in.";
+  let opened: string[];
+  try {
+    opened = await openFiles.folders();
+  } catch (error) {
+    mainLog("reading open files", error);
+    return "Couldn't read the list of files opened from the drive. Try again in a moment.";
+  }
   for (const [index, pair] of pairs.entries()) {
     if (!path.isAbsolute(pair.localPath)) {
       return `${pair.localPath} is not a full path. Pick another folder.`;
@@ -467,9 +474,7 @@ const checkPairs = async (pairs: SyncPair[]) => {
       return `${pair.localPath} holds Staaash's own data. Pick another folder.`;
     }
     // Copies stay where they were opened, after the folder moves too.
-    if (
-      openFiles.folders().some((dir) => foldersOverlap(pair.localPath, dir))
-    ) {
+    if (opened.some((dir) => foldersOverlap(pair.localPath, dir))) {
       return `${pair.localPath} holds files opened from the drive. Pick another folder, or move that one in Settings.`;
     }
     for (const other of pairs.slice(index + 1)) {
@@ -845,7 +850,10 @@ void app.whenReady().then(async () => {
   await updateSettings({});
   await setStartAtLogin(settings.startAtLogin);
   await installLinuxMenuEntry().catch(() => {});
-  if (token && settings.serverUrl) void openFiles.start();
+  // In turn with sign-ins and sign-outs, so one made meanwhile isn't undone.
+  void serial(async () => {
+    if (token && settings.serverUrl) void openFiles.start();
+  });
   const hidden =
     process.argv.includes("--hidden") ||
     links.length > 0 ||

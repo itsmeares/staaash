@@ -98,11 +98,11 @@ port.on("message", ({ data }: { data: EngineCommand }) => {
       return;
     case "find-synced": {
       const answer = () =>
-        emit({
-          type: "synced",
-          requestId: data.requestId,
-          path: engine.syncedCopy(data.fileId, data.rev),
-        });
+        void engine
+          .syncedCopy(data.fileId, data.rev)
+          .then((path) =>
+            emit({ type: "synced", requestId: data.requestId, path }),
+          );
       if (configured) answer();
       else beforeConfigure.push(answer);
       return;

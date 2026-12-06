@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -853,4 +854,34 @@ describe("unfinished uploads", () => {
       "checking the upload of notes/inner.bin",
     );
   });
+});
+
+describe("the synced copy a file opens from", () => {
+  it.skipIf(process.platform === "win32")(
+    "is not one reached through a link",
+    async () => {
+      const pair = pairOf("a");
+      await syncOnce([pair]);
+      mkdirSync(path.join(pair.localPath, "docs"));
+      const file = path.join(pair.localPath, "docs", "report.txt");
+      writeFileSync(file, "hello");
+      const stats = statSync(file, { bigint: true });
+      const db = new DatabaseSync(path.join(root, "data", "sync.db"));
+      db.prepare(
+        "INSERT INTO base VALUES ('a', 'docs/report.txt', 'file', 'report-id', 1, 'c', ?, ?, ?)",
+      ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
+      db.close();
+      expect(await engine.syncedCopy("report-id", 1)).toBe(file);
+
+      renameSync(
+        path.join(pair.localPath, "docs"),
+        path.join(root, "elsewhere"),
+      );
+      symlinkSync(
+        path.join(root, "elsewhere"),
+        path.join(pair.localPath, "docs"),
+      );
+      expect(await engine.syncedCopy("report-id", 1)).toBeNull();
+    },
+  );
 });

@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => ({
   fork: vi.fn(),
   ready: Promise.resolve(),
   engine: null as EventEmitter | null,
+  start: vi.fn(),
+  reset: vi.fn(),
+  folders: vi.fn(),
+  menuEntry: vi.fn(),
   openFiles: null as {
     findSynced: (fileId: string, rev: number) => Promise<string | null>;
   } | null,
@@ -54,10 +58,10 @@ vi.mock("./open-files", () => ({
     constructor(deps: NonNullable<typeof mocks.openFiles>) {
       mocks.openFiles = deps;
     }
-    start = vi.fn();
-    reset = vi.fn();
+    start = mocks.start;
+    reset = mocks.reset;
     openLink = vi.fn();
-    folders = vi.fn(() => []);
+    folders = mocks.folders;
   },
 }));
 vi.mock("./auth", () => ({
@@ -89,9 +93,11 @@ vi.mock("./settings", () => ({
   saveSettings: mocks.saveSettings,
   saveToken: vi.fn(),
 }));
-vi.mock("./system", () => ({
+vi.mock("./system", async (importOriginal) => ({
+  foldersOverlap: (await importOriginal<typeof import("./system")>())
+    .foldersOverlap,
   setStartAtLogin: vi.fn(),
-  installLinuxMenuEntry: async () => {},
+  installLinuxMenuEntry: mocks.menuEntry,
   pointLinuxEntriesAt: () => {},
 }));
 vi.mock("./tray", () => ({
@@ -128,6 +134,8 @@ beforeEach(async () => {
     .mockReset()
     .mockResolvedValue({ user: { avatarUrl: "photo-a" } });
   mocks.createApi.mockReturnValue({ session: mocks.session });
+  mocks.folders.mockResolvedValue([]);
+  mocks.menuEntry.mockResolvedValue(undefined);
   mocks.stop.mockImplementation((finish: () => void) => finish());
   mocks.signIn.mockResolvedValue({
     token: "second-token",
@@ -317,4 +325,68 @@ it("waits for sync's answer about a synced copy past a slow version check", asyn
 it("runs a sync pass when a window asks to retry", () => {
   invoke("sync-now");
   expect(mocks.postMessage).toHaveBeenCalledWith({ type: "sync-now" });
+});
+
+const pairAt = (localPath: string) => ({
+  id: "new",
+  localPath,
+  remoteFolderId: "root",
+  remoteLabel: "Files",
+  mode: "two-way",
+});
+
+it("checks a new synced folder against copies whose list is still loading", async () => {
+  mocks.folders.mockReturnValue(
+    new Promise((done) => setTimeout(() => done(["/home/me/Opened"]), 10)),
+  );
+  await expect(
+    invoke<Promise<{ error: string | null }>>("save-pairs", [
+      pairAt("/home/me/Opened/inside"),
+    ]),
+  ).resolves.toEqual({
+    error: expect.stringContaining("holds files opened from the drive"),
+  });
+});
+
+it("refuses a new synced folder while the opened copies can't be read", async () => {
+  mocks.folders.mockRejectedValue(
+    Object.assign(new Error("denied"), { code: "EACCES" }),
+  );
+  await expect(
+    invoke<Promise<{ error: string | null }>>("save-pairs", [
+      pairAt("/home/me/Sync"),
+    ]),
+  ).resolves.toEqual({
+    error: expect.stringContaining("Couldn't read the list of files opened"),
+  });
+  expect(mocks.saveSettings).not.toHaveBeenCalled();
+});
+
+it("leaves opened files closed after a sign-out during startup", async () => {
+  let finishStartup!: () => void;
+  mocks.menuEntry.mockReturnValue(
+    new Promise<void>((done) => {
+      finishStartup = done;
+    }),
+  );
+  let finishReset!: () => void;
+  mocks.reset.mockReturnValue(
+    new Promise<void>((done) => {
+      finishReset = done;
+    }),
+  );
+  vi.resetModules();
+  mocks.handlers.clear();
+  await import("./index");
+  await vi.waitFor(() => expect(mocks.menuEntry).toHaveBeenCalled());
+  mocks.start.mockClear();
+  const signingOut = invoke<Promise<void>>("sign-out");
+  await vi.waitFor(() => expect(mocks.reset).toHaveBeenCalled());
+  // Startup finishes while the sign-out is still putting copies away.
+  finishStartup();
+  await new Promise((done) => setTimeout(done, 10));
+  finishReset();
+  await signingOut;
+  await new Promise((done) => setTimeout(done, 10));
+  expect(mocks.start).not.toHaveBeenCalled();
 });

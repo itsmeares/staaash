@@ -823,8 +823,9 @@ export class OpenFiles {
     return folder;
   }
 
-  /** Folders holding copies, which a synced folder must stay out of. */
-  folders() {
+  /** Folders holding copies, which a synced folder must stay out of. Fails when the list can't be read. */
+  async folders() {
+    await this.load();
     return [
       this.deps.folder(),
       ...new Set([...this.records.keys()].map((file) => path.dirname(file))),

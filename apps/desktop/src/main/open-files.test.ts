@@ -663,6 +663,20 @@ describe("cleanup", () => {
     expect(opened).toHaveLength(1);
   });
 
+  it("lists the folders with copies from a list it hasn't read yet", async () => {
+    await files.openLink(link("f1"));
+    files.stop();
+    const first = folder;
+    folder = path.join(dir, "Moved");
+    files = make();
+    expect(await files.folders()).toEqual([folder, first]);
+  });
+
+  it("fails to list the folders with copies while the list can't be read", async () => {
+    await mkdir(path.join(dir, "records", "me.json"), { recursive: true });
+    await expect(files.folders()).rejects.toThrow();
+  });
+
   it("leaves an unreadable records file alone", async () => {
     // A folder where the file should be: reading it fails, but not as missing.
     await mkdir(path.join(dir, "records", "me.json"), { recursive: true });
