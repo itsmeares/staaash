@@ -32,11 +32,20 @@ const defaults = (): Settings => ({
 const file = () => path.join(app.getPath("userData"), "settings.json");
 const tokenFile = () => path.join(app.getPath("userData"), "device-token");
 
-/** Written to a temporary file first, so a crash never leaves half a file. */
-const writeAtomic = async (target: string, data: string | Buffer) => {
-  const temp = `${target}.tmp`;
-  await writeFile(temp, data, { mode: 0o600, flush: true });
-  await rename(temp, target);
+let writes: Promise<void> = Promise.resolve();
+
+/**
+ * Written to a temporary file first, so a crash never leaves half a file.
+ * One at a time, in call order: two writes of a file share its temporary file.
+ */
+const writeAtomic = (target: string, data: string | Buffer) => {
+  const run = writes.then(async () => {
+    const temp = `${target}.tmp`;
+    await writeFile(temp, data, { mode: 0o600, flush: true });
+    await rename(temp, target);
+  });
+  writes = run.catch(() => {});
+  return run;
 };
 
 const THEMES = new Set(["system", "light", "dark"]);

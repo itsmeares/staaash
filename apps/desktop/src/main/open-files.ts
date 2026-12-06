@@ -28,8 +28,9 @@ const SETTLE_MS = 2000;
 const SWEEP_MS = 60_000;
 /** A server that takes the request but never answers can't hold up the next file. */
 const ANSWER_MS = 60_000;
-/** Up to 128 MB each way, on a slow line. */
-const TRANSFER_MS = 15 * 60_000;
+/** Sending or fetching `bytes`: a minute, plus the bytes at 25 KB/s, so a slow line still finishes. */
+const transferMs = (bytes: number) =>
+  ANSWER_MS + Math.ceil(Math.max(bytes, 0) / 25);
 
 /** Opening these runs them, so a link must never open one. */
 const RUNS_CODE = new Set(
@@ -420,7 +421,7 @@ export class OpenFiles {
       modifiedAt: null,
       throttle: new Throttle(null),
       onBytes: () => {},
-      signal: this.signal(TRANSFER_MS),
+      signal: this.signal(transferMs(file.sizeBytes)),
     });
     let placed: Awaited<ReturnType<typeof this.placeNew>>;
     try {
@@ -531,8 +532,9 @@ export class OpenFiles {
 
   private async send(record: OpenRecord) {
     if (this.records.get(record.path) !== record) return false;
-    // Taken before any wait, so a save never goes out as the next account.
-    const api = this.api(TRANSFER_MS);
+    // Taken before any wait: a sign-out meanwhile ends it, so a save never
+    // goes out as the next account.
+    const { signal: session } = this.session;
     const info = await stat(record.path).catch(() => null);
     if (!info) {
       // Deleted here: nothing left to send, and nothing to keep track of.
@@ -561,7 +563,9 @@ export class OpenFiles {
       await this.persist();
       return true;
     }
-    if (record.lockedAway || !api) return false;
+    if (record.lockedAway || session.aborted) return false;
+    const api = this.api(transferMs(body.length));
+    if (!api) return false;
     return this.save(api, record, body, checksum, info);
   }
 
