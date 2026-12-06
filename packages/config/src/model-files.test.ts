@@ -88,6 +88,12 @@ describe("readObj", () => {
     expect(scene).toMatchObject({ unit: null, up: "y" });
   });
 
+  it("refuses names that are not model files", () => {
+    expect(() => readModelFile("part.constructor", strToU8("v 0 0 0"))).toThrow(
+      "Not a model file",
+    );
+  });
+
   it("refuses corners that don't exist", () => {
     expect(() =>
       readModelFile("part.obj", strToU8("v 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3")),

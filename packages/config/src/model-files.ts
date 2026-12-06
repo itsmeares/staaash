@@ -100,14 +100,18 @@ const tooMany = (triangles: number) => {
 const extension = (name: string) =>
   name.slice(name.lastIndexOf(".") + 1).toLowerCase();
 
-const READERS: Record<string, ((bytes: Uint8Array) => ModelScene) | undefined> =
-  { stl: readStl, "3mf": read3mf, obj: readObj, glb: readGlb };
+function readByKind(name: string, bytes: Uint8Array) {
+  const kind = extension(name);
+  if (kind === "stl") return readStl(bytes);
+  if (kind === "3mf") return read3mf(bytes);
+  if (kind === "obj") return readObj(bytes);
+  if (kind === "glb") return readGlb(bytes);
+  throw new Error(`Not a model file: ${name}`);
+}
 
 /** Reads an STL, 3MF, OBJ or GLB file by its name. */
 export function readModelFile(name: string, bytes: Uint8Array): ModelScene {
-  const read = READERS[extension(name)];
-  if (!read) throw new Error(`Not a model file: ${name}`);
-  const scene = read(bytes);
+  const scene = readByKind(name, bytes);
   // One missing coordinate, or a corner past the last one, would leave the
   // whole picture blank instead of failing.
   const checked = new Set<Float32Array>();
