@@ -11,15 +11,25 @@ const checkpoints = [
   {
     label: "Next",
     items: [
-      ["Version history", "See older versions of a file and bring one back."],
       ["Share with people", "Share with someone on your drive, to view or edit."],
-      ["Edit in the browser", "Edit text and office files right in the browser."],
+      ["Edit office files", "Edit documents, spreadsheets and slides right in the browser."],
       ["Two-step sign-in", "Add a code from your phone when you sign in."],
       ["Upload-only links", "Let people drop files into a folder without seeing what is in it."],
       ["Connect to Claude and ChatGPT", "Use your drive from AI chats, with one click."],
       ["Scheduled backups", "Copy your files and database to another drive on a timer."],
       ["Mobile app", "Browse, upload and share from your phone."],
+    ],
+  },
+  {
+    label: "v2.2",
+    date: "Not released yet",
+    built: true,
+    items: [
+      ["Version history", "See older versions of a file and bring one back."],
       ["Locked folder", "Keep private files behind a PIN."],
+      ["Edit text files", "Edit text, Markdown and CSV files right in the browser."],
+      ["RAW, HEIC and TIFF photos", "Open camera RAW, HEIC and TIFF photos right in the browser."],
+      ["3D print files", "Turn and zoom 3D models, and see G-code print details."],
     ],
   },
   {
@@ -74,6 +84,14 @@ const checkpoints = [
     ],
   },
 ];
+
+// An empty box is planned and a ticked box is built. Orange is not released yet, gray is released.
+const stages = {
+  planned: { mark: "rounded-[4px] border-2 border-primary bg-background", dot: "border-[1.5px] border-primary bg-background" },
+  built: { mark: "bg-primary shadow-[0_0_12px_var(--primary)]", dot: "bg-primary shadow-[0_0_12px_var(--primary)]" },
+  released: { mark: "bg-foreground/70", dot: "bg-muted-foreground/60" },
+} as const;
+const stageOf = (point: (typeof checkpoints)[number]) => stages[point.tag ? "released" : point.built ? "built" : "planned"];
 ---
 
 <SiteLayout title="Roadmap | Staaash" description="What is planned for Staaash next, and what already shipped.">
@@ -92,9 +110,9 @@ const checkpoints = [
       {
         checkpoints.map((point) => (
           <li class="relative pb-14 pl-10 md:pl-14">
-            {point.tag ? (
+            {point.tag || point.built ? (
               <span
-                class="absolute top-2.5 left-[3px] grid size-4 place-items-center rounded-[4px] bg-foreground/70 text-background"
+                class:list={["absolute top-2.5 left-[3px] grid size-4 place-items-center rounded-[4px] text-background", stageOf(point).mark]}
                 aria-hidden="true"
               >
                 <svg viewBox="0 0 16 16" class="size-3">
@@ -102,15 +120,15 @@ const checkpoints = [
                 </svg>
               </span>
             ) : (
-              <span class="absolute top-2.5 left-[3px] size-4 bg-primary shadow-[0_0_12px_var(--primary)]" aria-hidden="true" />
+              <span class:list={["absolute top-2.5 left-[3px] size-4", stageOf(point).mark]} aria-hidden="true" />
             )}
-            <div class="flex items-baseline gap-3">
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 class="font-heading text-[28px] leading-tight font-bold tracking-[-0.02em] text-foreground">{point.label}</h2>
               {point.date && <span class="text-sm text-muted-foreground">{point.date}</span>}
               {point.tag && (
                 <a
                   href={`${links.releases}/tag/${point.tag}`}
-                  class="ml-auto text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground"
+                  class="ml-auto text-sm font-medium whitespace-nowrap text-muted-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:text-foreground hover:decoration-primary"
                 >
                   Release notes
                 </a>
@@ -120,10 +138,7 @@ const checkpoints = [
               {point.items.map(([title, text]) => (
                 <li class="relative">
                   <span
-                    class:list={[
-                      "absolute top-[11px] -left-[33px] size-2 md:-left-[49px]",
-                      point.tag ? "bg-muted-foreground/60" : "bg-primary shadow-[0_0_12px_var(--primary)]",
-                    ]}
+                    class:list={["absolute top-[11px] -left-[33px] size-2 md:-left-[49px]", stageOf(point).dot]}
                     aria-hidden="true"
                   />
                   <h3 class="font-sans text-[17px] font-semibold text-foreground">{title}</h3>
