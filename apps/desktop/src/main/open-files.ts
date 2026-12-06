@@ -134,6 +134,25 @@ const detailsOf = (error: unknown) =>
 /** What a file system without hard links answers to one. */
 const NO_LINKS = new Set(["EPERM", "ENOTSUP", "ENOSYS", "EXDEV", "EINVAL"]);
 
+/**
+ * Puts the finished download at `target`, never over a file. A hard link
+ * appears whole, in one step. Drives without hard links, such as FAT, get a
+ * copy that never overwrites, and no known size or time, so the first check
+ * reads its content.
+ */
+const publish = async (temp: string, target: string, links: boolean) => {
+  try {
+    if (links) await link(temp, target);
+    else await copyFile(temp, target, constants.COPYFILE_EXCL);
+    return "placed";
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "EEXIST") return "taken";
+    if (links && NO_LINKS.has(code ?? "")) return "no links";
+    throw error;
+  }
+};
+
 const isApiError = (error: unknown, status: number, code?: string) =>
   error instanceof ApiError &&
   error.status === status &&
@@ -397,20 +416,10 @@ export class OpenFiles {
     let links = true;
     for (;;) {
       const target = await this.freePath(name, avoid);
-      try {
-        // A hard link appears whole, in one step, and never over a file.
-        if (links) await link(temp, target);
-        // Drives without hard links, such as FAT: a copy that never
-        // overwrites, and no known size or time, so the first check reads
-        // its content.
-        else await copyFile(temp, target, constants.COPYFILE_EXCL);
+      const result = await publish(temp, target, links);
+      if (result === "placed")
         return { target, info: links ? info : { size: -1, mtimeMs: -1 } };
-      } catch (error) {
-        const { code } = error as NodeJS.ErrnoException;
-        if (code === "EEXIST") continue;
-        if (!links || !NO_LINKS.has(code ?? "")) throw error;
-        links = false;
-      }
+      if (result === "no links") links = false;
     }
   }
 
