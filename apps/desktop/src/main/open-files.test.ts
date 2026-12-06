@@ -526,6 +526,25 @@ describe("cleanup", () => {
     expect(await readFile(opened[1], "utf8")).toBe("v4");
   });
 
+  it("keeps a late save to a name an older copy had, across two updates", async () => {
+    await files.openLink(link("f1"));
+    const first = opened[0];
+    Object.assign(server.files.get("f1")!, { rev: 4, body: "v4" });
+    await files.openLink(link("f1"));
+    Object.assign(server.files.get("f1")!, { rev: 5, body: "v5" });
+    const download = server.api.download;
+    // The program that had the first copy saves to its name again.
+    server.api.download = async (...args) => {
+      await writeFile(first, "late");
+      return download(...args);
+    };
+    await files.openLink(link("f1"));
+    server.api.download = download;
+    expect(await readFile(first, "utf8")).toBe("late");
+    expect(new Set(opened).size).toBe(3);
+    expect(await readFile(opened[2], "utf8")).toBe("v5");
+  });
+
   it("opens a changed copy as it is when a newer version exists", async () => {
     await files.openLink(link("f1"));
     server.setOffline(true);

@@ -1,11 +1,19 @@
 import { createHash, randomUUID } from "node:crypto";
-import { watch, type FSWatcher } from "node:fs";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { constants, watch, type FSWatcher } from "node:fs";
+import {
+  copyFile,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import { ApiError, SignedOutError, type Api } from "../engine/api";
 import { conflictCopyName } from "../engine/plan";
-import { Throttle, downloadToTemp, moveIntoPlace } from "../engine/transfer";
+import { Throttle, downloadToTemp } from "../engine/transfer";
 import type { OpenFilesInfo } from "../shared/types";
 
 /** The save route takes one request of up to 128 MB. */
@@ -315,8 +323,7 @@ export class OpenFiles {
         return known.path;
       }
     }
-    const target = await this.freePath(file.name, known?.path);
-    await this.download(api, file, target);
+    const target = await this.download(api, file, known?.path);
     this.watch(target);
     return target;
   }
@@ -341,11 +348,14 @@ export class OpenFiles {
     }
   }
 
-  private async download(api: Api, file: OpenedFile, target: string) {
+  /** A new copy under a free name; `avoid` is the path of the copy it replaces. */
+  private async download(api: Api, file: OpenedFile, avoid?: string) {
+    const folder = this.deps.folder();
+    await mkdir(folder, { recursive: true });
     const { temp, checksum } = await downloadToTemp({
       api,
       fileId: file.id,
-      target,
+      target: path.join(folder, file.name),
       checksum: file.checksum,
       size: file.sizeBytes,
       modifiedAt: null,
@@ -353,7 +363,12 @@ export class OpenFiles {
       onBytes: () => {},
       signal: AbortSignal.timeout(TRANSFER_MS),
     });
-    await moveIntoPlace(temp, target);
+    let target: string;
+    try {
+      target = await this.placeNew(temp, file.name, avoid);
+    } finally {
+      await rm(temp, { force: true });
+    }
     const info = await stat(target);
     this.records.set(target, {
       fileId: file.id,
@@ -367,6 +382,23 @@ export class OpenFiles {
       usedAt: this.now(),
     });
     await this.persist();
+    return target;
+  }
+
+  /**
+   * Only where nothing is yet: a program still holding an older copy may
+   * save to a name at any moment, and its save wins over the download.
+   */
+  private async placeNew(temp: string, name: string, avoid?: string) {
+    for (;;) {
+      const target = await this.freePath(name, avoid);
+      try {
+        await copyFile(temp, target, constants.COPYFILE_EXCL);
+        return target;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+    }
   }
 
   /** Watches the folder holding `file`, so a save there is seen. */
