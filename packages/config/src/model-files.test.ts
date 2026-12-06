@@ -252,7 +252,7 @@ describe("read3mf", () => {
     ).join("");
     const bytes = pack({
       "3D/3dmodel.model": model(
-        `<resources>${objects}<object id="13">${mesh}</object></resources><build><item objectid="1"/></build>`,
+        `<resources>${objects}<object id="13" type="model"/></resources><build><item objectid="1"/></build>`,
       ),
     });
 
