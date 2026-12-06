@@ -12,11 +12,19 @@ const runFfmpegProcess = async (
   args: string[],
   signal?: AbortSignal,
   timeoutMs?: number,
+  input?: Uint8Array,
 ) => {
   const { code } = await runProcess(
     "ffmpeg",
-    ["-nostdin", "-threads", "1", "-filter_threads", "1", ...args],
-    { signal, timeoutMs },
+    [
+      ...(input ? [] : ["-nostdin"]),
+      "-threads",
+      "1",
+      "-filter_threads",
+      "1",
+      ...args,
+    ],
+    { signal, timeoutMs, input },
   );
   if (code !== 0) throw new Error(`ffmpeg exited with code ${String(code)}.`);
 };
@@ -305,3 +313,35 @@ export const runFfmpegThumbnail = async (
     await runFfmpegThumbnailFrame(inputPath, outputPath, 0, signal);
   }
 };
+
+/**
+ * The card thumbnail for a 3D print file: its picture centred on a plain
+ * background, the way slicers show a print.
+ */
+export const runFfmpegCardPicture = (
+  picture: Uint8Array,
+  outputPath: string,
+  background: string,
+  signal?: AbortSignal,
+): Promise<void> =>
+  runFfmpegProcess(
+    [
+      "-y",
+      "-f",
+      "image2pipe",
+      "-i",
+      "pipe:0",
+      "-filter_complex",
+      `color=c=0x${background}:s=480x320[bg];[0:v]scale=448:300:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`,
+      "-frames:v",
+      "1",
+      "-q:v",
+      "4",
+      "-f",
+      "image2",
+      outputPath,
+    ],
+    signal,
+    FRAME_TIMEOUT_MS,
+    picture,
+  );

@@ -7,6 +7,8 @@ import {
   X,
 } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -15,6 +17,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  isGcodeFile,
   needsPhotoPreview,
   type ViewerKind,
 } from "@staaash/config/media-types";
@@ -35,6 +38,10 @@ import {
   ViewerChip,
   ViewerNotice,
 } from "./viewer-status";
+
+// Only 3D files pay for the 3D engine.
+const ModelViewer = lazy(() => import("@/src/model-viewer"));
+const GcodeViewer = lazy(() => import("@/src/gcode-viewer"));
 
 /** A button in the phone viewer's bottom bar. */
 export type ViewerAction = {
@@ -282,6 +289,24 @@ export function MediaViewer({
         }
       />
     ) : null;
+  const textViewer = (
+    <TextFileViewer
+      contentHref={href}
+      mimeType={file.mimeType}
+      edit={
+        edit
+          ? {
+              fileId: file.id,
+              folderId: file.folderId ?? null,
+              locked: file.locked ?? false,
+              start: edit.startFileId === file.id,
+              onSaved: edit.onSaved,
+            }
+          : undefined
+      }
+      name={file.name}
+    />
+  );
   const content =
     file.viewerKind === "image" ? (
       imageStatus ? (
@@ -357,6 +382,21 @@ export function MediaViewer({
         name={file.name}
         src={href}
       />
+    ) : file.viewerKind === "model" ? (
+      <div className="size-full max-w-6xl" key={file.id}>
+        <Suspense>
+          <ModelViewer
+            contentHref={href}
+            name={file.name}
+            onEdgeSwipe={(direction) => {
+              if (direction === "next" && canNext) navigate(position + 1);
+              if (direction === "previous" && position > 0) {
+                navigate(position - 1);
+              }
+            }}
+          />
+        </Suspense>
+      </div>
     ) : file.viewerKind === "pdf" ? (
       <embed
         className="size-full rounded-lg bg-white"
@@ -364,25 +404,19 @@ export function MediaViewer({
         src={href}
         type="application/pdf"
       />
+    ) : isGcodeFile(file.name) ? (
+      <Suspense key={file.id}>
+        <GcodeViewer
+          contentHref={href}
+          name={file.name}
+          startOnText={edit?.startFileId === file.id}
+          text={textViewer}
+        />
+      </Suspense>
     ) : (
       // Editing side by side with a preview needs the room.
       <div className="flex size-full max-w-4xl overflow-hidden rounded-xl bg-card text-card-foreground has-data-split:max-w-7xl">
-        <TextFileViewer
-          contentHref={href}
-          mimeType={file.mimeType}
-          edit={
-            edit
-              ? {
-                  fileId: file.id,
-                  folderId: file.folderId ?? null,
-                  locked: file.locked ?? false,
-                  start: edit.startFileId === file.id,
-                  onSaved: edit.onSaved,
-                }
-              : undefined
-          }
-          name={file.name}
-        />
+        {textViewer}
       </div>
     );
 

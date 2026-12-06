@@ -418,8 +418,16 @@ export function ShareDialog({
                   </div>
                 ) : null}
                 <label className={row}>
-                  <span className="flex-1 text-body font-medium">
-                    Allow downloads
+                  <span className="grid flex-1 gap-0.5">
+                    <span className="text-body font-medium">
+                      Allow downloads
+                    </span>
+                    {dialogShare.downloadDisabled ? (
+                      <span className="text-label text-muted-foreground">
+                        Photos, videos, music, PDFs and text still open in the
+                        browser.
+                      </span>
+                    ) : null}
                   </span>
                   <Switch
                     checked={!dialogShare.downloadDisabled}

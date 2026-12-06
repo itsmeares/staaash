@@ -11,6 +11,7 @@ export type WorkspaceItemFilterType =
   | "audio"
   | "folder"
   | "image"
+  | "model"
   | "pdf"
   | "text"
   | "video";
@@ -49,6 +50,7 @@ export const WORKSPACE_ITEM_FILTERS: WorkspaceItemFilterOption[] = [
   { id: "audio", label: "Audio" },
   { id: "pdf", label: "PDFs" },
   { id: "text", label: "Docs" },
+  { id: "model", label: "3D models" },
   { id: "archive", label: "Archives" },
 ];
 

@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   runFfmpegPhoto: vi.fn(),
   getLibrawVersion: vi.fn(),
   withRawPicture: vi.fn(),
+  runFfmpegCardPicture: vi.fn(),
+  readCardPictureInThread: vi.fn(),
   runFfmpegStreamCopy: vi.fn(),
   runFfmpegTranscode: vi.fn(),
   runFfprobe: vi.fn(),
@@ -75,6 +77,7 @@ vi.mock("../ffmpeg.js", async (importOriginal) => ({
   isStreamCopyCompatible: mocks.isStreamCopyCompatible,
   runFfmpegThumbnail: mocks.runFfmpegThumbnail,
   runFfmpegPhoto: mocks.runFfmpegPhoto,
+  runFfmpegCardPicture: mocks.runFfmpegCardPicture,
   runFfmpegStreamCopy: mocks.runFfmpegStreamCopy,
   runFfmpegTranscode: mocks.runFfmpegTranscode,
   runFfprobe: mocks.runFfprobe,
@@ -85,6 +88,14 @@ vi.mock("../raw.js", async (importOriginal) => ({
     .RawUnreadableError,
   getLibrawVersion: mocks.getLibrawVersion,
   withRawPicture: mocks.withRawPicture,
+}));
+
+// The drawing thread loads a built file; the handler only sees its answer.
+vi.mock("../model-picture-thread.js", async (importOriginal) => ({
+  CardPictureError: (
+    await importOriginal<typeof import("../model-picture-thread.js")>()
+  ).CardPictureError,
+  readCardPictureInThread: mocks.readCardPictureInThread,
 }));
 
 vi.mock("../durable-storage-mutation.js", async (importOriginal) => ({
@@ -384,6 +395,12 @@ describe("media derivative handler", () => {
     });
     mocks.runFfmpegThumbnail.mockImplementation(
       async (_inputPath: string, outputPath: string) => {
+        await mkdir(path.dirname(outputPath), { recursive: true });
+        await writeFile(outputPath, "thumb", "utf8");
+      },
+    );
+    mocks.runFfmpegCardPicture.mockImplementation(
+      async (_picture: Uint8Array, outputPath: string) => {
         await mkdir(path.dirname(outputPath), { recursive: true });
         await writeFile(outputPath, "thumb", "utf8");
       },
@@ -728,6 +745,65 @@ describe("media derivative handler", () => {
       "thumb-derivative-1",
       job.id,
       expect.objectContaining({ status: "failed" }),
+    );
+  });
+
+  it.each([
+    ["model/stl", "bracket.STL"],
+    ["application/octet-stream", "plate.3mf"],
+    ["text/x-gcode", "benchy.gcode"],
+  ])(
+    "makes a %s card picture without probing the source",
+    async (mimeType, name) => {
+      const { job, storagePaths, sourcePath, tmpRoot } = await thumbnailSetup(
+        mimeType!,
+        name,
+      );
+      const picture = { bytes: new Uint8Array([1, 2, 3]), type: "image/png" };
+      mocks.readCardPictureInThread.mockResolvedValue(picture);
+
+      await handleMediaDerivativeGenerate(job, storagePaths);
+
+      expect(mocks.readCardPictureInThread).toHaveBeenCalledWith(
+        sourcePath,
+        `files/owner-1/${name}`,
+        expect.any(AbortSignal),
+      );
+      expect(mocks.runFfmpegCardPicture).toHaveBeenCalledWith(
+        picture.bytes,
+        path.join(tmpRoot, "derivatives", "thumb-derivative-1.jpg.tmp"),
+        "e9e7e4",
+        expect.any(AbortSignal),
+      );
+      expect(mocks.runFfprobe).not.toHaveBeenCalledWith(
+        sourcePath,
+        expect.anything(),
+      );
+      expect(mocks.runWorkerStorageMutation).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "derivative_publish" }),
+      );
+    },
+  );
+
+  it.each([
+    "No picture in this file.",
+    "Drawing this model took longer than 30 seconds.",
+  ])("settles %j once, without retrying", async (error) => {
+    const { job, storagePaths } = await thumbnailSetup("model/stl", "big.stl");
+    const { CardPictureError } = await import("../model-picture-thread.js");
+    mocks.readCardPictureInThread.mockRejectedValue(
+      new CardPictureError(error),
+    );
+
+    await expect(
+      handleMediaDerivativeGenerate(job, storagePaths),
+    ).resolves.toBeUndefined();
+
+    expect(mocks.runFfmpegCardPicture).not.toHaveBeenCalled();
+    expect(mocks.settleDerivativeIfOwned).toHaveBeenCalledWith(
+      "thumb-derivative-1",
+      job.id,
+      { status: "failed", error },
     );
   });
 

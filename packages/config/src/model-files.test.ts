@@ -1,0 +1,251 @@
+import { strToU8, zipSync } from "fflate";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  read3mf,
+  read3mfPicture,
+  readGlb,
+  readModelFile,
+  readObj,
+  readStl,
+  type ModelScene,
+} from "./model-files.js";
+
+const TRIANGLE = [0, 0, 0, 10, 0, 0, 0, 10, 0];
+
+const binaryStl = (triangles: number[][]) => {
+  const bytes = new Uint8Array(84 + triangles.length * 50);
+  const view = new DataView(bytes.buffer);
+  // Some exporters start binary files with "solid" too.
+  bytes.set(strToU8("solid exported"));
+  view.setUint32(80, triangles.length, true);
+  triangles.forEach((corners, i) => {
+    corners.forEach((value, k) => {
+      view.setFloat32(84 + i * 50 + 12 + k * 4, value, true);
+    });
+  });
+  return bytes;
+};
+
+/** Each mesh's triangles as corner lists, after indices and transforms. */
+const corners = (scene: ModelScene) =>
+  scene.meshes.map(({ positions, indices }) => {
+    const order =
+      indices ?? Array.from({ length: positions.length / 3 }, (_, i) => i);
+    return [...order].flatMap((i) =>
+      Array.from(positions.subarray(i * 3, i * 3 + 3)),
+    );
+  });
+
+describe("readStl", () => {
+  it("reads binary and text STL the same way", () => {
+    const text = strToU8(`solid part
+  facet normal 0 0 1
+    outer loop
+      vertex 0 0 0
+      vertex 10 0 0
+      vertex 0 10 0
+    endloop
+  endfacet
+endsolid part`);
+
+    for (const scene of [readStl(binaryStl([TRIANGLE])), readStl(text)]) {
+      expect(corners(scene)).toEqual([TRIANGLE]);
+      expect(scene).toMatchObject({ unit: "mm", up: "z", plates: ["Plate 1"] });
+    }
+  });
+
+  it("refuses a file with no triangles", () => {
+    expect(() => readStl(strToU8("solid empty\nendsolid empty"))).toThrow(
+      "no triangles",
+    );
+  });
+});
+
+describe("readObj", () => {
+  it("splits polygons into triangles and counts negative indices back", () => {
+    const scene = readObj(
+      strToU8(
+        [
+          "v 0 0 0",
+          "v 1 0 0",
+          "v 1 1 0",
+          "v 0 1 0",
+          "f 1/1/1 2/2/2 3/3/3 4/4/4",
+          "f -4 -3 -2",
+        ].join("\n"),
+      ),
+    );
+
+    expect([...scene.meshes[0]!.indices!]).toEqual([0, 1, 2, 0, 2, 3, 0, 1, 2]);
+    expect(scene).toMatchObject({ unit: null, up: "y" });
+  });
+});
+
+const model = (body: string, unit = "millimeter") =>
+  `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="${unit}" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+${body}
+</model>`;
+
+const mesh = `<mesh><vertices>
+  <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>
+</vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>`;
+
+const pack = (files: Record<string, string | Uint8Array>) =>
+  zipSync(
+    Object.fromEntries(
+      Object.entries(files).map(([name, data]) => [
+        name,
+        typeof data === "string" ? strToU8(data) : data,
+      ]),
+    ),
+  );
+
+describe("read3mf", () => {
+  it("converts units to millimetres and places parts where the build puts them", () => {
+    const scene = read3mf(
+      pack({
+        "3D/3dmodel.model": model(
+          `<resources>
+  <basematerials id="5"><base name="Red" displaycolor="#FF0000FF"/></basematerials>
+  <object id="1" type="model" pid="5" pindex="0">${mesh}</object>
+  <object id="2" type="model"><components>
+    <component objectid="1" transform="1 0 0 0 1 0 0 0 1 2 0 0"/>
+  </components></object>
+</resources>
+<build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 3"/></build>`,
+          "centimeter",
+        ),
+      }),
+    );
+
+    expect(scene.meshes).toHaveLength(1);
+    expect(scene.meshes[0]!.color).toBe("#ff0000");
+    expect(corners(scene)).toEqual([[20, 0, 30, 30, 0, 30, 20, 10, 30]]);
+    expect(scene).toMatchObject({ unit: "mm", up: "z" });
+  });
+
+  it("splits triangles that name their own color", () => {
+    const scene = read3mf(
+      pack({
+        "3D/3dmodel.model": model(`<resources>
+  <m:colorgroup id="7" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">
+    <m:color color="#00FF00"/><m:color color="#0000FF"/>
+  </m:colorgroup>
+  <object id="1" type="model"><mesh><vertices>
+    <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/>
+    <vertex x="0" y="1" z="0"/><vertex x="1" y="1" z="0"/>
+  </vertices><triangles>
+    <triangle v1="0" v2="1" v3="2" pid="7" p1="0"/>
+    <triangle v1="1" v2="3" v3="2" pid="7" p1="1"/>
+  </triangles></mesh></object>
+</resources>
+<build><item objectid="1"/></build>`),
+      }),
+    );
+
+    expect(scene.meshes.map((m) => [m.color, [...m.indices!]])).toEqual([
+      ["#00ff00", [0, 1, 2]],
+      ["#0000ff", [1, 3, 2]],
+    ]);
+  });
+
+  it("reads Bambu and Orca filament colors, part files and plates", () => {
+    const scene = read3mf(
+      pack({
+        "_rels/.rels": `<Relationships><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`,
+        "3D/3dmodel.model": model(`<resources>
+  <object id="2" type="model"><components>
+    <component p:path="/3D/Objects/object_1.model" objectid="1"/>
+  </components></object>
+  <object id="4" type="model"><components>
+    <component p:path="/3D/Objects/object_1.model" objectid="1"/>
+  </components></object>
+</resources>
+<build><item objectid="2"/><item objectid="4"/></build>`),
+        "3D/Objects/object_1.model": model(
+          `<resources><object id="1" type="model">${mesh}</object></resources>`,
+        ),
+        "Metadata/project_settings.config": JSON.stringify({
+          filament_colour: ["#26A69A", "#FF6A13"],
+        }),
+        "Metadata/model_settings.config": `<config>
+  <object id="2"><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"></part></object>
+  <object id="4"><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"><metadata key="extruder" value="2"/></part></object>
+  <plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/>
+    <model_instance><metadata key="object_id" value="2"/></model_instance></plate>
+  <plate><metadata key="plater_id" value="2"/><metadata key="plater_name" value="Spares"/>
+    <model_instance><metadata key="object_id" value="4"/></model_instance></plate>
+</config>`,
+      }),
+    );
+
+    expect(scene.plates).toEqual(["Plate 1", "Spares"]);
+    expect(scene.meshes.map((m) => [m.plate, m.color])).toEqual([
+      [0, "#26a69a"],
+      [1, "#ff6a13"],
+    ]);
+  });
+
+  it("finds the picture the slicer saved", () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const bytes = pack({
+      "_rels/.rels": `<Relationships><Relationship Target="/Metadata/plate_1.png" Id="rel1" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/></Relationships>`,
+      "Metadata/plate_1.png": png,
+      "3D/3dmodel.model": model(`<resources/><build/>`),
+    });
+
+    expect(read3mfPicture(bytes)).toEqual({ bytes: png, type: "image/png" });
+    expect(read3mfPicture(pack({ "3D/3dmodel.model": model("") }))).toBeNull();
+  });
+});
+
+const glb = (gltf: object, bin: Uint8Array) => {
+  let json = strToU8(JSON.stringify(gltf));
+  const padded = new Uint8Array(Math.ceil(json.length / 4) * 4).fill(0x20);
+  padded.set(json);
+  json = padded;
+  const bytes = new Uint8Array(12 + 8 + json.length + 8 + bin.length);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, bytes.length, true);
+  view.setUint32(12, json.length, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  bytes.set(json, 20);
+  view.setUint32(20 + json.length, bin.length, true);
+  view.setUint32(24 + json.length, 0x004e4942, true);
+  bytes.set(bin, 28 + json.length);
+  return bytes;
+};
+
+describe("readGlb", () => {
+  const bin = new Uint8Array(new Float32Array(TRIANGLE).buffer);
+  const gltf = (primitive: object) => ({
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0, translation: [0, 5, 0] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, ...primitive }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3" }],
+    bufferViews: [{ byteLength: bin.length }],
+    materials: [
+      { pbrMetallicRoughness: { baseColorFactor: [1, 0.2140411, 0, 1] } },
+    ],
+  });
+
+  it("reads placed geometry and turns linear colors into screen colors", () => {
+    const scene = readModelFile("lamp.GLB", glb(gltf({ material: 0 }), bin));
+
+    expect(corners(scene)).toEqual([[0, 5, 0, 10, 5, 0, 0, 15, 0]]);
+    expect(scene.meshes[0]!.color).toBe("#ff7f00");
+    expect(scene).toMatchObject({ unit: null, up: "y" });
+  });
+
+  it("refuses Draco-compressed meshes", () => {
+    const compressed = gltf({
+      extensions: { KHR_draco_mesh_compression: { bufferView: 0 } },
+    });
+    expect(() => readGlb(glb(compressed, bin))).toThrow("compressed");
+  });
+});

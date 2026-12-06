@@ -142,6 +142,7 @@
   --color-file-audio: var(--file-audio);
   --color-file-doc: var(--file-doc);
   --color-file-pdf: var(--file-pdf);
+  --color-file-model: var(--file-model);
   --color-primary-ink: color-mix(
     in oklab,
     var(--primary) 78%,

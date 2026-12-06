@@ -51,6 +51,7 @@
   --file-audio: #16a34a;
   --file-doc: #78716c;
   --file-pdf: #dc2626;
+  --file-model: #ea580c;
 
   /* Raised edges: a soft drop under controls, a hairline highlight on top */
   --edge-drop: 0 1px 2px oklch(0 0 0 / 0.06);
@@ -95,6 +96,7 @@
   --file-audio: #4ade80;
   --file-doc: #a8a29e;
   --file-pdf: #f87171;
+  --file-model: #fb923c;
 
   --edge-drop: 0 1px 2px oklch(0 0 0 / 0.3);
   --edge-highlight: inset 0 1px oklch(1 0 0 / 0.05);

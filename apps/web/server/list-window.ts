@@ -28,6 +28,7 @@ export const listQuerySchema = z.object({
       "audio",
       "folder",
       "image",
+      "model",
       "pdf",
       "text",
       "video",
@@ -64,6 +65,7 @@ export const listTypeFilter = (filter: ListQuery["filter"]) =>
     WHEN mime LIKE 'video/%' THEN 'video'
     WHEN mime LIKE 'audio/%' THEN 'audio'
     WHEN mime LIKE '%pdf%' THEN 'pdf'
+    WHEN mime ~ '^model/(stl|3mf|obj|glb)$' THEN 'model'
     WHEN mime LIKE 'text/%' OR mime LIKE '%typescript%' OR mime LIKE '%json%' OR mime LIKE '%document%' THEN 'text'
     WHEN mime LIKE '%zip%' OR mime LIKE '%archive%' OR mime LIKE '%tar%' OR mime LIKE '%gzip%' THEN 'archive'
     ELSE 'all' END = ${filter}`;
@@ -170,7 +172,7 @@ export function buildListSource(
       AND (NOT ${recent} OR recent_at IS NOT NULL)
       AND (NOT ${q.pinnedOnly} OR pinned_at IS NOT NULL)
       AND (NOT ${q.filesOnly} OR kind = 'file')
-      AND (NOT ${q.viewerOnly} OR (kind = 'file' AND mime ~ '^(image/|video/|audio/|text/|application/pdf)'))
+      AND (NOT ${q.viewerOnly} OR (kind = 'file' AND mime ~ '^(image/|video/|audio/|text/|application/pdf|model/(stl|3mf|obj|glb)$)'))
       AND (${q.find} = '' OR position(staaash_list_search_text(${q.find}) in staaash_list_search_text(name)) > 0)
       AND (NOT ${q.usableOnly} OR (${storageReadPredicate(userId, Prisma.sql`items.id`, Prisma.sql`items.kind`)}))
       AND (NOT ${trash} OR (deleted IS NOT NULL AND CASE WHEN kind = 'folder' THEN NOT EXISTS (
