@@ -248,6 +248,17 @@ describe("opening", () => {
     ]);
   });
 
+  it("gives two same-named files opened at once their own copies", async () => {
+    server.files.set("f2", {
+      ...server.files.get("f1")!,
+      id: "f2",
+      body: "other",
+    });
+    await Promise.all([files.openLink(link("f1")), files.openLink(link("f2"))]);
+    expect(await readFile(opened[0], "utf8")).toBe("v3");
+    expect(await readFile(opened[1], "utf8")).toBe("other");
+  });
+
   it("brings an unchanged copy up to date, and keeps unsent changes", async () => {
     await files.openLink(link("f1"));
     const copy = opened[0];

@@ -105,6 +105,7 @@ export class OpenFiles {
   private records = new Map<string, OpenRecord>();
   private loaded: Promise<void> | null = null;
   private writing: Promise<void> = Promise.resolve();
+  private opening: Promise<void> = Promise.resolve();
   private watchers = new Map<string, FSWatcher>();
   private timers = new Map<string, NodeJS.Timeout>();
   private sweeper: NodeJS.Timeout | null = null;
@@ -186,13 +187,15 @@ export class OpenFiles {
   }
 
   /** Opens the file a staaash://open link names. Problems become notifications. */
-  async openLink(link: string) {
-    try {
-      await this.open(link);
-    } catch (error) {
-      this.deps.log("opening a file from the web drive", error);
-      this.deps.notify("Couldn't open the file", this.problem(error));
-    }
+  /** One at a time, so two files with the same name never pick the same copy. */
+  openLink(link: string) {
+    this.opening = this.opening
+      .then(() => this.open(link))
+      .catch((error: unknown) => {
+        this.deps.log("opening a file from the web drive", error);
+        this.deps.notify("Couldn't open the file", this.problem(error));
+      });
+    return this.opening;
   }
 
   private problem(error: unknown) {
@@ -337,19 +340,30 @@ export class OpenFiles {
    * Sends the copy's changes, one check at a time per copy. Resolves true when
    * the copy and the server match afterwards.
    */
-  private check(record: OpenRecord): Promise<boolean> {
+  private check(record: OpenRecord) {
+    return this.onCopy(record, () => this.send(record));
+  }
+
+  /** Work on one copy, after the work before it; a failure is logged and reads as false. */
+  private onCopy(record: OpenRecord, work: () => Promise<boolean>) {
     const before = this.busy.get(record.path) ?? Promise.resolve();
-    const run = before
-      .then(() => this.send(record))
-      .catch((error: unknown) => {
-        this.deps.log("checking an open file", error);
-        return false;
-      });
+    const run = before.then(work).catch((error: unknown) => {
+      this.deps.log("checking an open file", error);
+      return false;
+    });
     this.busy.set(
       record.path,
       run.then(() => {}),
     );
     return run;
+  }
+
+  /** Deletes the copy if the server has all of it, with no save able to slip in between. */
+  private removeIfSent(record: OpenRecord) {
+    return this.onCopy(
+      record,
+      async () => (await this.send(record)) && this.remove(record),
+    );
   }
 
   private async send(record: OpenRecord) {
@@ -607,18 +621,17 @@ export class OpenFiles {
     // A snapshot, since removing a copy drops its record.
     for (const record of Array.from(this.records.values())) {
       this.watch(record.path);
-      const matches = await this.check(record);
-      if (matches && this.now() - record.usedAt >= KEEP_SAVED_MS)
-        await this.remove(record);
+      if (this.now() - record.usedAt >= KEEP_SAVED_MS)
+        await this.removeIfSent(record);
+      else await this.check(record);
     }
   }
 
   /** Deletes every copy the server already has. Copies with unsent changes stay. */
   async clear() {
     if (!(await this.ready())) return this.info();
-    for (const record of Array.from(this.records.values())) {
-      if (await this.check(record)) await this.remove(record);
-    }
+    for (const record of Array.from(this.records.values()))
+      await this.removeIfSent(record);
     return this.info();
   }
 
@@ -642,17 +655,22 @@ export class OpenFiles {
   }
 
   private async remove(record: OpenRecord) {
-    if (await this.inUse(record)) return;
+    if (await this.inUse(record)) return false;
+    // A program can still write between the check and now.
+    const info = await stat(record.path).catch(() => null);
+    if (info && (info.size !== record.size || info.mtimeMs !== record.mtimeMs))
+      return false;
     try {
       await rm(record.path, { force: true });
     } catch (error) {
       // Still open in a program on Windows; the next sweep tries again.
       this.deps.log("deleting an open file", error);
-      return;
+      return false;
     }
     this.records.delete(record.path);
     this.announced.delete(record.path);
     await this.persist();
+    return true;
   }
 
   async info(): Promise<OpenFilesInfo> {
