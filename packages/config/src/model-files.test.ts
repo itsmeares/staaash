@@ -306,14 +306,29 @@ describe("read3mf", () => {
 
   it("finds the picture the slicer saved", () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const rels = `<Relationships><Relationship Target="/Metadata/plate_1.png" Id="rel1" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/></Relationships>`;
     const bytes = pack({
-      "_rels/.rels": `<Relationships><Relationship Target="/Metadata/plate_1.png" Id="rel1" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/></Relationships>`,
+      "_rels/.rels": rels,
       "Metadata/plate_1.png": png,
       "3D/3dmodel.model": model(`<resources/><build/>`),
     });
 
     expect(read3mfPicture(bytes)).toEqual({ bytes: png, type: "image/png" });
     expect(read3mfPicture(pack({ "3D/3dmodel.model": model("") }))).toBeNull();
+
+    // A stored entry is copied by its stored size, whatever unpacked size
+    // it claims.
+    const stored = zipSync(
+      { "_rels/.rels": strToU8(rels), "Metadata/plate_1.png": png },
+      { level: 0 },
+    );
+    const storedView = new DataView(stored.buffer);
+    for (let i = 0; i + 4 <= stored.length; i++) {
+      if (storedView.getUint32(i, true) === 0x02014b50) {
+        storedView.setUint32(i + 20, 0x7fffffff, true);
+      }
+    }
+    expect(read3mfPicture(stored)).toBeNull();
 
     // A size the file claims past the limit is never unpacked.
     const view = new DataView(bytes.buffer);

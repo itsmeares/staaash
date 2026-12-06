@@ -108,6 +108,13 @@ const cornerList = (indices: number[]) => {
   return new Uint32Array(indices);
 };
 
+/**
+ * The bytes unzipping an entry allocates, by the sizes the archive claims:
+ * the unpacked size, or the stored size for an entry copied as it is.
+ */
+const unzipBytes = (file: UnzipFileInfo) =>
+  Math.max(file.originalSize, file.size);
+
 const tooMany = (triangles: number) => {
   if (triangles > MAX_MODEL_TRIANGLES) throw new ModelTooBigError();
 };
@@ -459,7 +466,7 @@ export function read3mf(bytes: Uint8Array): ModelScene {
         return false;
       // The sizes come from the file itself; unpacking past this would run
       // out of memory long before the triangle limit is reached.
-      unpacked += file.originalSize;
+      unpacked += unzipBytes(file);
       if (unpacked > MAX_3MF_UNPACKED_BYTES)
         throw new ModelTooBigError(
           "This 3MF file unpacks to more than 512 MB.",
@@ -583,12 +590,10 @@ export function read3mfPicture(bytes: Uint8Array) {
   // entry, so everything unpacked here shares one budget.
   let unpacked = 0;
   const fits = (file: UnzipFileInfo) => {
-    if (
-      file.originalSize > MAX_PICTURE_BYTES ||
-      unpacked + file.originalSize > MAX_PICTURE_BYTES * 4
-    )
+    const size = unzipBytes(file);
+    if (size > MAX_PICTURE_BYTES || unpacked + size > MAX_PICTURE_BYTES * 4)
       return false;
-    unpacked += file.originalSize;
+    unpacked += size;
     return true;
   };
   const target = relationTarget(
