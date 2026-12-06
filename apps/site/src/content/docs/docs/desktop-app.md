@@ -66,8 +66,9 @@ In the drive, choose **Open on this computer** from a file's **⋯** menu, or cl
 - If the file was deleted in the drive, your save goes back into its folder as a new file, or at the top of **Files** if the folder is gone too.
 - If the file went into Locked, your changes stay on this computer and never go up.
 - Saves made while the computer is offline or the app is closed go up once the app can reach the drive. The app tries again every minute.
+- If a file grows past 127 MB while you work on it, the app says it's too big to save from here. Your changes stay in the open files folder. Upload the file in the browser instead.
 
-Files in Locked, programs and scripts such as `.exe` and `.sh` files, and files over 128 MB don't open this way. Phones don't have the button.
+Files in Locked, programs and scripts such as `.exe` and `.sh` files, and files over 127 MB don't open this way. Phones don't have the button.
 
 Under **Opened from the drive** in Settings, **Show** opens the folder, **Change…** picks another place for it, and **Clear now** moves the copies the drive already has to your computer's trash. The app does the same by itself a week after a copy was last opened or saved. It never removes a copy with changes the drive doesn't have yet, or one that Office or LibreOffice still has open. Signing out moves the copies the drive has to the trash. The rest stay, and their changes go up when you sign in to the same account again.
 

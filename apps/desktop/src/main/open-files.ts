@@ -18,8 +18,12 @@ import { conflictCopyName } from "../engine/plan";
 import { Throttle, downloadToTemp } from "../engine/transfer";
 import type { OpenFilesInfo } from "../shared/types";
 
-/** The save route takes one request of up to 128 MB. */
-export const OPEN_MAX_BYTES = 128 * 1024 * 1024;
+/**
+ * A save is one request of up to 128 MB, and a new file's request also
+ * carries its form fields, so a copy up to this size always fits.
+ */
+export const OPEN_MAX_BYTES = 127 * 1024 * 1024;
+const OPEN_MAX_LABEL = `${OPEN_MAX_BYTES / 1024 / 1024} MB`;
 /** A copy whose last save reached the server this long ago, unchanged since, goes. */
 export const KEEP_SAVED_MS = 7 * 24 * 60 * 60 * 1000;
 /** Programs save in bursts: a temporary file, a rename, a lock file. */
@@ -338,7 +342,7 @@ export class OpenFiles {
       );
     if (file.sizeBytes > OPEN_MAX_BYTES)
       throw new Error(
-        `${file.name} is over 128 MB. Sync its folder to work on it here.`,
+        `${file.name} is over ${OPEN_MAX_LABEL}. Sync its folder to work on it here.`,
       );
     const synced = await this.deps.findSynced(file.id, file.storageRevision);
     const target = synced ?? (await this.copyOf(api, file));
@@ -551,6 +555,7 @@ export class OpenFiles {
       info.mtimeMs === record.mtimeMs
     )
       return true;
+    if (info.size > OPEN_MAX_BYTES) return this.tooBig(record);
     const body = await readFile(record.path);
     const after = await stat(record.path).catch(() => null);
     // Still being written; the next change or sweep reads it again.
@@ -829,6 +834,19 @@ export class OpenFiles {
     }
     this.matched(record, copy, checksum, info);
     return copy;
+  }
+
+  /** Grown past what one request takes: kept here and said once, until it is smaller again. */
+  private tooBig(record: OpenRecord) {
+    const key = `${record.path}:too big`;
+    if (!this.warned.has(key)) {
+      this.warned.add(key);
+      this.deps.notify(
+        "Too big to save to Staaash",
+        `${record.name} is now over ${OPEN_MAX_LABEL}, too big to save from this computer. Your changes stay in the open files folder. Upload it in the browser instead.`,
+      );
+    }
+    return false;
   }
 
   private failed(record: OpenRecord, error: unknown) {

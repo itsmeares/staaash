@@ -9,8 +9,8 @@ declare global {
   }
 }
 
-/** The save-back route takes up to this much, so larger files can't round-trip. */
-const OPEN_MAX_BYTES = 128 * 1024 * 1024;
+/** The desktop app's limit: a save is one request of up to 128 MB, form fields included. */
+const OPEN_MAX_BYTES = 127 * 1024 * 1024;
 
 /** A listed file the desktop app can open and save back. */
 export const canOpenOnComputer = (item: {

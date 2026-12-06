@@ -8,6 +8,7 @@ import {
   rm,
   stat,
   symlink,
+  truncate,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -18,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { ApiError, type Api } from "../engine/api";
 import {
   KEEP_SAVED_MS,
+  OPEN_MAX_BYTES,
   OpenFiles,
   parseOpenLink,
   runsCode,
@@ -549,6 +551,22 @@ describe("saving when the server changed", () => {
     server.api.saveContent = save;
     expect(notes).toContain("Moved into Locked");
     expect(server.files.size).toBe(1);
+  });
+
+  it("says once that a copy grew too big to save, and keeps it", async () => {
+    await files.openLink(link("f1"));
+    // Sparse, so the test writes almost nothing.
+    await truncate(opened[0], OPEN_MAX_BYTES + 1);
+    await files.sweep();
+    now += KEEP_SAVED_MS * 2;
+    await files.sweep();
+    expect(notes).toEqual(["Too big to save to Staaash"]);
+    expect(server.saves).toEqual([]);
+    expect(await exists(opened[0])).toBe(true);
+
+    await edit(opened[0], "smaller");
+    await files.sweep();
+    expect(server.files.get("f1")?.body).toBe("smaller");
   });
 
   it("resends a save whose answer was lost with the same key", async () => {
