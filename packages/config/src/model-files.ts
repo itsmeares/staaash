@@ -151,25 +151,33 @@ export function readModelFile(name: string, bytes: Uint8Array): ModelScene {
 
 // --- STL -------------------------------------------------------------------
 
+function readBinaryStl(view: DataView, count: number) {
+  if (count === 0) throw new Error("This STL file has no triangles.");
+  tooMany(count);
+  const positions = new Float32Array(count * 9);
+  for (let i = 0; i < count; i++) {
+    const offset = 84 + i * 50 + 12;
+    for (let k = 0; k < 9; k++) {
+      positions[i * 9 + k] = view.getFloat32(offset + k * 4, true);
+    }
+  }
+  return single(positions);
+}
+
 export function readStl(bytes: Uint8Array): ModelScene {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = bytes.byteLength >= 84 ? view.getUint32(80, true) : -1;
-  // Binary STL can also start with "solid", so trust the size first.
-  if (count >= 0 && 84 + count * 50 === bytes.byteLength) {
-    if (count === 0) throw new Error("This STL file has no triangles.");
-    tooMany(count);
-    const positions = new Float32Array(count * 9);
-    for (let i = 0; i < count; i++) {
-      const offset = 84 + i * 50 + 12;
-      for (let k = 0; k < 9; k++) {
-        positions[i * 9 + k] = view.getFloat32(offset + k * 4, true);
-      }
-    }
-    return single(positions);
+  // Binary STL can also start with "solid", so trust the size first. Some
+  // exporters add bytes after the triangles; text STL always says "solid".
+  const fits = count >= 0 && 84 + count * 50 <= bytes.byteLength;
+  const text = strFromU8(bytes.subarray(0, 5)) === "solid";
+  if (fits && (84 + count * 50 === bytes.byteLength || !text)) {
+    return readBinaryStl(view, count);
   }
-  const text = new TextDecoder().decode(bytes);
   const values: number[] = [];
-  for (const match of text.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) {
+  for (const match of new TextDecoder()
+    .decode(bytes)
+    .matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) {
     values.push(Number(match[1]), Number(match[2]), Number(match[3]));
     if (values.length % 9 === 0) tooMany(values.length / 9);
   }
@@ -844,11 +852,15 @@ export function readGlb(bytes: Uint8Array): ModelScene {
     }
     const transform = compose(nodeTransform(node), parent);
     for (const primitive of gltf.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
-      if (
-        (primitive.mode ?? 4) !== 4 ||
-        primitive.attributes.POSITION === undefined
-      )
-        continue;
+      // Points and lines draw no surface. Strips and fans do, and the card
+      // picture would leave them out where the viewer draws them.
+      const mode = primitive.mode ?? 4;
+      if (mode > 4) {
+        throw new Error(
+          "This GLB file stores its model in a way Staaash can't read.",
+        );
+      }
+      if (mode !== 4 || primitive.attributes.POSITION === undefined) continue;
       if (primitive.extensions?.KHR_draco_mesh_compression) {
         throw new Error(
           "This GLB file is compressed in a way Staaash can't read.",

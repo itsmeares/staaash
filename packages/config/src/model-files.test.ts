@@ -56,6 +56,15 @@ endsolid part`);
     }
   });
 
+  it("reads binary files with bytes after the triangles", () => {
+    const padded = new Uint8Array(84 + 50 + 16);
+    const binary = binaryStl([TRIANGLE]);
+    binary.set(strToU8("exported by CAD"));
+    padded.set(binary);
+
+    expect(corners(readStl(padded))).toEqual([TRIANGLE]);
+  });
+
   it("refuses a file with no triangles", () => {
     expect(() => readStl(strToU8("solid empty\nendsolid empty"))).toThrow(
       "no triangles",
@@ -316,8 +325,8 @@ describe("read3mf", () => {
     expect(read3mfPicture(bytes)).toEqual({ bytes: png, type: "image/png" });
     expect(read3mfPicture(pack({ "3D/3dmodel.model": model("") }))).toBeNull();
 
-    // A stored entry is copied by its stored size, whatever unpacked size
-    // it claims.
+    // A stored entry is copied by its stored size (offset 20), so a huge
+    // one counts even while its claimed unpacked size stays small.
     const stored = zipSync(
       { "_rels/.rels": strToU8(rels), "Metadata/plate_1.png": png },
       { level: 0 },
@@ -393,6 +402,8 @@ describe("readGlb", () => {
     strip.accessors[0]!.count = 6_000_000;
     expect(() => checkGlbSize(glb(strip, bin))).toThrow("too many triangles");
     expect(() => checkGlbSize(glb(gltf({ mode: 5 }), bin))).not.toThrow();
+    // The card picture would leave strips out, so it refuses them.
+    expect(() => readGlb(glb(gltf({ mode: 5 }), bin))).toThrow("can't read");
 
     // Instancing draws the mesh once per entry.
     const instanced = gltf({});
