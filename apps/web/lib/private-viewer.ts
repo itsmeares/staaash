@@ -12,6 +12,7 @@ type ViewableFile = Pick<
   | "storageMutation"
   | "storageRevision"
   | "folderId"
+  | "sizeBytes"
 > & { locked?: boolean };
 type FolderItems = Array<
   { id: string } & ({ kind: "file"; data: ViewableFile } | { kind: "folder" })
@@ -39,6 +40,7 @@ export const privateViewerFiles = (files: ViewableFile[]): ViewerFile[] =>
             contentUrl: privateFileUrl(file, "content"),
             folderId: file.folderId,
             locked: file.locked,
+            sizeBytes: file.sizeBytes,
             thumbnailUrl: canHaveThumbnail(file.mimeType, file.name)
               ? privateFileUrl(file, "thumbnail")
               : null,

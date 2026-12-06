@@ -49,6 +49,10 @@ const api: DesktopApi = {
   checkForUpdates: call("check-updates") as DesktopApi["checkForUpdates"],
   signOut: call("sign-out") as DesktopApi["signOut"],
   quit: call("quit") as DesktopApi["quit"],
+  openFilesInfo: call("open-files-info") as DesktopApi["openFilesInfo"],
+  showOpenFiles: call("show-open-files") as DesktopApi["showOpenFiles"],
+  moveOpenFiles: call("move-open-files") as DesktopApi["moveOpenFiles"],
+  clearOpenFiles: call("clear-open-files") as DesktopApi["clearOpenFiles"],
 };
 
 contextBridge.exposeInMainWorld("staaash", api);

@@ -280,6 +280,20 @@ export class SyncEngine {
     });
   }
 
+  /**
+   * The synced copy of a server file, when a two-way folder holds it at
+   * revision `rev`: saving there reaches the server through sync.
+   */
+  syncedCopy(fileId: string, rev: number) {
+    const pairs = this.config?.pairs ?? [];
+    for (const base of this.store.fileBases(fileId)) {
+      const pair = pairs.find((each) => each.id === base.pairId);
+      if (pair?.mode === "two-way" && base.rev === rev)
+        return localPath(pair.localPath, base.rel);
+    }
+    return null;
+  }
+
   resolveConflict(id: number, choice: ConflictChoice) {
     return this.exclusive(() => this.applyConflictChoice(id, choice));
   }

@@ -211,6 +211,13 @@ export class Store {
       .all(pairId) as BaseEntry[];
   }
 
+  /** Where a server file sits in the synced folders, if anywhere. */
+  fileBases(remoteId: string) {
+    return this.db
+      .prepare("SELECT * FROM base WHERE remoteId = ? AND type = 'file'")
+      .all(remoteId) as BaseEntry[];
+  }
+
   baseRemoteIds(pairId: string) {
     return (
       this.db

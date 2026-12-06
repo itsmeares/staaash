@@ -361,16 +361,20 @@ export const createApi = (
         checksum: string;
         modifiedAt: number;
         replace: { id: string; rev: number } | null;
+        /** A free name like "report (1).docx" when the name is taken. */
+        safeRename?: boolean;
+        idempotencyKey?: string;
       },
       body: Buffer,
       onBytes: (bytes: number, offset: number) => void,
     ) => {
+      const strategy = input.safeRename ? "safeRename" : "fail";
       const manifest = JSON.stringify([
         {
           clientKey: "file",
           originalName: input.name,
           expectedChecksum: input.checksum,
-          conflictStrategy: input.replace ? "replace" : "fail",
+          conflictStrategy: input.replace ? "replace" : strategy,
           clientModifiedAt: new Date(input.modifiedAt).toISOString(),
           ...(input.replace && {
             ifRevision: input.replace.rev,
@@ -403,7 +407,7 @@ export const createApi = (
             "content-length": String(
               parts.reduce((total, part) => total + part.length, 0),
             ),
-            "idempotency-key": randomUUID(),
+            "idempotency-key": input.idempotencyKey ?? randomUUID(),
           },
         },
         () => streamOf(parts, onBytes),
@@ -430,6 +434,36 @@ export const createApi = (
           write(),
         ),
       ),
+    /** The file an open ticket from the web drive names. */
+    openFile: (ticket: string) =>
+      read(client.api.desktop.open.$post({ json: { ticket } })),
+    /**
+     * The file's new content, only if it is still at `ifRevision`. A repeated
+     * `idempotencyKey` replays the first answer instead of saving twice.
+     */
+    saveContent: async (
+      fileId: string,
+      ifRevision: number,
+      body: Buffer,
+      idempotencyKey: string,
+    ) => {
+      const response = await raw(
+        `/api/files/files/${fileId}/content?ifRevision=${ifRevision}`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/octet-stream",
+            "idempotency-key": idempotencyKey,
+          },
+          body: new Uint8Array(body),
+        },
+      );
+      return (
+        (await read(Promise.resolve(response as never))) as {
+          file: FileMutation["file"];
+        }
+      ).file;
+    },
     download: async (fileId: string, signal?: AbortSignal) => {
       const response = await raw(`/api/files/files/${fileId}/download`, {
         signal,

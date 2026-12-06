@@ -40,6 +40,7 @@ import {
   otherSyncAppWarning,
   setStartAtLogin,
 } from "./system";
+import { OpenFiles } from "./open-files";
 import { createTray } from "./tray";
 import { startUpdates, type UpdateState } from "./updates";
 import {
@@ -52,6 +53,12 @@ import {
 } from "./windows";
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
+
+const OPEN_LINK = /^staaash:/i;
+/** Links that arrive before the app is ready, from macOS or the first launch. */
+let earlyLinks: string[] | null = process.argv.filter((arg) =>
+  OPEN_LINK.test(arg),
+);
 
 let settings = loadSettings();
 // Loaded once the app is ready; the keychain is not readable before.
@@ -71,6 +78,8 @@ let quitting = false;
 let resumeTimer: NodeJS.Timeout | null = null;
 
 const dataDir = () => path.join(app.getPath("userData"), "sync");
+const openFilesDir = () =>
+  settings.openFilesPath ?? path.join(app.getPath("userData"), "Open files");
 let syncLog: SyncLog | null = null;
 /** The engine's log, for what only the main process sees. */
 const mainLog: SyncLog = (stage, error) => {
@@ -208,6 +217,10 @@ const startEngine = () => {
       case "notify":
         notify(event.title, event.body);
         return;
+      case "synced":
+        syncedReplies.get(event.requestId)?.(event.path);
+        syncedReplies.delete(event.requestId);
+        return;
       case "trash":
         void shell
           .trashItem(event.path)
@@ -260,6 +273,53 @@ const stopEngine = async (cancelUploads = false) => {
   clearTimeout(timer);
 };
 
+let nextRequest = 0;
+const syncedReplies = new Map<number, (path: string | null) => void>();
+/** The engine's synced copy of a file; none when the engine doesn't answer. */
+const findSynced = (fileId: string, rev: number) =>
+  new Promise<string | null>((resolve) => {
+    if (!engine) return resolve(null);
+    const requestId = (nextRequest += 1);
+    const timer = setTimeout(() => {
+      syncedReplies.delete(requestId);
+      resolve(null);
+    }, 5000);
+    syncedReplies.set(requestId, (found) => {
+      clearTimeout(timer);
+      resolve(found);
+    });
+    send({ type: "find-synced", requestId, fileId, rev });
+  });
+
+const openFiles = new OpenFiles({
+  api: () =>
+    token && settings.serverUrl
+      ? createApi(settings.serverUrl, token, undefined, mainLog)
+      : null,
+  serverUrl: () => settings.serverUrl,
+  folder: openFilesDir,
+  recordsFile: path.join(app.getPath("userData"), "open-files.json"),
+  deviceName: () => settings.deviceName,
+  findSynced,
+  openPath: (file) => shell.openPath(file),
+  notify,
+  log: mainLog,
+});
+
+/** A staaash://open link from the browser, the drive window or the OS. */
+const openLink = (link: string) => {
+  if (earlyLinks) {
+    earlyLinks.push(link);
+    return;
+  }
+  if (!token || !settings.serverUrl) {
+    notify("Sign in first", "Sign in to Staaash, then open the file again.");
+    openMainWindow();
+    return;
+  }
+  void openFiles.openLink(link);
+};
+
 let queue: Promise<unknown> = Promise.resolve();
 /**
  * Sign-in, sign-out and settings changes run one at a time, in the order
@@ -273,6 +333,7 @@ const serial = <T>(work: () => Promise<T>) => {
 
 /** Forgets the account and everything the engine knew about it. */
 const resetAccount = async () => {
+  await openFiles.reset();
   resetAppWindow();
   accountRevision += 1;
   profileRequest = null;
@@ -386,6 +447,9 @@ const checkPairs = async (pairs: SyncPair[]) => {
     if (foldersOverlap(pair.localPath, app.getPath("userData"))) {
       return `${pair.localPath} holds Staaash's own data. Pick another folder.`;
     }
+    if (foldersOverlap(pair.localPath, openFilesDir())) {
+      return `${pair.localPath} holds the folder for opened files. Pick another folder, or move that one in Settings.`;
+    }
     for (const other of pairs.slice(index + 1)) {
       if (foldersOverlap(pair.localPath, other.localPath)) {
         return `${pair.localPath} and ${other.localPath} overlap. Each folder can only sync once.`;
@@ -435,7 +499,11 @@ const openStaaash = async () => {
   const deviceToken = token;
   if (!serverUrl || !deviceToken) return { error: "Sign in first." };
   try {
-    await openAppWindow(serverUrl, () => webSessionUrl(serverUrl, deviceToken));
+    await openAppWindow(
+      serverUrl,
+      () => webSessionUrl(serverUrl, deviceToken),
+      openLink,
+    );
     return { error: null };
   } catch (error) {
     return { error: (error as Error).message };
@@ -491,6 +559,30 @@ const savePairs = async (pairs: SyncPair[]) => {
   }
 };
 
+const showOpenFiles = async () => {
+  await mkdir(openFilesDir(), { recursive: true });
+  await shell.openPath(openFilesDir());
+};
+
+/** New copies go to the new folder; copies already open stay where they are. */
+const moveOpenFiles = async () => {
+  const result = await dialog.showOpenDialog({
+    defaultPath: openFilesDir(),
+    properties: ["openDirectory", "createDirectory"],
+  });
+  const folder = result.canceled ? null : result.filePaths[0];
+  if (!folder) return null;
+  const synced = settings.pairs.find((pair) =>
+    foldersOverlap(pair.localPath, folder),
+  );
+  if (synced)
+    return {
+      error: `${folder} overlaps the synced folder ${synced.localPath}. Sync would upload every opened file again. Pick another folder.`,
+    };
+  await updateSettings({ openFilesPath: folder });
+  return { error: null };
+};
+
 let updates: ReturnType<typeof startUpdates> | null = null;
 
 const registerIpc = () => {
@@ -528,6 +620,7 @@ const registerIpc = () => {
           pairs: [],
           setupSkipped: false,
         });
+        void openFiles.start();
       });
       return { error: null };
     } catch (error) {
@@ -624,12 +717,18 @@ const registerIpc = () => {
     send({ type: "resolve-pair", pairId, choice }),
   );
   handle("take-command", takeCommand);
+  handle("open-files-info", () => openFiles.info());
+  handle("show-open-files", showOpenFiles);
+  handle("move-open-files", () => serial(moveOpenFiles));
+  handle("clear-open-files", () => openFiles.clear());
   handle("install-update", () => updates?.install());
   handle("check-updates", () => updates?.check() ?? "failed");
   handle("sign-out", () =>
     serial(async () => {
-      // Cancels its unfinished uploads while the token still works.
+      // Cancels its unfinished uploads, and sends opened files' last
+      // saves, while the token still works.
       await stopEngine(true);
+      await openFiles.reset();
       if (token && settings.serverUrl)
         await signOutDevice(settings.serverUrl, token);
       await signedOut(null);
@@ -638,7 +737,16 @@ const registerIpc = () => {
   handle("quit", () => app.quit());
 };
 
-app.on("second-instance", () => openMainWindow());
+// Windows and Linux start a second copy with the link; it hands it over here.
+app.on("second-instance", (_event, argv) => {
+  const link = argv.find((arg) => OPEN_LINK.test(arg));
+  if (link) openLink(link);
+  else openMainWindow();
+});
+app.on("open-url", (event, link) => {
+  event.preventDefault();
+  openLink(link);
+});
 // A tray app keeps running with every window closed.
 app.on("window-all-closed", () => {});
 app.on("before-quit", (event) => {
@@ -671,6 +779,8 @@ app.on("before-quit", (event) => {
 void app.whenReady().then(async () => {
   app.setAppUserModelId("org.staaash.desktop");
   app.dock?.hide();
+  // Installers register it too; this keeps it pointing at this copy of the app.
+  if (app.isPackaged) app.setAsDefaultProtocolClient("staaash");
   token = loadToken();
   registerIpc();
   browserDownloads.register();
@@ -680,6 +790,7 @@ void app.whenReady().then(async () => {
     customPause: () => openMainWindow("custom-pause"),
     openStaaash: () => void openStaaash(),
     openFolder: (pairId) => void openFolder(pairId),
+    showOpenFiles: () => void showOpenFiles(),
     pause: (minutes) => void serial(() => pause(minutes)),
     openSettings: () => openMainWindow("settings"),
     installUpdate: () => void updates?.install(),
@@ -699,8 +810,13 @@ void app.whenReady().then(async () => {
   await updateSettings({});
   await setStartAtLogin(settings.startAtLogin);
   await installLinuxMenuEntry().catch(() => {});
+  if (token && settings.serverUrl) void openFiles.start();
+  const links = earlyLinks ?? [];
+  earlyLinks = null;
+  for (const link of links) openLink(link);
   const hidden =
     process.argv.includes("--hidden") ||
+    links.length > 0 ||
     app.getLoginItemSettings().wasOpenedAtLogin;
   const needsSetup = settings.pairs.length === 0 && !settings.setupSkipped;
   if (!token || needsSetup || versionProblem || !hidden) {

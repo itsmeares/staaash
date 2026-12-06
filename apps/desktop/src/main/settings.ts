@@ -25,6 +25,7 @@ const defaults = (): Settings => ({
   updateChannel: "auto",
   confirmStopSync: true,
   theme: "system",
+  openFilesPath: null,
 });
 
 const file = () => path.join(app.getPath("userData"), "settings.json");

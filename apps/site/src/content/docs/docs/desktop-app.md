@@ -52,6 +52,25 @@ The app starts in the tray when you log in. On Hyprland, add `exec-once = staaas
 
 **Theme**, under **General**, picks **System**, **Light** or **Dark** for the app. The drive window follows the theme set in your account instead. **Files at once**, under **Speed**, sets how many files upload and download at the same time, from 1 to 20. The default is 4. Files up to 10 MB upload four times as many at once, up to 32. More helps with many small files and uses more memory.
 
+## Open files from the drive
+
+:::note[Coming in v2.2.0]
+Opening files from the drive is not in a stable release yet.
+:::
+
+In the drive, choose **Open on this computer** from a file's **⋯** menu, or click it at the top of an open file. The file opens in the program your computer uses for that type, and every save goes back to the drive. The first time, the browser asks to open Staaash Desktop. The desktop app must be signed in to the same drive and account.
+
+- If the file is in a two-way synced folder and up to date, that copy opens, and it syncs as usual.
+- Otherwise the app downloads a copy into its **open files** folder. Each save goes up as the file's new content, and the drive keeps the one before as an [older version](/docs/using-the-drive/#older-versions).
+- If the file changed in the drive while it was open, your save goes next to it as a copy with this computer's name in it. Later saves go to that copy.
+- If the file was deleted in the drive, your save goes back into its folder as a new file, or at the top of **Files** if the folder is gone too.
+- If the file went into Locked, your changes stay on this computer and never go up.
+- Saves made while the computer is offline or the app is closed go up once the app can reach the drive. The app tries again every minute.
+
+Files in Locked, programs and scripts such as `.exe` and `.sh` files, and files over 128 MB don't open this way. Phones don't have the button.
+
+Under **Opened from the drive** in Settings, **Show** opens the folder, **Change…** picks another place for it, and **Clear now** deletes the copies the drive already has. The app deletes each copy by itself a week after its last save. It never deletes a copy with changes the drive doesn't have yet, or one that Office or LibreOffice still has open. Signing out deletes the copies the drive has and keeps the rest.
+
 ## Updates
 
 On Windows and Linux, the app downloads new versions by itself. It installs one when you quit the app, or right away when you press **Restart to update**. On macOS, the app tells you a new version exists, and **Download** opens its release page.

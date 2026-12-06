@@ -22,3 +22,8 @@ export type DesktopDownloads = {
   reveal: (id: string) => Promise<{ error: string | null }>;
   clearFinished: () => Promise<{ error: string | null }>;
 };
+
+/** The desktop app's window hands staaash://open links straight to the app. */
+export type DesktopOpen = {
+  open: (link: string) => Promise<{ error: string | null }>;
+};

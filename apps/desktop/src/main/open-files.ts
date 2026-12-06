@@ -1,0 +1,609 @@
+import { createHash, randomUUID } from "node:crypto";
+import { watch, type FSWatcher } from "node:fs";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+import { ApiError, SignedOutError, type Api } from "../engine/api";
+import { conflictCopyName } from "../engine/plan";
+import { Throttle, downloadToTemp, moveIntoPlace } from "../engine/transfer";
+import type { OpenFilesInfo } from "../shared/types";
+
+/** The save route takes one request of up to 128 MB. */
+export const OPEN_MAX_BYTES = 128 * 1024 * 1024;
+/** A copy whose last save reached the server this long ago, unchanged since, goes. */
+export const KEEP_SAVED_MS = 7 * 24 * 60 * 60 * 1000;
+/** Programs save in bursts: a temporary file, a rename, a lock file. */
+const SETTLE_MS = 2000;
+/** Catches changes the watcher missed, and retries saves that failed. */
+const SWEEP_MS = 60_000;
+
+/** Opening these runs them, so a link must never open one. */
+const RUNS_CODE = new Set(
+  (
+    "exe msi msix appx bat cmd com scr pif cpl msc ps1 psm1 vbs vbe js jse wsf wsh hta " +
+    "lnk url reg jar app command tool pkg mpkg terminal workflow scpt " +
+    "sh bash zsh csh ksh fish run appimage desktop deb rpm flatpakref snap"
+  ).split(" "),
+);
+
+export const runsCode = (name: string) =>
+  RUNS_CODE.has(path.extname(name).slice(1).toLowerCase());
+
+/** The server and ticket of a staaash://open link, or null for anything else. */
+export const parseOpenLink = (link: string) => {
+  const url = URL.parse(link);
+  if (url?.protocol !== "staaash:" || url.hostname !== "open") return null;
+  const server = URL.parse(url.searchParams.get("server") ?? "");
+  const ticket = url.searchParams.get("ticket");
+  if (!server || !/^https?:$/.test(server.protocol) || !ticket) return null;
+  return { server: server.origin, ticket };
+};
+
+/** One file opened from the web drive into the open files folder. */
+type OpenRecord = {
+  fileId: string;
+  path: string;
+  folderId: string | null;
+  name: string;
+  /** The server revision and content the copy last matched. */
+  rev: number;
+  checksum: string;
+  size: number;
+  mtimeMs: number;
+  /** When the copy last matched the server. */
+  syncedAt: number;
+  /** A save that went out without a known answer; resending the key replays it. */
+  pending?: { checksum: string; key: string };
+  /** The file went into Locked; its copy waits here until it is opened again. */
+  lockedAway?: boolean;
+};
+
+type OpenedFile = Awaited<ReturnType<Api["openFile"]>>["file"];
+
+export type OpenFilesDeps = {
+  /** Null while signed out. */
+  api: () => Api | null;
+  serverUrl: () => string | null;
+  folder: () => string;
+  recordsFile: string;
+  deviceName: () => string;
+  /** The synced copy of the file at this revision in a two-way folder. */
+  findSynced: (fileId: string, rev: number) => Promise<string | null>;
+  /** Resolves to an error message, or "" when the file opened. */
+  openPath: (file: string) => Promise<string>;
+  notify: (title: string, body: string) => void;
+  log: (stage: string, error: unknown) => void;
+  now?: () => number;
+};
+
+const sha256 = (body: Buffer) =>
+  createHash("sha256").update(body).digest("hex");
+
+const exists = (file: string) =>
+  stat(file).then(
+    () => true,
+    () => false,
+  );
+
+const isApiError = (error: unknown, status: number, code?: string) =>
+  error instanceof ApiError &&
+  error.status === status &&
+  (!code || error.code === code);
+
+/**
+ * Files opened from the web drive in a program on this computer. A file in a
+ * two-way synced folder opens there and sync carries the save. Any other file
+ * gets a copy in the open files folder, which is watched: each save goes back
+ * through the server's save route, checked against the revision it came from,
+ * so a change made elsewhere is never replaced. A copy is only deleted once
+ * the server has everything in it.
+ */
+export class OpenFiles {
+  private records = new Map<string, OpenRecord>();
+  private loaded: Promise<void> | null = null;
+  private writing: Promise<void> = Promise.resolve();
+  private watchers = new Map<string, FSWatcher>();
+  private timers = new Map<string, NodeJS.Timeout>();
+  private sweeper: NodeJS.Timeout | null = null;
+  /** One check at a time per copy. */
+  private busy = new Map<string, Promise<void>>();
+  /** Copies whose first save after opening was announced. */
+  private announced = new Set<string>();
+  /** Problems already announced, so a retry every minute stays quiet. */
+  private warned = new Set<string>();
+  private readonly now: () => number;
+
+  constructor(private readonly deps: OpenFilesDeps) {
+    this.now = deps.now ?? Date.now;
+  }
+
+  /** Loads the records, watches the copies and sends saves made while the app was closed. */
+  start() {
+    this.sweeper ??= setInterval(() => void this.sweep(), SWEEP_MS);
+    this.sweeper.unref?.();
+    return this.sweep();
+  }
+
+  stop() {
+    if (this.sweeper) clearInterval(this.sweeper);
+    this.sweeper = null;
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+    for (const watcher of this.watchers.values()) watcher.close();
+    this.watchers.clear();
+  }
+
+  private load() {
+    this.loaded ??= readFile(this.deps.recordsFile, "utf8").then(
+      (text) => {
+        for (const record of JSON.parse(text) as OpenRecord[])
+          this.records.set(record.path, record);
+      },
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") this.deps.log("reading open files", error);
+      },
+    );
+    return this.loaded;
+  }
+
+  /** Written one at a time, through a temporary file, so a crash never leaves half a list. */
+  private persist() {
+    const run = this.writing.then(async () => {
+      const temp = `${this.deps.recordsFile}.tmp`;
+      await writeFile(temp, JSON.stringify([...this.records.values()]), {
+        flush: true,
+      });
+      await rename(temp, this.deps.recordsFile);
+    });
+    this.writing = run.catch((error: unknown) =>
+      this.deps.log("saving the open files list", error),
+    );
+    return run;
+  }
+
+  /** Opens the file a staaash://open link names. Problems become notifications. */
+  async openLink(link: string) {
+    try {
+      await this.open(link);
+    } catch (error) {
+      this.deps.log("opening a file from the web drive", error);
+      this.deps.notify("Couldn't open the file", this.problem(error));
+    }
+  }
+
+  private problem(error: unknown) {
+    if (error instanceof SignedOutError)
+      return "This device was signed out. Sign in again, then open the file from Staaash again.";
+    if (isApiError(error, 404))
+      return "It's no longer in your drive, or it's in Locked. Locked files open only in the browser.";
+    if (error instanceof ApiError) return error.message;
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  private async open(link: string) {
+    const parsed = parseOpenLink(link);
+    if (!parsed) throw new Error("That link isn't a Staaash file link.");
+    const api = this.deps.api();
+    const serverUrl = this.deps.serverUrl();
+    if (!api || !serverUrl)
+      throw new Error("Sign in to Staaash Desktop, then open the file again.");
+    if (new URL(serverUrl).origin !== parsed.server)
+      throw new Error(
+        `The file is on ${parsed.server}, but this app is signed in to ${new URL(serverUrl).origin}.`,
+      );
+    const { file } = await api.openFile(parsed.ticket);
+    if (runsCode(file.name))
+      throw new Error(
+        `${file.name} is a program or script. Download it instead if you trust it.`,
+      );
+    if (file.sizeBytes > OPEN_MAX_BYTES)
+      throw new Error(
+        `${file.name} is over 128 MB. Sync its folder to work on it here.`,
+      );
+    const synced = await this.deps.findSynced(file.id, file.storageRevision);
+    const target = synced ?? (await this.copyOf(api, file));
+    const failed = await this.deps.openPath(target);
+    if (failed)
+      throw new Error(`${file.name} has no app to open it: ${failed}`);
+  }
+
+  /** The copy to open: the one already here, brought up to date unless it holds unsent changes. */
+  private async copyOf(api: Api, file: OpenedFile) {
+    await this.load();
+    const known = [...this.records.values()].find(
+      (record) => record.fileId === file.id,
+    );
+    if (known && (await exists(known.path))) {
+      known.lockedAway = false;
+      this.announced.delete(known.path);
+      this.watch(known.path);
+      // Only a copy with nothing unsent is replaced, and only by a newer
+      // revision of the same file: after a conflict it saves to its copy.
+      const fresh = await this.check(known);
+      if (fresh && known.fileId === file.id && known.rev < file.storageRevision)
+        await this.download(api, file, known.path);
+      return known.path;
+    }
+    if (known) this.records.delete(known.path);
+    const target = await this.freePath(file.name);
+    await this.download(api, file, target);
+    this.watch(target);
+    return target;
+  }
+
+  /** `name` in the open files folder, numbered when another file has it. */
+  private async freePath(name: string) {
+    const folder = this.deps.folder();
+    await mkdir(folder, { recursive: true });
+    const ext = path.extname(name);
+    const stem = name.slice(0, name.length - ext.length);
+    for (let n = 1; ; n += 1) {
+      const candidate = path.join(
+        folder,
+        n === 1 ? name : `${stem} (${n})${ext}`,
+      );
+      if (!this.records.has(candidate) && !(await exists(candidate)))
+        return candidate;
+    }
+  }
+
+  private async download(api: Api, file: OpenedFile, target: string) {
+    const { temp, checksum } = await downloadToTemp({
+      api,
+      fileId: file.id,
+      target,
+      checksum: file.checksum,
+      size: file.sizeBytes,
+      modifiedAt: null,
+      throttle: new Throttle(null),
+      onBytes: () => {},
+      signal: new AbortController().signal,
+    });
+    await moveIntoPlace(temp, target);
+    const info = await stat(target);
+    this.records.set(target, {
+      fileId: file.id,
+      path: target,
+      folderId: file.folderId,
+      name: file.name,
+      rev: file.storageRevision,
+      checksum,
+      size: info.size,
+      mtimeMs: info.mtimeMs,
+      syncedAt: this.now(),
+    });
+    await this.persist();
+  }
+
+  /** Watches the folder holding `file`, so a save there is seen. */
+  private watch(file: string) {
+    const dir = path.dirname(file);
+    if (this.watchers.has(dir)) return;
+    try {
+      const watcher = watch(dir, (_event, name) => {
+        const record = name && this.records.get(path.join(dir, name));
+        if (record) this.settle(record.path);
+      });
+      watcher.on("error", (error) =>
+        this.deps.log("watching open files", error),
+      );
+      this.watchers.set(dir, watcher);
+    } catch (error) {
+      // The minute sweep still finds every save.
+      this.deps.log("watching open files", error);
+    }
+  }
+
+  private settle(file: string) {
+    clearTimeout(this.timers.get(file));
+    this.timers.set(
+      file,
+      setTimeout(() => {
+        this.timers.delete(file);
+        const record = this.records.get(file);
+        if (record) void this.check(record);
+      }, SETTLE_MS),
+    );
+  }
+
+  /**
+   * Sends the copy's changes, one check at a time per copy. Resolves true when
+   * the copy and the server match afterwards.
+   */
+  private check(record: OpenRecord): Promise<boolean> {
+    const before = this.busy.get(record.path) ?? Promise.resolve();
+    const run = before.then(() => this.send(record));
+    this.busy.set(
+      record.path,
+      run.then(
+        () => {},
+        () => {},
+      ),
+    );
+    return run;
+  }
+
+  private async send(record: OpenRecord) {
+    if (this.records.get(record.path) !== record) return false;
+    const info = await stat(record.path).catch(() => null);
+    // Deleted here: nothing left to send, and nothing to keep track of.
+    if (!info) {
+      this.records.delete(record.path);
+      await this.persist();
+      return false;
+    }
+    if (
+      !record.pending &&
+      info.size === record.size &&
+      info.mtimeMs === record.mtimeMs
+    )
+      return true;
+    const body = await readFile(record.path);
+    const after = await stat(record.path).catch(() => null);
+    // Still being written; the next change or sweep reads it again.
+    if (after?.mtimeMs !== info.mtimeMs || after.size !== info.size)
+      return false;
+    const checksum = sha256(body);
+    if (checksum === record.checksum && !record.pending) {
+      record.size = info.size;
+      record.mtimeMs = info.mtimeMs;
+      await this.persist();
+      return true;
+    }
+    if (record.lockedAway) return false;
+    const api = this.deps.api();
+    if (!api) return false;
+    return this.save(api, record, body, checksum, info);
+  }
+
+  private async save(
+    api: Api,
+    record: OpenRecord,
+    body: Buffer,
+    checksum: string,
+    info: { size: number; mtimeMs: number },
+  ) {
+    const key =
+      record.pending?.checksum === checksum ? record.pending.key : randomUUID();
+    record.pending = { checksum, key };
+    await this.persist();
+    let sent = true;
+    try {
+      const saved = await api.saveContent(record.fileId, record.rev, body, key);
+      this.matched(record, saved, checksum, info);
+      this.announce(record);
+    } catch (error) {
+      if (isApiError(error, 409, "REVISION_MISMATCH")) {
+        await this.keepBoth(api, record, body, checksum, info);
+      } else if (isApiError(error, 404)) {
+        sent = await this.saveAgain(api, record, body, checksum, info);
+      } else {
+        this.failed(record, error);
+        sent = false;
+      }
+    }
+    await this.persist();
+    return sent;
+  }
+
+  private announce(record: OpenRecord) {
+    if (this.announced.has(record.path)) return;
+    this.announced.add(record.path);
+    this.deps.notify(
+      "Saved to Staaash",
+      `${record.name} is saved in your drive. Each save keeps the one before as an older version.`,
+    );
+  }
+
+  private matched(
+    record: OpenRecord,
+    file: { id: string; storageRevision?: number; folderId: string | null },
+    checksum: string,
+    info: { size: number; mtimeMs: number },
+  ) {
+    record.fileId = file.id;
+    record.folderId = file.folderId;
+    record.rev = file.storageRevision ?? record.rev;
+    record.checksum = checksum;
+    record.size = info.size;
+    record.mtimeMs = info.mtimeMs;
+    record.syncedAt = this.now();
+    delete record.pending;
+    this.warned.delete(record.path);
+  }
+
+  /** Changed on the server too: this save becomes a copy beside it, and the copy is what this file saves to next. */
+  private async keepBoth(
+    api: Api,
+    record: OpenRecord,
+    body: Buffer,
+    checksum: string,
+    info: { size: number; mtimeMs: number },
+  ) {
+    const name = conflictCopyName(
+      record.name,
+      this.deps.deviceName(),
+      new Date(this.now()),
+      () => false,
+    );
+    const copy = await this.upload(api, record, body, checksum, info, {
+      folderId: record.folderId,
+      name,
+    });
+    this.deps.notify(
+      "Saved as a copy",
+      `${record.name} changed in Staaash while it was open here. Your version is saved next to it as ${copy.name}.`,
+    );
+  }
+
+  /** Gone from the server: saved again where it was, or in Files when that folder is gone too. Never out of Locked. */
+  private async saveAgain(
+    api: Api,
+    record: OpenRecord,
+    body: Buffer,
+    checksum: string,
+    info: { size: number; mtimeMs: number },
+  ) {
+    const { ids } = await api.lockedIds([record.fileId]);
+    if (ids.includes(record.fileId)) {
+      // Never saved outside Locked, and never cleaned up while unsent.
+      record.lockedAway = true;
+      this.deps.notify(
+        "Moved into Locked",
+        `${record.name} went into Locked, so your changes stay on this computer in the open files folder.`,
+      );
+      return false;
+    }
+    const where = { folderId: record.folderId, name: record.name };
+    const copy = await this.upload(api, record, body, checksum, info, where)
+      // Its folder went too: Files.
+      .catch((error: unknown) => {
+        if (!isApiError(error, 404)) throw error;
+        return this.upload(api, record, body, checksum, info, {
+          ...where,
+          folderId: null,
+        });
+      });
+    this.deps.notify(
+      "Saved again",
+      `${record.name} was deleted in Staaash while it was open here. Your version is saved as ${copy.name}.`,
+    );
+    return true;
+  }
+
+  /** A new file from this copy's bytes; a null folder means Files. */
+  private async upload(
+    api: Api,
+    record: OpenRecord,
+    body: Buffer,
+    checksum: string,
+    info: { size: number; mtimeMs: number },
+    target: { folderId: string | null; name: string },
+  ) {
+    const folderId =
+      target.folderId ??
+      (await api.folders()).folders.find((folder) => folder.isFilesRoot)?.id;
+    if (!folderId) throw new Error("Files couldn't be found on the server.");
+    const copy = await api.uploadSmall(
+      {
+        folderId,
+        name: target.name,
+        checksum,
+        modifiedAt: this.now(),
+        replace: null,
+        safeRename: true,
+        idempotencyKey: `${record.pending?.key ?? randomUUID()}:${folderId}`,
+      },
+      body,
+      () => {},
+    );
+    this.matched(record, copy, checksum, info);
+    return copy;
+  }
+
+  private failed(record: OpenRecord, error: unknown) {
+    this.deps.log("saving an open file", error);
+    const kind = error instanceof ApiError ? String(error.status) : "offline";
+    const key = `${record.path}:${kind}`;
+    if (this.warned.has(key)) return;
+    this.warned.add(key);
+    this.deps.notify(
+      "Couldn't save to Staaash yet",
+      `${record.name}: ${this.problem(error)} Your changes are safe on this computer, and it tries again every minute.`,
+    );
+  }
+
+  /** Sends what changed, and deletes copies the server has had unchanged for a week. */
+  async sweep() {
+    await this.load();
+    // A snapshot, since removing a copy drops its record.
+    for (const record of Array.from(this.records.values())) {
+      this.watch(record.path);
+      const matches = await this.check(record).catch((error: unknown) => {
+        this.deps.log("checking an open file", error);
+        return false;
+      });
+      if (matches && this.now() - record.syncedAt >= KEEP_SAVED_MS)
+        await this.remove(record);
+    }
+  }
+
+  /** Deletes every copy the server already has. Copies with unsent changes stay. */
+  async clear() {
+    await this.load();
+    for (const record of Array.from(this.records.values())) {
+      if (await this.check(record).catch(() => false))
+        await this.remove(record);
+    }
+    return this.info();
+  }
+
+  /**
+   * Office and LibreOffice leave a lock file beside a document they have
+   * open. Deleting it then would lose the next save, which nothing watches.
+   */
+  private async inUse(record: OpenRecord) {
+    const dir = path.dirname(record.path);
+    const name = path.basename(record.path);
+    const locks = [
+      `.~lock.${name}#`,
+      `~$${name}`,
+      `~$${name.slice(1)}`,
+      `~$${name.slice(2)}`,
+    ];
+    for (const lock of locks) {
+      if (await exists(path.join(dir, lock))) return true;
+    }
+    return false;
+  }
+
+  private async remove(record: OpenRecord) {
+    if (await this.inUse(record)) return;
+    try {
+      await rm(record.path, { force: true });
+    } catch (error) {
+      // Still open in a program on Windows; the next sweep tries again.
+      this.deps.log("deleting an open file", error);
+      return;
+    }
+    this.records.delete(record.path);
+    this.announced.delete(record.path);
+    await this.persist();
+  }
+
+  async info(): Promise<OpenFilesInfo> {
+    await this.load();
+    let bytes = 0;
+    let files = 0;
+    let unsent = 0;
+    for (const record of this.records.values()) {
+      const info = await stat(record.path).catch(() => null);
+      if (!info) continue;
+      files += 1;
+      bytes += info.size;
+      if (
+        record.pending ||
+        info.size !== record.size ||
+        info.mtimeMs !== record.mtimeMs
+      )
+        unsent += 1;
+    }
+    return { folder: this.deps.folder(), bytes, files, unsent };
+  }
+
+  /**
+   * Before a sign-out: copies the server has go, the records go. Copies with
+   * unsent changes stay on disk, where the person can still open them.
+   */
+  async reset() {
+    const { unsent } = await this.clear();
+    this.stop();
+    this.records.clear();
+    await rm(this.deps.recordsFile, { force: true });
+    if (unsent)
+      this.deps.notify(
+        "Some opened files weren't saved to Staaash",
+        `${unsent} file${unsent === 1 ? " still has" : "s still have"} changes the server doesn't have. They stay in ${this.deps.folder()}.`,
+      );
+  }
+}

@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type {
   BrowserDownload,
   DesktopDownloads,
+  DesktopOpen,
 } from "@staaash/config/desktop-downloads";
 
 if (process.isMainFrame) {
@@ -20,6 +21,10 @@ if (process.isMainFrame) {
     clearFinished: () => ipcRenderer.invoke("downloads:clear"),
   };
   contextBridge.exposeInMainWorld("staaashDownloads", api);
+  const open: DesktopOpen = {
+    open: (link) => ipcRenderer.invoke("open-link", link),
+  };
+  contextBridge.exposeInMainWorld("staaashOpen", open);
 
   // The window's top row and buttons follow the drive's own theme, which the
   // account picks, so they never split from the page below.

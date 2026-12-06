@@ -44,6 +44,13 @@ vi.mock("../engine/api", () => ({
   fetchVersion: async () => ({ version: "2.0.0", minClientVersion: "2.0.0" }),
 }));
 vi.mock("../engine/transfer", () => ({ freeBytes: vi.fn() }));
+vi.mock("./open-files", () => ({
+  OpenFiles: class {
+    start = vi.fn();
+    reset = vi.fn();
+    openLink = vi.fn();
+  },
+}));
 vi.mock("./auth", () => ({
   signInWithBrowser: mocks.signIn,
   signOutDevice: vi.fn(),
@@ -66,6 +73,7 @@ vi.mock("./settings", () => ({
     confirmStopSync: true,
     filesAtOnce: 4,
     theme: "system",
+    openFilesPath: null,
   }),
   loadToken: () => "first-token",
   saveSettings: mocks.saveSettings,

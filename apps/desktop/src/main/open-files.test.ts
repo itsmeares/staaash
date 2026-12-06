@@ -1,0 +1,371 @@
+import { createHash } from "node:crypto";
+import {
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+
+import { ApiError, type Api } from "../engine/api";
+import {
+  KEEP_SAVED_MS,
+  OpenFiles,
+  parseOpenLink,
+  runsCode,
+} from "./open-files";
+
+const SERVER = "https://drive.example.test";
+const link = (ticket: string, server = SERVER) =>
+  `staaash://open?server=${encodeURIComponent(server)}&ticket=${ticket}`;
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+type ServerFile = {
+  id: string;
+  name: string;
+  folderId: string;
+  rev: number;
+  body: string;
+  locked?: boolean;
+};
+
+/** A drive in memory with the calls opening a file makes. */
+const fakeServer = () => {
+  const files = new Map<string, ServerFile>();
+  const folders = new Set(["root", "docs"]);
+  const replies = new Map<string, unknown>();
+  const saves: { id: string; rev: number; key: string }[] = [];
+  let offline = false;
+  let next = 1;
+  const file = (id: string) => {
+    const found = files.get(id);
+    if (!found || found.locked) throw new ApiError(404, "Not found.");
+    return found;
+  };
+  const view = (each: ServerFile) => ({
+    id: each.id,
+    folderId: each.folderId,
+    name: each.name,
+    sizeBytes: Buffer.byteLength(each.body),
+    storageRevision: each.rev,
+  });
+  const api = {
+    openFile: async (ticket: string) => {
+      const each = file(ticket);
+      return {
+        file: {
+          ...view(each),
+          mimeType: "application/octet-stream",
+          checksum: sha(each.body),
+        },
+      };
+    },
+    download: async (id: string) => new Response(file(id).body).body!,
+    saveContent: async (id: string, rev: number, body: Buffer, key: string) => {
+      if (offline) throw new TypeError("fetch failed");
+      saves.push({ id, rev, key });
+      if (replies.has(key)) return replies.get(key);
+      const each = file(id);
+      if (each.rev !== rev)
+        throw new ApiError(409, "Changed.", "REVISION_MISMATCH");
+      each.body = body.toString();
+      each.rev += 1;
+      const reply = view(each);
+      replies.set(key, reply);
+      return reply;
+    },
+    uploadSmall: async (
+      input: {
+        folderId: string;
+        name: string;
+        idempotencyKey?: string;
+      },
+      body: Buffer,
+    ) => {
+      if (!folders.has(input.folderId)) throw new ApiError(404, "No folder.");
+      const id = `new${next++}`;
+      files.set(id, {
+        id,
+        name: input.name,
+        folderId: input.folderId,
+        rev: 1,
+        body: body.toString(),
+      });
+      return view(files.get(id)!);
+    },
+    lockedIds: async (ids: string[]) => ({
+      ids: ids.filter((id) => files.get(id)?.locked),
+    }),
+    folders: async () => ({
+      folders: [...folders].map((id) => ({ id, isFilesRoot: id === "root" })),
+    }),
+  };
+  return {
+    api: api as unknown as Api,
+    files,
+    folders,
+    saves,
+    setOffline: (value: boolean) => (offline = value),
+  };
+};
+
+let dir: string;
+let server: ReturnType<typeof fakeServer>;
+let now: number;
+let notes: string[];
+let opened: string[];
+let synced: string | null;
+let files: OpenFiles;
+
+const make = () =>
+  new OpenFiles({
+    api: () => server.api,
+    serverUrl: () => SERVER,
+    folder: () => path.join(dir, "Open files"),
+    recordsFile: path.join(dir, "open-files.json"),
+    deviceName: () => "Laptop",
+    findSynced: async () => synced,
+    openPath: async (file) => {
+      opened.push(file);
+      return "";
+    },
+    notify: (title) => notes.push(title),
+    log: () => {},
+    now: () => now,
+  });
+
+/** Writes the copy as a program would, with a new modified time. */
+const edit = async (file: string, text: string) => {
+  await writeFile(file, text);
+  const when = new Date(now + Math.random() * 1000);
+  await utimes(file, when, when);
+};
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(os.tmpdir(), "open-files-"));
+  server = fakeServer();
+  now = Date.UTC(2026, 11, 6, 12);
+  notes = [];
+  opened = [];
+  synced = null;
+  server.files.set("f1", {
+    id: "f1",
+    name: "report.docx",
+    folderId: "docs",
+    rev: 3,
+    body: "v3",
+  });
+  files = make();
+});
+
+afterEach(async () => {
+  files.stop();
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("links", () => {
+  it("reads only staaash://open links with a web server and a ticket", () => {
+    expect(parseOpenLink(link("t1"))).toEqual({ server: SERVER, ticket: "t1" });
+    expect(
+      parseOpenLink("staaash://open?server=file:///etc&ticket=t"),
+    ).toBeNull();
+    expect(
+      parseOpenLink(`staaash://other?server=${SERVER}&ticket=t`),
+    ).toBeNull();
+    expect(parseOpenLink(`https://open?server=${SERVER}&ticket=t`)).toBeNull();
+    expect(parseOpenLink(`staaash://open?server=${SERVER}`)).toBeNull();
+  });
+
+  it("knows programs and scripts by name", () => {
+    expect(runsCode("setup.EXE")).toBe(true);
+    expect(runsCode("install.sh")).toBe(true);
+    expect(runsCode("report.docx")).toBe(false);
+  });
+});
+
+describe("opening", () => {
+  it("opens a copy and sends each save back at its revision", async () => {
+    await files.openLink(link("f1"));
+    const copy = path.join(dir, "Open files", "report.docx");
+    expect(opened).toEqual([copy]);
+    expect(await readFile(copy, "utf8")).toBe("v3");
+
+    await edit(copy, "mine 1");
+    await files.sweep();
+    await edit(copy, "mine 2");
+    await files.sweep();
+    expect(server.files.get("f1")).toMatchObject({ rev: 5, body: "mine 2" });
+    expect(server.saves.map((save) => save.rev)).toEqual([3, 4]);
+    expect(notes).toEqual(["Saved to Staaash"]);
+  });
+
+  it("opens the synced copy when a two-way folder holds it", async () => {
+    synced = "/home/me/Staaash/report.docx";
+    await files.openLink(link("f1"));
+    expect(opened).toEqual([synced]);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("refuses another server, programs and missing files", async () => {
+    await files.openLink(link("f1", "https://other.example.test"));
+    server.files.set("p1", {
+      id: "p1",
+      name: "setup.exe",
+      folderId: "docs",
+      rev: 1,
+      body: "MZ",
+    });
+    await files.openLink(link("p1"));
+    await files.openLink(link("gone"));
+    await files.openLink("staaash://open?ticket=t");
+    expect(opened).toEqual([]);
+    expect(notes).toEqual(Array(4).fill("Couldn't open the file"));
+  });
+
+  it("numbers a second file with the same name", async () => {
+    server.files.set("f2", { ...server.files.get("f1")!, id: "f2" });
+    await files.openLink(link("f1"));
+    await files.openLink(link("f2"));
+    expect(opened.map((file) => path.basename(file))).toEqual([
+      "report.docx",
+      "report (2).docx",
+    ]);
+  });
+
+  it("brings an unchanged copy up to date, and keeps unsent changes", async () => {
+    await files.openLink(link("f1"));
+    const copy = opened[0];
+    server.files.get("f1")!.body = "v4";
+    server.files.get("f1")!.rev = 4;
+    await files.openLink(link("f1"));
+    expect(await readFile(copy, "utf8")).toBe("v4");
+
+    server.setOffline(true);
+    await edit(copy, "mine");
+    await files.sweep();
+    server.setOffline(false);
+    await files.openLink(link("f1"));
+    expect(await readFile(copy, "utf8")).toBe("mine");
+    expect(server.files.get("f1")).toMatchObject({ body: "mine", rev: 5 });
+  });
+});
+
+describe("saving when the server changed", () => {
+  it("keeps both: the save becomes a copy, and later saves go to it", async () => {
+    await files.openLink(link("f1"));
+    const copy = opened[0];
+    server.files.get("f1")!.rev = 9;
+    await edit(copy, "mine");
+    await files.sweep();
+    const conflict = [...server.files.values()].find(
+      (each) => each.id !== "f1",
+    )!;
+    expect(conflict).toMatchObject({ folderId: "docs", body: "mine" });
+    expect(conflict.name).toMatch(/^report \(.*Laptop.*\)\.docx$/);
+    expect(server.files.get("f1")).toMatchObject({ rev: 9, body: "v3" });
+    expect(notes).toContain("Saved as a copy");
+
+    await edit(copy, "mine again");
+    await files.sweep();
+    expect(server.files.get(conflict.id)?.body).toBe("mine again");
+  });
+
+  it("saves a deleted file again in its folder, or in Files", async () => {
+    await files.openLink(link("f1"));
+    server.files.delete("f1");
+    await edit(opened[0], "mine");
+    await files.sweep();
+    expect([...server.files.values()]).toEqual([
+      expect.objectContaining({ folderId: "docs", name: "report.docx" }),
+    ]);
+
+    server.files.clear();
+    server.folders.delete("docs");
+    await edit(opened[0], "mine again");
+    await files.sweep();
+    expect([...server.files.values()]).toEqual([
+      expect.objectContaining({ folderId: "root", body: "mine again" }),
+    ]);
+  });
+
+  it("never saves a file that went into Locked, and never deletes its copy", async () => {
+    await files.openLink(link("f1"));
+    server.files.get("f1")!.locked = true;
+    // Open for over a week before this save.
+    now += KEEP_SAVED_MS * 2;
+    await edit(opened[0], "secret");
+    await files.sweep();
+    expect(server.files.size).toBe(1);
+    expect(notes).toContain("Moved into Locked");
+    await files.sweep();
+    await files.clear();
+    expect(await readFile(opened[0], "utf8")).toBe("secret");
+    expect((await files.info()).unsent).toBe(1);
+  });
+
+  it("resends a save whose answer was lost with the same key", async () => {
+    await files.openLink(link("f1"));
+    await edit(opened[0], "mine");
+    const save = server.api.saveContent;
+    server.api.saveContent = async (...args) => {
+      await save(...args);
+      throw new TypeError("fetch failed");
+    };
+    await files.sweep();
+    server.api.saveContent = save;
+    await files.sweep();
+    expect(server.saves).toHaveLength(2);
+    expect(server.saves[0].key).toBe(server.saves[1].key);
+    expect(server.files.get("f1")).toMatchObject({ rev: 4, body: "mine" });
+  });
+});
+
+describe("cleanup", () => {
+  it("deletes a copy a week after its last save, unless unsent or open", async () => {
+    await files.openLink(link("f1"));
+    const copy = opened[0];
+    now += KEEP_SAVED_MS - 1;
+    await files.sweep();
+    expect((await files.info()).files).toBe(1);
+
+    await writeFile(path.join(dir, "Open files", ".~lock.report.docx#"), "");
+    now += 2;
+    await files.sweep();
+    expect((await files.info()).files).toBe(1);
+
+    await rm(path.join(dir, "Open files", ".~lock.report.docx#"));
+    await files.sweep();
+    expect(await readdir(path.dirname(copy))).toEqual([]);
+  });
+
+  it("clears copies the server has and keeps unsent ones", async () => {
+    server.files.set("f2", {
+      ...server.files.get("f1")!,
+      id: "f2",
+      name: "b.txt",
+    });
+    await files.openLink(link("f1"));
+    await files.openLink(link("f2"));
+    server.setOffline(true);
+    await edit(opened[1], "unsent");
+    const info = await files.clear();
+    expect(info).toMatchObject({ files: 1, unsent: 1 });
+    expect(await readdir(path.join(dir, "Open files"))).toEqual(["b.txt"]);
+  });
+
+  it("sends saves made while the app was closed", async () => {
+    await files.openLink(link("f1"));
+    files.stop();
+    await edit(opened[0], "offline edit");
+    files = make();
+    await files.start();
+    expect(server.files.get("f1")).toMatchObject({
+      body: "offline edit",
+      rev: 4,
+    });
+  });
+});

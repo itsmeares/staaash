@@ -44,6 +44,7 @@ import type { Theme } from "@/lib/theme";
 
 import type {
   AppState,
+  OpenFilesInfo,
   PairEdit,
   Settings,
   SyncPair,
@@ -617,6 +618,69 @@ function UpdateRow({ state }: { state: AppState }) {
   );
 }
 
+/** Files opened from the web drive with "Open on this computer". */
+function OpenFilesGroup({ folder }: { folder: string | null }) {
+  const [info, setInfo] = useState<OpenFilesInfo | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
+  useEffect(() => {
+    const refresh = () => void desktop.openFilesInfo().then(setInfo);
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [folder]);
+  const move = async () => {
+    const result = await desktop.moveOpenFiles();
+    if (result) setProblem(result.error);
+  };
+  const clear = async () => {
+    setClearing(true);
+    setInfo(await desktop.clearOpenFiles().finally(() => setClearing(false)));
+  };
+  return (
+    <Group title="Opened from the drive">
+      <Row description={info?.folder} label="Folder">
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={() => void desktop.showOpenFiles()}
+          >
+            Show
+          </Button>
+          <Button variant="outline" onClick={() => void move()}>
+            Change…
+          </Button>
+        </div>
+      </Row>
+      {problem ? (
+        <div className="px-3.5 pb-3">
+          <Alert variant="error">
+            <AlertDescription>{problem}</AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
+      <Row description={openFilesSummary(info)} label="Space used">
+        <Button
+          disabled={!info?.files || clearing}
+          variant="outline"
+          onClick={() => void clear()}
+        >
+          Clear now
+        </Button>
+      </Row>
+    </Group>
+  );
+}
+
+const openFilesSummary = (info: OpenFilesInfo | null) => {
+  if (!info) return undefined;
+  const count = `${info.files} file${info.files === 1 ? "" : "s"}, ${formatBytes(info.bytes)}`;
+  const unsent = info.unsent
+    ? ` ${info.unsent} not in your drive yet, so they stay.`
+    : "";
+  return `${count}.${unsent} Each copy goes a week after its last save.`;
+};
+
 export function SettingsPage({ state }: { state: AppState }) {
   const { settings } = state;
   const update = (patch: Partial<Settings>) =>
@@ -709,6 +773,7 @@ export function SettingsPage({ state }: { state: AppState }) {
           />
         </Row>
       </Group>
+      <OpenFilesGroup folder={settings.openFilesPath} />
       <Group title="Speed">
         <Row htmlFor="upload-limit" label="Upload limit">
           <UnitSetting

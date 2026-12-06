@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  MonitorUp,
   X,
 } from "lucide-react";
 import {
@@ -115,6 +116,7 @@ export type ViewerFile = {
   /** The person's own files only, for editing. */
   folderId?: string | null;
   locked?: boolean;
+  sizeBytes?: number;
 };
 
 // A control inside the viewer, like the text find field, already used the
@@ -149,6 +151,7 @@ export function MediaViewer({
   hasMore = false,
   loadMore,
   edit,
+  openOnComputer,
 }: {
   /** The person's own files: text files can be edited and saved. */
   edit?: {
@@ -173,8 +176,11 @@ export function MediaViewer({
   downloadHref?: ((id: string) => string) | null;
   /** Phones show these along the bottom: Share, Download, Details, Trash. */
   actions?: (file: ViewerFile) => ViewerAction[];
+  /** How to open this file in Staaash Desktop, when it can be. */
+  openOnComputer?: (file: ViewerFile) => (() => void) | undefined;
 }) {
   const file = files[index];
+  const openInApp = openOnComputer?.(file);
   const position = navigation?.position ?? index;
   const count = navigation?.total ?? files.length;
   const navigate = navigation?.onNavigate ?? onIndexChange;
@@ -461,6 +467,17 @@ export function MediaViewer({
           >
             <ExternalLink aria-hidden />
             <span className="max-sm:hidden">Open in new tab</span>
+          </Button>
+        ) : null}
+        {openInApp ? (
+          <Button
+            className="max-sm:hidden"
+            size="sm"
+            variant="media"
+            onClick={openInApp}
+          >
+            <MonitorUp aria-hidden />
+            Open on this computer
           </Button>
         ) : null}
         {downloadHref ? (

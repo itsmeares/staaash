@@ -91,6 +91,13 @@ port.on("message", ({ data }: { data: EngineCommand }) => {
     case "resolve-pair":
       engine.resolvePair(data.pairId, data.choice).catch(report);
       return;
+    case "find-synced":
+      emit({
+        type: "synced",
+        requestId: data.requestId,
+        path: engine.syncedCopy(data.fileId, data.rev),
+      });
+      return;
     case "trashed":
       waiting.get(data.requestId)?.(data.error);
       waiting.delete(data.requestId);

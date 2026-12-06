@@ -1,6 +1,8 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { toast } from "@staaash/ui/components/toast";
 import { loadViewerBatch } from "../list-actions";
+import { canOpenOnComputer, openOnComputer } from "../open-on-computer";
+import { useCoarsePointer } from "../use-coarse-pointer";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -25,6 +27,7 @@ export function StandaloneViewer({
   backHref: string;
 }) {
   const navigate = useNavigate();
+  const isCoarsePointer = useCoarsePointer();
   // Read once and dropped from history, so a reload or Back opens the viewer, not the editor.
   const routedEditId = useRouterState({
     select: (state) => state.location.state.editFileId,
@@ -73,6 +76,11 @@ export function StandaloneViewer({
       index={index}
       // The page shows nothing that a save changes.
       edit={{ startFileId: editFileId, onSaved: () => {} }}
+      openOnComputer={(file) =>
+        !file.locked && !isCoarsePointer && canOpenOnComputer(file)
+          ? () => void openOnComputer(file.id)
+          : undefined
+      }
       onClose={() => void navigate({ href: backHref })}
       onIndexChange={(next) => {
         const file = files[next];

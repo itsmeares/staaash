@@ -54,6 +54,8 @@ export type Settings = {
   /** Ask before stopping one file from syncing. */
   confirmStopSync: boolean;
   theme: Theme;
+  /** Where files opened from the web drive go; null is the app's own folder. */
+  openFilesPath: string | null;
 };
 
 export type EngineConfig = {
@@ -161,6 +163,8 @@ export type EngineCommand =
   | { type: "resolve-conflict"; id: number; choice: ConflictChoice }
   | { type: "resolve-pair"; pairId: string; choice: "download-again" | "apply" }
   | { type: "trashed"; requestId: number; error: string | null }
+  /** Where a two-way folder holds this file at this revision. */
+  | { type: "find-synced"; requestId: number; fileId: string; rev: number }
   /** Finish the action in flight, close the database, then exit. */
   | { type: "stop"; cancelUploads: boolean };
 
@@ -169,6 +173,7 @@ export type EngineEvent =
   | { type: "status"; status: EngineStatus }
   | { type: "notify"; title: string; body: string }
   | { type: "trash"; requestId: number; path: string }
+  | { type: "synced"; requestId: number; path: string | null }
   | { type: "signed-out" };
 
 /** A server folder, for picking what to sync. */
@@ -243,4 +248,18 @@ export type DesktopApi = {
   checkForUpdates: () => Promise<"found" | "current" | "failed">;
   signOut: () => Promise<void>;
   quit: () => Promise<void>;
+  openFilesInfo: () => Promise<OpenFilesInfo>;
+  showOpenFiles: () => Promise<void>;
+  /** Picks another folder for opened files; null when cancelled. */
+  moveOpenFiles: () => Promise<Result | null>;
+  clearOpenFiles: () => Promise<OpenFilesInfo>;
+};
+
+/** The folder of files opened from the web drive, for Settings. */
+export type OpenFilesInfo = {
+  folder: string;
+  bytes: number;
+  files: number;
+  /** Copies with changes the server does not have yet. */
+  unsent: number;
 };
