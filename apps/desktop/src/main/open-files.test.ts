@@ -72,7 +72,13 @@ const fakeServer = () => {
       if (replies.has(key)) return replies.get(key);
       const each = file(id);
       if (each.rev !== rev)
-        throw new ApiError(409, "Changed.", "REVISION_MISMATCH");
+        throw new ApiError(409, "Changed.", "REVISION_MISMATCH", {
+          details: {
+            id: each.id,
+            storageRevision: each.rev,
+            contentChecksum: sha(each.body),
+          },
+        });
       each.body = body.toString();
       each.rev += 1;
       const reply = view(each);
@@ -264,7 +270,7 @@ describe("saving when the server changed", () => {
   it("keeps both: the save becomes a copy, and later saves go to it", async () => {
     await files.openLink(link("f1"));
     const copy = opened[0];
-    server.files.get("f1")!.rev = 9;
+    Object.assign(server.files.get("f1")!, { rev: 9, body: "theirs" });
     await edit(copy, "mine");
     await files.sweep();
     const conflict = [...server.files.values()].find(
@@ -272,7 +278,7 @@ describe("saving when the server changed", () => {
     )!;
     expect(conflict).toMatchObject({ folderId: "docs", body: "mine" });
     expect(conflict.name).toMatch(/^report \(.*Laptop.*\)\.docx$/);
-    expect(server.files.get("f1")).toMatchObject({ rev: 9, body: "v3" });
+    expect(server.files.get("f1")).toMatchObject({ rev: 9, body: "theirs" });
     expect(notes).toContain("Saved as a copy");
 
     await edit(copy, "mine again");
@@ -282,7 +288,7 @@ describe("saving when the server changed", () => {
 
   it("tries again when the copy for a clash fails to upload", async () => {
     await files.openLink(link("f1"));
-    server.files.get("f1")!.rev = 9;
+    Object.assign(server.files.get("f1")!, { rev: 9, body: "theirs" });
     await edit(opened[0], "mine");
     const upload = server.api.uploadSmall;
     server.api.uploadSmall = async () => {
@@ -296,6 +302,31 @@ describe("saving when the server changed", () => {
     await files.sweep();
     expect(server.files.size).toBe(2);
     expect((await files.info()).unsent).toBe(0);
+  });
+
+  it("saves over a rename, which only moved the revision", async () => {
+    await files.openLink(link("f1"));
+    server.files.get("f1")!.rev = 4;
+    await edit(opened[0], "mine");
+    await files.sweep();
+    expect(server.files.size).toBe(1);
+    expect(server.files.get("f1")).toMatchObject({ rev: 5, body: "mine" });
+  });
+
+  it("saves the next edit over its own save whose answer was lost", async () => {
+    await files.openLink(link("f1"));
+    await edit(opened[0], "first");
+    const save = server.api.saveContent;
+    server.api.saveContent = async (...args) => {
+      await save(...args);
+      throw new TypeError("fetch failed");
+    };
+    await files.sweep();
+    server.api.saveContent = save;
+    await edit(opened[0], "second");
+    await files.sweep();
+    expect(server.files.size).toBe(1);
+    expect(server.files.get("f1")).toMatchObject({ rev: 5, body: "second" });
   });
 
   it("saves a deleted file again in its folder, or in Files", async () => {
@@ -380,6 +411,17 @@ describe("cleanup", () => {
     await files.start();
     await files.openLink(link("f1"));
     expect(opened).toHaveLength(1);
+  });
+
+  it("leaves an unreadable records file alone", async () => {
+    // A folder where the file should be: reading it fails, but not as missing.
+    await mkdir(path.join(dir, "records", "me.json"), { recursive: true });
+    await files.start();
+    await files.openLink(link("f1"));
+    expect(notes).toEqual(["Couldn't open the file"]);
+    expect((await files.info()).files).toBe(0);
+    await files.reset();
+    expect(await readdir(path.join(dir, "records", "me.json"))).toEqual([]);
   });
 
   it("clears copies the server has and keeps unsent ones", async () => {

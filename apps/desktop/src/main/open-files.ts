@@ -54,6 +54,8 @@ type OpenRecord = {
   usedAt: number;
   /** A save that went out without a known answer; resending the key replays it. */
   pending?: { checksum: string; key: string };
+  /** Earlier saves since the last match whose answer never came. The server may have any of them. */
+  sent?: string[];
   /** The file went into Locked; its copy waits here until it is opened again. */
   lockedAway?: boolean;
 };
@@ -148,10 +150,24 @@ export class OpenFiles {
         for (const record of records) this.records.set(record.path, record);
       },
       (error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") this.deps.log("reading open files", error);
+        if (error.code === "ENOENT") return;
+        // Unreadable for now: nothing writes over it until a later read works.
+        this.loaded = null;
+        throw error;
       },
     );
     return this.loaded;
+  }
+
+  /** Loads the records for background work, which skips a turn when they can't be read. */
+  private ready() {
+    return this.load().then(
+      () => true,
+      (error: unknown) => {
+        this.deps.log("reading open files", error);
+        return false;
+      },
+    );
   }
 
   /** Written one at a time, through a temporary file, so a crash never leaves half a list. */
@@ -376,6 +392,8 @@ export class OpenFiles {
     checksum: string,
     info: { size: number; mtimeMs: number },
   ) {
+    if (record.pending && record.pending.checksum !== checksum)
+      record.sent = [...(record.sent ?? []), record.pending.checksum];
     const key =
       record.pending?.checksum === checksum ? record.pending.key : randomUUID();
     record.pending = { checksum, key };
@@ -404,7 +422,8 @@ export class OpenFiles {
     body: Buffer,
     checksum: string,
     info: { size: number; mtimeMs: number },
-  ) {
+    retried = false,
+  ): Promise<boolean> {
     try {
       const saved = await api.saveContent(record.fileId, record.rev, body, key);
       this.matched(record, saved, checksum, info);
@@ -412,13 +431,46 @@ export class OpenFiles {
       return true;
     } catch (error) {
       if (isApiError(error, 409, "REVISION_MISMATCH")) {
-        await this.keepBoth(api, record, body, checksum, info);
-        return true;
+        const rev = retried
+          ? null
+          : this.ownRevision(record, error as ApiError);
+        if (rev === null) {
+          await this.keepBoth(api, record, body, checksum, info);
+          return true;
+        }
+        // Only the revision moved: a rename, or a save of ours whose answer was lost.
+        record.rev = rev;
+        record.pending = { checksum, key: randomUUID() };
+        await this.persist();
+        return this.deliver(
+          api,
+          record,
+          record.pending.key,
+          body,
+          checksum,
+          info,
+          true,
+        );
       }
       if (isApiError(error, 404))
         return this.saveAgain(api, record, body, checksum, info);
       throw error;
     }
+  }
+
+  /** The server's revision when the content it holds came from this copy. */
+  private ownRevision(record: OpenRecord, error: ApiError) {
+    const current = error.body?.details as
+      | {
+          id?: string;
+          storageRevision?: number;
+          contentChecksum?: string | null;
+        }
+      | undefined;
+    const content = current?.contentChecksum;
+    if (current?.id !== record.fileId || !content) return null;
+    const own = content === record.checksum || record.sent?.includes(content);
+    return own ? (current.storageRevision ?? null) : null;
   }
 
   private announce(record: OpenRecord) {
@@ -444,6 +496,7 @@ export class OpenFiles {
     record.mtimeMs = info.mtimeMs;
     record.usedAt = this.now();
     delete record.pending;
+    delete record.sent;
     this.warned.delete(record.path);
   }
 
@@ -550,7 +603,7 @@ export class OpenFiles {
 
   /** Sends what changed, and deletes copies the server has had unchanged for a week. */
   async sweep() {
-    await this.load();
+    if (!(await this.ready())) return;
     // A snapshot, since removing a copy drops its record.
     for (const record of Array.from(this.records.values())) {
       this.watch(record.path);
@@ -562,7 +615,7 @@ export class OpenFiles {
 
   /** Deletes every copy the server already has. Copies with unsent changes stay. */
   async clear() {
-    await this.load();
+    if (!(await this.ready())) return this.info();
     for (const record of Array.from(this.records.values())) {
       if (await this.check(record)) await this.remove(record);
     }
@@ -603,7 +656,7 @@ export class OpenFiles {
   }
 
   async info(): Promise<OpenFilesInfo> {
-    await this.load();
+    await this.ready();
     let bytes = 0;
     let files = 0;
     let unsent = 0;
@@ -630,8 +683,11 @@ export class OpenFiles {
   async reset() {
     const { unsent } = await this.clear();
     this.stop();
-    await this.persist();
-    await this.writing;
+    // Records that couldn't be read stay on disk as they are.
+    if (this.loaded) {
+      await this.persist();
+      await this.writing;
+    }
     this.records.clear();
     this.loaded = null;
     this.announced.clear();

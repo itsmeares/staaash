@@ -288,8 +288,10 @@ export class SyncEngine {
     const pairs = this.config?.pairs ?? [];
     for (const base of this.store.fileBases(fileId)) {
       const pair = pairs.find((each) => each.id === base.pairId);
-      if (pair?.mode === "two-way" && base.rev === rev)
-        return localPath(pair.localPath, base.rel);
+      if (pair?.mode !== "two-way" || base.rev !== rev) continue;
+      // Deleted or moved here before sync caught up, or on an unplugged drive.
+      const file = localPath(pair.localPath, base.rel);
+      if (existsSync(file)) return file;
     }
     return null;
   }
