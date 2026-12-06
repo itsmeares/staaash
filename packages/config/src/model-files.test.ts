@@ -259,6 +259,21 @@ describe("read3mf", () => {
     expect(() => read3mf(bytes)).toThrow("too many parts");
   });
 
+  it("reads tags left open in linear time", () => {
+    // Searching on from each open tag would take minutes here.
+    const open = '<object id="1">'.repeat(200_000);
+    const bytes = pack({
+      "3D/3dmodel.model": model(
+        `<resources><object id="1">${mesh}</object>${open}<model</resources><build><item objectid="1"/></build>`,
+      ),
+      "Metadata/model_settings.config": `<config>${'<plate><part id="1">'.repeat(100_000)}</config>`,
+    });
+
+    const started = performance.now();
+    expect(read3mf(bytes).meshes).toHaveLength(1);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
   it("counts the corners each placement copies", () => {
     // 2,000 corners placed 8,000 times is 16M corners for one triangle each.
     const corners = '<vertex x="0" y="0" z="0"/>'.repeat(2000);

@@ -246,14 +246,31 @@ const attr = (tag: string, name: string) => {
 const numbers = (value: string | undefined) =>
   value ? value.trim().split(/\s+/).map(Number) : null;
 
-// Tags may carry a namespace prefix, like <m:colorgroup>.
+// Tags may carry a namespace prefix, like <m:colorgroup>. A tag never
+// spans a "<", so a crafted file with tags left open can't make each one
+// scan to the end.
 const tagPattern = (name: string) =>
-  new RegExp(`<(?:\\w+:)?${name}\\b[^>]*?>`, "g");
-const blockPattern = (name: string) =>
-  new RegExp(
-    `<(?:\\w+:)?${name}\\b[^>]*?(?:/>|>[\\s\\S]*?</(?:\\w+:)?${name}>)`,
-    "g",
-  );
+  new RegExp(`<(?:\\w+:)?${name}\\b[^<>]*>`, "g");
+
+/**
+ * Each `<name .../>` or `<name ...>...</name>`, in order. A block left open
+ * ends the walk: searching on from every later opener would take quadratic
+ * time on a crafted file.
+ */
+function* blocks(xml: string, name: string) {
+  const open = tagPattern(name);
+  const close = new RegExp(`</(?:\\w+:)?${name}>`, "g");
+  for (let tag = open.exec(xml); tag; tag = open.exec(xml)) {
+    if (tag[0].endsWith("/>")) {
+      yield tag[0];
+      continue;
+    }
+    close.lastIndex = open.lastIndex;
+    if (!close.exec(xml)) return;
+    yield xml.slice(tag.index, close.lastIndex);
+    open.lastIndex = close.lastIndex;
+  }
+}
 
 type ObjectDef = {
   vertices: Float32Array | null;
@@ -287,7 +304,7 @@ function readColorGroups(xml: string): ColorLookup {
     ["basematerials", "base", "displaycolor"],
     ["colorgroup", "color", "color"],
   ] as const) {
-    for (const [block] of xml.matchAll(blockPattern(name))) {
+    for (const block of blocks(xml, name)) {
       const colors = [...block.matchAll(tagPattern(item))].map(([tag]) =>
         hexColor(attr(tag, key)),
       );
@@ -302,7 +319,7 @@ function readColorGroups(xml: string): ColorLookup {
 function readMesh(mesh: string, open: string, lookup: ColorLookup) {
   const color = lookup(attr(open, "pid"), attr(open, "pindex"));
   const vertices: number[] = [];
-  for (const [tag] of mesh.matchAll(/<(?:\w+:)?vertex\s[^>]*>/g)) {
+  for (const [tag] of mesh.matchAll(/<(?:\w+:)?vertex\s[^<>]*>/g)) {
     // Attributes come in any order.
     vertices.push(
       Number(attr(tag, "x")),
@@ -313,7 +330,7 @@ function readMesh(mesh: string, open: string, lookup: ColorLookup) {
   const triangles: number[] = [];
   const colors: Array<string | null> = [];
   let ownColors = false;
-  for (const [tag] of mesh.matchAll(/<(?:\w+:)?triangle\s[^>]*>/g)) {
+  for (const [tag] of mesh.matchAll(/<(?:\w+:)?triangle\s[^<>]*>/g)) {
     triangles.push(
       Number(attr(tag, "v1")),
       Number(attr(tag, "v2")),
@@ -340,14 +357,14 @@ function readMesh(mesh: string, open: string, lookup: ColorLookup) {
 function parseModelPart(xml: string, path: string): ModelPart {
   const unit =
     UNIT_MM[
-      attr(/<model\b[^>]*>/.exec(xml)?.[0] ?? "", "unit") ?? "millimeter"
+      attr(/<model\b[^<>]*>/.exec(xml)?.[0] ?? "", "unit") ?? "millimeter"
     ] ?? 1;
   const lookup = readColorGroups(xml);
 
   const objects = new Map<string, ObjectDef>();
-  for (const [block] of xml.matchAll(blockPattern("object"))) {
-    const open = /<(?:\w+:)?object\b[^>]*>/.exec(block)?.[0] ?? "";
-    const mesh = /<(?:\w+:)?mesh\b[\s\S]*?<\/(?:\w+:)?mesh>/.exec(block)?.[0];
+  for (const block of blocks(xml, "object")) {
+    const open = /<(?:\w+:)?object\b[^<>]*>/.exec(block)?.[0] ?? "";
+    const mesh = blocks(block, "mesh").next().value;
     objects.set(attr(open, "id") ?? "", {
       vertices: null,
       triangles: null,
@@ -398,20 +415,16 @@ function readSlicerSettings(files: Record<string, Uint8Array>) {
     const text = strFromU8(xml);
     const extruderOf = (block: string) =>
       Number(/key="extruder" value="(\d+)"/.exec(block)?.[1] ?? 0);
-    for (const [block] of text.matchAll(
-      /<object id="[^"]*"[\s\S]*?<\/object>/g,
-    )) {
+    for (const block of blocks(text, "object")) {
       const id = attr(block, "id") ?? "";
       const head = block.split("<part")[0] ?? "";
       if (extruderOf(head)) extruders.set(id, extruderOf(head));
-      for (const [part] of block.matchAll(
-        /<part id="[^"]*"[\s\S]*?<\/part>/g,
-      )) {
+      for (const part of blocks(block, "part")) {
         if (extruderOf(part))
           partExtruders.set(`${id}/${attr(part, "id")}`, extruderOf(part));
       }
     }
-    for (const [block] of text.matchAll(/<plate>[\s\S]*?<\/plate>/g)) {
+    for (const block of blocks(text, "plate")) {
       const number = /key="plater_id" value="(\d+)"/.exec(block)?.[1];
       const name = /key="plater_name" value="([^"]*)"/.exec(block)?.[1];
       plates.push({
@@ -557,7 +570,7 @@ export function read3mf(bytes: Uint8Array): ModelScene {
 /** The target of a package relationship whose type ends in `type`. */
 function relationTarget(rels: Uint8Array | undefined, type: string) {
   if (!rels) return null;
-  for (const [tag] of strFromU8(rels).matchAll(/<Relationship\b[^>]*>/g)) {
+  for (const [tag] of strFromU8(rels).matchAll(/<Relationship\b[^<>]*>/g)) {
     if (attr(tag, "Type")?.endsWith(`/${type}`))
       return attr(tag, "Target") ?? null;
   }
