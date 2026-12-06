@@ -63,6 +63,11 @@ endsolid part`);
     padded.set(binary);
 
     expect(corners(readStl(padded))).toEqual([TRIANGLE]);
+
+    // Many exporters start binary files with "solid" too.
+    const solid = new Uint8Array(84 + 50 + 16);
+    solid.set(binaryStl([TRIANGLE]));
+    expect(corners(readStl(solid))).toEqual([TRIANGLE]);
   });
 
   it("refuses a file with no triangles", () => {

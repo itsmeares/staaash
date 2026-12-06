@@ -181,7 +181,11 @@ export function readStl(bytes: Uint8Array): ModelScene {
     values.push(Number(match[1]), Number(match[2]), Number(match[3]));
     if (values.length % 9 === 0) tooMany(values.length / 9);
   }
-  if (values.length < 9) throw new Error("This STL file has no triangles.");
+  if (values.length < 9) {
+    // A binary file may say "solid" and still carry bytes after its triangles.
+    if (fits) return readBinaryStl(view, count);
+    throw new Error("This STL file has no triangles.");
+  }
   return single(
     new Float32Array(values.slice(0, values.length - (values.length % 9))),
   );
