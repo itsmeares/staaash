@@ -314,9 +314,11 @@ export const handleMediaDerivativeGenerate = async (
         controller.signal,
       ).catch(async (error: unknown) => {
         // Only a picture FFmpeg cannot decode stays broken. A full disk,
-        // a busy machine or a stop may pass, so those are tried again.
+        // a busy machine, a stop or a timeout may pass, so those are tried
+        // again.
         if (
           controller.signal.aborted ||
+          (error instanceof Error && error.name === "TimeoutError") ||
           (await canDecodePicture(picture.bytes, controller.signal))
         )
           throw error;

@@ -853,6 +853,25 @@ describe("media derivative handler", () => {
     ).rejects.toThrow("ffmpeg exited with code 1.");
   });
 
+  it("retries a card picture that timed out, without judging the picture", async () => {
+    const { job, storagePaths } = await thumbnailSetup(
+      "text/x-gcode",
+      "part.gcode",
+    );
+    mocks.readCardPictureInThread.mockResolvedValue({
+      bytes: new Uint8Array([1, 2, 3]),
+      type: "image/png",
+    });
+    mocks.runFfmpegCardPicture.mockRejectedValue(
+      new DOMException("ffmpeg timed out.", "TimeoutError"),
+    );
+
+    await expect(
+      handleMediaDerivativeGenerate(job, storagePaths),
+    ).rejects.toThrow("timed out");
+    expect(mocks.canDecodePicture).not.toHaveBeenCalled();
+  });
+
   it("skips thumbnails for files that cannot have one", async () => {
     const { job, storagePaths } = await thumbnailSetup("image/svg+xml");
 

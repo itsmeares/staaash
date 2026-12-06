@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const createProcess = (code: number) => {
+const createProcess = (code: number | null) => {
   const proc = new EventEmitter() as EventEmitter & { kill: () => void };
   proc.kill = vi.fn();
   const originalOn = proc.on.bind(proc);
@@ -50,6 +50,26 @@ describe("ffmpeg helpers", () => {
     expect(spawnMock.mock.calls[1]?.[1]).toEqual(
       expect.arrayContaining(["-ss", "0"]),
     );
+  });
+
+  it("tells a picture that won't decode from an FFmpeg that was killed", async () => {
+    const spawnMock = vi
+      .fn()
+      .mockReturnValueOnce(createProcess(0))
+      .mockReturnValueOnce(createProcess(1))
+      .mockReturnValueOnce(createProcess(null));
+    vi.doMock("node:child_process", () => ({
+      execFile: vi.fn(),
+      spawn: spawnMock,
+    }));
+    vi.resetModules();
+
+    const { canDecodePicture } = await import("./ffmpeg.js");
+    const picture = new Uint8Array([1, 2, 3]);
+
+    await expect(canDecodePicture(picture)).resolves.toBe(true);
+    await expect(canDecodePicture(picture)).resolves.toBe(false);
+    await expect(canDecodePicture(picture)).rejects.toThrow("stopped");
   });
 
   it("scales a tiled photo's thumbnail from its whole tile grid", async () => {
