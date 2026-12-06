@@ -451,3 +451,17 @@ it("never sends a new sign-in's token to the server signed in before", async () 
     expect.anything(),
   );
 });
+
+it("saves a new sign-in's server before its token, so a crash can't pair them wrong", async () => {
+  await invoke<Promise<void>>("sign-out");
+  await invoke<Promise<unknown>>("connect", "https://other.example.test");
+  const settingsAt = mocks.saveSettings.mock.calls.findIndex(
+    ([saved]) => saved.serverUrl === "https://other.example.test",
+  );
+  const tokenAt = mocks.saveToken.mock.calls.findIndex(
+    ([value]) => value === "second-token",
+  );
+  expect(mocks.saveSettings.mock.invocationCallOrder[settingsAt]).toBeLessThan(
+    mocks.saveToken.mock.invocationCallOrder[tokenAt],
+  );
+});

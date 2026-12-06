@@ -666,7 +666,6 @@ const registerIpc = () => {
           userId: result.userId,
         };
         avatarUrl = result.avatarUrl;
-        await saveToken(token);
         // Before the settings, which start the engine unless versions clash.
         await checkVersions(serverUrl);
         await updateSettings({
@@ -676,6 +675,9 @@ const registerIpc = () => {
           pairs: [],
           setupSkipped: false,
         });
+        // After the new address is on disk: a crash before this restarts
+        // signed out, never with this token and the last server's address.
+        await saveToken(token);
         void openFiles.start();
       });
       return { error: null };
