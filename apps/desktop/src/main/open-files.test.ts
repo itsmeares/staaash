@@ -415,6 +415,26 @@ describe("saving when the server changed", () => {
     expect((await files.info()).unsent).toBe(0);
   });
 
+  it("keeps a deleted file's save headed to Files after its folder comes back", async () => {
+    await files.openLink(link("f1"));
+    server.files.delete("f1");
+    server.folders.delete("docs");
+    await edit(opened[0], "mine");
+    const upload = server.api.uploadSmall;
+    server.api.uploadSmall = async (...args) => {
+      await upload(...args);
+      throw new TypeError("fetch failed");
+    };
+    await files.sweep();
+    server.api.uploadSmall = upload;
+    server.folders.add("docs");
+    await files.sweep();
+    expect([...server.files.values()].map((each) => each.folderId)).toEqual([
+      "root",
+    ]);
+    expect(bodies.at(-1)).toContain("was deleted in Staaash");
+  });
+
   it("puts a clash copy in the folder the file is in now", async () => {
     await files.openLink(link("f1"));
     Object.assign(server.files.get("f1")!, {

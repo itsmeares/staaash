@@ -77,7 +77,8 @@ type OpenRecord = {
   pending?: {
     checksum: string;
     key: string;
-    copy?: { name: string; folderId: string | null };
+    /** Where this save goes as a new file, once chosen; `again` when the file was deleted. */
+    copy?: { name: string; folderId: string | null; again?: boolean };
   };
   /** Earlier saves since the last match whose answer never came. The server may have any of them. */
   sent?: string[];
@@ -605,8 +606,10 @@ export class OpenFiles {
     info: { size: number; mtimeMs: number },
     retried = false,
   ): Promise<boolean> {
-    // A clash copy already chosen is sent again as it was, even if the file
-    // was deleted since, so its key never meets another request.
+    // A new file already chosen is sent again as it was, even if the file
+    // was deleted or restored since, so its key never meets another request.
+    if (record.pending?.copy?.again)
+      return this.saveAgain(api, record, body, checksum, info);
     if (record.pending?.copy) {
       await this.keepBoth(api, record, body, checksum, info, undefined);
       return true;
@@ -742,10 +745,21 @@ export class OpenFiles {
       );
       return false;
     }
-    const copy = await this.upload(api, record, body, checksum, info, {
+    const pending = record.pending!;
+    pending.copy ??= {
       folderId: record.folderId,
       name: record.name,
-    });
+      again: true,
+    };
+    await this.persist();
+    const copy = await this.upload(
+      api,
+      record,
+      body,
+      checksum,
+      info,
+      pending.copy,
+    );
     this.deps.notify(
       "Saved again",
       `${record.name} was deleted in Staaash while it was open here. Your version is saved as ${copy.name}.`,
@@ -784,7 +798,7 @@ export class OpenFiles {
         if (target.folderId === null || !isApiError(error, 404)) throw error;
         return null;
       });
-    // Its folder went too. A clash copy then stays headed to Files on a
+    // Its folder went too. The new file then stays headed to Files on a
     // retry, under the same key, even if the folder comes back.
     if (!copy) {
       const files = { ...target, folderId: null };
