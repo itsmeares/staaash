@@ -585,6 +585,11 @@ const moveOpenFiles = async () => {
     return {
       error: `${folder} overlaps the synced folder ${synced.localPath}. Sync would upload every opened file again. Pick another folder.`,
     };
+  // Signing out empties the sync data folder.
+  if (foldersOverlap(dataDir(), folder))
+    return {
+      error: `${folder} is inside Staaash's own data. Pick another folder.`,
+    };
   await updateSettings({ openFilesPath: folder });
   return { error: null };
 };
@@ -812,14 +817,15 @@ void app.whenReady().then(async () => {
     pointLinuxEntriesAt,
   );
   powerMonitor.on("resume", () => send({ type: "sync-now" }));
+  // Before the first await, so a failing step below can't strand later links.
+  const links = earlyLinks ?? [];
+  earlyLinks = null;
+  for (const link of links) openLink(link);
   if (token && settings.serverUrl) await checkVersions(settings.serverUrl);
   await updateSettings({});
   await setStartAtLogin(settings.startAtLogin);
   await installLinuxMenuEntry().catch(() => {});
   if (token && settings.serverUrl) void openFiles.start();
-  const links = earlyLinks ?? [];
-  earlyLinks = null;
-  for (const link of links) openLink(link);
   const hidden =
     process.argv.includes("--hidden") ||
     links.length > 0 ||

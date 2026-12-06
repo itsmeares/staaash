@@ -323,13 +323,15 @@ export class OpenFiles {
    */
   private check(record: OpenRecord): Promise<boolean> {
     const before = this.busy.get(record.path) ?? Promise.resolve();
-    const run = before.then(() => this.send(record));
+    const run = before
+      .then(() => this.send(record))
+      .catch((error: unknown) => {
+        this.deps.log("checking an open file", error);
+        return false;
+      });
     this.busy.set(
       record.path,
-      run.then(
-        () => {},
-        () => {},
-      ),
+      run.then(() => {}),
     );
     return run;
   }
@@ -378,23 +380,45 @@ export class OpenFiles {
       record.pending?.checksum === checksum ? record.pending.key : randomUUID();
     record.pending = { checksum, key };
     await this.persist();
-    let sent = true;
+    // Any failure, including in the copy a clash or a deletion makes, keeps
+    // the save pending for the next try.
+    const sent = await this.deliver(
+      api,
+      record,
+      key,
+      body,
+      checksum,
+      info,
+    ).catch((error: unknown) => {
+      this.failed(record, error);
+      return false;
+    });
+    await this.persist();
+    return sent;
+  }
+
+  private async deliver(
+    api: Api,
+    record: OpenRecord,
+    key: string,
+    body: Buffer,
+    checksum: string,
+    info: { size: number; mtimeMs: number },
+  ) {
     try {
       const saved = await api.saveContent(record.fileId, record.rev, body, key);
       this.matched(record, saved, checksum, info);
       this.announce(record);
+      return true;
     } catch (error) {
       if (isApiError(error, 409, "REVISION_MISMATCH")) {
         await this.keepBoth(api, record, body, checksum, info);
-      } else if (isApiError(error, 404)) {
-        sent = await this.saveAgain(api, record, body, checksum, info);
-      } else {
-        this.failed(record, error);
-        sent = false;
+        return true;
       }
+      if (isApiError(error, 404))
+        return this.saveAgain(api, record, body, checksum, info);
+      throw error;
     }
-    await this.persist();
-    return sent;
   }
 
   private announce(record: OpenRecord) {
@@ -530,10 +554,7 @@ export class OpenFiles {
     // A snapshot, since removing a copy drops its record.
     for (const record of Array.from(this.records.values())) {
       this.watch(record.path);
-      const matches = await this.check(record).catch((error: unknown) => {
-        this.deps.log("checking an open file", error);
-        return false;
-      });
+      const matches = await this.check(record);
       if (matches && this.now() - record.usedAt >= KEEP_SAVED_MS)
         await this.remove(record);
     }
@@ -543,8 +564,7 @@ export class OpenFiles {
   async clear() {
     await this.load();
     for (const record of Array.from(this.records.values())) {
-      if (await this.check(record).catch(() => false))
-        await this.remove(record);
+      if (await this.check(record)) await this.remove(record);
     }
     return this.info();
   }

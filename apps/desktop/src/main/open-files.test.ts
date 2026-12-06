@@ -122,6 +122,7 @@ let opened: string[];
 let synced: string | null;
 let files: OpenFiles;
 let account: string;
+let edits: number;
 
 const make = () =>
   new OpenFiles({
@@ -143,7 +144,8 @@ const make = () =>
 /** Writes the copy as a program would, with a new modified time. */
 const edit = async (file: string, text: string) => {
   await writeFile(file, text);
-  const when = new Date(now + Math.random() * 1000);
+  edits += 1;
+  const when = new Date(now + edits * 1000);
   await utimes(file, when, when);
 };
 
@@ -155,6 +157,7 @@ beforeEach(async () => {
   opened = [];
   synced = null;
   account = "me";
+  edits = 0;
   server.files.set("f1", {
     id: "f1",
     name: "report.docx",
@@ -275,6 +278,24 @@ describe("saving when the server changed", () => {
     await edit(copy, "mine again");
     await files.sweep();
     expect(server.files.get(conflict.id)?.body).toBe("mine again");
+  });
+
+  it("tries again when the copy for a clash fails to upload", async () => {
+    await files.openLink(link("f1"));
+    server.files.get("f1")!.rev = 9;
+    await edit(opened[0], "mine");
+    const upload = server.api.uploadSmall;
+    server.api.uploadSmall = async () => {
+      throw new TypeError("fetch failed");
+    };
+    await files.sweep();
+    expect(notes).toContain("Couldn't save to Staaash yet");
+    expect((await files.info()).unsent).toBe(1);
+
+    server.api.uploadSmall = upload;
+    await files.sweep();
+    expect(server.files.size).toBe(2);
+    expect((await files.info()).unsent).toBe(0);
   });
 
   it("saves a deleted file again in its folder, or in Files", async () => {
