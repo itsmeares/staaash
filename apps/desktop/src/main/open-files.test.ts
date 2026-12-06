@@ -435,6 +435,23 @@ describe("saving when the server changed", () => {
     expect(bodies.at(-1)).toContain("was deleted in Staaash");
   });
 
+  it("never sends a clash copy after the file went into Locked", async () => {
+    await files.openLink(link("f1"));
+    Object.assign(server.files.get("f1")!, { rev: 9, body: "theirs" });
+    await edit(opened[0], "mine");
+    const upload = server.api.uploadSmall;
+    server.api.uploadSmall = async () => {
+      throw new TypeError("fetch failed");
+    };
+    await files.sweep();
+    server.api.uploadSmall = upload;
+    server.files.get("f1")!.locked = true;
+    await files.sweep();
+    expect(server.files.size).toBe(1);
+    expect(notes).toContain("Moved into Locked");
+    expect(await readFile(opened[0], "utf8")).toBe("mine");
+  });
+
   it("puts a clash copy in the folder the file is in now", async () => {
     await files.openLink(link("f1"));
     Object.assign(server.files.get("f1")!, {

@@ -285,7 +285,8 @@ export class SyncEngine {
    * revision `rev`: saving there reaches the server through sync.
    */
   async syncedCopy(fileId: string, rev: number) {
-    const { pairs = [], ignore = [] } = this.config ?? {};
+    const { config } = this;
+    const { pairs = [], ignore = [] } = config ?? {};
     for (const base of this.store.fileBases(fileId)) {
       const pair = pairs.find((each) => each.id === base.pairId);
       if (pair?.mode !== "two-way" || base.rev !== rev) continue;
@@ -298,6 +299,8 @@ export class SyncEngine {
       // Deleted, moved or replaced by a folder before sync caught up, on an
       // unplugged drive, or behind a link the scan never follows.
       const entry = await entryAt(pair.localPath, base.rel).catch(() => null);
+      // New settings meanwhile may leave it out; a managed copy is safe either way.
+      if (this.config !== config) return null;
       if (entry?.isFile()) return localPath(pair.localPath, base.rel);
     }
     return null;

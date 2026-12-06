@@ -606,14 +606,8 @@ export class OpenFiles {
     info: { size: number; mtimeMs: number },
     retried = false,
   ): Promise<boolean> {
-    // A new file already chosen is sent again as it was, even if the file
-    // was deleted or restored since, so its key never meets another request.
-    if (record.pending?.copy?.again)
-      return this.saveAgain(api, record, body, checksum, info);
-    if (record.pending?.copy) {
-      await this.keepBoth(api, record, body, checksum, info, undefined);
-      return true;
-    }
+    if (record.pending?.copy)
+      return this.resend(api, record, body, checksum, info);
     try {
       const saved = await api.saveContent(record.fileId, record.rev, body, key);
       this.matched(record, saved, checksum, info);
@@ -727,6 +721,36 @@ export class OpenFiles {
     );
   }
 
+  /**
+   * A new file already chosen is sent again as it was, even if the file was
+   * deleted or restored since, so its key never meets another request.
+   */
+  private async resend(
+    api: Api,
+    record: OpenRecord,
+    body: Buffer,
+    checksum: string,
+    info: { size: number; mtimeMs: number },
+  ) {
+    if (record.pending?.copy?.again)
+      return this.saveAgain(api, record, body, checksum, info);
+    if (await this.movedIntoLocked(api, record)) return false;
+    await this.keepBoth(api, record, body, checksum, info, undefined);
+    return true;
+  }
+
+  /** In Locked now: never saved outside it, and never cleaned up while unsent. */
+  private async movedIntoLocked(api: Api, record: OpenRecord) {
+    const { ids } = await api.lockedIds([record.fileId]);
+    if (!ids.includes(record.fileId)) return false;
+    record.lockedAway = true;
+    this.deps.notify(
+      "Moved into Locked",
+      `${record.name} went into Locked, so your changes stay on this computer in the open files folder.`,
+    );
+    return true;
+  }
+
   /** Gone from the server: saved again where it was, or in Files when that folder is gone too. Never out of Locked. */
   private async saveAgain(
     api: Api,
@@ -735,16 +759,7 @@ export class OpenFiles {
     checksum: string,
     info: { size: number; mtimeMs: number },
   ) {
-    const { ids } = await api.lockedIds([record.fileId]);
-    if (ids.includes(record.fileId)) {
-      // Never saved outside Locked, and never cleaned up while unsent.
-      record.lockedAway = true;
-      this.deps.notify(
-        "Moved into Locked",
-        `${record.name} went into Locked, so your changes stay on this computer in the open files folder.`,
-      );
-      return false;
-    }
+    if (await this.movedIntoLocked(api, record)) return false;
     const pending = record.pending!;
     pending.copy ??= {
       folderId: record.folderId,

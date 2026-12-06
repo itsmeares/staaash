@@ -902,4 +902,21 @@ describe("the synced copy a file opens from", () => {
       expect(await engine.syncedCopy("report-id", 1)).toBeNull();
     },
   );
+
+  it("is not one the settings leave out while it is looked up", async () => {
+    const pair = pairOf("a");
+    await syncOnce([pair]);
+    writeFileSync(path.join(pair.localPath, "report.txt"), "hello");
+    const stats = statSync(path.join(pair.localPath, "report.txt"), {
+      bigint: true,
+    });
+    const db = new DatabaseSync(path.join(root, "data", "sync.db"));
+    db.prepare(
+      "INSERT INTO base VALUES ('a', 'report.txt', 'file', 'report-id', 1, 'c', ?, ?, ?)",
+    ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
+    db.close();
+    const found = engine.syncedCopy("report-id", 1);
+    void engine.configure(configOf([{ ...pair, skipPaths: ["report.txt"] }]));
+    expect(await found).toBeNull();
+  });
 });
