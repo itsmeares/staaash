@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, watch, type FSWatcher } from "node:fs";
 import {
   copyFile,
+  link,
   mkdir,
   readFile,
   rename,
@@ -129,6 +130,9 @@ const detailsOf = (error: unknown) =>
   error instanceof ApiError
     ? ((error.body?.details ?? undefined) as Details | undefined)
     : undefined;
+
+/** What a file system without hard links answers to one. */
+const NO_LINKS = new Set(["EPERM", "ENOTSUP", "ENOSYS", "EXDEV", "EINVAL"]);
 
 const isApiError = (error: unknown, status: number, code?: string) =>
   error instanceof ApiError &&
@@ -361,13 +365,13 @@ export class OpenFiles {
       onBytes: () => {},
       signal: AbortSignal.timeout(TRANSFER_MS),
     });
-    let target: string;
+    let placed: Awaited<ReturnType<typeof this.placeNew>>;
     try {
-      target = await this.placeNew(temp, file.name, avoid);
+      placed = await this.placeNew(temp, file.name, avoid);
     } finally {
       await rm(temp, { force: true });
     }
-    const info = await stat(target);
+    const { target, info } = placed;
     this.records.set(target, {
       fileId: file.id,
       path: target,
@@ -388,13 +392,24 @@ export class OpenFiles {
    * save to a name at any moment, and its save wins over the download.
    */
   private async placeNew(temp: string, name: string, avoid?: string) {
+    // Taken before the copy appears, so a save right after it reads as a change.
+    const info = await stat(temp);
+    let links = true;
     for (;;) {
       const target = await this.freePath(name, avoid);
       try {
-        await copyFile(temp, target, constants.COPYFILE_EXCL);
-        return target;
+        // A hard link appears whole, in one step, and never over a file.
+        if (links) await link(temp, target);
+        // Drives without hard links, such as FAT: a copy that never
+        // overwrites, and no known size or time, so the first check reads
+        // its content.
+        else await copyFile(temp, target, constants.COPYFILE_EXCL);
+        return { target, info: links ? info : { size: -1, mtimeMs: -1 } };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        const { code } = error as NodeJS.ErrnoException;
+        if (code === "EEXIST") continue;
+        if (!links || !NO_LINKS.has(code ?? "")) throw error;
+        links = false;
       }
     }
   }
