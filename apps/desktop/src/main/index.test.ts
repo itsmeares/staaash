@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   reset: vi.fn(),
   openLink: vi.fn(),
   saveToken: vi.fn(),
+  fetchVersion: vi.fn(),
   appOn:
     vi.fn<(event: string, handler: (...args: unknown[]) => void) => void>(),
   userId: "first-user" as string | null,
@@ -55,7 +56,7 @@ vi.mock("electron", () => ({
 vi.mock("../engine/api", () => ({
   VERSION_TIMEOUT_MS: 15_000,
   createApi: mocks.createApi,
-  fetchVersion: async () => ({ version: "2.0.0", minClientVersion: "2.0.0" }),
+  fetchVersion: mocks.fetchVersion,
 }));
 vi.mock("../engine/transfer", () => ({ freeBytes: vi.fn() }));
 vi.mock("./open-files", () => ({
@@ -134,6 +135,9 @@ const deferredSession = () => {
 beforeEach(async () => {
   mocks.userId = "first-user";
   mocks.saveToken.mockReset();
+  mocks.fetchVersion
+    .mockReset()
+    .mockResolvedValue({ version: "2.0.0", minClientVersion: "2.0.0" });
   vi.resetModules();
   vi.clearAllMocks();
   mocks.handlers.clear();
@@ -423,22 +427,28 @@ it("learns the account id of an older sign-in before opening a file", async () =
 
 it("never sends a new sign-in's token to the server signed in before", async () => {
   await invoke<Promise<void>>("sign-out");
-  let saved!: () => void;
+  mocks.fetchVersion.mockClear();
+  // The second version check runs inside the sign-in, with the new token
+  // set and before the new address is saved.
+  let checked!: () => void;
   const held = new Promise<void>((done) => {
-    saved = done;
+    checked = done;
   });
-  mocks.saveToken.mockImplementation(async (value: string | null) => {
-    if (value === "second-token") await held;
+  mocks.fetchVersion.mockResolvedValueOnce({
+    version: "2.0.0",
+    minClientVersion: "2.0.0",
+  });
+  mocks.fetchVersion.mockImplementationOnce(async () => {
+    await held;
+    return { version: "2.0.0", minClientVersion: "2.0.0" };
   });
   const connecting = invoke<Promise<unknown>>(
     "connect",
     "https://other.example.test",
   );
-  await vi.waitFor(() =>
-    expect(mocks.saveToken).toHaveBeenCalledWith("second-token"),
-  );
+  await vi.waitFor(() => expect(mocks.fetchVersion).toHaveBeenCalledTimes(2));
   void refresh();
-  saved();
+  checked();
   await connecting;
   expect(mocks.createApi).not.toHaveBeenCalledWith(
     "https://drive.example.test",
