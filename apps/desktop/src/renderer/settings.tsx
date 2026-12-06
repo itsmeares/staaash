@@ -678,7 +678,7 @@ const openFilesSummary = (info: OpenFilesInfo | null) => {
   const unsent = info.unsent
     ? ` ${info.unsent} not in your drive yet, so they stay.`
     : "";
-  return `${count}.${unsent} Each copy goes a week after its last save.`;
+  return `${count}.${unsent} Each copy goes to the trash a week after it was last opened or saved.`;
 };
 
 export function SettingsPage({ state }: { state: AppState }) {

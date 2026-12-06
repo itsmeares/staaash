@@ -343,7 +343,7 @@ describe("saving when the server changed", () => {
     };
     await files.sweep();
     server.api.uploadSmall = upload;
-    // A later minute gives a different copy name.
+    // A new name now would be refused under the same key; the first one is reused.
     now += 5 * 60_000;
     await files.sweep();
     expect(server.files.size).toBe(2);
@@ -476,6 +476,13 @@ describe("cleanup", () => {
     expect(await readFile(path.join(dir, "records", kept!), "utf8")).toBe(
       "{not json",
     );
+  });
+
+  it("opens a new copy when the folder with the old one was deleted", async () => {
+    await files.openLink(link("f1"));
+    await rm(path.join(dir, "Open files"), { recursive: true });
+    await files.openLink(link("f1"));
+    expect(await readFile(opened[1], "utf8")).toBe("v3");
   });
 
   it("keeps a week-old copy that was just saved", async () => {

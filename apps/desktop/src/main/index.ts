@@ -279,7 +279,9 @@ const syncedReplies = new Map<number, (path: string | null) => void>();
 /** The engine's synced copy of a file; none when the engine doesn't answer. */
 const findSynced = (fileId: string, rev: number) =>
   new Promise<string | null>((resolve) => {
-    if (!engine) return resolve(null);
+    // The same cases where the engine never gets its settings to answer with.
+    if (!engine || !token || !settings.serverUrl || versionProblem)
+      return resolve(null);
     const requestId = (nextRequest += 1);
     const timer = setTimeout(() => {
       syncedReplies.delete(requestId);

@@ -26,7 +26,8 @@ const RUNS_CODE = new Set(
   (
     "exe msi msix appx bat cmd com scr pif cpl msc ps1 psm1 vbs vbe js jse wsf wsh hta " +
     "lnk url reg jar app command tool pkg mpkg terminal workflow scpt " +
-    "sh bash zsh csh ksh fish run appimage desktop deb rpm flatpakref snap"
+    "sh bash zsh csh ksh fish run appimage desktop deb rpm flatpakref snap " +
+    "py pyw pyc pyz rb pl"
   ).split(" "),
 );
 
@@ -280,10 +281,17 @@ export class OpenFiles {
   /** The copy to open: the one already here, brought up to date unless it holds unsent changes. */
   private async copyOf(api: Api, file: OpenedFile) {
     await this.load();
-    const known = [...this.records.values()].find(
+    const all = [...this.records.values()].filter(
       (record) => record.fileId === file.id,
     );
-    if (known && !(await gone(known.path))) {
+    for (const record of all)
+      if (await gone(record.path)) this.records.delete(record.path);
+    // One that can't be reached now, such as on an unplugged drive, keeps
+    // its record and is sent once it is back; a new copy opens meanwhile.
+    let known: OpenRecord | undefined;
+    for (const record of all)
+      if (!known && (await exists(record.path))) known = record;
+    if (known) {
       known.lockedAway = false;
       this.announced.delete(known.path);
       this.watch(known.path);
@@ -297,7 +305,6 @@ export class OpenFiles {
       await this.persist();
       return known.path;
     }
-    if (known) this.records.delete(known.path);
     const target = await this.freePath(file.name);
     await this.download(api, file, target);
     this.watch(target);
