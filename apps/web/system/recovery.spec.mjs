@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { test, expect } from "@playwright/test";
 import {
@@ -26,22 +27,83 @@ import {
   waitFor,
 } from "./support.mjs";
 
-test("the worker reconnects after a database restart and finishes the next job", async () => {
+// An open change stream yields each message's cursor.
+async function changeStream(origin, api, signal) {
+  const { cookies } = await api.storageState();
+  const response = await fetch(`${origin}/api/sync/events`, {
+    headers: { cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; ") },
+    signal,
+  });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = "";
+  return async () => {
+    for (;;) {
+      const match = /data: (.*)\n\n/.exec(buffered);
+      if (match) {
+        buffered = buffered.slice(match.index + match[0].length);
+        return BigInt(JSON.parse(match[1]).latestSeq);
+      }
+      const { value, done } = await reader.read();
+      if (done) throw new Error("The change stream ended.");
+      buffered += decoder.decode(value, { stream: true });
+    }
+  };
+}
+
+test("the worker and open streams hear again right after a database restart", async () => {
   const owner = await signedIn();
+  const stream = new AbortController();
   try {
     const state = await stack();
     const bytes = Buffer.from("kept through database restart");
     const file = await upload(owner, `${unique("restart")}.txt`, bytes);
-    compose(state, ["restart", "db"]);
+    const video = await upload(
+      owner,
+      `${unique("restart")}.mp4`,
+      await mediaFixture(),
+      { mimeType: "video/mp4" },
+    );
+    const nextCursor = await changeStream(state.origin, owner, stream.signal);
+    const before = await nextCursor();
+    // Longer than one reconnect attempt, so listeners must keep retrying.
+    compose(state, ["stop", "db"]);
+    await delay(3_000);
     await startDatabase(state);
     await waitFor(
       async () => (await fetch(`${state.origin}/api/health/ready`)).ok,
       "worker and database reconnection",
     );
+
+    // An idle lane polls only every 30 seconds; the notice must wake it.
+    await json(owner, `/api/files/files/${video.id}/derivative`, {});
+    await expect
+      .poll(
+        async () =>
+          (
+            await sql(
+              `SELECT status FROM "BackgroundJob" WHERE kind='media.derivative.generate' AND "payloadJson"->>'fileId'=$1 AND "payloadJson"->>'kind'='preview' ORDER BY "createdAt" DESC LIMIT 1`,
+              [video.id],
+            )
+          )[0]?.status,
+        { timeout: 5_000 },
+      )
+      .toMatch(/^(running|succeeded)$/);
+
+    await upload(owner, `${unique("after-restart")}.txt`, bytes);
+    // If the change never arrives, the stream is cut after 10 seconds and the read fails.
+    const timeout = setTimeout(() => stream.abort(), 10_000);
+    try {
+      while ((await nextCursor()) <= before);
+    } finally {
+      clearTimeout(timeout);
+    }
+
     await archive(owner, [{ id: file.id, name: file.name, bytes }]);
     await downloaded(owner, file.id, bytes);
     await auditTotals();
   } finally {
+    stream.abort();
     await owner.dispose();
   }
 });

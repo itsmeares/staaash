@@ -15,7 +15,11 @@ const registry = vi.hoisted(() => ({
   scheduleNextPeriodicRun: vi.fn(async () => undefined),
 }));
 
-vi.mock("@staaash/db/jobs", () => ({ BACKGROUND_JOB_LEASE_MS: 60_000, ...db }));
+vi.mock("@staaash/db/jobs", () => ({
+  BACKGROUND_JOB_LEASE_MS: 60_000,
+  BACKGROUND_JOB_STATE_CHANGED_CHANNEL: "staaash_job_state_changed",
+  ...db,
+}));
 vi.mock("@staaash/db/reconciliation", () => ({
   failRestoreReconciliationRun: vi.fn(),
   markRestoreReconciliationRunQueued: vi.fn(),

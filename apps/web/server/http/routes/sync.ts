@@ -1,9 +1,11 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { getPrisma, type Prisma } from "@staaash/db/client";
+import { listenForNotifications } from "@staaash/db/notifications";
 import {
   currentStorageChangeCursor,
   readStorageChanges,
   readStorageSnapshotPage,
+  STORAGE_CHANGES_CHANNEL,
   StorageChangesExpiredError,
 } from "@staaash/db/storage-changes";
 import { streamSSE } from "hono/streaming";
@@ -21,7 +23,6 @@ import {
   storageMutation,
 } from "@/server/http/core";
 import { FileMutationSchema, json, jsonBody } from "@/server/http/schemas";
-import { subscribeLiveEvents } from "@/server/live-events";
 
 /**
  * The oldest desktop app this server still speaks to. Older apps read a move
@@ -356,16 +357,24 @@ export const syncRoutes = router()
           });
         }
       };
-      const unsubscribe = await subscribeLiveEvents((channel, payload) => {
-        if (channel !== "changes") return;
-        const message = JSON.parse(payload) as {
-          ownerUserId: string;
-          latestSeq: string;
-        };
-        if (message.ownerUserId === ownerUserId) void send(message.latestSeq);
+      const unsubscribe = listenForNotifications({
+        onNotification: (channel, payload) => {
+          if (channel !== STORAGE_CHANGES_CHANNEL) return;
+          const message = JSON.parse(payload) as {
+            ownerUserId: string;
+            latestSeq: string;
+          };
+          if (message.ownerUserId === ownerUserId) void send(message.latestSeq);
+        },
+        // The first message, and again after the database connection
+        // comes back, since changes made while it was down sent no notice.
+        // Without a cursor the client could stay behind, so it reconnects.
+        onListening: () =>
+          void currentStorageChangeCursor(getPrisma())
+            .then((latestSeq) => send(String(latestSeq)))
+            .catch(() => stream.close()),
       });
       stream.onAbort(unsubscribe);
-      await send(String(await currentStorageChangeCursor(getPrisma())));
       while (!stream.aborted && !stream.closed) {
         await stream.sleep(HEARTBEAT_MS);
         if (!stream.aborted && (await signedIn())) {

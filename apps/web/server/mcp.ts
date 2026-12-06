@@ -13,10 +13,12 @@ import {
 import { decodeTextPage, textSourceOf } from "@staaash/config/text";
 import { getPrisma, Prisma } from "@staaash/db/client";
 import {
+  FILE_TEXT_CHANGED_CHANNEL,
   findFileText,
   wantFileText,
   type FileTextRecord,
 } from "@staaash/db/file-text";
+import { listenForNotifications } from "@staaash/db/notifications";
 import { z } from "zod";
 
 import { resolveAppVersion } from "@/server/app-version";
@@ -43,7 +45,6 @@ import {
   recordFolderAccessBestEffort,
 } from "@/server/retrieval/recent-tracking";
 import { getSearchPage } from "@/server/retrieval/search-page";
-import { subscribeLiveEvents } from "@/server/live-events";
 
 const TEXT_PAGE_BYTES = 100_000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -370,10 +371,13 @@ const waitForText = async (
 ) => {
   const deadline = Date.now() + TEXT_WAIT_MS;
   let wake = () => {};
-  // Listens at once; the wait doesn't hold for the connection, which polling covers.
-  const subscribed = subscribeLiveEvents((channel, payload) => {
-    if (channel === "text" && payload === fileId) wake();
-  }).catch(() => null);
+  // The wait doesn't hold for the connection; polling covers it until then.
+  const unsubscribe = listenForNotifications({
+    onNotification: (channel, payload) => {
+      if (channel === FILE_TEXT_CHANGED_CHANNEL && payload === fileId) wake();
+    },
+    onListening: () => wake(),
+  });
   const progressToken = ctx.mcpReq._meta?.progressToken;
   let reported = -1;
   try {
@@ -415,7 +419,7 @@ const waitForText = async (
       });
     }
   } finally {
-    void subscribed.then((unsubscribe) => unsubscribe?.());
+    unsubscribe();
   }
 };
 
