@@ -368,10 +368,11 @@ export const syncRoutes = router()
         },
         // The first message, and again after the database connection
         // comes back, since changes made while it was down sent no notice.
+        // Without a cursor the client could stay behind, so it reconnects.
         onListening: () =>
           void currentStorageChangeCursor(getPrisma())
             .then((latestSeq) => send(String(latestSeq)))
-            .catch(() => undefined),
+            .catch(() => stream.close()),
       });
       stream.onAbort(unsubscribe);
       while (!stream.aborted && !stream.closed) {
