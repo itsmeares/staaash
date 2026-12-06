@@ -293,9 +293,9 @@ const findSynced = (fileId: string, rev: number) =>
   });
 
 const openFiles = new OpenFiles({
-  api: () =>
+  api: (signal) =>
     token && settings.serverUrl
-      ? createApi(settings.serverUrl, token, undefined, mainLog)
+      ? createApi(settings.serverUrl, token, signal, mainLog)
       : null,
   serverUrl: () => settings.serverUrl,
   folder: openFilesDir,
@@ -308,6 +308,7 @@ const openFiles = new OpenFiles({
   deviceName: () => settings.deviceName,
   findSynced,
   openPath: (file) => shell.openPath(file),
+  trash: (file) => shell.trashItem(file),
   notify,
   log: mainLog,
 });
@@ -453,8 +454,11 @@ const checkPairs = async (pairs: SyncPair[]) => {
     if (foldersOverlap(pair.localPath, app.getPath("userData"))) {
       return `${pair.localPath} holds Staaash's own data. Pick another folder.`;
     }
-    if (foldersOverlap(pair.localPath, openFilesDir())) {
-      return `${pair.localPath} holds the folder for opened files. Pick another folder, or move that one in Settings.`;
+    // Copies stay where they were opened, after the folder moves too.
+    if (
+      openFiles.folders().some((dir) => foldersOverlap(pair.localPath, dir))
+    ) {
+      return `${pair.localPath} holds files opened from the drive. Pick another folder, or move that one in Settings.`;
     }
     for (const other of pairs.slice(index + 1)) {
       if (foldersOverlap(pair.localPath, other.localPath)) {

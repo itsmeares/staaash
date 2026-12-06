@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 
@@ -285,13 +285,16 @@ export class SyncEngine {
    * revision `rev`: saving there reaches the server through sync.
    */
   syncedCopy(fileId: string, rev: number) {
-    const pairs = this.config?.pairs ?? [];
+    const { pairs = [], ignore = [] } = this.config ?? {};
     for (const base of this.store.fileBases(fileId)) {
       const pair = pairs.find((each) => each.id === base.pairId);
       if (pair?.mode !== "two-way" || base.rev !== rev) continue;
-      // Deleted or moved here before sync caught up, or on an unplugged drive.
+      // Skipped since the last pass, so sync would ignore its saves.
+      if (leftOutPath(base.rel, pair, ignore)) continue;
+      // Deleted, moved or replaced by a folder before sync caught up, or on
+      // an unplugged drive.
       const file = localPath(pair.localPath, base.rel);
-      if (existsSync(file)) return file;
+      if (statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
     }
     return null;
   }

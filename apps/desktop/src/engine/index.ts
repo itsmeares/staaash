@@ -23,6 +23,9 @@ const [dataDir, version] = process.argv.slice(-2);
 mkdirSync(dataDir, { recursive: true });
 
 let token: string | undefined;
+// Which folders sync is only known once the first settings arrive.
+const beforeConfigure: (() => void)[] = [];
+let configured = false;
 const log = createSyncLog(
   path.join(dataDir, SYNC_LOG_NAME),
   version,
@@ -81,6 +84,8 @@ port.on("message", ({ data }: { data: EngineCommand }) => {
     case "configure":
       token = data.config.token;
       engine.configure(data.config).catch(report);
+      configured = true;
+      for (const answer of beforeConfigure.splice(0)) answer();
       return;
     case "sync-now":
       engine.request();
@@ -91,13 +96,17 @@ port.on("message", ({ data }: { data: EngineCommand }) => {
     case "resolve-pair":
       engine.resolvePair(data.pairId, data.choice).catch(report);
       return;
-    case "find-synced":
-      emit({
-        type: "synced",
-        requestId: data.requestId,
-        path: engine.syncedCopy(data.fileId, data.rev),
-      });
+    case "find-synced": {
+      const answer = () =>
+        emit({
+          type: "synced",
+          requestId: data.requestId,
+          path: engine.syncedCopy(data.fileId, data.rev),
+        });
+      if (configured) answer();
+      else beforeConfigure.push(answer);
       return;
+    }
     case "trashed":
       waiting.get(data.requestId)?.(data.error);
       waiting.delete(data.requestId);

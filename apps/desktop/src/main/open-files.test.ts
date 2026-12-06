@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  rename,
   rm,
   utimes,
   writeFile,
@@ -39,6 +40,7 @@ const fakeServer = () => {
   const files = new Map<string, ServerFile>();
   const folders = new Set(["root", "docs"]);
   const replies = new Map<string, unknown>();
+  const uploads = new Map<string, { id: string; name: string }>();
   const saves: { id: string; rev: number; key: string }[] = [];
   let offline = false;
   let next = 1;
@@ -77,6 +79,7 @@ const fakeServer = () => {
             id: each.id,
             storageRevision: each.rev,
             contentChecksum: sha(each.body),
+            parentId: each.folderId,
           },
         });
       each.body = body.toString();
@@ -94,7 +97,14 @@ const fakeServer = () => {
       body: Buffer,
     ) => {
       if (!folders.has(input.folderId)) throw new ApiError(404, "No folder.");
+      // Like the server: a key replays only the same request.
+      const before = input.idempotencyKey && uploads.get(input.idempotencyKey);
+      if (before && before.name !== input.name)
+        throw new ApiError(409, "Reused.", "STORAGE_IDEMPOTENCY_KEY_REUSED");
+      if (before) return view(files.get(before.id)!);
       const id = `new${next++}`;
+      if (input.idempotencyKey)
+        uploads.set(input.idempotencyKey, { id, name: input.name });
       files.set(id, {
         id,
         name: input.name,
@@ -141,6 +151,13 @@ const make = () =>
     openPath: async (file) => {
       opened.push(file);
       return "";
+    },
+    trash: async (file) => {
+      await mkdir(path.join(dir, "trash"), { recursive: true });
+      await rename(
+        file,
+        path.join(dir, "trash", `${Date.now()}-${path.basename(file)}`),
+      );
     },
     notify: (title) => notes.push(title),
     log: () => {},
@@ -315,6 +332,37 @@ describe("saving when the server changed", () => {
     expect((await files.info()).unsent).toBe(0);
   });
 
+  it("retries a clash copy whose answer was lost under its first name", async () => {
+    await files.openLink(link("f1"));
+    Object.assign(server.files.get("f1")!, { rev: 9, body: "theirs" });
+    await edit(opened[0], "mine");
+    const upload = server.api.uploadSmall;
+    server.api.uploadSmall = async (...args) => {
+      await upload(...args);
+      throw new TypeError("fetch failed");
+    };
+    await files.sweep();
+    server.api.uploadSmall = upload;
+    // A later minute gives a different copy name.
+    now += 5 * 60_000;
+    await files.sweep();
+    expect(server.files.size).toBe(2);
+    expect((await files.info()).unsent).toBe(0);
+  });
+
+  it("puts a clash copy in the folder the file is in now", async () => {
+    await files.openLink(link("f1"));
+    Object.assign(server.files.get("f1")!, {
+      rev: 9,
+      body: "theirs",
+      folderId: "root",
+    });
+    await edit(opened[0], "mine");
+    await files.sweep();
+    const copy = [...server.files.values()].find((each) => each.id !== "f1");
+    expect(copy?.folderId).toBe("root");
+  });
+
   it("saves over a rename, which only moved the revision", async () => {
     await files.openLink(link("f1"));
     server.files.get("f1")!.rev = 4;
@@ -416,9 +464,60 @@ describe("cleanup", () => {
     expect(await readFile(opened[1], "utf8")).toBe("v3");
   });
 
-  it("opens files after a damaged records file", async () => {
+  it("opens files after a damaged records file, and keeps it aside", async () => {
     await mkdir(path.join(dir, "records"));
     await writeFile(path.join(dir, "records", "me.json"), "{not json");
+    await files.start();
+    await files.openLink(link("f1"));
+    expect(opened).toHaveLength(1);
+    const kept = (await readdir(path.join(dir, "records"))).find((name) =>
+      name.startsWith("me.json.damaged-"),
+    );
+    expect(await readFile(path.join(dir, "records", kept!), "utf8")).toBe(
+      "{not json",
+    );
+  });
+
+  it("keeps a week-old copy that was just saved", async () => {
+    await files.openLink(link("f1"));
+    now += KEEP_SAVED_MS * 2;
+    await edit(opened[0], "mine");
+    await files.sweep();
+    expect(server.files.get("f1")?.body).toBe("mine");
+    expect(await readFile(opened[0], "utf8")).toBe("mine");
+  });
+
+  it("keeps track of copies on a folder that went away for a while", async () => {
+    await files.openLink(link("f1"));
+    await edit(opened[0], "mine");
+    const folder = path.join(dir, "Open files");
+    server.setOffline(true);
+    await files.sweep();
+    await rename(folder, `${folder}-unplugged`);
+    server.setOffline(false);
+    await files.sweep();
+    await rename(`${folder}-unplugged`, folder);
+    await files.sweep();
+    expect(server.files.get("f1")?.body).toBe("mine");
+  });
+
+  it("keeps a save made while a newer version downloads", async () => {
+    await files.openLink(link("f1"));
+    Object.assign(server.files.get("f1")!, { rev: 4, body: "v4" });
+    const download = server.api.download;
+    server.api.download = async (...args) => {
+      await edit(opened[0], "mine");
+      return download(...args);
+    };
+    await files.openLink(link("f1"));
+    server.api.download = download;
+    expect(await readFile(opened[0], "utf8")).toBe("mine");
+  });
+
+  it("opens nothing between a sign-out and the next start", async () => {
+    await files.reset();
+    await files.openLink(link("f1"));
+    expect(opened).toEqual([]);
     await files.start();
     await files.openLink(link("f1"));
     expect(opened).toHaveLength(1);

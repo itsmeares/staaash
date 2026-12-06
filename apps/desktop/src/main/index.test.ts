@@ -49,6 +49,7 @@ vi.mock("./open-files", () => ({
     start = vi.fn();
     reset = vi.fn();
     openLink = vi.fn();
+    folders = vi.fn(() => []);
   },
 }));
 vi.mock("./auth", () => ({
