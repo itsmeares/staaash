@@ -51,8 +51,9 @@ and the general slot excludes those marked ZIP jobs. Older workers still drain
 the same queue after a rollback. Already queued jobs without the marker keep
 their original general-slot behavior. Retry preserves the marker. Source bytes
 are measured at enqueue time, so these limits bound the known selection, not
-execution time. Each slot has one notification connection and keeps polling as
-a fallback. The process starts the periodic scheduler and move recovery once.
+execution time. The slots share one notification connection that retries
+every second after PostgreSQL restarts, and each slot keeps polling as a
+fallback. The process starts the periodic scheduler and move recovery once.
 
 The text slot runs only `file.text.read`, so reading a new drive's text for
 hours never holds up other jobs. One run reads every live file that has no

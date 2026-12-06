@@ -1,9 +1,12 @@
+import { UPDATE_STATE_CHANGED_CHANNEL } from "@staaash/db/instance";
+import { BACKGROUND_JOB_STATE_CHANGED_CHANNEL } from "@staaash/db/jobs";
+import { listenForNotifications } from "@staaash/db/notifications";
+
 import {
   getAdminJobStateSnapshot,
   toJsonAdminJobStateSnapshot,
 } from "@/server/admin/jobs";
 import { getUpdateState } from "@/server/admin/updates";
-import { subscribeLiveEvents } from "@/server/live-events";
 
 const HEARTBEAT_MS = 25_000;
 const ACTIVE_STATE_CHECK_MS = 1000;
@@ -102,9 +105,22 @@ export function createAdminLiveStream(request: Request, wantsJobs: boolean) {
       cleanup = close;
 
       try {
-        unsubscribe = await subscribeLiveEvents((channel) => {
-          if (channel === "updates") void sendUpdate().catch(() => undefined);
-          else if (channel === "jobs" && wantsJobs) scheduleState();
+        unsubscribe = listenForNotifications({
+          onNotification: (channel) => {
+            if (channel === UPDATE_STATE_CHANGED_CHANNEL) {
+              void sendUpdate().catch(() => undefined);
+            } else if (
+              channel === BACKGROUND_JOB_STATE_CHANGED_CHANNEL &&
+              wantsJobs
+            ) {
+              scheduleState();
+            }
+          },
+          // Both skip a payload that has not changed since the last send.
+          onListening: () => {
+            void sendUpdate().catch(() => undefined);
+            if (wantsJobs) scheduleState();
+          },
         });
         request.signal.addEventListener("abort", close, { once: true });
         await sendUpdate();

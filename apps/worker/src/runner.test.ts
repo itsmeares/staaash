@@ -1,5 +1,6 @@
 import type { JobContext } from "./job-context.js";
 import type { BackgroundJobRecord, BackgroundJobLane } from "@staaash/db/jobs";
+import type { NotificationSubscriber } from "@staaash/db/notifications";
 import {
   afterEach,
   beforeEach,
@@ -15,11 +16,11 @@ const mocks = vi.hoisted(() => ({
   succeeded: vi.fn(),
   claim: vi.fn(),
   heartbeat: vi.fn(),
-  connect: vi.fn(),
   close: vi.fn(),
   recover: vi.fn().mockResolvedValue(undefined),
   schedule: vi.fn().mockResolvedValue(undefined),
   renew: vi.fn().mockResolvedValue(undefined),
+  subscribers: [] as NotificationSubscriber[],
   wakes: [] as (() => void)[],
   wake: () => {},
 }));
@@ -66,14 +67,13 @@ vi.mock("./job-registry.js", () => ({
 vi.mock("./handlers/storage-mutation-recovery.js", () => ({
   recoverStorageMutations: mocks.recover,
 }));
-vi.mock("./job-notifications.js", () => ({
-  JobNotifications: class {
-    constructor(wake: () => void) {
-      mocks.wake = wake;
-      mocks.wakes.push(wake);
-    }
-    connect = mocks.connect;
-    close = mocks.close;
+vi.mock("@staaash/db/notifications", () => ({
+  listenForNotifications: (subscriber: NotificationSubscriber) => {
+    mocks.wake = () =>
+      subscriber.onNotification("staaash_job_state_changed", "");
+    mocks.subscribers.push(subscriber);
+    mocks.wakes.push(mocks.wake);
+    return mocks.close;
   },
 }));
 
@@ -99,6 +99,7 @@ describe("worker idle wake-up", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    mocks.subscribers = [];
     mocks.wakes = [];
     mocks.run.mockReset();
     mocks.find.mockResolvedValue({ status: "running" });
@@ -124,6 +125,23 @@ describe("worker idle wake-up", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await Promise.all([running, stopped]);
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("ignores other notices and rechecks the queue once listening resumes", async () => {
+    const runner = makeRunner();
+    const running = runner.start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    const before = mocks.claim.mock.calls.length;
+    const [subscriber] = mocks.subscribers;
+    subscriber.onNotification("storage_changes", "{}");
+    await flush();
+    expect(mocks.claim).toHaveBeenCalledTimes(before);
+    subscriber.onListening?.();
+    await flush();
+    expect(mocks.claim).toHaveBeenCalledTimes(before + 1);
+    const stopped = runner.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.all([running, stopped]);
   });
 
   it("retains a notification between the empty claim and the idle wait", async () => {

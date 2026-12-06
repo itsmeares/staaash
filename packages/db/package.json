@@ -78,6 +78,10 @@
     "./file-text": {
       "types": "./dist/file-text.d.ts",
       "default": "./dist/file-text.js"
+    },
+    "./notifications": {
+      "types": "./dist/notifications.d.ts",
+      "default": "./dist/notifications.js"
     }
   },
   "scripts": {

@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import {
   BACKGROUND_JOB_LEASE_MS,
+  BACKGROUND_JOB_STATE_CHANGED_CHANNEL,
   claimDueBackgroundJob,
   findBackgroundJobById,
   heartbeatWorkerInstance,
@@ -13,6 +14,7 @@ import {
   type BackgroundJobRecord,
   type BackgroundJobLane,
 } from "@staaash/db/jobs";
+import { listenForNotifications } from "@staaash/db/notifications";
 import {
   failRestoreReconciliationRun,
   markRestoreReconciliationRunQueued,
@@ -27,7 +29,6 @@ import {
 } from "./job-registry.js";
 import { TerminalJobError, getErrorMessage } from "./job-context.js";
 import { recoverStorageMutations } from "./handlers/storage-mutation-recovery.js";
-import { JobNotifications } from "./job-notifications.js";
 
 const MIN_IDLE_DELAY_MS = 1_000;
 const MAX_IDLE_DELAY_MS = 30_000;
@@ -53,9 +54,7 @@ export class WorkerRunner {
   private storageMutationLoops: Promise<void>[] = [];
   private schedulerTimer: NodeJS.Timeout | null = null;
   private idleWait = new AbortController();
-  private readonly jobNotifications = new JobNotifications(() => {
-    this.idleWait.abort();
-  });
+  private stopListening = () => {};
 
   constructor(
     private readonly options: {
@@ -80,10 +79,21 @@ export class WorkerRunner {
       }, SCHEDULER_TICK_MS);
     }
 
+    if (!this.stopping) {
+      this.stopListening = listenForNotifications({
+        onNotification: (channel) => {
+          if (channel === BACKGROUND_JOB_STATE_CHANGED_CHANNEL) {
+            this.idleWait.abort();
+          }
+        },
+        // Jobs queued while the connection was down woke nobody.
+        onListening: () => this.idleWait.abort(),
+      });
+    }
+
     while (!this.stopping) {
       // Arm before querying so a notification between the last claim and sleep is retained.
       this.idleWait = new AbortController();
-      this.jobNotifications.connect();
       try {
         const processed = await this.drainDueJobs();
         this.idleDelayMs = processed
@@ -115,7 +125,7 @@ export class WorkerRunner {
   async stop(timeoutMs = 25_000) {
     this.stopping = true;
     this.idleWait.abort();
-    this.jobNotifications.close();
+    this.stopListening();
     if (this.schedulerTimer) clearInterval(this.schedulerTimer);
     this.activeJobController?.abort();
 
