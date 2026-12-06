@@ -681,7 +681,11 @@ export class OpenFiles {
     );
     this.deps.notify(
       "Saved as a copy",
-      `${record.name} changed in Staaash while it was open here. Your version is saved next to it as ${copy.name}.`,
+      `${record.name} changed in Staaash while it was open here. Your version is saved ${
+        copy.folderId === pending.copy.folderId
+          ? "next to it"
+          : "in Files, since its folder is gone,"
+      } as ${copy.name}.`,
     );
   }
 
@@ -722,7 +726,7 @@ export class OpenFiles {
     checksum: string,
     info: { size: number; mtimeMs: number },
     target: { folderId: string | null; name: string },
-  ): Promise<{ name: string }> {
+  ): Promise<{ name: string; folderId: string | null }> {
     const folderId =
       target.folderId ??
       (await api.folders()).folders.find((folder) => folder.isFilesRoot)?.id;

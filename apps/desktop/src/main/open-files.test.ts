@@ -140,6 +140,7 @@ let dir: string;
 let server: ReturnType<typeof fakeServer>;
 let now: number;
 let notes: string[];
+let bodies: string[];
 let opened: string[];
 let synced: string | null;
 let files: OpenFiles;
@@ -166,7 +167,10 @@ const make = () =>
         path.join(dir, "trash", `${Date.now()}-${path.basename(file)}`),
       );
     },
-    notify: (title) => notes.push(title),
+    notify: (title, body) => {
+      notes.push(title);
+      bodies.push(body);
+    },
     log: () => {},
     now: () => now,
   });
@@ -184,6 +188,7 @@ beforeEach(async () => {
   server = fakeServer();
   now = Date.UTC(2026, 11, 6, 12);
   notes = [];
+  bodies = [];
   opened = [];
   synced = null;
   account = "me";
@@ -372,6 +377,20 @@ describe("saving when the server changed", () => {
     await files.sweep();
     const copy = [...server.files.values()].find((each) => each.id !== "f1");
     expect(copy?.folderId).toBe("root");
+  });
+
+  it("says so when a clash copy went to Files because its folder is gone", async () => {
+    await files.openLink(link("f1"));
+    Object.assign(server.files.get("f1")!, {
+      rev: 9,
+      body: "theirs",
+      folderId: "archive",
+    });
+    await edit(opened[0], "mine");
+    await files.sweep();
+    const copy = [...server.files.values()].find((each) => each.id !== "f1");
+    expect(copy?.folderId).toBe("root");
+    expect(bodies.at(-1)).toContain("in Files, since its folder is gone,");
   });
 
   it("saves over a rename, which only moved the revision", async () => {
