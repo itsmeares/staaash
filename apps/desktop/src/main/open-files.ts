@@ -331,7 +331,6 @@ export class OpenFiles {
   /** `name` in the open files folder, numbered when another file has it or it is `avoid`. */
   private async freePath(name: string, avoid?: string) {
     const folder = this.deps.folder();
-    await mkdir(folder, { recursive: true });
     const ext = path.extname(name);
     const stem = name.slice(0, name.length - ext.length);
     for (let n = 1; ; n += 1) {
@@ -350,8 +349,7 @@ export class OpenFiles {
 
   /** A new copy under a free name; `avoid` is the path of the copy it replaces. */
   private async download(api: Api, file: OpenedFile, avoid?: string) {
-    const folder = this.deps.folder();
-    await mkdir(folder, { recursive: true });
+    const folder = await this.ensureFolder();
     const { temp, checksum } = await downloadToTemp({
       api,
       fileId: file.id,
@@ -750,6 +748,23 @@ export class OpenFiles {
     for (const record of Array.from(this.records.values()))
       await this.removeIfSent(record, () => true);
     return this.info();
+  }
+
+  /**
+   * The open files folder, made again if it was deleted. Never made when what
+   * holds it is missing, such as an unplugged drive: its copies would then
+   * look deleted and lose their records.
+   */
+  async ensureFolder() {
+    const folder = this.deps.folder();
+    await mkdir(folder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "EEXIST") return;
+      if (error.code !== "ENOENT") throw error;
+      throw new Error(
+        `${folder} can't be reached. Connect its drive, or pick another folder in Settings.`,
+      );
+    });
+    return folder;
   }
 
   /** Folders holding copies, which a synced folder must stay out of. */

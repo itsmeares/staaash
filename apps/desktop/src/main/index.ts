@@ -572,8 +572,11 @@ const savePairs = async (pairs: SyncPair[]) => {
 };
 
 const showOpenFiles = async () => {
-  await mkdir(openFilesDir(), { recursive: true });
-  await shell.openPath(openFilesDir());
+  try {
+    await shell.openPath(await openFiles.ensureFolder());
+  } catch (error) {
+    notify("Couldn't show opened files", (error as Error).message);
+  }
 };
 
 /** New copies go to the new folder; copies already open stay where they are. */

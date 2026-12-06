@@ -6,6 +6,7 @@ import {
   readdir,
   rename,
   rm,
+  stat,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -24,6 +25,11 @@ import {
 const SERVER = "https://drive.example.test";
 const link = (ticket: string, server = SERVER) =>
   `staaash://open?server=${encodeURIComponent(server)}&ticket=${ticket}`;
+const exists = (file: string) =>
+  stat(file).then(
+    () => true,
+    () => false,
+  );
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 type ServerFile = {
@@ -139,12 +145,13 @@ let synced: string | null;
 let files: OpenFiles;
 let account: string;
 let edits: number;
+let folder: string;
 
 const make = () =>
   new OpenFiles({
     api: () => server.api,
     serverUrl: () => SERVER,
-    folder: () => path.join(dir, "Open files"),
+    folder: () => folder,
     recordsFile: () => path.join(dir, "records", `${account}.json`),
     deviceName: () => "Laptop",
     findSynced: async () => synced,
@@ -181,6 +188,7 @@ beforeEach(async () => {
   synced = null;
   account = "me";
   edits = 0;
+  folder = path.join(dir, "Open files");
   server.files.set("f1", {
     id: "f1",
     name: "report.docx",
@@ -495,6 +503,24 @@ describe("cleanup", () => {
     await files.sweep();
     expect(server.files.get("f1")?.body).toBe("mine");
     expect(await readFile(opened[0], "utf8")).toBe("mine");
+  });
+
+  it("doesn't make the folder again on a drive that is unplugged", async () => {
+    folder = path.join(dir, "usb", "Open files");
+    await mkdir(folder, { recursive: true });
+    await files.openLink(link("f1"));
+    server.setOffline(true);
+    await edit(opened[0], "mine");
+    await files.sweep();
+    await rename(path.join(dir, "usb"), path.join(dir, "usb-out"));
+    await files.openLink(link("f1"));
+    await files.sweep();
+    expect(notes).toContain("Couldn't open the file");
+    expect(await exists(path.join(dir, "usb"))).toBe(false);
+    await rename(path.join(dir, "usb-out"), path.join(dir, "usb"));
+    server.setOffline(false);
+    await files.sweep();
+    expect(server.files.get("f1")?.body).toBe("mine");
   });
 
   it("keeps track of copies on a folder that went away for a while", async () => {
