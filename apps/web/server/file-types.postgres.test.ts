@@ -149,6 +149,8 @@ it("finds 3D files and G-code by name for the type filter and the viewer", async
     ["benchy.gcode", "application/octet-stream"],
     ["scene.gltf", "model/gltf+json"],
     ["notes.bin", "application/octet-stream"],
+    // A declared 3D type without a 3D name never opens in the viewer.
+    ["model.bin", "model/stl"],
   ] as const;
   const ids = new Map<string, string>();
   for (const [name, mimeType] of entries) {

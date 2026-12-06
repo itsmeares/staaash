@@ -1,6 +1,7 @@
 import { storageReadPredicate } from "./storage-read-guard";
 import { z } from "zod";
 import { Prisma, getPrisma } from "@staaash/db/client";
+import { MODEL_NAME_PATTERN } from "@staaash/config/media-types";
 import { fileMimeTypeSql } from "./file-types";
 
 const LIST_BATCH_SIZE = 100;
@@ -61,11 +62,11 @@ export const listTypeFilter = (filter: ListQuery["filter"]) =>
     ? Prisma.sql`TRUE`
     : Prisma.sql`
   CASE WHEN kind = 'folder' THEN 'folder'
+    WHEN lower(name) ~ ${MODEL_NAME_PATTERN} THEN 'model'
     WHEN mime LIKE 'image/%' THEN 'image'
     WHEN mime LIKE 'video/%' THEN 'video'
     WHEN mime LIKE 'audio/%' THEN 'audio'
     WHEN mime LIKE '%pdf%' THEN 'pdf'
-    WHEN mime ~ '^model/(stl|3mf|obj|glb)$' THEN 'model'
     WHEN mime LIKE 'text/%' OR mime LIKE '%typescript%' OR mime LIKE '%json%' OR mime LIKE '%document%' THEN 'text'
     WHEN mime LIKE '%zip%' OR mime LIKE '%archive%' OR mime LIKE '%tar%' OR mime LIKE '%gzip%' THEN 'archive'
     ELSE 'all' END = ${filter}`;
@@ -172,7 +173,7 @@ export function buildListSource(
       AND (NOT ${recent} OR recent_at IS NOT NULL)
       AND (NOT ${q.pinnedOnly} OR pinned_at IS NOT NULL)
       AND (NOT ${q.filesOnly} OR kind = 'file')
-      AND (NOT ${q.viewerOnly} OR (kind = 'file' AND mime ~ '^(image/|video/|audio/|text/|application/pdf|model/(stl|3mf|obj|glb)$)'))
+      AND (NOT ${q.viewerOnly} OR (kind = 'file' AND (mime ~ '^(image/|video/|audio/|text/|application/pdf)' OR lower(name) ~ ${MODEL_NAME_PATTERN})))
       AND (${q.find} = '' OR position(staaash_list_search_text(${q.find}) in staaash_list_search_text(name)) > 0)
       AND (NOT ${q.usableOnly} OR (${storageReadPredicate(userId, Prisma.sql`items.id`, Prisma.sql`items.kind`)}))
       AND (NOT ${trash} OR (deleted IS NOT NULL AND CASE WHEN kind = 'folder' THEN NOT EXISTS (

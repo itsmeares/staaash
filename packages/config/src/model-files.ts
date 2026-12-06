@@ -30,6 +30,12 @@ export type ModelScene = {
 /** More than a phone can draw; the viewer and worker stop here. */
 export const MAX_MODEL_TRIANGLES = 5_000_000;
 
+// The XML of 5 million triangles is about 400 MB; browsers cap one string
+// near 512 MB.
+const MAX_3MF_UNPACKED_BYTES = 512 * 1024 * 1024;
+// Slicer pictures are a few hundred KB.
+const MAX_PICTURE_BYTES = 16 * 1024 * 1024;
+
 export class ModelTooBigError extends Error {
   constructor() {
     super("This model has too many triangles to show.");
@@ -103,6 +109,7 @@ export function readStl(bytes: Uint8Array): ModelScene {
   const count = bytes.byteLength >= 84 ? view.getUint32(80, true) : -1;
   // Binary STL can also start with "solid", so trust the size first.
   if (count >= 0 && 84 + count * 50 === bytes.byteLength) {
+    if (count === 0) throw new Error("This STL file has no triangles.");
     tooMany(count);
     const positions = new Float32Array(count * 9);
     for (let i = 0; i < count; i++) {
@@ -139,20 +146,17 @@ export function readObj(bytes: Uint8Array): ModelScene {
   const vertices: number[] = [];
   const indices: number[] = [];
   for (const line of text.split("\n")) {
-    if (line.startsWith("v ")) {
-      const [, x, y, z] = line.trim().split(/\s+/);
-      vertices.push(Number(x), Number(y), Number(z));
-    } else if (line.startsWith("f ")) {
+    // Records may be separated by tabs as well as spaces.
+    const [kind, ...fields] = line.trim().split(/\s+/);
+    if (kind === "v") {
+      vertices.push(Number(fields[0]), Number(fields[1]), Number(fields[2]));
+    } else if (kind === "f") {
       const count = vertices.length / 3;
       // "f 1/2/3 4/5/6 ..." uses the first number; negatives count back.
-      const corners = line
-        .trim()
-        .split(/\s+/)
-        .slice(1)
-        .map((corner) => {
-          const index = Number.parseInt(corner, 10);
-          return index < 0 ? count + index : index - 1;
-        });
+      const corners = fields.map((corner) => {
+        const index = Number.parseInt(corner, 10);
+        return index < 0 ? count + index : index - 1;
+      });
       // A polygon becomes a fan of triangles.
       for (let i = 1; i + 1 < corners.length; i++) {
         indices.push(corners[0]!, corners[i]!, corners[i + 1]!);
@@ -191,10 +195,12 @@ const attrPatterns = new Map<string, RegExp>();
 const attr = (tag: string, name: string) => {
   let pattern = attrPatterns.get(name);
   if (!pattern) {
-    pattern = new RegExp(`\\s${name}="([^"]*)"`);
+    // XML allows either quote and spaces around "=".
+    pattern = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`);
     attrPatterns.set(name, pattern);
   }
-  return pattern.exec(tag)?.[1];
+  const match = pattern.exec(tag);
+  return match ? (match[1] ?? match[2]) : undefined;
 };
 
 const numbers = (value: string | undefined) =>
@@ -256,10 +262,13 @@ function readColorGroups(xml: string): ColorLookup {
 function readMesh(mesh: string, open: string, lookup: ColorLookup) {
   const color = lookup(attr(open, "pid"), attr(open, "pindex"));
   const vertices: number[] = [];
-  for (const match of mesh.matchAll(
-    /<(?:\w+:)?vertex\s+x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"/g,
-  )) {
-    vertices.push(Number(match[1]), Number(match[2]), Number(match[3]));
+  for (const [tag] of mesh.matchAll(/<(?:\w+:)?vertex\s[^>]*>/g)) {
+    // Attributes come in any order.
+    vertices.push(
+      Number(attr(tag, "x")),
+      Number(attr(tag, "y")),
+      Number(attr(tag, "z")),
+    );
   }
   const triangles: number[] = [];
   const colors: Array<string | null> = [];
@@ -386,10 +395,20 @@ function readSlicerSettings(files: Record<string, Uint8Array>) {
 
 export function read3mf(bytes: Uint8Array): ModelScene {
   // Pictures and print settings can be most of a project; leave them packed.
+  let unpacked = 0;
   const files = unzipSync(bytes, {
-    filter: (file) =>
-      /\.(model|rels)$/i.test(file.name) ||
-      /^Metadata\/(model|project)_settings\.config$/.test(file.name),
+    filter: (file) => {
+      if (
+        !/\.(model|rels)$/i.test(file.name) &&
+        !/^Metadata\/(model|project)_settings\.config$/.test(file.name)
+      )
+        return false;
+      // The sizes come from the file itself; unpacking past this would run
+      // out of memory long before the triangle limit is reached.
+      unpacked += file.originalSize;
+      if (unpacked > MAX_3MF_UNPACKED_BYTES) throw new ModelTooBigError();
+      return true;
+    },
   });
   const rootPath =
     relationTarget(files["_rels/.rels"], "3dmodel") ?? "/3D/3dmodel.model";
@@ -511,7 +530,9 @@ export function read3mfPicture(bytes: Uint8Array) {
     .filter(Boolean)
     .map((path) => zipPath(path!).toLowerCase());
   const files = unzipSync(bytes, {
-    filter: (f) => wanted.includes(f.name.toLowerCase()),
+    filter: (f) =>
+      wanted.includes(f.name.toLowerCase()) &&
+      f.originalSize <= MAX_PICTURE_BYTES,
   });
   for (const path of wanted) {
     const entry = Object.entries(files).find(
@@ -620,8 +641,7 @@ const toHex = (factor: number[] | undefined) => {
   return `#${channel(factor[0]!)}${channel(factor[1]!)}${channel(factor[2]!)}`;
 };
 
-/** Geometry and plain colors of a GLB file; textures are left out. */
-export function readGlb(bytes: Uint8Array): ModelScene {
+function glbJson(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(0, true) !== 0x46546c67)
     throw new Error("Not a GLB file.");
@@ -629,13 +649,49 @@ export function readGlb(bytes: Uint8Array): ModelScene {
   const gltf = JSON.parse(
     new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)),
   ) as Gltf;
-  const binStart = 20 + jsonLength + 8;
+  return { view, gltf, binStart: 20 + jsonLength + 8 };
+}
+
+/**
+ * How many triangles a GLB draws, from its JSON alone. The viewer reads GLB
+ * with three.js for its textures and checks this first.
+ */
+export function countGlbTriangles(bytes: Uint8Array) {
+  const { gltf } = glbJson(bytes);
+  let total = 0;
+  // Same walk as readGlb's, minus the transforms; every glTF field is optional.
+  // fallow-ignore-next-line complexity
+  const visit = (nodeIndex: number, depth: number) => {
+    const node = gltf.nodes?.[nodeIndex];
+    if (!node || depth > 64 || total > MAX_MODEL_TRIANGLES) return;
+    for (const primitive of gltf.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
+      if ((primitive.mode ?? 4) !== 4) continue;
+      const accessor =
+        gltf.accessors?.[
+          primitive.indices ?? primitive.attributes.POSITION ?? -1
+        ];
+      total += (accessor?.count ?? 0) / 3;
+    }
+    for (const child of node.children ?? []) visit(child, depth + 1);
+  };
+  for (const node of gltf.scenes?.[gltf.scene ?? 0]?.nodes ?? [])
+    visit(node, 0);
+  return total;
+}
+
+/** Geometry and plain colors of a GLB file; textures are left out. */
+export function readGlb(bytes: Uint8Array): ModelScene {
+  const { view, gltf, binStart } = glbJson(bytes);
   const budget = new TriangleBudget();
 
   // Each glTF storage layout Staaash reads, and each one it refuses.
   // fallow-ignore-next-line complexity
   const read = (index: number, kind: "positions" | "indices") => {
     const accessor = gltf.accessors?.[index];
+    // Counts come from the file, so check them before allocating.
+    if (accessor && accessor.count > MAX_MODEL_TRIANGLES * 3) {
+      throw new ModelTooBigError();
+    }
     if (!accessor || accessor.sparse || accessor.bufferView === undefined) {
       throw new Error(
         "This GLB file stores its model in a way Staaash can't read.",

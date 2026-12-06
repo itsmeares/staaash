@@ -72,6 +72,21 @@ describe("drawModel", () => {
     expect(r).toBeGreaterThan(g! + 40);
     expect(g).toBeGreaterThan(b!);
   });
+
+  it("frames the faces, not stray corners no face uses", () => {
+    const scene = cube();
+    const positions = new Float32Array([
+      ...scene.meshes[0]!.positions,
+      1e6,
+      1e6,
+      0,
+    ]);
+    scene.meshes[0]!.positions = positions;
+
+    const [r, g, b] = pixel(drawModel(scene), 224, 150);
+    expect(r).toBeGreaterThan(g! + 40);
+    expect(g).toBeGreaterThan(b!);
+  });
 });
 
 describe("readCardPicture", () => {

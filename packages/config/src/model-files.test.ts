@@ -2,6 +2,7 @@ import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  countGlbTriangles,
   read3mf,
   read3mfPicture,
   readGlb,
@@ -59,6 +60,7 @@ endsolid part`);
     expect(() => readStl(strToU8("solid empty\nendsolid empty"))).toThrow(
       "no triangles",
     );
+    expect(() => readStl(binaryStl([]))).toThrow("no triangles");
   });
 });
 
@@ -73,11 +75,16 @@ describe("readObj", () => {
           "v 0 1 0",
           "f 1/1/1 2/2/2 3/3/3 4/4/4",
           "f -4 -3 -2",
+          // Tabs separate records too.
+          "v\t2 0 0",
+          "f\t1\t2\t5",
         ].join("\n"),
       ),
     );
 
-    expect([...scene.meshes[0]!.indices!]).toEqual([0, 1, 2, 0, 2, 3, 0, 1, 2]);
+    expect([...scene.meshes[0]!.indices!]).toEqual([
+      0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 1, 4,
+    ]);
     expect(scene).toMatchObject({ unit: null, up: "y" });
   });
 });
@@ -124,6 +131,18 @@ describe("read3mf", () => {
     expect(scene.meshes[0]!.color).toBe("#ff0000");
     expect(corners(scene)).toEqual([[20, 0, 30, 30, 0, 30, 20, 10, 30]]);
     expect(scene).toMatchObject({ unit: "mm", up: "z" });
+  });
+
+  it("reads attributes in any order and either quote", () => {
+    const scene = read3mf(
+      pack({
+        "3D/3dmodel.model": `<model unit='centimeter' xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id='1'><mesh><vertices>
+  <vertex z="0" y="0" x="0"/><vertex y='0' x = '1' z='0'/><vertex x="0" z="0" y="1"/>
+</vertices><triangles><triangle v3="2" v1="0" v2="1"/></triangles></mesh></object></resources><build><item objectid='1'/></build></model>`,
+      }),
+    );
+
+    expect(corners(scene)).toEqual([[0, 0, 0, 10, 0, 0, 0, 10, 0]]);
   });
 
   it("splits triangles that name their own color", () => {
@@ -188,6 +207,22 @@ describe("read3mf", () => {
     ]);
   });
 
+  it("refuses an archive that claims more than it can unpack", () => {
+    const bytes = pack({
+      "3D/3dmodel.model": model(
+        `<resources><object id="1">${mesh}</object></resources><build><item objectid="1"/></build>`,
+      ),
+    });
+    // The central directory's uncompressed size, which the uploader controls.
+    const view = new DataView(bytes.buffer);
+    const entry = bytes.findIndex(
+      (_, i) => view.getUint32(i, true) === 0x02014b50,
+    );
+    view.setUint32(entry + 24, 0x7fffffff, true);
+
+    expect(() => read3mf(bytes)).toThrow("too many triangles");
+  });
+
   it("finds the picture the slicer saved", () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
     const bytes = pack({
@@ -240,6 +275,14 @@ describe("readGlb", () => {
     expect(corners(scene)).toEqual([[0, 5, 0, 10, 5, 0, 0, 15, 0]]);
     expect(scene.meshes[0]!.color).toBe("#ff7f00");
     expect(scene).toMatchObject({ unit: null, up: "y" });
+  });
+
+  it("counts triangles before reading, so huge counts stop early", () => {
+    const huge = gltf({});
+    huge.accessors[0]!.count = 30_000_000;
+
+    expect(countGlbTriangles(glb(huge, bin))).toBe(10_000_000);
+    expect(() => readGlb(glb(huge, bin))).toThrow("too many triangles");
   });
 
   it("refuses Draco-compressed meshes", () => {

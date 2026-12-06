@@ -383,7 +383,8 @@ export function MediaViewer({
         src={href}
       />
     ) : file.viewerKind === "model" ? (
-      <div className="size-full max-w-6xl" key={file.id}>
+      // A replaced file gets a new address; start over on plate 1.
+      <div className="size-full max-w-6xl" key={href}>
         <Suspense>
           <ModelViewer
             contentHref={href}

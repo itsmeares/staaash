@@ -277,7 +277,11 @@ export function ShareFilePage({
         <section className="flex h-[72vh] min-h-80 items-center justify-center overflow-hidden rounded-xl bg-black p-4 text-white">
           <Suspense>
             {printFile === "model" ? (
-              <ModelViewer contentHref={contentHref} name={file.name} />
+              <ModelViewer
+                contentHref={contentHref}
+                key={contentHref}
+                name={file.name}
+              />
             ) : (
               <GcodeViewer
                 contentHref={contentHref}

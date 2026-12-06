@@ -18,24 +18,8 @@ async function readPart(href: string, range: string, signal: AbortSignal) {
   return response.text();
 }
 
-/**
- * G-code opens on the picture the slicer saved, with the print facts beside
- * it. The raw lines, `text`, are one click away; files without a picture,
- * or opened to edit, start on them.
- */
-export default function GcodeViewer({
-  contentHref,
-  name,
-  text,
-  startOnText = false,
-}: {
-  contentHref: string;
-  name: string;
-  text: ReactNode;
-  startOnText?: boolean;
-}) {
+function useGcodeSummary(contentHref: string) {
   const [summary, setSummary] = useState<Summary | null | "none">(null);
-  const [showText, setShowText] = useState(startOnText);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -67,34 +51,18 @@ export default function GcodeViewer({
     };
   }, [contentHref]);
 
-  if (summary === null && !showText) {
-    return (
-      <Spinner aria-label="Opening G-code" className="size-6 text-white" />
-    );
-  }
+  return summary;
+}
 
-  if (summary === null || summary === "none" || showText) {
-    return (
-      <div className="flex size-full max-w-4xl flex-col gap-2 has-data-split:max-w-7xl">
-        {summary && summary !== "none" ? (
-          <Button
-            className="self-start"
-            size="sm"
-            variant="media"
-            onClick={() => setShowText(false)}
-          >
-            <Image aria-hidden />
-            Show picture
-          </Button>
-        ) : null}
-        <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl bg-card text-card-foreground">
-          {text}
-        </div>
-      </div>
-    );
-  }
-
-  const { picture, facts } = summary;
+function PrintSummary({
+  name,
+  summary: { picture, facts },
+  onShowText,
+}: {
+  name: string;
+  summary: Summary;
+  onShowText: () => void;
+}) {
   return (
     <div className="flex max-h-full w-full max-w-4xl flex-col items-center justify-center gap-6 overflow-y-auto sm:flex-row sm:gap-10">
       <img
@@ -119,12 +87,101 @@ export default function GcodeViewer({
           className="justify-self-start"
           size="sm"
           variant="media"
-          onClick={() => setShowText(true)}
+          onClick={onShowText}
         >
           <FileCode aria-hidden />
           Show G-code
         </Button>
       </div>
     </div>
+  );
+}
+
+function TextPanel({
+  hidden,
+  onShowPicture,
+  children,
+}: {
+  hidden: boolean;
+  onShowPicture?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={
+        hidden
+          ? "hidden"
+          : "flex size-full max-w-4xl flex-col gap-2 has-data-split:max-w-7xl"
+      }
+    >
+      {onShowPicture ? (
+        <Button
+          className="self-start"
+          size="sm"
+          variant="media"
+          onClick={onShowPicture}
+        >
+          <Image aria-hidden />
+          Show picture
+        </Button>
+      ) : null}
+      <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl bg-card text-card-foreground">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * G-code opens on the picture the slicer saved, with the print facts beside
+ * it. The raw lines, `text`, are one click away; files without a picture,
+ * or opened to edit, start on them.
+ */
+export default function GcodeViewer({
+  contentHref,
+  name,
+  text,
+  startOnText = false,
+}: {
+  contentHref: string;
+  name: string;
+  text: ReactNode;
+  startOnText?: boolean;
+}) {
+  const summary = useGcodeSummary(contentHref);
+  const [showText, setShowText] = useState(startOnText);
+  const [opened, setOpened] = useState(startOnText);
+
+  if (summary === null && !showText) {
+    return (
+      <Spinner aria-label="Opening G-code" className="size-6 text-white" />
+    );
+  }
+
+  const picture = summary && summary !== "none" ? summary : null;
+  const textShown = !picture || showText;
+  return (
+    <>
+      {/* Once open, the text stays mounted under the picture, so unsaved
+          edits and the editor's own leave-page check survive Show picture. */}
+      {textShown || opened ? (
+        <TextPanel
+          hidden={!textShown}
+          onShowPicture={picture ? () => setShowText(false) : undefined}
+        >
+          {text}
+        </TextPanel>
+      ) : null}
+      {picture && !textShown ? (
+        <PrintSummary
+          name={name}
+          summary={picture}
+          onShowText={() => {
+            setShowText(true);
+            setOpened(true);
+          }}
+        />
+      ) : null}
+    </>
   );
 }

@@ -311,7 +311,16 @@ export const handleMediaDerivativeGenerate = async (
         tmpPath,
         PICTURE_BACKGROUND,
         controller.signal,
-      );
+      ).catch((error: unknown) => {
+        // A picture FFmpeg cannot decode stays that way; a stop or timeout
+        // may not, so those are tried again.
+        if (
+          controller.signal.aborted ||
+          (error instanceof Error && error.name === "TimeoutError")
+        )
+          throw error;
+        throw new CardPictureError("The picture in this file can't be read.");
+      });
     } else {
       await context?.updateProgress({ stage: "probing", fileId: file.id });
       // FFprobe cannot read most RAW files.

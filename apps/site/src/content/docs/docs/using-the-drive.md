@@ -59,7 +59,7 @@ Click a file to open it. Photos, videos, music, PDFs, text files and 3D print fi
 The 3D view is not in a stable release yet.
 :::
 
-STL, 3MF, OBJ and GLB files open in a 3D view. Drag to turn the model, and scroll or pinch to zoom. **Reset view** brings it back. Print files show their size in millimetres on a grid of 10 mm squares. 3MF files show the filament colors saved in them, and a project with several build plates shows plate 1 first, with buttons for the others. On a phone, swipe in from the side of the screen to go to the next file, since a drag turns the model.
+STL, 3MF, OBJ and GLB files open in a 3D view. Drag to turn the model, and scroll or pinch to zoom. **Reset view** brings it back. STL and 3MF files show their size in millimetres on a grid of 10 mm squares. OBJ and GLB files don't say which unit they use, so they show no size. 3MF files show the filament colors saved in them, and a project with several build plates shows plate 1 first, with buttons for the others. On a phone, swipe in from the side of the screen to go to the next file, since a drag turns the model.
 
 G-code opens on the picture the slicer saved in it, with the print time, filament, layer height, printer and material when the file names them. **Show G-code** shows the raw lines.
 

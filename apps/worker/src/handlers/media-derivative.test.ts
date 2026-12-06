@@ -807,6 +807,30 @@ describe("media derivative handler", () => {
     );
   });
 
+  it("settles a picture FFmpeg cannot decode once, without retrying", async () => {
+    const { job, storagePaths } = await thumbnailSetup(
+      "text/x-gcode",
+      "part.gcode",
+    );
+    mocks.readCardPictureInThread.mockResolvedValue({
+      bytes: new Uint8Array([1, 2, 3]),
+      type: "image/png",
+    });
+    mocks.runFfmpegCardPicture.mockRejectedValue(
+      new Error("ffmpeg exited with code 1."),
+    );
+
+    await expect(
+      handleMediaDerivativeGenerate(job, storagePaths),
+    ).resolves.toBeUndefined();
+
+    expect(mocks.settleDerivativeIfOwned).toHaveBeenCalledWith(
+      "thumb-derivative-1",
+      job.id,
+      { status: "failed", error: "The picture in this file can't be read." },
+    );
+  });
+
   it("skips thumbnails for files that cannot have one", async () => {
     const { job, storagePaths } = await thumbnailSetup("image/svg+xml");
 

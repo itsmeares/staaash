@@ -11,10 +11,10 @@ export type GcodeSummary = {
 type Wording = [pattern: RegExp, format?: (value: string) => string];
 
 const duration = (value: string) => {
-  const total = Number(value);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.round((total % 3600) / 60);
-  return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
+  // Round to whole minutes first, so 59.5 minutes reads 1h 0m, not 60m.
+  const total = Math.round(Number(value) / 60);
+  const hours = Math.floor(total / 60);
+  return hours ? `${hours}h ${total % 60}m` : `${total}m`;
 };
 
 // PrusaSlicer, OrcaSlicer and Bambu Studio write `; key = value` or

@@ -90,4 +90,14 @@ describe("readGcodeSummary", () => {
       ],
     });
   });
+
+  it.each([
+    ["3599", "1h 0m"],
+    ["7199", "2h 0m"],
+    ["89", "1m"],
+  ])("rounds %s seconds of print time to %s", (seconds, expected) => {
+    expect(readGcodeSummary(`;TIME:${seconds}`, "").facts).toEqual([
+      ["Print time", expected],
+    ]);
+  });
 });

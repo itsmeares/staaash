@@ -10,6 +10,7 @@ import {
   GridHelper,
   Group,
   HemisphereLight,
+  LoadingManager,
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
@@ -21,7 +22,11 @@ import {
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import type { ModelScene } from "@staaash/config/model-files";
+import {
+  MAX_MODEL_TRIANGLES,
+  countGlbTriangles,
+  type ModelScene,
+} from "@staaash/config/model-files";
 
 import { Button } from "@staaash/ui/components/button";
 import { Spinner } from "@staaash/ui/components/spinner";
@@ -141,10 +146,21 @@ async function readModel(
   signal: AbortSignal,
 ): Promise<Model> {
   if (/\.glb$/i.test(name)) {
+    if (countGlbTriangles(new Uint8Array(bytes)) > MAX_MODEL_TRIANGLES) {
+      throw new ModelReadError("too-big");
+    }
     // GLB carries its own materials and textures, so it shows as saved.
-    const gltf = await new GLTFLoader().parseAsync(bytes, "").catch(() => {
-      throw new ModelReadError("unreadable");
-    });
+    // Files may point at images on other servers; opening a shared model
+    // must not tell them who looked. Only data inside the file loads.
+    const manager = new LoadingManager();
+    manager.setURLModifier((url) =>
+      /^(data|blob):/.test(url) ? url : "data:,",
+    );
+    const gltf = await new GLTFLoader(manager)
+      .parseAsync(bytes, "")
+      .catch(() => {
+        throw new ModelReadError("unreadable");
+      });
     const plate = new Group();
     plate.add(gltf.scene);
     return { plates: [plate], plateNames: ["Plate 1"], millimetres: false };
@@ -356,9 +372,12 @@ export default function ModelViewer({
         const width = model.millimetres
           ? Math.max(40, Math.ceil(footprint / 20) * 20)
           : footprint;
+        // One stray far-off triangle can make a huge plate; past this many
+        // squares the grid would cost more memory than the model.
+        const squares = model.millimetres ? width / 10 : 10;
         grid = new GridHelper(
           width,
-          model.millimetres ? width / 10 : 10,
+          squares <= 400 ? squares : 10,
           0xffffff,
           0xffffff,
         );

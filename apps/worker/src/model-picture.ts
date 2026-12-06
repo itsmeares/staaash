@@ -158,9 +158,11 @@ export function drawModel(scene: ModelScene) {
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  for (const { positions } of meshes) {
-    for (let i = 0; i < positions.length; i += 3) {
-      vertex(positions, i, v);
+  // Only corners that faces use: OBJ files can keep stray vertices.
+  for (const { positions, indices } of meshes) {
+    const count = indices ? indices.length : positions.length / 3;
+    for (let k = 0; k < count; k++) {
+      vertex(positions, (indices ? indices[k]! : k) * 3, v);
       const sx = v[0]! * right[0] + v[2]! * right[2];
       const sy = v[0]! * up[0] + v[1]! * up[1] + v[2]! * up[2];
       minX = Math.min(minX, sx);
