@@ -916,7 +916,10 @@ describe("the synced copy a file opens from", () => {
     ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
     db.close();
     const found = engine.syncedCopy("report-id", 1);
-    void engine.configure(configOf([{ ...pair, skipPaths: ["report.txt"] }]));
+    const configuring = engine.configure(
+      configOf([{ ...pair, skipPaths: ["report.txt"] }]),
+    );
     expect(await found).toBeNull();
+    await configuring;
   });
 });

@@ -658,6 +658,13 @@ const registerIpc = () => {
       await serial(async () => {
         await resetAccount();
         token = result.token;
+        // With the token, so nothing meanwhile sends it to the last server.
+        settings = {
+          ...settings,
+          serverUrl,
+          email: result.email,
+          userId: result.userId,
+        };
         avatarUrl = result.avatarUrl;
         await saveToken(token);
         // Before the settings, which start the engine unless versions clash.

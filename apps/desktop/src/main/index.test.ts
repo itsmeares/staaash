@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   reset: vi.fn(),
   openLink: vi.fn(),
+  saveToken: vi.fn(),
   appOn:
     vi.fn<(event: string, handler: (...args: unknown[]) => void) => void>(),
   userId: "first-user" as string | null,
@@ -95,7 +96,7 @@ vi.mock("./settings", () => ({
   }),
   loadToken: () => "first-token",
   saveSettings: mocks.saveSettings,
-  saveToken: vi.fn(),
+  saveToken: mocks.saveToken,
 }));
 vi.mock("./system", async (importOriginal) => ({
   foldersOverlap: (await importOriginal<typeof import("./system")>())
@@ -132,6 +133,7 @@ const deferredSession = () => {
 
 beforeEach(async () => {
   mocks.userId = "first-user";
+  mocks.saveToken.mockReset();
   vi.resetModules();
   vi.clearAllMocks();
   mocks.handlers.clear();
@@ -416,5 +418,36 @@ it("learns the account id of an older sign-in before opening a file", async () =
   await vi.waitFor(() => expect(mocks.openLink).toHaveBeenCalledWith(link));
   expect(mocks.saveSettings).toHaveBeenCalledWith(
     expect.objectContaining({ userId: "first-user" }),
+  );
+});
+
+it("never sends a new sign-in's token to the server signed in before", async () => {
+  await invoke<Promise<void>>("sign-out");
+  let saved!: () => void;
+  const held = new Promise<void>((done) => {
+    saved = done;
+  });
+  mocks.saveToken.mockImplementation(async (value: string | null) => {
+    if (value === "second-token") await held;
+  });
+  const connecting = invoke<Promise<unknown>>(
+    "connect",
+    "https://other.example.test",
+  );
+  await vi.waitFor(() =>
+    expect(mocks.saveToken).toHaveBeenCalledWith("second-token"),
+  );
+  void refresh();
+  saved();
+  await connecting;
+  expect(mocks.createApi).not.toHaveBeenCalledWith(
+    "https://drive.example.test",
+    "second-token",
+    expect.anything(),
+  );
+  expect(mocks.createApi).toHaveBeenCalledWith(
+    "https://other.example.test",
+    "second-token",
+    expect.anything(),
   );
 });
