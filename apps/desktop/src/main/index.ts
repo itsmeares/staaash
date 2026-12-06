@@ -131,6 +131,8 @@ const refreshProfile = () => {
         return;
       avatarUrl = session.user.avatarUrl;
       publish();
+      // Sign-ins from before the id was kept.
+      if (!settings.userId) void updateSettings({ userId: session.user.id });
     })
     // A cosmetic refresh must keep the last photo and leave sync alone offline.
     .catch(() => {})
@@ -303,11 +305,13 @@ const openFiles = new OpenFiles({
   serverUrl: () => settings.serverUrl,
   folder: openFilesDir,
   recordsFile: () =>
-    path.join(
-      app.getPath("userData"),
-      "open-files",
-      `${createHash("sha256").update(`${settings.serverUrl}\n${settings.email}`).digest("hex").slice(0, 16)}.json`,
-    ),
+    settings.serverUrl && settings.userId
+      ? path.join(
+          app.getPath("userData"),
+          "open-files",
+          `${createHash("sha256").update(`${settings.serverUrl}\n${settings.userId}`).digest("hex").slice(0, 16)}.json`,
+        )
+      : null,
   deviceName: () => settings.deviceName,
   findSynced,
   openPath: (file) => shell.openPath(file),
@@ -371,7 +375,12 @@ const resetAccount = async () => {
 
 const signedOut = async (message: string | null) => {
   await resetAccount();
-  await updateSettings({ email: null, pairs: [], setupSkipped: false });
+  await updateSettings({
+    email: null,
+    userId: null,
+    pairs: [],
+    setupSkipped: false,
+  });
   if (message) notify("Signed out", message);
   openMainWindow();
 };
@@ -638,6 +647,7 @@ const registerIpc = () => {
         await updateSettings({
           serverUrl,
           email: result.email,
+          userId: result.userId,
           pairs: [],
           setupSkipped: false,
         });

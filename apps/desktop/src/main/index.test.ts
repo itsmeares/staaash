@@ -69,6 +69,7 @@ vi.mock("./settings", () => ({
   loadSettings: (): Settings => ({
     serverUrl: "https://drive.example.test",
     email: "first@example.test",
+    userId: "first-user",
     deviceName: "Test computer",
     pairs: [],
     ignore: [],
@@ -131,6 +132,7 @@ beforeEach(async () => {
   mocks.signIn.mockResolvedValue({
     token: "second-token",
     email: "second@example.test",
+    userId: "second-user",
     avatarUrl: "photo-b",
   });
   const { utilityProcess } = await import("electron");

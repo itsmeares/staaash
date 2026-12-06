@@ -51,6 +51,7 @@ export async function showDesktop(page: Page) {
         settings: {
           serverUrl: "https://drive.devries.home",
           email: "jesse@devries.home",
+          userId: "jesse",
           deviceName: "Jesse's laptop",
           pairs: [
             pair("renovation", "Home renovation", "Home renovation"),

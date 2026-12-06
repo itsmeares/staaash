@@ -91,8 +91,11 @@ export type OpenFilesDeps = {
   api: (signal?: AbortSignal) => Api | null;
   serverUrl: () => string | null;
   folder: () => string;
-  /** One per account, so unsent saves wait for that account to sign in again. */
-  recordsFile: () => string;
+  /**
+   * One per account, so unsent saves wait for that account to sign in again.
+   * Null until the account is known.
+   */
+  recordsFile: () => string | null;
   deviceName: () => string;
   /** The synced copy of the file at this revision in a two-way folder. */
   findSynced: (fileId: string, rev: number) => Promise<string | null>;
@@ -129,7 +132,10 @@ const gone = async (record: OpenRecord) =>
   (await stat(record.path).then(
     () => false,
     (error: NodeJS.ErrnoException) => error.code === "ENOENT",
-  )) && (await dirIdentity(path.dirname(record.path))) === record.folder;
+  )) &&
+  // An identity that couldn't be read on either side keeps the record.
+  record.folder !== null &&
+  (await dirIdentity(path.dirname(record.path))) === record.folder;
 
 type Details = {
   id?: string;
@@ -219,6 +225,12 @@ export class OpenFiles {
 
   private load() {
     const file = this.deps.recordsFile();
+    if (!file)
+      return Promise.reject(
+        new Error(
+          "Staaash Desktop is still finding your account. Try again in a moment.",
+        ),
+      );
     this.loaded ??= readFile(file, "utf8").then(
       async (text) => {
         let records: OpenRecord[];
@@ -256,6 +268,8 @@ export class OpenFiles {
   /** Written one at a time, through a temporary file, so a crash never leaves half a list. */
   private persist() {
     const file = this.deps.recordsFile();
+    // Only after a load, which needs the account; nothing to write without it.
+    if (!file) return Promise.resolve();
     const text = JSON.stringify([...this.records.values()]);
     const run = this.writing.then(async () => {
       await mkdir(path.dirname(file), { recursive: true });
@@ -606,7 +620,8 @@ export class OpenFiles {
           true,
         );
       }
-      if (isApiError(error, 404))
+      // A device sees Locked as missing; a LOCKED answer means the same.
+      if (isApiError(error, 404) || isApiError(error, 403, "LOCKED"))
         return this.saveAgain(api, record, body, checksum, info);
       throw error;
     }

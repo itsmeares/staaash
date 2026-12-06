@@ -35,6 +35,8 @@ export type Settings = {
   serverUrl: string | null;
   /** The signed-in account, for display. */
   email: string | null;
+  /** The signed-in account's id, which an email change keeps. */
+  userId: string | null;
   deviceName: string;
   pairs: SyncPair[];
   /** Extra ignore patterns; `*` and `?` match within one name. */

@@ -153,7 +153,8 @@ const make = () =>
     api: () => server.api,
     serverUrl: () => SERVER,
     folder: () => folder,
-    recordsFile: () => path.join(dir, "records", `${account}.json`),
+    recordsFile: () =>
+      account ? path.join(dir, "records", `${account}.json`) : null,
     deviceName: () => "Laptop",
     findSynced: async () => synced,
     openPath: async (file) => {
@@ -451,6 +452,20 @@ describe("saving when the server changed", () => {
     expect((await files.info()).unsent).toBe(1);
   });
 
+  it("treats a Locked answer to a save like a move into Locked", async () => {
+    await files.openLink(link("f1"));
+    server.files.get("f1")!.locked = true;
+    const save = server.api.saveContent;
+    server.api.saveContent = async () => {
+      throw new ApiError(403, "Locked is closed.", "LOCKED");
+    };
+    await edit(opened[0], "secret");
+    await files.sweep();
+    server.api.saveContent = save;
+    expect(notes).toContain("Moved into Locked");
+    expect(server.files.size).toBe(1);
+  });
+
   it("resends a save whose answer was lost with the same key", async () => {
     await files.openLink(link("f1"));
     await edit(opened[0], "mine");
@@ -559,6 +574,25 @@ describe("cleanup", () => {
     server.setOffline(false);
     await files.sweep();
     expect(server.files.get("f1")?.body).toBe("mine");
+  });
+
+  it("keeps a copy whose folder couldn't be told apart when it was saved", async () => {
+    await files.openLink(link("f1"));
+    files.stop();
+    const records = path.join(dir, "records", "me.json");
+    const [record] = JSON.parse(await readFile(records, "utf8"));
+    await writeFile(records, JSON.stringify([{ ...record, folder: null }]));
+    await rm(path.join(dir, "Open files"), { recursive: true });
+    files = make();
+    await files.start();
+    expect(JSON.parse(await readFile(records, "utf8"))).toHaveLength(1);
+  });
+
+  it("opens nothing until the account is known", async () => {
+    account = "";
+    await files.openLink(link("f1"));
+    expect(opened).toEqual([]);
+    expect(bodies.at(-1)).toContain("still finding your account");
   });
 
   it("keeps track of copies on a folder that went away for a while", async () => {

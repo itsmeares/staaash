@@ -12,6 +12,7 @@ const GB = 1024 ** 3;
 const defaults = (): Settings => ({
   serverUrl: null,
   email: null,
+  userId: null,
   deviceName: os.hostname().replace(/\.local$/, "") || "My computer",
   pairs: [],
   ignore: [],

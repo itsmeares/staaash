@@ -68,7 +68,9 @@ export const signInWithBrowser = async (
     const body = (await response.json().catch(() => null)) as {
       token?: string;
       error?: string;
-      session?: { user: { email: string; avatarUrl: string | null } };
+      session?: {
+        user: { id: string; email: string; avatarUrl: string | null };
+      };
     } | null;
     if (!response.ok || !body?.token || !body.session) {
       throw new Error(body?.error ?? "Sign-in failed. Try again.");
@@ -76,6 +78,7 @@ export const signInWithBrowser = async (
     return {
       token: body.token,
       email: body.session.user.email,
+      userId: body.session.user.id,
       avatarUrl: body.session.user.avatarUrl,
     };
   } finally {
