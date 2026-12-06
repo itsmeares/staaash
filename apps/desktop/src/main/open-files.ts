@@ -5,6 +5,7 @@ import {
   link,
   mkdir,
   readFile,
+  readdir,
   rename,
   rm,
   stat,
@@ -191,6 +192,8 @@ export class OpenFiles {
   private opening: Promise<void> = Promise.resolve();
   /** Between a sign-out and the next start, so no open lands in the wrong account. */
   private closed = false;
+  /** Ends this account's requests at sign-out, so a server that hangs can't hold it up. */
+  private session = new AbortController();
   private watchers = new Map<string, FSWatcher>();
   private timers = new Map<string, NodeJS.Timeout>();
   private sweeper: NodeJS.Timeout | null = null;
@@ -209,6 +212,7 @@ export class OpenFiles {
   /** Loads the records, watches the copies and sends saves made while the app was closed. */
   start() {
     this.closed = false;
+    if (this.session.signal.aborted) this.session = new AbortController();
     this.sweeper ??= setInterval(() => void this.sweep(), SWEEP_MS);
     this.sweeper.unref?.();
     return this.sweep();
@@ -297,6 +301,14 @@ export class OpenFiles {
     return this.opening;
   }
 
+  private signal(ms: number) {
+    return AbortSignal.any([AbortSignal.timeout(ms), this.session.signal]);
+  }
+
+  private api(ms: number) {
+    return this.closed ? null : this.deps.api(this.signal(ms));
+  }
+
   private problem(error: unknown) {
     if (error instanceof SignedOutError)
       return "This device was signed out. Sign in again, then open the file from Staaash again.";
@@ -309,9 +321,7 @@ export class OpenFiles {
   private async open(link: string) {
     const parsed = parseOpenLink(link);
     if (!parsed) throw new Error("That link isn't a Staaash file link.");
-    const api = this.closed
-      ? null
-      : this.deps.api(AbortSignal.timeout(ANSWER_MS));
+    const api = this.api(ANSWER_MS);
     const serverUrl = this.deps.serverUrl();
     if (!api || !serverUrl)
       throw new Error("Sign in to Staaash Desktop, then open the file again.");
@@ -365,7 +375,8 @@ export class OpenFiles {
           known,
           async () => (await this.clean(known)) && this.remove(known),
         ));
-      if (!replaced) {
+      // Not when the sweep put it in the trash meanwhile.
+      if (!replaced && this.records.get(known.path) === known) {
         // Open again now, so the week before cleanup starts over.
         known.usedAt = this.now();
         await this.persist();
@@ -377,8 +388,8 @@ export class OpenFiles {
     return target;
   }
 
-  /** `name` in the open files folder, numbered when another file has it or it is `avoid`. */
-  private async freePath(name: string, avoid?: string) {
+  /** `name` in the open files folder, numbered when another file has it or it is in `avoid`. */
+  private async freePath(name: string, avoid: Set<string>) {
     const folder = this.deps.folder();
     const ext = path.extname(name);
     const stem = name.slice(0, name.length - ext.length);
@@ -388,7 +399,7 @@ export class OpenFiles {
         n === 1 ? name : `${stem} (${n})${ext}`,
       );
       if (
-        candidate !== avoid &&
+        !avoid.has(candidate) &&
         !this.records.has(candidate) &&
         !(await exists(candidate))
       )
@@ -408,7 +419,7 @@ export class OpenFiles {
       modifiedAt: null,
       throttle: new Throttle(null),
       onBytes: () => {},
-      signal: AbortSignal.timeout(TRANSFER_MS),
+      signal: this.signal(TRANSFER_MS),
     });
     let placed: Awaited<ReturnType<typeof this.placeNew>>;
     try {
@@ -441,12 +452,15 @@ export class OpenFiles {
     // Taken before the copy appears, so a save right after it reads as a change.
     const info = await stat(temp);
     let links = true;
+    // A dangling link reads as free, then turns out taken.
+    const taken = new Set(avoid ? [avoid] : []);
     for (;;) {
-      const target = await this.freePath(name, avoid);
+      const target = await this.freePath(name, taken);
       const result = await publish(temp, target, links);
       if (result === "placed")
         return { target, info: links ? info : { size: -1, mtimeMs: -1 } };
       if (result === "no links") links = false;
+      else taken.add(target);
     }
   }
 
@@ -516,6 +530,8 @@ export class OpenFiles {
 
   private async send(record: OpenRecord) {
     if (this.records.get(record.path) !== record) return false;
+    // Taken before any wait, so a save never goes out as the next account.
+    const api = this.api(TRANSFER_MS);
     const info = await stat(record.path).catch(() => null);
     if (!info) {
       // Deleted here: nothing left to send, and nothing to keep track of.
@@ -544,9 +560,7 @@ export class OpenFiles {
       await this.persist();
       return true;
     }
-    if (record.lockedAway) return false;
-    const api = this.deps.api(AbortSignal.timeout(TRANSFER_MS));
-    if (!api) return false;
+    if (record.lockedAway || !api) return false;
     return this.save(api, record, body, checksum, info);
   }
 
@@ -591,6 +605,12 @@ export class OpenFiles {
     info: { size: number; mtimeMs: number },
     retried = false,
   ): Promise<boolean> {
+    // A clash copy already chosen is sent again as it was, even if the file
+    // was deleted since, so its key never meets another request.
+    if (record.pending?.copy) {
+      await this.keepBoth(api, record, body, checksum, info, undefined);
+      return true;
+    }
     try {
       const saved = await api.saveContent(record.fileId, record.rev, body, key);
       this.matched(record, saved, checksum, info);
@@ -764,18 +784,24 @@ export class OpenFiles {
         if (target.folderId === null || !isApiError(error, 404)) throw error;
         return null;
       });
-    // Its folder went too.
-    if (!copy)
-      return this.upload(api, record, body, checksum, info, {
-        ...target,
-        folderId: null,
-      });
+    // Its folder went too. A clash copy then stays headed to Files on a
+    // retry, under the same key, even if the folder comes back.
+    if (!copy) {
+      const files = { ...target, folderId: null };
+      if (record.pending?.copy) {
+        record.pending.copy = files;
+        await this.persist();
+      }
+      return this.upload(api, record, body, checksum, info, files);
+    }
     this.matched(record, copy, checksum, info);
     return copy;
   }
 
   private failed(record: OpenRecord, error: unknown) {
     this.deps.log("saving an open file", error);
+    // Signed out meanwhile: the sign-out says what stayed unsent.
+    if (this.closed) return;
     const kind = error instanceof ApiError ? String(error.status) : "offline";
     const key = `${record.path}:${kind}`;
     if (this.warned.has(key)) return;
@@ -800,7 +826,7 @@ export class OpenFiles {
 
   /** Deletes every copy the server already has. Copies with unsent changes stay. */
   async clear() {
-    if (!(await this.ready())) return this.info();
+    if (this.closed || !(await this.ready())) return this.info();
     for (const record of Array.from(this.records.values()))
       await this.removeIfSent(record, () => true);
     return this.info();
@@ -823,12 +849,36 @@ export class OpenFiles {
     return folder;
   }
 
-  /** Folders holding copies, which a synced folder must stay out of. Fails when the list can't be read. */
+  /**
+   * Folders holding copies of any account on this computer, which a synced
+   * folder must stay out of: another account's unsent copies stay where they
+   * are. Fails when a list can't be read.
+   */
   async folders() {
     await this.load();
+    const own = this.deps.recordsFile();
+    const copies = [...this.records.keys()];
+    const dir = own && path.dirname(own);
+    const names = dir
+      ? await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return [];
+          throw error;
+        })
+      : [];
+    for (const name of names) {
+      const file = path.join(dir!, name);
+      if (!name.endsWith(".json") || file === own) continue;
+      const text = await readFile(file, "utf8");
+      try {
+        copies.push(...(JSON.parse(text) as OpenRecord[]).map((r) => r.path));
+      } catch (error) {
+        // Its own account can't use it either, and sets it aside on load.
+        this.deps.log("reading open files", error);
+      }
+    }
     return [
       this.deps.folder(),
-      ...new Set([...this.records.keys()].map((file) => path.dirname(file))),
+      ...new Set(copies.map((file) => path.dirname(file))),
     ];
   }
 
@@ -906,6 +956,8 @@ export class OpenFiles {
    */
   async reset() {
     this.closed = true;
+    // A save cut off here keeps its key, and resends with it at the next sign-in.
+    this.session.abort();
     this.stop();
     // An open already under way finishes in this account first.
     await this.opening;

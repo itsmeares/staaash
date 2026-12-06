@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => ({
   engine: null as EventEmitter | null,
   start: vi.fn(),
   reset: vi.fn(),
+  openLink: vi.fn(),
+  appOn:
+    vi.fn<(event: string, handler: (...args: unknown[]) => void) => void>(),
+  userId: "first-user" as string | null,
   folders: vi.fn(),
   menuEntry: vi.fn(),
   openFiles: null as {
@@ -31,7 +35,7 @@ vi.mock("node:fs/promises", () => ({
 vi.mock("electron", () => ({
   app: {
     requestSingleInstanceLock: () => true,
-    on: vi.fn(),
+    on: mocks.appOn,
     whenReady: () => mocks.ready,
     getPath: () => "/unused-test-data",
     getVersion: () => "2.0.0",
@@ -60,7 +64,7 @@ vi.mock("./open-files", () => ({
     }
     start = mocks.start;
     reset = mocks.reset;
-    openLink = vi.fn();
+    openLink = mocks.openLink;
     folders = mocks.folders;
   },
 }));
@@ -73,7 +77,7 @@ vi.mock("./settings", () => ({
   loadSettings: (): Settings => ({
     serverUrl: "https://drive.example.test",
     email: "first@example.test",
-    userId: "first-user",
+    userId: mocks.userId,
     deviceName: "Test computer",
     pairs: [],
     ignore: [],
@@ -127,6 +131,7 @@ const deferredSession = () => {
 };
 
 beforeEach(async () => {
+  mocks.userId = "first-user";
   vi.resetModules();
   vi.clearAllMocks();
   mocks.handlers.clear();
@@ -389,4 +394,27 @@ it("leaves opened files closed after a sign-out during startup", async () => {
   await signingOut;
   await new Promise((done) => setTimeout(done, 10));
   expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it("learns the account id of an older sign-in before opening a file", async () => {
+  mocks.userId = null;
+  vi.resetModules();
+  mocks.handlers.clear();
+  mocks.appOn.mockClear();
+  await import("./index");
+  await vi.waitFor(() => expect(mocks.menuEntry).toHaveBeenCalledTimes(2));
+  mocks.saveSettings.mockClear();
+  mocks.session.mockResolvedValue({
+    user: { avatarUrl: null, id: "first-user" },
+  });
+  const [, secondInstance] = mocks.appOn.mock.calls.find(
+    ([event]) => event === "second-instance",
+  )!;
+  const link =
+    "staaash://open?server=https%3A%2F%2Fdrive.example.test&ticket=t";
+  secondInstance({}, ["staaash", link]);
+  await vi.waitFor(() => expect(mocks.openLink).toHaveBeenCalledWith(link));
+  expect(mocks.saveSettings).toHaveBeenCalledWith(
+    expect.objectContaining({ userId: "first-user" }),
+  );
 });

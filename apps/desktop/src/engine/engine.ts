@@ -290,7 +290,11 @@ export class SyncEngine {
       const pair = pairs.find((each) => each.id === base.pairId);
       if (pair?.mode !== "two-way" || base.rev !== rev) continue;
       // Skipped since the last pass, so sync would ignore its saves.
-      if (leftOutPath(base.rel, pair, ignore)) continue;
+      if (
+        leftOutPath(base.rel, pair, ignore) ||
+        covered(pathKey(base.rel), hiddenOnServer(this.tree, pair, ignore))
+      )
+        continue;
       // Deleted, moved or replaced by a folder before sync caught up, on an
       // unplugged drive, or behind a link the scan never follows.
       const entry = await entryAt(pair.localPath, base.rel).catch(() => null);

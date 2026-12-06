@@ -857,6 +857,24 @@ describe("unfinished uploads", () => {
 });
 
 describe("the synced copy a file opens from", () => {
+  it("is not one under a server folder the pair leaves out", async () => {
+    const pair = {
+      ...pairOf("b"),
+      skipFolders: [{ id: "docs", label: "docs" }],
+    } as SyncPair;
+    await syncOnce([pair]);
+    mkdirSync(path.join(pair.localPath, "docs"));
+    const file = path.join(pair.localPath, "docs", "report.txt");
+    writeFileSync(file, "hello");
+    const stats = statSync(file, { bigint: true });
+    const db = new DatabaseSync(path.join(root, "data", "sync.db"));
+    db.prepare(
+      "INSERT INTO base VALUES ('b', 'docs/report.txt', 'file', 'report-id', 1, 'c', ?, ?, ?)",
+    ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
+    db.close();
+    expect(await engine.syncedCopy("report-id", 1)).toBeNull();
+  });
+
   it.skipIf(process.platform === "win32")(
     "is not one reached through a link",
     async () => {

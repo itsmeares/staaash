@@ -131,8 +131,17 @@ const refreshProfile = () => {
         return;
       avatarUrl = session.user.avatarUrl;
       publish();
-      // Sign-ins from before the id was kept.
-      if (!settings.userId) void updateSettings({ userId: session.user.id });
+      // Sign-ins from before the id was kept. In turn with account changes,
+      // and checked again there, so it never lands on the next account.
+      if (!settings.userId)
+        return serial(async () => {
+          if (
+            revision === accountRevision &&
+            deviceToken === token &&
+            !settings.userId
+          )
+            await updateSettings({ userId: session.user.id });
+        });
     })
     // A cosmetic refresh must keep the last photo and leave sync alone offline.
     .catch(() => {})
@@ -331,7 +340,11 @@ const openLink = (link: string) => {
     openMainWindow();
     return;
   }
-  void openFiles.openLink(link);
+  // Sign-ins from before the id was kept learn it first; offline, the open
+  // says to try again, and the next one asks again.
+  void (settings.userId ? Promise.resolve() : refreshProfile()).then(() =>
+    openFiles.openLink(link),
+  );
 };
 
 let queue: Promise<unknown> = Promise.resolve();

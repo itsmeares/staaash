@@ -7,6 +7,7 @@ import {
   rename,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -147,10 +148,14 @@ let files: OpenFiles;
 let account: string;
 let edits: number;
 let folder: string;
+let lastSignal: AbortSignal | undefined;
 
 const make = () =>
   new OpenFiles({
-    api: () => server.api,
+    api: (signal) => {
+      lastSignal = signal;
+      return server.api;
+    },
     serverUrl: () => SERVER,
     folder: () => folder,
     recordsFile: () =>
@@ -367,6 +372,49 @@ describe("saving when the server changed", () => {
     expect((await files.info()).unsent).toBe(0);
   });
 
+  it("resends a clash copy whose answer was lost after the file was deleted", async () => {
+    await files.openLink(link("f1"));
+    Object.assign(server.files.get("f1")!, { rev: 9, body: "theirs" });
+    await edit(opened[0], "mine");
+    const upload = server.api.uploadSmall;
+    server.api.uploadSmall = async (...args) => {
+      await upload(...args);
+      throw new TypeError("fetch failed");
+    };
+    await files.sweep();
+    server.api.uploadSmall = upload;
+    server.files.delete("f1");
+    await files.sweep();
+    expect([...server.files.values()].map((each) => each.body)).toEqual([
+      "mine",
+    ]);
+    expect((await files.info()).unsent).toBe(0);
+  });
+
+  it("keeps a clash copy headed to Files after its folder comes back", async () => {
+    await files.openLink(link("f1"));
+    Object.assign(server.files.get("f1")!, {
+      rev: 9,
+      body: "theirs",
+      folderId: "archive",
+    });
+    await edit(opened[0], "mine");
+    const upload = server.api.uploadSmall;
+    server.api.uploadSmall = async (...args) => {
+      await upload(...args);
+      throw new TypeError("fetch failed");
+    };
+    await files.sweep();
+    server.api.uploadSmall = upload;
+    server.folders.add("archive");
+    await files.sweep();
+    const copies = [...server.files.values()].filter(
+      (each) => each.id !== "f1",
+    );
+    expect(copies.map((each) => each.folderId)).toEqual(["root"]);
+    expect((await files.info()).unsent).toBe(0);
+  });
+
   it("puts a clash copy in the folder the file is in now", async () => {
     await files.openLink(link("f1"));
     Object.assign(server.files.get("f1")!, {
@@ -499,6 +547,52 @@ describe("cleanup", () => {
     await rm(path.join(dir, "Open files", ".~lock.report.docx#"));
     await files.sweep();
     expect(await readdir(path.dirname(copy))).toEqual([]);
+  });
+
+  it("downloads again when the week's cleanup takes the copy being opened", async () => {
+    await files.openLink(link("f1"));
+    now += KEEP_SAVED_MS * 2;
+    await Promise.all([files.sweep(), files.openLink(link("f1"))]);
+    expect(await exists(opened.at(-1)!)).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "takes the next name after a link that points nowhere",
+    async () => {
+      await mkdir(folder, { recursive: true });
+      await symlink(
+        path.join(dir, "nowhere"),
+        path.join(folder, "report.docx"),
+      );
+      await files.openLink(link("f1"));
+      expect(path.basename(opened[0])).toBe("report (2).docx");
+    },
+  );
+
+  it("doesn't wait for a save the server never answers to sign out", async () => {
+    await files.openLink(link("f1"));
+    await edit(opened[0], "mine");
+    const save = server.api.saveContent;
+    let asked!: () => void;
+    const saving = new Promise<void>((done) => {
+      asked = done;
+    });
+    server.api.saveContent = () => {
+      const signal = lastSignal!;
+      asked();
+      return new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason)),
+      );
+    };
+    const sweeping = files.sweep();
+    await saving;
+    await files.reset();
+    await sweeping;
+    expect(notes).toEqual(["Some opened files weren't saved to Staaash"]);
+
+    server.api.saveContent = save;
+    await files.start();
+    expect(server.files.get("f1")?.body).toBe("mine");
   });
 
   it("starts the week over when a copy is opened again", async () => {
@@ -670,6 +764,16 @@ describe("cleanup", () => {
     folder = path.join(dir, "Moved");
     files = make();
     expect(await files.folders()).toEqual([folder, first]);
+  });
+
+  it("lists the folders with copies another account kept here", async () => {
+    await mkdir(path.join(dir, "records"), { recursive: true });
+    const elsewhere = path.join(dir, "Elsewhere");
+    await writeFile(
+      path.join(dir, "records", "them.json"),
+      JSON.stringify([{ path: path.join(elsewhere, "notes.txt") }]),
+    );
+    expect(await files.folders()).toEqual([folder, elsewhere]);
   });
 
   it("fails to list the folders with copies while the list can't be read", async () => {
