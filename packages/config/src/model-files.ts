@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, unzipSync, type UnzipFileInfo } from "fflate";
 
 /**
  * Readers for 3D print files, shared by the web viewer and the worker that
@@ -579,8 +579,20 @@ function relationTarget(rels: Uint8Array | undefined, type: string) {
 
 /** The picture a slicer saved in a 3MF file, or null. */
 export function read3mfPicture(bytes: Uint8Array) {
+  // The sizes come from the file, and repeated names each pass a cap per
+  // entry, so everything unpacked here shares one budget.
+  let unpacked = 0;
+  const fits = (file: UnzipFileInfo) => {
+    if (
+      file.originalSize > MAX_PICTURE_BYTES ||
+      unpacked + file.originalSize > MAX_PICTURE_BYTES * 4
+    )
+      return false;
+    unpacked += file.originalSize;
+    return true;
+  };
   const target = relationTarget(
-    unzipSync(bytes, { filter: (f) => f.name === "_rels/.rels" })[
+    unzipSync(bytes, { filter: (f) => f.name === "_rels/.rels" && fits(f) })[
       "_rels/.rels"
     ],
     "metadata/thumbnail",
@@ -589,9 +601,7 @@ export function read3mfPicture(bytes: Uint8Array) {
     .filter(Boolean)
     .map((path) => zipPath(path!).toLowerCase());
   const files = unzipSync(bytes, {
-    filter: (f) =>
-      wanted.includes(f.name.toLowerCase()) &&
-      f.originalSize <= MAX_PICTURE_BYTES,
+    filter: (f) => wanted.includes(f.name.toLowerCase()) && fits(f),
   });
   for (const path of wanted) {
     const entry = Object.entries(files).find(

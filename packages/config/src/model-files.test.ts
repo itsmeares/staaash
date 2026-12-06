@@ -314,6 +314,15 @@ describe("read3mf", () => {
 
     expect(read3mfPicture(bytes)).toEqual({ bytes: png, type: "image/png" });
     expect(read3mfPicture(pack({ "3D/3dmodel.model": model("") }))).toBeNull();
+
+    // A size the file claims past the limit is never unpacked.
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i + 4 <= bytes.length; i++) {
+      if (view.getUint32(i, true) === 0x02014b50) {
+        view.setUint32(i + 24, 0x7fffffff, true);
+      }
+    }
+    expect(read3mfPicture(bytes)).toBeNull();
   });
 });
 
