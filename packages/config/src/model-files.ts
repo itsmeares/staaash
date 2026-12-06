@@ -762,7 +762,10 @@ export function checkGlbSize(bytes: Uint8Array) {
   // fallow-ignore-next-line complexity
   const visit = (nodeIndex: number, depth: number) => {
     const node = gltf.nodes?.[nodeIndex];
-    if (!node || depth > 64) return;
+    if (!node) return;
+    // Skipping deeper nodes would hide them from the limits; three.js
+    // still loads them.
+    if (depth > 64) throw new Error("This GLB file nests nodes too deeply.");
     budget.place();
     for (const primitive of gltf.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
       const accessor =
@@ -842,7 +845,10 @@ export function readGlb(bytes: Uint8Array): ModelScene {
   // fallow-ignore-next-line complexity
   const visit = (nodeIndex: number, parent: Transform, depth: number) => {
     const node = gltf.nodes?.[nodeIndex];
-    if (!node || depth > 64) return;
+    if (!node) return;
+    // Skipping deeper nodes would hide them from the limits; three.js
+    // still loads them.
+    if (depth > 64) throw new Error("This GLB file nests nodes too deeply.");
     budget.place();
     // The card picture would show one copy where the viewer shows them all.
     if (node.extensions?.EXT_mesh_gpu_instancing) {

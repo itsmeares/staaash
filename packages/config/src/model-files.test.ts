@@ -433,6 +433,16 @@ describe("readGlb", () => {
     expect(() => readGlb(glb(shared, bin))).toThrow("too many parts");
   });
 
+  it("refuses nodes nested past what it checks", () => {
+    // A mesh 70 nodes deep would otherwise skip the triangle limit.
+    const deep = gltf({});
+    deep.nodes = Array.from({ length: 70 }, (_, i) =>
+      i < 69 ? { children: [i + 1] } : { mesh: 0, translation: [0, 0, 0] },
+    ) as typeof deep.nodes;
+    expect(() => checkGlbSize(glb(deep, bin))).toThrow("too deeply");
+    expect(() => readGlb(glb(deep, bin))).toThrow("too deeply");
+  });
+
   it("refuses buffers it would read as noise", () => {
     const meshopt = gltf({});
     Object.assign(meshopt.bufferViews[0]!, {
