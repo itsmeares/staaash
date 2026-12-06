@@ -51,7 +51,11 @@ export function owned<T extends File | Folder>(state: State, item: T) {
 export function destination(state: State, id: string) {
   const folder = owned(state, folderOf(state, id));
   if (isDeleted(state, folder))
-    throw new PreviewError(409, "Choose a folder outside Trash.");
+    throw new PreviewError(
+      404,
+      "That folder does not exist.",
+      "FOLDER_NOT_FOUND",
+    );
   return folder;
 }
 function availableName(

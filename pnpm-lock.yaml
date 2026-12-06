@@ -337,12 +337,6 @@ importers:
 
   apps/web:
     dependencies:
-      '@codemirror/commands':
-        specifier: ^6.11.2
-        version: 6.11.2
-      '@codemirror/merge':
-        specifier: ^6.13.0
-        version: 6.13.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -350,6 +344,12 @@ importers:
       '@axe-core/playwright':
         specifier: ^4.14.1
         version: 4.14.1(playwright-core@1.65.1)
+      '@codemirror/commands':
+        specifier: ^6.11.2
+        version: 6.11.2
+      '@codemirror/merge':
+        specifier: ^6.13.0
+        version: 6.13.0
       '@codemirror/search':
         specifier: ^6.7.3
         version: 6.7.3

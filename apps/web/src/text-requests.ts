@@ -56,7 +56,11 @@ export type SaveResult =
   | { kind: "saved"; file: SavedFile }
   | { kind: "changed"; folderId: string | null }
   | { kind: "gone" }
-  | { kind: "failed"; message: string };
+  /** lost: the answer never came, so the save may have happened. */
+  | { kind: "failed"; message: string; lost?: boolean };
+
+/** One save as sent. The same key and text sent again get the same answer. */
+export type SaveAttempt = { key: string; revision: number; text: string };
 
 /**
  * Replaces the file's content, only if it is still at `revision`. Its old
@@ -64,8 +68,7 @@ export type SaveResult =
  */
 export async function saveText(
   fileId: string,
-  revision: number,
-  text: string,
+  { key, revision, text }: SaveAttempt,
 ): Promise<SaveResult> {
   let response: Response;
   try {
@@ -76,13 +79,17 @@ export async function saveText(
         headers: {
           Accept: "application/json",
           "Content-Type": "application/octet-stream",
-          "Idempotency-Key": randomClientId(),
+          "Idempotency-Key": key,
         },
         body: new TextEncoder().encode(text),
       },
     );
   } catch {
-    return { kind: "failed", message: "Couldn't reach the server. Try again." };
+    return {
+      kind: "failed",
+      message: "Couldn't reach the server. Try again.",
+      lost: true,
+    };
   }
   if (response.ok) {
     const saved = (await response.json().catch(() => null)) as {
@@ -93,6 +100,7 @@ export async function saveText(
       return {
         kind: "failed",
         message: "The file couldn't be saved. Try again.",
+        lost: true,
       };
     return { kind: "saved", file: saved.file };
   }
@@ -148,9 +156,19 @@ export async function uploadText({
     if (made) return made;
   }
   const failure = await readFailure(response);
-  throw new Error(
+  throw new UploadTextError(
     failure.code === "FILE_NAME_CONFLICT"
       ? "That name is already taken here."
       : (failure.error ?? "The file couldn't be made. Try again."),
+    failure.code,
   );
+}
+
+export class UploadTextError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
 }

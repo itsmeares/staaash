@@ -30,7 +30,9 @@ import {
   readTextToEdit,
   saveText,
   uploadText,
+  UploadTextError,
   type EditStart,
+  type SaveAttempt,
   type SaveResult,
   type TextEditOptions,
 } from "./text-requests";
@@ -46,8 +48,9 @@ type Conflict = {
   /** A new compare mounts for each new saved text. */
   key: number;
   mine: string;
-  /** Null when the file went to Trash or away. */
+  /** Null when the file went to Trash or away, or can't be opened now. */
   theirs: { revision: number; text: string } | null;
+  gone: boolean;
   folderId: string | null;
 };
 
@@ -430,6 +433,31 @@ function useSave({
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [conflict, setConflict] = useState(initialConflict);
+  // A save whose answer never came: it may have landed.
+  const lost = useRef<SaveAttempt | null>(null);
+
+  /**
+   * Saves `text` over `revision`. When the file changed, a lost save may be
+   * the change: sent again with its key, it answers as it did, and only a
+   * change made elsewhere opens the compare.
+   */
+  const send = async (text: string, revision: number): Promise<SaveResult> => {
+    const attempt = { key: randomClientId(), revision, text };
+    const result = await saveText(fileId, attempt);
+    const earlier = lost.current;
+    if (result.kind === "changed" && earlier?.revision === revision) {
+      const replay = await saveText(fileId, earlier);
+      if (replay.kind === "changed") lost.current = null;
+      if (replay.kind === "saved") {
+        lost.current = null;
+        if (text === earlier.text) return replay;
+        return send(text, replay.file.storageRevision ?? revision + 1);
+      }
+    }
+    if (result.kind === "saved") lost.current = null;
+    if (result.kind === "failed" && result.lost) lost.current = attempt;
+    return result;
+  };
 
   /**
    * Reads the saved file, then shows it beside the person's text. The text is
@@ -443,6 +471,7 @@ function useSave({
         key: (last?.key ?? 0) + 1,
         mine: mine(),
         theirs: "text" in read ? read : null,
+        gone: "gone" in read,
         folderId: target,
       }));
     } catch {
@@ -461,7 +490,7 @@ function useSave({
     current.changes = null;
     current.saving = true;
     setSaving(true);
-    const result = await saveText(fileId, current.revision, text);
+    const result = await send(text, current.revision);
     if (result.kind !== "saved") {
       current.saving = false;
       setSaving(false);
@@ -497,6 +526,7 @@ function useSave({
     setConflict,
     openConflict,
     save,
+    send,
   };
 }
 
@@ -504,17 +534,17 @@ function useSave({
 function useConflictActions({
   saver,
   edits,
-  fileId,
   name,
   mimeType,
+  locked,
   onSaved,
   onExit,
 }: {
   saver: ReturnType<typeof useSave>;
   edits: EditSessionState;
-  fileId: string;
   name: string;
   mimeType: string;
+  locked: boolean;
   onSaved: TextEditOptions["onSaved"];
   onExit: () => void;
 }) {
@@ -543,7 +573,7 @@ function useConflictActions({
       const mine = compare.current?.mine();
       const theirs = conflict?.theirs;
       if (mine === undefined || !theirs) return;
-      const result = await saveText(fileId, theirs.revision, mine);
+      const result = await saver.send(mine, theirs.revision);
       if (result.kind === "failed") return void toast.error(result.message);
       if (result.kind !== "saved")
         return saver.openConflict(
@@ -562,17 +592,34 @@ function useConflictActions({
       if (!conflict) return;
       // With the file gone there is no compare, only the text kept for it.
       const mine = compare.current?.mine() ?? conflict.mine;
-      try {
-        const copy = await uploadText({
-          folderId: conflict.folderId,
+      const copyTo = (folderId: string | null) =>
+        uploadText({
+          folderId,
           name,
           text: mine,
           mimeType,
           conflict: "safeRename",
         });
+      try {
+        let copy;
+        let inFiles = false;
+        try {
+          copy = await copyTo(conflict.folderId);
+        } catch (error) {
+          // Its folder went to Trash too: the top of Files takes the copy.
+          // Locked's stays in Locked, and the text on screen can be copied.
+          const folderGone =
+            error instanceof UploadTextError &&
+            error.code === "FOLDER_NOT_FOUND";
+          if (!folderGone || locked || conflict.folderId === null) throw error;
+          copy = await copyTo(null);
+          inFiles = true;
+        }
         await edits.dropStored();
         edits.markDirty(false);
-        toast.success(`Saved as ${copy.name}`);
+        toast.success(
+          inFiles ? `Saved as ${copy.name} in Files` : `Saved as ${copy.name}`,
+        );
         onSaved(copy);
         onExit();
       } catch (error) {
@@ -669,6 +716,7 @@ const conflictFrom = (
         key: 0,
         mine: opening.text,
         theirs: { revision: start.revision, text: start.base },
+        gone: false,
         folderId,
       }
     : null;
@@ -772,26 +820,37 @@ function EditToolbar({
   );
 }
 
+const CONFLICT_NOTES = {
+  changed: "This file changed while you were editing.",
+  gone: "This file was deleted while you were editing.",
+  unreadable:
+    "This file changed while you were editing and can't be shown here.",
+};
+
+const conflictState = (conflict: Conflict) => {
+  if (conflict.theirs) return "changed";
+  return conflict.gone ? "gone" : "unreadable";
+};
+
 function ConflictBar({
-  gone,
+  state,
   saving,
   onDiscard,
   onCopy,
   onKeep,
 }: {
-  /** The file went to Trash or away, so only a copy can keep the text. */
-  gone: boolean;
+  /** Without the saved text to compare, only a copy can keep the person's. */
+  state: keyof typeof CONFLICT_NOTES;
   saving: boolean;
   onDiscard: () => void;
   onCopy: () => void;
   onKeep: () => void;
 }) {
+  const onlyMine = state !== "changed";
   return (
     <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 text-label">
       <span className="min-w-0 flex-1 font-medium max-sm:basis-full">
-        {gone
-          ? "This file was deleted while you were editing."
-          : "This file changed while you were editing."}
+        {CONFLICT_NOTES[state]}
       </span>
       <Button
         className="max-sm:flex-1"
@@ -800,7 +859,7 @@ function ConflictBar({
         variant="ghost-muted"
         onClick={onDiscard}
       >
-        {gone ? "Discard mine" : "Use saved version"}
+        {onlyMine ? "Discard mine" : "Use saved version"}
       </Button>
       <Button
         className="max-sm:flex-1"
@@ -809,9 +868,9 @@ function ConflictBar({
         variant="outline"
         onClick={onCopy}
       >
-        {gone ? "Save as a copy" : "Keep both"}
+        {onlyMine ? "Save as a copy" : "Keep both"}
       </Button>
-      {gone ? null : (
+      {onlyMine ? null : (
         <Button
           className="max-sm:flex-1"
           loading={saving}
@@ -837,12 +896,7 @@ function ConflictBody({
   busy: boolean;
   onEdit: (changes: ChangeSet) => void;
 }) {
-  if (!conflict.theirs)
-    return (
-      <p className="m-0 p-6 text-muted-foreground">
-        Your text is still here. Save it as a copy, or discard it.
-      </p>
-    );
+  if (!conflict.theirs) return <MineOnly text={conflict.mine} />;
   return (
     <Suspense fallback={null}>
       <ConflictCompare
@@ -854,6 +908,19 @@ function ConflictBody({
         onEdit={onEdit}
       />
     </Suspense>
+  );
+}
+
+/** The person's text, to read or copy, when there is no saved text beside it. */
+function MineOnly({ text }: { text: string }) {
+  const view = useRef<CodeViewHandle>(null);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <span className="shrink-0 border-b border-border px-4 py-1.5 text-label text-muted-foreground">
+        Your version
+      </span>
+      <CodeView numbered ref={view} text={text} wrap />
+    </div>
   );
 }
 
@@ -989,9 +1056,9 @@ function EditSession({
   const { compare, keepMine, saveCopy, discardMine } = useConflictActions({
     saver,
     edits,
-    fileId,
     name,
     mimeType,
+    locked,
     onSaved,
     onExit,
   });
@@ -1038,7 +1105,7 @@ function EditSession({
     >
       {conflict ? (
         <ConflictBar
-          gone={!conflict.theirs}
+          state={conflictState(conflict)}
           saving={saving}
           onCopy={() => void saveCopy()}
           onDiscard={() => void discardMine()}

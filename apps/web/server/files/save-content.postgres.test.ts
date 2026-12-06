@@ -65,7 +65,12 @@ const drive = async () => {
       },
     });
   };
-  const call = (pathname: string, body: BodyInit, type: string) =>
+  const call = (
+    pathname: string,
+    body: BodyInit,
+    type: string,
+    key: string = randomUUID(),
+  ) =>
     app.request(`http://localhost:3000${pathname}`, {
       method: "POST",
       headers: {
@@ -73,15 +78,16 @@ const drive = async () => {
         host: "localhost:3000",
         origin: "http://localhost:3000",
         "content-type": type,
-        "idempotency-key": randomUUID(),
+        "idempotency-key": key,
       },
       body,
     });
-  const save = (fileId: string, revision: number, text: string) =>
+  const save = (fileId: string, revision: number, text: string, key?: string) =>
     call(
       `/api/files/files/${fileId}/content?ifRevision=${revision}`,
       new TextEncoder().encode(text),
       "application/octet-stream",
+      key,
     );
   const post = (pathname: string, json: unknown = {}) =>
     call(pathname, JSON.stringify(json), "application/json");
@@ -99,6 +105,35 @@ const onDisk = async (fileId: string) => {
   const file = await db.file.findUniqueOrThrow({ where: { id: fileId } });
   return readFile(getStoragePath(file.storageKey), "utf8");
 };
+
+it("answers a save sent again with its first answer, so a lost reply can be found", async () => {
+  const owner = await drive();
+  const file = await owner.place("notes.txt", "first\n");
+  const key = randomUUID();
+
+  const first = await owner.save(
+    file.id,
+    file.storageRevision,
+    "second\n",
+    key,
+  );
+  const again = await owner.save(
+    file.id,
+    file.storageRevision,
+    "second\n",
+    key,
+  );
+
+  type Saved = { file: { id: string; storageRevision: number } };
+  const firstFile = ((await first.json()) as Saved).file;
+  expect(again.status).toBe(200);
+  expect(((await again.json()) as Saved).file).toMatchObject({
+    id: firstFile.id,
+    storageRevision: firstFile.storageRevision,
+  });
+  expect(await onDisk(file.id)).toBe("second\n");
+  expect(await db.fileVersion.count({ where: { fileId: file.id } })).toBe(1);
+});
 
 it("saves over the read revision and keeps the old text as a version", async () => {
   const owner = await drive();
