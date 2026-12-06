@@ -100,9 +100,10 @@ class TriangleBudget {
   }
 }
 
-/** Corner numbers from the file; NaN would quietly become corner 0. */
+/** Corner numbers from the file; anything a Uint32Array would change, such
+ * as NaN or 2^32, would quietly point at another corner. */
 const cornerList = (indices: number[]) => {
-  if (!indices.every(Number.isInteger))
+  if (!indices.every((i) => Number.isInteger(i) && i >= 0 && i <= 0xffffffff))
     throw new Error("This model points at corners it doesn't have.");
   return new Uint32Array(indices);
 };
@@ -605,6 +606,9 @@ type Gltf = {
     translation?: number[];
     rotation?: number[];
     scale?: number[];
+    extensions?: {
+      EXT_mesh_gpu_instancing?: { attributes?: Record<string, number> };
+    };
   }>;
   meshes?: Array<{
     primitives: Array<{
@@ -708,6 +712,13 @@ const glbTriangles = (mode: number, corners: number) =>
  * from its JSON alone. The viewer reads GLB with three.js for its textures
  * and checks this first.
  */
+/** GPU instancing draws a node's mesh once per entry in its lists. */
+const glbCopies = (gltf: Gltf, node: NonNullable<Gltf["nodes"]>[number]) => {
+  const lists = node.extensions?.EXT_mesh_gpu_instancing?.attributes;
+  if (!lists) return 1;
+  return gltf.accessors?.[Object.values(lists)[0] ?? -1]?.count ?? 1;
+};
+
 export function checkGlbSize(bytes: Uint8Array) {
   const { gltf } = glbJson(bytes);
   const budget = new TriangleBudget();
@@ -722,7 +733,10 @@ export function checkGlbSize(bytes: Uint8Array) {
         gltf.accessors?.[
           primitive.indices ?? primitive.attributes.POSITION ?? -1
         ];
-      budget.spend(glbTriangles(primitive.mode ?? 4, accessor?.count ?? 0));
+      budget.spend(
+        glbTriangles(primitive.mode ?? 4, accessor?.count ?? 0) *
+          glbCopies(gltf, node),
+      );
     }
     for (const child of node.children ?? []) visit(child, depth + 1);
   };

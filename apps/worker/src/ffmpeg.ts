@@ -322,26 +322,28 @@ export const runFfmpegThumbnail = async (
 export const canDecodePicture = async (
   picture: Uint8Array,
   signal?: AbortSignal,
-) =>
-  (
-    await runProcess(
-      "ffmpeg",
-      [
-        "-threads",
-        "1",
-        "-f",
-        "image2pipe",
-        "-i",
-        "pipe:0",
-        "-frames:v",
-        "1",
-        "-f",
-        "null",
-        "-",
-      ],
-      { signal, timeoutMs: FRAME_TIMEOUT_MS, input: picture },
-    )
-  ).code === 0;
+) => {
+  const { code } = await runProcess(
+    "ffmpeg",
+    [
+      "-threads",
+      "1",
+      "-f",
+      "image2pipe",
+      "-i",
+      "pipe:0",
+      "-frames:v",
+      "1",
+      "-f",
+      "null",
+      "-",
+    ],
+    { signal, timeoutMs: FRAME_TIMEOUT_MS, input: picture },
+  );
+  // Killed from outside, it said nothing about the picture.
+  if (code === null) throw new Error("ffmpeg was stopped.");
+  return code === 0;
+};
 
 export const runFfmpegCardPicture = (
   picture: Uint8Array,

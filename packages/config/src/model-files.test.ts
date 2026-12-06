@@ -104,6 +104,13 @@ describe("readObj", () => {
     expect(() =>
       readModelFile("part.obj", strToU8("v 0 0 0\nv 1 0 0\nf 1 2 x")),
     ).toThrow("corners");
+    // 2^32 + 1 would wrap to corner 0.
+    expect(() =>
+      readModelFile(
+        "part.obj",
+        strToU8("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 4294967297 2 3"),
+      ),
+    ).toThrow("corners");
     expect(() =>
       read3mf(
         pack({
@@ -347,6 +354,18 @@ describe("readGlb", () => {
     strip.accessors[0]!.count = 6_000_000;
     expect(() => checkGlbSize(glb(strip, bin))).toThrow("too many triangles");
     expect(() => checkGlbSize(glb(gltf({ mode: 5 }), bin))).not.toThrow();
+
+    // Instancing draws the mesh once per entry.
+    const instanced = gltf({});
+    Object.assign(instanced.nodes[0]!, {
+      extensions: {
+        EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 1 } },
+      },
+    });
+    instanced.accessors.push({ ...instanced.accessors[0]!, count: 6_000_000 });
+    expect(() => checkGlbSize(glb(instanced, bin))).toThrow(
+      "too many triangles",
+    );
   });
 
   it("stops at too many placed parts, even with no triangles", () => {
