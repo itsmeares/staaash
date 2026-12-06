@@ -278,11 +278,14 @@ describe("opening", () => {
 
   it("brings an unchanged copy up to date, and keeps unsent changes", async () => {
     await files.openLink(link("f1"));
-    const copy = opened[0];
     server.files.get("f1")!.body = "v4";
     server.files.get("f1")!.rev = 4;
     await files.openLink(link("f1"));
+    // The old copy went to the trash; the new one has another name.
+    const copy = opened[1];
+    expect(copy).not.toBe(opened[0]);
     expect(await readFile(copy, "utf8")).toBe("v4");
+    expect(await readdir(path.join(dir, "trash"))).toHaveLength(1);
 
     server.setOffline(true);
     await edit(copy, "mine");
@@ -508,16 +511,29 @@ describe("cleanup", () => {
     expect(server.files.get("f1")?.body).toBe("mine");
   });
 
-  it("keeps a save made while a newer version downloads", async () => {
+  it("never writes a newer version over the old copy's path", async () => {
     await files.openLink(link("f1"));
     Object.assign(server.files.get("f1")!, { rev: 4, body: "v4" });
     const download = server.api.download;
+    // The program still holding the old copy saves while the new one downloads.
     server.api.download = async (...args) => {
-      await edit(opened[0], "mine");
+      await writeFile(opened[0], "mine");
       return download(...args);
     };
     await files.openLink(link("f1"));
     server.api.download = download;
+    expect(await readFile(opened[0], "utf8")).toBe("mine");
+    expect(await readFile(opened[1], "utf8")).toBe("v4");
+  });
+
+  it("opens a changed copy as it is when a newer version exists", async () => {
+    await files.openLink(link("f1"));
+    server.setOffline(true);
+    await edit(opened[0], "mine");
+    await files.sweep();
+    Object.assign(server.files.get("f1")!, { rev: 4, body: "v4" });
+    await files.openLink(link("f1"));
+    expect(opened[1]).toBe(opened[0]);
     expect(await readFile(opened[0], "utf8")).toBe("mine");
   });
 

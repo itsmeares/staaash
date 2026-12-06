@@ -295,24 +295,34 @@ export class OpenFiles {
       known.lockedAway = false;
       this.announced.delete(known.path);
       this.watch(known.path);
-      // Only a copy with nothing unsent is replaced, and only by a newer
-      // revision of the same file: after a conflict it saves to its copy.
-      const fresh = await this.check(known);
-      if (fresh && known.fileId === file.id && known.rev < file.storageRevision)
-        await this.download(api, file, known.path, known);
-      // Open again now, so the week before cleanup starts over.
-      known.usedAt = this.now();
-      await this.persist();
-      return known.path;
+      await this.check(known);
+      // A newer revision never writes over a copy. One with nothing unsent
+      // goes to the trash and the new one downloads under another name; a
+      // changed one, or one still open in Office, opens as it is. After a
+      // clash the copy saves to its own file, so it isn't stale.
+      const stale =
+        known.fileId === file.id && known.rev < file.storageRevision;
+      const replaced =
+        stale &&
+        (await this.onCopy(
+          known,
+          async () => (await this.clean(known)) && this.remove(known),
+        ));
+      if (!replaced) {
+        // Open again now, so the week before cleanup starts over.
+        known.usedAt = this.now();
+        await this.persist();
+        return known.path;
+      }
     }
-    const target = await this.freePath(file.name);
+    const target = await this.freePath(file.name, known?.path);
     await this.download(api, file, target);
     this.watch(target);
     return target;
   }
 
-  /** `name` in the open files folder, numbered when another file has it. */
-  private async freePath(name: string) {
+  /** `name` in the open files folder, numbered when another file has it or it is `avoid`. */
+  private async freePath(name: string, avoid?: string) {
     const folder = this.deps.folder();
     await mkdir(folder, { recursive: true });
     const ext = path.extname(name);
@@ -322,18 +332,16 @@ export class OpenFiles {
         folder,
         n === 1 ? name : `${stem} (${n})${ext}`,
       );
-      if (!this.records.has(candidate) && !(await exists(candidate)))
+      if (
+        candidate !== avoid &&
+        !this.records.has(candidate) &&
+        !(await exists(candidate))
+      )
         return candidate;
     }
   }
 
-  /** With `replacing`, the copy is only replaced if nothing wrote to it meanwhile. */
-  private async download(
-    api: Api,
-    file: OpenedFile,
-    target: string,
-    replacing?: OpenRecord,
-  ) {
+  private async download(api: Api, file: OpenedFile, target: string) {
     const { temp, checksum } = await downloadToTemp({
       api,
       fileId: file.id,
@@ -345,14 +353,6 @@ export class OpenFiles {
       onBytes: () => {},
       signal: AbortSignal.timeout(TRANSFER_MS),
     });
-    if (replacing) {
-      const now = await stat(target).catch(() => null);
-      // A save landed during the download: it goes up, and clashes into a copy.
-      if (now?.size !== replacing.size || now.mtimeMs !== replacing.mtimeMs) {
-        await rm(temp, { force: true });
-        return;
-      }
-    }
     await moveIntoPlace(temp, target);
     const info = await stat(target);
     this.records.set(target, {
