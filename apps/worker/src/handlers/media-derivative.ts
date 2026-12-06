@@ -31,6 +31,8 @@ import { safeResolveStoragePath } from "../storage-maintenance.js";
 import {
   getFfmpegHealth,
   isStreamCopyCompatible,
+  canDecodePicture,
+  runFfmpegCardPicture,
   runFfmpegPhoto,
   runFfmpegStreamCopy,
   findTileGrid,
@@ -48,6 +50,11 @@ import {
   runWorkerStorageMutation,
   StorageMutationOwnedError,
 } from "../durable-storage-mutation.js";
+import { PICTURE_BACKGROUND, hasPrintPicture } from "../model-picture.js";
+import {
+  CardPictureError,
+  readCardPictureInThread,
+} from "../model-picture-thread.js";
 
 type FileRecord = {
   id: string;
@@ -290,64 +297,93 @@ export const handleMediaDerivativeGenerate = async (
   try {
     if (context?.signal.aborted) abortFromContext();
     controller.signal.throwIfAborted();
-    await context?.updateProgress({ stage: "probing", fileId: file.id });
-    // FFprobe cannot read most RAW files.
-    const probe =
-      photoSource === "raw"
-        ? null
-        : await runFfprobe(inputPath, controller.signal);
-    if (
-      probe &&
-      isThumbnail &&
-      file.mimeType.startsWith("audio/") &&
-      !probe.streams.some((stream) => stream.codec_type === "video")
-    ) {
-      await settleDerivativeIfOwned(derivative.id, job.id, {
-        status: DERIVATIVE_STATUS_FAILED,
-        error: "No cover art in this file.",
+    if (isThumbnail && hasPrintPicture(file.storageKey)) {
+      await context?.updateProgress({
+        stage: "capturing-thumbnail",
+        fileId: file.id,
       });
-      return;
-    }
-    await context?.updateProgress({
-      stage: isThumbnail
-        ? "capturing-thumbnail"
-        : isPhoto
-          ? "drawing-photo"
-          : "encoding",
-      fileId: file.id,
-    });
-    const draw = (picture: string) =>
-      isPhoto
-        ? runFfmpegPhoto(picture, tmpPath, controller.signal)
-        : runFfmpegThumbnail(
-            picture,
-            tmpPath,
-            isVideo,
-            controller.signal,
-            findTileGrid(probe),
-          );
-    if (!isVideoCopy) {
-      await (photoSource === "raw"
-        ? withRawPicture(
-            inputPath,
-            storagePaths.tmpRoot,
-            controller.signal,
-            draw,
-          )
-        : draw(inputPath));
-    } else if (
-      probe &&
-      isStreamCopyCompatible(probe, settings.mediaPreviewMaxHeight)
-    ) {
-      await runFfmpegStreamCopy(inputPath, tmpPath, controller.signal);
-    } else {
-      await runFfmpegTranscode(
+      const picture = await readCardPictureInThread(
         inputPath,
-        tmpPath,
-        settings.mediaPreviewMaxHeight,
-        settings.mediaPreviewCrf,
+        file.storageKey,
         controller.signal,
       );
+      await runFfmpegCardPicture(
+        picture.bytes,
+        tmpPath,
+        PICTURE_BACKGROUND,
+        controller.signal,
+      ).catch(async (error: unknown) => {
+        // Only a picture FFmpeg cannot decode stays broken. A full disk,
+        // a busy machine, a stop or a timeout may pass, so those are tried
+        // again.
+        if (
+          controller.signal.aborted ||
+          (error instanceof Error && error.name === "TimeoutError") ||
+          (await canDecodePicture(picture.bytes, controller.signal))
+        )
+          throw error;
+        throw new CardPictureError("The picture in this file can't be read.");
+      });
+    } else {
+      await context?.updateProgress({ stage: "probing", fileId: file.id });
+      // FFprobe cannot read most RAW files.
+      const probe =
+        photoSource === "raw"
+          ? null
+          : await runFfprobe(inputPath, controller.signal);
+      if (
+        probe &&
+        isThumbnail &&
+        file.mimeType.startsWith("audio/") &&
+        !probe.streams.some((stream) => stream.codec_type === "video")
+      ) {
+        await settleDerivativeIfOwned(derivative.id, job.id, {
+          status: DERIVATIVE_STATUS_FAILED,
+          error: "No cover art in this file.",
+        });
+        return;
+      }
+      await context?.updateProgress({
+        stage: isThumbnail
+          ? "capturing-thumbnail"
+          : isPhoto
+            ? "drawing-photo"
+            : "encoding",
+        fileId: file.id,
+      });
+      const draw = (picture: string) =>
+        isPhoto
+          ? runFfmpegPhoto(picture, tmpPath, controller.signal)
+          : runFfmpegThumbnail(
+              picture,
+              tmpPath,
+              isVideo,
+              controller.signal,
+              findTileGrid(probe),
+            );
+      if (!isVideoCopy) {
+        await (photoSource === "raw"
+          ? withRawPicture(
+              inputPath,
+              storagePaths.tmpRoot,
+              controller.signal,
+              draw,
+            )
+          : draw(inputPath));
+      } else if (
+        probe &&
+        isStreamCopyCompatible(probe, settings.mediaPreviewMaxHeight)
+      ) {
+        await runFfmpegStreamCopy(inputPath, tmpPath, controller.signal);
+      } else {
+        await runFfmpegTranscode(
+          inputPath,
+          tmpPath,
+          settings.mediaPreviewMaxHeight,
+          settings.mediaPreviewCrf,
+          controller.signal,
+        );
+      }
     }
     await context?.updateProgress({ stage: "committing", fileId: file.id });
     await access(tmpPath);
@@ -361,11 +397,14 @@ export const handleMediaDerivativeGenerate = async (
       });
       return;
     }
+    // The same bytes fail the same way next time, so these are not retried.
+    const final =
+      err instanceof RawUnreadableError || err instanceof CardPictureError;
     await settleDerivativeIfOwned(derivative.id, job.id, {
       status: DERIVATIVE_STATUS_FAILED,
-      error: err instanceof RawUnreadableError ? err.message : String(err),
+      error: final ? err.message : String(err),
     });
-    if (err instanceof RawUnreadableError) return;
+    if (final) return;
     throw err;
   } finally {
     clearInterval(cancelPollId);

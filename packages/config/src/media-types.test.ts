@@ -113,3 +113,26 @@ describe("RAW and TIFF recognition", () => {
     );
   });
 });
+
+describe("3D print files", () => {
+  it.each([
+    ["bracket.STL", "application/vnd.ms-pki.stl"],
+    ["plate.3mf", "application/octet-stream"],
+    ["lamp.glb", "model/gltf-binary"],
+    ["scan.obj", ""],
+  ])("opens %s sent as %j in the 3D view with a card picture", (name, mime) => {
+    expect(resolveViewerKind(mime, name)).toBe("model");
+    expect(canHaveThumbnail(mime, name)).toBe(true);
+  });
+
+  it("opens G-code stored without a type as text with its saved picture", () => {
+    expect(
+      resolveUploadMimeType("application/octet-stream", "benchy.gcode"),
+    ).toBe("text/x-gcode");
+    expect(resolveViewerKind("application/octet-stream", "benchy.gcode")).toBe(
+      "text",
+    );
+    expect(canHaveThumbnail("", "benchy.GCODE")).toBe(true);
+    expect(resolveViewerKind("model/gltf+json", "scene.gltf")).toBeNull();
+  });
+});

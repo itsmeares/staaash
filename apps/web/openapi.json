@@ -503,6 +503,7 @@
               "audio",
               "pdf",
               "text",
+              "model",
               null
             ]
           },

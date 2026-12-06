@@ -1,5 +1,6 @@
 import { appPath } from "@/lib/app-path";
-import React from "react";
+import React, { lazy, Suspense, useState } from "react";
+import { isGcodeFile } from "@staaash/config/media-types";
 import { formatBytes } from "@/lib/format-bytes";
 import { AppLink } from "@/components/app-link";
 import { Download } from "lucide-react";
@@ -26,6 +27,10 @@ import type {
   toPublicShare,
 } from "@/server/sharing/public-view";
 import type { Plain } from "@/lib/plain";
+
+// Only 3D files pay for the 3D engine.
+const ModelViewer = lazy(() => import("@/src/model-viewer"));
+const GcodeViewer = lazy(() => import("@/src/gcode-viewer"));
 
 type PublicFile = Plain<ReturnType<typeof toPublicFile>>;
 type PublicShare = Plain<ReturnType<typeof toPublicShare>>;
@@ -234,6 +239,20 @@ export function ShareFilePage({
 }) {
   const canViewTextSource =
     file.viewerKind === "text" && (safeNativeInline || !share.downloadDisabled);
+  // The 3D and G-code views read the file's bytes, which only a link with
+  // downloads on hands out. Without them the card picture stands in.
+  const printFile =
+    file.viewerKind === "model"
+      ? "model"
+      : isGcodeFile(file.name)
+        ? "gcode"
+        : null;
+  // A first visit can ask before the worker has drawn the picture, so a
+  // missing one is asked for again for about 30 seconds.
+  const [pictureTry, setPictureTry] = useState(0);
+  const [pictureLoaded, setPictureLoaded] = useState(false);
+  // The thumbnail route sits beside /content, which may carry ?v=.
+  const picture = contentHref.replace(/\/content(?=\?|$)/, "/thumbnail");
 
   return (
     <ShareShell>
@@ -259,7 +278,54 @@ export function ShareFilePage({
         </ShareActions>
       </div>
 
-      {file.viewerKind === "audio" && safeNativeInline ? (
+      {printFile && !share.downloadDisabled ? (
+        <section className="flex h-[72vh] min-h-80 items-center justify-center overflow-hidden rounded-xl bg-black p-4 text-white">
+          <Suspense>
+            {printFile === "model" ? (
+              <ModelViewer
+                contentHref={contentHref}
+                key={contentHref}
+                name={file.name}
+              />
+            ) : (
+              <GcodeViewer
+                contentHref={contentHref}
+                name={file.name}
+                text={
+                  <TextFileViewer
+                    contentHref={contentHref}
+                    mimeType={file.mimeType}
+                    name={file.name}
+                  />
+                }
+              />
+            )}
+          </Suspense>
+        </section>
+      ) : printFile ? (
+        <figure className="m-0 grid justify-items-center gap-3">
+          {pictureTry <= 10 ? (
+            <img
+              alt={`Picture of ${file.name}`}
+              className={`aspect-[3/2] w-full max-w-2xl rounded-xl border border-border object-cover${pictureLoaded ? "" : " invisible"}`}
+              onError={() =>
+                window.setTimeout(() => setPictureTry((n) => n + 1), 3000)
+              }
+              onLoad={() => setPictureLoaded(true)}
+              src={
+                pictureTry
+                  ? `${picture}${picture.includes("?") ? "&" : "?"}try=${pictureTry}`
+                  : picture
+              }
+            />
+          ) : null}
+          <figcaption className="text-center text-meta text-muted-foreground">
+            {printFile === "model"
+              ? "Downloads are off for this link, so the model can't be turned around in 3D."
+              : "Downloads are off for this link, so the print details can't be shown."}
+          </figcaption>
+        </figure>
+      ) : file.viewerKind === "audio" && safeNativeInline ? (
         <AudioPlayer name={file.name} src={contentHref} />
       ) : file.viewerKind === "pdf" && safeNativeInline ? (
         <embed

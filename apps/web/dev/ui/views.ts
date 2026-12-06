@@ -43,6 +43,7 @@ const listQuery = z.object({
       "audio",
       "folder",
       "image",
+      "model",
       "pdf",
       "text",
       "video",

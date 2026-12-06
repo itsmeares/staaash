@@ -1,5 +1,6 @@
 import {
   Archive,
+  Box,
   File,
   FileText,
   Folder,
@@ -18,6 +19,7 @@ const itemVisualIconMap: Record<ItemVisualKind, LucideIcon> = {
   file: File,
   folder: Folder,
   image: Image,
+  model: Box,
   pdf: FileText,
   text: FileText,
   video: Video,

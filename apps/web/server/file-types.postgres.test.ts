@@ -128,3 +128,66 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
     expect(staged.mimeType).toBe(expected);
   }
 });
+
+it("finds 3D files and G-code by name for the type filter and the viewer", async () => {
+  const db = getPrisma();
+  const user = await db.user.create({
+    data: {
+      email: `${randomUUID()}@types.test`,
+      storageId: randomUUID(),
+      passwordHash: "fake",
+    },
+  });
+  const folder = await db.folder.create({
+    data: { ownerUserId: user.id, name: "Files", isFilesRoot: true },
+  });
+  const entries = [
+    ["bracket.STL", "application/vnd.ms-pki.stl"],
+    ["plate.3mf", "application/octet-stream"],
+    ["lamp.glb", "model/gltf-binary"],
+    ["scan.obj", ""],
+    ["benchy.gcode", "application/octet-stream"],
+    ["scene.gltf", "model/gltf+json"],
+    ["notes.bin", "application/octet-stream"],
+    // A declared 3D type without a 3D name never opens in the viewer.
+    ["model.bin", "model/stl"],
+  ] as const;
+  const ids = new Map<string, string>();
+  for (const [name, mimeType] of entries) {
+    const file = await db.file.create({
+      data: {
+        ownerUserId: user.id,
+        folderId: folder.id,
+        originalName: name,
+        mimeType,
+        storageKey: `${user.storageId}/${name}`,
+        sizeBytes: 10n,
+      },
+    });
+    ids.set(name, file.id);
+  }
+  const list = async (query: object) =>
+    (
+      await getListWindow({
+        userId: user.id,
+        scope: "folder",
+        folderId: folder.id,
+        query: { sort: "name", limit: 100, ...query },
+      })
+    ).items
+      .map((item) => entries.find(([name]) => ids.get(name) === item.id)![0])
+      .sort();
+
+  expect(await list({ filter: "model" })).toEqual(
+    ["bracket.STL", "lamp.glb", "plate.3mf", "scan.obj"].sort(),
+  );
+  expect(await list({ filter: "text" })).toContain("benchy.gcode");
+  // The viewer's arrows step through every file it can open, and only those.
+  const viewable = entries
+    .map(([name, mimeType]) => [name, resolveViewerKind(mimeType, name)])
+    .filter(([, kind]) => kind)
+    .map(([name]) => name!);
+  expect(await list({ filesOnly: true, viewerOnly: true })).toEqual(
+    viewable.sort(),
+  );
+});

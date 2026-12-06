@@ -29,6 +29,8 @@ export function useFindShortcut(
         !root.current?.contains(target) &&
         (target.isContentEditable || target.matches("input, textarea, select"));
       if (!shortcut || otherField || target === input.current) return;
+      // A viewer kept mounted behind another view leaves the shortcut alone.
+      if (root.current && !root.current.getClientRects().length) return;
       event.preventDefault();
       open();
       input.current?.focus();

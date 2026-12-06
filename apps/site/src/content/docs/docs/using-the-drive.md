@@ -51,7 +51,19 @@ New uploads are usually searchable within a minute. When the server is busy read
 
 ## Look at files
 
-Click a file to open it. Photos, videos, music, PDFs and text files open right in the browser. Use the arrow keys to go to the next file in the folder.
+Click a file to open it. Photos, videos, music, PDFs, text files and 3D print files open right in the browser. Use the arrow keys to go to the next file in the folder.
+
+### 3D print files
+
+:::note[Coming in v2.2.0]
+The 3D view is not in a stable release yet.
+:::
+
+STL, 3MF, OBJ and GLB files open in a 3D view. Drag to turn the model, and scroll or pinch to zoom. **Reset view** brings it back. STL and 3MF files show their size in millimetres on a grid of 10 mm squares. OBJ and GLB files don't say which unit they use, so they show no size. 3MF files show the filament colors saved in them, and a project with several build plates shows plate 1 first, with buttons for the others. On a phone, swipe in from the side of the screen to go to the next file, since a drag turns the model.
+
+G-code opens on the picture the slicer saved in it, with the print time, filament, layer height, printer and material when the file names them. **Show G-code** shows the raw lines.
+
+Lists show a picture of each 3D file and G-code file, the same way they show photo thumbnails. Staaash uses the picture the slicer saved, or draws the model when there is none. Models larger than 256 MB or with more than 5 million triangles are not shown, and compressed GLB files can't be read. Download those to open them in another app.
 
 :::note[Coming in v2.2.0]
 Camera RAW and TIFF photos open only as downloads in v2.1.

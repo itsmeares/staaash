@@ -330,7 +330,7 @@ export function SettingsForm({
           {row(
             "mediaThumbnailsEnabled",
             "Thumbnails",
-            "Small pictures of photos and videos in lists. Missing ones are made when they first show up.",
+            "Small pictures of photos, videos, album art and 3D models in lists. Missing ones are made when they first show up.",
             toggle("mediaThumbnailsEnabled"),
           )}
           {row(

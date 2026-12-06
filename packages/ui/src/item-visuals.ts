@@ -9,6 +9,7 @@ export type ItemVisualKind =
   | "file"
   | "folder"
   | "image"
+  | "model"
   | "pdf"
   | "text"
   | "video";
@@ -46,6 +47,12 @@ const fileVisuals: Record<Exclude<ItemVisualKind, "folder">, ItemVisual> = {
     label: "Image",
     color: "var(--file-image)",
     background: "color-mix(in oklab, var(--file-image) 12%, transparent)",
+  },
+  model: {
+    kind: "model",
+    label: "3D model",
+    color: "var(--file-model)",
+    background: "color-mix(in oklab, var(--file-model) 12%, transparent)",
   },
   pdf: {
     kind: "pdf",
@@ -85,7 +92,9 @@ export function getItemVisual(
 
   const mime = normalizeMimeType(mimeType ?? "");
 
-  if (resolveViewerKind(mime, fileName) === "image") return fileVisuals.image;
+  const viewerKind = resolveViewerKind(mime, fileName);
+  if (viewerKind === "image") return fileVisuals.image;
+  if (viewerKind === "model") return fileVisuals.model;
   if (mime.startsWith("video/")) return fileVisuals.video;
   if (mime.startsWith("audio/")) return fileVisuals.audio;
   if (mime.includes("pdf")) return fileVisuals.pdf;

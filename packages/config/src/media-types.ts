@@ -1,4 +1,4 @@
-export type ViewerKind = "image" | "video" | "audio" | "pdf" | "text";
+export type ViewerKind = "image" | "video" | "audio" | "pdf" | "text" | "model";
 
 export const VIEWER_MIME_PREFIXES: Array<[prefix: string, kind: ViewerKind]> = [
   ["image/", "image"],
@@ -143,7 +143,12 @@ const EXTENSION_MIME_TYPES = new Map([
   ["opus", "audio/ogg"],
   ["wav", "audio/wav"],
   ["pdf", "application/pdf"],
+  ["stl", "model/stl"],
+  ["3mf", "model/3mf"],
+  ["obj", "model/obj"],
+  ["glb", "model/gltf-binary"],
   ["csv", "text/csv"],
+  ["gcode", "text/x-gcode"],
   ["log", "text/plain"],
   ["md", "text/markdown"],
   ["txt", "text/plain"],
@@ -160,10 +165,26 @@ export const resolveUploadMimeType = (mimeType: string, fileName: string) => {
   );
 };
 
+// Strings, so the list queries in SQL match files the same way.
+export const MODEL_NAME_PATTERN = "[.](stl|3mf|obj|glb)$";
+export const GCODE_NAME_PATTERN = "[.]gcode$";
+const modelNamePattern = new RegExp(MODEL_NAME_PATTERN, "i");
+const gcodeNamePattern = new RegExp(GCODE_NAME_PATTERN, "i");
+
+/** G-code opens on the picture the slicer saved in it, which is also its card picture. */
+export const isGcodeFile = (fileName: string) =>
+  gcodeNamePattern.test(fileName);
+
 export const resolveViewerKind = (
   mimeType: string,
   fileName?: string,
 ): ViewerKind | null => {
+  // Browsers name 3D files in many ways (Windows calls STL a certificate), so
+  // the name decides. The viewer parses the bytes itself and never hands them
+  // to the browser to render.
+  if (fileName && modelNamePattern.test(fileName)) return "model";
+  // Older uploads stored G-code without a type.
+  if (fileName && isGcodeFile(fileName)) return "text";
   const normalized = normalizeMimeType(mimeType);
 
   for (const [prefix, kind] of VIEWER_MIME_PREFIXES) {
@@ -187,7 +208,9 @@ export const canHaveThumbnail = (mimeType: string, fileName?: string) => {
   return (
     // Audio counts for its embedded album art; files without one settle as
     // failed once and keep their icon.
-    (kind === "image" || kind === "video" || kind === "audio") &&
-    !normalizeMimeType(mimeType).startsWith("image/svg")
+    ((kind === "image" || kind === "video" || kind === "audio") &&
+      !normalizeMimeType(mimeType).startsWith("image/svg")) ||
+    kind === "model" ||
+    isGcodeFile(fileName ?? "")
   );
 };
