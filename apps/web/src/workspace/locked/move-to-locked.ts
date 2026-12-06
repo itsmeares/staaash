@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { confirmAction } from "@/components/confirm-dialog";
 import type { BatchMoveItem } from "@/server/files/types";
+import { dropDraft } from "@/src/text-drafts";
 import { toastManager } from "@staaash/ui/components/toast";
 
 import { submitMove } from "../files/files-move";
@@ -15,6 +16,11 @@ const moveNote = (count: number) =>
   count === 1
     ? "It will only show in Locked, behind your PIN. Its share links and favorites are removed."
     : "They will only show in Locked, behind your PIN. Their share links and favorites are removed.";
+
+// Locked keeps no unsaved edits in this browser.
+const dropDrafts = (items: BatchMoveItem[]) => {
+  for (const item of items) if (item.kind === "file") void dropDraft(item.id);
+};
 
 const offerSetUp = async (setUp: () => void) => {
   const ok = await confirmAction({
@@ -53,6 +59,7 @@ export async function moveToLocked(
   if (!ok) return;
   try {
     const moved = reportMoved(items, await submitMove(items, state.rootId));
+    dropDrafts(moved);
     void refresh();
     if (moved.length > 0) {
       toastManager.add({

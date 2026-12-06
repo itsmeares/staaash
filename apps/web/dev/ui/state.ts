@@ -624,7 +624,7 @@ export class PreviewError extends Error {
     readonly status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 429 | 503,
     message: string,
     readonly code = "UI_PREVIEW_ERROR",
-    readonly details?: { retryAt: string },
+    readonly details?: { retryAt: string } | { parentId: string | null },
   ) {
     super(message);
   }

@@ -5,6 +5,7 @@ import type { PreviewEnv } from "./state";
 import {
   type State,
   assertRoom,
+  fileOf,
   PreviewError,
   publicFile,
   rootOf,
@@ -15,8 +16,13 @@ import {
   destination,
   nameConflicts,
   nameSchema,
+  owned,
+  saveContent,
   type UploadConflict,
 } from "./mutations";
+
+// Like the server, a save sent again with its key gets its first answer.
+const saveReplies = new WeakMap<State, Map<string, unknown>>();
 
 const conflictSchema = z.object({
   conflictStrategy: z.enum(["fail", "safeRename", "replace"]).optional(),
@@ -118,6 +124,25 @@ export function mountUploads(app: Hono<PreviewEnv>) {
         ),
       );
     return c.json({ uploadedFiles, failedFiles: [] }, 201);
+  });
+  app.post("/api/files/files/:id/content", async (c) => {
+    const state = c.var.state;
+    const key = c.req.header("idempotency-key");
+    const replies = saveReplies.get(state) ?? new Map<string, unknown>();
+    saveReplies.set(state, replies);
+    if (key && replies.has(key)) return c.json(replies.get(key));
+    const file = owned(state, fileOf(state, c.req.param("id")));
+    const ifRevision = z.coerce
+      .number()
+      .int()
+      .min(0)
+      .parse(c.req.query("ifRevision"));
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const reply = {
+      file: publicFile(saveContent(state, file, bytes, ifRevision)),
+    };
+    if (key) replies.set(key, reply);
+    return c.json(reply);
   });
   app.post("/api/uploads/sessions", async (c) => {
     const body = z

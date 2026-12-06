@@ -55,7 +55,8 @@ export const RecentAction = {
   moved: 'moved',
   downloaded: 'downloaded',
   trashed: 'trashed',
-  restored: 'restored'
+  restored: 'restored',
+  edited: 'edited'
 } as const
 
 export type RecentAction = (typeof RecentAction)[keyof typeof RecentAction]

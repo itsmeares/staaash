@@ -14,6 +14,7 @@ import {
 import {
   Download,
   FolderInput,
+  FileText,
   FolderPlus,
   Info,
   Link2,
@@ -128,7 +129,14 @@ import {
 import { ShareDialog } from "./share-dialog";
 import { showMoveFailure } from "./move-notifications";
 import { FolderColorPicker } from "@/components/file-list/folder-color-picker";
-import { NewFolderRow, NewFolderSheet } from "./new-folder-row";
+import {
+  asNewItemKind,
+  NewItemRow,
+  NewItemSheet,
+  type NewItemKind,
+  type NewItemResult,
+} from "./new-item-row";
+import { canEditText } from "@/src/text-editing";
 import { isLeavingForTrash, useMoveToTrash } from "../trash-moves";
 import { useTransferContext } from "../transfer-context";
 import { useCoarsePointer } from "../use-coarse-pointer";
@@ -503,9 +511,9 @@ export function FilesView({
   // Auto-open file picker when navigated here via Upload button from another route.
   useEffect(() => {
     const upload = rawSearchParams.get("upload");
-    const wantsFolder = rawSearchParams.get("new") === "folder";
-    if (upload === "1" || upload === "folder" || wantsFolder) {
-      if (wantsFolder) setNewFolderOpen(true);
+    const wantsNew = asNewItemKind(rawSearchParams.get("new"));
+    if (upload === "1" || upload === "folder" || wantsNew) {
+      if (wantsNew) setNewItem(wantsNew);
       else
         (upload === "folder" ? folderInputRef : fileInputRef).current?.click();
       const next = new URLSearchParams(rawSearchParams.toString());
@@ -532,17 +540,32 @@ export function FilesView({
     name?: string;
   } | null>(null);
 
-  // ---- New folder ----
-  const [newFolderOpen, setNewFolderOpen] = useState(false);
-  // The New menu, Home and ⌘⇧N all ask the open folder for a new folder.
+  // ---- New folder or file ----
+  const [newItem, setNewItem] = useState<NewItemKind | null>(null);
+  // The New menu, Home and ⌘⇧N all ask the open folder for a new item.
   useEffect(() => {
-    const open = () => setNewFolderOpen(true);
-    window.addEventListener("staaash:new-folder", open);
-    return () => window.removeEventListener("staaash:new-folder", open);
+    const folder = () => setNewItem("folder");
+    const file = (event: Event) => {
+      const kind = asNewItemKind((event as CustomEvent<unknown>).detail);
+      if (kind) setNewItem(kind);
+    };
+    window.addEventListener("staaash:new-folder", folder);
+    window.addEventListener("staaash:new-file", file);
+    return () => {
+      window.removeEventListener("staaash:new-folder", folder);
+      window.removeEventListener("staaash:new-file", file);
+    };
   }, []);
-  const finishNewFolder = (created: boolean) => {
-    setNewFolderOpen(false);
-    if (created) startTransition(() => void refresh());
+  const finishNewItem = (made: NewItemResult | null) => {
+    setNewItem(null);
+    if (!made) return;
+    startTransition(() => void refresh());
+    // Its own page finds it wherever the list's sort puts it.
+    if (made.kind === "file")
+      void navigate({
+        href: `${base}/view/${made.id}`,
+        state: { editFileId: made.id },
+      });
   };
 
   // ---- Sets ----
@@ -790,8 +813,21 @@ export function FilesView({
     ? viewerFiles.findIndex((file) => file.id === viewerId)
     : -1;
 
+  // A save in the viewer refreshes the list once it closes: a refresh while
+  // it is open could drop the edited file from the loaded rows, and the
+  // editor with it.
+  const savedInViewer = useRef(false);
+  const viewerOpen = useRef(false);
+  viewerOpen.current = viewerId !== null;
+  const refreshAfterViewer = useEffectEvent(() => {
+    if (!savedInViewer.current) return;
+    savedInViewer.current = false;
+    startTransition(() => void refresh());
+  });
   useEffect(() => {
-    if (!viewerId) pushedViewer.current = false;
+    if (viewerId) return;
+    pushedViewer.current = false;
+    refreshAfterViewer();
   }, [viewerId]);
 
   const reportOpened = (id: string) =>
@@ -799,7 +835,16 @@ export function FilesView({
       () => {},
     );
 
+  // Edit in a menu, or a new text file: the viewer opens in the editor.
+  const [editFileId, setEditFileId] = useState<string | null>(null);
+  const openToEdit = (id: string) => {
+    openViewer(id);
+    setEditFileId(id);
+  };
+
   function openViewer(id: string) {
+    // Open is not Edit, also after Back left an Edit behind.
+    setEditFileId(null);
     const thumb = document.querySelector(
       `[data-list-item="${CSS.escape(id)}"] img`,
     );
@@ -811,6 +856,7 @@ export function FilesView({
 
   const closeViewer = () => {
     const id = viewerId;
+    setEditFileId(null);
     if (pushedViewer.current) {
       pushedViewer.current = false;
       window.history.back();
@@ -1720,7 +1766,17 @@ export function FilesView({
         {
           icon: <FolderPlus size={13} />,
           label: "New folder",
-          onSelect: () => setNewFolderOpen(true),
+          onSelect: () => setNewItem("folder"),
+        },
+        {
+          icon: <FileText size={13} />,
+          label: "New text file",
+          onSelect: () => setNewItem("text"),
+        },
+        {
+          icon: <FileText size={13} />,
+          label: "New Markdown file",
+          onSelect: () => setNewItem("markdown"),
         },
         {
           icon: <Upload size={13} />,
@@ -1920,6 +1976,7 @@ export function FilesView({
       count: targets.length,
       open: () => openItem(item.id),
       openLabel: viewable ? "Open" : "Download",
+      edit: canEditText(item.data) ? () => openToEdit(item.id) : undefined,
       ...modeActions(item, targets),
       download: pickDownload({
         many: bulk || item.kind === "folder",
@@ -2214,13 +2271,14 @@ export function FilesView({
           <FileList
             loading={continuous}
             leading={[
-              ...(newFolderOpen && !isCoarsePointer
+              ...(newItem && !isCoarsePointer
                 ? [
-                    <NewFolderRow
-                      key="new-folder"
+                    <NewItemRow
+                      key="new-item"
+                      kind={newItem}
                       parentId={listing.currentFolder.id}
                       view={view}
-                      onDone={finishNewFolder}
+                      onDone={finishNewItem}
                     />,
                   ]
                 : []),
@@ -2257,7 +2315,7 @@ export function FilesView({
                     </Button>
                     <Button
                       variant="outline"
-                      onClick={() => setNewFolderOpen(true)}
+                      onClick={() => setNewItem("folder")}
                     >
                       <FolderPlus aria-hidden />
                       New folder
@@ -2450,10 +2508,11 @@ export function FilesView({
           />
         ) : null}
 
-        {newFolderOpen && isCoarsePointer ? (
-          <NewFolderSheet
+        {newItem && isCoarsePointer ? (
+          <NewItemSheet
+            kind={newItem}
             parentId={listing.currentFolder.id}
-            onDone={finishNewFolder}
+            onDone={finishNewItem}
           />
         ) : null}
       </WorkspacePage>
@@ -2467,6 +2526,14 @@ export function FilesView({
           origin={viewerOrigin.current}
           onClose={closeViewer}
           onIndexChange={moveViewer}
+          edit={{
+            startFileId: editFileId,
+            onSaved: () => {
+              // A save that lands after the viewer closed refreshes now.
+              if (viewerOpen.current) savedInViewer.current = true;
+              else startTransition(() => void refresh());
+            },
+          }}
           actions={(file) => [
             ...(locked
               ? []

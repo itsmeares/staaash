@@ -372,6 +372,66 @@ describe("preview follow-up regressions", () => {
     );
   });
 
+  it("saves edited text only over the revision it was read at", async () => {
+    const client = browser();
+    const content = "/api/files/files/owner-notes/content";
+    const save = (revision: number, text: string) =>
+      client.request(`${content}?ifRevision=${revision}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: new TextEncoder().encode(text),
+      });
+    const versions = async () =>
+      (
+        await client.read<{ versions: unknown[] }>(
+          "/api/files/files/owner-notes/versions",
+        )
+      ).versions.length;
+    const kept = await versions();
+    const before = await client.request(content);
+    const revision = Number(JSON.parse(before.headers.get("etag")!));
+
+    expect((await save(revision, "edited\n")).status).toBe(200);
+    const after = await client.request(content);
+    expect(await after.text()).toBe("edited\n");
+    expect(after.headers.get("etag")).toBe(`"${revision + 1}"`);
+    expect(await versions()).toBe(kept + 1);
+
+    const stale = await save(revision, "older edit\n");
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: "REVISION_MISMATCH" });
+    expect(await (await client.request(content)).text()).toBe("edited\n");
+  });
+
+  it("opens a new empty text file as text", async () => {
+    const client = browser();
+    const form = new FormData();
+    form.append(
+      "manifest",
+      JSON.stringify([
+        {
+          clientKey: "a",
+          originalName: "Untitled.txt",
+          conflictStrategy: "fail",
+        },
+      ]),
+    );
+    form.append("files", new File([""], "Untitled.txt"));
+    const made = await client.request("/api/files/files", {
+      method: "POST",
+      body: form,
+    });
+    expect(made.status).toBe(201);
+    const { uploadedFiles } = (await made.json()) as {
+      uploadedFiles: { id: string; mimeType: string }[];
+    };
+    expect(uploadedFiles[0]!.mimeType).toBe("text/plain");
+    expect(
+      (await client.request(`/api/views/viewer/${uploadedFiles[0]!.id}`))
+        .status,
+    ).toBe(200);
+  });
+
   it("keeps recovery unhealthy after an ineligible retry", async () => {
     const client = browser();
     await client.scenario("busy");

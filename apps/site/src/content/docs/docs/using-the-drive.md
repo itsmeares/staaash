@@ -18,13 +18,14 @@ The sidebar has **Home**, **Files**, **Recent**, **Favorites**, **Shared** and *
 
 Uploads show their progress while they run. Staaash checks every file after it arrives, so a broken upload never shows up as a file.
 
-To make a folder, click **New**, then **New folder**.
+To make a folder, click **New**, then **New folder**. **New text file** and **New Markdown file** make an empty file and open it for editing. Coming in v2.2.0.
 
 ## Work with files and folders
 
 Click the **⋯** button on an item, or right-click it, to see what you can do:
 
 - **Open**, **Download**, **Rename**, **Move…** and **Move to trash**.
+- **Edit** for a text file. See [Edit text files](#edit-text-files).
 - **Download as zip** for a folder.
 - **Color** to give a folder a color.
 - **Add to favorites**.
@@ -58,6 +59,21 @@ Camera RAW and TIFF photos open only as downloads in v2.1.
 
 Camera RAW photos (such as NEF, ARW, CR3, RAF and DNG), HEIC and TIFF photos open too. The server makes a JPEG of each one to show, which takes a few seconds after upload; until then the viewer says **Preparing preview**. **Download** always gives you the original file. A camera that came out after the server's RAW reader was last updated shows only **Download** until an update adds it.
 
+### Edit text files
+
+:::note[Coming in v2.2.0]
+Editing is not in a stable release yet.
+:::
+
+Text, Markdown and CSV files up to 16 MB can be edited in the browser. Open the file and click **Edit**, or choose **Edit** from the **⋯** menu. Click **Save** or press `Ctrl+S` (`⌘S` on a Mac). Each save keeps the old content as an [older version](#older-versions).
+
+- A CSV file up to 4 MB opens as a table. **Source** shows its text.
+- While you edit a Markdown or CSV file, **Split** shows the text and the result side by side, and **Preview** shows only the result. Phones have **Edit** and **Preview**.
+- Save before you close the tab. The browser asks first, and it also tries to keep unsaved changes: click **Edit** on the file again, then **Restore**. If the file changed since, click **Compare** instead. Typing since your last pause of a second may be missing, and nothing is kept when browser storage is full or turned off, or for files in Locked.
+- If the file changed somewhere else while you were editing, both versions show side by side. Take what you need from the saved version, then click **Save mine**. The arrow next to a change copies that part of the saved version into yours. On a phone they show in one column, with **Keep mine** and **Use saved** on each change. **Keep both** saves your text as a new file next to the saved one, and **Use saved version** drops your text.
+- If the file was deleted while you were editing, your text stays on screen. **Save as a copy** saves it as a new file, at the top of **Files** if its folder is gone too.
+- A file that isn't UTF-8 text, or that mixes Windows and Unix line breaks, can only be read. Saving it could change parts you never touched.
+
 ## Get things back
 
 **Move to trash** does not delete a file. It waits in **Trash**, which shows how many days are left before it goes for good. That is 30 days unless your owner changed it.
@@ -74,7 +90,7 @@ Older versions are not in a stable release yet.
 
 When you upload a file whose name is already taken, Staaash asks whether to **Replace** it or **Keep both**. Keep both saves the upload with a number added, like `notes (1).txt`. When several names clash, you can also **Skip** a file, or turn on the switch to give the same answer for the rest.
 
-When you replace a file, or the desktop app, a script or an AI app does, Staaash keeps the old content as an older version. Uploading the exact same content again makes no new version. Open a file's details with the **i** button or the **i** key, and look under **Versions**.
+When you replace or edit a file, or the desktop app, a script or an AI app does, Staaash keeps the old content as an older version. Uploading the exact same content again makes no new version. Open a file's details with the **i** button or the **i** key, and look under **Versions**.
 
 - **Restore** makes that version the file's content again. The content it replaces becomes a version too, so nothing is lost.
 - The **⋯** menu next to a version can **Download** it or **Delete** it for good.

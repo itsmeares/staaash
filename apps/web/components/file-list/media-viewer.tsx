@@ -20,6 +20,7 @@ import {
 } from "@staaash/config/media-types";
 
 import { TextFileViewer } from "@/src/text-file-viewer";
+import type { SavedFile } from "@/src/text-requests";
 import { Button } from "@staaash/ui/components/button";
 import { cn } from "@staaash/ui/utils";
 
@@ -104,6 +105,9 @@ export type ViewerFile = {
   viewerKind: ViewerKind;
   contentUrl: string;
   thumbnailUrl?: string | null;
+  /** The person's own files only, for editing. */
+  folderId?: string | null;
+  locked?: boolean;
 };
 
 // A control inside the viewer, like the text find field, already used the
@@ -137,7 +141,14 @@ export function MediaViewer({
   navigation,
   hasMore = false,
   loadMore,
+  edit,
 }: {
+  /** The person's own files: text files can be edited and saved. */
+  edit?: {
+    /** Opens this file straight in the editor. */
+    startFileId?: string | null;
+    onSaved: (file: SavedFile) => void;
+  };
   navigation?: {
     position: number;
     total: number;
@@ -354,8 +365,24 @@ export function MediaViewer({
         type="application/pdf"
       />
     ) : (
-      <div className="flex size-full max-w-4xl overflow-hidden rounded-xl bg-card text-card-foreground">
-        <TextFileViewer contentHref={href} name={file.name} />
+      // Editing side by side with a preview needs the room.
+      <div className="flex size-full max-w-4xl overflow-hidden rounded-xl bg-card text-card-foreground has-data-split:max-w-7xl">
+        <TextFileViewer
+          contentHref={href}
+          mimeType={file.mimeType}
+          edit={
+            edit
+              ? {
+                  fileId: file.id,
+                  folderId: file.folderId ?? null,
+                  locked: file.locked ?? false,
+                  start: edit.startFileId === file.id,
+                  onSaved: edit.onSaved,
+                }
+              : undefined
+          }
+          name={file.name}
+        />
       </div>
     );
 

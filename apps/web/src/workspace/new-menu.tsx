@@ -1,5 +1,13 @@
 import { useNavigate } from "@tanstack/react-router";
-import { FolderPlus, FolderUp, Info, Plus, Upload } from "lucide-react";
+import {
+  ChevronLeft,
+  FilePlus,
+  FileText,
+  FolderPlus,
+  FolderUp,
+  Plus,
+  Upload,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@staaash/ui/components/button";
@@ -34,10 +42,16 @@ function useNewActions() {
   const { currentFilesViewFolderId } = useTransferContext();
   const inFolder = Boolean(currentFilesViewFolderId);
   return {
-    inFolder,
     newFolder: () => {
       if (inFolder) window.dispatchEvent(new Event("staaash:new-folder"));
       else void navigate({ href: "/files?new=folder" });
+    },
+    newFile: (kind: "text" | "markdown") => {
+      if (inFolder)
+        window.dispatchEvent(
+          new CustomEvent("staaash:new-file", { detail: kind }),
+        );
+      else void navigate({ href: `/files?new=${kind}` });
     },
     uploadFiles: () => window.dispatchEvent(new Event("staaash:upload-click")),
     uploadFolder: () => {
@@ -99,6 +113,14 @@ export function NewMenu({ rail = false }: { rail?: boolean }) {
           New folder
           <MenuShortcut>⌘⇧N</MenuShortcut>
         </MenuItem>
+        <MenuItem onClick={() => actions.newFile("text")}>
+          <FileText aria-hidden />
+          New text file
+        </MenuItem>
+        <MenuItem onClick={() => actions.newFile("markdown")}>
+          <FileText aria-hidden />
+          New Markdown file
+        </MenuItem>
         <MenuSeparator />
         <MenuItem onClick={actions.uploadFiles}>
           <Upload aria-hidden />
@@ -108,15 +130,6 @@ export function NewMenu({ rail = false }: { rail?: boolean }) {
           <FolderUp aria-hidden />
           Upload folder
         </MenuItem>
-        {actions.inFolder ? (
-          <div className="pointer-coarse:hidden">
-            <MenuSeparator />
-            <p className="m-0 flex items-center gap-2 px-2 py-1.5 text-label text-muted-foreground">
-              <Info aria-hidden className="size-3.5" />
-              Or drop files anywhere
-            </p>
-          </div>
-        ) : null}
       </MenuPopup>
     </Menu>
   );
@@ -125,18 +138,51 @@ export function NewMenu({ rail = false }: { rail?: boolean }) {
 const tileClass =
   "grid cursor-pointer justify-items-center gap-2 rounded-2xl bg-hover px-1 py-4 text-meta outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-pressed [&_svg]:size-6 [&_svg]:text-primary";
 
-/** The phone bar's +: three big tiles just above the bar. */
+/**
+ * The phone bar's +: big tiles just above the bar. New file shows the kinds
+ * of file in their place.
+ */
 export function NewTiles({ className }: { className?: string }) {
   const actions = useNewActions();
   const [open, setOpen] = useState(false);
-  const tiles = [
-    { label: "New folder", icon: FolderPlus, run: actions.newFolder },
-    { label: "Upload files", icon: Upload, run: actions.uploadFiles },
-    { label: "Upload folder", icon: FolderUp, run: actions.uploadFolder },
-  ];
+  const [choosingFile, setChoosingFile] = useState(false);
+  const run = (action: () => void) => () => {
+    setOpen(false);
+    setChoosingFile(false);
+    action();
+  };
+  const tiles = choosingFile
+    ? [
+        {
+          label: "Text file",
+          icon: FileText,
+          run: run(() => actions.newFile("text")),
+        },
+        {
+          label: "Markdown file",
+          icon: FileText,
+          run: run(() => actions.newFile("markdown")),
+        },
+      ]
+    : [
+        { label: "New folder", icon: FolderPlus, run: run(actions.newFolder) },
+        { label: "New file", icon: FilePlus, run: () => setChoosingFile(true) },
+        { label: "Upload files", icon: Upload, run: run(actions.uploadFiles) },
+        {
+          label: "Upload folder",
+          icon: FolderUp,
+          run: run(actions.uploadFolder),
+        },
+      ];
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setChoosingFile(false);
+      }}
+    >
       <PopoverTrigger
         render={
           <Button
@@ -149,16 +195,24 @@ export function NewTiles({ className }: { className?: string }) {
         <Plus aria-hidden strokeWidth={2.1} />
       </PopoverTrigger>
       <PopoverPopup aria-label="New" sheet side="top" sideOffset={12}>
-        <div className="grid grid-cols-3 gap-2.5">
-          {tiles.map(({ label, icon: Icon, run }) => (
+        {choosingFile ? (
+          <Button
+            className="mb-2"
+            size="sm"
+            variant="ghost-muted"
+            onClick={() => setChoosingFile(false)}
+          >
+            <ChevronLeft aria-hidden />
+            New file
+          </Button>
+        ) : null}
+        <div className="grid grid-cols-2 gap-2.5">
+          {tiles.map(({ label, icon: Icon, run: onClick }) => (
             <button
               className={tileClass}
               key={label}
               type="button"
-              onClick={() => {
-                setOpen(false);
-                run();
-              }}
+              onClick={onClick}
             >
               <Icon aria-hidden />
               {label}

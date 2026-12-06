@@ -196,13 +196,18 @@ export function mountFiles(app: Hono<PreviewEnv>) {
       previewStatus(state, file.id) !== "ready"
     )
       throw new PreviewError(503, "Preview not ready.");
-    return byteResponse(
+    // Read before the bytes, which may load: a save meanwhile changes it.
+    const revision = file.storageRevision ?? 0;
+    const response = byteResponse(
       await sampleBytes(state, c.var.assets, file.id, action === "thumbnail"),
       action === "thumbnail" ? "image/jpeg" : file.mimeType,
       c.req.raw,
       action === "thumbnail" ? undefined : file.name,
       action === "download" ? "attachment" : "inline",
     );
+    // Like the server, the content carries its revision, which a save names.
+    if (action === "content") response.headers.set("ETag", `"${revision}"`);
+    return response;
   });
   app.post("/api/files/archives", (c) =>
     c.json({

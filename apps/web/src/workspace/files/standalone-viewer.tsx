@@ -1,7 +1,7 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { toast } from "@staaash/ui/components/toast";
 import { loadViewerBatch } from "../list-actions";
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   MediaViewer,
@@ -25,6 +25,20 @@ export function StandaloneViewer({
   backHref: string;
 }) {
   const navigate = useNavigate();
+  // Read once and dropped from history, so a reload or Back opens the viewer, not the editor.
+  const routedEditId = useRouterState({
+    select: (state) => state.location.state.editFileId,
+  });
+  const [editFileId] = useState(routedEditId);
+  useEffect(() => {
+    if (routedEditId)
+      void navigate({
+        to: ".",
+        search: true,
+        replace: true,
+        state: (prev) => ({ ...prev, editFileId: undefined }),
+      });
+  }, [navigate, routedEditId]);
   const viewHref = (id: string) =>
     `${backHref.startsWith("/locked") ? "/locked" : "/files"}/view/${id}`;
   const index = Math.max(
@@ -57,6 +71,8 @@ export function StandaloneViewer({
         },
       }}
       index={index}
+      // The page shows nothing that a save changes.
+      edit={{ startFileId: editFileId, onSaved: () => {} }}
       onClose={() => void navigate({ href: backHref })}
       onIndexChange={(next) => {
         const file = files[next];

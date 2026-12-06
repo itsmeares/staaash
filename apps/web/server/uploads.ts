@@ -37,6 +37,12 @@ export type UploadManifestItem = {
 
 export type UploadRequestItem = UploadManifestItem & {
   file: File;
+  /**
+   * With `replace` and `ifFileId`: change that file or nothing. Without it a
+   * file renamed or moved away meanwhile leaves its name free, and the upload
+   * makes a new file there.
+   */
+  replaceOnly?: boolean;
 };
 
 export type StagedUploadFile = UploadManifestItem & {

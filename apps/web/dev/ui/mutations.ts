@@ -4,7 +4,10 @@ import {
 } from "../../server/auth/schema";
 import { z } from "zod";
 import { buildSafeRenamedFileName } from "@staaash/config/file-names";
-import { resolveViewerKind } from "@staaash/config/media-types";
+import {
+  resolveUploadMimeType,
+  resolveViewerKind,
+} from "@staaash/config/media-types";
 import {
   type State,
   type File,
@@ -48,7 +51,11 @@ export function owned<T extends File | Folder>(state: State, item: T) {
 export function destination(state: State, id: string) {
   const folder = owned(state, folderOf(state, id));
   if (isDeleted(state, folder))
-    throw new PreviewError(409, "Choose a folder outside Trash.");
+    throw new PreviewError(
+      404,
+      "That folder does not exist.",
+      "FOLDER_NOT_FOUND",
+    );
   return folder;
 }
 function availableName(
@@ -301,6 +308,8 @@ function replaceFile(
       409,
       "This file changed since it was read.",
       "REVISION_MISMATCH",
+      // Like the server: where the file is now, for a copy of the edit.
+      { parentId: existing.folderId ?? null },
     );
   const now = changedAt(state);
   state.versions.set(existing.id, [
@@ -322,6 +331,21 @@ function replaceFile(
   state.blobs.set(existing.id, bytes);
   return existing;
 }
+/** Like the server's save: this file at this revision, or nothing. */
+export function saveContent(
+  state: State,
+  file: File,
+  bytes: Uint8Array<ArrayBuffer>,
+  ifRevision: number,
+) {
+  if (isDeleted(state, file)) throw new PreviewError(404, "File is in Trash.");
+  assertLockedOpen(state, file);
+  assertRoom(state, [bytes.byteLength]);
+  return replaceFile(state, file, file.mimeType, bytes, {
+    ifFileId: file.id,
+    ifRevision,
+  });
+}
 export function addFile(
   state: State,
   folderId: string,
@@ -334,6 +358,7 @@ export function addFile(
   assertLockedOpen(state, folder);
   assertRoom(state, [bytes.byteLength]);
   name = nameSchema.parse(name);
+  mimeType = resolveUploadMimeType(mimeType, name);
   const taken = siblingsOf(state, folder.id).find((i) => i.name === name);
   if (taken && conflict.conflictStrategy === "replace" && "mimeType" in taken)
     return replaceFile(state, taken, mimeType, bytes, conflict);
