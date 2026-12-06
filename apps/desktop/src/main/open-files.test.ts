@@ -523,6 +523,25 @@ describe("cleanup", () => {
     expect(server.files.get("f1")?.body).toBe("mine");
   });
 
+  it("keeps track of copies while only an empty mount point is left", async () => {
+    folder = path.join(dir, "usb", "Open files");
+    await mkdir(folder, { recursive: true });
+    await files.openLink(link("f1"));
+    server.setOffline(true);
+    await edit(opened[0], "mine");
+    await files.sweep();
+    // Unmounted: the drive's folder goes, the mount point stays.
+    await rename(folder, path.join(dir, "drive"));
+    await files.openLink(link("f1"));
+    await files.sweep();
+    // Mounted again over the folder made meanwhile.
+    await rm(folder, { recursive: true });
+    await rename(path.join(dir, "drive"), folder);
+    server.setOffline(false);
+    await files.sweep();
+    expect(server.files.get("f1")?.body).toBe("mine");
+  });
+
   it("keeps track of copies on a folder that went away for a while", async () => {
     await files.openLink(link("f1"));
     await edit(opened[0], "mine");

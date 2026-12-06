@@ -66,6 +66,8 @@ type OpenRecord = {
   mtimeMs: number;
   /** When the copy last matched the server or was opened again. */
   usedAt: number;
+  /** The folder it was put in, as `dirIdentity` gives it. */
+  folder: string | null;
   /**
    * A save that went out without a known answer; resending the key replays
    * it. A copy made for a clash keeps its first name and folder, since the
@@ -112,12 +114,22 @@ const exists = (file: string) =>
     () => false,
   );
 
-/** Missing from a folder that is there. Not an unplugged drive, and not a copy that can't be read for now. */
-const gone = async (file: string) =>
-  (await stat(file).then(
+/** Which folder this is: one made again at the same path is another. */
+const dirIdentity = async (dir: string) => {
+  const info = await stat(dir, { bigint: true }).catch(() => null);
+  return info && `${info.dev}:${info.ino}`;
+};
+
+/**
+ * Missing from the very folder it was put in. Not a copy that can't be read
+ * for now, and not one on an unplugged drive, even when an empty mount point
+ * or a folder made again stands at that path.
+ */
+const gone = async (record: OpenRecord) =>
+  (await stat(record.path).then(
     () => false,
     (error: NodeJS.ErrnoException) => error.code === "ENOENT",
-  )) && exists(path.dirname(file));
+  )) && (await dirIdentity(path.dirname(record.path))) === record.folder;
 
 type Details = {
   id?: string;
@@ -316,7 +328,7 @@ export class OpenFiles {
       (record) => record.fileId === file.id,
     );
     for (const record of all)
-      if (await gone(record.path)) this.records.delete(record.path);
+      if (await gone(record)) this.records.delete(record.path);
     // One that can't be reached now, such as on an unplugged drive, keeps
     // its record and is sent once it is back; a new copy opens meanwhile.
     let known: OpenRecord | undefined;
@@ -401,6 +413,7 @@ export class OpenFiles {
       size: info.size,
       mtimeMs: info.mtimeMs,
       usedAt: this.now(),
+      folder: await dirIdentity(folder),
     });
     await this.persist();
     return target;
@@ -493,7 +506,7 @@ export class OpenFiles {
     if (!info) {
       // Deleted here: nothing left to send, and nothing to keep track of.
       // Unreadable for now or on an unplugged drive: kept for later.
-      if (await gone(record.path)) {
+      if (await gone(record)) {
         this.records.delete(record.path);
         await this.persist();
       }
