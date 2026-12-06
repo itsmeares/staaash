@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   publish: vi.fn(),
   fork: vi.fn(),
   ready: Promise.resolve(),
+  engine: null as EventEmitter | null,
+  openFiles: null as {
+    findSynced: (fileId: string, rev: number) => Promise<string | null>;
+  } | null,
 }));
 
 vi.mock("node:fs/promises", () => ({
@@ -40,12 +44,16 @@ vi.mock("electron", () => ({
   utilityProcess: { fork: mocks.fork },
 }));
 vi.mock("../engine/api", () => ({
+  VERSION_TIMEOUT_MS: 15_000,
   createApi: mocks.createApi,
   fetchVersion: async () => ({ version: "2.0.0", minClientVersion: "2.0.0" }),
 }));
 vi.mock("../engine/transfer", () => ({ freeBytes: vi.fn() }));
 vi.mock("./open-files", () => ({
   OpenFiles: class {
+    constructor(deps: NonNullable<typeof mocks.openFiles>) {
+      mocks.openFiles = deps;
+    }
     start = vi.fn();
     reset = vi.fn();
     openLink = vi.fn();
@@ -128,6 +136,7 @@ beforeEach(async () => {
   const { utilityProcess } = await import("electron");
   mocks.fork.mockImplementation(() => {
     const child = new EventEmitter();
+    mocks.engine = child;
     return Object.assign(child, {
       postMessage: (command: { type: string }) => {
         mocks.postMessage(command);
@@ -281,6 +290,26 @@ it("does not release a new account's pending refresh when a request began during
   current.resolve({ user: { avatarUrl: "new-photo" } });
   await currentRequest;
   expect(state().avatarUrl).toBe("new-photo");
+});
+
+it("waits for sync's answer about a synced copy past a slow version check", async () => {
+  vi.useFakeTimers();
+  try {
+    const found = mocks.openFiles!.findSynced("f1", 3);
+    const [asked] = mocks.postMessage.mock.calls.find(
+      ([command]) => command.type === "find-synced",
+    )!;
+    // The engine only answers once it has its settings, after the version check.
+    await vi.advanceTimersByTimeAsync(14_000);
+    mocks.engine!.emit("message", {
+      type: "synced",
+      requestId: asked.requestId,
+      path: "/sync/report.docx",
+    });
+    await expect(found).resolves.toBe("/sync/report.docx");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("runs a sync pass when a window asks to retry", () => {

@@ -500,8 +500,11 @@ export const createApi = (
 };
 
 /** Server facts that need no sign-in: the version check before anything else. */
+/** How long the version check, which comes before the engine gets its settings, may take. */
+export const VERSION_TIMEOUT_MS = 15_000;
+
 export const fetchVersion = async (serverUrl: string, stop?: AbortSignal) => {
-  const timeout = AbortSignal.timeout(15_000);
+  const timeout = AbortSignal.timeout(VERSION_TIMEOUT_MS);
   const response = await fetch(new URL("/api/version", serverUrl), {
     signal: stop ? AbortSignal.any([timeout, stop]) : timeout,
   });

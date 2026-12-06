@@ -15,7 +15,7 @@ import {
   type UtilityProcess,
 } from "electron";
 
-import { createApi, fetchVersion } from "../engine/api";
+import { VERSION_TIMEOUT_MS, createApi, fetchVersion } from "../engine/api";
 import { localPath } from "../engine/local";
 import type { SyncLog } from "../engine/log";
 import { SYNC_LOG_NAME, createSyncLog } from "../engine/log";
@@ -283,10 +283,11 @@ const findSynced = (fileId: string, rev: number) =>
     if (!engine || !token || !settings.serverUrl || versionProblem)
       return resolve(null);
     const requestId = (nextRequest += 1);
+    // At a cold start the engine answers only after the version check.
     const timer = setTimeout(() => {
       syncedReplies.delete(requestId);
       resolve(null);
-    }, 5000);
+    }, VERSION_TIMEOUT_MS + 5000);
     syncedReplies.set(requestId, (found) => {
       clearTimeout(timer);
       resolve(found);
