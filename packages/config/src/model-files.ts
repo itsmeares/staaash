@@ -82,16 +82,30 @@ function transformed(positions: Float32Array, t: Transform, scale: number) {
 
 class TriangleBudget {
   private used = 0;
+  private corners = 0;
   private placed = 0;
   spend(count: number) {
     this.used += count;
     if (this.used > MAX_MODEL_TRIANGLES) throw new ModelTooBigError();
+  }
+  /** Each placement copies its corners, even ones few triangles use. */
+  spendCorners(count: number) {
+    this.corners += count;
+    if (this.corners > MAX_MODEL_TRIANGLES * 3)
+      throw new ModelTooBigError("This model has too many corners to show.");
   }
   place() {
     if (++this.placed > MAX_PLACED_PARTS)
       throw new ModelTooBigError("This model has too many parts to show.");
   }
 }
+
+/** Corner numbers from the file; NaN would quietly become corner 0. */
+const cornerList = (indices: number[]) => {
+  if (!indices.every(Number.isInteger))
+    throw new Error("This model points at corners it doesn't have.");
+  return new Uint32Array(indices);
+};
 
 const tooMany = (triangles: number) => {
   if (triangles > MAX_MODEL_TRIANGLES) throw new ModelTooBigError();
@@ -194,7 +208,7 @@ export function readObj(bytes: Uint8Array): ModelScene {
     meshes: [
       {
         positions: new Float32Array(vertices),
-        indices: new Uint32Array(indices),
+        indices: cornerList(indices),
         color: null,
         plate: 0,
       },
@@ -317,7 +331,7 @@ function readMesh(mesh: string, open: string, lookup: ColorLookup) {
   }
   return {
     vertices: new Float32Array(vertices),
-    triangles: new Uint32Array(triangles),
+    triangles: cornerList(triangles),
     triangleColors: ownColors ? colors : null,
   };
 }
@@ -493,6 +507,7 @@ export function read3mf(bytes: Uint8Array): ModelScene {
     }
     if (!def.vertices || !def.triangles?.length) return;
     budget.spend(def.triangles.length / 3);
+    budget.spendCorners(def.vertices.length / 3);
     const positions = transformed(def.vertices, transform, source.unit);
     if (!def.triangleColors) {
       meshes.push({
@@ -789,6 +804,7 @@ export function readGlb(bytes: Uint8Array): ModelScene {
           ? null
           : (read(primitive.indices, "indices") as Uint32Array);
       budget.spend((indices?.length ?? positions.length / 3) / 3);
+      budget.spendCorners(positions.length / 3);
       meshes.push({
         positions: transformed(positions, transform, 1),
         indices,

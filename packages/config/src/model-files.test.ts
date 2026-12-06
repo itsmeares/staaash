@@ -101,6 +101,18 @@ describe("readObj", () => {
     expect(() =>
       readModelFile("part.obj", strToU8("v 0 0 0\nv 1 0 0\nf 1 2 9")),
     ).toThrow("corners");
+    expect(() =>
+      readModelFile("part.obj", strToU8("v 0 0 0\nv 1 0 0\nf 1 2 x")),
+    ).toThrow("corners");
+    expect(() =>
+      read3mf(
+        pack({
+          "3D/3dmodel.model": model(
+            `<resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/></vertices><triangles><triangle v1="0" v2="0"/></triangles></mesh></object></resources><build><item objectid="1"/></build>`,
+          ),
+        }),
+      ),
+    ).toThrow("corners");
   });
 });
 
@@ -238,6 +250,20 @@ describe("read3mf", () => {
     });
 
     expect(() => read3mf(bytes)).toThrow("too many parts");
+  });
+
+  it("counts the corners each placement copies", () => {
+    // 2,000 corners placed 8,000 times is 16M corners for one triangle each.
+    const corners = '<vertex x="0" y="0" z="0"/>'.repeat(2000);
+    const items =
+      '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 1 0 0"/>'.repeat(8000);
+    const bytes = pack({
+      "3D/3dmodel.model": model(
+        `<resources><object id="1"><mesh><vertices>${corners}</vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build>${items}</build>`,
+      ),
+    });
+
+    expect(() => read3mf(bytes)).toThrow("too many corners");
   });
 
   it("refuses an archive that claims more than it can unpack", () => {
