@@ -60,10 +60,16 @@ export const readCardPictureInThread = (
       signal.removeEventListener("abort", onAbort);
       resolve(picture);
     });
-    thread.once("error", (error) => stop(new CardPictureError(error.message)));
-    thread.once("exit", (code) =>
+    // A broken file throws a plain error. System errors carry a string code
+    // (EIO, EMFILE, ERR_WORKER_OUT_OF_MEMORY) and may pass on a retry.
+    thread.once("error", (error: Error & { code?: unknown }) =>
       stop(
-        new CardPictureError(`The drawing thread stopped with code ${code}.`),
+        typeof error.code === "string"
+          ? error
+          : new CardPictureError(error.message),
       ),
+    );
+    thread.once("exit", (code) =>
+      stop(new Error(`The drawing thread stopped with code ${code}.`)),
     );
   });

@@ -35,10 +35,13 @@ export const MAX_MODEL_TRIANGLES = 5_000_000;
 const MAX_3MF_UNPACKED_BYTES = 512 * 1024 * 1024;
 // Slicer pictures are a few hundred KB.
 const MAX_PICTURE_BYTES = 16 * 1024 * 1024;
+// Real projects place a few thousand parts. Shared parts let a small file
+// ask for exponentially many, with no triangles to stop the walk.
+const MAX_PLACED_PARTS = 100_000;
 
 export class ModelTooBigError extends Error {
-  constructor() {
-    super("This model has too many triangles to show.");
+  constructor(message = "This model has too many triangles to show.") {
+    super(message);
   }
 }
 
@@ -79,9 +82,14 @@ function transformed(positions: Float32Array, t: Transform, scale: number) {
 
 class TriangleBudget {
   private used = 0;
+  private placed = 0;
   spend(count: number) {
     this.used += count;
     if (this.used > MAX_MODEL_TRIANGLES) throw new ModelTooBigError();
+  }
+  place() {
+    if (++this.placed > MAX_PLACED_PARTS)
+      throw new ModelTooBigError("This model has too many parts to show.");
   }
 }
 
@@ -92,14 +100,27 @@ const tooMany = (triangles: number) => {
 const extension = (name: string) =>
   name.slice(name.lastIndexOf(".") + 1).toLowerCase();
 
+const READERS: Record<string, ((bytes: Uint8Array) => ModelScene) | undefined> =
+  { stl: readStl, "3mf": read3mf, obj: readObj, glb: readGlb };
+
 /** Reads an STL, 3MF, OBJ or GLB file by its name. */
 export function readModelFile(name: string, bytes: Uint8Array): ModelScene {
-  const kind = extension(name);
-  if (kind === "stl") return readStl(bytes);
-  if (kind === "3mf") return read3mf(bytes);
-  if (kind === "obj") return readObj(bytes);
-  if (kind === "glb") return readGlb(bytes);
-  throw new Error(`Not a model file: ${name}`);
+  const read = READERS[extension(name)];
+  if (!read) throw new Error(`Not a model file: ${name}`);
+  const scene = read(bytes);
+  // One missing coordinate, or a corner past the last one, would leave the
+  // whole picture blank instead of failing.
+  const checked = new Set<Float32Array>();
+  for (const { positions, indices } of scene.meshes) {
+    const count = positions.length / 3;
+    if (
+      (!checked.has(positions) && !positions.every(Number.isFinite)) ||
+      indices?.some((index) => index >= count)
+    )
+      throw new Error("This model points at corners it doesn't have.");
+    checked.add(positions);
+  }
+  return scene;
 }
 
 // --- STL -------------------------------------------------------------------
@@ -280,12 +301,13 @@ function readMesh(mesh: string, open: string, lookup: ColorLookup) {
       Number(attr(tag, "v3")),
     );
     // Checking for the text first skips the slow lookups on plain files.
-    const pid = tag.includes("pid=") ? attr(tag, "pid") : undefined;
-    const p1 = tag.includes("p1=") ? attr(tag, "p1") : undefined;
+    const pid = tag.includes("pid") ? attr(tag, "pid") : undefined;
+    const p1 = tag.includes("p1") ? attr(tag, "p1") : undefined;
     ownColors ||= pid !== undefined || p1 !== undefined;
     colors.push(
       pid !== undefined || p1 !== undefined
-        ? (lookup(pid ?? attr(open, "pid"), p1) ?? color)
+        ? (lookup(pid ?? attr(open, "pid"), p1 ?? attr(open, "pindex")) ??
+            color)
         : color,
     );
   }
@@ -406,7 +428,10 @@ export function read3mf(bytes: Uint8Array): ModelScene {
       // The sizes come from the file itself; unpacking past this would run
       // out of memory long before the triangle limit is reached.
       unpacked += file.originalSize;
-      if (unpacked > MAX_3MF_UNPACKED_BYTES) throw new ModelTooBigError();
+      if (unpacked > MAX_3MF_UNPACKED_BYTES)
+        throw new ModelTooBigError(
+          "This 3MF file unpacks to more than 512 MB.",
+        );
       return true;
     },
   });
@@ -445,6 +470,7 @@ export function read3mf(bytes: Uint8Array): ModelScene {
     depth: number,
   ) => {
     if (depth > 16) throw new Error("This 3MF file nests objects too deeply.");
+    budget.place();
     const source = part(path);
     const def = source.objects.get(id);
     if (!def) return;
@@ -652,31 +678,35 @@ function glbJson(bytes: Uint8Array) {
   return { view, gltf, binStart: 20 + jsonLength + 8 };
 }
 
+// Lists of corners per glTF draw mode: 4 is triangles, 5 strips, 6 fans.
+const glbTriangles = (mode: number, corners: number) =>
+  mode === 4 ? corners / 3 : mode > 4 ? Math.max(corners - 2, 0) : 0;
+
 /**
- * How many triangles a GLB draws, from its JSON alone. The viewer reads GLB
- * with three.js for its textures and checks this first.
+ * Throws `ModelTooBigError` when a GLB draws more than the viewer allows,
+ * from its JSON alone. The viewer reads GLB with three.js for its textures
+ * and checks this first.
  */
-export function countGlbTriangles(bytes: Uint8Array) {
+export function checkGlbSize(bytes: Uint8Array) {
   const { gltf } = glbJson(bytes);
-  let total = 0;
+  const budget = new TriangleBudget();
   // Same walk as readGlb's, minus the transforms; every glTF field is optional.
   // fallow-ignore-next-line complexity
   const visit = (nodeIndex: number, depth: number) => {
     const node = gltf.nodes?.[nodeIndex];
-    if (!node || depth > 64 || total > MAX_MODEL_TRIANGLES) return;
+    if (!node || depth > 64) return;
+    budget.place();
     for (const primitive of gltf.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
-      if ((primitive.mode ?? 4) !== 4) continue;
       const accessor =
         gltf.accessors?.[
           primitive.indices ?? primitive.attributes.POSITION ?? -1
         ];
-      total += (accessor?.count ?? 0) / 3;
+      budget.spend(glbTriangles(primitive.mode ?? 4, accessor?.count ?? 0));
     }
     for (const child of node.children ?? []) visit(child, depth + 1);
   };
   for (const node of gltf.scenes?.[gltf.scene ?? 0]?.nodes ?? [])
     visit(node, 0);
-  return total;
 }
 
 /** Geometry and plain colors of a GLB file; textures are left out. */
@@ -733,6 +763,7 @@ export function readGlb(bytes: Uint8Array): ModelScene {
   const visit = (nodeIndex: number, parent: Transform, depth: number) => {
     const node = gltf.nodes?.[nodeIndex];
     if (!node || depth > 64) return;
+    budget.place();
     const transform = compose(nodeTransform(node), parent);
     for (const primitive of gltf.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
       if (

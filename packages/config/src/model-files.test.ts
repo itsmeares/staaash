@@ -2,7 +2,7 @@ import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  countGlbTriangles,
+  checkGlbSize,
   read3mf,
   read3mfPicture,
   readGlb,
@@ -87,6 +87,15 @@ describe("readObj", () => {
     ]);
     expect(scene).toMatchObject({ unit: null, up: "y" });
   });
+
+  it("refuses corners that don't exist", () => {
+    expect(() =>
+      readModelFile("part.obj", strToU8("v 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3")),
+    ).toThrow("corners");
+    expect(() =>
+      readModelFile("part.obj", strToU8("v 0 0 0\nv 1 0 0\nf 1 2 9")),
+    ).toThrow("corners");
+  });
 });
 
 const model = (body: string, unit = "millimeter") =>
@@ -152,12 +161,13 @@ describe("read3mf", () => {
   <m:colorgroup id="7" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">
     <m:color color="#00FF00"/><m:color color="#0000FF"/>
   </m:colorgroup>
-  <object id="1" type="model"><mesh><vertices>
+  <object id="1" type="model" pid="7" pindex="1"><mesh><vertices>
     <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/>
     <vertex x="0" y="1" z="0"/><vertex x="1" y="1" z="0"/>
   </vertices><triangles>
     <triangle v1="0" v2="1" v3="2" pid="7" p1="0"/>
     <triangle v1="1" v2="3" v3="2" pid="7" p1="1"/>
+    <triangle v1="0" v2="3" v3="2" pid="7"/>
   </triangles></mesh></object>
 </resources>
 <build><item objectid="1"/></build>`),
@@ -166,7 +176,8 @@ describe("read3mf", () => {
 
     expect(scene.meshes.map((m) => [m.color, [...m.indices!]])).toEqual([
       ["#00ff00", [0, 1, 2]],
-      ["#0000ff", [1, 3, 2]],
+      // No p1 means the object's own index.
+      ["#0000ff", [1, 3, 2, 0, 3, 2]],
     ]);
   });
 
@@ -207,6 +218,22 @@ describe("read3mf", () => {
     ]);
   });
 
+  it("stops at too many placed parts, even with no triangles", () => {
+    // Each object places the next one 4 times: 4^12 parts from 12 lines.
+    const objects = Array.from(
+      { length: 12 },
+      (_, i) =>
+        `<object id="${i + 1}" type="model"><components>${`<component objectid="${i + 2}"/>`.repeat(4)}</components></object>`,
+    ).join("");
+    const bytes = pack({
+      "3D/3dmodel.model": model(
+        `<resources>${objects}<object id="13">${mesh}</object></resources><build><item objectid="1"/></build>`,
+      ),
+    });
+
+    expect(() => read3mf(bytes)).toThrow("too many parts");
+  });
+
   it("refuses an archive that claims more than it can unpack", () => {
     const bytes = pack({
       "3D/3dmodel.model": model(
@@ -220,7 +247,7 @@ describe("read3mf", () => {
     );
     view.setUint32(entry + 24, 0x7fffffff, true);
 
-    expect(() => read3mf(bytes)).toThrow("too many triangles");
+    expect(() => read3mf(bytes)).toThrow("more than 512 MB");
   });
 
   it("finds the picture the slicer saved", () => {
@@ -277,12 +304,29 @@ describe("readGlb", () => {
     expect(scene).toMatchObject({ unit: null, up: "y" });
   });
 
-  it("counts triangles before reading, so huge counts stop early", () => {
+  it("checks triangle counts before reading, so huge counts stop early", () => {
     const huge = gltf({});
     huge.accessors[0]!.count = 30_000_000;
-
-    expect(countGlbTriangles(glb(huge, bin))).toBe(10_000_000);
+    expect(() => checkGlbSize(glb(huge, bin))).toThrow("too many triangles");
     expect(() => readGlb(glb(huge, bin))).toThrow("too many triangles");
+
+    // A strip draws one triangle per corner after the first two.
+    const strip = gltf({ mode: 5 });
+    strip.accessors[0]!.count = 6_000_000;
+    expect(() => checkGlbSize(glb(strip, bin))).toThrow("too many triangles");
+    expect(() => checkGlbSize(glb(gltf({ mode: 5 }), bin))).not.toThrow();
+  });
+
+  it("stops at too many placed parts, even with no triangles", () => {
+    // Every node lists the next one 4 times: 4^40 visits without a limit.
+    const shared = {
+      ...gltf({}),
+      nodes: Array.from({ length: 40 }, (_, i) => ({
+        children: [i + 1, i + 1, i + 1, i + 1],
+      })),
+    };
+    expect(() => checkGlbSize(glb(shared, bin))).toThrow("too many parts");
+    expect(() => readGlb(glb(shared, bin))).toThrow("too many parts");
   });
 
   it("refuses Draco-compressed meshes", () => {

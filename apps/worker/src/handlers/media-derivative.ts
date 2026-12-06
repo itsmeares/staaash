@@ -31,6 +31,7 @@ import { safeResolveStoragePath } from "../storage-maintenance.js";
 import {
   getFfmpegHealth,
   isStreamCopyCompatible,
+  canDecodePicture,
   runFfmpegCardPicture,
   runFfmpegPhoto,
   runFfmpegStreamCopy,
@@ -311,12 +312,12 @@ export const handleMediaDerivativeGenerate = async (
         tmpPath,
         PICTURE_BACKGROUND,
         controller.signal,
-      ).catch((error: unknown) => {
-        // A picture FFmpeg cannot decode stays that way; a stop or timeout
-        // may not, so those are tried again.
+      ).catch(async (error: unknown) => {
+        // Only a picture FFmpeg cannot decode stays broken. A full disk,
+        // a busy machine or a stop may pass, so those are tried again.
         if (
           controller.signal.aborted ||
-          (error instanceof Error && error.name === "TimeoutError")
+          (await canDecodePicture(picture.bytes, controller.signal))
         )
           throw error;
         throw new CardPictureError("The picture in this file can't be read.");

@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   getLibrawVersion: vi.fn(),
   withRawPicture: vi.fn(),
   runFfmpegCardPicture: vi.fn(),
+  canDecodePicture: vi.fn(),
   readCardPictureInThread: vi.fn(),
   runFfmpegStreamCopy: vi.fn(),
   runFfmpegTranscode: vi.fn(),
@@ -78,6 +79,7 @@ vi.mock("../ffmpeg.js", async (importOriginal) => ({
   runFfmpegThumbnail: mocks.runFfmpegThumbnail,
   runFfmpegPhoto: mocks.runFfmpegPhoto,
   runFfmpegCardPicture: mocks.runFfmpegCardPicture,
+  canDecodePicture: mocks.canDecodePicture,
   runFfmpegStreamCopy: mocks.runFfmpegStreamCopy,
   runFfmpegTranscode: mocks.runFfmpegTranscode,
   runFfprobe: mocks.runFfprobe,
@@ -819,6 +821,7 @@ describe("media derivative handler", () => {
     mocks.runFfmpegCardPicture.mockRejectedValue(
       new Error("ffmpeg exited with code 1."),
     );
+    mocks.canDecodePicture.mockResolvedValue(false);
 
     await expect(
       handleMediaDerivativeGenerate(job, storagePaths),
@@ -829,6 +832,25 @@ describe("media derivative handler", () => {
       job.id,
       { status: "failed", error: "The picture in this file can't be read." },
     );
+  });
+
+  it("retries a picture FFmpeg can decode when writing it fails", async () => {
+    const { job, storagePaths } = await thumbnailSetup(
+      "text/x-gcode",
+      "part.gcode",
+    );
+    mocks.readCardPictureInThread.mockResolvedValue({
+      bytes: new Uint8Array([1, 2, 3]),
+      type: "image/png",
+    });
+    mocks.runFfmpegCardPicture.mockRejectedValue(
+      new Error("ffmpeg exited with code 1."),
+    );
+    mocks.canDecodePicture.mockResolvedValue(true);
+
+    await expect(
+      handleMediaDerivativeGenerate(job, storagePaths),
+    ).rejects.toThrow("ffmpeg exited with code 1.");
   });
 
   it("skips thumbnails for files that cannot have one", async () => {

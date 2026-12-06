@@ -247,7 +247,12 @@ export function ShareFilePage({
       : isGcodeFile(file.name)
         ? "gcode"
         : null;
-  const [noPicture, setNoPicture] = useState(false);
+  // A first visit can ask before the worker has drawn the picture, so a
+  // missing one is asked for again for about 30 seconds.
+  const [pictureTry, setPictureTry] = useState(0);
+  const [pictureLoaded, setPictureLoaded] = useState(false);
+  // The thumbnail route sits beside /content, which may carry ?v=.
+  const picture = contentHref.replace(/\/content(?=\?|$)/, "/thumbnail");
 
   return (
     <ShareShell>
@@ -297,15 +302,23 @@ export function ShareFilePage({
             )}
           </Suspense>
         </section>
-      ) : printFile && !noPicture ? (
+      ) : printFile ? (
         <figure className="m-0 grid justify-items-center gap-3">
-          <img
-            alt={`Picture of ${file.name}`}
-            className="aspect-[3/2] w-full max-w-2xl rounded-xl border border-border object-cover"
-            onError={() => setNoPicture(true)}
-            // The thumbnail route sits beside /content, which may carry ?v=.
-            src={contentHref.replace(/\/content(?=\?|$)/, "/thumbnail")}
-          />
+          {pictureTry <= 10 ? (
+            <img
+              alt={`Picture of ${file.name}`}
+              className={`aspect-[3/2] w-full max-w-2xl rounded-xl border border-border object-cover${pictureLoaded ? "" : " invisible"}`}
+              onError={() =>
+                window.setTimeout(() => setPictureTry((n) => n + 1), 3000)
+              }
+              onLoad={() => setPictureLoaded(true)}
+              src={
+                pictureTry
+                  ? `${picture}${picture.includes("?") ? "&" : "?"}try=${pictureTry}`
+                  : picture
+              }
+            />
+          ) : null}
           <figcaption className="text-center text-meta text-muted-foreground">
             {printFile === "model"
               ? "Downloads are off for this link, so the model can't be turned around in 3D."

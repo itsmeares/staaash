@@ -318,6 +318,31 @@ export const runFfmpegThumbnail = async (
  * The card thumbnail for a 3D print file: its picture centred on a plain
  * background, the way slicers show a print.
  */
+/** Whether FFmpeg can decode `picture`, writing nothing to disk. */
+export const canDecodePicture = async (
+  picture: Uint8Array,
+  signal?: AbortSignal,
+) =>
+  (
+    await runProcess(
+      "ffmpeg",
+      [
+        "-threads",
+        "1",
+        "-f",
+        "image2pipe",
+        "-i",
+        "pipe:0",
+        "-frames:v",
+        "1",
+        "-f",
+        "null",
+        "-",
+      ],
+      { signal, timeoutMs: FRAME_TIMEOUT_MS, input: picture },
+    )
+  ).code === 0;
+
 export const runFfmpegCardPicture = (
   picture: Uint8Array,
   outputPath: string,

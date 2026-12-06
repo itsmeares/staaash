@@ -23,8 +23,8 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
-  MAX_MODEL_TRIANGLES,
-  countGlbTriangles,
+  ModelTooBigError,
+  checkGlbSize,
   type ModelScene,
 } from "@staaash/config/model-files";
 
@@ -146,8 +146,12 @@ async function readModel(
   signal: AbortSignal,
 ): Promise<Model> {
   if (/\.glb$/i.test(name)) {
-    if (countGlbTriangles(new Uint8Array(bytes)) > MAX_MODEL_TRIANGLES) {
-      throw new ModelReadError("too-big");
+    try {
+      checkGlbSize(new Uint8Array(bytes));
+    } catch (error) {
+      throw new ModelReadError(
+        error instanceof ModelTooBigError ? "too-big" : "unreadable",
+      );
     }
     // GLB carries its own materials and textures, so it shows as saved.
     // Files may point at images on other servers; opening a shared model
