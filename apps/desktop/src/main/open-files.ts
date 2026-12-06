@@ -50,8 +50,8 @@ type OpenRecord = {
   checksum: string;
   size: number;
   mtimeMs: number;
-  /** When the copy last matched the server. */
-  syncedAt: number;
+  /** When the copy last matched the server or was opened again. */
+  usedAt: number;
   /** A save that went out without a known answer; resending the key replays it. */
   pending?: { checksum: string; key: string };
   /** The file went into Locked; its copy waits here until it is opened again. */
@@ -65,7 +65,8 @@ export type OpenFilesDeps = {
   api: () => Api | null;
   serverUrl: () => string | null;
   folder: () => string;
-  recordsFile: string;
+  /** One per account, so unsent saves wait for that account to sign in again. */
+  recordsFile: () => string;
   deviceName: () => string;
   /** The synced copy of the file at this revision in a two-way folder. */
   findSynced: (fileId: string, rev: number) => Promise<string | null>;
@@ -134,10 +135,17 @@ export class OpenFiles {
   }
 
   private load() {
-    this.loaded ??= readFile(this.deps.recordsFile, "utf8").then(
+    this.loaded ??= readFile(this.deps.recordsFile(), "utf8").then(
       (text) => {
-        for (const record of JSON.parse(text) as OpenRecord[])
-          this.records.set(record.path, record);
+        let records: OpenRecord[];
+        try {
+          records = JSON.parse(text) as OpenRecord[];
+        } catch (error) {
+          // The copies stay on disk; only the link back to the drive is lost.
+          this.deps.log("reading open files", error);
+          return;
+        }
+        for (const record of records) this.records.set(record.path, record);
       },
       (error: NodeJS.ErrnoException) => {
         if (error.code !== "ENOENT") this.deps.log("reading open files", error);
@@ -148,12 +156,12 @@ export class OpenFiles {
 
   /** Written one at a time, through a temporary file, so a crash never leaves half a list. */
   private persist() {
+    const file = this.deps.recordsFile();
+    const text = JSON.stringify([...this.records.values()]);
     const run = this.writing.then(async () => {
-      const temp = `${this.deps.recordsFile}.tmp`;
-      await writeFile(temp, JSON.stringify([...this.records.values()]), {
-        flush: true,
-      });
-      await rename(temp, this.deps.recordsFile);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(`${file}.tmp`, text, { flush: true });
+      await rename(`${file}.tmp`, file);
     });
     this.writing = run.catch((error: unknown) =>
       this.deps.log("saving the open files list", error),
@@ -222,6 +230,9 @@ export class OpenFiles {
       const fresh = await this.check(known);
       if (fresh && known.fileId === file.id && known.rev < file.storageRevision)
         await this.download(api, file, known.path);
+      // Open again now, so the week before cleanup starts over.
+      known.usedAt = this.now();
+      await this.persist();
       return known.path;
     }
     if (known) this.records.delete(known.path);
@@ -270,7 +281,7 @@ export class OpenFiles {
       checksum,
       size: info.size,
       mtimeMs: info.mtimeMs,
-      syncedAt: this.now(),
+      usedAt: this.now(),
     });
     await this.persist();
   }
@@ -407,7 +418,7 @@ export class OpenFiles {
     record.checksum = checksum;
     record.size = info.size;
     record.mtimeMs = info.mtimeMs;
-    record.syncedAt = this.now();
+    record.usedAt = this.now();
     delete record.pending;
     this.warned.delete(record.path);
   }
@@ -523,7 +534,7 @@ export class OpenFiles {
         this.deps.log("checking an open file", error);
         return false;
       });
-      if (matches && this.now() - record.syncedAt >= KEEP_SAVED_MS)
+      if (matches && this.now() - record.usedAt >= KEEP_SAVED_MS)
         await this.remove(record);
     }
   }
@@ -592,18 +603,23 @@ export class OpenFiles {
   }
 
   /**
-   * Before a sign-out: copies the server has go, the records go. Copies with
-   * unsent changes stay on disk, where the person can still open them.
+   * Before a sign-out: copies the server has go. Copies with unsent changes
+   * stay on disk and in this account's records, and go up when it signs in
+   * again. Another account never sends them.
    */
   async reset() {
     const { unsent } = await this.clear();
     this.stop();
+    await this.persist();
+    await this.writing;
     this.records.clear();
-    await rm(this.deps.recordsFile, { force: true });
+    this.loaded = null;
+    this.announced.clear();
+    this.warned.clear();
     if (unsent)
       this.deps.notify(
         "Some opened files weren't saved to Staaash",
-        `${unsent} file${unsent === 1 ? " still has" : "s still have"} changes the server doesn't have. They stay in ${this.deps.folder()}.`,
+        `${unsent} file${unsent === 1 ? " still has" : "s still have"} changes the server doesn't have. They stay in ${this.deps.folder()} and go up when you sign in to this account again.`,
       );
   }
 }

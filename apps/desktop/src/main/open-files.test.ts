@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  mkdir,
   mkdtemp,
   readFile,
   readdir,
@@ -120,13 +121,14 @@ let notes: string[];
 let opened: string[];
 let synced: string | null;
 let files: OpenFiles;
+let account: string;
 
 const make = () =>
   new OpenFiles({
     api: () => server.api,
     serverUrl: () => SERVER,
     folder: () => path.join(dir, "Open files"),
-    recordsFile: path.join(dir, "open-files.json"),
+    recordsFile: () => path.join(dir, "records", `${account}.json`),
     deviceName: () => "Laptop",
     findSynced: async () => synced,
     openPath: async (file) => {
@@ -152,6 +154,7 @@ beforeEach(async () => {
   notes = [];
   opened = [];
   synced = null;
+  account = "me";
   server.files.set("f1", {
     id: "f1",
     name: "report.docx",
@@ -342,6 +345,22 @@ describe("cleanup", () => {
     expect(await readdir(path.dirname(copy))).toEqual([]);
   });
 
+  it("starts the week over when a copy is opened again", async () => {
+    await files.openLink(link("f1"));
+    now += KEEP_SAVED_MS * 2;
+    await files.openLink(link("f1"));
+    await files.sweep();
+    expect(await readFile(opened[1], "utf8")).toBe("v3");
+  });
+
+  it("opens files after a damaged records file", async () => {
+    await mkdir(path.join(dir, "records"));
+    await writeFile(path.join(dir, "records", "me.json"), "{not json");
+    await files.start();
+    await files.openLink(link("f1"));
+    expect(opened).toHaveLength(1);
+  });
+
   it("clears copies the server has and keeps unsent ones", async () => {
     server.files.set("f2", {
       ...server.files.get("f1")!,
@@ -355,6 +374,26 @@ describe("cleanup", () => {
     const info = await files.clear();
     expect(info).toMatchObject({ files: 1, unsent: 1 });
     expect(await readdir(path.join(dir, "Open files"))).toEqual(["b.txt"]);
+  });
+
+  it("keeps unsent saves through a sign-out, for the same account only", async () => {
+    await files.openLink(link("f1"));
+    server.setOffline(true);
+    await edit(opened[0], "unsent");
+    await files.reset();
+    expect(notes).toContain("Some opened files weren't saved to Staaash");
+    server.setOffline(false);
+
+    account = "someone else";
+    files = make();
+    await files.start();
+    expect(server.files.get("f1")).toMatchObject({ body: "v3", rev: 3 });
+
+    files.stop();
+    account = "me";
+    files = make();
+    await files.start();
+    expect(server.files.get("f1")).toMatchObject({ body: "unsent", rev: 4 });
   });
 
   it("sends saves made while the app was closed", async () => {

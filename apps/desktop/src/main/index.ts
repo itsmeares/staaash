@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
 import os from "node:os";
@@ -298,7 +299,12 @@ const openFiles = new OpenFiles({
       : null,
   serverUrl: () => settings.serverUrl,
   folder: openFilesDir,
-  recordsFile: path.join(app.getPath("userData"), "open-files.json"),
+  recordsFile: () =>
+    path.join(
+      app.getPath("userData"),
+      "open-files",
+      `${createHash("sha256").update(`${settings.serverUrl}\n${settings.email}`).digest("hex").slice(0, 16)}.json`,
+    ),
   deviceName: () => settings.deviceName,
   findSynced,
   openPath: (file) => shell.openPath(file),

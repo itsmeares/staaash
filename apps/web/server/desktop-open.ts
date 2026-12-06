@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { getPrisma } from "@staaash/db/client";
 
-import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
+import { canAccessPrivateNamespace } from "@/server/access";
 import { FilesError } from "@/server/files/errors";
 import type { FilesActor } from "@/server/files/types";
 import { getAuthSecretSync } from "@/server/settings";
@@ -81,8 +81,5 @@ export const findFileToOpen = async (actor: FilesActor, fileId: string) => {
     })
   )
     throw new FilesError("FILE_NOT_FOUND");
-  const locked = file.folder?.locked ?? false;
-  // A device never opens Locked; it reads as missing to it.
-  if (isLockedClosed(actor, { locked })) throw new FilesError("LOCKED");
-  return { ...file, locked };
+  return { ...file, locked: file.folder?.locked ?? false };
 };

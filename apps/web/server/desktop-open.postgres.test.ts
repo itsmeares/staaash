@@ -127,9 +127,13 @@ it("never opens a file in Locked on the desktop", async () => {
   });
 
   // Locked is open in this browser, and the ticket still says no.
-  const refused = await me.ticketFor(me.file.id);
-  expect(refused.status).toBe(403);
-  expect(await refused.json()).toMatchObject({ code: "OPEN_IN_BROWSER" });
+  // Open or closed, the answer is the same and asks for no PIN.
+  for (const close of [false, true]) {
+    if (close) await me.fromBrowser("/api/locked/lock", {});
+    const refused = await me.ticketFor(me.file.id);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: "OPEN_IN_BROWSER" });
+  }
   // A ticket from before the move finds nothing.
   expect((await me.fromDevice("/api/desktop/open", { ticket })).status).toBe(
     404,

@@ -69,7 +69,7 @@ In the drive, choose **Open on this computer** from a file's **⋯** menu, or cl
 
 Files in Locked, programs and scripts such as `.exe` and `.sh` files, and files over 128 MB don't open this way. Phones don't have the button.
 
-Under **Opened from the drive** in Settings, **Show** opens the folder, **Change…** picks another place for it, and **Clear now** deletes the copies the drive already has. The app deletes each copy by itself a week after its last save. It never deletes a copy with changes the drive doesn't have yet, or one that Office or LibreOffice still has open. Signing out deletes the copies the drive has and keeps the rest.
+Under **Opened from the drive** in Settings, **Show** opens the folder, **Change…** picks another place for it, and **Clear now** deletes the copies the drive already has. The app deletes each copy by itself a week after its last save. It never deletes a copy with changes the drive doesn't have yet, or one that Office or LibreOffice still has open. Signing out deletes the copies the drive has. The rest stay, and their changes go up when you sign in to the same account again.
 
 ## Updates
 

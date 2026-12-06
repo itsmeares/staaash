@@ -6,6 +6,7 @@ import {
   openTicketFileId,
   sealOpenTicket,
 } from "@/server/desktop-open";
+import { FilesError } from "@/server/files/errors";
 import {
   actorOf,
   errorResponses,
@@ -95,6 +96,8 @@ export const desktopRoutes = router()
         "This link has expired or is for another account. Open the file from Staaash again.",
       );
     const file = await findFileToOpen(actorOf(session), fileId);
+    // A device never opens Locked; it reads as missing to it.
+    if (file.locked) throw new FilesError("FILE_NOT_FOUND");
     return c.json(
       {
         file: {
