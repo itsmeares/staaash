@@ -484,12 +484,23 @@ export class SyncEngine {
     const aside = localPath(pair.localPath, asideRel);
     try {
       await rename(full, aside);
+    } catch (error) {
+      // Such as a copy still open in another app on Windows.
+      this.deps.log(`closing the opened file ${rel}`, error);
+      return false;
+    }
+    try {
       const moved = await statLocal(pair.localPath, asideRel);
       if (moved && sameStat(moved, seen)) {
         await this.deps.trash(aside);
         return true;
       }
-      // Saved meanwhile: back in place, or beside it when the place is taken.
+    } catch (error) {
+      this.deps.log(`closing the opened file ${rel}`, error);
+    }
+    // Saved meanwhile, or the trash failed: back in place, or beside it
+    // under a conflict name when a new save took the place.
+    try {
       await link(aside, full).catch(() =>
         rename(
           aside,
@@ -506,8 +517,7 @@ export class SyncEngine {
       );
       await rm(aside, { force: true });
     } catch (error) {
-      // Such as a copy still open in another app on Windows.
-      this.deps.log(`closing the opened file ${rel}`, error);
+      this.deps.log(`putting back the opened file ${rel}`, error);
     }
     return false;
   }

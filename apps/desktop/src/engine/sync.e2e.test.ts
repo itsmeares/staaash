@@ -514,6 +514,19 @@ describe.skipIf(!origin)("sync against a real server", () => {
       expect(await readFile(r.at("A/B/report.txt"), "utf8")).toBe("v1");
     });
 
+    it("puts a copy back when the trash fails", async () => {
+      const { r, report } = await setUp();
+      await r.engine.open(report);
+      await chmod(r.trash, 0o500);
+      try {
+        expect(await r.engine.closeOpened(Date.now() + 1000)).toBe(1);
+      } finally {
+        await chmod(r.trash, 0o700);
+      }
+      expect(await readdir(r.at("A/B"))).toEqual(["report.txt"]);
+      expect(await readFile(r.at("A/B/report.txt"), "utf8")).toBe("v1");
+    });
+
     it("opens the copy in a two-way folder that syncs the file", async () => {
       const synced = await mkdtemp(path.join(os.tmpdir(), "staaash-synced-"));
       const r = await rig();

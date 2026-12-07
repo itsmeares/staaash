@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
   appendFile,
+  copyFile,
   cp,
   mkdir,
   readFile,
@@ -114,10 +115,14 @@ const keptDir = ({ serverUrl, email }: Account) =>
       .slice(0, 16),
   );
 const SYNC_DB = ["sync.db", "sync.db-wal", "sync.db-shm"];
-const moveSyncDb = async (from: string, to: string) => {
+const moveSyncDb = async (
+  from: string,
+  to: string,
+  move: (from: string, to: string) => Promise<void> = rename,
+) => {
   await mkdir(to, { recursive: true });
   for (const name of SYNC_DB)
-    await rename(path.join(from, name), path.join(to, name)).catch(
+    await move(path.join(from, name), path.join(to, name)).catch(
       (error: NodeJS.ErrnoException) => {
         if (error.code !== "ENOENT") throw error;
       },
@@ -496,6 +501,16 @@ const resetAccount = async (
   next: Account | null = null,
   kept?: number | null,
 ) => {
+  // Read first, so an unreadable record stops the sign-in before any change.
+  const saved = next
+    ? await readFile(path.join(keptDir(next), "root.json"), "utf8").then(
+        (text) => JSON.parse(text) as { filesRootId: string },
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return null;
+          throw error;
+        },
+      )
+    : null;
   if (kept === undefined) kept = await closeOpenedFiles();
   const leaving = {
     serverUrl: settings.serverUrl,
@@ -510,8 +525,10 @@ const resetAccount = async (
   // Copies with changes the drive lacks, or an engine that couldn't say.
   if (leaving.filesRootId && kept !== 0) {
     const dir = keptDir(leaving);
-    await moveSyncDb(dataDir(), dir);
+    // First, so records found later always say whose they are.
+    await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, "root.json"), JSON.stringify(leaving));
+    await moveSyncDb(dataDir(), dir);
   }
   // The log stays, so a problem from before a sign-out can still be traced.
   // Only a missing folder is empty; any other error stops the sign-out, so a
@@ -526,25 +543,14 @@ const resetAccount = async (
     if (entry.startsWith(SYNC_LOG_NAME)) continue;
     await rm(path.join(dataDir(), entry), { recursive: true, force: true });
   }
-  let filesRootId: string | null = null;
-  if (next) {
-    const dir = keptDir(next);
-    const saved = await readFile(path.join(dir, "root.json"), "utf8").then(
-      (text) => JSON.parse(text) as { filesRootId: string },
-      () => null,
-    );
-    if (saved) {
-      await moveSyncDb(dir, dataDir());
-      await rm(dir, { recursive: true, force: true });
-      filesRootId = saved.filesRootId;
-    }
-  }
+  // Copied: the kept records go only once the sign-in is saved.
+  if (next && saved) await moveSyncDb(keptDir(next), dataDir(), copyFile);
   token = null;
   status = null;
   versionProblem = null;
   await saveToken(null);
   startEngine();
-  return filesRootId;
+  return saved?.filesRootId ?? null;
 };
 
 const signedOut = async (message: string | null, kept?: number | null) => {
@@ -811,8 +817,13 @@ const moveOpenFiles = async () => {
     defaultPath: openFilesRoot(),
     properties: ["openDirectory", "createDirectory"],
   });
-  const folder = result.canceled ? null : result.filePaths[0];
-  if (!folder || folder === openFilesRoot()) return null;
+  const picked = result.canceled ? null : result.filePaths[0];
+  if (!picked) return null;
+  // A folder of its own, so a move never takes other files along.
+  const folder = path.join(picked, "Staaash open files");
+  if (folder === openFilesRoot()) return null;
+  if (existsSync(folder))
+    return { error: `${folder} already exists. Pick another folder.` };
   const synced = settings.pairs.find((pair) =>
     foldersOverlap(pair.localPath, folder),
   );
@@ -841,6 +852,7 @@ const moveOpenFiles = async () => {
     };
   await stopEngine();
   try {
+    await mkdir(folder, { recursive: true });
     await moveAll(names, from, folder);
     await updateSettings({ openFilesPath: folder });
     return { error: null };
@@ -906,6 +918,10 @@ const registerIpc = () => {
         // After the new address is on disk: a crash before this restarts
         // signed out, never with this token and the last server's address.
         await saveToken(token);
+        await rm(keptDir({ serverUrl, email: result.email }), {
+          recursive: true,
+          force: true,
+        });
       });
       return { error: null };
     } catch (error) {

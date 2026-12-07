@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("node:fs/promises", () => ({
   mkdir: vi.fn(),
   rename: vi.fn(async () => {}),
+  copyFile: vi.fn(async () => {}),
   writeFile: vi.fn(),
   readFile: vi.fn(async () => {
     throw Object.assign(new Error("missing"), { code: "ENOENT" });
@@ -387,18 +388,40 @@ it("keeps an account's records while opened files wait to be sent", async () => 
       return JSON.stringify({ filesRootId: "root" });
     throw Object.assign(new Error("missing"), { code: "ENOENT" });
   });
-  vi.mocked(fs.rename).mockClear();
   mocks.signIn.mockResolvedValueOnce({
     token: "again",
     email: "first@example.test",
     avatarUrl: null,
   });
   await invoke<Promise<unknown>>("connect", "https://drive.example.test");
-  expect(vi.mocked(fs.rename)).toHaveBeenCalledWith(
+  expect(vi.mocked(fs.copyFile)).toHaveBeenCalledWith(
     `${keptDir}sync.db`,
     expect.stringMatching(/sync\.db$/),
   );
   expect(state().settings.filesRootId).toBe("root");
+  // Gone only once the sign-in is saved.
+  expect(vi.mocked(fs.rm)).toHaveBeenCalledWith(keptDir.slice(0, -1), {
+    recursive: true,
+    force: true,
+  });
+});
+
+it("stops a sign-in when kept records can't be read", async () => {
+  const fs = await import("node:fs/promises");
+  vi.mocked(fs.readFile).mockRejectedValue(
+    Object.assign(new Error("denied"), { code: "EACCES" }),
+  );
+  mocks.signIn.mockResolvedValueOnce({
+    token: "again",
+    email: "first@example.test",
+    avatarUrl: null,
+  });
+  await expect(
+    invoke<Promise<unknown>>("connect", "https://drive.example.test"),
+  ).resolves.toEqual({ error: "denied" });
+  expect(vi.mocked(fs.copyFile)).not.toHaveBeenCalled();
+  expect(vi.mocked(fs.rm)).not.toHaveBeenCalled();
+  expect(state().settings.email).toBe("first@example.test");
 });
 
 it("keeps nothing when every opened file reached the drive", async () => {
@@ -427,7 +450,7 @@ it("moves every account's folder back when one can't move", async () => {
     await invoke<Promise<{ error: string | null }>>("move-open-files");
   expect(result.error).toBe("denied");
   expect(vi.mocked(fs.rename).mock.calls.at(-1)).toEqual([
-    "/elsewhere/a",
+    "/elsewhere/Staaash open files/a",
     "/unused-test-data/Open files/a",
   ]);
   expect(state().settings.openFilesPath).toBeNull();
