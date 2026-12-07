@@ -562,6 +562,17 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
     }),
   );
 
+  // The old place's drive is unplugged: the move waits.
+  vi.mocked(fs.readdir).mockRejectedValueOnce(
+    Object.assign(new Error("missing"), { code: "ENOENT" }),
+  );
+  openFromLink("report.docx");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(mocks.postMessage).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "open" }),
+  );
+  expect(state().settings.openFilesMove).not.toBeNull();
+
   // "a" is already there; only "b" still has to move.
   vi.mocked(fs.readdir).mockResolvedValueOnce(["a", "b"] as never);
   mocks.exists.mockImplementation((file) =>
@@ -582,6 +593,9 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
   // A crash may have come before the new place was made.
   expect(vi.mocked(fs.mkdir)).toHaveBeenCalledWith(
     "/elsewhere/Staaash open files",
+  );
+  expect(vi.mocked(fs.mkdir).mock.invocationCallOrder[0]).toBeLessThan(
+    vi.mocked(fs.rename).mock.invocationCallOrder[0]!,
   );
   expect(vi.mocked(fs.rename).mock.calls).toEqual([
     ["/unused-test-data/Open files/b", "/elsewhere/Staaash open files/b"],

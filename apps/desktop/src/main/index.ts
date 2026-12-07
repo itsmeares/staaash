@@ -832,8 +832,13 @@ const finishOpenFilesMove = async () => {
   await mkdir(pending.to).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "EEXIST") throw error;
   });
+  // Saved only with something to move, so a missing old place is an
+  // unplugged drive: the move waits for it.
+  const names = (await readdir(pending.from)).filter(
+    (name) => !name.endsWith(MOVING),
+  );
   // A name in both places is a whole copy whose original wasn't trashed.
-  for (const name of await accountFolders(pending.from))
+  for (const name of names)
     if (!existsSync(path.join(pending.to, name)))
       await moveFolder(
         path.join(pending.from, name),
@@ -859,6 +864,38 @@ const moveAll = async (names: string[], from: string, to: string) => {
         (failed: unknown) => mainLog(`moving ${name} back`, failed),
       );
     throw error;
+  }
+};
+
+/** Moves every account's folder, with the engine stopped. */
+const moveOpenFilesTo = async (
+  names: string[],
+  from: string,
+  folder: string,
+) => {
+  // Saved first, so a crash mid-move is finished on the next start.
+  if (names.length)
+    await updateSettings({ openFilesMove: { from, to: folder } });
+  try {
+    await mkdir(folder, { recursive: true });
+    await moveAll(names, from, folder);
+    await updateSettings({ openFilesPath: folder, openFilesMove: null });
+    return { error: null };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    const reason =
+      code === "EBUSY" || code === "EPERM"
+        ? "An opened file is still in use. Close it, then try again."
+        : (error as Error).message;
+    // All back in the old place: nothing moved.
+    if (names.every((name) => existsSync(path.join(from, name)))) {
+      await rmdir(folder).catch(() => {});
+      await updateSettings({ openFilesMove: null });
+      return { error: reason };
+    }
+    return {
+      error: `${reason} Some copies already moved. Staaash finishes the move when it starts again or opens a file.`,
+    };
   }
 };
 
@@ -904,28 +941,8 @@ const moveOpenFiles = async () => {
       error: `${path.join(folder, taken)} already exists. Pick another folder.`,
     };
   await stopEngine();
-  // Saved first, so a crash mid-move is finished on the next start.
-  await updateSettings({ openFilesMove: { from, to: folder } });
   try {
-    await mkdir(folder, { recursive: true });
-    await moveAll(names, from, folder);
-    await updateSettings({ openFilesPath: folder, openFilesMove: null });
-    return { error: null };
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    const reason =
-      code === "EBUSY" || code === "EPERM"
-        ? "An opened file is still in use. Close it, then try again."
-        : (error as Error).message;
-    // All back in the old place: nothing moved.
-    if (names.every((name) => existsSync(path.join(from, name)))) {
-      await rmdir(folder).catch(() => {});
-      await updateSettings({ openFilesMove: null });
-      return { error: reason };
-    }
-    return {
-      error: `${reason} Some copies already moved. Staaash finishes the move when it starts again or opens a file.`,
-    };
+    return await moveOpenFilesTo(names, from, folder);
   } finally {
     startEngine();
     configureEngine();
