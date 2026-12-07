@@ -257,7 +257,7 @@ export function createState(scenario: Scenario = "owner") {
       import("../../server/files/types").BatchMoveOperationResponse
     >(),
     sessions: ["current", "phone"],
-    /** People turned off at least once; their old sessions and keys stay gone. */
+    /** People turned off at least once; their old sessions stay gone. */
     signedOut: new Set<string>(
       scenario === "removal" ? ["admin", "member"] : [],
     ),
@@ -289,18 +289,21 @@ export function createState(scenario: Scenario = "owner") {
       ],
       [
         "member",
-        [
-          {
-            id: "key-webui",
-            name: "Open WebUI",
-            use: "ai",
-            readOnly: true,
-            folder: null,
-            lastUsedAt: null,
-            expiresAt: "2027-02-25T12:00:00.000Z",
-            createdAt: timestamp,
-          },
-        ],
+        // Turned off in the removal sample, so its keys are gone.
+        scenario === "removal"
+          ? []
+          : [
+              {
+                id: "key-webui",
+                name: "Open WebUI",
+                use: "ai",
+                readOnly: true,
+                folder: null,
+                lastUsedAt: null,
+                expiresAt: "2027-02-25T12:00:00.000Z",
+                createdAt: timestamp,
+              },
+            ],
       ],
     ]),
     settings: {

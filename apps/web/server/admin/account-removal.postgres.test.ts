@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { accountDeleteDedupeKey } from "@staaash/db/account-deletion";
@@ -514,7 +514,14 @@ const stopDeleteOnChangedTrash = async () => {
       mutationId: mutation.id,
       filesRoot: getStorageRoot(),
     }))!;
-  return { person, mutation, roots, moved: planned[0]!.moved, inspect };
+  return {
+    person,
+    mutation,
+    roots,
+    moved: planned[0]!.moved,
+    trashMoved: planned[1]!.moved,
+    inspect,
+  };
 };
 
 it("lets the owner undo a delete that stopped on a folder that changed", async () => {
@@ -557,4 +564,15 @@ it("does not offer undo once a folder it moved has changed", async () => {
   expect((await inspect()).choices.map((choice) => choice.id)).not.toContain(
     "undo",
   );
+});
+
+it("does not offer undo when the changed folder already reached quarantine", async () => {
+  const { roots, trashMoved, inspect } = await stopDeleteOnChangedTrash();
+  // As if the rename of the changed trash folder landed before the stop.
+  await mkdir(path.dirname(getStoragePath(trashMoved)), { recursive: true });
+  await rename(getStoragePath(roots[1]!), getStoragePath(trashMoved));
+
+  const choices = (await inspect()).choices.map((choice) => choice.id);
+  expect(choices).not.toContain("undo");
+  expect(choices).toContain("retry");
 });

@@ -862,7 +862,9 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
                   },
                 }
               : {}),
-            ...(undoable
+            // Without rows, Undo moves the changed item back under its old
+            // fingerprint, which the executor then rejects.
+            ...(undoable && (refreshable || itemKey !== step.targetKey)
               ? {
                   undo: {
                     obstacles: [],
