@@ -506,7 +506,7 @@ const resetAccount = async (
   kept?: number | null,
 ) => {
   // Read first, so an unreadable record stops the sign-in before any change.
-  const saved = next
+  let saved = next
     ? await readFile(path.join(keptDir(next), "root.json"), "utf8").then(
         (text) => JSON.parse(text) as { filesRootId: string },
         (error: NodeJS.ErrnoException) => {
@@ -533,6 +533,9 @@ const resetAccount = async (
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, "root.json"), JSON.stringify(leaving));
     await moveSyncDb(dataDir(), dir);
+    // The same account signing in again gets them straight back.
+    if (next && keptDir(next) === dir)
+      saved = { filesRootId: leaving.filesRootId };
   }
   // The log stays, so a problem from before a sign-out can still be traced.
   // Only a missing folder is empty; any other error stops the sign-out, so a

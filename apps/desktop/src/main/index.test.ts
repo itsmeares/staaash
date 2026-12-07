@@ -132,6 +132,10 @@ const deferredSession = () => {
 beforeEach(async () => {
   mocks.answers = {};
   mocks.exists.mockReset().mockReturnValue(false);
+  const fs = await import("node:fs/promises");
+  vi.mocked(fs.readFile).mockImplementation(async () => {
+    throw Object.assign(new Error("missing"), { code: "ENOENT" });
+  });
   vi.resetModules();
   vi.clearAllMocks();
   mocks.handlers.clear();
@@ -410,6 +414,32 @@ it("keeps an account's records while opened files wait to be sent", async () => 
     recursive: true,
     force: true,
   });
+});
+
+it("gives the same account its records back when it signs in again", async () => {
+  const fs = await import("node:fs/promises");
+  mocks.answers.open = { path: "/copies/report.docx" };
+  openFromLink("report.docx");
+  await vi.waitFor(() =>
+    expect(mocks.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "open" }),
+    ),
+  );
+  mocks.answers["close-opened"] = 1;
+  mocks.signIn.mockResolvedValueOnce({
+    token: "again",
+    email: "first@example.test",
+    avatarUrl: null,
+  });
+  await invoke<Promise<unknown>>("connect", "https://drive.example.test");
+  const kept = vi
+    .mocked(fs.rename)
+    .mock.calls.find(([from]) => String(from).endsWith("sync.db"))![1];
+  expect(vi.mocked(fs.copyFile)).toHaveBeenCalledWith(
+    kept,
+    expect.stringMatching(/sync\.db$/),
+  );
+  expect(state().settings.filesRootId).toBe("root");
 });
 
 it("stops a sign-in when kept records can't be read", async () => {
