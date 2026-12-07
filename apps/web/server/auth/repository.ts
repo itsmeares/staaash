@@ -748,17 +748,23 @@ const createPrismaAuthRepository = (
     async turnOnUser(userId, now) {
       return getClient().$transaction(async (tx) => {
         const { count } = await tx.user.updateMany({
-          where: { id: userId, deletingAt: null },
+          where: { id: userId, deletingAt: null, disabledAt: { not: null } },
           data: { disabledAt: null },
         });
-        // A sign-in that raced the turn-off may have left a session behind.
-        if (count > 0) {
-          await tx.session.updateMany({
-            where: { userId, revokedAt: null },
-            data: { revokedAt: now },
-          });
+        if (count === 0) {
+          // Already on: leave the sessions made since then alone.
+          return (
+            (await tx.user.count({
+              where: { id: userId, deletingAt: null },
+            })) > 0
+          );
         }
-        return count > 0;
+        // A sign-in that raced the turn-off may have left a session behind.
+        await tx.session.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        return true;
       });
     },
 

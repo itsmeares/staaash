@@ -4,6 +4,15 @@ import path from "node:path";
 
 import { accountDeleteDedupeKey } from "@staaash/db/account-deletion";
 import { getPrisma } from "@staaash/db/client";
+import {
+  calculateTreeManifestDigest,
+  claimAndExecuteStorageMutation,
+} from "@staaash/db/storage-mutation-executor";
+import {
+  applyStorageReviewChoice,
+  executeReviewedStorageMutation,
+  refreshStorageReviewInspection,
+} from "@staaash/db/storage-review";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import {
@@ -356,6 +365,18 @@ it("signs out a session that slipped in while the account was turned off", async
   expect(
     (await db.session.findUniqueOrThrow({ where: { id: late.id } })).revokedAt,
   ).not.toBeNull();
+  // Pressing Turn on again leaves a sign-in made since then alone.
+  const fresh = await db.session.create({
+    data: {
+      userId: person.user.id,
+      tokenHash: randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+  await authService.turnOnUser(ownerId, person.user.id);
+  expect(
+    (await db.session.findUniqueOrThrow({ where: { id: fresh.id } })).revokedAt,
+  ).toBeNull();
 });
 
 it("lets a batch move accepted before the delete finish its children", async () => {
@@ -424,4 +445,88 @@ it("shows a delete whose job was cancelled as stopped", async () => {
   // Done but still listed: the person is gone by the next read.
   await setJob("succeeded");
   expect((await view()).stuck).toBeNull();
+});
+
+it("lets the owner undo a delete that stopped on a folder that changed", async () => {
+  const person = await createPerson();
+  await person.upload("a.txt", "a");
+  const root = `files/${person.user.storageId}`;
+  const quarantine = `tmp/quarantine/${randomUUID()}/${root}`;
+  const treeManifestDigest = await calculateTreeManifestDigest(
+    getStoragePath(root),
+  );
+  const { mutation } = await prepareStorageMutation({
+    kind: "account_delete",
+    ownerUserId: person.user.id,
+    idempotencyKey: randomUUID(),
+    requestHash: randomUUID(),
+    intentJson: { version: 1, metadataOperations: [] },
+    steps: [
+      {
+        action: "rename",
+        sourceKey: root,
+        targetKey: quarantine,
+        expectedNodeType: "directory",
+        treeManifestDigest,
+      },
+      {
+        action: "delete_tree",
+        targetKey: quarantine,
+        expectedNodeType: "directory",
+        treeManifestDigest,
+      },
+    ],
+  });
+  // Copied in by hand after the plan was made.
+  await writeFile(getStoragePath(`${root}/stray.bin`), "stray");
+  const run = () =>
+    claimAndExecuteStorageMutation({
+      mutationId: mutation.id,
+      filesRoot: getStorageRoot(),
+      leaseOwner: `test:${randomUUID()}`,
+      commitMetadata: async () => null,
+    });
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await run().catch(() => undefined);
+    const { status } = await db.storageMutation.findUniqueOrThrow({
+      where: { id: mutation.id },
+    });
+    if (status === "recovery_required") break;
+    await db.storageMutation.update({
+      where: { id: mutation.id },
+      data: { leaseExpiresAt: new Date(0), nextAttemptAt: new Date(0) },
+    });
+  }
+
+  const inspection = await refreshStorageReviewInspection({
+    mutationId: mutation.id,
+    filesRoot: getStorageRoot(),
+  });
+  const choices = inspection?.choices.map((choice) => choice.id);
+  expect(choices).toContain("undo");
+  // Keeping would rewrite rows this change does not have.
+  expect(choices).not.toContain("keep");
+  const result = await applyStorageReviewChoice({
+    mutationId: mutation.id,
+    choice: "undo",
+    seen: inspection!.seen,
+    filesRoot: getStorageRoot(),
+    byUserId: ownerId,
+  });
+  if (result.outcome === "resumed") {
+    await executeReviewedStorageMutation({
+      mutationId: mutation.id,
+      filesRoot: getStorageRoot(),
+      leaseOwner: `test:${randomUUID()}`,
+    });
+  }
+
+  // Put back before it did anything, so the next attempt plans again.
+  expect(
+    await db.storageMutation.findUniqueOrThrow({ where: { id: mutation.id } }),
+  ).toMatchObject({ status: "aborted" });
+  expect(await exists(`${root}/stray.bin`)).toBe(true);
+  expect(
+    await exists((await fileNamed(person.user.id, "a.txt")).storageKey),
+  ).toBe(true);
 });

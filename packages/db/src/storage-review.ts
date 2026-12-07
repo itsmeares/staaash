@@ -520,8 +520,11 @@ const findForwardStop = async (context: ReviewContext) => {
   return { stop, reset };
 };
 
+// An account delete moves whole folders and writes no rows, so before it
+// commits it can always be put back and planned again.
 const canUndo = (mutation: Mutation) =>
-  USER_STORAGE_MUTATION_KINDS.has(mutation.kind) &&
+  (USER_STORAGE_MUTATION_KINDS.has(mutation.kind) ||
+    mutation.kind === "account_delete") &&
   !UPLOAD_KINDS.has(mutation.kind) &&
   mutation.parentId === null &&
   storageReviewOutcomeOf(mutation.intentJson) !== "undone" &&
@@ -790,6 +793,9 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
     return finishInspection(context, { ...withPlaces, group: "broken" }, {});
   }
   const undoable = canUndo(mutation);
+  // Keeping a changed item rewrites its rows; a change without rows can
+  // only be undone.
+  const refreshable = mutation.entities.length > 0;
   // A folder where the file was, or a file where the folder was, is not
   // the item changed: only the server can sort that out.
   const fits = (report: StorageNodeReport) =>
@@ -825,12 +831,19 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
       { ...withPlaces, group: "changed" },
       fits(report)
         ? {
-            keep: { obstacles: [], rewrite: { type: "refresh", itemKey } },
+            ...(refreshable
+              ? {
+                  keep: {
+                    obstacles: [],
+                    rewrite: { type: "refresh", itemKey },
+                  },
+                }
+              : {}),
             ...(undoable
               ? {
                   undo: {
                     obstacles: [],
-                    rewrite: { type: "undo", itemKey, refresh: true },
+                    rewrite: { type: "undo", itemKey, refresh: refreshable },
                   },
                 }
               : {}),

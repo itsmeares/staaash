@@ -287,6 +287,7 @@ const createRepo = (state: State): AuthRepository => ({
   async turnOnUser(userId, at) {
     const user = state.users.find((candidate) => candidate.id === userId);
     if (!user || user.deletingAt) return false;
+    if (!user.disabledAt) return true;
     user.disabledAt = null;
     for (const session of state.sessions) {
       if (session.user.id === userId) session.revokedAt ??= at;
