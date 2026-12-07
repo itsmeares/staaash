@@ -646,12 +646,38 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
 });
 
 it("won't move opened files from a place that is unplugged", async () => {
+  const fs = await import("node:fs/promises");
   await invoke<Promise<unknown>>("move-open-files");
   // Moved once to a place that then goes missing.
   mocks.exists.mockReturnValue(false);
   const result =
     await invoke<Promise<{ error: string | null }>>("move-open-files");
   expect(result.error).toMatch(/is missing/);
+  expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
+  // Nor does Show make it again, for a later move to start from.
+  vi.mocked(fs.mkdir).mockClear();
+  await invoke<Promise<void>>("show-open-files");
+  expect(vi.mocked(fs.mkdir)).not.toHaveBeenCalled();
+  expect(mocks.openPath).not.toHaveBeenCalled();
+});
+
+it("won't move opened files from a place that goes missing while picking", async () => {
+  const fs = await import("node:fs/promises");
+  await invoke<Promise<unknown>>("move-open-files");
+  mocks.exists.mockImplementation(
+    (file) => file === "/elsewhere/Staaash open files",
+  );
+  const { dialog } = await import("electron");
+  vi.spyOn(dialog, "showOpenDialog").mockResolvedValueOnce({
+    canceled: false,
+    filePaths: ["/other"],
+  });
+  vi.mocked(fs.readdir).mockRejectedValueOnce(
+    Object.assign(new Error("missing"), { code: "ENOENT" }),
+  );
+  const result =
+    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  expect(result.error).toMatch(/Couldn't read/);
   expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
 });
 

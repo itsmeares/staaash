@@ -763,6 +763,8 @@ const savePairs = async (pairs: SyncPair[]) => {
 
 const showOpenFiles = async () => {
   try {
+    const missing = placeMissing();
+    if (missing) throw new Error(missing);
     await mkdir(openFilesDir(), { recursive: true });
     const failed = await shell.openPath(openFilesDir());
     if (failed) throw new Error(failed);
@@ -818,7 +820,8 @@ const moveFolder = async (from: string, to: string) => {
 const accountFolders = async (root: string) =>
   (
     await readdir(root).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return [];
+      // Only the app's own place may never have been made.
+      if (error.code === "ENOENT" && !settings.openFilesPath) return [];
       throw error;
     })
   ).filter((name) => !name.endsWith(MOVING));
@@ -846,12 +849,17 @@ const openFilesProblem = async () => {
   } catch (error) {
     return `Couldn't finish moving the open files folder: ${(error as Error).message}`;
   }
-  // A place picked on a drive that is unplugged: a new folder there would
-  // read as every copy deleted, and a move would leave the copies behind.
-  if (settings.openFilesPath && !existsSync(settings.openFilesPath))
-    return `${settings.openFilesPath} is missing. Reconnect it, then try again.`;
-  return null;
+  return placeMissing();
 };
+
+/**
+ * A place picked on a drive that is unplugged: a new folder there would read
+ * as every copy deleted, and a move would leave the copies behind.
+ */
+const placeMissing = () =>
+  settings.openFilesPath && !existsSync(settings.openFilesPath)
+    ? `${settings.openFilesPath} is missing. Reconnect it, then try again.`
+    : null;
 
 /** Finishes a Change… that a crash or a failed undo left half done. */
 const finishOpenFilesMove = async () => {
