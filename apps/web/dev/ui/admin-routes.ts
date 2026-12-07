@@ -131,9 +131,9 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
         folders: row.retainedFolderCount,
         lastChange: row.lastContentActivityAt,
       },
-      // Only your own page has the browser you're using. Turning someone
-      // off signs out every device and key, and the sample shares one list.
-      devices: user.disabledAt
+      // Only your own page has the browser you're using. The sample shares
+      // one session list, so a turned-off person's sign-outs are kept apart.
+      devices: state.signedOut.has(user.id)
         ? []
         : devices(state).map((device) => ({
             ...device,
@@ -390,10 +390,7 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
     const user = removableUser(c.var.state, c.req.param("id"));
     user.disabledAt ??= new Date().toISOString();
     c.var.state.keys.delete(user.id);
-    // Like Sign out everywhere: the sample keeps one list for every account.
-    c.var.state.sessions = c.var.state.sessions.filter(
-      (id) => id === "current",
-    );
+    c.var.state.signedOut.add(user.id);
     return c.json({ ok: true as const });
   });
   app.post("/api/admin/users/:id/turn-on", (c) => {
