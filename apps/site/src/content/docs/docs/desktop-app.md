@@ -72,7 +72,7 @@ In the drive, choose **Open on this computer** from a file's **⋯** menu, or cl
 
 Files in Locked, and programs and scripts such as `.exe` and `.sh` files, don't open this way. Phones don't have the button. While sync is paused, files don't open.
 
-Under **Opened from the drive** in Settings, **Show** opens the folder, and **Change…** moves it and the copies in it to another place. **Clear now** moves the copies the drive already has to your computer's trash. The app does the same by itself a week after a copy was last opened or saved. It never removes a copy with changes the drive doesn't have yet. On Windows, a copy another program has open stays until it's closed. Signing out moves the copies the drive has to the trash. The rest stay, and their changes go up when you sign in to the same account again.
+Under **Opened from the drive** in Settings, **Show** opens the folder, and **Change…** moves it and the copies in it to another place. **Clear now** moves copies whose changes are all in the drive to your computer's trash. The app does the same by itself a week after a copy was last opened or saved. It never removes a copy with changes the drive doesn't have yet. On Windows, a copy another program has open stays until it's closed. Signing out moves those copies to the trash too. The rest stay, and their changes go up when you sign in to the same account again.
 
 ## Updates
 
