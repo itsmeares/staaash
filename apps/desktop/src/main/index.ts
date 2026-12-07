@@ -370,13 +370,8 @@ const ask = <T extends EngineAnswer>(question: EngineQuestion) =>
  */
 const ensureOpenFiles = async () => {
   if (!token || !settings.serverUrl) throw new Error("Sign in first.");
-  await serial(finishOpenFilesMove);
-  // A place picked on a drive that is unplugged: a new folder there would
-  // read as every copy deleted.
-  if (settings.openFilesPath && !existsSync(settings.openFilesPath))
-    throw new Error(
-      `${settings.openFilesPath} is missing. Reconnect it, or pick another place in Settings.`,
-    );
+  const problem = await serial(openFilesProblem);
+  if (problem) throw new Error(problem);
   await mkdir(openFilesDir(), { recursive: true });
   if (settings.filesRootId) return;
   const revision = accountRevision;
@@ -824,6 +819,20 @@ const recoverSignOut = async () => {
   await rm(dir, { recursive: true, force: true });
 };
 
+/** Finishes an earlier move and checks the place is there; answers why not. */
+const openFilesProblem = async () => {
+  try {
+    await finishOpenFilesMove();
+  } catch (error) {
+    return `Couldn't finish moving the open files folder: ${(error as Error).message}`;
+  }
+  // A place picked on a drive that is unplugged: a new folder there would
+  // read as every copy deleted, and a move would leave the copies behind.
+  if (settings.openFilesPath && !existsSync(settings.openFilesPath))
+    return `${settings.openFilesPath} is missing. Reconnect it, then try again.`;
+  return null;
+};
+
 /** Finishes a Change… that a crash or a failed undo left half done. */
 const finishOpenFilesMove = async () => {
   const pending = settings.openFilesMove;
@@ -904,6 +913,8 @@ const moveOpenFilesTo = async (
  * yet move along and go out from there.
  */
 const moveOpenFiles = async () => {
+  const problem = await openFilesProblem();
+  if (problem) return { error: problem };
   const result = await dialog.showOpenDialog({
     defaultPath: openFilesRoot(),
     properties: ["openDirectory", "createDirectory"],

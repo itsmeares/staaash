@@ -572,6 +572,16 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
     expect.objectContaining({ type: "open" }),
   );
   expect(state().settings.openFilesMove).not.toBeNull();
+  // Nor does a new move start on top of it.
+  vi.mocked(fs.readdir).mockRejectedValueOnce(
+    Object.assign(new Error("missing"), { code: "ENOENT" }),
+  );
+  const again =
+    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  expect(again.error).toMatch(/Couldn't finish moving/);
+  expect(state().settings.openFilesMove?.to).toBe(
+    "/elsewhere/Staaash open files",
+  );
 
   // "a" is already there; only "b" still has to move.
   vi.mocked(fs.readdir).mockResolvedValueOnce(["a", "b"] as never);
@@ -602,6 +612,16 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
   ]);
   expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
   expect(state().settings.openFilesMove).toBeNull();
+});
+
+it("won't move opened files from a place that is unplugged", async () => {
+  await invoke<Promise<unknown>>("move-open-files");
+  // Moved once to a place that then goes missing.
+  mocks.exists.mockReturnValue(false);
+  const result =
+    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  expect(result.error).toMatch(/is missing/);
+  expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
 });
 
 it("refuses to move opened files it can't list", async () => {
