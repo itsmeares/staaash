@@ -70,6 +70,7 @@ export async function showDesktop(page: Page) {
           filesAtOnce: 4,
           theme: "system",
           openFilesPath: null,
+          openFilesMove: null,
           filesRootId: "files",
         },
         status: {
