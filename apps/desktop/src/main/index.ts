@@ -828,6 +828,10 @@ const recoverSignOut = async () => {
 const finishOpenFilesMove = async () => {
   const pending = settings.openFilesMove;
   if (!pending) return;
+  // Not recursive: a place on an unplugged drive stays missing.
+  await mkdir(pending.to).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "EEXIST") throw error;
+  });
   // A name in both places is a whole copy whose original wasn't trashed.
   for (const name of await accountFolders(pending.from))
     if (!existsSync(path.join(pending.to, name)))

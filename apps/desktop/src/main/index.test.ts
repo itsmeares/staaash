@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("node:fs", () => ({ existsSync: mocks.exists }));
 vi.mock("node:fs/promises", () => ({
-  mkdir: vi.fn(),
+  mkdir: vi.fn(async () => {}),
   rename: vi.fn(async () => {}),
   copyFile: vi.fn(async () => {}),
   writeFile: vi.fn(),
@@ -571,12 +571,17 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
     ].includes(file),
   );
   vi.mocked(fs.rename).mockClear();
+  vi.mocked(fs.mkdir).mockClear();
   mocks.answers.open = { path: "/copies/report.docx" };
   openFromLink("report.docx");
   await vi.waitFor(() =>
     expect(mocks.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ type: "open" }),
     ),
+  );
+  // A crash may have come before the new place was made.
+  expect(vi.mocked(fs.mkdir)).toHaveBeenCalledWith(
+    "/elsewhere/Staaash open files",
   );
   expect(vi.mocked(fs.rename).mock.calls).toEqual([
     ["/unused-test-data/Open files/b", "/elsewhere/Staaash open files/b"],
