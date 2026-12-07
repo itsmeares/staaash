@@ -64,6 +64,8 @@ export type Settings = {
   theme: Theme;
   /** Holds a folder per account for files opened from the web drive; null is the app's own. */
   openFilesPath: string | null;
+  /** A Change… of openFilesPath that isn't finished yet. */
+  openFilesMove: { from: string; to: string } | null;
   /** The signed-in account's Files folder on the server, once a file was opened. */
   filesRootId: string | null;
 };

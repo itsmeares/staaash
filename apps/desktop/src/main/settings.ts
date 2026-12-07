@@ -26,6 +26,7 @@ const defaults = (): Settings => ({
   confirmStopSync: true,
   theme: "system",
   openFilesPath: null,
+  openFilesMove: null,
   filesRootId: null,
 });
 

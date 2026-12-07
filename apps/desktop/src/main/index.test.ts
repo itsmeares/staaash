@@ -15,11 +15,13 @@ const mocks = vi.hoisted(() => ({
   fork: vi.fn(),
   on: vi.fn(),
   openPath: vi.fn(async () => ""),
+  exists: vi.fn((_path: string) => false),
   ready: Promise.resolve(),
   /** What the engine answers to a question, by its type. */
   answers: {} as Record<string, unknown>,
 }));
 
+vi.mock("node:fs", () => ({ existsSync: mocks.exists }));
 vi.mock("node:fs/promises", () => ({
   mkdir: vi.fn(),
   rename: vi.fn(async () => {}),
@@ -29,6 +31,8 @@ vi.mock("node:fs/promises", () => ({
     throw Object.assign(new Error("missing"), { code: "ENOENT" });
   }),
   rm: vi.fn(),
+  rmdir: vi.fn(async () => {}),
+  cp: vi.fn(async () => {}),
   readdir: vi.fn(async () => ["sync.db", "sync.log"]),
 }));
 vi.mock("electron", () => ({
@@ -47,7 +51,7 @@ vi.mock("electron", () => ({
   },
   nativeTheme: { themeSource: "system" },
   Notification: { isSupported: () => false },
-  shell: { openPath: mocks.openPath },
+  shell: { openPath: mocks.openPath, trashItem: vi.fn(async () => {}) },
   dialog: {
     showOpenDialog: async () => ({
       canceled: false,
@@ -86,6 +90,7 @@ vi.mock("./settings", () => ({
     filesAtOnce: 4,
     theme: "system",
     openFilesPath: null,
+    openFilesMove: null,
     filesRootId: null,
   }),
   loadToken: () => "first-token",
@@ -126,6 +131,7 @@ const deferredSession = () => {
 
 beforeEach(async () => {
   mocks.answers = {};
+  mocks.exists.mockReset().mockReturnValue(false);
   vi.resetModules();
   vi.clearAllMocks();
   mocks.handlers.clear();
@@ -441,6 +447,9 @@ it("keeps nothing when every opened file reached the drive", async () => {
 it("moves every account's folder back when one can't move", async () => {
   const fs = await import("node:fs/promises");
   vi.mocked(fs.readdir).mockResolvedValueOnce(["a", "b"] as never);
+  mocks.exists.mockImplementation((file) =>
+    file.startsWith("/unused-test-data/Open files/"),
+  );
   vi.mocked(fs.rename)
     .mockResolvedValueOnce()
     .mockRejectedValueOnce(
@@ -454,6 +463,73 @@ it("moves every account's folder back when one can't move", async () => {
     "/unused-test-data/Open files/a",
   ]);
   expect(state().settings.openFilesPath).toBeNull();
+  expect(state().settings.openFilesMove).toBeNull();
+});
+
+it("copies across disks under a temporary name, so a crash never leaves half a folder", async () => {
+  const fs = await import("node:fs/promises");
+  vi.mocked(fs.readdir).mockResolvedValueOnce(["a"] as never);
+  vi.mocked(fs.rename).mockRejectedValueOnce(
+    Object.assign(new Error("other disk"), { code: "EXDEV" }),
+  );
+  const result =
+    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  expect(result.error).toBeNull();
+  expect(vi.mocked(fs.cp)).toHaveBeenCalledWith(
+    "/unused-test-data/Open files/a",
+    "/elsewhere/Staaash open files/a.moving",
+    expect.anything(),
+  );
+  expect(vi.mocked(fs.rename).mock.calls.at(-1)).toEqual([
+    "/elsewhere/Staaash open files/a.moving",
+    "/elsewhere/Staaash open files/a",
+  ]);
+  expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
+});
+
+it("finishes a move it couldn't undo before opening the next file", async () => {
+  const fs = await import("node:fs/promises");
+  const denied = Object.assign(new Error("denied"), { code: "EACCES" });
+  vi.mocked(fs.readdir).mockResolvedValueOnce(["a", "b"] as never);
+  vi.mocked(fs.rename)
+    .mockResolvedValueOnce()
+    .mockRejectedValueOnce(denied)
+    .mockRejectedValueOnce(denied);
+  await invoke<Promise<unknown>>("move-open-files");
+  expect(state().settings.openFilesMove).toEqual({
+    from: "/unused-test-data/Open files",
+    to: "/elsewhere/Staaash open files",
+  });
+  expect(mocks.postMessage).not.toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "configure",
+      config: expect.objectContaining({
+        pairs: [expect.objectContaining({ opened: true })],
+      }),
+    }),
+  );
+
+  // "a" is already there; only "b" still has to move.
+  vi.mocked(fs.readdir).mockResolvedValueOnce(["a", "b"] as never);
+  mocks.exists.mockImplementation((file) =>
+    [
+      "/elsewhere/Staaash open files",
+      "/elsewhere/Staaash open files/a",
+    ].includes(file),
+  );
+  vi.mocked(fs.rename).mockClear();
+  mocks.answers.open = { path: "/copies/report.docx" };
+  openFromLink("report.docx");
+  await vi.waitFor(() =>
+    expect(mocks.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "open" }),
+    ),
+  );
+  expect(vi.mocked(fs.rename).mock.calls).toEqual([
+    ["/unused-test-data/Open files/b", "/elsewhere/Staaash open files/b"],
+  ]);
+  expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
+  expect(state().settings.openFilesMove).toBeNull();
 });
 
 it("refuses to move opened files it can't list", async () => {

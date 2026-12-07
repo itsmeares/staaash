@@ -9,6 +9,7 @@ import {
   readdir,
   rename,
   rm,
+  rmdir,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -114,6 +115,7 @@ const keptDir = ({ serverUrl, email }: Account) =>
       .digest("hex")
       .slice(0, 16),
   );
+const MOVING = ".moving";
 const SYNC_DB = ["sync.db", "sync.db-wal", "sync.db-shm"];
 const moveSyncDb = async (
   from: string,
@@ -201,7 +203,8 @@ const paused = () => {
 
 /** The synced folders, and the one for opened files once there is one. */
 const enginePairs = (): SyncPair[] =>
-  settings.filesRootId
+  // Mid-move, the folder may be in neither place yet.
+  settings.filesRootId && !settings.openFilesMove
     ? [
         ...settings.pairs,
         {
@@ -367,6 +370,7 @@ const ask = <T extends EngineAnswer>(question: EngineQuestion) =>
  */
 const ensureOpenFiles = async () => {
   if (!token || !settings.serverUrl) throw new Error("Sign in first.");
+  await serial(finishOpenFilesMove);
   // A place picked on a drive that is unplugged: a new folder there would
   // read as every copy deleted.
   if (settings.openFilesPath && !existsSync(settings.openFilesPath))
@@ -776,16 +780,43 @@ const moveFolder = async (from: string, to: string) => {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
   }
+  // Under another name first, so `to` only ever holds a whole copy.
+  const part = `${to}${MOVING}`;
   try {
-    await cp(from, to, { recursive: true, preserveTimestamps: true });
+    await rm(part, { recursive: true, force: true });
+    await cp(from, part, { recursive: true, preserveTimestamps: true });
+    await rename(part, to);
   } catch (error) {
-    await rm(to, { recursive: true, force: true });
+    await rm(part, { recursive: true, force: true });
     throw error;
   }
   // The copies are all in the new place; old ones left behind lose nothing.
   await shell
     .trashItem(from)
     .catch((error: unknown) => mainLog("trashing the old open files", error));
+};
+
+/** The account folders in a place for open files, without half copies. */
+const accountFolders = async (root: string) =>
+  (
+    await readdir(root).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    })
+  ).filter((name) => !name.endsWith(MOVING));
+
+/** Finishes a Change… that a crash or a failed undo left half done. */
+const finishOpenFilesMove = async () => {
+  const pending = settings.openFilesMove;
+  if (!pending) return;
+  // A name in both places is a whole copy whose original wasn't trashed.
+  for (const name of await accountFolders(pending.from))
+    if (!existsSync(path.join(pending.to, name)))
+      await moveFolder(
+        path.join(pending.from, name),
+        path.join(pending.to, name),
+      );
+  await updateSettings({ openFilesPath: pending.to, openFilesMove: null });
 };
 
 /**
@@ -840,10 +871,9 @@ const moveOpenFiles = async () => {
     };
   // Every account's folder moves, so copies kept from a sign-out come along.
   const from = openFilesRoot();
-  const names = await readdir(from).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return [];
-    return `Couldn't read ${from}: ${error.message}`;
-  });
+  const names = await accountFolders(from).catch(
+    (error: Error) => `Couldn't read ${from}: ${error.message}`,
+  );
   if (typeof names === "string") return { error: names };
   const taken = names.find((name) => existsSync(path.join(folder, name)));
   if (taken)
@@ -851,18 +881,27 @@ const moveOpenFiles = async () => {
       error: `${path.join(folder, taken)} already exists. Pick another folder.`,
     };
   await stopEngine();
+  // Saved first, so a crash mid-move is finished on the next start.
+  await updateSettings({ openFilesMove: { from, to: folder } });
   try {
     await mkdir(folder, { recursive: true });
     await moveAll(names, from, folder);
-    await updateSettings({ openFilesPath: folder });
+    await updateSettings({ openFilesPath: folder, openFilesMove: null });
     return { error: null };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
+    const reason =
+      code === "EBUSY" || code === "EPERM"
+        ? "An opened file is still in use. Close it, then try again."
+        : (error as Error).message;
+    // All back in the old place: nothing moved.
+    if (names.every((name) => existsSync(path.join(from, name)))) {
+      await rmdir(folder).catch(() => {});
+      await updateSettings({ openFilesMove: null });
+      return { error: reason };
+    }
     return {
-      error:
-        code === "EBUSY" || code === "EPERM"
-          ? "An opened file is still in use. Close it, then try again."
-          : (error as Error).message,
+      error: `${reason} Some copies already moved. Staaash finishes the move when it starts again or opens a file.`,
     };
   } finally {
     startEngine();
@@ -1090,6 +1129,9 @@ void app.whenReady().then(async () => {
   registerIpc();
   browserDownloads.register();
   startEngine();
+  void serial(finishOpenFilesMove).catch((error: unknown) =>
+    mainLog("finishing the move of open files", error),
+  );
   tray = createTray({
     openWindow: () => openMainWindow(),
     customPause: () => openMainWindow("custom-pause"),
