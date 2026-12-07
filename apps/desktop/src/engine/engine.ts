@@ -251,6 +251,10 @@ export class SyncEngine {
     await this.exclusive(() => {
       if (this.config !== config) return;
       this.store.forgetPairsExcept(kept);
+      // Left out, its part of the tree stops following the server: it comes
+      // back with a fresh snapshot.
+      if (!config.pairs.some((pair) => pair.id === OPEN_FILES_PAIR))
+        this.store.setMeta(`ready:${OPEN_FILES_PAIR}`, null);
       const sizes: Record<
         string,
         { server: SizeReading | null; computer: SizeReading | null }
@@ -438,7 +442,7 @@ export class SyncEngine {
         this.store.openedFiles().length +
         this.store
           .conflicts()
-          .filter((conflict) => conflict.pairId === pair?.id).length
+          .filter((conflict) => conflict.pairId === OPEN_FILES_PAIR).length
       );
     });
   }

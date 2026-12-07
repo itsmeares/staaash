@@ -566,6 +566,31 @@ describe.skipIf(!origin)("sync against a real server", () => {
       );
     });
 
+    it("opens a file the server changed while the pair was left out", async () => {
+      const { r, pair, b, report } = await setUp();
+      await r.engine.open(report);
+      await r.configure({ pairs: [] });
+      await server.upload(b, "report.txt", "v2");
+      await r.sync();
+      await r.configure({ pairs: [pair] });
+      expect(await r.engine.open(report)).toEqual({
+        path: r.at("A/B/report.txt"),
+      });
+      expect(await readFile(r.at("A/B/report.txt"), "utf8")).toBe("v2");
+    });
+
+    it("counts conflict copies waiting to go up while the pair is left out", async () => {
+      const { r, pair, b, report } = await setUp();
+      await r.engine.open(report);
+      await server.upload(b, "report.txt", "browser");
+      await writeOld(r.at("A/B/report.txt"), "desktop");
+      await r.sync();
+      await r.sync();
+      await r.configure({ pairs: [] });
+      expect(await r.engine.closeOpened(Date.now() + 1000)).toBe(3);
+      await r.configure({ pairs: [pair] });
+    });
+
     it("puts a copy back when the trash fails", async () => {
       const { r, report } = await setUp();
       await r.engine.open(report);
