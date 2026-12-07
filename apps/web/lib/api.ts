@@ -47,7 +47,8 @@ export const read = async <R extends ClientResponse<unknown>>(
     unknown
   > | null;
   if (response.ok) return body as Success<R>;
-  if (body?.code === "LOCKED")
+  // The desktop app reads replies here too, with no page to ask for the PIN.
+  if (body?.code === "LOCKED" && typeof window !== "undefined")
     window.dispatchEvent(new Event(LOCKED_CLOSED_EVENT));
   throw new ApiError(
     response.status,

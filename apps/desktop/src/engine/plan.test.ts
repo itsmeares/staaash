@@ -295,6 +295,38 @@ describe("two-way", () => {
     expect(result.actions).toEqual([]);
   });
 
+  it("closes opened files deleted here instead of holding or deleting them", () => {
+    const result = run({
+      opened: true,
+      remote: many.map((each) => each.remote),
+      base: many.map((each) => each.base),
+    });
+    expect(result.hold).toBeNull();
+    expect(new Set(result.actions.map((action) => action.kind))).toEqual(
+      new Set(["close"]),
+    );
+  });
+
+  it("forgets an opened file's folder deleted here and closes what was inside", () => {
+    const inside = file("docs/a.txt");
+    const result = run({
+      opened: true,
+      remote: [remoteFolder("docs", "d1"), remoteFile("docs/a.txt", "r1", "x")],
+      base: [baseOf(folder("docs"), "d1", null), baseOf(inside, "r1", "x")],
+    });
+    expect(kinds(result)).toEqual(["forget:docs", "close:docs/a.txt"]);
+  });
+
+  it("downloads an opened file deleted here that changed on the server", () => {
+    const gone = file("a.txt");
+    const result = run({
+      opened: true,
+      remote: [remoteFile("a.txt", "r1", "new", 2)],
+      base: [baseOf(gone, "r1", "old")],
+    });
+    expect(kinds(result)).toEqual(["download:a.txt"]);
+  });
+
   it("holds when a big server folder became empty", () => {
     const result = run({
       local: many.map((each) => each.local),

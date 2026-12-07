@@ -25,7 +25,12 @@ import {
   vi,
 } from "vite-plus/test";
 
-import type { EngineConfig, EngineEvent, SyncMode } from "../shared/types";
+import type {
+  EngineConfig,
+  EngineEvent,
+  SyncMode,
+  SyncPair,
+} from "../shared/types";
 import { SyncEngine } from "./engine";
 import { lanes } from "./transfer";
 
@@ -355,6 +360,225 @@ describe.skipIf(!origin)("sync against a real server", () => {
       await each.engine.stop();
       await rm(each.root, { recursive: true, force: true });
     }
+  });
+
+  describe("files opened from the web drive", () => {
+    const setUp = async (extraPairs: SyncPair[] = []) => {
+      const r = await rig();
+      await r.configure({
+        pairs: [
+          {
+            id: "pair",
+            localPath: r.local,
+            remoteFolderId: r.folderId,
+            remoteLabel: "Open files",
+            mode: "two-way",
+            opened: true,
+          },
+          ...extraPairs,
+        ],
+      });
+      const a = await server.createFolder("A", r.folderId);
+      const b = await server.createFolder("B", a);
+      await server.upload(b, "report.txt", "v1");
+      await server.upload(a, "other.txt", "not opened");
+      await server.upload(r.folderId, "top.txt", "not opened");
+      const remote = await r.remote();
+      return {
+        r,
+        a,
+        b,
+        report: remote.get("A/B/report.txt")!.id,
+        other: remote.get("A/other.txt")!.id,
+      };
+    };
+
+    it("brings down only the opened file, in its drive folders", async () => {
+      const { r, report } = await setUp();
+      await r.sync();
+      expect(await tree(r.local)).toEqual({});
+      expect(await r.engine.open(report)).toEqual({
+        path: r.at("A/B/report.txt"),
+      });
+      expect(await tree(r.local)).toEqual({
+        "A/": "",
+        "A/B/": "",
+        "A/B/report.txt": "v1",
+      });
+    });
+
+    it("sends saves to the same file and brings server edits down", async () => {
+      const { r, b, report } = await setUp();
+      await r.engine.open(report);
+      await writeOld(r.at("A/B/report.txt"), "v2 from word");
+      await r.sync();
+      const after = (await r.remote()).get("A/B/report.txt");
+      expect(after?.id).toBe(report);
+      expect(after?.contentChecksum).toBe(sha("v2 from word"));
+      await server.upload(b, "report.txt", "v3 from browser");
+      await r.sync();
+      expect(await tree(r.local)).toEqual({
+        "A/": "",
+        "A/B/": "",
+        "A/B/report.txt": "v3 from browser",
+      });
+    });
+
+    it("keeps both versions when the file changed in both places", async () => {
+      const { r, b, report } = await setUp();
+      await r.engine.open(report);
+      await server.upload(b, "report.txt", "browser");
+      await writeOld(r.at("A/B/report.txt"), "desktop");
+      await r.sync();
+      await r.sync();
+      const local = await tree(r.local);
+      expect(local["A/B/report.txt"]).toBe("browser");
+      const copy = Object.keys(local).find((rel) => rel.includes("conflict"));
+      expect(copy && local[copy]).toBe("desktop");
+      const remote = await r.remote();
+      expect(remote.get(copy!)?.contentChecksum).toBe(sha("desktop"));
+      // The copy stays open like the file it came from.
+      expect(await r.engine.closeOpened(0)).toContain(remote.get(copy!)!.id);
+    });
+
+    it("follows a rename on the server", async () => {
+      const { r, report } = await setUp();
+      await r.engine.open(report);
+      await server.post(`/api/files/files/${report}/rename`, {
+        name: "final.txt",
+      });
+      await r.sync();
+      expect(await tree(r.local)).toEqual({
+        "A/": "",
+        "A/B/": "",
+        "A/B/final.txt": "v1",
+      });
+    });
+
+    it("closes a copy deleted here and leaves the drive alone", async () => {
+      const { r, report } = await setUp();
+      await r.engine.open(report);
+      await rm(r.at("A/B"), { recursive: true });
+      await r.sync();
+      const remote = await r.remote();
+      expect(remote.get("A/B/report.txt")?.contentChecksum).toBe(sha("v1"));
+      expect(await r.engine.closeOpened(0)).toEqual([]);
+      await r.sync();
+      expect(await tree(r.local)).toEqual({ "A/": "" });
+    });
+
+    it("keeps a save that goes through a temporary name", async () => {
+      const { r, report } = await setUp();
+      await r.engine.open(report);
+      const dir = r.at("A/B");
+      await writeFile(path.join(dir, "~WRL0001.tmp"), "word save");
+      await rename(r.at("A/B/report.txt"), path.join(dir, "~WRL0002.tmp"));
+      await r.sync();
+      await rename(path.join(dir, "~WRL0001.tmp"), r.at("A/B/report.txt"));
+      await rm(path.join(dir, "~WRL0002.tmp"));
+      const past = new Date(Date.now() - 60_000);
+      await utimes(r.at("A/B/report.txt"), past, past);
+      await r.sync();
+      const saved = (await r.remote()).get("A/B/report.txt");
+      expect(saved?.contentChecksum).toBe(sha("word save"));
+      expect(await r.engine.closeOpened(0)).toContain(saved!.id);
+    });
+
+    it("cleans up only copies the drive already has", async () => {
+      const { r, report, other } = await setUp();
+      await r.engine.open(report);
+      await r.engine.open(other);
+      await writeOld(r.at("A/other.txt"), "not sent yet");
+      expect(await r.engine.closeOpened(Date.now() + 1000)).toEqual([other]);
+      expect(await tree(r.local)).toEqual({
+        "A/": "",
+        "A/other.txt": "not sent yet",
+      });
+      await r.sync();
+      expect((await r.remote()).get("A/other.txt")?.contentChecksum).toBe(
+        sha("not sent yet"),
+      );
+      expect(await r.engine.closeOpened(Date.now() + 1000)).toEqual([]);
+      expect(await tree(r.local)).toEqual({});
+      expect((await r.remote()).get("A/B/report.txt")?.contentChecksum).toBe(
+        sha("v1"),
+      );
+    });
+
+    it("keeps recent copies when cleaning up old ones", async () => {
+      const { r, report } = await setUp();
+      await r.engine.open(report);
+      expect(await r.engine.closeOpened(Date.now() - 60_000)).toEqual([report]);
+      expect(await readFile(r.at("A/B/report.txt"), "utf8")).toBe("v1");
+    });
+
+    it("opens the copy in a two-way folder that syncs the file", async () => {
+      const synced = await mkdtemp(path.join(os.tmpdir(), "staaash-synced-"));
+      const r = await rig();
+      const a = await server.createFolder("A", r.folderId);
+      await server.upload(a, "report.txt", "v1");
+      const report = (await r.remote()).get("A/report.txt")!.id;
+      await r.configure({
+        pairs: [
+          {
+            id: "pair",
+            localPath: r.local,
+            remoteFolderId: r.folderId,
+            remoteLabel: "Open files",
+            mode: "two-way",
+            opened: true,
+          },
+          {
+            id: "synced",
+            localPath: synced,
+            remoteFolderId: a,
+            remoteLabel: "A",
+            mode: "two-way",
+          },
+        ],
+      });
+      expect(await r.engine.open(report)).toEqual({
+        path: path.join(synced, "report.txt"),
+      });
+      expect(await tree(r.local)).toEqual({});
+    });
+
+    it("opens an upload-only copy only while it matches the drive", async () => {
+      const backup = await mkdtemp(path.join(os.tmpdir(), "staaash-backup-"));
+      const r = await rig();
+      const a = await server.createFolder("A", r.folderId);
+      const pairs: SyncPair[] = [
+        {
+          id: "pair",
+          localPath: r.local,
+          remoteFolderId: r.folderId,
+          remoteLabel: "Open files",
+          mode: "two-way",
+          opened: true,
+        },
+        {
+          id: "backup",
+          localPath: backup,
+          remoteFolderId: a,
+          remoteLabel: "A",
+          mode: "upload",
+        },
+      ];
+      await r.configure({ pairs });
+      await writeOld(path.join(backup, "report.txt"), "v1");
+      await r.sync();
+      const report = (await r.remote()).get("A/report.txt")!.id;
+      expect(await r.engine.open(report)).toEqual({
+        path: path.join(backup, "report.txt"),
+      });
+      await server.upload(a, "report.txt", "edited in the browser");
+      expect(await r.engine.open(report)).toEqual({
+        path: r.at("A/report.txt"),
+      });
+      expect(await readFile(r.at("A/report.txt"), "utf8")).toBe(
+        "edited in the browser",
+      );
+    });
   });
 
   it("uploads new local files and folders", async () => {

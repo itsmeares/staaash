@@ -71,6 +71,8 @@ Camera RAW and TIFF photos open only as downloads in v2.1.
 
 Camera RAW photos (such as NEF, ARW, CR3, RAF and DNG), HEIC and TIFF photos open too. The server makes a JPEG of each one to show, which takes a few seconds after upload; until then the viewer says **Preparing preview**. **Download** always gives you the original file. A camera that came out after the server's RAW reader was last updated shows only **Download** until an update adds it.
 
+With the [desktop app](/docs/desktop-app/#open-files-from-the-drive), **Open on this computer** opens a file in a program on your computer and syncs your changes back to the drive. Coming in v2.2.0.
+
 ### Edit text files
 
 :::note[Coming in v2.2.0]

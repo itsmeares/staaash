@@ -151,8 +151,10 @@ export class RemoteTree {
   // fallow-ignore-next-line complexity
   apply(change: StorageChange): string | null {
     // A pair folder itself is not part of its own contents; the engine
-    // watches it separately.
-    if (this.roots.has(change.itemId)) return null;
+    // watches it separately. It is part of a pair around it, such as the
+    // one for files opened from the web drive.
+    if (this.roots.has(change.itemId) && !this.inScope(change.parentId))
+      return null;
     const current = this.items.get(change.itemId);
     if (current && change.storageRevision < current.rev) return null;
     if (change.kind === "trashed" || change.kind === "deleted") {

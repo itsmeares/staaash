@@ -13,17 +13,22 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
   publish: vi.fn(),
   fork: vi.fn(),
+  on: vi.fn(),
+  openPath: vi.fn(async () => ""),
   ready: Promise.resolve(),
+  /** What the engine answers to a question, by its type. */
+  answers: {} as Record<string, unknown>,
 }));
 
 vi.mock("node:fs/promises", () => ({
+  mkdir: vi.fn(),
   rm: vi.fn(),
   readdir: vi.fn(async () => ["sync.db", "sync.log"]),
 }));
 vi.mock("electron", () => ({
   app: {
     requestSingleInstanceLock: () => true,
-    on: vi.fn(),
+    on: mocks.on,
     whenReady: () => mocks.ready,
     getPath: () => "/unused-test-data",
     getVersion: () => "2.0.0",
@@ -36,10 +41,12 @@ vi.mock("electron", () => ({
   },
   nativeTheme: { themeSource: "system" },
   Notification: { isSupported: () => false },
+  shell: { openPath: mocks.openPath },
   powerMonitor: { on: vi.fn() },
   utilityProcess: { fork: mocks.fork },
 }));
 vi.mock("../engine/api", () => ({
+  ApiError: class extends Error {},
   createApi: mocks.createApi,
   fetchVersion: async () => ({ version: "2.0.0", minClientVersion: "2.0.0" }),
 }));
@@ -66,6 +73,9 @@ vi.mock("./settings", () => ({
     confirmStopSync: true,
     filesAtOnce: 4,
     theme: "system",
+    openFilesPath: null,
+    filesRootId: null,
+    unsentOpened: {},
   }),
   loadToken: () => "first-token",
   saveSettings: mocks.saveSettings,
@@ -103,6 +113,7 @@ const deferredSession = () => {
 };
 
 beforeEach(async () => {
+  mocks.answers = {};
   vi.resetModules();
   vi.clearAllMocks();
   mocks.handlers.clear();
@@ -120,9 +131,17 @@ beforeEach(async () => {
   mocks.fork.mockImplementation(() => {
     const child = new EventEmitter();
     return Object.assign(child, {
-      postMessage: (command: { type: string }) => {
+      postMessage: (command: { type: string; requestId?: number }) => {
         mocks.postMessage(command);
         if (command.type === "stop") mocks.stop(() => child.emit("exit", 0));
+        if (command.requestId && command.type in mocks.answers)
+          queueMicrotask(() =>
+            child.emit("message", {
+              type: "answer",
+              requestId: command.requestId,
+              answer: mocks.answers[command.type],
+            }),
+          );
       },
     }) as ReturnType<typeof utilityProcess.fork>;
   });
@@ -277,4 +296,93 @@ it("does not release a new account's pending refresh when a request began during
 it("runs a sync pass when a window asks to retry", () => {
   invoke("sync-now");
   expect(mocks.postMessage).toHaveBeenCalledWith({ type: "sync-now" });
+});
+
+const openFromLink = (name: string) => {
+  const openUrl = mocks.on.mock.calls.find(
+    ([event]) => event === "open-url",
+  )![1] as (event: { preventDefault: () => void }, link: string) => void;
+  mocks.createApi.mockReturnValue({
+    session: mocks.session,
+    openFile: async () => ({ file: { id: "f1", name } }),
+    folders: async () => ({ folders: [{ id: "root", isFilesRoot: true }] }),
+  });
+  openUrl(
+    { preventDefault: () => {} },
+    "staaash://open?server=https%3A%2F%2Fdrive.example.test&ticket=t",
+  );
+};
+
+it("opens a file from a drive link once sync has it", async () => {
+  mocks.answers.open = { path: "/copies/report.docx" };
+  openFromLink("report.docx");
+  await vi.waitFor(() =>
+    expect(mocks.openPath).toHaveBeenCalledWith("/copies/report.docx"),
+  );
+  expect(mocks.postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "configure",
+      config: expect.objectContaining({
+        pairs: [
+          expect.objectContaining({
+            id: "open-files",
+            remoteFolderId: "root",
+            opened: true,
+          }),
+        ],
+      }),
+    }),
+  );
+});
+
+it("never opens a program from a drive link", async () => {
+  openFromLink("setup.exe");
+  await vi.waitFor(() =>
+    expect(mocks.createApi).toHaveBeenCalledWith(
+      "https://drive.example.test",
+      "first-token",
+      expect.anything(),
+    ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(mocks.postMessage).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "open" }),
+  );
+  expect(mocks.openPath).not.toHaveBeenCalled();
+});
+
+it("keeps unsent opened files for the account's next sign-in", async () => {
+  mocks.answers.open = { path: "/copies/report.docx" };
+  openFromLink("report.docx");
+  await vi.waitFor(() =>
+    expect(mocks.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "open" }),
+    ),
+  );
+  mocks.answers["close-opened"] = ["f1"];
+  await invoke<Promise<void>>("sign-out");
+  expect(mocks.postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "close-opened", before: Infinity }),
+  );
+  expect(mocks.saveSettings).toHaveBeenCalledWith(
+    expect.objectContaining({
+      filesRootId: null,
+      unsentOpened: {
+        "https://drive.example.test first@example.test": ["f1"],
+      },
+    }),
+  );
+  mocks.signIn.mockResolvedValueOnce({
+    token: "again",
+    email: "first@example.test",
+    avatarUrl: null,
+  });
+  await invoke<Promise<unknown>>("connect", "https://drive.example.test");
+  await vi.waitFor(() =>
+    expect(mocks.postMessage).toHaveBeenCalledWith({
+      type: "reopen",
+      ids: ["f1"],
+    }),
+  );
+  expect(state().settings.unsentOpened).toEqual({});
 });

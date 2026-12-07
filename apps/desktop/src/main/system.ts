@@ -6,15 +6,17 @@ import { app } from "electron";
 
 const home = os.homedir();
 
+// The menu entry also opens staaash:// links from the web drive; autostart
+// passes --hidden instead.
 const desktopEntry = (exec: string, extra = "") => `[Desktop Entry]
 Type=Application
 Name=Staaash
 Comment=Sync files with your Staaash drive
-Exec="${exec}"${extra}
+Exec="${exec}"${extra || " %u"}
 Icon=staaash
 Terminal=false
 Categories=Network;FileTransfer;
-${extra ? "X-GNOME-Autostart-enabled=true\n" : ""}`;
+${extra ? "X-GNOME-Autostart-enabled=true\n" : "MimeType=x-scheme-handler/staaash;\n"}`;
 
 const autostartEntry = path.join(
   home,

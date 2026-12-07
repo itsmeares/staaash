@@ -16,6 +16,10 @@ extraResources:
 asarUnpack:
   - "**/node_modules/@parcel/watcher*/**"
 artifactName: Staaash-Desktop-${version}-${os}-${arch}.${ext}
+# "Open on this computer" in the web drive opens staaash://open links here.
+protocols:
+  - name: Staaash file link
+    schemes: [staaash]
 beforePack: ./scripts/appimage.cjs
 afterPack: ./scripts/appimage.cjs
 artifactBuildCompleted: ./scripts/appimage.cjs

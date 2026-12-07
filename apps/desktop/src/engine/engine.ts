@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { lstat } from "node:fs/promises";
+import { lstat, rmdir } from "node:fs/promises";
 import path from "node:path";
 
 import type {
@@ -9,19 +9,21 @@ import type {
   EngineEvent,
   EngineStatus,
   Issue,
+  OpenAnswer,
+  OpenFilesInfo,
   SizeReading,
   SyncPair,
 } from "../shared/types";
 import { clampFilesAtOnce } from "../shared/files-at-once";
 import type { Api } from "./api";
 import { ApiError, SignedOutError, createApi, fetchVersion } from "./api";
-import { localPath } from "./local";
+import { localPath, sameStat, statLocal } from "./local";
 import { folderSizes } from "./folder-sizes";
 import { covered } from "./plan";
 import type { SyncLog } from "./log";
-import { createIgnore, leftOutOf, pathKey } from "./names";
+import { createIgnore, invalidNameReason, parentRel, pathKey } from "./names";
 import type { RunningPass, Waiting } from "./pair-sync";
-import { syncPair } from "./pair-sync";
+import { relUnder, rulesOf, syncPair } from "./pair-sync";
 import type { StorageChange } from "./remote";
 import { RemoteTree, fromSnapshot } from "./remote";
 import type { PendingUpload } from "./store";
@@ -41,11 +43,14 @@ const POLL_MS = 60_000;
 const FULL_PASS_MS = 10 * 60_000;
 const DEBOUNCE_MS = 1500;
 const RETRY_SOON_MS = 5000;
+/** An opened file's copy goes this long after it was last opened or saved. */
+const KEEP_OPEN_MS = 7 * 24 * 60 * 60_000;
+
+type Rules = ReturnType<typeof rulesOf>;
 
 // The scan skips a path with an ignored name or under a left-out folder.
-const leftOutPath = (rel: string, pair: SyncPair, ignore: string[]) => {
+const leftOutPath = (rel: string, leftOut: Rules, ignore: string[]) => {
   const ignored = createIgnore(ignore);
-  const leftOut = leftOutOf(pair);
   const names = rel.split("/");
   return names.some(
     (name, index) =>
@@ -54,11 +59,16 @@ const leftOutPath = (rel: string, pair: SyncPair, ignore: string[]) => {
 };
 
 /** Paths a pass hides on both sides because of the server folder there. */
-const hiddenOnServer = (tree: RemoteTree, pair: SyncPair, ignore: string[]) => {
+const hiddenOnServer = (
+  tree: RemoteTree,
+  pair: SyncPair,
+  ignore: string[],
+  leftOut: Rules,
+) => {
   const { skipped, ignored } = tree.scope(
     pair.remoteFolderId,
     createIgnore(ignore),
-    leftOutOf(pair).remote,
+    leftOut.remote,
   );
   return new Set([...skipped, ...ignored].map((each) => pathKey(each.rel)));
 };
@@ -86,11 +96,12 @@ const abandoned = async (
   upload: PendingUpload,
   pair: SyncPair | undefined,
   config: EngineConfig,
-  hidden: (pair: SyncPair) => Set<string>,
+  hidden: (pair: SyncPair) => { paths: Set<string>; rules: Rules },
 ) => {
   if (!pair) return true;
-  if (leftOutPath(upload.rel, pair, config.ignore)) return true;
-  if (covered(pathKey(upload.rel), hidden(pair))) return true;
+  const { paths, rules } = hidden(pair);
+  if (leftOutPath(upload.rel, rules, config.ignore)) return true;
+  if (covered(pathKey(upload.rel), paths)) return true;
   // A folder that is missing as a whole may be an unplugged drive.
   if (!existsSync(pair.localPath)) return false;
   // Only a regular file can still be sent, as in the scan: a folder, link or
@@ -312,6 +323,176 @@ export class SyncEngine {
     }
     this.store.deleteConflict(id);
     this.request();
+  }
+
+  /**
+   * Syncs a file opened from the web drive, and answers with the copy to
+   * open. A two-way folder that holds the file comes first, then an
+   * upload-only one while its copy matches the drive, then the open files
+   * folder. One file never syncs through two folders this way.
+   */
+  open(fileId: string): Promise<OpenAnswer> {
+    return this.exclusive(async () => {
+      const { config } = this;
+      const opened = config?.pairs.find((pair) => pair.opened);
+      if (!config || !opened) return { error: "Sign in to Staaash first." };
+      if (config.paused)
+        return {
+          error: "Sync is paused. Resume it, then open the file again.",
+        };
+      try {
+        await this.pull();
+      } catch (error) {
+        if (error instanceof SignedOutError) this.signOut();
+        else await this.recordFailure("opening a file", error);
+        return { error: "Couldn't reach your Staaash server. Try again." };
+      }
+      if (!this.tree.has(fileId))
+        return { error: "It's no longer in your drive." };
+      const ignore = createIgnore(config.ignore);
+      const holder = config.pairs.find(
+        (pair) =>
+          !pair.opened &&
+          pair.mode !== "download" &&
+          this.syncs(pair, fileId, ignore),
+      );
+      let pair = opened;
+      if (holder) {
+        await this.pass(holder);
+        if (holder.mode === "two-way" || (await this.copyOf(holder, fileId)))
+          pair = holder;
+      }
+      if (pair === opened) {
+        this.store.markOpened(fileId, Date.now());
+        await this.pass(opened);
+      }
+      const copy = await this.copyOf(pair, fileId);
+      return copy
+        ? { path: copy }
+        : {
+            error: `It couldn't sync to ${pair.localPath}. Activity in Staaash says why.`,
+          };
+    });
+  }
+
+  /** Whether `pair` syncs this server file, by the rules a pass uses. */
+  private syncs(
+    pair: SyncPair,
+    fileId: string,
+    ignore: (name: string) => boolean,
+  ) {
+    const rel = relUnder(this.tree, pair.remoteFolderId, fileId);
+    if (!rel) return false;
+    const rules = rulesOf(pair, this.tree, this.store);
+    let item = this.tree.items.get(fileId);
+    for (let at = rel; item && at; at = parentRel(at)) {
+      if (ignore(item.name) || invalidNameReason(item.name)) return false;
+      if (rules.remote(item.id, at)) return false;
+      item = this.tree.items.get(item.parentId ?? "");
+    }
+    return true;
+  }
+
+  /** The synced copy of a file; in an upload-only folder, only one that matches the drive. */
+  private async copyOf(pair: SyncPair, fileId: string) {
+    const base = this.store.fileBase(pair.id, fileId);
+    const item = this.tree.items.get(fileId);
+    if (!base || !item) return null;
+    // Not one behind a link, which the scan never follows.
+    const here = await entryAt(pair.localPath, base.rel).catch(() => null);
+    if (!here?.isFile()) return null;
+    if (pair.mode === "upload") {
+      const now = await statLocal(pair.localPath, base.rel);
+      if (!now || !sameStat(now, base) || base.checksum !== item.checksum)
+        return null;
+    }
+    return localPath(pair.localPath, base.rel);
+  }
+
+  /** Opens files again, such as copies with unsent changes from before a sign-out. */
+  reopen(fileIds: string[]) {
+    return this.exclusive(() => {
+      for (const fileId of fileIds) this.store.markOpened(fileId, Date.now());
+      this.request();
+    });
+  }
+
+  /**
+   * Closes opened files last opened or saved before `before`, and answers
+   * with the ids still open. Their copies go to the computer's trash. A copy
+   * with changes the server doesn't have yet stays open.
+   */
+  closeOpened(before: number) {
+    return this.exclusive(async () => {
+      const pair = this.config?.pairs.find((each) => each.opened);
+      if (pair) await this.closeStale(pair, before);
+      return this.store.openedFiles().map((row) => row.fileId);
+    });
+  }
+
+  // Each step guards a copy that may hold changes.
+  // fallow-ignore-next-line complexity
+  private async closeStale(pair: SyncPair, before: number) {
+    for (const { fileId, usedAt } of this.store.openedFiles()) {
+      if (this.stopped) return;
+      const base = this.store.fileBase(pair.id, fileId);
+      const rel =
+        base?.rel ?? relUnder(this.tree, pair.remoteFolderId, fileId) ?? "";
+      let here;
+      try {
+        here = rel ? await statLocal(pair.localPath, rel) : null;
+      } catch (error) {
+        this.deps.log(`checking the opened file ${rel}`, error);
+        continue;
+      }
+      // Sync never saw this copy match the server, or it changed since.
+      if (here && (!base || !sameStat(here, base))) continue;
+      if (Math.max(usedAt, here?.mtimeMs ?? 0) >= before) continue;
+      if (here) {
+        try {
+          await this.deps.trash(localPath(pair.localPath, rel));
+        } catch (error) {
+          // Such as a copy still open in another app on Windows.
+          this.deps.log(`closing the opened file ${rel}`, error);
+          continue;
+        }
+      }
+      this.store.closeOpened(pair.id, rel, fileId);
+      for (let at = parentRel(rel); at; at = parentRel(at)) {
+        // Only an empty folder goes; one with anything inside stops here.
+        if (
+          !(await rmdir(localPath(pair.localPath, at)).then(
+            () => true,
+            () => false,
+          ))
+        )
+          break;
+        this.store.deleteBase(pair.id, at);
+      }
+    }
+  }
+
+  /** How many opened files have copies here, and how many hold unsent changes. */
+  async openedInfo(): Promise<OpenFilesInfo> {
+    const pair = this.config?.pairs.find((each) => each.opened);
+    const info = {
+      folder: pair?.localPath ?? "",
+      files: 0,
+      bytes: 0,
+      unsent: 0,
+    };
+    if (!pair || this.stopped) return info;
+    for (const { fileId } of this.store.openedFiles()) {
+      const base = this.store.fileBase(pair.id, fileId);
+      const rel = base?.rel ?? relUnder(this.tree, pair.remoteFolderId, fileId);
+      const here =
+        rel && (await statLocal(pair.localPath, rel).catch(() => null));
+      if (!here) continue;
+      info.files += 1;
+      info.bytes += here.size;
+      if (!base || !sameStat(here, base)) info.unsent += 1;
+    }
+    return info;
   }
 
   /** Runs a pass soon; repeated requests fold into one. */
@@ -577,7 +758,7 @@ export class SyncEngine {
 
   // One pass: pull, then each pair, then the next wake-up.
   // fallow-ignore-next-line complexity
-  private async pass() {
+  private async pass(only?: SyncPair) {
     const { config } = this;
     if (!config || this.signedOut || this.stopped) return;
     if (config.paused) {
@@ -592,7 +773,10 @@ export class SyncEngine {
       await this.pull();
       if (this.config !== config) return;
       this.failure = null;
-      for (const pair of config.pairs) {
+      const pairs = only ? [only] : config.pairs;
+      for (const pair of pairs) {
+        // Settings shows no size for the open files folder.
+        if (pair.opened) continue;
         const prior = this.sizes[pair.id];
         const bytes =
           this.store.getMeta(`gone:${pair.id}`) ||
@@ -607,9 +791,9 @@ export class SyncEngine {
       }
       const issues: Issue[] = [];
       const full = { size: Infinity, message: null as string | null };
-      for (const [index, pair] of config.pairs.entries()) {
+      for (const [index, pair] of pairs.entries()) {
         if (this.config !== config) break;
-        this.unchecked = config.pairs.length - index - 1;
+        this.unchecked = pairs.length - index - 1;
         let result;
         const stop = new AbortController();
         const syncing = {
@@ -647,7 +831,7 @@ export class SyncEngine {
               syncing.pass = pass;
             },
             scanned: (scan) => {
-              if (!live()) return;
+              if (!live() || pair.opened) return;
               const result = folderSizes(
                 this.tree,
                 syncing.pair,
@@ -721,6 +905,9 @@ export class SyncEngine {
           this.sizes[pair.id] = { server: null, computer: null };
         }
         retrySoon ||= result.retrySoon;
+        if (pair.opened && !result.pullAgain) {
+          await this.closeStale(pair, Date.now() - KEEP_OPEN_MS);
+        }
       }
       // The server's changes are read, so one broken folder doesn't hold back
       // the others' cleanup; each upload's own check keeps what it can't read.
@@ -737,7 +924,12 @@ export class SyncEngine {
         !this.signedOut &&
         this.failure !== "offline"
       )
-        this.issues = issues;
+        this.issues = [
+          ...this.issues.filter((issue) =>
+            pairs.every((pair) => pair.id !== issue.pairId),
+          ),
+          ...issues,
+        ];
       if (!this.failure) this.lastSyncAt = Date.now();
     } catch (error) {
       if (error instanceof SignedOutError) this.signOut();
@@ -795,14 +987,16 @@ export class SyncEngine {
   private async cancelAbandonedUploads(config: EngineConfig) {
     const api = this.api;
     if (!api) return;
-    const hidden = new Map<string, Set<string>>();
+    const hidden = new Map<string, { paths: Set<string>; rules: Rules }>();
     const hiddenFor = (pair: SyncPair) => {
-      let paths = hidden.get(pair.id);
-      if (!paths) {
-        paths = hiddenOnServer(this.tree, pair, config.ignore);
-        hidden.set(pair.id, paths);
+      let found = hidden.get(pair.id);
+      if (!found) {
+        const rules = rulesOf(pair, this.tree, this.store);
+        const paths = hiddenOnServer(this.tree, pair, config.ignore, rules);
+        found = { paths, rules };
+        hidden.set(pair.id, found);
       }
-      return paths;
+      return found;
     };
     // New settings may need an upload this pass's settings left out.
     const stale = () => this.config !== config || this.stopped;
