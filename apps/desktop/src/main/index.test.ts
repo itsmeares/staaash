@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import path from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import type { AppState, Settings } from "../shared/types";
@@ -440,6 +441,28 @@ it("gives the same account its records back when it signs in again", async () =>
     expect.stringMatching(/sync\.db$/),
   );
   expect(state().settings.filesRootId).toBe("root");
+});
+
+it("takes back the records of a sign-out that stopped halfway", async () => {
+  const fs = await import("node:fs/promises");
+  vi.resetModules();
+  vi.clearAllMocks();
+  mocks.exists.mockImplementation(
+    (file) => file.includes("kept") && file.endsWith("root.json"),
+  );
+  await import("./index");
+  await vi.waitFor(() => expect(mocks.fork).toHaveBeenCalled());
+  const [from, to] = vi.mocked(fs.copyFile).mock.calls[0]!.map(String);
+  expect(from).toMatch(/kept.*sync\.db$/);
+  expect(to).toBe("/unused-test-data/sync/sync.db");
+  // Before the engine opens its records.
+  expect(vi.mocked(fs.copyFile).mock.invocationCallOrder[0]).toBeLessThan(
+    mocks.fork.mock.invocationCallOrder[0]!,
+  );
+  expect(vi.mocked(fs.rm)).toHaveBeenCalledWith(path.dirname(from), {
+    recursive: true,
+    force: true,
+  });
 });
 
 it("stops a sign-in when kept records can't be read", async () => {

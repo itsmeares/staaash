@@ -30,8 +30,18 @@ export const parseOpenLink = (link: string) => {
  * One folder per account, named so every system can hold it. The server is
  * in it too: one email can have an account on two servers.
  */
-export const accountFolderName = (email: string, serverUrl: string) =>
-  `${email} (${URL.parse(serverUrl)?.host ?? "drive"})`
-    .replace(/[<>:"/\\|?*]/g, "_")
-    // A name can't end in a dot or space on Windows.
-    .replace(/[. ]+$/, "_");
+export const accountFolderName = (email: string, serverUrl: string) => {
+  const url = URL.parse(serverUrl);
+  // http and https on one address may be two different drives.
+  const where = !url
+    ? "drive"
+    : url.protocol === "https:"
+      ? url.host
+      : `${url.host}, ${url.protocol.slice(0, -1)}`;
+  return (
+    `${email} (${where})`
+      .replace(/[<>:"/\\|?*]/g, "_")
+      // A name can't end in a dot or space on Windows.
+      .replace(/[. ]+$/, "_")
+  );
+};

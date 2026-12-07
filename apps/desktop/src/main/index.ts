@@ -808,6 +808,22 @@ const accountFolders = async (root: string) =>
     })
   ).filter((name) => !name.endsWith(MOVING));
 
+/**
+ * A sign-out that stopped after moving its records leaves the account
+ * signed in without them: they go back before the engine starts.
+ */
+const recoverSignOut = async () => {
+  if (!token || !settings.serverUrl || !settings.email) return;
+  const dir = keptDir({ serverUrl: settings.serverUrl, email: settings.email });
+  if (
+    !existsSync(path.join(dir, "root.json")) ||
+    existsSync(path.join(dataDir(), SYNC_DB[0]))
+  )
+    return;
+  await moveSyncDb(dir, dataDir(), copyFile);
+  await rm(dir, { recursive: true, force: true });
+};
+
 /** Finishes a Change… that a crash or a failed undo left half done. */
 const finishOpenFilesMove = async () => {
   const pending = settings.openFilesMove;
@@ -1131,6 +1147,9 @@ void app.whenReady().then(async () => {
   token = loadToken();
   registerIpc();
   browserDownloads.register();
+  await recoverSignOut().catch((error: unknown) =>
+    mainLog("taking back the records of a stopped sign-out", error),
+  );
   startEngine();
   void serial(finishOpenFilesMove).catch((error: unknown) =>
     mainLog("finishing the move of open files", error),

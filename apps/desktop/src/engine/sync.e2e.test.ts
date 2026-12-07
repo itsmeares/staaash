@@ -528,6 +528,29 @@ describe.skipIf(!origin)("sync against a real server", () => {
       );
     });
 
+    it("syncs a copy put back beside a new save as a conflict copy", async () => {
+      const { r, report } = await setUp();
+      await r.engine.open(report);
+      r.beforeTrash = async () => {
+        await writeOld(r.at("A/B/report.txt"), "v2");
+        throw new Error("the trash is full");
+      };
+      await r.engine.closeOpened(Date.now() + 1000);
+      const copy = (await readdir(r.at("A/B"))).find((name) =>
+        name.includes("conflict"),
+      )!;
+      // Downloaded moments ago; old, so sync doesn't wait for it to settle.
+      const past = new Date(Date.now() - 60_000);
+      await utimes(r.at(`A/B/${copy}`), past, past);
+      await r.sync();
+      expect((await r.remote()).get(`A/B/${copy}`)?.contentChecksum).toBe(
+        sha("v1"),
+      );
+      expect((await r.remote()).get("A/B/report.txt")?.contentChecksum).toBe(
+        sha("v2"),
+      );
+    });
+
     it("puts a copy back when the trash fails", async () => {
       const { r, report } = await setUp();
       await r.engine.open(report);

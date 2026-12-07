@@ -40,6 +40,6 @@ it("names an account's folder so Windows can hold it", () => {
     "me@example.com (drive.example.com)",
   );
   expect(accountFolderName('a"b|c@x', "http://nas.local:8443")).toBe(
-    "a_b_c@x (nas.local_8443)",
+    "a_b_c@x (nas.local_8443, http)",
   );
 });

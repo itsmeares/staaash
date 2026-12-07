@@ -502,20 +502,17 @@ export class SyncEngine {
     // Saved meanwhile, or the trash failed: back in place, or beside it
     // under a conflict name when a new save took the place.
     try {
-      await link(aside, full).catch(() =>
-        rename(
-          aside,
-          localPath(
-            pair.localPath,
-            conflictCopyName(
-              rel,
-              this.config?.deviceName ?? "",
-              new Date(),
-              (each) => existsSync(localPath(pair.localPath, each)),
-            ),
-          ),
-        ),
-      );
+      await link(aside, full).catch(async () => {
+        const copyRel = conflictCopyName(
+          rel,
+          this.config?.deviceName ?? "",
+          new Date(),
+          (each) => existsSync(localPath(pair.localPath, each)),
+        );
+        await rename(aside, localPath(pair.localPath, copyRel));
+        // Recorded, so it syncs like any other conflict copy.
+        this.store.addConflict(pair.id, rel, copyRel);
+      });
       await rm(aside, { force: true });
     } catch (error) {
       this.deps.log(`putting back the opened file ${rel}`, error);
