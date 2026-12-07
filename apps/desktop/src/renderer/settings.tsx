@@ -676,7 +676,7 @@ const openFilesSummary = (info: OpenFilesInfo | null) => {
   if (!info) return undefined;
   const count = `${info.files} file${info.files === 1 ? "" : "s"}, ${formatBytes(info.bytes)}`;
   const unsent = info.unsent
-    ? ` ${info.unsent} not in your drive yet, so they stay.`
+    ? ` ${info.unsent} with changes not in your drive yet, so they stay.`
     : "";
   return `${count}.${unsent} Each copy goes to the trash a week after it was last opened or saved.`;
 };

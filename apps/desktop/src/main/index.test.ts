@@ -22,6 +22,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("node:fs/promises", () => ({
   mkdir: vi.fn(),
+  rename: vi.fn(async () => {}),
+  writeFile: vi.fn(),
+  readFile: vi.fn(async () => {
+    throw Object.assign(new Error("missing"), { code: "ENOENT" });
+  }),
   rm: vi.fn(),
   readdir: vi.fn(async () => ["sync.db", "sync.log"]),
 }));
@@ -75,7 +80,6 @@ vi.mock("./settings", () => ({
     theme: "system",
     openFilesPath: null,
     filesRootId: null,
-    unsentOpened: {},
   }),
   loadToken: () => "first-token",
   saveSettings: mocks.saveSettings,
@@ -351,7 +355,8 @@ it("never opens a program from a drive link", async () => {
   expect(mocks.openPath).not.toHaveBeenCalled();
 });
 
-it("keeps unsent opened files for the account's next sign-in", async () => {
+it("keeps an account's records while opened files wait to be sent", async () => {
+  const fs = await import("node:fs/promises");
   mocks.answers.open = { path: "/copies/report.docx" };
   openFromLink("report.docx");
   await vi.waitFor(() =>
@@ -359,30 +364,46 @@ it("keeps unsent opened files for the account's next sign-in", async () => {
       expect.objectContaining({ type: "open" }),
     ),
   );
-  mocks.answers["close-opened"] = ["f1"];
+  mocks.answers["close-opened"] = 1;
   await invoke<Promise<void>>("sign-out");
-  expect(mocks.postMessage).toHaveBeenCalledWith(
-    expect.objectContaining({ type: "close-opened", before: Infinity }),
-  );
-  expect(mocks.saveSettings).toHaveBeenCalledWith(
-    expect.objectContaining({
-      filesRootId: null,
-      unsentOpened: {
-        "https://drive.example.test first@example.test": ["f1"],
-      },
-    }),
-  );
+  const kept = vi
+    .mocked(fs.rename)
+    .mock.calls.map(([from, to]) => [String(from), String(to)]);
+  const saved = kept.find(([from]) => from.endsWith("sync.db"));
+  expect(saved?.[1]).toMatch(/kept/);
+  expect(state().settings.filesRootId).toBeNull();
+
+  // The same account signs in again and gets its records back.
+  const keptDir = saved![1].slice(0, -"sync.db".length);
+  vi.mocked(fs.readFile).mockImplementation(async (file) => {
+    if (file === `${keptDir}root.json`)
+      return JSON.stringify({ filesRootId: "root" });
+    throw Object.assign(new Error("missing"), { code: "ENOENT" });
+  });
+  vi.mocked(fs.rename).mockClear();
   mocks.signIn.mockResolvedValueOnce({
     token: "again",
     email: "first@example.test",
     avatarUrl: null,
   });
   await invoke<Promise<unknown>>("connect", "https://drive.example.test");
-  await vi.waitFor(() =>
-    expect(mocks.postMessage).toHaveBeenCalledWith({
-      type: "reopen",
-      ids: ["f1"],
-    }),
+  expect(vi.mocked(fs.rename)).toHaveBeenCalledWith(
+    `${keptDir}sync.db`,
+    expect.stringMatching(/sync\.db$/),
   );
-  expect(state().settings.unsentOpened).toEqual({});
+  expect(state().settings.filesRootId).toBe("root");
+});
+
+it("keeps nothing when every opened file reached the drive", async () => {
+  const fs = await import("node:fs/promises");
+  mocks.answers.open = { path: "/copies/report.docx" };
+  openFromLink("report.docx");
+  await vi.waitFor(() =>
+    expect(mocks.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "open" }),
+    ),
+  );
+  mocks.answers["close-opened"] = 0;
+  await invoke<Promise<void>>("sign-out");
+  expect(vi.mocked(fs.rename)).not.toHaveBeenCalled();
 });

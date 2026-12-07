@@ -66,11 +66,6 @@ export type Settings = {
   openFilesPath: string | null;
   /** The signed-in account's Files folder on the server, once a file was opened. */
   filesRootId: string | null;
-  /**
-   * Opened files whose copies had changes the server lacked at sign-out, by
-   * account, so they sync again when that account signs in.
-   */
-  unsentOpened: Record<string, string[]>;
 };
 
 export type EngineConfig = {
@@ -179,8 +174,6 @@ export type EngineCommand =
   | { type: "resolve-pair"; pairId: string; choice: "download-again" | "apply" }
   | { type: "trashed"; requestId: number; error: string | null }
   | (EngineQuestion & { requestId: number })
-  /** Opens these files again, such as unsent ones after a sign-in. */
-  | { type: "reopen"; ids: string[] }
   /** Finish the action in flight, close the database, then exit. */
   | { type: "stop"; cancelUploads: boolean };
 
@@ -190,7 +183,7 @@ export type EngineQuestion =
   | { type: "open"; fileId: string }
   /**
    * Closes opened files last used before `before`, except copies with
-   * changes the server does not have yet. Answers with the ids kept open.
+   * changes the server does not have yet. Answers with how many stay open.
    */
   | { type: "close-opened"; before: number }
   | { type: "opened-info" };
@@ -200,12 +193,13 @@ export type EngineEvent =
   | { type: "status"; status: EngineStatus }
   | { type: "notify"; title: string; body: string }
   | { type: "trash"; requestId: number; path: string }
-  | { type: "answer"; requestId: number; answer: EngineAnswer }
+  /** Null when the engine failed to answer. */
+  | { type: "answer"; requestId: number; answer: EngineAnswer | null }
   | { type: "signed-out" };
 
 export type OpenAnswer = { path: string } | { error: string };
 
-export type EngineAnswer = OpenAnswer | OpenFilesInfo | string[];
+export type EngineAnswer = OpenAnswer | OpenFilesInfo | number;
 
 /** The folder of files opened from the web drive, for Settings. */
 export type OpenFilesInfo = {

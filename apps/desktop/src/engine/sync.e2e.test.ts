@@ -437,8 +437,10 @@ describe.skipIf(!origin)("sync against a real server", () => {
       expect(copy && local[copy]).toBe("desktop");
       const remote = await r.remote();
       expect(remote.get(copy!)?.contentChecksum).toBe(sha("desktop"));
-      // The copy stays open like the file it came from.
-      expect(await r.engine.closeOpened(0)).toContain(remote.get(copy!)!.id);
+      // The copy stays open like the file it came from, and closes with it.
+      expect(await r.engine.closeOpened(0)).toBe(3);
+      expect(await r.engine.closeOpened(Date.now() + 1000)).toBe(0);
+      expect(await tree(r.local)).toEqual({});
     });
 
     it("follows a rename on the server", async () => {
@@ -462,7 +464,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       await r.sync();
       const remote = await r.remote();
       expect(remote.get("A/B/report.txt")?.contentChecksum).toBe(sha("v1"));
-      expect(await r.engine.closeOpened(0)).toEqual([]);
+      expect(await r.engine.closeOpened(0)).toBe(0);
       await r.sync();
       expect(await tree(r.local)).toEqual({ "A/": "" });
     });
@@ -481,7 +483,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       await r.sync();
       const saved = (await r.remote()).get("A/B/report.txt");
       expect(saved?.contentChecksum).toBe(sha("word save"));
-      expect(await r.engine.closeOpened(0)).toContain(saved!.id);
+      expect(await r.engine.closeOpened(0)).toBe(1);
     });
 
     it("cleans up only copies the drive already has", async () => {
@@ -489,7 +491,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       await r.engine.open(report);
       await r.engine.open(other);
       await writeOld(r.at("A/other.txt"), "not sent yet");
-      expect(await r.engine.closeOpened(Date.now() + 1000)).toEqual([other]);
+      expect(await r.engine.closeOpened(Date.now() + 1000)).toBe(1);
       expect(await tree(r.local)).toEqual({
         "A/": "",
         "A/other.txt": "not sent yet",
@@ -498,7 +500,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       expect((await r.remote()).get("A/other.txt")?.contentChecksum).toBe(
         sha("not sent yet"),
       );
-      expect(await r.engine.closeOpened(Date.now() + 1000)).toEqual([]);
+      expect(await r.engine.closeOpened(Date.now() + 1000)).toBe(0);
       expect(await tree(r.local)).toEqual({});
       expect((await r.remote()).get("A/B/report.txt")?.contentChecksum).toBe(
         sha("v1"),
@@ -508,7 +510,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
     it("keeps recent copies when cleaning up old ones", async () => {
       const { r, report } = await setUp();
       await r.engine.open(report);
-      expect(await r.engine.closeOpened(Date.now() - 60_000)).toEqual([report]);
+      expect(await r.engine.closeOpened(Date.now() - 60_000)).toBe(1);
       expect(await readFile(r.at("A/B/report.txt"), "utf8")).toBe("v1");
     });
 

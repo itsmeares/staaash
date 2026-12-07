@@ -1,5 +1,15 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { appendFile, cp, mkdir, readdir, rename, rm } from "node:fs/promises";
+import {
+  appendFile,
+  cp,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -88,8 +98,31 @@ const openFilesRoot = () =>
   settings.openFilesPath ?? path.join(app.getPath("userData"), "Open files");
 /** Each account has its own folder, so one never syncs another's copies. */
 const openFilesDir = () =>
-  path.join(openFilesRoot(), accountFolderName(settings.email ?? "account"));
-const account = () => `${settings.serverUrl} ${settings.email}`;
+  path.join(
+    openFilesRoot(),
+    accountFolderName(settings.email ?? "", settings.serverUrl ?? ""),
+  );
+type Account = { serverUrl: string | null; email: string | null };
+/** An account's sync records while it is signed out with opened files kept. */
+const keptDir = ({ serverUrl, email }: Account) =>
+  path.join(
+    app.getPath("userData"),
+    "kept",
+    createHash("sha256")
+      .update(`${serverUrl}\n${email}`)
+      .digest("hex")
+      .slice(0, 16),
+  );
+const SYNC_DB = ["sync.db", "sync.db-wal", "sync.db-shm"];
+const moveSyncDb = async (from: string, to: string) => {
+  await mkdir(to, { recursive: true });
+  for (const name of SYNC_DB)
+    await rename(path.join(from, name), path.join(to, name)).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      },
+    );
+};
 let syncLog: SyncLog | null = null;
 /** The engine's log, for what only the main process sees. */
 const mainLog: SyncLog = (stage, error) => {
@@ -337,10 +370,14 @@ const ensureOpenFiles = async () => {
     );
   await mkdir(openFilesDir(), { recursive: true });
   if (settings.filesRootId) return;
+  const revision = accountRevision;
   const { folders } = await createApi(settings.serverUrl, token).folders();
   const root = folders.find((folder) => folder.isFilesRoot);
   if (!root) throw new Error("Your drive has no Files folder.");
-  await serial(() => updateSettings({ filesRootId: root.id }));
+  await serial(async () => {
+    if (revision !== accountRevision) throw new Error("Sign in first.");
+    await updateSettings({ filesRootId: root.id });
+  });
 };
 
 const openProblem = (error: unknown, from: string) => {
@@ -397,6 +434,12 @@ const openFromDrive = async (link: string) => {
       `Couldn't open ${file.name}`,
       answer?.error ?? "Sync stopped. Open the file again.",
     );
+  // Renamed on the drive while it synced.
+  if (runsCode(answer.path))
+    return notify(
+      `Couldn't open ${path.basename(answer.path)}`,
+      "It's a program or script now. Download it instead if you trust it.",
+    );
   const failed = await shell.openPath(answer.path);
   if (failed) notify(`Couldn't open ${file.name}`, failed);
 };
@@ -407,39 +450,19 @@ const openLink = (link: string) => {
   else void openFromDrive(link);
 };
 
-/** Opened files with changes the server lacks wait for this account's next sign-in. */
+/**
+ * Closes the account's opened files before it signs out. Answers how many
+ * stay because the drive lacks their changes; null when the engine can't say.
+ */
 const closeOpenedFiles = async () => {
-  if (!settings.filesRootId) return;
-  const kept = await ask<string[]>({ type: "close-opened", before: Infinity });
-  if (!kept?.length) return;
-  await updateSettings({
-    unsentOpened: { ...settings.unsentOpened, [account()]: kept },
-  });
-  notify(
-    "Some opened files weren't sent",
-    `${kept.length} file${kept.length === 1 ? " has" : "s have"} changes your drive doesn't have yet. They stay in ${openFilesDir()} and sync when you sign in again.`,
-  );
-};
-
-/** Opened files kept at this account's last sign-out sync again. */
-const reopenUnsent = async () => {
-  const key = account();
-  const ids = settings.unsentOpened[key];
-  if (!ids) return;
-  try {
-    await ensureOpenFiles();
-  } catch (error) {
-    // Offline: the next start tries again.
-    mainLog("opening unsent files again", error);
-    return;
-  }
-  await serial(async () => {
-    // Signed out or into another account meanwhile.
-    if (account() !== key || !token) return;
-    send({ type: "reopen", ids });
-    const { [key]: _done, ...rest } = settings.unsentOpened;
-    await updateSettings({ unsentOpened: rest });
-  });
+  if (!settings.filesRootId) return 0;
+  const kept = await ask<number>({ type: "close-opened", before: Infinity });
+  if (kept)
+    notify(
+      "Some opened files weren't sent",
+      `${kept} file${kept === 1 ? " has" : "s have"} changes your drive doesn't have yet. They stay in ${openFilesDir()} and sync when you sign in to this account again.`,
+    );
+  return kept;
 };
 
 const openFilesInfo = async (): Promise<OpenFilesInfo> => ({
@@ -462,14 +485,34 @@ const serial = <T>(work: () => Promise<T>) => {
   return run;
 };
 
-/** Forgets the account and everything the engine knew about it. */
-const resetAccount = async () => {
-  await closeOpenedFiles();
+/**
+ * Forgets the account and everything the engine knew about it. With opened
+ * files kept, its records wait for its next sign-in. Answers the Files
+ * folder of the account signing in when its records came back.
+ */
+// Leaving and the next account each have a step.
+// fallow-ignore-next-line complexity
+const resetAccount = async (
+  next: Account | null = null,
+  kept?: number | null,
+) => {
+  if (kept === undefined) kept = await closeOpenedFiles();
+  const leaving = {
+    serverUrl: settings.serverUrl,
+    email: settings.email,
+    filesRootId: settings.filesRootId,
+  };
   resetAppWindow();
   accountRevision += 1;
   profileRequest = null;
   avatarUrl = null;
   await stopEngine();
+  // Copies with changes the drive lacks, or an engine that couldn't say.
+  if (leaving.filesRootId && kept !== 0) {
+    const dir = keptDir(leaving);
+    await moveSyncDb(dataDir(), dir);
+    await writeFile(path.join(dir, "root.json"), JSON.stringify(leaving));
+  }
   // The log stays, so a problem from before a sign-out can still be traced.
   // Only a missing folder is empty; any other error stops the sign-out, so a
   // later account never syncs against this one's records.
@@ -483,15 +526,29 @@ const resetAccount = async () => {
     if (entry.startsWith(SYNC_LOG_NAME)) continue;
     await rm(path.join(dataDir(), entry), { recursive: true, force: true });
   }
+  let filesRootId: string | null = null;
+  if (next) {
+    const dir = keptDir(next);
+    const saved = await readFile(path.join(dir, "root.json"), "utf8").then(
+      (text) => JSON.parse(text) as { filesRootId: string },
+      () => null,
+    );
+    if (saved) {
+      await moveSyncDb(dir, dataDir());
+      await rm(dir, { recursive: true, force: true });
+      filesRootId = saved.filesRootId;
+    }
+  }
   token = null;
   status = null;
   versionProblem = null;
   await saveToken(null);
   startEngine();
+  return filesRootId;
 };
 
-const signedOut = async (message: string | null) => {
-  await resetAccount();
+const signedOut = async (message: string | null, kept?: number | null) => {
+  await resetAccount(null, kept);
   await updateSettings({
     email: null,
     pairs: [],
@@ -750,13 +807,18 @@ const moveOpenFiles = async () => {
     return {
       error: `${folder} is inside Staaash's own folders. Pick another folder.`,
     };
-  const from = openFilesDir();
-  const to = path.join(folder, path.basename(from));
-  if (existsSync(to))
-    return { error: `${to} already exists. Pick another folder.` };
+  // Every account's folder moves, so copies kept from a sign-out come along.
+  const from = openFilesRoot();
+  const names = await readdir(from).catch(() => []);
+  const taken = names.find((name) => existsSync(path.join(folder, name)));
+  if (taken)
+    return {
+      error: `${path.join(folder, taken)} already exists. Pick another folder.`,
+    };
   await stopEngine();
   try {
-    if (existsSync(from)) await moveFolder(from, to);
+    for (const name of names)
+      await moveFolder(path.join(from, name), path.join(folder, name));
     await updateSettings({ openFilesPath: folder });
     return { error: null };
   } catch (error) {
@@ -803,7 +865,10 @@ const registerIpc = () => {
     try {
       const result = await signInWithBrowser(serverUrl, settings.deviceName);
       await serial(async () => {
-        await resetAccount();
+        const filesRootId = await resetAccount({
+          serverUrl,
+          email: result.email,
+        });
         token = result.token;
         avatarUrl = result.avatarUrl;
         // Before the settings, which start the engine unless versions clash.
@@ -813,12 +878,12 @@ const registerIpc = () => {
           email: result.email,
           pairs: [],
           setupSkipped: false,
+          filesRootId,
         });
         // After the new address is on disk: a crash before this restarts
         // signed out, never with this token and the last server's address.
         await saveToken(token);
       });
-      void reopenUnsent();
       return { error: null };
     } catch (error) {
       return { error: (error as Error).message };
@@ -927,12 +992,12 @@ const registerIpc = () => {
   handle("check-updates", () => updates?.check() ?? "failed");
   handle("sign-out", () =>
     serial(async () => {
-      await closeOpenedFiles();
+      const kept = await closeOpenedFiles();
       // Cancels its unfinished uploads while the token still works.
       await stopEngine(true);
       if (token && settings.serverUrl)
         await signOutDevice(settings.serverUrl, token);
-      await signedOut(null);
+      await signedOut(null, kept);
     }),
   );
   handle("quit", () => app.quit());
@@ -1014,7 +1079,6 @@ void app.whenReady().then(async () => {
   const links = earlyLinks ?? [];
   earlyLinks = null;
   for (const link of links) openLink(link);
-  void reopenUnsent();
   const hidden =
     process.argv.includes("--hidden") ||
     links.length > 0 ||

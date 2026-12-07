@@ -36,6 +36,10 @@ it("knows program and script types in any letter case", () => {
 });
 
 it("names an account's folder so Windows can hold it", () => {
-  expect(accountFolderName("me@example.com")).toBe("me@example.com");
-  expect(accountFolderName('a"b|c@x.')).toBe("a_b_c@x_");
+  expect(accountFolderName("me@example.com", "https://drive.example.com")).toBe(
+    "me@example.com (drive.example.com)",
+  );
+  expect(accountFolderName('a"b|c@x', "http://nas.local:8443")).toBe(
+    "a_b_c@x (nas.local_8443)",
+  );
 });

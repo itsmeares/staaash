@@ -27,7 +27,6 @@ const defaults = (): Settings => ({
   theme: "system",
   openFilesPath: null,
   filesRootId: null,
-  unsentOpened: {},
 });
 
 const file = () => path.join(app.getPath("userData"), "settings.json");

@@ -134,6 +134,7 @@ export function createPreviewApp(session: MiddlewareHandler<PreviewEnv>) {
       .object({ fileId: z.string() })
       .parse(await jsonBody(c.req.raw));
     const file = owned(state, fileOf(state, fileId));
+    if (isDeleted(state, file)) throw new PreviewError(404, "File not found.");
     if (file.locked)
       throw new PreviewError(
         403,

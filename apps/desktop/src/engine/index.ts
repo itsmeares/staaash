@@ -103,24 +103,21 @@ port.on("message", ({ data }: { data: EngineCommand }) => {
         );
       return;
     case "close-opened":
-      engine
-        .closeOpened(data.before)
+    case "opened-info": {
+      const request =
+        data.type === "close-opened"
+          ? engine.closeOpened(data.before)
+          : engine.openedInfo();
+      void request
+        .catch((error: unknown) => {
+          log(`answering ${data.type}`, error);
+          return null;
+        })
         .then((answer) =>
           emit({ type: "answer", requestId: data.requestId, answer }),
-        )
-        .catch(report);
+        );
       return;
-    case "opened-info":
-      engine
-        .openedInfo()
-        .then((answer) =>
-          emit({ type: "answer", requestId: data.requestId, answer }),
-        )
-        .catch(report);
-      return;
-    case "reopen":
-      engine.reopen(data.ids).catch(report);
-      return;
+    }
     case "trashed":
       waiting.get(data.requestId)?.(data.error);
       waiting.delete(data.requestId);

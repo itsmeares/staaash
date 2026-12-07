@@ -513,6 +513,14 @@ const fileOnlyThere = (
 ): Action | null => {
   const unchanged =
     previous?.remoteId === there.item.id && sameOnServer(previous, there.item);
+  // An opened copy deleted here closes, even when the drive changed since.
+  if (
+    v.opened &&
+    previous?.remoteId === there.item.id &&
+    !stillHere(v, previous)
+  ) {
+    return { kind: "close", rel, remoteId: there.item.id };
+  }
   if (v.mode === "download" || (v.mode === "two-way" && !unchanged)) {
     return {
       kind: "download",
@@ -526,9 +534,7 @@ const fileOnlyThere = (
     return { kind: "forget", rel };
   }
   if (unchanged && v.mode === "two-way") {
-    return v.opened
-      ? { kind: "close", rel, remoteId: there.item.id }
-      : { kind: "trash-remote", rel, remote: there.item };
+    return { kind: "trash-remote", rel, remote: there.item };
   }
   return previous ? { kind: "forget", rel } : null;
 };

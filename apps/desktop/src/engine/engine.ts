@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { lstat, rmdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { link, lstat, rename, rm, rmdir } from "node:fs/promises";
 import path from "node:path";
 
 import type {
@@ -17,11 +18,19 @@ import type {
 import { clampFilesAtOnce } from "../shared/files-at-once";
 import type { Api } from "./api";
 import { ApiError, SignedOutError, createApi, fetchVersion } from "./api";
+import type { LocalEntry } from "./local";
 import { localPath, sameStat, statLocal } from "./local";
 import { folderSizes } from "./folder-sizes";
-import { covered } from "./plan";
+import { conflictCopyName, covered } from "./plan";
 import type { SyncLog } from "./log";
-import { createIgnore, invalidNameReason, parentRel, pathKey } from "./names";
+import {
+  TEMP_PREFIX,
+  createIgnore,
+  invalidNameReason,
+  joinRel,
+  parentRel,
+  pathKey,
+} from "./names";
 import type { RunningPass, Waiting } from "./pair-sync";
 import { relUnder, rulesOf, syncPair } from "./pair-sync";
 import type { StorageChange } from "./remote";
@@ -350,12 +359,14 @@ export class SyncEngine {
       if (!this.tree.has(fileId))
         return { error: "It's no longer in your drive." };
       const ignore = createIgnore(config.ignore);
-      const holder = config.pairs.find(
-        (pair) =>
-          !pair.opened &&
-          pair.mode !== "download" &&
-          this.syncs(pair, fileId, ignore),
-      );
+      const holds = (mode: SyncPair["mode"]) =>
+        config.pairs.find(
+          (pair) =>
+            !pair.opened &&
+            pair.mode === mode &&
+            this.syncs(pair, fileId, ignore),
+        );
+      const holder = holds("two-way") ?? holds("upload");
       let pair = opened;
       if (holder) {
         await this.pass(holder);
@@ -410,23 +421,22 @@ export class SyncEngine {
   }
 
   /** Opens files again, such as copies with unsent changes from before a sign-out. */
-  reopen(fileIds: string[]) {
-    return this.exclusive(() => {
-      for (const fileId of fileIds) this.store.markOpened(fileId, Date.now());
-      this.request();
-    });
-  }
-
   /**
-   * Closes opened files last opened or saved before `before`, and answers
-   * with the ids still open. Their copies go to the computer's trash. A copy
-   * with changes the server doesn't have yet stays open.
+   * Closes opened files last opened or saved before `before`. Their copies
+   * go to the computer's trash. A copy with changes the server doesn't have
+   * yet stays open. Answers with how many files are still open, conflict
+   * copies on their way up included.
    */
   closeOpened(before: number) {
     return this.exclusive(async () => {
       const pair = this.config?.pairs.find((each) => each.opened);
       if (pair) await this.closeStale(pair, before);
-      return this.store.openedFiles().map((row) => row.fileId);
+      return (
+        this.store.openedFiles().length +
+        this.store
+          .conflicts()
+          .filter((conflict) => conflict.pairId === pair?.id).length
+      );
     });
   }
 
@@ -448,15 +458,7 @@ export class SyncEngine {
       // Sync never saw this copy match the server, or it changed since.
       if (here && (!base || !sameStat(here, base))) continue;
       if (Math.max(usedAt, here?.mtimeMs ?? 0) >= before) continue;
-      if (here) {
-        try {
-          await this.deps.trash(localPath(pair.localPath, rel));
-        } catch (error) {
-          // Such as a copy still open in another app on Windows.
-          this.deps.log(`closing the opened file ${rel}`, error);
-          continue;
-        }
-      }
+      if (here && !(await this.trashUnchanged(pair, rel, here))) continue;
       this.store.closeOpened(pair.id, rel, fileId);
       for (let at = parentRel(rel); at; at = parentRel(at)) {
         // Only an empty folder goes; one with anything inside stops here.
@@ -470,6 +472,44 @@ export class SyncEngine {
         this.store.deleteBase(pair.id, at);
       }
     }
+  }
+
+  /**
+   * Moves the copy aside first and checks it there, so a save that lands
+   * after the check above is never what goes to the trash.
+   */
+  private async trashUnchanged(pair: SyncPair, rel: string, seen: LocalEntry) {
+    const full = localPath(pair.localPath, rel);
+    const asideRel = joinRel(parentRel(rel), `${TEMP_PREFIX}${randomUUID()}`);
+    const aside = localPath(pair.localPath, asideRel);
+    try {
+      await rename(full, aside);
+      const moved = await statLocal(pair.localPath, asideRel);
+      if (moved && sameStat(moved, seen)) {
+        await this.deps.trash(aside);
+        return true;
+      }
+      // Saved meanwhile: back in place, or beside it when the place is taken.
+      await link(aside, full).catch(() =>
+        rename(
+          aside,
+          localPath(
+            pair.localPath,
+            conflictCopyName(
+              rel,
+              this.config?.deviceName ?? "",
+              new Date(),
+              (each) => existsSync(localPath(pair.localPath, each)),
+            ),
+          ),
+        ),
+      );
+      await rm(aside, { force: true });
+    } catch (error) {
+      // Such as a copy still open in another app on Windows.
+      this.deps.log(`closing the opened file ${rel}`, error);
+    }
+    return false;
   }
 
   /** How many opened files have copies here, and how many hold unsent changes. */

@@ -1119,6 +1119,9 @@ describe("database-free sample drive", () => {
       client.post("/api/desktop/open-ticket", { fileId });
     expect((await ticket("owner-notes")).status).toBe(200);
     expect((await ticket("member-notes")).status).toBe(404);
+    await client.post("/api/files/files/owner-notes/trash");
+    expect((await ticket("owner-notes")).status).toBe(404);
+    await client.post("/api/files/files/owner-notes/restore");
     await client.post("/api/locked/pin", { pin: "123456" });
     const { rootId } = await client.read<{ rootId: string }>("/api/locked");
     await client.post("/api/files/move", {

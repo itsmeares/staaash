@@ -26,7 +26,12 @@ export const parseOpenLink = (link: string) => {
   return { server: server.origin, ticket };
 };
 
-/** One folder per account, named so every system can hold it. */
-export const accountFolderName = (email: string) =>
-  // A name can't end in a dot or space on Windows.
-  email.replace(/[<>:"/\\|?*]/g, "_").replace(/[. ]+$/, "_");
+/**
+ * One folder per account, named so every system can hold it. The server is
+ * in it too: one email can have an account on two servers.
+ */
+export const accountFolderName = (email: string, serverUrl: string) =>
+  `${email} (${URL.parse(serverUrl)?.host ?? "drive"})`
+    .replace(/[<>:"/\\|?*]/g, "_")
+    // A name can't end in a dot or space on Windows.
+    .replace(/[. ]+$/, "_");

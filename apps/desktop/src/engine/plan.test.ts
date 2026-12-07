@@ -317,14 +317,14 @@ describe("two-way", () => {
     expect(kinds(result)).toEqual(["forget:docs", "close:docs/a.txt"]);
   });
 
-  it("downloads an opened file deleted here that changed on the server", () => {
+  it("closes an opened file deleted here even when the server changed it", () => {
     const gone = file("a.txt");
     const result = run({
       opened: true,
       remote: [remoteFile("a.txt", "r1", "new", 2)],
       base: [baseOf(gone, "r1", "old")],
     });
-    expect(kinds(result)).toEqual(["download:a.txt"]);
+    expect(kinds(result)).toEqual(["close:a.txt"]);
   });
 
   it("holds when a big server folder became empty", () => {

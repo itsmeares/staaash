@@ -71,7 +71,6 @@ export async function showDesktop(page: Page) {
           theme: "system",
           openFilesPath: null,
           filesRootId: "files",
-          unsentOpened: {},
         },
         status: {
           state: "syncing",
@@ -167,7 +166,7 @@ export async function showDesktop(page: Page) {
         openSyncLog: done,
         openFilesInfo: async () => ({
           folder:
-            "C:\\Users\\Jesse\\AppData\\Roaming\\Staaash\\Open files\\jesse@devries.home",
+            "C:\\Users\\Jesse\\AppData\\Roaming\\Staaash\\Open files\\jesse@devries.home (drive.devries.home)",
           bytes: 6.4 * MB,
           files: 3,
           unsent: 0,
@@ -176,7 +175,7 @@ export async function showDesktop(page: Page) {
         moveOpenFiles: async () => null,
         clearOpenFiles: async () => ({
           folder:
-            "C:\\Users\\Jesse\\AppData\\Roaming\\Staaash\\Open files\\jesse@devries.home",
+            "C:\\Users\\Jesse\\AppData\\Roaming\\Staaash\\Open files\\jesse@devries.home (drive.devries.home)",
           bytes: 6.4 * MB,
           files: 3,
           unsent: 0,
