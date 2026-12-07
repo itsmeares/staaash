@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { z } from "zod";
@@ -128,7 +130,8 @@ const loadKnownFiles = async (userId: string) => {
 };
 
 /**
- * One tree-delete step for a folder that holds only this person's bytes.
+ * Moves a folder that holds only this person's bytes into quarantine, then
+ * deletes it there, so a crash halfway through the delete can still finish.
  * The manifest mirrors the disk; checksums come from the database where it
  * knows the file, so originals are not read again. A file the database does
  * not know is counted, unless it can be rebuilt or the owner chose to delete
@@ -137,15 +140,17 @@ const loadKnownFiles = async (userId: string) => {
 const planTreeDelete = async ({
   filesRoot,
   rootKey,
+  quarantineKey,
   known,
   readUnknown,
 }: {
   filesRoot: string;
   rootKey: string;
+  quarantineKey: string;
   known: Map<string, KnownFile>;
   readUnknown: boolean;
 }): Promise<{
-  step: StorageMutationStepInput | null;
+  steps: StorageMutationStepInput[];
   unknown: number;
 } | null> => {
   const treeRoot = resolveMutationStoragePath(filesRoot, rootKey);
@@ -172,17 +177,27 @@ const planTreeDelete = async ({
     }
     entries.push({ ...entry, checksum });
   }
-  if (unknown > 0) return { step: null, unknown };
+  if (unknown > 0) return { steps: [], unknown };
+  const treeManifestDigest = await captureTreeManifest(
+    treeRoot,
+    async () => entries,
+  );
   return {
-    step: {
-      action: "delete_tree",
-      targetKey: rootKey,
-      expectedNodeType: "directory",
-      treeManifestDigest: await captureTreeManifest(
-        treeRoot,
-        async () => entries,
-      ),
-    },
+    steps: [
+      {
+        action: "rename",
+        sourceKey: rootKey,
+        targetKey: quarantineKey,
+        expectedNodeType: "directory",
+        treeManifestDigest,
+      },
+      {
+        action: "delete_tree",
+        targetKey: quarantineKey,
+        expectedNodeType: "directory",
+        treeManifestDigest,
+      },
+    ],
     unknown: 0,
   };
 };
@@ -225,6 +240,7 @@ const planAccountDelete = async ({
   filesRoot: string;
 }) => {
   const known = await loadKnownFiles(userId);
+  const quarantine = path.posix.join("tmp", "quarantine", randomUUID());
   const roots = [
     { rootKey: `files/${storageId}`, readUnknown: includeUnknown },
     { rootKey: `.trash/${storageId}`, readUnknown: includeUnknown },
@@ -235,9 +251,14 @@ const planAccountDelete = async ({
   const steps: StorageMutationStepInput[] = [];
   let unknown = 0;
   for (const root of roots) {
-    const plan = await planTreeDelete({ filesRoot, known, ...root });
+    const plan = await planTreeDelete({
+      filesRoot,
+      known,
+      quarantineKey: path.posix.join(quarantine, root.rootKey),
+      ...root,
+    });
     unknown += plan?.unknown ?? 0;
-    if (plan?.step) steps.push(plan.step);
+    steps.push(...(plan?.steps ?? []));
   }
   if (unknown > 0) return { steps: [], unknown };
   steps.push(...(await planArchiveDeletes(userId, filesRoot)));

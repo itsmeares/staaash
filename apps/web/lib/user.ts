@@ -15,16 +15,22 @@ const ROLE_LABELS = { owner: "Owner", admin: "Admin", member: "Member" };
 
 export const roleLabel = (role: keyof typeof ROLE_LABELS) => ROLE_LABELS[role];
 
-/** What an admin should know about an account before anything else. */
-export const accountNote = (user: {
-  passwordChangeRequiredAt: Date | null;
-  preferences: { onboardingCompletedAt: Date | null } | null;
-  disabledAt: Date | null;
-  deletingAt: Date | null;
-  deleteStop: object | null;
-}) =>
+/**
+ * What an admin should know about an account before anything else.
+ * `deleteStuck` is a delete whose job ended without finishing.
+ */
+export const accountNote = (
+  user: {
+    passwordChangeRequiredAt: Date | null;
+    preferences: { onboardingCompletedAt: Date | null } | null;
+    disabledAt: Date | null;
+    deletingAt: Date | null;
+    deleteStop: object | null;
+  },
+  deleteStuck: boolean,
+) =>
   user.deletingAt
-    ? user.deleteStop
+    ? user.deleteStop || deleteStuck
       ? "Delete stopped. It needs you."
       : "Being deleted"
     : user.disabledAt

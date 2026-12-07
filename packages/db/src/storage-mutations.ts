@@ -1726,14 +1726,35 @@ const ACCOUNT_DELETING_KINDS: ReadonlySet<string> = new Set([
   "storage_review_keep",
 ]);
 
+/**
+ * Waits for every change being prepared to commit, and holds new ones back
+ * until this transaction ends. Starting an account delete takes it, so each
+ * change is either seen by the delete's wait or sees the delete.
+ */
+export const holdStorageAdmission = (tx: Prisma.TransactionClient) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('staaash:storage-mutation-resource-acquisition'))`;
+
 const assertOwnerNotDeleting = async (
   tx: Prisma.TransactionClient,
   input: PrepareStorageMutationInput,
 ) => {
   if (ACCOUNT_DELETING_KINDS.has(input.kind)) return;
-  const [owner] = await tx.$queryRaw<Array<{ deletingAt: Date | null }>>`
-    SELECT "deletingAt" FROM "User" WHERE "id" = ${input.ownerUserId}`;
-  if (owner?.deletingAt) {
+  const [lock] = await tx.$queryRaw<Array<{ acquired: boolean }>>`
+    SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`;
+  if (!lock?.acquired) throw new StorageAdmissionBusyError();
+  // A child of a change accepted before the delete may finish it: the delete
+  // waits for that parent, so refusing the child would stall both.
+  const [owner] = await tx.$queryRaw<
+    Array<{ deletingAt: Date | null; parentId: string | null }>
+  >`
+    SELECT u."deletingAt", parent.id AS "parentId"
+    FROM "User" u
+    LEFT JOIN "StorageMutation" parent
+      ON parent.id = ${input.parentId ?? null}
+      AND parent."ownerUserId" = u.id
+      AND parent.status NOT IN ('succeeded', 'aborted')
+    WHERE u.id = ${input.ownerUserId}`;
+  if (owner?.deletingAt && !owner.parentId) {
     throw new StorageMutationRejectedError("ACCOUNT_DELETING");
   }
 };

@@ -6,6 +6,10 @@ import { accountDeleteDedupeKey } from "@staaash/db/account-deletion";
 import { getPrisma } from "@staaash/db/client";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
+import {
+  prepareStorageMutation,
+  prepareStorageMutationParent,
+} from "@staaash/db/storage-mutations";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { handleAccountDelete } from "../../../worker/src/handlers/account-delete.js";
@@ -13,6 +17,7 @@ import { authService } from "../auth/service";
 import { createPrismaFilesRepository } from "../files/repository";
 import { createFilesService } from "../files/service";
 import { createSharingService } from "../sharing/service";
+import { getAccountRemovalView } from "./account-removal";
 import { getStoragePath, getStorageRoot } from "../storage";
 
 const db = getPrisma();
@@ -332,4 +337,91 @@ it("waits for the owner when one of the person's changes stopped for review", as
   await runDeleteJob(person.user.id);
 
   expect(await rowsLeft(person.user.id)).toEqual(NONE);
+});
+
+it("signs out a session that slipped in while the account was turned off", async () => {
+  const person = await createPerson();
+  await authService.turnOffUser(ownerId, person.user.id);
+  // A sign-in that passed its check just before the turn-off committed.
+  const late = await db.session.create({
+    data: {
+      userId: person.user.id,
+      tokenHash: randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+
+  await authService.turnOnUser(ownerId, person.user.id);
+
+  expect(
+    (await db.session.findUniqueOrThrow({ where: { id: late.id } })).revokedAt,
+  ).not.toBeNull();
+});
+
+it("lets a batch move accepted before the delete finish its children", async () => {
+  const person = await createPerson();
+  const request = {
+    ownerUserId: person.user.id,
+    idempotencyKey: randomUUID(),
+    requestHash: randomUUID(),
+    intentJson: { version: 1, metadataOperations: [] },
+  };
+  // Like the files service: the parent holds no locks, its children do.
+  const parent = await prepareStorageMutationParent({
+    ...request,
+    kind: "batch_move",
+    resourceKeys: [],
+  });
+  const child = (parentId?: string) =>
+    prepareStorageMutation({
+      ...request,
+      kind: "file_move",
+      parentId,
+      idempotencyKey: randomUUID(),
+      steps: [],
+    });
+  await turnOffAndDelete(person.user);
+
+  await expect(child(parent.mutation.id)).resolves.toBeDefined();
+  await expect(child()).rejects.toMatchObject({ code: "ACCOUNT_DELETING" });
+});
+
+it("asks the owner to wait while an earlier delete attempt is still finishing", async () => {
+  const person = await createPerson();
+  await turnOffAndDelete(person.user);
+  // The attempt has written its stop but not yet been marked done.
+  await db.backgroundJob.updateMany({
+    where: { dedupeKey: accountDeleteDedupeKey(person.user.id) },
+    data: { status: "running", lockedAt: new Date() },
+  });
+  await db.user.update({
+    where: { id: person.user.id },
+    data: { deleteStopJson: { reason: "unknown_files", files: 1 } },
+  });
+
+  await expect(
+    authService.resumeDelete(ownerId, person.user.id, { includeUnknown: true }),
+  ).rejects.toMatchObject({ code: "DELETE_RUNNING" });
+  expect(
+    await db.user.findUniqueOrThrow({ where: { id: person.user.id } }),
+  ).toMatchObject({ deleteStopJson: { reason: "unknown_files", files: 1 } });
+});
+
+it("shows a delete whose job was cancelled as stopped", async () => {
+  const person = await createPerson();
+  await turnOffAndDelete(person.user);
+  const setJob = (status: "cancelled" | "succeeded") =>
+    db.backgroundJob.updateMany({
+      where: { dedupeKey: accountDeleteDedupeKey(person.user.id) },
+      data: { status },
+    });
+  const view = async () =>
+    getAccountRemovalView(await authService.getUser(ownerId, person.user.id));
+
+  expect((await view()).stuck).toBeNull();
+  await setJob("cancelled");
+  expect((await view()).stuck).toEqual(expect.any(String));
+  // Done but still listed: the person is gone by the next read.
+  await setJob("succeeded");
+  expect((await view()).stuck).toBeNull();
 });

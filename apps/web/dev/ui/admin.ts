@@ -360,6 +360,7 @@ export function settleDeletes(state: State) {
     state.folders = state.folders.filter(
       (folder) => folder.ownerUserId !== user.id,
     );
+    state.shares = state.shares.filter((share) => share.ownerId !== user.id);
   }
 }
 

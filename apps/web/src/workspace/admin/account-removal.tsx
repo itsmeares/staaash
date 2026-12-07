@@ -217,7 +217,7 @@ function DeleteDialog({
   const losses = [
     `${plural(stored.files, "file")}, ${formatBytes(BigInt(stored.used))}, Locked and trash included`,
     removal.versions > 0
-      ? `${plural(removal.versions, "older version")} and every preview`
+      ? `${plural(removal.versions, "older version")}, every preview and download zip`
       : "Every preview and download zip",
     removal.shareLinks > 0
       ? `${plural(removal.shareLinks, "share link")} stop working for good`

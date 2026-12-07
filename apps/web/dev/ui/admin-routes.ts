@@ -349,11 +349,18 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
     const email = body.email;
     if (c.var.state.users.some((u) => u.email === email))
       throw new PreviewError(409, "That sample account already exists.");
+    // The owner can't be deleted, so it is always there to copy.
+    const template = c.var.state.users.find((u) => u.role === "owner")!;
     const user = {
-      ...c.var.state.users[2]!,
+      ...template,
+      prefs: { ...template.prefs },
       id: crypto.randomUUID(),
       email,
       displayName: null,
+      avatarUrl: null,
+      storageUsedBytes: "0",
+      files: 0,
+      lastActiveAt: null,
       role: body.isAdmin ? ("admin" as const) : ("member" as const),
       storageId: crypto.randomUUID(),
       storageLimitBytes: body.storageLimitBytes?.toString() ?? null,
@@ -383,6 +390,10 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
     const user = removableUser(c.var.state, c.req.param("id"));
     user.disabledAt ??= new Date().toISOString();
     c.var.state.keys.delete(user.id);
+    // Like Sign out everywhere: the sample keeps one list for every account.
+    c.var.state.sessions = c.var.state.sessions.filter(
+      (id) => id === "current",
+    );
     return c.json({ ok: true as const });
   });
   app.post("/api/admin/users/:id/turn-on", (c) => {

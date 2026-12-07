@@ -11,6 +11,7 @@ import {
   enqueueAccountDelete,
   readAccountDeleteStop,
 } from "@staaash/db/account-deletion";
+import { holdStorageAdmission } from "@staaash/db/storage-mutations";
 
 import { AuthError } from "@/server/auth/errors";
 import type {
@@ -136,7 +137,7 @@ export type AuthRepository = {
   /** Turns the account off and ends every session, key and invite. */
   turnOffUser(userId: string, now: Date): Promise<void>;
   /** False when the account is being deleted. */
-  turnOnUser(userId: string): Promise<boolean>;
+  turnOnUser(userId: string, now: Date): Promise<boolean>;
   /** Marks a turned-off account for deletion and queues the job. */
   startDelete(userId: string, now: Date): Promise<boolean>;
   /** Clears a stopped delete and queues the job again. */
@@ -325,6 +326,23 @@ const mapUniqueError = (error: unknown) => {
   }
 
   return new AuthError("USER_ALREADY_EXISTS");
+};
+
+/**
+ * An earlier attempt still finishing would swallow this one and never read
+ * the owner's choice, so the owner tries again once it ends.
+ */
+const queueDeleteAttempt = async (
+  tx: Prisma.TransactionClient,
+  userId: string,
+  includeUnknown: boolean,
+) => {
+  const { created } = await enqueueAccountDelete({
+    userId,
+    includeUnknown,
+    transaction: tx,
+  });
+  if (!created) throw new AuthError("DELETE_RUNNING");
 };
 
 const createPrismaAuthRepository = (
@@ -727,21 +745,31 @@ const createPrismaAuthRepository = (
       });
     },
 
-    async turnOnUser(userId) {
-      const { count } = await getClient().user.updateMany({
-        where: { id: userId, deletingAt: null },
-        data: { disabledAt: null },
+    async turnOnUser(userId, now) {
+      return getClient().$transaction(async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: { id: userId, deletingAt: null },
+          data: { disabledAt: null },
+        });
+        // A sign-in that raced the turn-off may have left a session behind.
+        if (count > 0) {
+          await tx.session.updateMany({
+            where: { userId, revokedAt: null },
+            data: { revokedAt: now },
+          });
+        }
+        return count > 0;
       });
-      return count > 0;
     },
 
     async startDelete(userId, now) {
       return getClient().$transaction(async (tx) => {
+        await holdStorageAdmission(tx);
         const { count } = await tx.user.updateMany({
           where: { id: userId, disabledAt: { not: null }, deletingAt: null },
           data: { deletingAt: now, deleteStopJson: Prisma.DbNull },
         });
-        if (count > 0) await enqueueAccountDelete({ userId, transaction: tx });
+        if (count > 0) await queueDeleteAttempt(tx, userId, false);
         return count > 0;
       });
     },
@@ -752,13 +780,7 @@ const createPrismaAuthRepository = (
           where: { id: userId, deletingAt: { not: null } },
           data: { deleteStopJson: Prisma.DbNull },
         });
-        if (count > 0) {
-          await enqueueAccountDelete({
-            userId,
-            includeUnknown,
-            transaction: tx,
-          });
-        }
+        if (count > 0) await queueDeleteAttempt(tx, userId, includeUnknown);
         return count > 0;
       });
     },

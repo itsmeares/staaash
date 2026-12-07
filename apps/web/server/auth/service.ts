@@ -871,7 +871,7 @@ export const createAuthService = ({
     /** Lets them sign in again. Old devices and keys stay signed out. */
     async turnOnUser(actorUserId: string, targetUserId: string) {
       await requireRemovableUser(actorUserId, targetUserId);
-      if (!(await (await resolveRepo()).turnOnUser(targetUserId))) {
+      if (!(await (await resolveRepo()).turnOnUser(targetUserId, now()))) {
         throw new AuthError("ACCOUNT_DELETING");
       }
     },

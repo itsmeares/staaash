@@ -69,7 +69,12 @@ By default people stay signed in for a while and then sign in again. Change the 
 ## Turn off or delete someone
 
 :::note[Coming in v2.2.0]
-v2.1 has no Turn off or Delete. There, reset their password to sign them out everywhere. Their share links keep working.
+v2.1 has no Turn off or Delete, and their share links keep working. To take someone's access away there:
+
+1. If they sign in with single sign-on, remove them at your provider first. With `OIDC_AUTO_REGISTER=true`, that is the only thing that stops them from getting a new account.
+2. If they are connected, open them in **Admin → Users** and press **Disconnect** next to the provider's name. If they never used their invite link, press **New invite link** instead and don't send it.
+3. If passwords are on, reset their password and keep the new password to yourself.
+4. Sign out their devices and delete their keys from the lists under their account details. A password reset already does this.
 :::
 
 Press the person, then look under **Access**. Turn off is what other apps call disabling an account.
