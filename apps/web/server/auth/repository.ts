@@ -7,6 +7,11 @@ import {
 } from "@staaash/db/client";
 
 import { AUTO_TIME_ZONE } from "@staaash/config/time-zone";
+import {
+  enqueueAccountDelete,
+  readAccountDeleteStop,
+} from "@staaash/db/account-deletion";
+import { holdStorageAdmission } from "@staaash/db/storage-mutations";
 
 import { AuthError } from "@/server/auth/errors";
 import type {
@@ -129,6 +134,16 @@ export type AuthRepository = {
     expiresAt?: Date,
   ): Promise<void>;
   savePreferences(params: SavePreferencesParams): Promise<UserPreferences>;
+  /** Turns the account off and ends every session, key and invite. */
+  turnOffUser(userId: string, now: Date): Promise<void>;
+  /** False when the account is being deleted. */
+  turnOnUser(userId: string, now: Date): Promise<boolean>;
+  /** Marks a turned-off account for deletion and queues the job. */
+  startDelete(userId: string, now: Date): Promise<boolean>;
+  /** Clears a stopped delete and queues the job again. */
+  resumeDelete(userId: string, includeUnknown: boolean): Promise<boolean>;
+  /** Ends a delete that stopped on unknown files; the account stays off. */
+  keepAccount(userId: string): Promise<boolean>;
 };
 
 const isMissingRecord = (error: unknown) =>
@@ -182,6 +197,9 @@ const toAuthUser = (
     | "storageLimitBytes"
     | "passwordHash"
     | "oidcSubject"
+    | "disabledAt"
+    | "deletingAt"
+    | "deleteStopJson"
     | "createdAt"
     | "updatedAt"
   > & { preferences?: UserPreference | null },
@@ -200,6 +218,9 @@ const toAuthUser = (
   storageLimitBytes: user.storageLimitBytes,
   hasPassword: user.passwordHash !== null,
   oidcLinked: user.oidcSubject !== null,
+  disabledAt: user.disabledAt,
+  deletingAt: user.deletingAt,
+  deleteStop: readAccountDeleteStop(user.deleteStopJson),
   preferences: user.preferences
     ? {
         theme: user.preferences.theme,
@@ -305,6 +326,23 @@ const mapUniqueError = (error: unknown) => {
   }
 
   return new AuthError("USER_ALREADY_EXISTS");
+};
+
+/**
+ * An earlier attempt still finishing would swallow this one and never read
+ * the owner's choice, so the owner tries again once it ends.
+ */
+const queueDeleteAttempt = async (
+  tx: Prisma.TransactionClient,
+  userId: string,
+  includeUnknown: boolean,
+) => {
+  const { created } = await enqueueAccountDelete({
+    userId,
+    includeUnknown,
+    transaction: tx,
+  });
+  if (!created) throw new AuthError("DELETE_RUNNING");
 };
 
 const createPrismaAuthRepository = (
@@ -687,6 +725,83 @@ const createPrismaAuthRepository = (
           ...(expiresAt ? { expiresAt } : {}),
         },
       });
+    },
+
+    async turnOffUser(userId, now) {
+      await getClient().$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: userId },
+          data: { disabledAt: now },
+        });
+        await tx.session.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        // An invite link still out would let them back in.
+        await tx.deviceAuthCode.updateMany({
+          where: { userId, usedAt: null },
+          data: { usedAt: now },
+        });
+      });
+    },
+
+    async turnOnUser(userId, now) {
+      return getClient().$transaction(async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: { id: userId, deletingAt: null, disabledAt: { not: null } },
+          data: { disabledAt: null },
+        });
+        if (count === 0) {
+          // Already on: leave the sessions made since then alone.
+          return (
+            (await tx.user.count({
+              where: { id: userId, deletingAt: null },
+            })) > 0
+          );
+        }
+        // A sign-in that raced the turn-off may have left a session behind.
+        await tx.session.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        return true;
+      });
+    },
+
+    async startDelete(userId, now) {
+      return getClient().$transaction(async (tx) => {
+        await holdStorageAdmission(tx);
+        const { count } = await tx.user.updateMany({
+          where: { id: userId, disabledAt: { not: null }, deletingAt: null },
+          data: { deletingAt: now, deleteStopJson: Prisma.DbNull },
+        });
+        if (count > 0) await queueDeleteAttempt(tx, userId, false);
+        return count > 0;
+      });
+    },
+
+    async resumeDelete(userId, includeUnknown) {
+      return getClient().$transaction(async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: { id: userId, deletingAt: { not: null } },
+          data: { deleteStopJson: Prisma.DbNull },
+        });
+        if (count > 0) await queueDeleteAttempt(tx, userId, includeUnknown);
+        return count > 0;
+      });
+    },
+
+    async keepAccount(userId) {
+      // Only a stop on unknown files: nothing was deleted before it.
+      const { count } = await getClient().user.updateMany({
+        where: {
+          id: userId,
+          deletingAt: { not: null },
+          deleteStopJson: { path: ["reason"], equals: "unknown_files" },
+        },
+        data: { deletingAt: null, deleteStopJson: Prisma.DbNull },
+      });
+      return count > 0;
     },
 
     // One optional branch per saved preference.

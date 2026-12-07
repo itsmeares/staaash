@@ -2332,6 +2332,89 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     ).resolves.toBe("private");
   });
 
+  it("finishes an account delete that stopped halfway through a folder", async () => {
+    const user = await createUser();
+    const rootKey = `files/${user.storageId}`;
+    const quarantineKey = `tmp/quarantine/${randomUUID()}/${rootKey}`;
+    const rootPath = path.join(storageRoot(), ...rootKey.split("/"));
+    const quarantinePath = path.join(
+      storageRoot(),
+      ...quarantineKey.split("/"),
+    );
+    await mkdir(rootPath, { recursive: true });
+    const files = ["a.bin", "b.bin"].map((name) => {
+      const bytes = Buffer.from(name);
+      return {
+        kind: "file" as const,
+        relativeKey: name,
+        sizeBytes: BigInt(bytes.length),
+        checksum: createHash("sha256").update(bytes).digest("hex"),
+        bytes,
+      };
+    });
+    for (const file of files) {
+      await writeFile(path.join(rootPath, file.relativeKey), file.bytes);
+    }
+    const treeManifestDigest = calculateCapturedTreeManifestDigest(
+      files.map(({ bytes: _bytes, ...entry }) => entry),
+    );
+    const prepared = await prepareStorageMutation({
+      kind: "account_delete",
+      ownerUserId: user.id,
+      idempotencyKey: randomUUID(),
+      requestHash: randomUUID(),
+      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      steps: [
+        {
+          action: "rename",
+          sourceKey: rootKey,
+          targetKey: quarantineKey,
+          expectedNodeType: "directory",
+          treeManifestDigest,
+        },
+        {
+          action: "delete_tree",
+          targetKey: quarantineKey,
+          expectedNodeType: "directory",
+          treeManifestDigest,
+        },
+      ],
+    });
+    await expect(
+      claimAndExecuteStorageMutation({
+        mutationId: prepared.mutation.id,
+        filesRoot: storageRoot(),
+        leaseOwner: `test:${randomUUID()}`,
+        commitMetadata: async () => null,
+        // Cleanup runs after the change is committed and the rename recorded.
+        executionHook: async (boundary) => {
+          if (boundary === "finalization_started") {
+            throw new StorageMutationAbruptInterruptionError(boundary);
+          }
+        },
+      }),
+    ).rejects.toBeInstanceOf(StorageMutationAbruptInterruptionError);
+    // The process died partway through removing the quarantined folder.
+    await rm(path.join(quarantinePath, "a.bin"));
+
+    await forceMutationRecoveryNow(prepared.mutation.id);
+    await recoverStorageMutations({
+      storagePaths: storagePaths(),
+      leaseOwner: `recovery:${randomUUID()}`,
+    });
+
+    await expect(
+      db.storageMutation.findUniqueOrThrow({
+        where: { id: prepared.mutation.id },
+        select: { status: true },
+      }),
+    ).resolves.toEqual({ status: "succeeded" });
+    await expect(access(quarantinePath)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(access(rootPath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   describe("a file checksum read once", () => {
     const bytes = Buffer.from("staged");
     // Change times cannot be set back, so a settled file has to wait it out.

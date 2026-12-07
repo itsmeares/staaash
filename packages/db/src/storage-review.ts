@@ -520,8 +520,11 @@ const findForwardStop = async (context: ReviewContext) => {
   return { stop, reset };
 };
 
+// An account delete moves whole folders and writes no rows, so before it
+// commits it can always be put back and planned again.
 const canUndo = (mutation: Mutation) =>
-  USER_STORAGE_MUTATION_KINDS.has(mutation.kind) &&
+  (USER_STORAGE_MUTATION_KINDS.has(mutation.kind) ||
+    mutation.kind === "account_delete") &&
   !UPLOAD_KINDS.has(mutation.kind) &&
   mutation.parentId === null &&
   storageReviewOutcomeOf(mutation.intentJson) !== "undone" &&
@@ -738,6 +741,26 @@ const finishInspection = (
   };
 };
 
+/** Whether every rename this change already made still holds what it moved. */
+const movedAsCaptured = async (
+  { mutation, filesRoot }: ReviewContext,
+  stopped: Step,
+) => {
+  for (const moved of mutation.steps) {
+    if (
+      moved.id === stopped.id ||
+      moved.action !== "rename" ||
+      moved.status !== "applied" ||
+      !moved.targetKey
+    ) {
+      continue;
+    }
+    const report = await inspectStorageNode(filesRoot, moved.targetKey, moved);
+    if (!("matches" in report && report.matches)) return false;
+  }
+  return true;
+};
+
 // fallow-ignore-next-line complexity
 const inspectRename = async (context: ReviewContext, step: Step) => {
   const { mutation } = context;
@@ -789,7 +812,13 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
   if (!step.expectedChecksum && !step.treeManifestDigest) {
     return finishInspection(context, { ...withPlaces, group: "broken" }, {});
   }
-  const undoable = canUndo(mutation);
+  // Keeping a changed item rewrites its rows; a change without rows can
+  // only be undone, and only while every folder it moved can go back as
+  // captured.
+  const refreshable = mutation.entities.length > 0;
+  const undoable =
+    canUndo(mutation) &&
+    (refreshable || (await movedAsCaptured(context, step)));
   // A folder where the file was, or a file where the folder was, is not
   // the item changed: only the server can sort that out.
   const fits = (report: StorageNodeReport) =>
@@ -825,12 +854,21 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
       { ...withPlaces, group: "changed" },
       fits(report)
         ? {
-            keep: { obstacles: [], rewrite: { type: "refresh", itemKey } },
-            ...(undoable
+            ...(refreshable
+              ? {
+                  keep: {
+                    obstacles: [],
+                    rewrite: { type: "refresh", itemKey },
+                  },
+                }
+              : {}),
+            // Without rows, Undo moves the changed item back under its old
+            // fingerprint, which the executor then rejects.
+            ...(undoable && (refreshable || itemKey !== step.targetKey)
               ? {
                   undo: {
                     obstacles: [],
-                    rewrite: { type: "undo", itemKey, refresh: true },
+                    rewrite: { type: "undo", itemKey, refresh: refreshable },
                   },
                 }
               : {}),
@@ -864,7 +902,7 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
     context,
     { ...withPlaces, group: "two_copies" },
     {
-      ...(fits(target)
+      ...(fits(target) && refreshable
         ? {
             finish: {
               obstacles: [
@@ -880,7 +918,7 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
             },
           }
         : {}),
-      ...(undoable && fits(source)
+      ...(undoable && refreshable && fits(source)
         ? {
             undo: {
               obstacles: [

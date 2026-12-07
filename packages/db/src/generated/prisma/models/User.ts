@@ -58,6 +58,8 @@ export type UserMinAggregateOutputType = {
   lockedPinFailures: number | null
   lockedPinRetryAt: Date | null
   lockedPinClearedAt: Date | null
+  disabledAt: Date | null
+  deletingAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -82,6 +84,8 @@ export type UserMaxAggregateOutputType = {
   lockedPinFailures: number | null
   lockedPinRetryAt: Date | null
   lockedPinClearedAt: Date | null
+  disabledAt: Date | null
+  deletingAt: Date | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -106,6 +110,9 @@ export type UserCountAggregateOutputType = {
   lockedPinFailures: number
   lockedPinRetryAt: number
   lockedPinClearedAt: number
+  disabledAt: number
+  deletingAt: number
+  deleteStopJson: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -144,6 +151,8 @@ export type UserMinAggregateInputType = {
   lockedPinFailures?: true
   lockedPinRetryAt?: true
   lockedPinClearedAt?: true
+  disabledAt?: true
+  deletingAt?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -168,6 +177,8 @@ export type UserMaxAggregateInputType = {
   lockedPinFailures?: true
   lockedPinRetryAt?: true
   lockedPinClearedAt?: true
+  disabledAt?: true
+  deletingAt?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -192,6 +203,9 @@ export type UserCountAggregateInputType = {
   lockedPinFailures?: true
   lockedPinRetryAt?: true
   lockedPinClearedAt?: true
+  disabledAt?: true
+  deletingAt?: true
+  deleteStopJson?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -303,6 +317,9 @@ export type UserGroupByOutputType = {
   lockedPinFailures: number
   lockedPinRetryAt: Date | null
   lockedPinClearedAt: Date | null
+  disabledAt: Date | null
+  deletingAt: Date | null
+  deleteStopJson: runtime.JsonValue | null
   createdAt: Date
   updatedAt: Date
   _count: UserCountAggregateOutputType | null
@@ -350,6 +367,9 @@ export type UserWhereInput = {
   lockedPinFailures?: Prisma.IntFilter<"User"> | number
   lockedPinRetryAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   lockedPinClearedAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  disabledAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  deletingAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  deleteStopJson?: Prisma.JsonNullableFilter<"User">
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
   sessions?: Prisma.SessionListRelationFilter
@@ -388,6 +408,9 @@ export type UserOrderByWithRelationInput = {
   lockedPinFailures?: Prisma.SortOrder
   lockedPinRetryAt?: Prisma.SortOrderInput | Prisma.SortOrder
   lockedPinClearedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  disabledAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  deletingAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  deleteStopJson?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   sessions?: Prisma.SessionOrderByRelationAggregateInput
@@ -430,6 +453,9 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   lockedPinFailures?: Prisma.IntFilter<"User"> | number
   lockedPinRetryAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   lockedPinClearedAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  disabledAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  deletingAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  deleteStopJson?: Prisma.JsonNullableFilter<"User">
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
   sessions?: Prisma.SessionListRelationFilter
@@ -468,6 +494,9 @@ export type UserOrderByWithAggregationInput = {
   lockedPinFailures?: Prisma.SortOrder
   lockedPinRetryAt?: Prisma.SortOrderInput | Prisma.SortOrder
   lockedPinClearedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  disabledAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  deletingAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  deleteStopJson?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.UserCountOrderByAggregateInput
@@ -500,6 +529,9 @@ export type UserScalarWhereWithAggregatesInput = {
   lockedPinFailures?: Prisma.IntWithAggregatesFilter<"User"> | number
   lockedPinRetryAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
   lockedPinClearedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
+  disabledAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
+  deletingAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
+  deleteStopJson?: Prisma.JsonNullableWithAggregatesFilter<"User">
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"User"> | Date | string
 }
@@ -524,6 +556,9 @@ export type UserCreateInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -562,6 +597,9 @@ export type UserUncheckedCreateInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -600,6 +638,9 @@ export type UserUpdateInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -638,6 +679,9 @@ export type UserUncheckedUpdateInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -676,6 +720,9 @@ export type UserCreateManyInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -700,6 +747,9 @@ export type UserUpdateManyMutationInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -724,6 +774,9 @@ export type UserUncheckedUpdateManyInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -753,6 +806,9 @@ export type UserCountOrderByAggregateInput = {
   lockedPinFailures?: Prisma.SortOrder
   lockedPinRetryAt?: Prisma.SortOrder
   lockedPinClearedAt?: Prisma.SortOrder
+  disabledAt?: Prisma.SortOrder
+  deletingAt?: Prisma.SortOrder
+  deleteStopJson?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -783,6 +839,8 @@ export type UserMaxOrderByAggregateInput = {
   lockedPinFailures?: Prisma.SortOrder
   lockedPinRetryAt?: Prisma.SortOrder
   lockedPinClearedAt?: Prisma.SortOrder
+  disabledAt?: Prisma.SortOrder
+  deletingAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -807,6 +865,8 @@ export type UserMinOrderByAggregateInput = {
   lockedPinFailures?: Prisma.SortOrder
   lockedPinRetryAt?: Prisma.SortOrder
   lockedPinClearedAt?: Prisma.SortOrder
+  disabledAt?: Prisma.SortOrder
+  deletingAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -1053,6 +1113,9 @@ export type UserCreateWithoutPreferencesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1090,6 +1153,9 @@ export type UserUncheckedCreateWithoutPreferencesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1143,6 +1209,9 @@ export type UserUpdateWithoutPreferencesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1180,6 +1249,9 @@ export type UserUncheckedUpdateWithoutPreferencesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1217,6 +1289,9 @@ export type UserCreateWithoutSessionsInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   preferences?: Prisma.UserPreferenceCreateNestedOneWithoutUserInput
@@ -1254,6 +1329,9 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   preferences?: Prisma.UserPreferenceUncheckedCreateNestedOneWithoutUserInput
@@ -1307,6 +1385,9 @@ export type UserUpdateWithoutSessionsInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preferences?: Prisma.UserPreferenceUpdateOneWithoutUserNestedInput
@@ -1344,6 +1425,9 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   preferences?: Prisma.UserPreferenceUncheckedUpdateOneWithoutUserNestedInput
@@ -1381,6 +1465,9 @@ export type UserCreateWithoutFoldersInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1418,6 +1505,9 @@ export type UserUncheckedCreateWithoutFoldersInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1471,6 +1561,9 @@ export type UserUpdateWithoutFoldersInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1508,6 +1601,9 @@ export type UserUncheckedUpdateWithoutFoldersInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1545,6 +1641,9 @@ export type UserCreateWithoutFilesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1582,6 +1681,9 @@ export type UserUncheckedCreateWithoutFilesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1635,6 +1737,9 @@ export type UserUpdateWithoutFilesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1672,6 +1777,9 @@ export type UserUncheckedUpdateWithoutFilesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1709,6 +1817,9 @@ export type UserCreateWithoutFileVersionsInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1746,6 +1857,9 @@ export type UserUncheckedCreateWithoutFileVersionsInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1799,6 +1913,9 @@ export type UserUpdateWithoutFileVersionsInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -1836,6 +1953,9 @@ export type UserUncheckedUpdateWithoutFileVersionsInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -1873,6 +1993,9 @@ export type UserCreateWithoutFavoriteFilesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -1910,6 +2033,9 @@ export type UserUncheckedCreateWithoutFavoriteFilesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -1963,6 +2089,9 @@ export type UserUpdateWithoutFavoriteFilesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2000,6 +2129,9 @@ export type UserUncheckedUpdateWithoutFavoriteFilesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2037,6 +2169,9 @@ export type UserCreateWithoutFavoriteFoldersInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2074,6 +2209,9 @@ export type UserUncheckedCreateWithoutFavoriteFoldersInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2127,6 +2265,9 @@ export type UserUpdateWithoutFavoriteFoldersInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2164,6 +2305,9 @@ export type UserUncheckedUpdateWithoutFavoriteFoldersInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2201,6 +2345,9 @@ export type UserCreateWithoutRecentFilesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2238,6 +2385,9 @@ export type UserUncheckedCreateWithoutRecentFilesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2291,6 +2441,9 @@ export type UserUpdateWithoutRecentFilesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2328,6 +2481,9 @@ export type UserUncheckedUpdateWithoutRecentFilesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2365,6 +2521,9 @@ export type UserCreateWithoutRecentFoldersInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2402,6 +2561,9 @@ export type UserUncheckedCreateWithoutRecentFoldersInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2455,6 +2617,9 @@ export type UserUpdateWithoutRecentFoldersInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2492,6 +2657,9 @@ export type UserUncheckedUpdateWithoutRecentFoldersInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2529,6 +2697,9 @@ export type UserCreateWithoutShareLinksInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2566,6 +2737,9 @@ export type UserUncheckedCreateWithoutShareLinksInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2619,6 +2793,9 @@ export type UserUpdateWithoutShareLinksInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2656,6 +2833,9 @@ export type UserUncheckedUpdateWithoutShareLinksInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2693,6 +2873,9 @@ export type UserCreateWithoutRestoreReconciliationRunsInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2730,6 +2913,9 @@ export type UserUncheckedCreateWithoutRestoreReconciliationRunsInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2783,6 +2969,9 @@ export type UserUpdateWithoutRestoreReconciliationRunsInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2820,6 +3009,9 @@ export type UserUncheckedUpdateWithoutRestoreReconciliationRunsInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -2857,6 +3049,9 @@ export type UserCreateWithoutZipArchivesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -2894,6 +3089,9 @@ export type UserUncheckedCreateWithoutZipArchivesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -2947,6 +3145,9 @@ export type UserUpdateWithoutZipArchivesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -2984,6 +3185,9 @@ export type UserUncheckedUpdateWithoutZipArchivesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -3021,6 +3225,9 @@ export type UserCreateWithoutStorageMutationsInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -3058,6 +3265,9 @@ export type UserUncheckedCreateWithoutStorageMutationsInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -3111,6 +3321,9 @@ export type UserUpdateWithoutStorageMutationsInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -3148,6 +3361,9 @@ export type UserUncheckedUpdateWithoutStorageMutationsInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -3185,6 +3401,9 @@ export type UserCreateWithoutTrashEntriesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
@@ -3222,6 +3441,9 @@ export type UserUncheckedCreateWithoutTrashEntriesInput = {
   lockedPinFailures?: number
   lockedPinRetryAt?: Date | string | null
   lockedPinClearedAt?: Date | string | null
+  disabledAt?: Date | string | null
+  deletingAt?: Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   updatedAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
@@ -3275,6 +3497,9 @@ export type UserUpdateWithoutTrashEntriesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
@@ -3312,6 +3537,9 @@ export type UserUncheckedUpdateWithoutTrashEntriesInput = {
   lockedPinFailures?: Prisma.IntFieldUpdateOperationsInput | number
   lockedPinRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lockedPinClearedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletingAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deleteStopJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
@@ -3488,6 +3716,9 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   lockedPinFailures?: boolean
   lockedPinRetryAt?: boolean
   lockedPinClearedAt?: boolean
+  disabledAt?: boolean
+  deletingAt?: boolean
+  deleteStopJson?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
@@ -3527,6 +3758,9 @@ export type UserSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   lockedPinFailures?: boolean
   lockedPinRetryAt?: boolean
   lockedPinClearedAt?: boolean
+  disabledAt?: boolean
+  deletingAt?: boolean
+  deleteStopJson?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["user"]>
@@ -3551,6 +3785,9 @@ export type UserSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   lockedPinFailures?: boolean
   lockedPinRetryAt?: boolean
   lockedPinClearedAt?: boolean
+  disabledAt?: boolean
+  deletingAt?: boolean
+  deleteStopJson?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["user"]>
@@ -3575,11 +3812,14 @@ export type UserSelectScalar = {
   lockedPinFailures?: boolean
   lockedPinRetryAt?: boolean
   lockedPinClearedAt?: boolean
+  disabledAt?: boolean
+  deletingAt?: boolean
+  deleteStopJson?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "storageId" | "displayName" | "avatarUrl" | "passwordHash" | "oidcIssuer" | "oidcSubject" | "isOwner" | "isAdmin" | "passwordChangeRequiredAt" | "temporaryPasswordIssuedAt" | "temporaryPasswordIssuedByUserId" | "storageLimitBytes" | "committedStorageBytes" | "lockedPinHash" | "lockedPinFailures" | "lockedPinRetryAt" | "lockedPinClearedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["user"]>
+export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "storageId" | "displayName" | "avatarUrl" | "passwordHash" | "oidcIssuer" | "oidcSubject" | "isOwner" | "isAdmin" | "passwordChangeRequiredAt" | "temporaryPasswordIssuedAt" | "temporaryPasswordIssuedByUserId" | "storageLimitBytes" | "committedStorageBytes" | "lockedPinHash" | "lockedPinFailures" | "lockedPinRetryAt" | "lockedPinClearedAt" | "disabledAt" | "deletingAt" | "deleteStopJson" | "createdAt" | "updatedAt", ExtArgs["result"]["user"]>
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   preferences?: boolean | Prisma.User$preferencesArgs<ExtArgs>
@@ -3650,6 +3890,18 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
      * When the owner last cleared this person's PIN, so they can be told.
      */
     lockedPinClearedAt: Date | null
+    /**
+     * Turned off by the owner: no sign-in, no session, no share link.
+     */
+    disabledAt: Date | null
+    /**
+     * The owner confirmed Delete. Only the account delete job writes storage.
+     */
+    deletingAt: Date | null
+    /**
+     * Why the delete stopped and waits for the owner; null while it runs.
+     */
+    deleteStopJson: runtime.JsonValue | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["user"]>
@@ -4108,6 +4360,9 @@ export interface UserFieldRefs {
   readonly lockedPinFailures: Prisma.FieldRef<"User", 'Int'>
   readonly lockedPinRetryAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly lockedPinClearedAt: Prisma.FieldRef<"User", 'DateTime'>
+  readonly disabledAt: Prisma.FieldRef<"User", 'DateTime'>
+  readonly deletingAt: Prisma.FieldRef<"User", 'DateTime'>
+  readonly deleteStopJson: Prisma.FieldRef<"User", 'Json'>
   readonly createdAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"User", 'DateTime'>
 }

@@ -102,6 +102,12 @@ const PasswordResetBody = z.object({
   requirePasswordChange: z.boolean().default(true),
 });
 
+const DeleteUserBody = z.object({ email: z.string().default("") });
+
+const ResumeDeleteBody = z.object({
+  includeUnknown: z.boolean().default(false),
+});
+
 const RunJobBody = z.object({ kind: z.enum(ALL_SUPPORTED_JOB_KINDS) });
 
 const userView = <User extends { storageLimitBytes: bigint | null }>(
@@ -335,6 +341,34 @@ export const adminRoutes = admin
       temporaryPassword: result.temporaryPassword,
       signInUrl: new URL("/", getBaseUrl(c.req.raw.headers)).toString(),
     });
+  })
+  .post("/users/:userId/turn-off", async (c) => {
+    await authService.turnOffUser(c.var.session.user.id, c.req.param("userId"));
+    return c.json({ ok: true as const });
+  })
+  .post("/users/:userId/turn-on", async (c) => {
+    await authService.turnOnUser(c.var.session.user.id, c.req.param("userId"));
+    return c.json({ ok: true as const });
+  })
+  .post("/users/:userId/delete", json(DeleteUserBody), async (c) => {
+    await authService.deleteUser(
+      c.var.session.user.id,
+      c.req.param("userId"),
+      c.req.valid("json").email,
+    );
+    return c.json({ ok: true as const });
+  })
+  .post("/users/:userId/delete/resume", json(ResumeDeleteBody), async (c) => {
+    await authService.resumeDelete(
+      c.var.session.user.id,
+      c.req.param("userId"),
+      c.req.valid("json"),
+    );
+    return c.json({ ok: true as const });
+  })
+  .post("/users/:userId/delete/keep", async (c) => {
+    await authService.keepAccount(c.var.session.user.id, c.req.param("userId"));
+    return c.json({ ok: true as const });
   })
   .post("/users/:userId/locked-pin/clear", async (c) => {
     await lockedService.clearPin(c.var.session.user.id, c.req.param("userId"));

@@ -336,7 +336,36 @@ export function adminMaintenance(state: State) {
     200
   >;
 }
+/** The note a turned-off or deleting account shows, like the server's. */
+export const accessNote = (user: State["users"][number]) =>
+  user.deletingAt
+    ? user.deleteStop
+      ? "Delete stopped. It needs you."
+      : "Being deleted"
+    : user.disabledAt
+      ? "Turned off. Can't sign in."
+      : user.note;
+
+/** A confirmed sample delete takes a few seconds, then the person is gone. */
+export function settleDeletes(state: State) {
+  const done = state.users.filter(
+    (user) =>
+      user.deletingAt &&
+      !user.deleteStop &&
+      Date.now() - user.deletingAt > 4000,
+  );
+  for (const user of done) {
+    state.users = state.users.filter((other) => other.id !== user.id);
+    state.files = state.files.filter((file) => file.ownerUserId !== user.id);
+    state.folders = state.folders.filter(
+      (folder) => folder.ownerUserId !== user.id,
+    );
+    state.shares = state.shares.filter((share) => share.ownerId !== user.id);
+  }
+}
+
 export function adminUsers(state: State, origin: string) {
+  settleDeletes(state);
   const rowOf = new Map(storageSummary(state).rows.map((r) => [r.userId, r]));
   return {
     canInvite: state.userId === "owner",
@@ -344,6 +373,7 @@ export function adminUsers(state: State, origin: string) {
     signInUrl: `${origin}/`,
     users: state.users.map((u) => ({
       ...u,
+      note: accessNote(u),
       storageUsedBytes: String(storageView(state, u.id).usedBytes),
       files: rowOf.get(u.id)?.retainedFileCount ?? 0,
       lastActiveAt: rowOf.get(u.id)?.lastContentActivityAt ?? null,

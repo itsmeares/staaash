@@ -59,6 +59,7 @@ const STORAGE_MUTATION_KINDS = [
   "archive_purge",
   "legacy_recovery",
   "storage_review_keep",
+  "account_delete",
 ] as const;
 
 export const buildStorageMutationChildRequestHashPayload = ({
@@ -375,6 +376,10 @@ const storageMutationRejections = {
   STORAGE_ITEM_CHANGED: {
     status: 409,
     message: "This item changed while the request was starting. Try again.",
+  },
+  ACCOUNT_DELETING: {
+    status: 409,
+    message: "This account is being deleted.",
   },
 } as const;
 
@@ -1480,7 +1485,7 @@ const lockKeys = (keys: string[]) =>
     ),
   ).sort();
 
-const ownerResourceKey = (ownerUserId: string) =>
+export const ownerResourceKey = (ownerUserId: string) =>
   `${OWNER_RESOURCE_PREFIX}${ownerUserId}`;
 
 /**
@@ -1714,6 +1719,46 @@ const linkPreparedUploadSession = async (
   }
 };
 
+// Kinds an account being deleted may still start: the delete itself, and a
+// review keep that lets the owner finish a change stopped before it.
+const ACCOUNT_DELETING_KINDS: ReadonlySet<string> = new Set([
+  "account_delete",
+  "storage_review_keep",
+]);
+
+/**
+ * Waits for every change being prepared to commit, and holds new ones back
+ * until this transaction ends. Starting an account delete takes it, so each
+ * change is either seen by the delete's wait or sees the delete.
+ */
+export const holdStorageAdmission = (tx: Prisma.TransactionClient) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('staaash:storage-mutation-resource-acquisition'))`;
+
+const assertOwnerNotDeleting = async (
+  tx: Prisma.TransactionClient,
+  input: PrepareStorageMutationInput,
+) => {
+  if (ACCOUNT_DELETING_KINDS.has(input.kind)) return;
+  const [lock] = await tx.$queryRaw<Array<{ acquired: boolean }>>`
+    SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`;
+  if (!lock?.acquired) throw new StorageAdmissionBusyError();
+  // A child of a change accepted before the delete may finish it: the delete
+  // waits for that parent, so refusing the child would stall both.
+  const [owner] = await tx.$queryRaw<
+    Array<{ deletingAt: Date | null; parentId: string | null }>
+  >`
+    SELECT u."deletingAt", parent.id AS "parentId"
+    FROM "User" u
+    LEFT JOIN "StorageMutation" parent
+      ON parent.id = ${input.parentId ?? null}
+      AND parent."ownerUserId" = u.id
+      AND parent.status NOT IN ('succeeded', 'aborted')
+    WHERE u.id = ${input.ownerUserId}`;
+  if (owner?.deletingAt && !owner.parentId) {
+    throw new StorageMutationRejectedError("ACCOUNT_DELETING");
+  }
+};
+
 // A review keep borrows a stopped change's locks. The row lock keeps that
 // change stopped until the keep is written; after that, a resume waits for it.
 const acquirePreparedResources = async (
@@ -1721,6 +1766,7 @@ const acquirePreparedResources = async (
   input: PrepareStorageMutationInput,
   resourceKeys: string[],
 ) => {
+  await assertOwnerNotDeleting(tx, input);
   const shared = input.sharedWithMutationId;
   if (shared) {
     const stopped = await tx.$queryRaw<

@@ -1,6 +1,6 @@
 ---
 title: User Management
-description: Invite people, set storage limits, give admin access and reset passwords.
+description: Invite people, set storage limits, give admin access, reset passwords, and turn off or delete accounts.
 ---
 
 You decide who can use your drive. This page is for the owner.
@@ -66,14 +66,27 @@ People reset their own [Locked](/docs/using-the-drive/#locked) PIN with **Forgot
 
 By default people stay signed in for a while and then sign in again. Change the time under admin **Settings**, **Sessions**. See [Configuration](/docs/configuration/).
 
-## Removing a person
+## Turn off or delete someone
 
-The admin screens have no button to delete an account. If someone should lose access today:
+:::note[Coming in v2.2.0]
+v2.1 has no Turn off or Delete, and their share links keep working. To take someone's access away there:
 
 1. If they sign in with single sign-on, remove them at your provider first. With `OIDC_AUTO_REGISTER=true`, that is the only thing that stops them from getting a new account.
-2. If they are connected, open them in **Admin → Users** and press **Disconnect** next to the provider's name.
-   If they never used their invite link, press **New invite link** instead and don't send it. That cancels the old link.
+2. If they are connected, open them in **Admin → Users** and press **Disconnect** next to the provider's name. If they never used their invite link, press **New invite link** instead and don't send it.
 3. If passwords are on, reset their password and keep the new password to yourself.
 4. Sign out their devices and delete their keys from the lists under their account details. A password reset already does this.
+:::
 
-Ask in [GitHub Discussions](https://github.com/itsmeares/staaash/discussions) if you need the account fully removed.
+Press the person, then look under **Access**. Turn off is what other apps call disabling an account.
+
+**Turn off** locks them out at once. They are signed out of every browser, desktop app and key, they can't sign in with a password or single sign-on, and their share links stop opening. Their files stay. **Turn on** lets them sign in again and brings their share links back. Desktop apps and keys have to be set up again.
+
+**Delete account** works once they are turned off. Staaash lists what goes: their files and how much space they use (Locked and trash included), older versions, previews and share links. Type their email to confirm. A delete can't be undone.
+
+Staaash removes the files in the background and the page shows **Deleting** until it is done. Then they are gone from the list, and their email is free for a new invite.
+
+The delete stops before removing anything when their folders on the server hold files Staaash has no record of. Press **Delete anyway** to delete those too, or **Keep account** to keep everything with the account turned off. If one of their changes waits on the [storage check](/docs/storage-check/), fix it there, then press **Try again**.
+
+With single sign-on and `OIDC_AUTO_REGISTER=true`, also remove them at your provider. A turned-off account keeps them out, but after a delete your provider could let them make a new, empty account.
+
+The owner account can't be turned off or deleted. People can't delete their own account; they ask the owner.

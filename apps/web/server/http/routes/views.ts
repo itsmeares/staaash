@@ -23,6 +23,10 @@ import {
 } from "@/server/admin/jobs";
 import { getAdminHealthSummary } from "@/server/health";
 import { getAdminOverviewSummary } from "@/server/admin/overview";
+import {
+  findStuckDeletes,
+  getAccountRemovalView,
+} from "@/server/admin/account-removal";
 import { getAdminStorageSummary } from "@/server/admin/storage";
 import { getStorageChangeView } from "@/server/admin/storage-review";
 import { getUpdateState } from "@/server/admin/updates";
@@ -690,9 +694,14 @@ const adminViews = admin
       authService.listUsers(session.user.id),
       getAdminStorageSummary(),
     ]);
-    const usage = await Promise.all(
-      users.map(async (user) => (await getUserStorageUsed(user.id)).usedBytes),
-    );
+    const [usage, stuck] = await Promise.all([
+      Promise.all(
+        users.map(
+          async (user) => (await getUserStorageUsed(user.id)).usedBytes,
+        ),
+      ),
+      findStuckDeletes(users),
+    ]);
     const rowOf = new Map(storage.rows.map((row) => [row.userId, row]));
     return c.json(
       plain({
@@ -709,7 +718,7 @@ const adminViews = admin
           storageUsedBytes: usage[index] ?? 0n,
           files: rowOf.get(user.id)?.retainedFileCount ?? 0,
           lastActiveAt: rowOf.get(user.id)?.lastContentActivityAt ?? null,
-          note: accountNote(user),
+          note: accountNote(user, stuck.has(user.id)),
         })),
       }),
     );
@@ -726,6 +735,7 @@ const adminViews = admin
         lockedService.hasPin(userId).catch(() => false),
       ]);
     const row = storageSummary.rows.find((entry) => entry.userId === user.id);
+    const removal = await getAccountRemovalView(user);
     return c.json(
       plain({
         canEdit: session.user.isOwner,
@@ -743,7 +753,7 @@ const adminViews = admin
           oidcLinked: user.oidcLinked,
           // Your own PIN resets on Forgot PIN, never here.
           canClearLockedPin: hasLockedPin && userId !== session.user.id,
-          note: accountNote(user),
+          note: accountNote(user, Boolean(removal.stuck)),
         },
         sso: ssoView(),
         storage: {
@@ -756,6 +766,7 @@ const adminViews = admin
           .filter((entry) => !entry.key)
           .map((entry) => toDevice(entry, session)),
         keys: await toKeyViews(sessions),
+        removal,
         signInUrl: new URL("/", getBaseUrl(c.req.raw.headers)).toString(),
       }),
     );

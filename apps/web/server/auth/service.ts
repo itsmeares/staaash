@@ -297,10 +297,23 @@ export const createAuthService = ({
     return actor;
   };
 
+  /** Someone the owner may turn off or delete: anyone but the owner. */
+  const requireRemovableUser = async (
+    actorUserId: string,
+    targetUserId: string,
+  ) => {
+    await requireOwner(actorUserId);
+    const user = await requireUser(actorUserId, targetUserId);
+    if (user.isOwner) throw new AuthError("USER_IS_OWNER");
+    return user;
+  };
+
   const createSessionForUser = async (
     user: AuthUser,
     metadata?: SessionMetadata,
   ): Promise<AuthResult> => {
+    // Every way in ends here: password, provider, device code, setup.
+    if (user.disabledAt) throw new AuthError("ACCOUNT_DISABLED");
     const issuedAt = now();
     await getAuthSecret();
     const tokenPair = crypto.issueOpaqueToken();
@@ -467,7 +480,11 @@ export const createAuthService = ({
 
       const seenAt = now();
 
-      if (session.revokedAt || session.expiresAt <= seenAt) {
+      if (
+        session.revokedAt ||
+        session.expiresAt <= seenAt ||
+        session.user.disabledAt
+      ) {
         if (!session.revokedAt) {
           await activeRepo.revokeSessionById(session.id, seenAt);
         }
@@ -840,7 +857,60 @@ export const createAuthService = ({
       await requireOwner(actorUserId);
       const user = await requireUser(actorUserId, targetUserId);
       if (user.oidcLinked) throw new AuthError("OIDC_ALREADY_LINKED");
+      if (user.disabledAt) throw new AuthError("ACCOUNT_DISABLED");
       return user;
+    },
+
+    /** Locks someone out at once; their files stay until a delete. */
+    async turnOffUser(actorUserId: string, targetUserId: string) {
+      const user = await requireRemovableUser(actorUserId, targetUserId);
+      if (user.disabledAt) return;
+      await (await resolveRepo()).turnOffUser(targetUserId, now());
+    },
+
+    /** Lets them sign in again. Old devices and keys stay signed out. */
+    async turnOnUser(actorUserId: string, targetUserId: string) {
+      await requireRemovableUser(actorUserId, targetUserId);
+      if (!(await (await resolveRepo()).turnOnUser(targetUserId, now()))) {
+        throw new AuthError("ACCOUNT_DELETING");
+      }
+    },
+
+    /** Starts removing a turned-off account; `email` must be theirs. */
+    async deleteUser(actorUserId: string, targetUserId: string, email: string) {
+      const user = await requireRemovableUser(actorUserId, targetUserId);
+      if (user.deletingAt) throw new AuthError("ACCOUNT_DELETING");
+      if (!user.disabledAt) throw new AuthError("TURN_OFF_FIRST");
+      if (email.trim().toLowerCase() !== user.email.toLowerCase()) {
+        throw new AuthError("DELETE_CONFIRM_MISMATCH");
+      }
+      if (!(await (await resolveRepo()).startDelete(targetUserId, now()))) {
+        throw new AuthError("ACCOUNT_DELETING");
+      }
+    },
+
+    /** Runs a stopped or stuck delete again. */
+    async resumeDelete(
+      actorUserId: string,
+      targetUserId: string,
+      { includeUnknown }: { includeUnknown: boolean },
+    ) {
+      await requireRemovableUser(actorUserId, targetUserId);
+      if (
+        !(await (
+          await resolveRepo()
+        ).resumeDelete(targetUserId, includeUnknown))
+      ) {
+        throw new AuthError("USER_NOT_FOUND");
+      }
+    },
+
+    /** Stops a delete that waits on unknown files; the account stays off. */
+    async keepAccount(actorUserId: string, targetUserId: string) {
+      await requireRemovableUser(actorUserId, targetUserId);
+      if (!(await (await resolveRepo()).keepAccount(targetUserId))) {
+        throw new AuthError("DELETE_RUNNING");
+      }
     },
 
     /** The browsers signed in to your own account. */

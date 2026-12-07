@@ -2776,6 +2776,9 @@ export const UserScalarFieldEnum = {
   lockedPinFailures: 'lockedPinFailures',
   lockedPinRetryAt: 'lockedPinRetryAt',
   lockedPinClearedAt: 'lockedPinClearedAt',
+  disabledAt: 'disabledAt',
+  deletingAt: 'deletingAt',
+  deleteStopJson: 'deleteStopJson',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

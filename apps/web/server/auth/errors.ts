@@ -30,7 +30,12 @@ export type AuthErrorCode =
   | "KEY_FOLDER_INVALID"
   | "KEY_AI_ONLY"
   | "KEY_READ_ONLY"
-  | "KEY_REQUIRED";
+  | "KEY_REQUIRED"
+  | "ACCOUNT_DISABLED"
+  | "ACCOUNT_DELETING"
+  | "TURN_OFF_FIRST"
+  | "DELETE_CONFIRM_MISMATCH"
+  | "DELETE_RUNNING";
 
 const authErrorMessages: Record<AuthErrorCode, string> = {
   ACCESS_DENIED: "You do not have access to that surface.",
@@ -73,6 +78,11 @@ const authErrorMessages: Record<AuthErrorCode, string> = {
   KEY_AI_ONLY: "This key is for AI apps. It works only through MCP, at /mcp.",
   KEY_READ_ONLY: "This key is read only.",
   KEY_REQUIRED: "MCP needs an API key. Make one in Settings, under Signed in.",
+  ACCOUNT_DISABLED: "This account is turned off. Ask the owner.",
+  ACCOUNT_DELETING: "This account is being deleted.",
+  TURN_OFF_FIRST: "Turn the account off before you delete it.",
+  DELETE_CONFIRM_MISMATCH: "Type their email exactly as shown to delete.",
+  DELETE_RUNNING: "The delete is still running.",
 };
 
 const authErrorStatuses: Record<AuthErrorCode, number> = {
@@ -108,6 +118,11 @@ const authErrorStatuses: Record<AuthErrorCode, number> = {
   KEY_AI_ONLY: 403,
   KEY_READ_ONLY: 403,
   KEY_REQUIRED: 403,
+  ACCOUNT_DISABLED: 403,
+  ACCOUNT_DELETING: 409,
+  TURN_OFF_FIRST: 409,
+  DELETE_CONFIRM_MISMATCH: 400,
+  DELETE_RUNNING: 409,
 };
 
 export class AuthError extends Error {

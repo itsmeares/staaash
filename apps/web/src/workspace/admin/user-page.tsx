@@ -16,6 +16,7 @@ import {
   SignInRows,
   UserDevices,
 } from "./user-account";
+import { AccountRemoval } from "./account-removal";
 import { AdminGroup, AdminPage } from "./admin-panel";
 import { UserDetailCopyButton } from "./user-detail-copy-button";
 import { SpaceUse } from "./users-admin-console";
@@ -45,7 +46,7 @@ const roleOf = (user: { isOwner: boolean; isAdmin: boolean }) =>
   user.isOwner ? "Owner" : user.isAdmin ? "Admin" : "Member";
 
 export function AdminUserPage({ userId }: { userId: string }) {
-  const { canEdit, user, storage, devices, keys, signInUrl, sso } =
+  const { canEdit, user, storage, devices, keys, removal, signInUrl, sso } =
     useSuspenseQuery(adminUserQuery(userId)).data;
   const limit = user.storageLimitBytes;
   const folder = `files/${user.storageId}`;
@@ -138,6 +139,17 @@ export function AdminUserPage({ userId }: { userId: string }) {
                   />
                 </AdminGroup>
                 <MemberKeys canEdit={canEdit} keys={keys} userId={user.id} />
+                {canEdit ? (
+                  <AccountRemoval
+                    person={{
+                      id: user.id,
+                      name: user.displayName ?? user.email,
+                      email: user.email,
+                    }}
+                    removal={removal}
+                    stored={{ used: storage.used, files: storage.files }}
+                  />
+                ) : null}
               </>
             }
             canEdit={canEdit}

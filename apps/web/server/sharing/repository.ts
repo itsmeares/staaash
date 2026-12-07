@@ -131,10 +131,9 @@ const createPrismaSharingRepository = (
 
     async findShareByTokenLookupKey(tokenLookupKey) {
       const client = getClient();
-      const shareLink = await client.shareLink.findUnique({
-        where: {
-          tokenLookupKey,
-        },
+      // A turned-off person's links answer like missing ones, until turned on.
+      const shareLink = await client.shareLink.findFirst({
+        where: { tokenLookupKey, createdBy: { disabledAt: null } },
         select: shareLinkSelect,
       });
 

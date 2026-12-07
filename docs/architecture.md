@@ -264,6 +264,30 @@ Locked is one PIN-gated folder per person.
 Why: a person can hide private files from someone at their open browser, while
 every storage rule above still holds inside Locked.
 
+## Removing an account
+
+- `User.disabledAt` turns an account off. The same transaction revokes every
+  session, key and invite. New sessions are refused in `createSessionForUser`,
+  any left over in `getSession`, and public share links in their lookup.
+- Delete needs a turned-off account and the person's email. It sets
+  `User.deletingAt` and queues `account.delete`. From then on the journal
+  refuses every new mutation for that owner except `account_delete` and a
+  review keep.
+- The job waits until the owner's other mutations and upload staging are done,
+  then deletes `files/`, `.trash/`, `versions/` and `derivatives/` of that
+  person with one `delete_tree` each, plus their zips, in one `account_delete`
+  mutation holding `owner:<id>`. Each manifest mirrors the disk and takes
+  checksums from metadata, so known originals are not read again.
+- Rows go after the bytes, the `User` row last. A retry deletes what is left.
+- Bytes in their folders that metadata does not know stop the delete before
+  anything is removed (`User.deleteStopJson`). Only the owner's Delete anyway
+  reads and deletes them; Keep account clears the delete. A stopped mutation
+  of theirs stops it too, until it is fixed on the review page.
+
+Why: bytes first means an unclear result still has every row, so nothing is
+lost and the owner decides. Rows first would leave bytes with no drive to keep
+them in.
+
 ## Desktop sync
 
 - a desktop app signs in through the browser: a loopback redirect with PKCE
