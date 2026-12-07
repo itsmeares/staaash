@@ -783,6 +783,26 @@ const moveFolder = async (from: string, to: string) => {
 };
 
 /**
+ * Moves each named folder, or none: folders already moved go back when one
+ * fails, so every account's copies stay where the settings say.
+ */
+const moveAll = async (names: string[], from: string, to: string) => {
+  const moved: string[] = [];
+  try {
+    for (const name of names) {
+      await moveFolder(path.join(from, name), path.join(to, name));
+      moved.push(name);
+    }
+  } catch (error) {
+    for (const name of moved)
+      await moveFolder(path.join(to, name), path.join(from, name)).catch(
+        (failed: unknown) => mainLog(`moving ${name} back`, failed),
+      );
+    throw error;
+  }
+};
+
+/**
  * Moves the copies to a new place with sync stopped, so changes not sent
  * yet move along and go out from there.
  */
@@ -809,35 +829,22 @@ const moveOpenFiles = async () => {
     };
   // Every account's folder moves, so copies kept from a sign-out come along.
   const from = openFilesRoot();
-  let names: string[];
-  try {
-    names = await readdir(from);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-      return { error: `Couldn't read ${from}: ${(error as Error).message}` };
-    names = [];
-  }
+  const names = await readdir(from).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    return `Couldn't read ${from}: ${error.message}`;
+  });
+  if (typeof names === "string") return { error: names };
   const taken = names.find((name) => existsSync(path.join(folder, name)));
   if (taken)
     return {
       error: `${path.join(folder, taken)} already exists. Pick another folder.`,
     };
   await stopEngine();
-  const moved: string[] = [];
   try {
-    for (const name of names) {
-      await moveFolder(path.join(from, name), path.join(folder, name));
-      moved.push(name);
-    }
+    await moveAll(names, from, folder);
     await updateSettings({ openFilesPath: folder });
     return { error: null };
   } catch (error) {
-    // Folders already moved go back, so every account's copies stay where
-    // the settings say.
-    for (const name of moved)
-      await moveFolder(path.join(folder, name), path.join(from, name)).catch(
-        (failed: unknown) => mainLog(`moving ${name} back`, failed),
-      );
     const code = (error as NodeJS.ErrnoException).code;
     return {
       error:
