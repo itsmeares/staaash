@@ -6,6 +6,7 @@ import {
 } from "@staaash/config/time-zone";
 import { FILE_TEXT_READ_MAX_ATTEMPTS } from "@staaash/db/file-text";
 import {
+  ACCOUNT_DELETE_JOB_KIND,
   FILE_TEXT_READ_JOB_KIND,
   FILE_VERSION_RETENTION_JOB_KIND,
   MEDIA_DERIVATIVE_CLEANUP_JOB_KIND,
@@ -33,6 +34,10 @@ import { handleMediaDerivativeCleanup } from "./handlers/media-derivative-cleanu
 import { handleZipArchiveGenerate } from "./handlers/zip-archive.js";
 import { handleZipArchiveCleanup } from "./handlers/zip-archive-cleanup.js";
 import { handleFileTextRead, nextFileTextRunAt } from "./handlers/file-text.js";
+import {
+  accountDeletePayloadSchema,
+  handleAccountDelete,
+} from "./handlers/account-delete.js";
 import type { JobContext } from "./job-context.js";
 import { TerminalJobError } from "./job-context.js";
 import { nextDailyRunAtUtc, nextDailyWindowEndUtc } from "./scheduling.js";
@@ -227,6 +232,15 @@ const JOB_REGISTRY: Record<SupportedBackgroundJobKind, JobRegistryEntry> = {
     runOnStart: async () => true,
     parsePayload: parseWith(emptyPayloadSchema),
     run: handleFileTextRead,
+  },
+  [ACCOUNT_DELETE_JOB_KIND]: {
+    kind: ACCOUNT_DELETE_JOB_KIND,
+    maxAttempts: 10,
+    // Reading files the database does not list can take a while.
+    timeoutMs: 6 * 60 * 60 * 1000,
+    cancellable: false,
+    parsePayload: parseWith(accountDeletePayloadSchema),
+    run: handleAccountDelete,
   },
 };
 

@@ -19,6 +19,7 @@ import {
   ScanText,
   Trash2,
   Upload,
+  UserX,
   type LucideIcon,
 } from "lucide-react";
 
@@ -149,6 +150,13 @@ const JOB_META: Record<
     name: "Clean preview files",
     desc: "Removes old preview files and ones whose video is gone.",
     icon: Film,
+    group: "Clean up",
+  },
+  "account.delete": {
+    name: "Delete accounts",
+    desc: "Removes the files and data of an account you deleted.",
+    idle: "Runs when you delete an account. None yet.",
+    icon: UserX,
     group: "Clean up",
   },
   "zip.archive.cleanup": {

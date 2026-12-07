@@ -19,9 +19,18 @@ export const roleLabel = (role: keyof typeof ROLE_LABELS) => ROLE_LABELS[role];
 export const accountNote = (user: {
   passwordChangeRequiredAt: Date | null;
   preferences: { onboardingCompletedAt: Date | null } | null;
+  disabledAt: Date | null;
+  deletingAt: Date | null;
+  deleteStop: object | null;
 }) =>
-  !user.preferences?.onboardingCompletedAt
-    ? "Hasn't finished setup"
-    : user.passwordChangeRequiredAt
-      ? "Picks a new password at sign-in"
-      : null;
+  user.deletingAt
+    ? user.deleteStop
+      ? "Delete stopped. It needs you."
+      : "Being deleted"
+    : user.disabledAt
+      ? "Turned off. Can't sign in."
+      : !user.preferences?.onboardingCompletedAt
+        ? "Hasn't finished setup"
+        : user.passwordChangeRequiredAt
+          ? "Picks a new password at sign-in"
+          : null;

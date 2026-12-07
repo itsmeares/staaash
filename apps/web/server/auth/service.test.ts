@@ -77,6 +77,9 @@ const makeUser = (overrides: Partial<FakeUser>): FakeUser => {
       overrides.passwordHash === undefined ? "hash" : overrides.passwordHash,
     oidcIssuer: overrides.oidcIssuer ?? null,
     oidcSubject: overrides.oidcSubject ?? null,
+    disabledAt: overrides.disabledAt ?? null,
+    deletingAt: overrides.deletingAt ?? null,
+    deleteStop: overrides.deleteStop ?? null,
     createdAt: overrides.createdAt ?? now,
     updatedAt: overrides.updatedAt ?? now,
   };
@@ -274,6 +277,38 @@ const createRepo = (state: State): AuthRepository => ({
   async savePreferences() {
     return prefs;
   },
+  async turnOffUser(userId, at) {
+    const user = state.users.find((candidate) => candidate.id === userId)!;
+    user.disabledAt = at;
+    for (const session of state.sessions) {
+      if (session.user.id === userId) session.revokedAt ??= at;
+    }
+  },
+  async turnOnUser(userId) {
+    const user = state.users.find((candidate) => candidate.id === userId);
+    if (!user || user.deletingAt) return false;
+    user.disabledAt = null;
+    return true;
+  },
+  async startDelete(userId, at) {
+    const user = state.users.find((candidate) => candidate.id === userId);
+    if (!user?.disabledAt || user.deletingAt) return false;
+    user.deletingAt = at;
+    return true;
+  },
+  async resumeDelete(userId) {
+    const user = state.users.find((candidate) => candidate.id === userId);
+    if (!user?.deletingAt) return false;
+    user.deleteStop = null;
+    return true;
+  },
+  async keepAccount(userId) {
+    const user = state.users.find((candidate) => candidate.id === userId);
+    if (user?.deleteStop?.reason !== "unknown_files") return false;
+    user.deletingAt = null;
+    user.deleteStop = null;
+    return true;
+  },
 });
 
 describe("auth service", () => {
@@ -453,6 +488,116 @@ describe("auth service", () => {
     expect(result.temporaryPassword).toBe("new-member-pass");
     expect(result.user.passwordChangeRequiredAt).toEqual(now);
     expect(state.sessions[0]?.revokedAt).toEqual(now);
+  });
+
+  it("locks a turned-off person out of every way in until turned on", async () => {
+    const state: State = { users: [], sessions: [] };
+    const service = createAuthService({
+      repo: createRepo(state),
+      now: () => now,
+      sessionMaxAgeDays: 30,
+    });
+    const owner = await service.bootstrap({
+      instanceName: "Test Staaash",
+      email: "owner@example.com",
+      password: "long-owner-password",
+    });
+    const { user: member } = await service.createUser(owner.user.id, {
+      email: "member@example.com",
+      temporaryPassword: "member-password-1",
+      confirmTemporaryPassword: "member-password-1",
+      requirePasswordChange: false,
+    });
+    const signIn = () =>
+      service.signIn({
+        email: "member@example.com",
+        password: "member-password-1",
+      });
+    const before = await signIn();
+
+    await service.turnOffUser(owner.user.id, member.id);
+
+    expect(await service.getSession(before.sessionToken)).toBeNull();
+    await expect(signIn()).rejects.toMatchObject({ code: "ACCOUNT_DISABLED" });
+    await expect(
+      service.createSession(member.id, { deviceName: "Laptop" }),
+    ).rejects.toMatchObject({ code: "ACCOUNT_DISABLED" });
+
+    await service.turnOnUser(owner.user.id, member.id);
+
+    expect(await service.getSession((await signIn()).sessionToken)).not.toBe(
+      null,
+    );
+    expect(await service.getSession(before.sessionToken)).toBeNull();
+  });
+
+  it("deletes only a turned-off member, and only after their own email", async () => {
+    const state: State = {
+      users: [
+        makeUser({ id: "owner-1", email: "owner@example.com", isOwner: true }),
+        makeUser({ id: "admin-1", email: "admin@example.com", isAdmin: true }),
+        makeUser({ id: "member-1", email: "member@example.com" }),
+      ],
+      sessions: [],
+    };
+    const service = createAuthService({
+      repo: createRepo(state),
+      now: () => now,
+    });
+    const member = () => state.users.find((user) => user.id === "member-1")!;
+
+    await expect(
+      service.deleteUser("owner-1", "member-1", "member@example.com"),
+    ).rejects.toMatchObject({ code: "TURN_OFF_FIRST" });
+    await service.turnOffUser("owner-1", "member-1");
+    await expect(
+      service.deleteUser("owner-1", "member-1", "member@example.co"),
+    ).rejects.toMatchObject({ code: "DELETE_CONFIRM_MISMATCH" });
+    await expect(
+      service.deleteUser("admin-1", "member-1", "member@example.com"),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(
+      service.turnOffUser("owner-1", "owner-1"),
+    ).rejects.toMatchObject({ code: "USER_IS_OWNER" });
+
+    await service.deleteUser("owner-1", "member-1", "  Member@Example.com ");
+
+    expect(member().deletingAt).toEqual(now);
+    await expect(
+      service.turnOnUser("owner-1", "member-1"),
+    ).rejects.toMatchObject({ code: "ACCOUNT_DELETING" });
+    await expect(
+      service.deleteUser("owner-1", "member-1", "member@example.com"),
+    ).rejects.toMatchObject({ code: "ACCOUNT_DELETING" });
+  });
+
+  it("keeps an account only when its delete stopped on unknown files", async () => {
+    const state: State = {
+      users: [
+        makeUser({ id: "owner-1", email: "owner@example.com", isOwner: true }),
+        makeUser({
+          id: "member-1",
+          disabledAt: now,
+          deletingAt: now,
+          deleteStop: { reason: "review", mutationId: "mutation-1" },
+        }),
+      ],
+      sessions: [],
+    };
+    const service = createAuthService({
+      repo: createRepo(state),
+      now: () => now,
+    });
+    const member = state.users[1]!;
+
+    await expect(
+      service.keepAccount("owner-1", "member-1"),
+    ).rejects.toMatchObject({ code: "DELETE_RUNNING" });
+
+    member.deleteStop = { reason: "unknown_files", files: 2 };
+    await service.keepAccount("owner-1", "member-1");
+
+    expect(member).toMatchObject({ deletingAt: null, disabledAt: now });
   });
 
   it("changes your own password only with the current one and keeps this browser", async () => {

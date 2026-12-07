@@ -23,6 +23,7 @@ import {
 } from "@/server/admin/jobs";
 import { getAdminHealthSummary } from "@/server/health";
 import { getAdminOverviewSummary } from "@/server/admin/overview";
+import { getAccountRemovalView } from "@/server/admin/account-removal";
 import { getAdminStorageSummary } from "@/server/admin/storage";
 import { getStorageChangeView } from "@/server/admin/storage-review";
 import { getUpdateState } from "@/server/admin/updates";
@@ -726,6 +727,7 @@ const adminViews = admin
         lockedService.hasPin(userId).catch(() => false),
       ]);
     const row = storageSummary.rows.find((entry) => entry.userId === user.id);
+    const removal = await getAccountRemovalView(user);
     return c.json(
       plain({
         canEdit: session.user.isOwner,
@@ -756,6 +758,7 @@ const adminViews = admin
           .filter((entry) => !entry.key)
           .map((entry) => toDevice(entry, session)),
         keys: await toKeyViews(sessions),
+        removal,
         signInUrl: new URL("/", getBaseUrl(c.req.raw.headers)).toString(),
       }),
     );

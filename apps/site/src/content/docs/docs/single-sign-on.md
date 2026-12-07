@@ -75,7 +75,7 @@ Press **Connect** in Settings before you turn passwords off. If your provider is
 
 ## Removing someone
 
-Removing a person at your provider stops their next sign-in. Browsers and desktop apps that are already signed in stay signed in, because Staaash only asks the provider at sign-in. To cut them off now, also open them in **Admin → Users** and sign out their devices under **Signed in**.
+Removing a person at your provider stops their next sign-in. Browsers and desktop apps that are already signed in stay signed in, because Staaash only asks the provider at sign-in. To cut them off now, also [turn them off](/docs/user-management/#turn-off-or-delete-someone) in **Admin → Users** (from v2.2.0), or sign out their devices under **Signed in**.
 
 ## Other providers
 

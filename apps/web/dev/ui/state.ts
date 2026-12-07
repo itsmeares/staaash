@@ -33,6 +33,7 @@ export const scenarios = {
   recovered: "Member with a copy Staaash kept",
   demo: "The public demo drive",
   "locked-sign-in": "Owner with no password, for Locked's Forgot PIN",
+  removal: "A turned-off admin and a member whose delete stopped",
 } as const;
 export type Scenario = keyof typeof scenarios;
 export const timestamp = "2026-10-29T12:00:00.000Z";
@@ -110,6 +111,10 @@ type User = UserRow & {
   storageId: string;
   createdAt: string;
   prefs: Preferences;
+  disabledAt: string | null;
+  /** When the delete was confirmed, in ms, so the sample can finish it. */
+  deletingAt: number | null;
+  deleteStop: { reason: "unknown_files"; files: number } | null;
 };
 
 const firstRunByScenario: Partial<
@@ -184,6 +189,14 @@ export function createState(scenario: Scenario = "owner") {
     lastActiveAt: null,
     createdAt: timestamp,
     note: null,
+    disabledAt:
+      scenario === "removal" && person.role !== "owner" ? timestamp : null,
+    deletingAt:
+      scenario === "removal" && person.role === "member" ? Date.now() : null,
+    deleteStop:
+      scenario === "removal" && person.role === "member"
+        ? { reason: "unknown_files" as const, files: 3 }
+        : null,
     prefs: {
       theme: "system",
       timeZone: "UTC",

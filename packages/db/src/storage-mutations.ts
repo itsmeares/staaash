@@ -59,6 +59,7 @@ const STORAGE_MUTATION_KINDS = [
   "archive_purge",
   "legacy_recovery",
   "storage_review_keep",
+  "account_delete",
 ] as const;
 
 export const buildStorageMutationChildRequestHashPayload = ({
@@ -375,6 +376,10 @@ const storageMutationRejections = {
   STORAGE_ITEM_CHANGED: {
     status: 409,
     message: "This item changed while the request was starting. Try again.",
+  },
+  ACCOUNT_DELETING: {
+    status: 409,
+    message: "This account is being deleted.",
   },
 } as const;
 
@@ -1480,7 +1485,7 @@ const lockKeys = (keys: string[]) =>
     ),
   ).sort();
 
-const ownerResourceKey = (ownerUserId: string) =>
+export const ownerResourceKey = (ownerUserId: string) =>
   `${OWNER_RESOURCE_PREFIX}${ownerUserId}`;
 
 /**
@@ -1714,6 +1719,25 @@ const linkPreparedUploadSession = async (
   }
 };
 
+// Kinds an account being deleted may still start: the delete itself, and a
+// review keep that lets the owner finish a change stopped before it.
+const ACCOUNT_DELETING_KINDS: ReadonlySet<string> = new Set([
+  "account_delete",
+  "storage_review_keep",
+]);
+
+const assertOwnerNotDeleting = async (
+  tx: Prisma.TransactionClient,
+  input: PrepareStorageMutationInput,
+) => {
+  if (ACCOUNT_DELETING_KINDS.has(input.kind)) return;
+  const [owner] = await tx.$queryRaw<Array<{ deletingAt: Date | null }>>`
+    SELECT "deletingAt" FROM "User" WHERE "id" = ${input.ownerUserId}`;
+  if (owner?.deletingAt) {
+    throw new StorageMutationRejectedError("ACCOUNT_DELETING");
+  }
+};
+
 // A review keep borrows a stopped change's locks. The row lock keeps that
 // change stopped until the keep is written; after that, a resume waits for it.
 const acquirePreparedResources = async (
@@ -1721,6 +1745,7 @@ const acquirePreparedResources = async (
   input: PrepareStorageMutationInput,
   resourceKeys: string[],
 ) => {
+  await assertOwnerNotDeleting(tx, input);
   const shared = input.sharedWithMutationId;
   if (shared) {
     const stopped = await tx.$queryRaw<

@@ -51,6 +51,10 @@
       "types": "./dist/zip-archives.d.ts",
       "default": "./dist/zip-archives.js"
     },
+    "./account-deletion": {
+      "types": "./dist/account-deletion.d.ts",
+      "default": "./dist/account-deletion.js"
+    },
     "./upload-sessions": {
       "types": "./dist/upload-sessions.d.ts",
       "default": "./dist/upload-sessions.js"

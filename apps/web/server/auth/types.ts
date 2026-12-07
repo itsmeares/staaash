@@ -1,3 +1,5 @@
+import type { AccountDeleteStop } from "@staaash/db/account-deletion";
+
 import type { UserRole } from "@/server/types";
 
 export type UserPreferences = {
@@ -29,6 +31,12 @@ export type AuthUser = {
   /** False for an account that only signs in through the OIDC provider. */
   hasPassword: boolean;
   oidcLinked: boolean;
+  /** Turned off by the owner: no sign-in, no session, no share link. */
+  disabledAt: Date | null;
+  /** The owner confirmed Delete; the worker is removing the account. */
+  deletingAt: Date | null;
+  /** Why the delete waits for the owner; null while it runs. */
+  deleteStop: AccountDeleteStop | null;
   preferences: UserPreferences | null;
   createdAt: Date;
   updatedAt: Date;

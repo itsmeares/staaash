@@ -15,12 +15,14 @@ import {
 } from "./state";
 import { devices } from "./views";
 import {
+  accessNote,
   adminOverview,
   adminMaintenance,
   adminStorage,
   adminUsers,
   healthView,
   jobsView,
+  settleDeletes,
   storageSummary,
   textReadingView,
   updateView,
@@ -42,6 +44,12 @@ function editableUser(state: State, id: string) {
     throw new PreviewError(403, "Owner access required.");
   const user = state.users.find((u) => u.id === id);
   if (!user) throw new PreviewError(404, "User not found.");
+  return user;
+}
+function removableUser(state: State, id: string) {
+  const user = editableUser(state, id);
+  if (user.role === "owner")
+    throw new PreviewError(403, "Owner account cannot be changed here.");
   return user;
 }
 export function mountAdmin(app: Hono<PreviewEnv>) {
@@ -83,8 +91,14 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
   });
   app.get("/api/views/admin/users/:id", (c) => {
     const state = c.var.state;
+    settleDeletes(state);
     const user = state.users.find((u) => u.id === c.req.param("id"));
-    if (!user) throw new PreviewError(404, "User not found.");
+    if (!user)
+      throw new PreviewError(
+        404,
+        "That user does not exist.",
+        "USER_NOT_FOUND",
+      );
     const row = storageSummary(state).rows.find((r) => r.userId === user.id)!;
     return c.json({
       canEdit: state.userId === "owner",
@@ -96,6 +110,19 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
         oidcLinked: false,
         canClearLockedPin:
           user.id !== state.userId && Boolean(state.locked.get(user.id)?.pin),
+        note: accessNote(user),
+      },
+      removal: {
+        removable: user.role !== "owner",
+        disabledAt: user.disabledAt,
+        deletingAt: user.deletingAt
+          ? new Date(user.deletingAt).toISOString()
+          : null,
+        stop: user.deleteStop,
+        stuck: null,
+        shareLinks: state.shares.filter((share) => share.ownerId === user.id)
+          .length,
+        versions: 0,
       },
       sso: null,
       storage: {
@@ -104,12 +131,15 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
         folders: row.retainedFolderCount,
         lastChange: row.lastContentActivityAt,
       },
-      // Only your own page has the browser you're using.
-      devices: devices(state).map((device) => ({
-        ...device,
-        current: device.current && user.id === state.userId,
-      })),
-      keys: state.keys.get(user.id) ?? [],
+      // Only your own page has the browser you're using. Turning someone
+      // off signs out every device and key, and the sample shares one list.
+      devices: user.disabledAt
+        ? []
+        : devices(state).map((device) => ({
+            ...device,
+            current: device.current && user.id === state.userId,
+          })),
+      keys: user.disabledAt ? [] : (state.keys.get(user.id) ?? []),
       signInUrl: `${c.var.site}/`,
     });
   });
@@ -328,6 +358,9 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
       storageId: crypto.randomUUID(),
       storageLimitBytes: body.storageLimitBytes?.toString() ?? null,
       note: "Not signed in yet",
+      disabledAt: null,
+      deletingAt: null,
+      deleteStop: null,
     };
     c.var.state.passwords.set(user.id, temporaryPassword);
     c.var.state.firstRuns.set(
@@ -345,6 +378,46 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
       { user, temporaryPassword: c.var.state.passwords.get(user.id) },
       201,
     );
+  });
+  app.post("/api/admin/users/:id/turn-off", (c) => {
+    const user = removableUser(c.var.state, c.req.param("id"));
+    user.disabledAt ??= new Date().toISOString();
+    c.var.state.keys.delete(user.id);
+    return c.json({ ok: true as const });
+  });
+  app.post("/api/admin/users/:id/turn-on", (c) => {
+    const user = removableUser(c.var.state, c.req.param("id"));
+    if (user.deletingAt)
+      throw new PreviewError(409, "This account is being deleted.");
+    user.disabledAt = null;
+    return c.json({ ok: true as const });
+  });
+  app.post("/api/admin/users/:id/delete", async (c) => {
+    const user = removableUser(c.var.state, c.req.param("id"));
+    const { email } = z
+      .object({ email: z.string().default("") })
+      .parse(await jsonBody(c.req.raw));
+    if (!user.disabledAt)
+      throw new PreviewError(409, "Turn the account off before you delete it.");
+    if (email.trim().toLowerCase() !== user.email.toLowerCase())
+      throw new PreviewError(
+        400,
+        "Type their email exactly as shown to delete.",
+      );
+    user.deletingAt = Date.now();
+    return c.json({ ok: true as const });
+  });
+  app.post("/api/admin/users/:id/delete/resume", (c) => {
+    const user = removableUser(c.var.state, c.req.param("id"));
+    user.deleteStop = null;
+    user.deletingAt = Date.now();
+    return c.json({ ok: true as const });
+  });
+  app.post("/api/admin/users/:id/delete/keep", (c) => {
+    const user = removableUser(c.var.state, c.req.param("id"));
+    user.deleteStop = null;
+    user.deletingAt = null;
+    return c.json({ ok: true as const });
   });
   app.patch("/api/admin/users/:id", async (c) => {
     const user = editableUser(c.var.state, c.req.param("id"));

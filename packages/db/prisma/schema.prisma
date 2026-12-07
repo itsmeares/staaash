@@ -110,6 +110,12 @@ model User {
   lockedPinRetryAt                DateTime?
   /// When the owner last cleared this person's PIN, so they can be told.
   lockedPinClearedAt              DateTime?
+  /// Turned off by the owner: no sign-in, no session, no share link.
+  disabledAt                      DateTime?
+  /// The owner confirmed Delete. Only the account delete job writes storage.
+  deletingAt                      DateTime?
+  /// Why the delete stopped and waits for the owner; null while it runs.
+  deleteStopJson                  Json?
   createdAt                       DateTime                   @default(now())
   updatedAt                       DateTime                   @updatedAt
   sessions                        Session[]

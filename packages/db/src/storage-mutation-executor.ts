@@ -423,6 +423,32 @@ const readTreeStatEntriesIfPlain = async (treeRoot: string) => {
 };
 
 /**
+ * Every folder and file below a tree with file sizes, or null when the tree
+ * is not there. A link or special file throws, like the manifest does.
+ */
+export const listStorageTree = async (
+  treeRoot: string,
+): Promise<Array<
+  | { kind: "directory"; relativeKey: string }
+  | { kind: "file"; relativeKey: string; sizeBytes: bigint }
+> | null> => {
+  try {
+    return (await readTreeStatEntries(treeRoot)).map((entry) =>
+      entry.kind === "directory"
+        ? entry
+        : {
+            kind: "file",
+            relativeKey: entry.relativeKey,
+            sizeBytes: entry.sizeBytes,
+          },
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+};
+
+/**
  * The manifest of a tree whose files the metadata describes. When the disk
  * holds exactly those names and sizes, nothing changed while `buildEntries`
  * read checksums, and no file was written in the last few seconds, the manifest
