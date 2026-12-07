@@ -201,6 +201,7 @@ const rig = async (
           if (event.type === "notify") notes.push(event.title);
         },
         trash: async (file) => {
+          await result.beforeTrash(file);
           await rename(
             file,
             path.join(trash, `${randomUUID()}-${path.basename(file)}`),
@@ -223,6 +224,8 @@ const rig = async (
     notes,
     events,
     at: (rel: string) => path.join(local, ...rel.split("/")),
+    /** Runs just before the app's trash takes a file. */
+    beforeTrash: async (_file: string) => {},
     /** Runs passes until one finds nothing to do. */
     sync: async () => {
       await result.engine.syncNow();
@@ -512,6 +515,17 @@ describe.skipIf(!origin)("sync against a real server", () => {
       await r.engine.open(report);
       expect(await r.engine.closeOpened(Date.now() - 60_000)).toBe(1);
       expect(await readFile(r.at("A/B/report.txt"), "utf8")).toBe("v1");
+    });
+
+    it("keeps syncing a copy saved again while cleanup trashed the old one", async () => {
+      const { r, report } = await setUp();
+      await r.engine.open(report);
+      r.beforeTrash = () => writeOld(r.at("A/B/report.txt"), "v2");
+      expect(await r.engine.closeOpened(Date.now() + 1000)).toBe(1);
+      await r.sync();
+      expect((await r.remote()).get("A/B/report.txt")?.contentChecksum).toBe(
+        sha("v2"),
+      );
     });
 
     it("puts a copy back when the trash fails", async () => {

@@ -493,7 +493,8 @@ export class SyncEngine {
       const moved = await statLocal(pair.localPath, asideRel);
       if (moved && sameStat(moved, seen)) {
         await this.deps.trash(aside);
-        return true;
+        // A save that made a new file meanwhile keeps the copy open.
+        return !existsSync(full);
       }
     } catch (error) {
       this.deps.log(`closing the opened file ${rel}`, error);
