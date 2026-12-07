@@ -47,6 +47,12 @@ vi.mock("electron", () => ({
   nativeTheme: { themeSource: "system" },
   Notification: { isSupported: () => false },
   shell: { openPath: mocks.openPath },
+  dialog: {
+    showOpenDialog: async () => ({
+      canceled: false,
+      filePaths: ["/elsewhere"],
+    }),
+  },
   powerMonitor: { on: vi.fn() },
   utilityProcess: { fork: mocks.fork },
 }));
@@ -86,6 +92,7 @@ vi.mock("./settings", () => ({
   saveToken: vi.fn(),
 }));
 vi.mock("./system", () => ({
+  foldersOverlap: () => false,
   setStartAtLogin: vi.fn(),
   installLinuxMenuEntry: async () => {},
   pointLinuxEntriesAt: () => {},
@@ -405,5 +412,34 @@ it("keeps nothing when every opened file reached the drive", async () => {
   );
   mocks.answers["close-opened"] = 0;
   await invoke<Promise<void>>("sign-out");
+  expect(vi.mocked(fs.rename)).not.toHaveBeenCalled();
+});
+
+it("moves every account's folder back when one can't move", async () => {
+  const fs = await import("node:fs/promises");
+  vi.mocked(fs.readdir).mockResolvedValueOnce(["a", "b"] as never);
+  vi.mocked(fs.rename)
+    .mockResolvedValueOnce()
+    .mockRejectedValueOnce(
+      Object.assign(new Error("denied"), { code: "EACCES" }),
+    );
+  const result =
+    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  expect(result.error).toBe("denied");
+  expect(vi.mocked(fs.rename).mock.calls.at(-1)).toEqual([
+    "/elsewhere/a",
+    "/unused-test-data/Open files/a",
+  ]);
+  expect(state().settings.openFilesPath).toBeNull();
+});
+
+it("refuses to move opened files it can't list", async () => {
+  const fs = await import("node:fs/promises");
+  vi.mocked(fs.readdir).mockRejectedValueOnce(
+    Object.assign(new Error("denied"), { code: "EACCES" }),
+  );
+  const result =
+    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  expect(result.error).toMatch(/Couldn't read/);
   expect(vi.mocked(fs.rename)).not.toHaveBeenCalled();
 });

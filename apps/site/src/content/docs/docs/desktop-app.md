@@ -67,7 +67,7 @@ In the drive, choose **Open on this computer** from a file's **⋯** menu, or cl
 - If the file changed in the drive and on this computer, both are kept, as in synced folders. Your copy gets a name with this computer's name in it, and the drive's version keeps the real name.
 - A rename or move in the drive moves the copy too. If the file is deleted in the drive, the copy goes to your computer's trash, unless you changed it. Then your version goes back up as a new file.
 - Deleting a copy from the open files folder only closes it. The file stays in the drive.
-- Renaming or moving a copy inside the open files folder takes it out of sync, and the drive's version comes back under its own name. Rename files in the drive instead.
+- Renaming or moving a copy inside the open files folder takes it out of sync. The file in the drive doesn't change. Rename files in the drive instead.
 - Big files take a while to download. The app says so, and the file opens when it's here.
 
 Files in Locked, and programs and scripts such as `.exe` and `.sh` files, don't open this way. Phones don't have the button. While sync is paused, files don't open.
