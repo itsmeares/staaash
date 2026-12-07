@@ -447,13 +447,27 @@ it("shows a delete whose job was cancelled as stopped", async () => {
   expect((await view()).stuck).toBeNull();
 });
 
-it("lets the owner undo a delete that stopped on a folder that changed", async () => {
+/**
+ * An account delete of the person's files and trash folders that stops on
+ * the trash folder: a file was copied into it by hand after planning, so the
+ * files folder is already in quarantine when it stops.
+ */
+const stopDeleteOnChangedTrash = async () => {
   const person = await createPerson();
   await person.upload("a.txt", "a");
-  const root = `files/${person.user.storageId}`;
-  const quarantine = `tmp/quarantine/${randomUUID()}/${root}`;
-  const treeManifestDigest = await calculateTreeManifestDigest(
-    getStoragePath(root),
+  const roots = [
+    `files/${person.user.storageId}`,
+    `.trash/${person.user.storageId}`,
+  ];
+  const quarantine = `tmp/quarantine/${randomUUID()}`;
+  const planned = await Promise.all(
+    roots.map(async (root) => ({
+      root,
+      moved: `${quarantine}/${root}`,
+      treeManifestDigest: await calculateTreeManifestDigest(
+        getStoragePath(root),
+      ),
+    })),
   );
   const { mutation } = await prepareStorageMutation({
     kind: "account_delete",
@@ -462,32 +476,29 @@ it("lets the owner undo a delete that stopped on a folder that changed", async (
     requestHash: randomUUID(),
     intentJson: { version: 1, metadataOperations: [] },
     steps: [
-      {
-        action: "rename",
+      ...planned.map(({ root, moved, treeManifestDigest }) => ({
+        action: "rename" as const,
         sourceKey: root,
-        targetKey: quarantine,
-        expectedNodeType: "directory",
+        targetKey: moved,
+        expectedNodeType: "directory" as const,
         treeManifestDigest,
-      },
-      {
-        action: "delete_tree",
-        targetKey: quarantine,
-        expectedNodeType: "directory",
+      })),
+      ...planned.map(({ moved, treeManifestDigest }) => ({
+        action: "delete_tree" as const,
+        targetKey: moved,
+        expectedNodeType: "directory" as const,
         treeManifestDigest,
-      },
+      })),
     ],
   });
-  // Copied in by hand after the plan was made.
-  await writeFile(getStoragePath(`${root}/stray.bin`), "stray");
-  const run = () =>
-    claimAndExecuteStorageMutation({
+  await writeFile(getStoragePath(`${roots[1]}/stray.bin`), "stray");
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await claimAndExecuteStorageMutation({
       mutationId: mutation.id,
       filesRoot: getStorageRoot(),
       leaseOwner: `test:${randomUUID()}`,
       commitMetadata: async () => null,
-    });
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    await run().catch(() => undefined);
+    }).catch(() => undefined);
     const { status } = await db.storageMutation.findUniqueOrThrow({
       where: { id: mutation.id },
     });
@@ -497,19 +508,27 @@ it("lets the owner undo a delete that stopped on a folder that changed", async (
       data: { leaseExpiresAt: new Date(0), nextAttemptAt: new Date(0) },
     });
   }
+  expect(await exists(planned[0]!.moved)).toBe(true);
+  const inspect = async () =>
+    (await refreshStorageReviewInspection({
+      mutationId: mutation.id,
+      filesRoot: getStorageRoot(),
+    }))!;
+  return { person, mutation, roots, moved: planned[0]!.moved, inspect };
+};
 
-  const inspection = await refreshStorageReviewInspection({
-    mutationId: mutation.id,
-    filesRoot: getStorageRoot(),
-  });
-  const choices = inspection?.choices.map((choice) => choice.id);
+it("lets the owner undo a delete that stopped on a folder that changed", async () => {
+  const { person, mutation, roots, inspect } = await stopDeleteOnChangedTrash();
+
+  const inspection = await inspect();
+  const choices = inspection.choices.map((choice) => choice.id);
   expect(choices).toContain("undo");
   // Keeping would rewrite rows this change does not have.
   expect(choices).not.toContain("keep");
   const result = await applyStorageReviewChoice({
     mutationId: mutation.id,
     choice: "undo",
-    seen: inspection!.seen,
+    seen: inspection.seen,
     filesRoot: getStorageRoot(),
     byUserId: ownerId,
   });
@@ -521,12 +540,21 @@ it("lets the owner undo a delete that stopped on a folder that changed", async (
     });
   }
 
-  // Put back before it did anything, so the next attempt plans again.
+  // Put back before it deleted anything, so the next attempt plans again.
   expect(
     await db.storageMutation.findUniqueOrThrow({ where: { id: mutation.id } }),
   ).toMatchObject({ status: "aborted" });
-  expect(await exists(`${root}/stray.bin`)).toBe(true);
+  expect(await exists(`${roots[1]}/stray.bin`)).toBe(true);
   expect(
     await exists((await fileNamed(person.user.id, "a.txt")).storageKey),
   ).toBe(true);
+});
+
+it("does not offer undo once a folder it moved has changed", async () => {
+  const { moved, inspect } = await stopDeleteOnChangedTrash();
+  await writeFile(getStoragePath(`${moved}/late.bin`), "late");
+
+  expect((await inspect()).choices.map((choice) => choice.id)).not.toContain(
+    "undo",
+  );
 });

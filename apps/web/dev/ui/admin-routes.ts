@@ -139,7 +139,7 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
             ...device,
             current: device.current && user.id === state.userId,
           })),
-      keys: user.disabledAt ? [] : (state.keys.get(user.id) ?? []),
+      keys: state.signedOut.has(user.id) ? [] : (state.keys.get(user.id) ?? []),
       signInUrl: `${c.var.site}/`,
     });
   });

@@ -741,6 +741,26 @@ const finishInspection = (
   };
 };
 
+/** Whether every rename this change already made still holds what it moved. */
+const movedAsCaptured = async (
+  { mutation, filesRoot }: ReviewContext,
+  stopped: Step,
+) => {
+  for (const moved of mutation.steps) {
+    if (
+      moved.id === stopped.id ||
+      moved.action !== "rename" ||
+      moved.status !== "applied" ||
+      !moved.targetKey
+    ) {
+      continue;
+    }
+    const report = await inspectStorageNode(filesRoot, moved.targetKey, moved);
+    if (!("matches" in report && report.matches)) return false;
+  }
+  return true;
+};
+
 // fallow-ignore-next-line complexity
 const inspectRename = async (context: ReviewContext, step: Step) => {
   const { mutation } = context;
@@ -792,10 +812,13 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
   if (!step.expectedChecksum && !step.treeManifestDigest) {
     return finishInspection(context, { ...withPlaces, group: "broken" }, {});
   }
-  const undoable = canUndo(mutation);
   // Keeping a changed item rewrites its rows; a change without rows can
-  // only be undone.
+  // only be undone, and only while every folder it moved can go back as
+  // captured.
   const refreshable = mutation.entities.length > 0;
+  const undoable =
+    canUndo(mutation) &&
+    (refreshable || (await movedAsCaptured(context, step)));
   // A folder where the file was, or a file where the folder was, is not
   // the item changed: only the server can sort that out.
   const fits = (report: StorageNodeReport) =>
@@ -877,7 +900,7 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
     context,
     { ...withPlaces, group: "two_copies" },
     {
-      ...(fits(target)
+      ...(fits(target) && refreshable
         ? {
             finish: {
               obstacles: [
@@ -893,7 +916,7 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
             },
           }
         : {}),
-      ...(undoable && fits(source)
+      ...(undoable && refreshable && fits(source)
         ? {
             undo: {
               obstacles: [

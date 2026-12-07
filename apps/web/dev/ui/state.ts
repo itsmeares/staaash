@@ -257,7 +257,7 @@ export function createState(scenario: Scenario = "owner") {
       import("../../server/files/types").BatchMoveOperationResponse
     >(),
     sessions: ["current", "phone"],
-    /** People turned off at least once; their old sessions stay gone. */
+    /** People turned off at least once; their old sessions and keys stay gone. */
     signedOut: new Set<string>(
       scenario === "removal" ? ["admin", "member"] : [],
     ),
