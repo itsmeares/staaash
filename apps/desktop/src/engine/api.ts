@@ -430,6 +430,9 @@ export const createApi = (
           write(),
         ),
       ),
+    /** The file an open ticket from the web drive names. */
+    openFile: (ticket: string) =>
+      read(client.api.desktop.open.$post({ json: { ticket } })),
     download: async (fileId: string, signal?: AbortSignal) => {
       const response = await raw(`/api/files/files/${fileId}/download`, {
         signal,

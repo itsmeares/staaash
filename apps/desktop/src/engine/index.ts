@@ -91,6 +91,33 @@ port.on("message", ({ data }: { data: EngineCommand }) => {
     case "resolve-pair":
       engine.resolvePair(data.pairId, data.choice).catch(report);
       return;
+    case "open":
+      void engine
+        .open(data.fileId)
+        .catch((error: unknown) => {
+          log("opening a file", error);
+          return { error: "Something went wrong. The sync log says what." };
+        })
+        .then((answer) =>
+          emit({ type: "answer", requestId: data.requestId, answer }),
+        );
+      return;
+    case "close-opened":
+    case "opened-info": {
+      const request =
+        data.type === "close-opened"
+          ? engine.closeOpened(data.before)
+          : engine.openedInfo();
+      void request
+        .catch((error: unknown) => {
+          log(`answering ${data.type}`, error);
+          return null;
+        })
+        .then((answer) =>
+          emit({ type: "answer", requestId: data.requestId, answer }),
+        );
+      return;
+    }
     case "trashed":
       waiting.get(data.requestId)?.(data.error);
       waiting.delete(data.requestId);

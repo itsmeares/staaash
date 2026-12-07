@@ -13,6 +13,7 @@ export type TrayActions = {
   customPause: () => void;
   openStaaash: () => void;
   openFolder: (pairId: string) => void;
+  showOpenFiles: () => void;
   pause: (minutes: number | null) => void;
   openSettings: () => void;
   installUpdate: () => void;
@@ -114,6 +115,7 @@ export const createTray = (actions: TrayActions) => {
           click: () => actions.openFolder(pair.id),
         })),
       },
+      { label: "Show open files", click: actions.showOpenFiles },
       paused
         ? { label: "Resume syncing", click: () => actions.pause(null) }
         : {

@@ -1113,6 +1113,25 @@ describe("database-free sample drive", () => {
       ).status,
     ).toBe(416);
   });
+  it("gives open tickets for your own files, never for Locked", async () => {
+    const client = browser();
+    const ticket = (fileId: string) =>
+      client.post("/api/desktop/open-ticket", { fileId });
+    expect((await ticket("owner-notes")).status).toBe(200);
+    expect((await ticket("member-notes")).status).toBe(404);
+    await client.post("/api/files/files/owner-notes/trash");
+    expect((await ticket("owner-notes")).status).toBe(404);
+    await client.post("/api/files/files/owner-notes/restore");
+    await client.post("/api/locked/pin", { pin: "123456" });
+    const { rootId } = await client.read<{ rootId: string }>("/api/locked");
+    await client.post("/api/files/move", {
+      destinationFolderId: rootId,
+      items: [{ id: "owner-notes", kind: "file" }],
+    });
+    const refused = await ticket("owner-notes");
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: "OPEN_IN_BROWSER" });
+  });
   it("keeps Locked shut while closed and empties its trash alone", async () => {
     const client = browser();
     await client.post("/api/locked/pin", { pin: "123456" });

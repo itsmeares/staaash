@@ -69,6 +69,9 @@ export async function showDesktop(page: Page) {
           confirmStopSync: true,
           filesAtOnce: 4,
           theme: "system",
+          openFilesPath: null,
+          openFilesMove: null,
+          filesRootId: "files",
         },
         status: {
           state: "syncing",
@@ -162,6 +165,22 @@ export async function showDesktop(page: Page) {
         openStaaash: async () => ({ error: null }),
         openFolder: done,
         openSyncLog: done,
+        openFilesInfo: async () => ({
+          folder:
+            "C:\\Users\\Jesse\\AppData\\Roaming\\Staaash\\Open files\\jesse@devries.home (drive.devries.home)",
+          bytes: 6.4 * MB,
+          files: 3,
+          unsent: 0,
+        }),
+        showOpenFiles: done,
+        moveOpenFiles: async () => null,
+        clearOpenFiles: async () => ({
+          folder:
+            "C:\\Users\\Jesse\\AppData\\Roaming\\Staaash\\Open files\\jesse@devries.home (drive.devries.home)",
+          bytes: 6.4 * MB,
+          files: 3,
+          unsent: 0,
+        }),
         syncNow: done,
         resolveConflict: done,
         resolvePair: done,

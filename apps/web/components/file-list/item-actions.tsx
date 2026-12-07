@@ -10,6 +10,7 @@ import {
   Link2,
   LockKeyhole,
   LockKeyholeOpen,
+  MonitorUp,
   Palette,
   PencilLine,
   Pin,
@@ -27,6 +28,8 @@ export type ItemActionHandlers = {
   open?: () => void;
   /** Text files the editor can open. */
   edit?: () => void;
+  /** Opens the file in Staaash Desktop, which saves changes back. */
+  openOnComputer?: () => void;
   /** "Open" by default; "Download" for files with no viewer. */
   openLabel?: string;
   share?: { manage: boolean; run: () => void };
@@ -85,6 +88,12 @@ export function buildItemActions({
           icon: <FilePen className={icon} />,
           label: "Edit",
           onSelect: handlers.edit,
+        },
+        {
+          hidden: !handlers.openOnComputer || bulk,
+          icon: <MonitorUp className={icon} />,
+          label: "Open on this computer",
+          onSelect: handlers.openOnComputer,
         },
         {
           hidden: !handlers.share || bulk,

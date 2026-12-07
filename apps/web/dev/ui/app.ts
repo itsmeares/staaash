@@ -11,7 +11,10 @@ import {
   password,
   uploadLimits,
   isDeleted,
+  fileOf,
 } from "./state";
+import { owned } from "./mutations";
+import { jsonBody } from "./request";
 import type { Assets } from "./media";
 import { mountAuth } from "./auth";
 import { mountViews } from "./routes";
@@ -124,6 +127,24 @@ export function createPreviewApp(session: MiddlewareHandler<PreviewEnv>) {
   app.get("/api/desktop-app", (c) => {
     requireUser(c.var.state);
     return c.redirect("https://github.com/itsmeares/staaash/releases", 302);
+  });
+  app.post("/api/desktop/open-ticket", async (c) => {
+    const state = c.var.state;
+    const { fileId } = z
+      .object({ fileId: z.string() })
+      .parse(await jsonBody(c.req.raw));
+    const file = owned(state, fileOf(state, fileId));
+    if (isDeleted(state, file)) throw new PreviewError(404, "File not found.");
+    if (file.locked)
+      throw new PreviewError(
+        403,
+        "Files in Locked open only in the browser.",
+        "OPEN_IN_BROWSER",
+      );
+    return c.json({
+      ticket: `preview.${file.id}`,
+      expiresAt: Date.now() + 120_000,
+    });
   });
   mountViews(app);
   mountVersions(app);

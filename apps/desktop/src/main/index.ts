@@ -1,5 +1,18 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
+import {
+  appendFile,
+  copyFile,
+  cp,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -14,7 +27,7 @@ import {
   type UtilityProcess,
 } from "electron";
 
-import { createApi, fetchVersion } from "../engine/api";
+import { ApiError, createApi, fetchVersion } from "../engine/api";
 import { localPath } from "../engine/local";
 import type { SyncLog } from "../engine/log";
 import { SYNC_LOG_NAME, createSyncLog } from "../engine/log";
@@ -22,15 +35,25 @@ import { createIgnore } from "../engine/names";
 import { freeBytes } from "../engine/transfer";
 import type {
   AppState,
+  EngineAnswer,
   EngineCommand,
   EngineEvent,
+  EngineQuestion,
   EngineStatus,
+  OpenFilesInfo,
   PairEdit,
   Settings,
   SyncPair,
 } from "../shared/types";
+import { OPEN_FILES_PAIR } from "../shared/types";
 import { FIRST_SYNC_SERVER, newer, wantsCandidates } from "../shared/version";
 import { signInWithBrowser, signOutDevice, webSessionUrl } from "./auth";
+import {
+  accountFolderName,
+  isOpenLink,
+  parseOpenLink,
+  runsCode,
+} from "./open-link";
 import { editPairs } from "./pair-edit";
 import { loadSettings, loadToken, saveSettings, saveToken } from "./settings";
 import {
@@ -53,6 +76,9 @@ import {
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
+/** Links that arrive before the app is ready, from macOS or the first launch. */
+let earlyLinks: string[] | null = process.argv.filter(isOpenLink);
+
 let settings = loadSettings();
 // Loaded once the app is ready; the keychain is not readable before.
 let token: string | null = null;
@@ -71,6 +97,40 @@ let quitting = false;
 let resumeTimer: NodeJS.Timeout | null = null;
 
 const dataDir = () => path.join(app.getPath("userData"), "sync");
+const openFilesRoot = () =>
+  settings.openFilesPath ?? path.join(app.getPath("userData"), "Open files");
+/** Each account has its own folder, so one never syncs another's copies. */
+const openFilesDir = () =>
+  path.join(
+    openFilesRoot(),
+    accountFolderName(settings.email ?? "", settings.serverUrl ?? ""),
+  );
+type Account = { serverUrl: string | null; email: string | null };
+/** An account's sync records while it is signed out with opened files kept. */
+const keptDir = ({ serverUrl, email }: Account) =>
+  path.join(
+    app.getPath("userData"),
+    "kept",
+    createHash("sha256")
+      .update(`${serverUrl}\n${email}`)
+      .digest("hex")
+      .slice(0, 16),
+  );
+const MOVING = ".moving";
+const SYNC_DB = ["sync.db", "sync.db-wal", "sync.db-shm"];
+const moveSyncDb = async (
+  from: string,
+  to: string,
+  move: (from: string, to: string) => Promise<void> = rename,
+) => {
+  await mkdir(to, { recursive: true });
+  for (const name of SYNC_DB)
+    await move(path.join(from, name), path.join(to, name)).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      },
+    );
+};
 let syncLog: SyncLog | null = null;
 /** The engine's log, for what only the main process sees. */
 const mainLog: SyncLog = (stage, error) => {
@@ -142,6 +202,23 @@ const paused = () => {
   return until === 0 || (until !== null && until > Date.now());
 };
 
+/** The synced folders, and the one for opened files once there is one. */
+const enginePairs = (): SyncPair[] =>
+  // Mid-move, the folder may be in neither place yet.
+  settings.filesRootId && !settings.openFilesMove
+    ? [
+        ...settings.pairs,
+        {
+          id: OPEN_FILES_PAIR,
+          localPath: openFilesDir(),
+          remoteFolderId: settings.filesRootId,
+          remoteLabel: "Open files",
+          mode: "two-way",
+          opened: true,
+        },
+      ]
+    : settings.pairs;
+
 const configureEngine = () => {
   if (!token || !settings.serverUrl || versionProblem) return;
   send({
@@ -150,7 +227,7 @@ const configureEngine = () => {
       serverUrl: settings.serverUrl,
       token,
       deviceName: settings.deviceName,
-      pairs: settings.pairs,
+      pairs: enginePairs(),
       ignore: settings.ignore,
       minFreeBytes: settings.minFreeBytes,
       uploadLimitKBps: settings.uploadLimitKBps,
@@ -208,6 +285,10 @@ const startEngine = () => {
       case "notify":
         notify(event.title, event.body);
         return;
+      case "answer":
+        answers.get(event.requestId)?.(event.answer);
+        answers.delete(event.requestId);
+        return;
       case "trash":
         void shell
           .trashItem(event.path)
@@ -229,6 +310,13 @@ const startEngine = () => {
     }
   });
   child.on("exit", () => {
+    // Questions this run never answered get no answer.
+    for (const [requestId, answer] of answers) {
+      if (asked.get(requestId) !== child) continue;
+      answer(null);
+      answers.delete(requestId);
+      asked.delete(requestId);
+    }
     // Only a crash restarts it; stopEngine clears `engine` first.
     if (engine !== child) return;
     engine = null;
@@ -260,6 +348,137 @@ const stopEngine = async (cancelUploads = false) => {
   clearTimeout(timer);
 };
 
+let nextRequest = 0;
+const answers = new Map<number, (answer: EngineAnswer | null) => void>();
+const asked = new Map<number, UtilityProcess>();
+/** The engine's answer; null when no engine runs or it stops first. */
+const ask = <T extends EngineAnswer>(question: EngineQuestion) =>
+  new Promise<T | null>((resolve) => {
+    const child = engine;
+    if (!child) return resolve(null);
+    const requestId = (nextRequest += 1);
+    answers.set(requestId, (answer) => {
+      asked.delete(requestId);
+      resolve(answer as T | null);
+    });
+    asked.set(requestId, child);
+    child.postMessage({ ...question, requestId } satisfies EngineCommand);
+  });
+
+/**
+ * The open files folder, made when missing, and the account's Files folder
+ * on the server that it mirrors.
+ */
+const ensureOpenFiles = async () => {
+  if (!token || !settings.serverUrl) throw new Error("Sign in first.");
+  const problem = await serial(openFilesProblem);
+  if (problem) throw new Error(problem);
+  await makeAccountFolder();
+  if (settings.filesRootId) return;
+  const revision = accountRevision;
+  const { folders } = await createApi(settings.serverUrl, token).folders();
+  const root = folders.find((folder) => folder.isFilesRoot);
+  if (!root) throw new Error("Your drive has no Files folder.");
+  await serial(async () => {
+    if (revision !== accountRevision) throw new Error("Sign in first.");
+    await updateSettings({ filesRootId: root.id });
+  });
+};
+
+const openProblem = (error: unknown, from: string) => {
+  if (error instanceof ApiError && error.code === "TICKET_INVALID") {
+    const here = settings.serverUrl && new URL(settings.serverUrl).origin;
+    return from === here
+      ? error.message
+      : `${error.message} This app is signed in to ${here}, and the link came from ${from}.`;
+  }
+  if (error instanceof ApiError && error.status === 404)
+    return "It's no longer in your drive, or it's in Locked. Locked files open only in the browser.";
+  return error instanceof Error ? error.message : String(error);
+};
+
+/** Opens the file a staaash://open link names, syncing it first. */
+// Each step can stop the open with its own reason.
+// fallow-ignore-next-line complexity
+const openFromDrive = async (link: string) => {
+  const parsed = parseOpenLink(link);
+  if (!parsed)
+    return notify("Couldn't open the file", "That isn't a Staaash file link.");
+  if (!token || !settings.serverUrl || versionProblem) {
+    notify("Sign in first", "Sign in to Staaash, then open the file again.");
+    return openMainWindow();
+  }
+  let file;
+  try {
+    ({ file } = await createApi(
+      settings.serverUrl,
+      token,
+      AbortSignal.timeout(30_000),
+    ).openFile(parsed.ticket));
+    if (runsCode(file.name))
+      return notify(
+        `Couldn't open ${file.name}`,
+        "It's a program or script. Download it instead if you trust it.",
+      );
+    await ensureOpenFiles();
+  } catch (error) {
+    mainLog("opening a file from the drive", error);
+    return notify("Couldn't open the file", openProblem(error, parsed.server));
+  }
+  // Big files take a while to arrive.
+  const slow = setTimeout(
+    () => notify(`Downloading ${file.name}…`, "It opens when it's here."),
+    2000,
+  );
+  const answer = await ask<{ path: string } | { error: string }>({
+    type: "open",
+    fileId: file.id,
+  }).finally(() => clearTimeout(slow));
+  if (!answer || "error" in answer)
+    return notify(
+      `Couldn't open ${file.name}`,
+      answer?.error ?? "Sync stopped. Open the file again.",
+    );
+  // Renamed on the drive while it synced.
+  if (runsCode(answer.path))
+    return notify(
+      `Couldn't open ${path.basename(answer.path)}`,
+      "It's a program or script now. Download it instead if you trust it.",
+    );
+  const failed = await shell.openPath(answer.path);
+  if (failed) notify(`Couldn't open ${file.name}`, failed);
+};
+
+/** A staaash://open link from the browser, the drive window or the OS. */
+const openLink = (link: string) => {
+  if (earlyLinks) earlyLinks.push(link);
+  else void openFromDrive(link);
+};
+
+/**
+ * Closes the account's opened files before it signs out. Answers how many
+ * stay because the drive lacks their changes; null when the engine can't say.
+ */
+const closeOpenedFiles = async () => {
+  if (!settings.filesRootId) return 0;
+  const kept = await ask<number>({ type: "close-opened", before: Infinity });
+  if (kept)
+    notify(
+      "Some opened files weren't sent",
+      `${kept} file${kept === 1 ? " has" : "s have"} changes your drive doesn't have yet. They stay in ${openFilesDir()} and sync when you sign in to this account again.`,
+    );
+  return kept;
+};
+
+const openFilesInfo = async (): Promise<OpenFilesInfo> => ({
+  ...((await ask<OpenFilesInfo>({ type: "opened-info" })) ?? {
+    files: 0,
+    bytes: 0,
+    unsent: 0,
+  }),
+  folder: openFilesDir(),
+});
+
 let queue: Promise<unknown> = Promise.resolve();
 /**
  * Sign-in, sign-out and settings changes run one at a time, in the order
@@ -271,13 +490,49 @@ const serial = <T>(work: () => Promise<T>) => {
   return run;
 };
 
-/** Forgets the account and everything the engine knew about it. */
-const resetAccount = async () => {
+/**
+ * Forgets the account and everything the engine knew about it. With opened
+ * files kept, its records wait for its next sign-in. Answers the Files
+ * folder of the account signing in when its records came back.
+ */
+// Leaving and the next account each have a step.
+// fallow-ignore-next-line complexity
+const resetAccount = async (
+  next: Account | null = null,
+  kept?: number | null,
+) => {
+  // Read first, so an unreadable record stops the sign-in before any change.
+  let saved = next
+    ? await readFile(path.join(keptDir(next), "root.json"), "utf8").then(
+        (text) => JSON.parse(text) as { filesRootId: string },
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return null;
+          throw error;
+        },
+      )
+    : null;
+  if (kept === undefined) kept = await closeOpenedFiles();
+  const leaving = {
+    serverUrl: settings.serverUrl,
+    email: settings.email,
+    filesRootId: settings.filesRootId,
+  };
   resetAppWindow();
   accountRevision += 1;
   profileRequest = null;
   avatarUrl = null;
   await stopEngine();
+  // Copies with changes the drive lacks, or an engine that couldn't say.
+  if (leaving.filesRootId && kept !== 0) {
+    const dir = keptDir(leaving);
+    // First, so records found later always say whose they are.
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "root.json"), JSON.stringify(leaving));
+    await moveSyncDb(dataDir(), dir);
+    // The same account signing in again gets them straight back.
+    if (next && keptDir(next) === dir)
+      saved = { filesRootId: leaving.filesRootId };
+  }
   // The log stays, so a problem from before a sign-out can still be traced.
   // Only a missing folder is empty; any other error stops the sign-out, so a
   // later account never syncs against this one's records.
@@ -291,16 +546,24 @@ const resetAccount = async () => {
     if (entry.startsWith(SYNC_LOG_NAME)) continue;
     await rm(path.join(dataDir(), entry), { recursive: true, force: true });
   }
+  // Copied: the kept records go only once the sign-in is saved.
+  if (next && saved) await moveSyncDb(keptDir(next), dataDir(), copyFile);
   token = null;
   status = null;
   versionProblem = null;
   await saveToken(null);
   startEngine();
+  return saved?.filesRootId ?? null;
 };
 
-const signedOut = async (message: string | null) => {
-  await resetAccount();
-  await updateSettings({ email: null, pairs: [], setupSkipped: false });
+const signedOut = async (message: string | null, kept?: number | null) => {
+  await resetAccount(null, kept);
+  await updateSettings({
+    email: null,
+    pairs: [],
+    setupSkipped: false,
+    filesRootId: null,
+  });
   if (message) notify("Signed out", message);
   openMainWindow();
 };
@@ -386,6 +649,9 @@ const checkPairs = async (pairs: SyncPair[]) => {
     if (foldersOverlap(pair.localPath, app.getPath("userData"))) {
       return `${pair.localPath} holds Staaash's own data. Pick another folder.`;
     }
+    if (foldersOverlap(pair.localPath, openFilesRoot())) {
+      return `${pair.localPath} holds files opened from the drive. Pick another folder, or move those in Settings.`;
+    }
     for (const other of pairs.slice(index + 1)) {
       if (foldersOverlap(pair.localPath, other.localPath)) {
         return `${pair.localPath} and ${other.localPath} overlap. Each folder can only sync once.`;
@@ -435,7 +701,11 @@ const openStaaash = async () => {
   const deviceToken = token;
   if (!serverUrl || !deviceToken) return { error: "Sign in first." };
   try {
-    await openAppWindow(serverUrl, () => webSessionUrl(serverUrl, deviceToken));
+    await openAppWindow(
+      serverUrl,
+      () => webSessionUrl(serverUrl, deviceToken),
+      openLink,
+    );
     return { error: null };
   } catch (error) {
     return { error: (error as Error).message };
@@ -443,7 +713,7 @@ const openStaaash = async () => {
 };
 
 const openFolder = async (pairId: string, rel?: string) => {
-  const pair = settings.pairs.find((each) => each.id === pairId);
+  const pair = enginePairs().find((each) => each.id === pairId);
   if (!pair) return;
   if (rel) shell.showItemInFolder(path.join(pair.localPath, ...rel.split("/")));
   else await shell.openPath(pair.localPath);
@@ -491,6 +761,249 @@ const savePairs = async (pairs: SyncPair[]) => {
   }
 };
 
+const showOpenFiles = async () => {
+  try {
+    const missing = placeMissing();
+    if (missing) throw new Error(missing);
+    await makeAccountFolder();
+    const failed = await shell.openPath(openFilesDir());
+    if (failed) throw new Error(failed);
+  } catch (error) {
+    notify("Couldn't show opened files", (error as Error).message);
+  }
+};
+
+/** A rename, or on another disk a copy and the old one to the trash. */
+/** Each file's size and change time, to tell whether a folder changed. */
+const fingerprint = async (folder: string) => {
+  const files = (
+    await readdir(folder, { recursive: true, withFileTypes: true })
+  ).filter((entry) => entry.isFile());
+  const lines = await Promise.all(
+    files.map(async (entry) => {
+      const file = path.join(entry.parentPath, entry.name);
+      const { size, mtimeMs } = await stat(file);
+      return `${file} ${size} ${mtimeMs}`;
+    }),
+  );
+  return lines.sort().join("\n");
+};
+
+const moveFolder = async (from: string, to: string) => {
+  try {
+    await rename(from, to);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+  }
+  // Under another name first, so `to` only ever holds a whole copy.
+  const part = `${to}${MOVING}`;
+  try {
+    await rm(part, { recursive: true, force: true });
+    const before = await fingerprint(from);
+    await cp(from, part, { recursive: true, preserveTimestamps: true });
+    // A save during the copy would otherwise go to the trash with `from`.
+    if ((await fingerprint(from)) !== before)
+      throw new Error("A file changed while it was moving. Try again.");
+    await rename(part, to);
+  } catch (error) {
+    await rm(part, { recursive: true, force: true });
+    throw error;
+  }
+  // The copies are all in the new place; old ones left behind lose nothing.
+  await shell
+    .trashItem(from)
+    .catch((error: unknown) => mainLog("trashing the old open files", error));
+};
+
+/** The account folders in a place for open files, without half copies. */
+const accountFolders = async (root: string) =>
+  (
+    await readdir(root).catch((error: NodeJS.ErrnoException) => {
+      // Only the app's own place may never have been made.
+      if (error.code === "ENOENT" && !settings.openFilesPath) return [];
+      throw error;
+    })
+  ).filter((name) => !name.endsWith(MOVING));
+
+/**
+ * A sign-out that stopped after moving its records leaves the account
+ * signed in without them: they go back before the engine starts.
+ */
+const recoverSignOut = async () => {
+  if (!token || !settings.serverUrl || !settings.email) return;
+  const dir = keptDir({ serverUrl: settings.serverUrl, email: settings.email });
+  if (
+    !existsSync(path.join(dir, "root.json")) ||
+    existsSync(path.join(dataDir(), SYNC_DB[0]))
+  )
+    return;
+  await moveSyncDb(dir, dataDir(), copyFile);
+  await rm(dir, { recursive: true, force: true });
+};
+
+/** Finishes an earlier move and checks the place is there; answers why not. */
+const openFilesProblem = async () => {
+  try {
+    await finishOpenFilesMove();
+  } catch (error) {
+    return `Couldn't finish moving the open files folder: ${(error as Error).message}`;
+  }
+  return placeMissing();
+};
+
+/**
+ * Only the app's own place is made with its parents: a picked place that
+ * vanished after the check fails here instead of being made again.
+ */
+const makeAccountFolder = () =>
+  mkdir(openFilesDir(), { recursive: !settings.openFilesPath }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    },
+  );
+
+/**
+ * A place picked on a drive that is unplugged: a new folder there would read
+ * as every copy deleted, and a move would leave the copies behind.
+ */
+const placeMissing = () =>
+  settings.openFilesPath && !existsSync(settings.openFilesPath)
+    ? `${settings.openFilesPath} is missing. Reconnect it, then try again.`
+    : null;
+
+/** Finishes a Change… that a crash or a failed undo left half done. */
+const finishOpenFilesMove = async () => {
+  const pending = settings.openFilesMove;
+  if (!pending) return;
+  // Not recursive: a place on an unplugged drive stays missing.
+  await mkdir(pending.to).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "EEXIST") throw error;
+  });
+  // Saved only with something to move, so a missing old place is an
+  // unplugged drive: the move waits for it.
+  const names = (await readdir(pending.from)).filter(
+    (name) => !name.endsWith(MOVING),
+  );
+  // A name in both places is a whole copy whose original wasn't trashed.
+  for (const name of names)
+    if (!existsSync(path.join(pending.to, name)))
+      await moveFolder(
+        path.join(pending.from, name),
+        path.join(pending.to, name),
+      );
+  await updateSettings({ openFilesPath: pending.to, openFilesMove: null });
+};
+
+/**
+ * Moves each named folder, or none: folders already moved go back when one
+ * fails, so every account's copies stay where the settings say.
+ */
+const moveAll = async (names: string[], from: string, to: string) => {
+  const moved: string[] = [];
+  try {
+    for (const name of names) {
+      await moveFolder(path.join(from, name), path.join(to, name));
+      moved.push(name);
+    }
+  } catch (error) {
+    for (const name of moved)
+      await moveFolder(path.join(to, name), path.join(from, name)).catch(
+        (failed: unknown) => mainLog(`moving ${name} back`, failed),
+      );
+    throw error;
+  }
+};
+
+/** Moves every account's folder, with the engine stopped. */
+const moveOpenFilesTo = async (
+  names: string[],
+  from: string,
+  folder: string,
+) => {
+  // Saved first, so a crash mid-move is finished on the next start.
+  if (names.length)
+    await updateSettings({ openFilesMove: { from, to: folder } });
+  try {
+    await mkdir(folder, { recursive: true });
+    await moveAll(names, from, folder);
+    await updateSettings({ openFilesPath: folder, openFilesMove: null });
+    return { error: null };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    const reason =
+      code === "EBUSY" || code === "EPERM"
+        ? "An opened file is still in use. Close it, then try again."
+        : (error as Error).message;
+    // All back in the old place: nothing moved.
+    if (names.every((name) => existsSync(path.join(from, name)))) {
+      await rmdir(folder).catch(() => {});
+      await updateSettings({ openFilesMove: null });
+      return { error: reason };
+    }
+    return {
+      error: `${reason} Some copies already moved. Staaash finishes the move when it starts again or opens a file.`,
+    };
+  }
+};
+
+/**
+ * Moves the copies to a new place with sync stopped, so changes not sent
+ * yet move along and go out from there.
+ */
+const moveOpenFiles = async () => {
+  const problem = await openFilesProblem();
+  if (problem) return { error: problem };
+  const result = await dialog.showOpenDialog({
+    defaultPath: openFilesRoot(),
+    properties: ["openDirectory", "createDirectory"],
+  });
+  const picked = result.canceled ? null : result.filePaths[0];
+  if (!picked) return null;
+  // A folder of its own, so a move never takes other files along.
+  const folder = path.join(picked, "Staaash open files");
+  if (folder === openFilesRoot()) return null;
+  if (existsSync(folder))
+    return { error: `${folder} already exists. Pick another folder.` };
+  const synced = settings.pairs.find((pair) =>
+    foldersOverlap(pair.localPath, folder),
+  );
+  if (synced)
+    return {
+      error: `${folder} overlaps the synced folder ${synced.localPath}. Pick another folder.`,
+    };
+  if (
+    foldersOverlap(dataDir(), folder) ||
+    foldersOverlap(openFilesRoot(), folder)
+  )
+    return {
+      error: `${folder} is inside Staaash's own folders. Pick another folder.`,
+    };
+  // Every account's folder moves, so copies kept from a sign-out come along.
+  const from = openFilesRoot();
+  const names = await accountFolders(from).catch(
+    (error: Error) => `Couldn't read ${from}: ${error.message}`,
+  );
+  if (typeof names === "string") return { error: names };
+  const taken = names.find((name) => existsSync(path.join(folder, name)));
+  if (taken)
+    return {
+      error: `${path.join(folder, taken)} already exists. Pick another folder.`,
+    };
+  await stopEngine();
+  try {
+    return await moveOpenFilesTo(names, from, folder);
+  } finally {
+    startEngine();
+    configureEngine();
+  }
+};
+
+const clearOpenFiles = async () => {
+  await ask({ type: "close-opened", before: Infinity });
+  return openFilesInfo();
+};
+
 let updates: ReturnType<typeof startUpdates> | null = null;
 
 const registerIpc = () => {
@@ -516,10 +1029,12 @@ const registerIpc = () => {
     try {
       const result = await signInWithBrowser(serverUrl, settings.deviceName);
       await serial(async () => {
-        await resetAccount();
+        const filesRootId = await resetAccount({
+          serverUrl,
+          email: result.email,
+        });
         token = result.token;
         avatarUrl = result.avatarUrl;
-        await saveToken(token);
         // Before the settings, which start the engine unless versions clash.
         await checkVersions(serverUrl);
         await updateSettings({
@@ -527,6 +1042,14 @@ const registerIpc = () => {
           email: result.email,
           pairs: [],
           setupSkipped: false,
+          filesRootId,
+        });
+        // After the new address is on disk: a crash before this restarts
+        // signed out, never with this token and the last server's address.
+        await saveToken(token);
+        await rm(keptDir({ serverUrl, email: result.email }), {
+          recursive: true,
+          force: true,
         });
       });
       return { error: null };
@@ -586,6 +1109,11 @@ const registerIpc = () => {
   handle("save-pairs", (pairs: SyncPair[]) => serial(() => savePairs(pairs)));
   handle("edit-pair", (pairId: string, edit: PairEdit) =>
     serial(async () => {
+      if (pairId === OPEN_FILES_PAIR)
+        return {
+          error:
+            "To stop syncing a file you opened, delete its copy in the open files folder.",
+        };
       if (!settings.pairs.some((pair) => pair.id === pairId)) {
         return { error: "That folder is no longer synced." };
       }
@@ -624,21 +1152,35 @@ const registerIpc = () => {
     send({ type: "resolve-pair", pairId, choice }),
   );
   handle("take-command", takeCommand);
+  handle("open-files-info", openFilesInfo);
+  handle("show-open-files", showOpenFiles);
+  handle("move-open-files", () => serial(moveOpenFiles));
+  handle("clear-open-files", clearOpenFiles);
   handle("install-update", () => updates?.install());
   handle("check-updates", () => updates?.check() ?? "failed");
   handle("sign-out", () =>
     serial(async () => {
+      const kept = await closeOpenedFiles();
       // Cancels its unfinished uploads while the token still works.
       await stopEngine(true);
       if (token && settings.serverUrl)
         await signOutDevice(settings.serverUrl, token);
-      await signedOut(null);
+      await signedOut(null, kept);
     }),
   );
   handle("quit", () => app.quit());
 };
 
-app.on("second-instance", () => openMainWindow());
+// Windows and Linux start a second copy with the link; it hands it over here.
+app.on("second-instance", (_event, argv) => {
+  const link = argv.find(isOpenLink);
+  if (link) openLink(link);
+  else openMainWindow();
+});
+app.on("open-url", (event, link) => {
+  event.preventDefault();
+  openLink(link);
+});
 // A tray app keeps running with every window closed.
 app.on("window-all-closed", () => {});
 app.on("before-quit", (event) => {
@@ -671,15 +1213,24 @@ app.on("before-quit", (event) => {
 void app.whenReady().then(async () => {
   app.setAppUserModelId("org.staaash.desktop");
   app.dock?.hide();
+  // Installers register it too; this keeps it pointing at this copy of the app.
+  if (app.isPackaged) app.setAsDefaultProtocolClient("staaash");
   token = loadToken();
   registerIpc();
   browserDownloads.register();
+  await recoverSignOut().catch((error: unknown) =>
+    mainLog("taking back the records of a stopped sign-out", error),
+  );
   startEngine();
+  void serial(finishOpenFilesMove).catch((error: unknown) =>
+    mainLog("finishing the move of open files", error),
+  );
   tray = createTray({
     openWindow: () => openMainWindow(),
     customPause: () => openMainWindow("custom-pause"),
     openStaaash: () => void openStaaash(),
     openFolder: (pairId) => void openFolder(pairId),
+    showOpenFiles: () => void showOpenFiles(),
     pause: (minutes) => void serial(() => pause(minutes)),
     openSettings: () => openMainWindow("settings"),
     installUpdate: () => void updates?.install(),
@@ -699,8 +1250,12 @@ void app.whenReady().then(async () => {
   await updateSettings({});
   await setStartAtLogin(settings.startAtLogin);
   await installLinuxMenuEntry().catch(() => {});
+  const links = earlyLinks ?? [];
+  earlyLinks = null;
+  for (const link of links) openLink(link);
   const hidden =
     process.argv.includes("--hidden") ||
+    links.length > 0 ||
     app.getLoginItemSettings().wasOpenedAtLogin;
   const needsSetup = settings.pairs.length === 0 && !settings.setupSkipped;
   if (!token || needsSetup || versionProblem || !hidden) {

@@ -139,6 +139,7 @@ export const takeCommand = () => {
 export const openAppWindow = async (
   serverUrl: string,
   signedInUrl: () => Promise<string>,
+  onOpenLink: (link: string) => void,
 ) => {
   if (appWindow) {
     appWindow.show();
@@ -146,6 +147,7 @@ export const openAppWindow = async (
     return;
   }
   const origin = new URL(serverUrl).origin;
+  const sameOrigin = (url: string) => URL.parse(url)?.origin === origin;
   const window = local({
     width: 1280,
     height: 820,
@@ -191,13 +193,20 @@ export const openAppWindow = async (
     paint(window, dark);
     window.webContents.send("drive-theme", dark);
   });
+  // "Open on this computer" in the drive's own window skips the browser's
+  // link prompt. Only this view's preload can send it.
+  contents.ipc.handle("open-link", (event, link: unknown) => {
+    if (typeof link !== "string" || !sameOrigin(event.senderFrame?.url ?? ""))
+      return { error: "Not allowed." };
+    onOpenLink(link);
+    return { error: null };
+  });
   // The drive may report before the top row is listening.
   window.webContents.on("did-finish-load", () => {
     if (driveDark !== null) window.webContents.send("drive-theme", driveDark);
   });
   if (customTitleBar) void window.loadFile(PAGE, { search: "top-row" });
   // Server pages may link anywhere; only web links leave the app.
-  const sameOrigin = (url: string) => URL.parse(url)?.origin === origin;
   const openOutside = (url: string) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);
   };

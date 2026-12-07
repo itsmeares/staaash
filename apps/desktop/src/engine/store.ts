@@ -76,6 +76,9 @@ const SCHEMA = `
     size INTEGER NOT NULL, mtimeMs REAL NOT NULL, ino TEXT NOT NULL,
     PRIMARY KEY (pairId, rel)
   );
+  CREATE TABLE IF NOT EXISTS opened (
+    fileId TEXT PRIMARY KEY, usedAt INTEGER NOT NULL
+  );
 `;
 
 /**
@@ -209,6 +212,17 @@ export class Store {
     return this.db
       .prepare("SELECT * FROM base WHERE pairId = ?")
       .all(pairId) as BaseEntry[];
+  }
+
+  /** Where a pair has the file with this server id, if anywhere. */
+  fileBase(pairId: string, remoteId: string) {
+    return (
+      (this.db
+        .prepare(
+          "SELECT * FROM base WHERE pairId = ? AND remoteId = ? AND type = 'file'",
+        )
+        .get(pairId, remoteId) as BaseEntry | undefined) ?? null
+    );
   }
 
   baseRemoteIds(pairId: string) {
@@ -393,5 +407,33 @@ export class Store {
 
   deleteConflict(id: number) {
     this.db.prepare("DELETE FROM conflict WHERE id = ?").run(id);
+  }
+
+  /** Files opened from the web drive, and when each was last opened. */
+  openedFiles() {
+    return this.db.prepare("SELECT * FROM opened").all() as {
+      fileId: string;
+      usedAt: number;
+    }[];
+  }
+
+  markOpened(fileId: string, usedAt: number) {
+    this.db
+      .prepare("INSERT OR REPLACE INTO opened (fileId, usedAt) VALUES (?, ?)")
+      .run(fileId, usedAt);
+  }
+
+  /**
+   * Stops syncing an opened file: its row, its base at `rel`, and the
+   * conflict that kept it in sync as a copy.
+   */
+  closeOpened(pairId: string, rel: string, fileId: string) {
+    this.transaction(() => {
+      this.db.prepare("DELETE FROM opened WHERE fileId = ?").run(fileId);
+      this.deleteBase(pairId, rel);
+      this.db
+        .prepare("DELETE FROM conflict WHERE pairId = ? AND copyRel = ?")
+        .run(pairId, rel);
+    });
   }
 }

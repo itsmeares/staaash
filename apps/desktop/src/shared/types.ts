@@ -5,6 +5,9 @@ import type { Theme } from "@/lib/theme";
 /** two-way, server to computer only, or computer to server only. */
 export type SyncMode = "two-way" | "download" | "upload";
 
+/** The id of the pair that syncs files opened from the web drive. */
+export const OPEN_FILES_PAIR = "open-files";
+
 /** One local folder linked to one server folder. Pairs never overlap. */
 export type SyncPair = {
   id: string;
@@ -20,6 +23,11 @@ export type SyncPair = {
    * path on the server is left out too.
    */
   skipPaths?: string[];
+  /**
+   * The app's own folder for files opened from the web drive. Only those
+   * files sync, and deleting a copy here only closes it.
+   */
+  opened?: boolean;
 };
 
 /** One change to one pair, applied in the main process to the latest pairs. */
@@ -54,6 +62,12 @@ export type Settings = {
   /** Ask before stopping one file from syncing. */
   confirmStopSync: boolean;
   theme: Theme;
+  /** Holds a folder per account for files opened from the web drive; null is the app's own. */
+  openFilesPath: string | null;
+  /** A Change… of openFilesPath that isn't finished yet. */
+  openFilesMove: { from: string; to: string } | null;
+  /** The signed-in account's Files folder on the server, once a file was opened. */
+  filesRootId: string | null;
 };
 
 export type EngineConfig = {
@@ -161,15 +175,42 @@ export type EngineCommand =
   | { type: "resolve-conflict"; id: number; choice: ConflictChoice }
   | { type: "resolve-pair"; pairId: string; choice: "download-again" | "apply" }
   | { type: "trashed"; requestId: number; error: string | null }
+  | (EngineQuestion & { requestId: number })
   /** Finish the action in flight, close the database, then exit. */
   | { type: "stop"; cancelUploads: boolean };
+
+/** Commands the engine answers with an `answer` event. */
+export type EngineQuestion =
+  /** Syncs a file opened from the web drive and answers with its path. */
+  | { type: "open"; fileId: string }
+  /**
+   * Closes opened files last used before `before`, except copies with
+   * changes the server does not have yet. Answers with how many stay open.
+   */
+  | { type: "close-opened"; before: number }
+  | { type: "opened-info" };
 
 /** From the engine to the main process. */
 export type EngineEvent =
   | { type: "status"; status: EngineStatus }
   | { type: "notify"; title: string; body: string }
   | { type: "trash"; requestId: number; path: string }
+  /** Null when the engine failed to answer. */
+  | { type: "answer"; requestId: number; answer: EngineAnswer | null }
   | { type: "signed-out" };
+
+export type OpenAnswer = { path: string } | { error: string };
+
+export type EngineAnswer = OpenAnswer | OpenFilesInfo | number;
+
+/** The folder of files opened from the web drive, for Settings. */
+export type OpenFilesInfo = {
+  folder: string;
+  files: number;
+  bytes: number;
+  /** Copies with changes the server does not have yet. */
+  unsent: number;
+};
 
 /** A server folder, for picking what to sync. */
 export type ServerFolder = {
@@ -243,4 +284,9 @@ export type DesktopApi = {
   checkForUpdates: () => Promise<"found" | "current" | "failed">;
   signOut: () => Promise<void>;
   quit: () => Promise<void>;
+  openFilesInfo: () => Promise<OpenFilesInfo>;
+  showOpenFiles: () => Promise<void>;
+  /** Picks another place for opened files; null when cancelled. */
+  moveOpenFiles: () => Promise<Result | null>;
+  clearOpenFiles: () => Promise<OpenFilesInfo>;
 };

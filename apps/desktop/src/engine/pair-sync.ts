@@ -248,12 +248,56 @@ const order: Record<Action["kind"], number> = {
   "create-remote-folder": 1,
   link: 2,
   forget: 2,
+  close: 2,
   "conflict-copy": 3,
   download: 4,
   upload: 4,
   "keep-mine": 4,
   "trash-local": 5,
   "trash-remote": 5,
+};
+
+/** Where `id` is under `rootId`, or null when it is not under it. */
+export const relUnder = (tree: RemoteTree, rootId: string, id: string) => {
+  const names: string[] = [];
+  for (let item = tree.items.get(id); item;) {
+    names.unshift(item.name);
+    if (item.parentId === rootId) return names.join("/");
+    item = item.parentId ? tree.items.get(item.parentId) : undefined;
+  }
+  return null;
+};
+
+/**
+ * What a pair leaves out. The open files folder keeps only the opened files,
+ * where the server and this computer last had them, and the folders that
+ * hold them, plus conflict copies on their way to the server.
+ */
+export const rulesOf = (
+  pair: SyncPair,
+  tree: RemoteTree,
+  store: Store,
+): ReturnType<typeof leftOutOf> => {
+  if (!pair.opened) return leftOutOf(pair);
+  const ids = new Set(store.openedFiles().map((row) => row.fileId));
+  const kept = new Set<string>();
+  const keep = (rel: string) => {
+    for (let at = rel; at; at = parentRel(at)) kept.add(pathKey(at));
+  };
+  for (const id of ids) {
+    const rel = relUnder(tree, pair.remoteFolderId, id);
+    if (rel) keep(rel);
+  }
+  for (const entry of store.baseEntries(pair.id) as BaseEntry[])
+    if (ids.has(entry.remoteId)) keep(entry.rel);
+  for (const conflict of store.conflicts())
+    if (conflict.pairId === pair.id) keep(conflict.copyRel);
+  const local = (rel: string) => !kept.has(pathKey(rel));
+  return {
+    ids: new Set(),
+    local,
+    remote: (id: string, rel: string) => !ids.has(id) && local(rel),
+  };
 };
 
 /** Brings one pair in line, planning again after each batch of actions. */
@@ -493,6 +537,12 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       store.deleteBase(pair.id, rel);
       return true;
     },
+    close: async (action, rel) => {
+      // Back since the scan, as some apps save: still open.
+      if (await statLocal(pair.localPath, rel)) return;
+      store.closeOpened(pair.id, rel, action.remoteId);
+      return true;
+    },
     "conflict-copy": async (action, rel, full) => {
       const now = await statLocal(pair.localPath, rel);
       if (!now || !sameStat(now, action.local)) return;
@@ -637,6 +687,9 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       const item = remoteFromUpload(file, checksum);
       tree.set(item);
       putBase(rel, local, item, checksum);
+      // A conflict copy, or an edit the server had deleted, is a new file
+      // that stays open like the one it came from.
+      if (pair.opened && !action.replace) store.markOpened(item.id, Date.now());
       finish();
     },
     "keep-mine": async (action, rel, full, sent) => {
@@ -861,7 +914,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
   const unhashable: Excluded[] = [];
   for (let round = 0; round < MAX_ROUNDS && ctx.current(); round += 1) {
     // One set of rules per round, so the scan and the server side agree.
-    const rules = leftOut;
+    const rules = pair.opened ? rulesOf(pair, tree, store) : leftOut;
     let scan;
     try {
       scan = await scanLocal(pair.localPath, ctx.ignore, rules.local);
@@ -908,6 +961,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       ],
       base: store.baseEntries(pair.id) as BaseEntry[],
       allowEmptied,
+      opened: pair.opened,
     });
     if (round === 0) {
       issues.push(...result.issues);

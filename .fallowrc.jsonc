@@ -43,8 +43,8 @@
     "!.agents/**",
   ],
   "ignoreDependencies": ["@staaash/config"],
-  // Installed by the Linux installer workflow.
-  "ignoreBinaries": ["zsyncmake"],
+  // zsyncmake comes with the Linux installer workflow; gdbus with Linux desktops.
+  "ignoreBinaries": ["zsyncmake", "gdbus"],
   // packages/ui components are a vendored component kit: its full API is kept even when
   // the app uses only part of it, and its internals follow upstream.
   "ignoreExports": [

@@ -137,6 +137,7 @@ import {
   type NewItemResult,
 } from "./new-item-row";
 import { canEditText } from "@/src/text-editing";
+import { openOnComputer } from "../open-on-computer";
 import { isLeavingForTrash, useMoveToTrash } from "../trash-moves";
 import { useTransferContext } from "../transfer-context";
 import { useCoarsePointer } from "../use-coarse-pointer";
@@ -1962,6 +1963,12 @@ export function FilesView({
     };
   };
 
+  // Locked files stay in the browser, and phones have no desktop app.
+  const openInApp = (kind: FilesListItem["kind"], data: { id: string }) =>
+    kind === "file" && !locked && !isCoarsePointer
+      ? () => void openOnComputer(data.id)
+      : undefined;
+
   const getActions = (item: FilesListItem) => {
     const targets = getInteractionItems(item.id, item.kind);
     const bulk = targets.length > 1;
@@ -1977,6 +1984,7 @@ export function FilesView({
       open: () => openItem(item.id),
       openLabel: viewable ? "Open" : "Download",
       edit: canEditText(item.data) ? () => openToEdit(item.id) : undefined,
+      openOnComputer: openInApp(item.kind, item.data),
       ...modeActions(item, targets),
       download: pickDownload({
         many: bulk || item.kind === "folder",
@@ -2534,6 +2542,7 @@ export function FilesView({
               else startTransition(() => void refresh());
             },
           }}
+          openOnComputer={(file) => openInApp("file", file)}
           actions={(file) => [
             ...(locked
               ? []

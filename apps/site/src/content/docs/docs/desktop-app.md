@@ -52,6 +52,28 @@ The app starts in the tray when you log in. On Hyprland, add `exec-once = staaas
 
 **Theme**, under **General**, picks **System**, **Light** or **Dark** for the app. The drive window follows the theme set in your account instead. **Files at once**, under **Speed**, sets how many files upload and download at the same time, from 1 to 20. The default is 4. Files up to 10 MB upload four times as many at once, up to 32. More helps with many small files and uses more memory.
 
+## Open files from the drive
+
+:::note[Coming in v2.2.0]
+Opening files from the drive is not in a stable release yet.
+:::
+
+In the drive, choose **Open on this computer** from a file's **⋯** menu, or click it at the top of an open file. The file opens in the program your computer uses for that type, and every save syncs back to the drive. The first time, the browser asks to open Staaash Desktop. The desktop app must be signed in to the same account.
+
+- If a two-way synced folder holds the file, that copy opens. The app syncs it first if the drive has a newer version.
+- If an upload-only folder holds the file and its copy matches the drive, that copy opens.
+- Otherwise the app syncs the file into its **open files** folder, inside the same folders it has in the drive, such as `Work/Q4/report.docx`. Only files you opened sync there.
+- Each save goes up as the file's new content, and the drive keeps the one before as an [older version](/docs/using-the-drive/#older-versions).
+- If the file changed in the drive and on this computer, both are kept, as in synced folders. Your copy gets a name with this computer's name in it, and the drive's version keeps the real name.
+- A rename or move in the drive moves the copy too. If the file is deleted in the drive, the copy goes to your computer's trash, unless you changed it. Then your version goes back up as a new file.
+- Deleting a copy from the open files folder only closes it. The file stays in the drive.
+- Renaming or moving a copy inside the open files folder takes it out of sync. The file in the drive doesn't change. Rename files in the drive instead.
+- Big files take a while to download. The app says so, and the file opens when it's here.
+
+Files in Locked, and programs and scripts such as `.exe` and `.sh` files, don't open this way. Phones don't have the button. While sync is paused, files don't open.
+
+Under **Opened from the drive** in Settings, **Show** opens the folder, and **Change…** moves it, with the copies in it, into a new `Staaash open files` folder inside the folder you pick. **Clear now** moves copies whose changes are all in the drive to your computer's trash. The app does the same by itself a week after a copy was last opened or saved. It never removes a copy with changes the drive doesn't have yet. On Windows, a copy another program has open may stay until that program closes it. Signing out also moves copies whose changes are all in the drive to the trash. The rest stay, and their changes go up when you sign in to the same account again.
+
 ## Updates
 
 On Windows and Linux, the app downloads new versions by itself. It installs one when you quit the app, or right away when you press **Restart to update**. On macOS, the app tells you a new version exists, and **Download** opens its release page.

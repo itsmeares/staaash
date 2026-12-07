@@ -50,6 +50,7 @@ import type {
   Issue,
   WaitingFile,
 } from "../shared/types";
+import { OPEN_FILES_PAIR } from "../shared/types";
 import { PauseButton } from "./pause";
 import type { Page } from "./shell";
 import { desktop } from "./state";
@@ -734,6 +735,7 @@ export function ActivityPage({
     const label = state.settings.pairs.find(
       (pair) => pair.id === pairId,
     )?.remoteLabel;
+    if (pairId === OPEN_FILES_PAIR) return "Opened from the drive";
     return label === "Your whole drive" ? "Your drive" : (label ?? "");
   };
   const stopSync = useStopSync(state.settings.confirmStopSync);

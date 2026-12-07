@@ -51,7 +51,9 @@ export type Action =
   | { kind: "trash-remote"; rel: string; remote: RemoteItem }
   /** Both sides agree; record it without moving bytes. */
   | { kind: "link"; rel: string; local: LocalFile; remote: RemoteItem }
-  | { kind: "forget"; rel: string };
+  | { kind: "forget"; rel: string }
+  /** An opened file's copy was deleted here: stop syncing it. */
+  | { kind: "close"; rel: string; remoteId: string };
 
 /**
  * A path sync leaves alone this pass: an ignored name, a link, something
@@ -80,6 +82,8 @@ export type PlanInput = {
   base: BaseEntry[];
   /** Set once the person said an emptied side is what they meant. */
   allowEmptied?: boolean;
+  /** The folder of files opened from the web drive: nothing here deletes on the server. */
+  opened?: boolean;
 };
 
 export type Plan = {
@@ -127,6 +131,7 @@ export const dirtyFolders = (
 /** Both sides and the base, indexed the ways the planner looks them up. */
 type View = {
   mode: SyncMode;
+  opened: boolean;
   local: Map<string, LocalFile>;
   remote: Map<string, ScopedItem>;
   base: Map<string, BaseEntry>;
@@ -167,6 +172,7 @@ const view = (input: PlanInput): View => {
     );
   return {
     mode: input.mode,
+    opened: input.opened ?? false,
     local: new Map(input.local.map((entry) => [pathKey(entry.rel), entry])),
     remote: new Map(input.remote.map((each) => [pathKey(each.rel), each])),
     base,
@@ -218,7 +224,7 @@ const stillHere = (v: View, previous: BaseEntry) =>
  * small folder on purpose is normal; emptying a big one needs a yes.
  */
 const holdFor = (input: PlanInput): Hold | null => {
-  if (input.allowEmptied) return null;
+  if (input.allowEmptied || input.opened) return null;
   const files = input.base.filter((entry) => entry.type === "file").length;
   if (files < EMPTIED_HOLD_FILES) return null;
   if (input.local.length === 0 && input.mode === "two-way") {
@@ -371,6 +377,10 @@ const folderOnlyThere = (
   dirty: Set<string>,
 ): Decision => {
   if (!there) return { action: null };
+  // Deleting opened copies closes them; the files inside close one by one.
+  if (v.opened && previous && !stillHere(v, previous)) {
+    return { action: { kind: "forget", rel } };
+  }
   // Upload-only works like a backup: nothing is deleted on the server.
   if (
     previous &&
@@ -503,6 +513,14 @@ const fileOnlyThere = (
 ): Action | null => {
   const unchanged =
     previous?.remoteId === there.item.id && sameOnServer(previous, there.item);
+  // An opened copy deleted here closes, even when the drive changed since.
+  if (
+    v.opened &&
+    previous?.remoteId === there.item.id &&
+    !stillHere(v, previous)
+  ) {
+    return { kind: "close", rel, remoteId: there.item.id };
+  }
   if (v.mode === "download" || (v.mode === "two-way" && !unchanged)) {
     return {
       kind: "download",
