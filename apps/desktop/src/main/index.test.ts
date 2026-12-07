@@ -661,6 +661,18 @@ it("won't move opened files from a place that is unplugged", async () => {
   expect(mocks.openPath).not.toHaveBeenCalled();
 });
 
+it("makes a picked place's account folder without making the place again", async () => {
+  const fs = await import("node:fs/promises");
+  await invoke<Promise<unknown>>("move-open-files");
+  mocks.exists.mockReturnValue(true);
+  vi.mocked(fs.mkdir).mockClear();
+  await invoke<Promise<void>>("show-open-files");
+  expect(vi.mocked(fs.mkdir)).toHaveBeenCalledWith(
+    expect.stringMatching(/^\/elsewhere\/Staaash open files\/[^/]+$/),
+    { recursive: false },
+  );
+});
+
 it("won't move opened files from a place that goes missing while picking", async () => {
   const fs = await import("node:fs/promises");
   await invoke<Promise<unknown>>("move-open-files");

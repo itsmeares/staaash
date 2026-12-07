@@ -373,7 +373,7 @@ const ensureOpenFiles = async () => {
   if (!token || !settings.serverUrl) throw new Error("Sign in first.");
   const problem = await serial(openFilesProblem);
   if (problem) throw new Error(problem);
-  await mkdir(openFilesDir(), { recursive: true });
+  await makeAccountFolder();
   if (settings.filesRootId) return;
   const revision = accountRevision;
   const { folders } = await createApi(settings.serverUrl, token).folders();
@@ -765,7 +765,7 @@ const showOpenFiles = async () => {
   try {
     const missing = placeMissing();
     if (missing) throw new Error(missing);
-    await mkdir(openFilesDir(), { recursive: true });
+    await makeAccountFolder();
     const failed = await shell.openPath(openFilesDir());
     if (failed) throw new Error(failed);
   } catch (error) {
@@ -851,6 +851,17 @@ const openFilesProblem = async () => {
   }
   return placeMissing();
 };
+
+/**
+ * Only the app's own place is made with its parents: a picked place that
+ * vanished after the check fails here instead of being made again.
+ */
+const makeAccountFolder = () =>
+  mkdir(openFilesDir(), { recursive: !settings.openFilesPath }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    },
+  );
 
 /**
  * A place picked on a drive that is unplugged: a new folder there would read
