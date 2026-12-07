@@ -164,6 +164,53 @@ const seedVersions = (state: State) => {
   );
 };
 
+const sampleKeys = (scenario: Scenario) =>
+  new Map<string, KeyView[]>([
+    [
+      "owner",
+      [
+        {
+          id: "key-claude",
+          name: "Claude Code",
+          use: "ai",
+          readOnly: false,
+          folder: { id: "folder-trips", name: "Trips" },
+          lastUsedAt: timestamp,
+          expiresAt: "2027-01-27T12:00:00.000Z",
+          createdAt: timestamp,
+        },
+        {
+          id: "key-backup",
+          name: "Nightly backup",
+          use: "script",
+          readOnly: true,
+          folder: null,
+          lastUsedAt: timestamp,
+          expiresAt: null,
+          createdAt: timestamp,
+        },
+      ],
+    ],
+    [
+      "member",
+      // Turned off in the removal sample, so its keys are gone.
+      scenario === "removal"
+        ? []
+        : [
+            {
+              id: "key-webui",
+              name: "Open WebUI",
+              use: "ai",
+              readOnly: true,
+              folder: null,
+              lastUsedAt: null,
+              expiresAt: "2027-02-25T12:00:00.000Z",
+              createdAt: timestamp,
+            },
+          ],
+    ],
+  ]);
+
 export function createState(scenario: Scenario = "owner") {
   const demo = scenario === "demo";
   const people = demo
@@ -261,51 +308,7 @@ export function createState(scenario: Scenario = "owner") {
     signedOut: new Set<string>(
       scenario === "removal" ? ["admin", "member"] : [],
     ),
-    keys: new Map<string, KeyView[]>([
-      [
-        "owner",
-        [
-          {
-            id: "key-claude",
-            name: "Claude Code",
-            use: "ai",
-            readOnly: false,
-            folder: { id: "folder-trips", name: "Trips" },
-            lastUsedAt: timestamp,
-            expiresAt: "2027-01-27T12:00:00.000Z",
-            createdAt: timestamp,
-          },
-          {
-            id: "key-backup",
-            name: "Nightly backup",
-            use: "script",
-            readOnly: true,
-            folder: null,
-            lastUsedAt: timestamp,
-            expiresAt: null,
-            createdAt: timestamp,
-          },
-        ],
-      ],
-      [
-        "member",
-        // Turned off in the removal sample, so its keys are gone.
-        scenario === "removal"
-          ? []
-          : [
-              {
-                id: "key-webui",
-                name: "Open WebUI",
-                use: "ai",
-                readOnly: true,
-                folder: null,
-                lastUsedAt: null,
-                expiresAt: "2027-02-25T12:00:00.000Z",
-                createdAt: timestamp,
-              },
-            ],
-      ],
-    ]),
+    keys: sampleKeys(scenario),
     settings: {
       ...plain(settingsSchema.parse(SETTINGS_DEFAULTS)),
       id: "singleton",
