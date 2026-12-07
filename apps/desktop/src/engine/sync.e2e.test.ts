@@ -31,6 +31,7 @@ import type {
   SyncMode,
   SyncPair,
 } from "../shared/types";
+import { OPEN_FILES_PAIR } from "../shared/types";
 import { SyncEngine } from "./engine";
 import { lanes } from "./transfer";
 
@@ -368,18 +369,16 @@ describe.skipIf(!origin)("sync against a real server", () => {
   describe("files opened from the web drive", () => {
     const setUp = async (extraPairs: SyncPair[] = []) => {
       const r = await rig();
+      const pair: SyncPair = {
+        id: OPEN_FILES_PAIR,
+        localPath: r.local,
+        remoteFolderId: r.folderId,
+        remoteLabel: "Open files",
+        mode: "two-way",
+        opened: true,
+      };
       await r.configure({
-        pairs: [
-          {
-            id: "pair",
-            localPath: r.local,
-            remoteFolderId: r.folderId,
-            remoteLabel: "Open files",
-            mode: "two-way",
-            opened: true,
-          },
-          ...extraPairs,
-        ],
+        pairs: [pair, ...extraPairs],
       });
       const a = await server.createFolder("A", r.folderId);
       const b = await server.createFolder("B", a);
@@ -389,6 +388,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       const remote = await r.remote();
       return {
         r,
+        pair,
         a,
         b,
         report: remote.get("A/B/report.txt")!.id,
@@ -548,6 +548,21 @@ describe.skipIf(!origin)("sync against a real server", () => {
       );
       expect((await r.remote()).get("A/B/report.txt")?.contentChecksum).toBe(
         sha("v2"),
+      );
+    });
+
+    it("keeps its records while left out, as during a move of its folder", async () => {
+      const { r, pair, report } = await setUp();
+      await r.engine.open(report);
+      await r.configure({ pairs: [] });
+      await r.configure({ pairs: [pair] });
+      await writeOld(r.at("A/B/report.txt"), "v2");
+      await r.sync();
+      expect((await r.remote()).get("A/B/report.txt")?.contentChecksum).toBe(
+        sha("v2"),
+      );
+      expect(Object.keys(await tree(r.local))).not.toContainEqual(
+        expect.stringContaining("conflict"),
       );
     });
 

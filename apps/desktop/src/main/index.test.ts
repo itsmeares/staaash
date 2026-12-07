@@ -34,6 +34,7 @@ vi.mock("node:fs/promises", () => ({
   rm: vi.fn(),
   rmdir: vi.fn(async () => {}),
   cp: vi.fn(async () => {}),
+  stat: vi.fn(async () => ({ size: 1, mtimeMs: 1 })),
   readdir: vi.fn(async () => ["sync.db", "sync.log"]),
 }));
 vi.mock("electron", () => ({
@@ -134,6 +135,9 @@ beforeEach(async () => {
   mocks.answers = {};
   mocks.exists.mockReset().mockReturnValue(false);
   const fs = await import("node:fs/promises");
+  vi.mocked(fs.readdir)
+    .mockReset()
+    .mockResolvedValue(["sync.db", "sync.log"] as never);
   vi.mocked(fs.readFile).mockImplementation(async () => {
     throw Object.assign(new Error("missing"), { code: "ENOENT" });
   });
@@ -519,9 +523,13 @@ it("moves every account's folder back when one can't move", async () => {
   expect(state().settings.openFilesMove).toBeNull();
 });
 
+const oneFile = [{ isFile: () => true, name: "x.docx", parentPath: "/a" }];
+
 it("copies across disks under a temporary name, so a crash never leaves half a folder", async () => {
   const fs = await import("node:fs/promises");
-  vi.mocked(fs.readdir).mockResolvedValueOnce(["a"] as never);
+  vi.mocked(fs.readdir)
+    .mockResolvedValueOnce(["a"] as never)
+    .mockResolvedValue(oneFile as never);
   vi.mocked(fs.rename).mockRejectedValueOnce(
     Object.assign(new Error("other disk"), { code: "EXDEV" }),
   );
@@ -538,6 +546,29 @@ it("copies across disks under a temporary name, so a crash never leaves half a f
     "/elsewhere/Staaash open files/a",
   ]);
   expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
+});
+
+it("keeps the old folder when a file is saved while it copies", async () => {
+  const fs = await import("node:fs/promises");
+  const { shell } = await import("electron");
+  vi.mocked(fs.readdir)
+    .mockResolvedValueOnce(["a"] as never)
+    .mockResolvedValue(oneFile as never);
+  vi.mocked(fs.rename).mockRejectedValueOnce(
+    Object.assign(new Error("other disk"), { code: "EXDEV" }),
+  );
+  vi.mocked(fs.stat)
+    .mockResolvedValueOnce({ size: 1, mtimeMs: 1 } as never)
+    .mockResolvedValueOnce({ size: 2, mtimeMs: 2 } as never);
+  const result =
+    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  expect(result.error).toMatch(/changed while it was moving/);
+  expect(vi.mocked(shell.trashItem)).not.toHaveBeenCalled();
+  expect(vi.mocked(fs.rm)).toHaveBeenCalledWith(
+    "/elsewhere/Staaash open files/a.moving",
+    { recursive: true, force: true },
+  );
+  expect(state().settings.openFilesPath).toBeNull();
 });
 
 it("finishes a move it couldn't undo before opening the next file", async () => {

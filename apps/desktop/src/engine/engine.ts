@@ -16,6 +16,7 @@ import type {
   SyncPair,
 } from "../shared/types";
 import { clampFilesAtOnce } from "../shared/files-at-once";
+import { OPEN_FILES_PAIR } from "../shared/types";
 import type { Api } from "./api";
 import { ApiError, SignedOutError, createApi, fetchVersion } from "./api";
 import type { LocalEntry } from "./local";
@@ -244,7 +245,9 @@ export class SyncEngine {
       await this.watchPairs();
     }
     // Also after a restart, so a pair removed while stopped is forgotten.
-    const kept = config.pairs.map((pair) => pair.id);
+    // Opened files' records go only with the account: the app leaves their
+    // pair out while it moves their folder.
+    const kept = [...config.pairs.map((pair) => pair.id), OPEN_FILES_PAIR];
     await this.exclusive(() => {
       if (this.config !== config) return;
       this.store.forgetPairsExcept(kept);

@@ -10,6 +10,7 @@ import {
   rename,
   rm,
   rmdir,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -771,6 +772,21 @@ const showOpenFiles = async () => {
 };
 
 /** A rename, or on another disk a copy and the old one to the trash. */
+/** Each file's size and change time, to tell whether a folder changed. */
+const fingerprint = async (folder: string) => {
+  const files = (
+    await readdir(folder, { recursive: true, withFileTypes: true })
+  ).filter((entry) => entry.isFile());
+  const lines = await Promise.all(
+    files.map(async (entry) => {
+      const file = path.join(entry.parentPath, entry.name);
+      const { size, mtimeMs } = await stat(file);
+      return `${file} ${size} ${mtimeMs}`;
+    }),
+  );
+  return lines.sort().join("\n");
+};
+
 const moveFolder = async (from: string, to: string) => {
   try {
     await rename(from, to);
@@ -782,7 +798,11 @@ const moveFolder = async (from: string, to: string) => {
   const part = `${to}${MOVING}`;
   try {
     await rm(part, { recursive: true, force: true });
+    const before = await fingerprint(from);
     await cp(from, part, { recursive: true, preserveTimestamps: true });
+    // A save during the copy would otherwise go to the trash with `from`.
+    if ((await fingerprint(from)) !== before)
+      throw new Error("A file changed while it was moving. Try again.");
     await rename(part, to);
   } catch (error) {
     await rm(part, { recursive: true, force: true });
