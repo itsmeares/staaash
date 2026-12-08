@@ -133,6 +133,14 @@ const sameOrigin = createMiddleware(async (c, next) => {
   await next();
 });
 
+// The Lax session cookie stops other sites, but an app on the same domain or
+// IP still counts as same-site. Without this it could frame a signed-in drive
+// and trick the user into clicks.
+const noFraming = createMiddleware(async (c, next) => {
+  await next();
+  c.header("x-frame-options", "SAMEORIGIN");
+});
+
 /**
  * A signed-in, onboarded user. A browser opening a file link while signed out
  * goes to sign-in and comes back; API callers get 401.
@@ -338,6 +346,7 @@ export const createApp = () => {
   app.onError(onError);
   // Lets the journal tag changes with the device that asked for them.
   app.use(contextStorage());
+  app.use(noFraming);
   app.notFound(() =>
     Response.json({ error: "Not found.", code: "NOT_FOUND" }, { status: 404 }),
   );

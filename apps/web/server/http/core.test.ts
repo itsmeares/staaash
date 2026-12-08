@@ -135,6 +135,14 @@ describe("http core", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("1");
   });
+
+  it.each(["/api/auth/token", "/api/busy", "/missing"])(
+    "lets only the drive itself frame %s",
+    async (path) => {
+      const response = await app.request(path);
+      expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    },
+  );
 });
 
 describe("API keys", () => {
