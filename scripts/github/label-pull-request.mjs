@@ -1,5 +1,5 @@
-// Runs in pull_request_target with a write token. It reads the PR from the
-// event payload and never runs code from the PR.
+// Runs on pull_request. A PR from a fork gets a read-only token, so it only
+// has its title checked; PRs from this repository are labeled too.
 import { readFile } from "node:fs/promises";
 
 import {
@@ -37,28 +37,34 @@ const kind = changeKind({
   security: false,
   bot: pull.user.type === "Bot",
 });
-const label = PULL_REQUEST_LABELS[kind === "security" ? "maint" : kind];
+const label = PULL_REQUEST_LABELS[kind];
 const ours = new Set(
-  Object.values(PULL_REQUEST_LABELS).map(({ name }) => name),
+  Object.values(PULL_REQUEST_LABELS)
+    .map(({ name }) => name)
+    .filter((name) => name !== PULL_REQUEST_LABELS.security.name),
 );
 
-const name = encodeURIComponent(label.name);
-const { color, description } = label;
-if (
-  (await github("PATCH", `/labels/${name}`, { color, description })).status ===
-  404
-)
-  // 422: another PR's run created it a moment ago.
-  await github("POST", "/labels", label, [422]);
+if (pull.head.repo?.full_name === GITHUB_REPOSITORY) {
+  const name = encodeURIComponent(label.name);
+  const { color, description } = label;
+  if (
+    (await github("PATCH", `/labels/${name}`, { color, description }))
+      .status === 404
+  )
+    // 422: another PR's run created it a moment ago.
+    await github("POST", "/labels", label, [422]);
 
-for (const { name: old } of pull.labels)
-  if (ours.has(old) && old !== label.name)
-    await github(
-      "DELETE",
-      `/issues/${pull.number}/labels/${encodeURIComponent(old)}`,
-    );
-await github("POST", `/issues/${pull.number}/labels`, { labels: [label.name] });
-console.log(`Labeled #${pull.number} "${label.name}".`);
+  for (const { name: old } of pull.labels)
+    if (ours.has(old) && old !== label.name)
+      await github(
+        "DELETE",
+        `/issues/${pull.number}/labels/${encodeURIComponent(old)}`,
+      );
+  await github("POST", `/issues/${pull.number}/labels`, {
+    labels: [label.name],
+  });
+  console.log(`Labeled #${pull.number} "${label.name}".`);
+}
 
 if (!hasChangeType(pull.title)) {
   console.log(

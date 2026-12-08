@@ -56,7 +56,9 @@ export const changeKind = (change: {
   bot: boolean;
 }): Kind => {
   const { type, area } = parseTitle(change.title);
-  if (change.security) return "security";
+  // A hand-added label also covers fixes whose title does not say security.
+  if (change.security || (type === "fix" && area === "security"))
+    return "security";
   if (change.bot) return "deps";
   if (
     (type === "feat" || type === "perf" || type === "fix" || type === "docs") &&
@@ -67,13 +69,18 @@ export const changeKind = (change: {
 };
 
 /**
- * The label each kind of PR gets. People add `security` themselves, so the
- * workflow never sets or removes it.
+ * The label each kind of PR gets. The workflow never removes `security`, so a
+ * hand-added one stays when the title says something else.
  */
 export const PULL_REQUEST_LABELS: Record<
-  Exclude<Kind, "security">,
+  Kind,
   { name: string; color: string; description: string }
 > = {
+  security: {
+    name: "security",
+    color: "bf3989",
+    description: "Fixes a security issue",
+  },
   feat: {
     name: "enhancement",
     color: "d5ac76",

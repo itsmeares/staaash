@@ -6,15 +6,17 @@ import {
   hasChangeType,
 } from "../src/change-kind";
 
-const label = (title: string, bot = false) => {
-  const kind = changeKind({ title, security: false, bot });
-  return kind === "security" ? null : PULL_REQUEST_LABELS[kind].name;
-};
+const label = (title: string, bot = false) =>
+  PULL_REQUEST_LABELS[changeKind({ title, security: false, bot })].name;
 
 describe("pull request labels", () => {
   it("labels a PR the way the release notes sort it", () => {
     expect(label("feat(desktop): pick an update channel")).toBe("enhancement");
     expect(label("fix(files): keep uploads after restart")).toBe("bug");
+    expect(label("fix(security): harden public share content")).toBe(
+      "security",
+    );
+    expect(label("docs(security): explain reporting")).toBe("documentation");
     expect(label("perf: turn off PostgreSQL JIT")).toBe("performance");
     expect(label("docs: new README")).toBe("documentation");
     expect(label("fix(deps): update hono", true)).toBe("dependencies");

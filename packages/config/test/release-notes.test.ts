@@ -109,6 +109,16 @@ describe("release notes", () => {
     );
   });
 
+  it("files a security fix under Security even without the label", () => {
+    const body = notes([
+      change("fix(security): stop other apps framing the drive"),
+    ]);
+
+    expect(section(body, "## 🔒 Security")).toContain(
+      "Stop other apps framing the drive",
+    );
+  });
+
   it("folds long fix lists but keeps every new feature in view", () => {
     const body = notes([
       ...Array.from({ length: 16 }, (_, index) => change(`fix: fix ${index}`)),
