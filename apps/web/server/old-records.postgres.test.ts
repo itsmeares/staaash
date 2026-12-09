@@ -106,8 +106,20 @@ it("keeps the newest restore checks and live workers", async () => {
   const live = randomUUID();
   await db.workerInstance.createMany({
     data: [
-      { id: gone, hostname: "old", pid: 1, status: "stopped", lastHeartbeatAt: daysAgo(31) },
-      { id: live, hostname: "new", pid: 2, status: "running", lastHeartbeatAt: now },
+      {
+        id: gone,
+        hostname: "old",
+        pid: 1,
+        status: "stopped",
+        lastHeartbeatAt: daysAgo(31),
+      },
+      {
+        id: live,
+        hostname: "new",
+        pid: 2,
+        status: "running",
+        lastHeartbeatAt: now,
+      },
     ],
   });
 
