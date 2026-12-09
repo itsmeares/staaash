@@ -1099,16 +1099,18 @@ export const pruneFinishedJobs = async (
      WHERE status IN ('succeeded', 'cancelled')
      ORDER BY kind, "updatedAt" DESC, id DESC`;
   const keep = newest.map((row) => row.id);
+  const prunable = Prisma.sql`
+    ((status = 'succeeded' AND "updatedAt" < ${daysAgo(SUCCEEDED_JOB_RETENTION_DAYS)})
+      OR (status = 'cancelled' AND "updatedAt" < ${daysAgo(CANCELLED_JOB_RETENTION_DAYS)}))
+    AND NOT (id = ANY(${keep}::text[]))`;
   let total = 0;
   // Batches keep the first run on a years-old install from holding one huge delete.
   for (;;) {
+    // The outer check runs again on a row a retry just changed, so a run
+    // requeued mid-batch is not deleted.
     const count = await db.$executeRaw`
-      DELETE FROM "BackgroundJob" WHERE id IN (
-        SELECT id FROM "BackgroundJob"
-         WHERE ((status = 'succeeded' AND "updatedAt" < ${daysAgo(SUCCEEDED_JOB_RETENTION_DAYS)})
-             OR (status = 'cancelled' AND "updatedAt" < ${daysAgo(CANCELLED_JOB_RETENTION_DAYS)}))
-           AND NOT (id = ANY(${keep}::text[]))
-         LIMIT ${JOB_PRUNE_BATCH})`;
+      DELETE FROM "BackgroundJob" WHERE ${prunable} AND id IN (
+        SELECT id FROM "BackgroundJob" WHERE ${prunable} LIMIT ${JOB_PRUNE_BATCH})`;
     total += count;
     if (count < JOB_PRUNE_BATCH) return total;
   }

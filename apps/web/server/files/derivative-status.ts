@@ -23,7 +23,7 @@ export async function getPrivatePreviewStatus(
           dedupeKey: buildDerivativeDedupeKey(fileId, kind, profile),
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { id: true, status: true },
+        select: { id: true, status: true, createdAt: true },
       }),
       db.mediaDerivative.findUnique({
         where: {
@@ -52,7 +52,11 @@ export async function getPrivatePreviewStatus(
   };
 }
 
-type PreviewRecord = { status: string; generationJobId: string | null };
+type PreviewRecord = {
+  status: string;
+  generatedAt: Date | null;
+  generationJobId: string | null;
+};
 const isUnfinished = (preview: PreviewRecord) =>
   ["queued", "processing"].includes(preview.status);
 function runningStatus(jobId: string, preview: PreviewRecord) {
@@ -61,9 +65,15 @@ function runningStatus(jobId: string, preview: PreviewRecord) {
   return preview.status === "ready" ? "ready" : "processing";
 }
 function resolveStatus(
-  job: { id: string; status: string } | null,
+  latest: { id: string; status: string; createdAt: Date } | null,
   preview: PreviewRecord,
 ) {
+  // A run from before the published preview is history; it must not mark a
+  // working preview failed once the newer successful run is pruned.
+  const job =
+    latest && preview.generatedAt && latest.createdAt < preview.generatedAt
+      ? null
+      : latest;
   if (job?.status === "running") return runningStatus(job.id, preview);
   // Old finished runs get pruned, so a missing job means none is running.
   if (!job || job.status === "cancelled" || job.status === "succeeded") {

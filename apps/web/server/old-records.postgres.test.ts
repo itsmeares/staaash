@@ -2,6 +2,13 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
 import { getPrisma } from "@staaash/db/client";
 import { pruneOldRecords } from "../../worker/src/handlers/staging-cleanup.js";
+import { MEDIA_DERIVATIVE_GENERATE_JOB_KIND } from "@staaash/db/jobs";
+import {
+  buildDerivativeDedupeKey,
+  DERIVATIVE_KIND_PREVIEW,
+  DERIVATIVE_PROFILE_OF,
+} from "@staaash/db/media-derivatives";
+import { getPrivatePreviewStatus } from "./files/derivative-status";
 
 const db = getPrisma();
 const DAY = 86_400_000;
@@ -140,4 +147,51 @@ it("keeps the newest restore checks and live workers", async () => {
       })
     ).map((worker) => worker.id),
   ).toEqual([live]);
+});
+
+it("keeps a working preview ready after its successful run is pruned", async () => {
+  const id = randomUUID();
+  await db.user.create({
+    data: { id, email: `${id}@old-records.test`, storageId: id },
+  });
+  const file = await db.file.create({
+    data: {
+      ownerUserId: id,
+      originalName: "clip.mp4",
+      storageKey: `files/${id}/clip.mp4`,
+      mimeType: "video/mp4",
+      sizeBytes: 1n,
+    },
+  });
+  const profile = DERIVATIVE_PROFILE_OF[DERIVATIVE_KIND_PREVIEW];
+  const dedupeKey = buildDerivativeDedupeKey(
+    file.id,
+    DERIVATIVE_KIND_PREVIEW,
+    profile,
+  );
+  const job = (status: "dead" | "queued", createdAt: Date) =>
+    db.backgroundJob.create({
+      data: {
+        kind: MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
+        status,
+        dedupeKey,
+        payloadJson: {},
+        createdAt,
+      },
+    });
+  // The first try gave up; a regenerate worked, and its run is gone.
+  await job("dead", daysAgo(10));
+  await db.mediaDerivative.create({
+    data: {
+      fileId: file.id,
+      kind: DERIVATIVE_KIND_PREVIEW,
+      profile,
+      status: "ready",
+      generatedAt: daysAgo(9),
+    },
+  });
+  expect((await getPrivatePreviewStatus(file.id)).status).toBe("ready");
+
+  await job("queued", now);
+  expect((await getPrivatePreviewStatus(file.id)).status).toBe("queued");
 });
