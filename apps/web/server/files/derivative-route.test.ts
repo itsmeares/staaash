@@ -151,7 +151,7 @@ describe("private media derivative routes", () => {
         dedupeKey: "media.derivative.generate:file-1:preview:preview-1080p",
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, status: true },
+      select: { id: true, status: true, createdAt: true },
     });
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Array), {
       isolationLevel: "RepeatableRead",
