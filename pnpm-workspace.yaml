@@ -19,6 +19,8 @@ overrides:
   ip-address: 10.7.7
   mysql2: 3.26.1
   postcss: 8.5.34
+  # electron-builder 26 and node-gyp 12 still ask for tar 7; its security fixes are in 8 only.
+  tar: 8.1.5
   valibot: 1.6.0
   # Same vite-plus-core version that the vite-plus catalog version depends on.
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.0
