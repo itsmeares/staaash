@@ -171,6 +171,11 @@ const createSessionClient = (sessions: TestUploadSession[]) => {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     deviceAuthCode: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    session: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    restoreReconciliationRun: { findFirst: vi.fn().mockResolvedValue(null) },
+    workerInstance: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     uploadSession: { findMany, updateMany, deleteMany },
     uploadChunk: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
   };

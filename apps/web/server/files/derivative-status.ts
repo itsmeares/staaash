@@ -64,9 +64,9 @@ function resolveStatus(
   job: { id: string; status: string } | null,
   preview: PreviewRecord,
 ) {
-  if (!job) return preview.status;
-  if (job.status === "running") return runningStatus(job.id, preview);
-  if (job.status === "cancelled" || job.status === "succeeded") {
+  if (job?.status === "running") return runningStatus(job.id, preview);
+  // Old finished runs get pruned, so a missing job means none is running.
+  if (!job || job.status === "cancelled" || job.status === "succeeded") {
     return isUnfinished(preview) ? "stale" : preview.status;
   }
   const states: Record<string, string> = {

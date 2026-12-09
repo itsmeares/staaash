@@ -1,7 +1,7 @@
 import path from "node:path";
 import { access, lstat, opendir, rm } from "node:fs/promises";
 
-import type { BackgroundJobRecord } from "@staaash/db/jobs";
+import { pruneFinishedJobs, type BackgroundJobRecord } from "@staaash/db/jobs";
 import { resolveUploadStagingRetentionHours } from "@staaash/config";
 import { getPrisma } from "@staaash/db/client";
 import { pruneStorageChanges } from "@staaash/db/storage-changes";
@@ -519,6 +519,49 @@ const deleteRetainedTerminalSessions = async ({
   }
 };
 
+const RESTORE_RUNS_KEPT = 20;
+const WORKER_ROWS_KEPT_DAYS = 30;
+
+/**
+ * Records that only describe the past. The sync change log keeps 90 days;
+ * sign-in codes, invite links and sign-ins go once they no longer work.
+ */
+// fallow-ignore-next-line unused-export
+export const pruneOldRecords = async (now = new Date()) => {
+  const db = getPrisma();
+  await pruneStorageChanges(db, now);
+  await db.deviceAuthCode.deleteMany({ where: { expiresAt: { lt: now } } });
+  await pruneFinishedJobs(db, now);
+  // A device's app window has its own session; deleting the device would end it.
+  await db.session.deleteMany({
+    where: {
+      OR: [{ revokedAt: { not: null } }, { expiresAt: { lt: now } }],
+      webSessions: { none: { revokedAt: null, expiresAt: { gt: now } } },
+    },
+  });
+  // The admin page lists at most this many restore checks.
+  const oldestShown = await db.restoreReconciliationRun.findFirst({
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: RESTORE_RUNS_KEPT - 1,
+    select: { createdAt: true },
+  });
+  if (oldestShown) {
+    await db.restoreReconciliationRun.deleteMany({
+      where: {
+        createdAt: { lt: oldestShown.createdAt },
+        status: { in: ["succeeded", "failed"] },
+      },
+    });
+  }
+  await db.workerInstance.deleteMany({
+    where: {
+      lastHeartbeatAt: {
+        lt: new Date(now.getTime() - WORKER_ROWS_KEPT_DAYS * 86_400_000),
+      },
+    },
+  });
+};
+
 // fallow-ignore-next-line unused-export
 export const cleanupUploadSessionLifecycle = async ({
   client,
@@ -653,13 +696,9 @@ export const handleStagingCleanup = async (
   });
   if (stagingSettings.warning) warnings.unshift(stagingSettings.warning);
   try {
-    // The sync change log keeps 90 days; sign-in codes and invite links go once expired.
-    await pruneStorageChanges(getPrisma());
-    await getPrisma().deviceAuthCode.deleteMany({
-      where: { expiresAt: { lt: new Date() } },
-    });
+    await pruneOldRecords();
   } catch (error) {
-    warnings.push(`sync records: ${errorMessage(error)}`);
+    warnings.push(`old records: ${errorMessage(error)}`);
   }
   if (warnings.length > 0) {
     await context?.emitEvent(
