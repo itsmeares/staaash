@@ -113,6 +113,7 @@ export type WorkerInstanceRecord = {
 };
 
 type BackgroundJobStatusGroup = {
+  kind: string;
   status: BackgroundJobStatus;
   _count: { status: number };
 };
@@ -607,6 +608,37 @@ export const renewBackgroundJobLease = async ({
   return leaseExpiresAt;
 };
 
+// A worker can only finish the run it still holds.
+const finishJob = async (
+  client: BackgroundJobClient,
+  jobId: string,
+  workerId: string | undefined,
+  now: Date,
+  data: {
+    status: "succeeded" | "failed";
+    lastError: string | null;
+    errorCode: string | null;
+  },
+) => {
+  const result = await client.backgroundJob.updateMany({
+    where: workerId
+      ? { id: jobId, status: "running", lockedBy: workerId }
+      : { id: jobId },
+    data: {
+      ...data,
+      lockedAt: null,
+      lockedBy: null,
+      leaseExpiresAt: null,
+      completedAt: now,
+    },
+  });
+  if (result.count !== 1) {
+    throw new Error(
+      `Background job ${jobId} could not be marked ${data.status}.`,
+    );
+  }
+};
+
 export const markBackgroundJobSucceeded = async ({
   jobId,
   workerId,
@@ -619,25 +651,11 @@ export const markBackgroundJobSucceeded = async ({
   client?: BackgroundJobClient;
 }) => {
   const activeClient = getClient(client);
-  const where = workerId
-    ? { id: jobId, status: "running", lockedBy: workerId }
-    : { id: jobId };
-  const result = await activeClient.backgroundJob.updateMany({
-    where,
-    data: {
-      status: "succeeded",
-      lockedAt: null,
-      lockedBy: null,
-      leaseExpiresAt: null,
-      completedAt: now,
-      lastError: null,
-      errorCode: null,
-    },
-  } as object);
-
-  if (result.count !== 1) {
-    throw new Error(`Background job ${jobId} could not be marked succeeded.`);
-  }
+  await finishJob(activeClient, jobId, workerId, now, {
+    status: "succeeded",
+    lastError: null,
+    errorCode: null,
+  });
 
   await activeClient.backgroundJobEvent.create({
     data: {
@@ -669,25 +687,11 @@ const markBackgroundJobTerminalInTransaction = async ({
   client?: BackgroundJobClient;
 }) => {
   const activeClient = getClient(client);
-  const where = workerId
-    ? { id: jobId, status: "running", lockedBy: workerId }
-    : { id: jobId };
-  const result = await activeClient.backgroundJob.updateMany({
-    where,
-    data: {
-      status: "failed",
-      lockedAt: null,
-      lockedBy: null,
-      leaseExpiresAt: null,
-      completedAt: now,
-      lastError: truncateJobError(errorMessage),
-      errorCode,
-    },
-  } as object);
-
-  if (result.count !== 1) {
-    throw new Error(`Background job ${jobId} could not be marked failed.`);
-  }
+  await finishJob(activeClient, jobId, workerId, now, {
+    status: "failed",
+    lastError: truncateJobError(errorMessage),
+    errorCode,
+  });
 
   await activeClient.backgroundJobEvent.create({
     data: {
@@ -920,7 +924,7 @@ export const retryBackgroundJob = (
 
 /**
  * An owner has seen a failed job and doesn't want it retried. It stays in
- * history as cancelled, so Retry can still bring it back.
+ * history as cancelled for 30 days, so Retry can still bring it back.
  */
 export const dismissBackgroundJob = (input: AdminJobActionInput) =>
   runAdminJobAction(input, {
@@ -1076,6 +1080,42 @@ export const listWorkerInstances = async ({
     take: Math.min(Math.max(limit, 1), 100),
   });
 
+const SUCCEEDED_JOB_RETENTION_DAYS = 7;
+const CANCELLED_JOB_RETENTION_DAYS = 30;
+const JOB_PRUNE_BATCH = 5000;
+
+/**
+ * Deletes old succeeded and cancelled runs; their events go with them.
+ * Failed and dead runs stay until an owner retries or dismisses them, and the
+ * newest finished run of each kind stays so the admin still sees its last run.
+ */
+export const pruneFinishedJobs = async (
+  db: Pick<Prisma.TransactionClient, "$queryRaw" | "$executeRaw">,
+  now = new Date(),
+) => {
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+  const newest = await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT ON (kind) id FROM "BackgroundJob"
+     WHERE status IN ('succeeded', 'cancelled')
+     ORDER BY kind, "updatedAt" DESC, id DESC`;
+  const keep = newest.map((row) => row.id);
+  const prunable = Prisma.sql`
+    ((status = 'succeeded' AND "updatedAt" < ${daysAgo(SUCCEEDED_JOB_RETENTION_DAYS)})
+      OR (status = 'cancelled' AND "updatedAt" < ${daysAgo(CANCELLED_JOB_RETENTION_DAYS)}))
+    AND NOT (id = ANY(${keep}::text[]))`;
+  let total = 0;
+  // Batches keep the first run on a years-old install from holding one huge delete.
+  for (;;) {
+    // The outer check runs again on a row a retry just changed, so a run
+    // requeued mid-batch is not deleted.
+    const count = await db.$executeRaw`
+      DELETE FROM "BackgroundJob" WHERE ${prunable} AND id IN (
+        SELECT id FROM "BackgroundJob" WHERE ${prunable} LIMIT ${JOB_PRUNE_BATCH})`;
+    total += count;
+    if (count < JOB_PRUNE_BATCH) return total;
+  }
+};
+
 export type QueueOperationalSummary = {
   statusCounts: Record<BackgroundJobStatus, number> & { total: number };
   countsByKind: Record<string, Partial<Record<BackgroundJobStatus, number>>>;
@@ -1100,16 +1140,15 @@ export const getQueueOperationalSummary = async ({
   const activeClient = getClient(client);
   const staleCutoff = new Date(now.getTime() - staleLeaseMs);
   const [
-    statusGroups,
+    groups,
     oldestQueued,
     oldestDueQueued,
     nextQueued,
     staleRunning,
     workers,
-    jobs,
   ] = await Promise.all([
     activeClient.backgroundJob.groupBy({
-      by: ["status"],
+      by: ["kind", "status"],
       _count: { status: true },
     }),
     activeClient.backgroundJob.findFirst({
@@ -1134,10 +1173,6 @@ export const getQueueOperationalSummary = async ({
       },
     }),
     listWorkerInstances({ client: activeClient }),
-    activeClient.backgroundJob.findMany({
-      select: { kind: true, status: true },
-      orderBy: { kind: "asc" },
-    } as object),
   ]);
 
   const workerStaleAfterMs = staleLeaseMs * 2;
@@ -1164,15 +1199,11 @@ export const getQueueOperationalSummary = async ({
     total: 0,
   };
 
-  for (const group of statusGroups) {
-    statusCounts[group.status] = group._count.status;
-    statusCounts.total += group._count.status;
-  }
-
   const countsByKind: QueueOperationalSummary["countsByKind"] = {};
-  for (const job of jobs) {
-    const row = (countsByKind[job.kind] ??= {});
-    row[job.status] = (row[job.status] ?? 0) + 1;
+  for (const { kind, status, _count } of groups) {
+    statusCounts[status] += _count.status;
+    statusCounts.total += _count.status;
+    (countsByKind[kind] ??= {})[status] = _count.status;
   }
 
   return {

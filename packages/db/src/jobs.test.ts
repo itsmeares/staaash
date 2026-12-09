@@ -322,14 +322,15 @@ const createClient = (
       return filtered.slice(0, args.take ?? filtered.length);
     },
     async groupBy() {
-      const counts = new Map<MemoryJob["status"], number>();
+      const counts = new Map<string, number>();
       for (const job of jobs) {
-        counts.set(job.status, (counts.get(job.status) ?? 0) + 1);
+        const key = `${job.kind}\n${job.status}`;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
       }
-      return [...counts.entries()].map(([status, count]) => ({
-        status,
-        _count: { status: count },
-      }));
+      return [...counts.entries()].map(([key, count]) => {
+        const [kind, status] = key.split("\n") as [string, MemoryJob["status"]];
+        return { kind, status, _count: { status: count } };
+      });
     },
   };
 

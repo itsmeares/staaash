@@ -15,14 +15,22 @@ export async function getPrivatePreviewStatus(
   const profile = DERIVATIVE_PROFILE_OF[kind];
   const db = getPrisma();
   // Read one snapshot: a job can finish between the two status queries.
-  const [job, derivative] = await db.$transaction(
+  const jobWhere = {
+    kind: MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
+    dedupeKey: buildDerivativeDedupeKey(fileId, kind, profile),
+  };
+  const newestFirst = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+  // A retry reuses an older row, so an active run is looked up on its own.
+  const [active, latest, derivative] = await db.$transaction(
     [
       db.backgroundJob.findFirst({
-        where: {
-          kind: MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
-          dedupeKey: buildDerivativeDedupeKey(fileId, kind, profile),
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        where: { ...jobWhere, status: { in: ["queued", "running"] } },
+        orderBy: newestFirst,
+        select: { id: true, status: true },
+      }),
+      db.backgroundJob.findFirst({
+        where: jobWhere,
+        orderBy: newestFirst,
         select: { id: true, status: true },
       }),
       db.mediaDerivative.findUnique({
@@ -44,7 +52,7 @@ export async function getPrivatePreviewStatus(
     generatedAt: null,
     generationJobId: null,
   };
-  const status = resolveStatus(job, preview);
+  const status = resolveStatus(active ?? latest, preview);
   return {
     status,
     generatedAt:
@@ -64,15 +72,16 @@ function resolveStatus(
   job: { id: string; status: string } | null,
   preview: PreviewRecord,
 ) {
-  if (!job) return preview.status;
-  if (job.status === "running") return runningStatus(job.id, preview);
-  if (job.status === "cancelled" || job.status === "succeeded") {
-    return isUnfinished(preview) ? "stale" : preview.status;
+  if (job?.status === "running") return runningStatus(job.id, preview);
+  if (job?.status === "queued") return "queued";
+  // A finished run never outranks a published preview: an attempt resets the
+  // preview before it can fail it, and old runs get pruned.
+  if (
+    job &&
+    preview.status !== "ready" &&
+    ["failed", "dead"].includes(job.status)
+  ) {
+    return "failed";
   }
-  const states: Record<string, string> = {
-    queued: "queued",
-    failed: "failed",
-    dead: "failed",
-  };
-  return states[job.status] ?? preview.status;
+  return isUnfinished(preview) ? "stale" : preview.status;
 }
