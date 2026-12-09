@@ -1,4 +1,4 @@
-FROM node:24.22.3-alpine AS base
+FROM node:24.23.0-alpine AS base
 RUN corepack enable
 
 # ── Install dependencies ──────────────────────────────────────────────────────
@@ -27,7 +27,7 @@ RUN pnpm run db:generate && pnpm build && \
 # ── OCR languages ─────────────────────────────────────────────────────────────
 # Tesseract's fast models for the languages in packages/config/src/ocr.ts,
 # pinned to one commit and checked against scripts/tessdata.sha256.
-FROM node:24.22.3-alpine AS tessdata
+FROM node:24.23.0-alpine AS tessdata
 ARG TESSDATA_COMMIT=87416418657359cb625c412a48b6e1d6d41c29bd
 WORKDIR /tessdata
 COPY scripts/tessdata.sha256 /tmp/tessdata.sha256
@@ -36,7 +36,7 @@ RUN for model in $(awk '{print $2}' /tmp/tessdata.sha256); do \
     done && sha256sum -c /tmp/tessdata.sha256
 
 # ── Runner ────────────────────────────────────────────────────────────────────
-FROM node:24.22.3-alpine AS runner
+FROM node:24.23.0-alpine AS runner
 # Poppler reads PDFs and Tesseract reads scans, for search. LibRaw reads
 # camera RAW photos for their previews.
 RUN apk add --no-cache openssl ffmpeg libraw-tools poppler-utils tesseract-ocr
