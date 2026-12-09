@@ -62,9 +62,10 @@ Staaash runs as root by default, so root owns every file in your `library` folde
 
 1. Find your user and group numbers. Run `id`. The output starts like `uid=1000(you) gid=1000(you)`, so yours are `1000:1000`.
 2. Stop Staaash: `docker compose down`.
-3. Give that user your files folder and everything in it. Use the folder from `UPLOAD_LOCATION`. On a new install, make it first with `mkdir -p ./library`, or Docker makes it for root:
+3. Give that user your files folder and everything in it. The commands use `./library`. Put your `UPLOAD_LOCATION` folder in its place. On a new install, make the folder first, or Docker makes it for root:
 
    ```console
+   mkdir -p ./library
    sudo chown -R 1000:1000 ./library
    ```
 
