@@ -11,6 +11,7 @@ import { readLatestRestoreReconciliationRun } from "@staaash/db/reconciliation";
 import { getStorageMutationHealth } from "@staaash/db/storage-mutations";
 import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
 import { getPrisma } from "@staaash/db/client";
+import { describeStorageAccessError } from "@staaash/config";
 
 import { formatBytes } from "@/lib/format-bytes";
 import { resolveAppVersion } from "@/server/app-version";
@@ -126,9 +127,10 @@ const probeStorage = async () => {
     return {
       status: "error" as const,
       message:
-        error instanceof Error
+        describeStorageAccessError(error) ??
+        (error instanceof Error
           ? error.message
-          : "Storage root is not writable.",
+          : "Storage root is not writable."),
     };
   }
 };
@@ -305,7 +307,8 @@ const readStorageProtocolProbe = async () => {
 const storageProbeErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "unknown error";
 
-const resolveStorageReadiness = ({
+// fallow-ignore-next-line unused-export
+export const resolveStorageReadiness = ({
   storage,
   storageMutationProbe,
   storageProtocolProbe,
@@ -332,9 +335,12 @@ const resolveStorageReadiness = ({
   }
   return {
     status,
-    message: storageProtocolReady
-      ? storage.message
-      : "Storage protocol recovery is not complete.",
+    // A folder Staaash cannot write also stops the worker before it finishes
+    // protocol recovery, so the folder's own error is the one to fix first.
+    message:
+      storageProtocolReady || storage.status === "error"
+        ? storage.message
+        : "Storage protocol recovery is not complete.",
   };
 };
 

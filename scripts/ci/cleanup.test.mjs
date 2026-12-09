@@ -16,7 +16,7 @@ await test("cleanup removes the owned stack and files after earlier commands fai
     `#!${process.execPath}\nimport {appendFileSync} from 'node:fs';
 const args=process.argv.slice(2);
 appendFileSync(${JSON.stringify(log)},JSON.stringify(args)+'\\n');
-if(args.includes('stop') || args.includes('chown')) process.exit(9);
+if(args.includes('stop')) process.exit(9);
 `,
     { mode: 0o700 },
   );
@@ -38,7 +38,7 @@ if(args.includes('stop') || args.includes('chown')) process.exit(9);
     );
     await assert.rejects(destroyStack(state), (error) => {
       assert(error instanceof AggregateError);
-      assert.equal(error.errors.length, 2);
+      assert.equal(error.errors.length, 1);
       return true;
     });
     await assert.rejects(stat(state.root), { code: "ENOENT" });

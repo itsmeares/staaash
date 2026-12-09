@@ -1,6 +1,7 @@
 import os from "node:os";
 import { mkdir } from "node:fs/promises";
 
+import { describeStorageAccessError } from "@staaash/config";
 import {
   markWorkerInstanceStopped,
   registerWorkerInstance,
@@ -213,7 +214,9 @@ const main = async () => {
 
 void main().catch((error) => {
   console.error("[worker] Fatal startup error.", {
-    error: error instanceof Error ? error.message : "Unknown error.",
+    error:
+      describeStorageAccessError(error) ??
+      (error instanceof Error ? error.message : "Unknown error."),
   });
   process.exit(1);
 });

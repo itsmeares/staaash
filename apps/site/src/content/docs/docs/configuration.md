@@ -22,6 +22,7 @@ The database keeps the password it was made with. Changing `DB_PASSWORD` after t
 | `STAAASH_PORT`                           | The port Staaash opens on your computer. See [Change the port](#change-the-port).                                                    | `2113`       |
 | `STAAASH_PUBLIC_URL`                     | The web address people use, such as `https://drive.example.com`. Share links use it. Leave it unset if you only use Staaash at home. | not set      |
 | `STAAASH_VERSION`                        | Which version of Staaash to run. Release files set this to an exact version.                                                         | `latest`     |
+| `STAAASH_USER`                           | The user and group Staaash runs as, such as `1000:1000`. See [Run as your own user](#run-as-your-own-user).                          | root         |
 | `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR` | Turn on HTTPS with the release files. See [Reverse Proxy](/docs/reverse-proxy/).                                                     | not set      |
 | `DB_USERNAME`                            | The database user. Leave it alone.                                                                                                   | `postgres`   |
 | `DB_DATABASE_NAME`                       | The database name. Leave it alone.                                                                                                   | `staaash`    |
@@ -50,6 +51,39 @@ To keep Staaash reachable only from the same computer, for example behind a prox
 ### Share link address
 
 If people open your drive through a domain name, set `STAAASH_PUBLIC_URL` so share links use that name. Without it, links use whatever address the person created them from. See [Reverse Proxy](/docs/reverse-proxy/).
+
+### Run as your own user
+
+:::note[Coming in v2.2.0]
+`STAAASH_USER` is not in a stable release yet.
+:::
+
+Staaash runs as root by default, so root owns every file in your `library` folder. To own them yourself, for example to read them over a network share, run Staaash as your own user:
+
+1. Find your user and group numbers. Run `id`. The output starts like `uid=1000(you) gid=1000(you)`, so yours are `1000:1000`.
+2. Stop Staaash: `docker compose down`.
+3. Give that user your files folder and everything in it. The commands use `./library`. Put your `UPLOAD_LOCATION` folder in its place. On a new install, make the folder first, or Docker makes it for root:
+
+   ```console
+   mkdir -p "./library"
+   sudo chown -R 1000:1000 "./library"
+   ```
+
+4. Add the numbers to `.env`:
+
+   ```dotenv
+   STAAASH_USER=1000:1000
+   ```
+
+5. Start Staaash: `docker compose up -d`.
+
+Leave the `postgres` folder alone. The database runs as its own user.
+
+If you skip step 3, Staaash keeps your files and stops writing. The **Files volume** row on the admin Overview and the worker log show the error, which user Staaash runs as, and the `chown` command that fixes the owner. Put your files folder in place of `<your UPLOAD_LOCATION folder>`, run it, then `docker compose restart`.
+
+You can also write the numbers straight into the `user:` lines in `docker-compose.yml`, as other apps do, instead of using `.env`. Both services, `staaash` and `worker`, must have the same numbers. Put them back if you replace the file on an update.
+
+To go back to root, remove `STAAASH_USER` from `.env` and run `docker compose up -d`. If you wrote the numbers into the `user:` lines, set both back to `"${STAAASH_USER:-root}"` first.
 
 ## Admin settings inside the app
 
