@@ -15,15 +15,23 @@ export async function getPrivatePreviewStatus(
   const profile = DERIVATIVE_PROFILE_OF[kind];
   const db = getPrisma();
   // Read one snapshot: a job can finish between the two status queries.
-  const [job, derivative] = await db.$transaction(
+  const jobWhere = {
+    kind: MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
+    dedupeKey: buildDerivativeDedupeKey(fileId, kind, profile),
+  };
+  const newestFirst = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+  // A retry reuses an older row, so an active run is looked up on its own.
+  const [active, latest, derivative] = await db.$transaction(
     [
       db.backgroundJob.findFirst({
-        where: {
-          kind: MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
-          dedupeKey: buildDerivativeDedupeKey(fileId, kind, profile),
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { id: true, status: true, createdAt: true },
+        where: { ...jobWhere, status: { in: ["queued", "running"] } },
+        orderBy: newestFirst,
+        select: { id: true, status: true },
+      }),
+      db.backgroundJob.findFirst({
+        where: jobWhere,
+        orderBy: newestFirst,
+        select: { id: true, status: true },
       }),
       db.mediaDerivative.findUnique({
         where: {
@@ -44,7 +52,7 @@ export async function getPrivatePreviewStatus(
     generatedAt: null,
     generationJobId: null,
   };
-  const status = resolveStatus(job, preview);
+  const status = resolveStatus(active ?? latest, preview);
   return {
     status,
     generatedAt:
@@ -52,11 +60,7 @@ export async function getPrivatePreviewStatus(
   };
 }
 
-type PreviewRecord = {
-  status: string;
-  generatedAt: Date | null;
-  generationJobId: string | null;
-};
+type PreviewRecord = { status: string; generationJobId: string | null };
 const isUnfinished = (preview: PreviewRecord) =>
   ["queued", "processing"].includes(preview.status);
 function runningStatus(jobId: string, preview: PreviewRecord) {
@@ -65,24 +69,19 @@ function runningStatus(jobId: string, preview: PreviewRecord) {
   return preview.status === "ready" ? "ready" : "processing";
 }
 function resolveStatus(
-  latest: { id: string; status: string; createdAt: Date } | null,
+  job: { id: string; status: string } | null,
   preview: PreviewRecord,
 ) {
-  // A run from before the published preview is history; it must not mark a
-  // working preview failed once the newer successful run is pruned.
-  const job =
-    latest && preview.generatedAt && latest.createdAt < preview.generatedAt
-      ? null
-      : latest;
   if (job?.status === "running") return runningStatus(job.id, preview);
-  // Old finished runs get pruned, so a missing job means none is running.
-  if (!job || job.status === "cancelled" || job.status === "succeeded") {
-    return isUnfinished(preview) ? "stale" : preview.status;
+  if (job?.status === "queued") return "queued";
+  // A finished run never outranks a published preview: an attempt resets the
+  // preview before it can fail it, and old runs get pruned.
+  if (
+    job &&
+    preview.status !== "ready" &&
+    ["failed", "dead"].includes(job.status)
+  ) {
+    return "failed";
   }
-  const states: Record<string, string> = {
-    queued: "queued",
-    failed: "failed",
-    dead: "failed",
-  };
-  return states[job.status] ?? preview.status;
+  return isUnfinished(preview) ? "stale" : preview.status;
 }

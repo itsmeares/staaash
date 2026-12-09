@@ -179,19 +179,24 @@ it("keeps a working preview ready after its successful run is pruned", async () 
         createdAt,
       },
     });
-  // The first try gave up; a regenerate worked, and its run is gone.
-  await job("dead", daysAgo(10));
+  // Two tries gave up; a retry of the first one worked, and its run is gone.
+  const first = await job("dead", daysAgo(10));
+  await job("dead", daysAgo(9));
   await db.mediaDerivative.create({
     data: {
       fileId: file.id,
       kind: DERIVATIVE_KIND_PREVIEW,
       profile,
       status: "ready",
-      generatedAt: daysAgo(9),
+      generatedAt: first.createdAt,
     },
   });
   expect((await getPrivatePreviewStatus(file.id)).status).toBe("ready");
 
-  await job("queued", now);
+  // An admin retries the first run again; it keeps its old start time.
+  await db.backgroundJob.update({
+    where: { id: first.id },
+    data: { status: "queued" },
+  });
   expect((await getPrivatePreviewStatus(file.id)).status).toBe("queued");
 });

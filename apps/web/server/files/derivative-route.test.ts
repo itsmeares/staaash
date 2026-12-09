@@ -151,7 +151,7 @@ describe("private media derivative routes", () => {
         dedupeKey: "media.derivative.generate:file-1:preview:preview-1080p",
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, status: true, createdAt: true },
+      select: { id: true, status: true },
     });
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Array), {
       isolationLevel: "RepeatableRead",
@@ -193,7 +193,9 @@ describe("private media derivative routes", () => {
     ["running", "processing", "job-1", "processing"],
     ["running", "ready", "job-1", "ready"],
     ["failed", null, null, "failed"],
-    ["dead", "ready", "old-job", "failed"],
+    ["dead", "failed", "job-1", "failed"],
+    // A finished run can't outrank a preview that still works.
+    ["dead", "ready", "old-job", "ready"],
     ["cancelled", null, null, "none"],
     ["cancelled", "ready", "old-job", "ready"],
     ["cancelled", "processing", "job-1", "stale"],
