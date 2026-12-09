@@ -65,8 +65,8 @@ Staaash runs as root by default, so root owns every file in your `library` folde
 3. Give that user your files folder and everything in it. The commands use `./library`. Put your `UPLOAD_LOCATION` folder in its place. On a new install, make the folder first, or Docker makes it for root:
 
    ```console
-   mkdir -p ./library
-   sudo chown -R 1000:1000 ./library
+   mkdir -p "./library"
+   sudo chown -R 1000:1000 "./library"
    ```
 
 4. Add the numbers to `.env`:
