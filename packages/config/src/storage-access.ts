@@ -10,5 +10,5 @@ export const describeStorageAccessError = (error: unknown) => {
     return null;
   }
   const user = `${uid}:${process.getgid?.() ?? uid}`;
-  return `Staaash runs as user ${user} and cannot write to its files folder. Give that user the folder and everything in it: sudo chown -R ${user} <your UPLOAD_LOCATION folder>`;
+  return `${(error as Error).message}. Staaash runs as user ${user}. If another user owns the files folder, give it to this one: sudo chown -R ${user} <your UPLOAD_LOCATION folder>`;
 };

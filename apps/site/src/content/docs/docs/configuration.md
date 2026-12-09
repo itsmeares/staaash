@@ -78,11 +78,11 @@ Staaash runs as root by default, so root owns every file in your `library` folde
 
 Leave the `postgres` folder alone. The database runs as its own user.
 
-If you skip step 3, Staaash keeps your files and stops writing. The **Files volume** row on the admin Overview and the worker log say which user it runs as and the `chown` command that fixes it. Run it, then `docker compose restart`.
+If you skip step 3, Staaash keeps your files and stops writing. The **Files volume** row on the admin Overview and the worker log show the error, which user Staaash runs as, and the `chown` command that fixes the owner. Run it, then `docker compose restart`.
 
 You can also write the numbers straight into the `user:` lines in `docker-compose.yml`, as other apps do, instead of using `.env`. Both services, `staaash` and `worker`, must have the same numbers. Put them back if you replace the file on an update.
 
-To go back to root, remove `STAAASH_USER` from `.env` and run `docker compose up -d`.
+To go back to root, remove `STAAASH_USER` from `.env` and run `docker compose up -d`. If you wrote the numbers into the `user:` lines, set both back to `"${STAAASH_USER:-root}"` first.
 
 ## Admin settings inside the app
 
