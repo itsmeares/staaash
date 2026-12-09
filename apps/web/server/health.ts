@@ -307,7 +307,8 @@ const readStorageProtocolProbe = async () => {
 const storageProbeErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "unknown error";
 
-const resolveStorageReadiness = ({
+// fallow-ignore-next-line unused-export
+export const resolveStorageReadiness = ({
   storage,
   storageMutationProbe,
   storageProtocolProbe,
@@ -334,9 +335,12 @@ const resolveStorageReadiness = ({
   }
   return {
     status,
-    message: storageProtocolReady
-      ? storage.message
-      : "Storage protocol recovery is not complete.",
+    // A folder Staaash cannot write also stops the worker before it finishes
+    // protocol recovery, so the folder's own error is the one to fix first.
+    message:
+      storageProtocolReady || storage.status === "error"
+        ? storage.message
+        : "Storage protocol recovery is not complete.",
   };
 };
 

@@ -62,7 +62,7 @@ Staaash runs as root by default, so root owns every file in your `library` folde
 
 1. Find your user and group numbers. Run `id`. The output starts like `uid=1000(you) gid=1000(you)`, so yours are `1000:1000`.
 2. Stop Staaash: `docker compose down`.
-3. Give that user your files folder and everything in it. Use the folder from `UPLOAD_LOCATION`:
+3. Give that user your files folder and everything in it. Use the folder from `UPLOAD_LOCATION`. On a new install, make it first with `mkdir -p ./library`, or Docker makes it for root:
 
    ```console
    sudo chown -R 1000:1000 ./library
@@ -78,7 +78,7 @@ Staaash runs as root by default, so root owns every file in your `library` folde
 
 Leave the `postgres` folder alone. The database runs as its own user.
 
-If you skip step 3, Staaash keeps your files and stops writing. The **Files volume** row on the admin Overview and the worker log show the error, which user Staaash runs as, and the `chown` command that fixes the owner. Run it, then `docker compose restart`.
+If you skip step 3, Staaash keeps your files and stops writing. The **Files volume** row on the admin Overview and the worker log show the error, which user Staaash runs as, and the `chown` command that fixes the owner. Put your files folder in place of `<your UPLOAD_LOCATION folder>`, run it, then `docker compose restart`.
 
 You can also write the numbers straight into the `user:` lines in `docker-compose.yml`, as other apps do, instead of using `.env`. Both services, `staaash` and `worker`, must have the same numbers. Put them back if you replace the file on an update.
 

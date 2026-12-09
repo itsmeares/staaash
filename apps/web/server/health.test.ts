@@ -7,6 +7,7 @@ vi.mock("@/server/app-version", () => ({
 import {
   buildInstanceHealthSummary,
   getWorkerHeartbeatStatus,
+  resolveStorageReadiness,
   resolveVersionHealth,
   toStorageWarningSummary,
   toJsonInstanceHealthSummary,
@@ -31,6 +32,27 @@ const baseReconciliation = {
 describe("health summaries", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("shows the files folder error before unfinished protocol recovery", () => {
+    const readiness = (
+      storage: Parameters<typeof resolveStorageReadiness>[0]["storage"],
+    ) =>
+      resolveStorageReadiness({
+        storage,
+        storageMutationProbe: { health: {} as never, error: null },
+        storageProtocolProbe: { version: null, error: null },
+      });
+    expect(
+      readiness({ status: "error", message: "EACCES: permission denied" }),
+    ).toEqual({
+      status: "error",
+      message: "EACCES: permission denied",
+    });
+    expect(readiness({ status: "healthy" })).toEqual({
+      status: "error",
+      message: "Storage protocol recovery is not complete.",
+    });
   });
 
   it("says uploads are refused when free space is within the safety margin", () => {
