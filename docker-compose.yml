@@ -13,6 +13,9 @@ services:
   staaash:
     container_name: staaash_server
     image: ghcr.io/itsmeares/staaash:${STAAASH_VERSION:-latest}
+    # Root unless STAAASH_USER is set in .env. Guide: https://staaash.org/docs/configuration/#run-as-your-own-user
+    user: "${STAAASH_USER:-root}"
+
     # The image's own command runs the database migrations, then the server.
     # The worker waits for them itself, so no one-time job has to stay
     # stopped, whatever restart policy a tool like CasaOS writes.
@@ -66,6 +69,7 @@ services:
   worker:
     container_name: staaash_worker
     image: ghcr.io/itsmeares/staaash:${STAAASH_VERSION:-latest}
+    user: "${STAAASH_USER:-root}"
 
     command: node /worker/dist/index.js
 

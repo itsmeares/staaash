@@ -1,4 +1,5 @@
 export { findWorkspaceRoot, resolveWorkspacePath } from "./runtime-paths.js";
+export { describeStorageAccessError } from "./storage-access.js";
 export {
   DEFAULT_UPLOAD_STAGING_RETENTION_HOURS,
   normalizeOptionalEnvValue,

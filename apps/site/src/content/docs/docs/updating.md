@@ -24,7 +24,7 @@ Staaash shows a notice in the app when a new version exists. Admins can also pre
    STAAASH_VERSION=vX.Y.Z
    ```
 
-3. Download the new `docker-compose.yml` from the release **Assets** and replace your old one. If you use HTTPS from [Reverse Proxy](/docs/reverse-proxy/), replace `compose.https.yml` and `Caddyfile` too. Keep your `.env` file.
+3. Download the new `docker-compose.yml` from the release **Assets** and replace your old one. If you use HTTPS from [Reverse Proxy](/docs/reverse-proxy/), replace `compose.https.yml` and `Caddyfile` too. Keep your `.env` file. If you wrote your own numbers into the `user:` lines instead of setting `STAAASH_USER`, put them back in the new file.
 4. Pull the new images and restart:
 
    ```console

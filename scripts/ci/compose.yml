@@ -15,6 +15,8 @@ services:
   web:
     stop_grace_period: 3s
     image: ${STAAASH_TEST_IMAGE}
+    # Runs as the test runner, as people do with Docker's `user:` setting.
+    user: ${STAAASH_TEST_USER}
     environment: &app-env
       NODE_ENV: production
       HOSTNAME: 0.0.0.0
@@ -31,6 +33,7 @@ services:
   worker:
     stop_grace_period: 7s
     image: ${STAAASH_TEST_IMAGE}
+    user: ${STAAASH_TEST_USER}
     command: node /worker/dist/index.js
     environment: *app-env
     volumes:

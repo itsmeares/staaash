@@ -115,6 +115,7 @@ export function compose(state, args, options = {}) {
         STAAASH_TEST_IMAGE: state.image,
         STAAASH_TEST_DATABASE: state.database,
         STAAASH_TEST_FILES: state.files,
+        STAAASH_TEST_USER: `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
         STAAASH_TEST_DATABASE_PORT: String(state.databasePort),
         STAAASH_TEST_WEB_PORT: String(state.webPort),
       },
@@ -208,19 +209,6 @@ export async function destroyStack(state) {
     () => releasePort(state, state.webPort),
     () => releasePort(state, state.databasePort),
     () => compose(state, ["stop", "web", "worker"]),
-    () =>
-      compose(state, [
-        "run",
-        "--rm",
-        "--no-deps",
-        "-T",
-        "--entrypoint",
-        "chown",
-        "web",
-        "-R",
-        `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
-        "/data/files",
-      ]),
     () => compose(state, ["down", "--volumes", "--remove-orphans"]),
     () => rm(state.root, { recursive: true, force: true }),
   ]) {

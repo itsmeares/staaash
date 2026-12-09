@@ -11,6 +11,7 @@ import { readLatestRestoreReconciliationRun } from "@staaash/db/reconciliation";
 import { getStorageMutationHealth } from "@staaash/db/storage-mutations";
 import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
 import { getPrisma } from "@staaash/db/client";
+import { describeStorageAccessError } from "@staaash/config";
 
 import { formatBytes } from "@/lib/format-bytes";
 import { resolveAppVersion } from "@/server/app-version";
@@ -126,9 +127,10 @@ const probeStorage = async () => {
     return {
       status: "error" as const,
       message:
-        error instanceof Error
+        describeStorageAccessError(error) ??
+        (error instanceof Error
           ? error.message
-          : "Storage root is not writable.",
+          : "Storage root is not writable."),
     };
   }
 };
