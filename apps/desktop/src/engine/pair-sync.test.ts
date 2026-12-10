@@ -16,6 +16,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { Activity } from "../shared/types";
 import { ApiError, createApi } from "./api";
 import * as local from "./local";
+import { pathKey } from "./names";
 import {
   type PairContext,
   type RunningPass,
@@ -204,13 +205,16 @@ it("reports every planned transfer until it starts, not just the running ones", 
 });
 
 // Windows and macOS disks treat "Probe" and "probe" as one name; Linux does not.
-const diskFoldsCase = async (directory: string) => {
+const diskFoldsCase = async (directory: string, skip: () => never) => {
   const probe = path.join(path.dirname(directory), "Case-Probe");
   await writeFile(probe, "");
-  return readFile(probe.toLowerCase()).then(
+  const folds = await readFile(probe.toLowerCase()).then(
     () => true,
     () => false,
   );
+  // The engine folds case on every macOS disk, even a case-sensitive one.
+  if (folds !== (pathKey(probe) === pathKey(probe.toLowerCase()))) skip();
+  return folds;
 };
 
 const serverFile = (
@@ -231,7 +235,9 @@ const serverFile = (
   return bytes;
 };
 
-it("downloads server files that differ only in letter case only where the disk keeps them apart", async () => {
+it("downloads server files that differ only in letter case only where the disk keeps them apart", async ({
+  skip,
+}) => {
   const r = await rig([]);
   const upper = serverFile(r, "Report.txt");
   const lower = serverFile(r, "report.txt");
@@ -241,7 +247,7 @@ it("downloads server files that differ only in letter case only where the disk k
       new Blob([id === "Report.txt" ? upper : lower]).stream(),
     );
   const result = await syncPair(r.ctx);
-  if (await diskFoldsCase(r.directory)) {
+  if (await diskFoldsCase(r.directory, skip)) {
     expect(result.issues).toEqual(
       ["Report.txt", "report.txt"].map((rel) =>
         expect.objectContaining({
@@ -260,7 +266,9 @@ it("downloads server files that differ only in letter case only where the disk k
   }
 });
 
-it("links a local file to the server file of the same name in other letter case where the disk folds case", async () => {
+it("links a local file to the server file of the same name in other letter case where the disk folds case", async ({
+  skip,
+}) => {
   const r = await rig(["Notes.txt"]);
   const bytes = serverFile(r, "notes.txt", Buffer.from("Notes.txt"));
   const download = vi
@@ -268,7 +276,7 @@ it("links a local file to the server file of the same name in other letter case 
     .mockImplementation(async () => new Blob([bytes]).stream());
   const result = await syncPair(r.ctx);
   expect(result.issues).toEqual([]);
-  if (await diskFoldsCase(r.directory)) {
+  if (await diskFoldsCase(r.directory, skip)) {
     expect(r.start).not.toHaveBeenCalled();
     expect(download).not.toHaveBeenCalled();
     expect(r.store.baseEntries(r.ctx.pair.id)).toEqual([
