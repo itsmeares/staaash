@@ -17,7 +17,7 @@
   "rangeStrategy": "bump",
   "prCreation": "immediate",
   "lockFileMaintenance": {
-    "enabled": false
+    "enabled": true
   },
   "vulnerabilityAlerts": {
     "enabled": true,
