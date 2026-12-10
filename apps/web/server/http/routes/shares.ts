@@ -18,11 +18,36 @@ const ShareSchema = z
     shareUrl: z.string().optional(),
     hasPassword: z.boolean(),
     downloadDisabled: z.boolean(),
+    access: z.enum(["view", "upload"]).openapi({
+      description:
+        "`upload` takes files into the folder and never shows what is in it.",
+    }),
+    uploadTitle: z.string().nullable(),
+    uploadNote: z.string().nullable(),
+    senderName: z.enum(["off", "optional", "required"]),
+    uploadLimitBytes: z.number().int().nullable(),
+    receivedFiles: z.number().int(),
+    receivedBytes: z.number().int(),
+    lastReceivedAt: z.string().nullable(),
     expiresAt: z.string(),
     revokedAt: z.string().nullable(),
     status: z.enum(["active", "expired", "revoked"]),
   })
   .openapi("Share");
+
+const UploadSettings = z.object({
+  uploadTitle: z.string().max(120).nullable().optional().openapi({
+    description: "Shown instead of the folder name. Empty shows the name.",
+  }),
+  uploadNote: z.string().max(1000).nullable().optional(),
+  senderName: z.enum(["off", "optional", "required"]).optional().openapi({
+    description:
+      "Whether senders give a name. Their files go into a folder with it.",
+  }),
+  uploadLimitBytes: z.number().int().positive().nullable().optional().openapi({
+    description: "Most bytes the link takes in. Null takes any amount.",
+  }),
+});
 
 const ShareResult = json(z.object({ share: ShareSchema }), "The link.");
 const ShareParams = z.object({ shareId: z.string() });
@@ -39,7 +64,7 @@ const createShare = createRoute({
     body: jsonBody(
       z.union([
         z.object({ mode: z.literal("reissue"), shareId: z.string().min(1) }),
-        z.object({
+        UploadSettings.extend({
           mode: z.literal("create").default("create"),
           targetType: z.enum(["file", "folder"]),
           fileId: z.string().trim().min(1).optional(),
@@ -47,6 +72,10 @@ const createShare = createRoute({
           expiresAt: z.coerce.date().optional(),
           downloadDisabled: z.boolean().default(false),
           password: Password.optional(),
+          access: z.enum(["view", "upload"]).default("view").openapi({
+            description:
+              "A folder's link either shows it or takes uploads. Creating it again with the other access makes a new address.",
+          }),
         }),
       ]),
     ),
@@ -62,12 +91,13 @@ const updateShare = createRoute({
   method: "post",
   path: "/api/shares/{shareId}/update",
   tags: ["Shares"],
-  summary: "Change when a link expires and whether it allows downloads.",
+  summary:
+    "Change when a link expires, whether it allows downloads, and an upload link's settings.",
   middleware: [requireUser],
   request: {
     params: ShareParams,
     body: jsonBody(
-      z.object({
+      UploadSettings.extend({
         expiresAt: z.coerce.date(),
         downloadDisabled: z.boolean().default(false),
       }),

@@ -2987,6 +2987,14 @@ export const ShareLinkScalarFieldEnum = {
   tokenHash: 'tokenHash',
   passwordHash: 'passwordHash',
   downloadDisabled: 'downloadDisabled',
+  access: 'access',
+  uploadTitle: 'uploadTitle',
+  uploadNote: 'uploadNote',
+  senderName: 'senderName',
+  uploadLimitBytes: 'uploadLimitBytes',
+  receivedFiles: 'receivedFiles',
+  receivedBytes: 'receivedBytes',
+  lastReceivedAt: 'lastReceivedAt',
   expiresAt: 'expiresAt',
   revokedAt: 'revokedAt',
   createdAt: 'createdAt',
@@ -3164,6 +3172,7 @@ export const UploadSessionScalarFieldEnum = {
   cleanupLastError: 'cleanupLastError',
   committedFileId: 'committedFileId',
   storageMutationId: 'storageMutationId',
+  shareLinkId: 'shareLinkId',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -3464,6 +3473,34 @@ export type EnumShareTargetTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$
  * Reference to a field of type 'ShareTargetType[]'
  */
 export type ListEnumShareTargetTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ShareTargetType[]'>
+    
+
+
+/**
+ * Reference to a field of type 'ShareAccess'
+ */
+export type EnumShareAccessFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ShareAccess'>
+    
+
+
+/**
+ * Reference to a field of type 'ShareAccess[]'
+ */
+export type ListEnumShareAccessFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ShareAccess[]'>
+    
+
+
+/**
+ * Reference to a field of type 'ShareSenderName'
+ */
+export type EnumShareSenderNameFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ShareSenderName'>
+    
+
+
+/**
+ * Reference to a field of type 'ShareSenderName[]'
+ */
+export type ListEnumShareSenderNameFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ShareSenderName[]'>
     
 
 

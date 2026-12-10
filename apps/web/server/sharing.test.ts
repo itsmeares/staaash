@@ -50,7 +50,7 @@ import { isPublicShareFileNativeViewSafe } from "@/server/media/public-share-con
 
 const fixedNow = new Date("2026-04-01T12:00:00.000Z");
 
-const lockedFileResolution: PublicShareResolution = {
+const lockedFileResolution: Extract<PublicShareResolution, { kind: "file" }> = {
   kind: "file",
   share: {
     id: "share-1",
@@ -61,6 +61,14 @@ const lockedFileResolution: PublicShareResolution = {
     shareUrl: "https://example.test/s/token",
     hasPassword: true,
     downloadDisabled: false,
+    access: "view",
+    uploadTitle: null,
+    uploadNote: null,
+    senderName: "optional",
+    uploadLimitBytes: null,
+    receivedFiles: 0,
+    receivedBytes: 0,
+    lastReceivedAt: null,
     expiresAt: fixedNow,
     revokedAt: null,
     createdAt: fixedNow,
@@ -110,6 +118,14 @@ const lockedFolderResolution: PublicShareResolution = {
     shareUrl: "https://example.test/s/token",
     hasPassword: true,
     downloadDisabled: false,
+    access: "view",
+    uploadTitle: null,
+    uploadNote: null,
+    senderName: "optional",
+    uploadLimitBytes: null,
+    receivedFiles: 0,
+    receivedBytes: 0,
+    lastReceivedAt: null,
     expiresAt: fixedNow,
     revokedAt: null,
     createdAt: fixedNow,
@@ -177,7 +193,7 @@ const makeUnlockedFileResolution = ({
   mimeType: string;
   name: string;
   viewerKind: "audio" | "image" | "pdf" | "text" | "video" | null;
-}): PublicShareResolution => ({
+}): Extract<PublicShareResolution, { kind: "file" }> => ({
   ...lockedFileResolution,
   share: {
     ...lockedFileResolution.share,

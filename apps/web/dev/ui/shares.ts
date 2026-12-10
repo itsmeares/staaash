@@ -24,6 +24,7 @@ import {
   assertFolderReadable,
   within,
   previewStatus,
+  viewLink,
 } from "./state";
 import { byteResponse, sampleBytes } from "./media";
 import { owned } from "./mutations";
@@ -53,7 +54,12 @@ function shareFailure(error: unknown) {
     error: { code: error.code, message: error.message },
   };
 }
-function shared(state: State, token: string, unlock = true) {
+function shared(
+  state: State,
+  token: string,
+  unlock = true,
+  allowUpload = false,
+) {
   const share = state.shares.find((s) => s.token === token);
   if (!share)
     throw new PreviewError(404, "Sample share not found.", "SHARE_INVALID");
@@ -66,6 +72,13 @@ function shared(state: State, token: string, unlock = true) {
   if (status !== "active")
     throw new PreviewError(404, messages[status], "SHARE_INVALID");
   assertFolderReadable(state, share.targetId);
+  // Like the server, nothing in an upload link's folder is readable.
+  if (share.access === "upload" && !allowUpload)
+    throw new PreviewError(
+      403,
+      "This link only takes uploads.",
+      "SHARE_ACCESS_DENIED",
+    );
   if (unlock && share.password && !state.unlocked.has(token))
     throw new PreviewError(
       403,
@@ -74,9 +87,16 @@ function shared(state: State, token: string, unlock = true) {
     );
   return share;
 }
+/** An unlocked upload link, for its visitor routes. */
+export function uploadLink(state: State, token: string) {
+  const share = shared(state, token, true, true);
+  if (share.access !== "upload")
+    throw new PreviewError(403, "This link does not take uploads.");
+  return share;
+}
 /** A share as its page sees it: still locked until its password is entered. */
-function viewedShare(state: State, token: string) {
-  const share = shared(state, token, false);
+function viewedShare(state: State, token: string, allowUpload = false) {
+  const share = shared(state, token, false, allowUpload);
   return { share, locked: !!share.password && !state.unlocked.has(token) };
 }
 function nestedFile(state: State, share: Share, id: string) {
@@ -90,6 +110,28 @@ function nestedFile(state: State, share: Share, id: string) {
     throw new PreviewError(404, "File is outside this sample share.");
   return file;
 }
+// Like the server: blank text clears, and a field left out stays as it is.
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((value) => value || null)
+    .nullable()
+    .optional();
+const uploadSettings = z
+  .object({
+    uploadTitle: text(120),
+    uploadNote: text(1000),
+    senderName: z.enum(["off", "optional", "required"]).optional(),
+    uploadLimitBytes: z.number().int().positive().nullable().optional(),
+  })
+  .transform(
+    (values) =>
+      Object.fromEntries(
+        Object.entries(values).filter(([, value]) => value !== undefined),
+      ) as Partial<typeof values>,
+  );
 const shareSettings = (share: Share) => ({
   downloadDisabled: share.downloadDisabled,
   expiresAt: share.expiresAt,
@@ -139,9 +181,11 @@ function folderShareView(state: State, share: Share, folderId: string) {
 export function mountShares(app: Hono<PreviewEnv>) {
   app.post("/api/shares", async (c) => {
     const state = c.var.state;
+    const raw = await jsonBody(c.req.raw);
     const body = z
       .object({
         mode: z.enum(["create", "reissue"]).default("create"),
+        access: z.enum(["view", "upload"]).default("view"),
         shareId: z.string().optional(),
         targetType: z.enum(["file", "folder"]).default("file"),
         fileId: z.string().optional(),
@@ -150,7 +194,7 @@ export function mountShares(app: Hono<PreviewEnv>) {
         downloadDisabled: z.boolean().default(false),
         password: z.string().min(4).nullable().default(null),
       })
-      .parse(await jsonBody(c.req.raw));
+      .parse(raw);
     if (body.mode === "reissue") {
       const share = state.shares.find(
         (s) => s.id === body.shareId && s.ownerId === state.userId,
@@ -176,14 +220,21 @@ export function mountShares(app: Hono<PreviewEnv>) {
         ? folderOf(state, targetId)
         : fileOf(state, targetId);
     owned(state, item);
+    if (body.access === "upload" && body.targetType !== "folder")
+      throw new PreviewError(400, "Only a folder can take uploads.");
     if (item.locked || isDeleted(state, item))
       throw new PreviewError(
         410,
         "That shared item is currently unavailable.",
         "SHARE_TARGET_UNAVAILABLE",
       );
+    // Like the server, an item keeps one link: a new one replaces it.
+    const existing = state.shares.find((s) => s.targetId === targetId);
     const share: Share = {
-      id: crypto.randomUUID(),
+      ...viewLink,
+      ...uploadSettings.parse(raw),
+      access: body.access,
+      id: existing?.id ?? crypto.randomUUID(),
       token: crypto.randomUUID(),
       ownerId: requireUser(state).id,
       targetType: body.targetType,
@@ -195,7 +246,7 @@ export function mountShares(app: Hono<PreviewEnv>) {
       createdAt: changedAt(state),
       updatedAt: changedAt(state),
     };
-    state.shares.push(share);
+    state.shares = [...state.shares.filter((s) => s !== existing), share];
     return c.json({ share: shareView(state, share, c.var.site) }, 201);
   });
   app.post("/api/shares/:id/:action", async (c) => {
@@ -212,13 +263,16 @@ export function mountShares(app: Hono<PreviewEnv>) {
     } else {
       const body = await jsonBody(c.req.raw);
       if (action === "update") {
-        const values = z
-          .object({
-            expiresAt: z.iso.datetime(),
-            downloadDisabled: z.boolean(),
-          })
-          .parse(body);
-        Object.assign(share, values);
+        Object.assign(
+          share,
+          z
+            .object({
+              expiresAt: z.iso.datetime(),
+              downloadDisabled: z.boolean(),
+            })
+            .parse(body),
+          uploadSettings.parse(body),
+        );
       } else if (action === "password") {
         const change = z
           .union([
@@ -237,11 +291,25 @@ export function mountShares(app: Hono<PreviewEnv>) {
   app.get("/s/:token/view", (c) => {
     const state = c.var.state;
     try {
-      const { share, locked } = viewedShare(state, c.req.param("token"));
+      const { share, locked } = viewedShare(state, c.req.param("token"), true);
       if (locked)
         return c.json({
           kind: "share",
           resolution: { kind: "locked" },
+          nativeInline: false,
+          previewComing: false,
+          folderSizeBytes: 0,
+        });
+      if (share.access === "upload")
+        return c.json({
+          kind: "share",
+          resolution: {
+            kind: "upload",
+            title: share.uploadTitle ?? folderOf(state, share.targetId).name,
+            note: share.uploadNote,
+            senderName: share.senderName,
+            expiresAt: share.expiresAt,
+          },
           nativeInline: false,
           previewComing: false,
           folderSizeBytes: 0,

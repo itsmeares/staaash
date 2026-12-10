@@ -9,7 +9,8 @@ import {
   ResumableCompletionError,
   RevisionConflictError,
 } from "@/server/files/errors";
-import { actorOf, jsonError, type Session } from "@/server/http/core";
+import { jsonError } from "@/server/http/core";
+import type { FilesActor } from "@/server/files/types";
 import { attachStorageMutationHeader } from "@/server/storage-idempotency";
 import { hasCompleteUploadChunkSet } from "@/server/uploads/chunk-protocol";
 import { UPLOAD_SESSION_STATUS_COMMITTING } from "@/server/uploads/session-state";
@@ -203,13 +204,13 @@ const storageMutationConflictResponse = async (
 
 const commitResumableUpload = (
   uploadSession: ResumableSession,
-  session: Session,
+  actor: FilesActor,
   expectedChecksum: string | null,
   expected: ReplaceExpectation,
   stagedFileStat: string | null = null,
 ) =>
   filesService.commitResumableUpload({
-    ...actorOf(session),
+    ...actor,
     uploadSessionId: uploadSession.id,
     tmpPath: uploadSession.tmpPath,
     folderId: uploadSession.folderId,
@@ -228,7 +229,7 @@ const commitResumableUpload = (
 
 const commitUploadedFile = async (
   uploadSession: ResumableSession,
-  session: Session,
+  actor: FilesActor,
   expectedChecksum: string | null,
   expected: ReplaceExpectation,
   stagedFileStat: string | null,
@@ -236,7 +237,7 @@ const commitUploadedFile = async (
   try {
     const file = await commitResumableUpload(
       uploadSession,
-      session,
+      actor,
       expectedChecksum,
       expected,
       stagedFileStat,
@@ -286,17 +287,17 @@ const commitErrorResponse = async (
 /** A lost reply: the upload already finished, so answer with its file. */
 const replayCompletedUpload = async ({
   body,
-  session,
+  actor,
   id,
 }: {
   body: unknown;
-  session: Session;
+  actor: FilesActor;
   id: string;
 }): Promise<Response> => {
-  const completed = await findCompletedResumableSession(id, session.user.id);
+  const completed = await findCompletedResumableSession(id, actor.actorUserId);
   if (!completed) {
     // A commit cut off by a crash stays "committing" until recovery settles it.
-    const current = await findResumableSessionStatus(id, session.user.id);
+    const current = await findResumableSessionStatus(id, actor.actorUserId);
     if (current?.status === UPLOAD_SESSION_STATUS_COMMITTING) {
       return attachResumableMutationHeader(
         Response.json(
@@ -307,7 +308,7 @@ const replayCompletedUpload = async ({
           { status: 503, headers: { "retry-after": "1" } },
         ),
         id,
-        session.user.id,
+        actor.actorUserId,
       );
     }
     return Response.json(
@@ -326,14 +327,14 @@ const replayCompletedUpload = async ({
   // The journal's succeeded mutation answers without committing again.
   const file = await commitResumableUpload(
     completed,
-    session,
+    actor,
     checksum.expectedChecksum,
     {},
   );
   return attachResumableMutationHeader(
     Response.json(file, { status: 201 }),
     id,
-    session.user.id,
+    actor.actorUserId,
   );
 };
 
@@ -345,16 +346,16 @@ const replayCompletedUpload = async ({
 // fallow-ignore-next-line complexity
 export const completeResumableUpload = async ({
   body,
-  session,
+  actor,
   id,
 }: {
   /** The parsed JSON body; protocol 1 sessions send none. */
   body: unknown;
-  session: Session;
+  actor: FilesActor;
   id: string;
 }): Promise<Response> => {
-  const uploadSession = await findActiveResumableSession(id, session.user.id);
-  if (!uploadSession) return replayCompletedUpload({ body, session, id });
+  const uploadSession = await findActiveResumableSession(id, actor.actorUserId);
+  if (!uploadSession) return replayCompletedUpload({ body, actor, id });
 
   if (!uploadIsComplete(uploadSession)) {
     return Response.json(
@@ -373,7 +374,7 @@ export const completeResumableUpload = async ({
   try {
     await beginSessionCommit({
       id: uploadSession.id,
-      ownerUserId: session.user.id,
+      ownerUserId: actor.actorUserId,
       expectedChecksum: checksumResult.expectedChecksum,
     });
   } catch (error) {
@@ -387,7 +388,7 @@ export const completeResumableUpload = async ({
           { status: 409 },
         ),
         uploadSession.id,
-        session.user.id,
+        actor.actorUserId,
       );
     }
     console.error("[uploads] Could not begin resumable commit.", error);
@@ -400,7 +401,7 @@ export const completeResumableUpload = async ({
         { status: 503, headers: { "retry-after": "1" } },
       ),
       uploadSession.id,
-      session.user.id,
+      actor.actorUserId,
     );
   }
 
@@ -413,12 +414,12 @@ export const completeResumableUpload = async ({
   return attachResumableMutationHeader(
     await commitUploadedFile(
       uploadSession,
-      session,
+      actor,
       checksumResult.expectedChecksum,
       expectSchema.safeParse(body).data ?? {},
       verified.fileStat,
     ),
     uploadSession.id,
-    session.user.id,
+    actor.actorUserId,
   );
 };

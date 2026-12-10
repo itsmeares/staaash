@@ -138,6 +138,14 @@ export function shareView(state: State, share: Share, origin: string) {
     revokedAt: share.revokedAt,
     createdAt: share.createdAt,
     updatedAt: share.updatedAt,
+    access: share.access,
+    uploadTitle: share.uploadTitle,
+    uploadNote: share.uploadNote,
+    senderName: share.senderName,
+    uploadLimitBytes: share.uploadLimitBytes,
+    receivedFiles: share.receivedFiles,
+    receivedBytes: share.receivedBytes,
+    lastReceivedAt: share.lastReceivedAt,
     status: shareStatus(state, share),
     target:
       "mimeType" in item

@@ -1,4 +1,8 @@
-import type { ShareTargetType } from "@staaash/db/client";
+import type {
+  ShareAccess,
+  ShareSenderName,
+  ShareTargetType,
+} from "@staaash/db/client";
 
 import type { FileSummary, FolderSummary } from "@/server/files/types";
 
@@ -18,10 +22,26 @@ export type StoredShareLink = {
   tokenHash: string;
   passwordHash: string | null;
   downloadDisabled: boolean;
+  access: ShareAccess;
+  uploadTitle: string | null;
+  uploadNote: string | null;
+  senderName: ShareSenderName;
+  uploadLimitBytes: bigint | null;
+  receivedFiles: number;
+  receivedBytes: bigint;
+  lastReceivedAt: Date | null;
   expiresAt: Date;
   revokedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+};
+
+/** What the owner sets on an upload link. */
+export type UploadLinkSettings = {
+  uploadTitle?: string | null;
+  uploadNote?: string | null;
+  senderName?: ShareSenderName;
+  uploadLimitBytes?: number | null;
 };
 
 export type ShareTargetSummary =
@@ -59,6 +79,14 @@ export type ShareLinkSummary = {
   shareUrl: string;
   hasPassword: boolean;
   downloadDisabled: boolean;
+  access: ShareAccess;
+  uploadTitle: string | null;
+  uploadNote: string | null;
+  senderName: ShareSenderName;
+  uploadLimitBytes: number | null;
+  receivedFiles: number;
+  receivedBytes: number;
+  lastReceivedAt: Date | null;
   expiresAt: Date;
   revokedAt: Date | null;
   createdAt: Date;
@@ -67,12 +95,12 @@ export type ShareLinkSummary = {
   target: ShareTargetSummary;
 };
 
-export type ShareAccessState = {
+type ShareAccessState = {
   requiresPassword: boolean;
   isUnlocked: boolean;
 };
 
-export type SharedFolderListing = {
+type SharedFolderListing = {
   rootFolder: FolderSummary;
   currentFolder: FolderSummary;
   breadcrumbs: Array<{
@@ -84,7 +112,16 @@ export type SharedFolderListing = {
   files: FileSummary[];
 };
 
+/** An upload link's page: what to send, never what is already there. */
+export type PublicUploadLink = {
+  kind: "upload";
+  share: ShareLinkSummary;
+  access: ShareAccessState;
+  folder: FolderSummary;
+};
+
 export type PublicShareResolution =
+  | PublicUploadLink
   | {
       kind: "file";
       share: ShareLinkSummary;
@@ -99,6 +136,7 @@ export type PublicShareResolution =
     };
 
 export type PublicShareContext =
+  | PublicUploadLink
   | Extract<PublicShareResolution, { kind: "file" }>
   | {
       kind: "folder";

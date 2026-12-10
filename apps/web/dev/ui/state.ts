@@ -448,6 +448,7 @@ function seedDemoExtras(
     ["floor-plan", "floor-plan", "file", true],
   ] as const)
     state.shares.push({
+      ...viewLink,
       id: id(`share-${key}`),
       token,
       ownerId,
@@ -460,6 +461,28 @@ function seedDemoExtras(
       createdAt: daysAgo(10),
       updatedAt: daysAgo(10),
     });
+  state.shares.push({
+    ...viewLink,
+    id: id("share-plans"),
+    token: "send-quotes",
+    ownerId,
+    targetId: id("plans"),
+    targetType: "folder",
+    password: null,
+    downloadDisabled: false,
+    expiresAt: daysAgo(-30),
+    revokedAt: null,
+    createdAt: daysAgo(12),
+    updatedAt: daysAgo(12),
+    access: "upload",
+    uploadTitle: "Send me your quote",
+    uploadNote:
+      "Drop your quote and any drawings here. PDFs or photos are fine.",
+    senderName: "required",
+    receivedFiles: 4,
+    receivedBytes: 18_400_000,
+    lastReceivedAt: daysAgo(2),
+  });
 }
 function seedDrive(state: State, user: User) {
   const folder = (
@@ -593,6 +616,7 @@ function seedShares(state: State, user: User) {
     ["expired", `${user.id}-audio`, "file", false, false],
   ] as const)
     state.shares.push({
+      ...viewLink,
       id: `${user.id}-share-${suffix}`,
       token: `${user.id}-${suffix}`,
       ownerId: user.id,
@@ -608,6 +632,21 @@ function seedShares(state: State, user: User) {
       createdAt: timestamp,
       updatedAt: timestamp,
     });
+  state.shares.push({
+    ...viewLink,
+    id: `${user.id}-share-upload`,
+    token: `${user.id}-upload`,
+    ownerId: user.id,
+    targetId: `${user.id}-documents`,
+    targetType: "folder",
+    password: null,
+    downloadDisabled: false,
+    expiresAt: "2036-10-29T12:00:00.000Z",
+    revokedAt: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    access: "upload",
+  });
 }
 export type State = ReturnType<typeof createState>;
 export type PreviewEnv = {
@@ -630,6 +669,26 @@ export type Share = {
   revokedAt: string | null;
   createdAt: string;
   updatedAt: string;
+} & UploadLinkFields;
+type UploadLinkFields = {
+  access: "view" | "upload";
+  uploadTitle: string | null;
+  uploadNote: string | null;
+  senderName: "off" | "optional" | "required";
+  uploadLimitBytes: number | null;
+  receivedFiles: number;
+  receivedBytes: number;
+  lastReceivedAt: string | null;
+};
+export const viewLink: UploadLinkFields = {
+  access: "view",
+  uploadTitle: null,
+  uploadNote: null,
+  senderName: "optional",
+  uploadLimitBytes: null,
+  receivedFiles: 0,
+  receivedBytes: 0,
+  lastReceivedAt: null,
 };
 type Upload = {
   id: string;
@@ -640,6 +699,7 @@ type Upload = {
   chunks: Map<number, Uint8Array<ArrayBuffer>>;
   received: number;
   conflictStrategy?: "fail" | "safeRename" | "replace";
+  shareId?: string;
 };
 
 export class PreviewError extends Error {

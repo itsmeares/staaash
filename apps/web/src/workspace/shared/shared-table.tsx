@@ -11,13 +11,14 @@ import {
   ChevronRight,
   ClipboardCopy,
   Eye,
+  Inbox,
   Link2,
   Lock,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
 
-import { ShareDialog } from "@/src/workspace/files/share-dialog";
+import { receivedText, ShareDialog } from "@/src/workspace/files/share-dialog";
 import type { DashboardContextMenuGroup } from "@/src/dashboard-context-menu";
 import { confirmAction } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
@@ -96,6 +97,7 @@ const linkNote = (share: ShareLinkSummary, now: Date, timeZone: string) =>
   share.status === "active"
     ? [
         `Expires in ${formatTimeUntil(share.expiresAt, now)}`,
+        share.access === "upload" ? "upload only" : null,
         share.hasPassword ? "password" : null,
         share.downloadDisabled ? "view only" : null,
       ]
@@ -133,7 +135,11 @@ const toLinkItem = (
         >
           {linkNote(share, now, timeZone)}
         </span>
-        <span className="hidden @xl/list:inline">{folderOf(share)}</span>
+        <span className="hidden @xl/list:inline">
+          {share.access === "upload"
+            ? receivedText(share, now, timeZone)
+            : folderOf(share)}
+        </span>
       </>
     ),
     data: share,
@@ -219,10 +225,13 @@ const linkColumns = (
   {
     key: "marks",
     label: "",
-    width: "3rem",
+    width: "4rem",
     align: "end",
     render: ({ data }) => (
       <span className="inline-flex gap-1.5 [&_svg]:size-3.5">
+        {data.access === "upload" ? (
+          <Inbox aria-label="Upload only" role="img" />
+        ) : null}
         {data.hasPassword ? <Lock aria-label="Password" role="img" /> : null}
         {data.downloadDisabled ? (
           <Eye aria-label="View only" role="img" />

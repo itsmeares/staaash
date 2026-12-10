@@ -36,7 +36,7 @@ const CURRENT_UPLOAD_PROTOCOL_VERSION = 2;
 // keeps uploads faster on drives that slow down under many flushes.
 export const DEFAULT_RESUMABLE_CHUNK_SIZE = 32 * 1024 * 1024;
 
-export type CompletedUploadChunk = {
+type CompletedUploadChunk = {
   chunkIndex: number;
   startByte: number;
   endByte: number;
@@ -60,6 +60,8 @@ export type ResumableSession = {
   status: string;
   expiresAt: Date;
   createdAt: Date;
+  /** Set when a visitor sends the file through an upload link. */
+  shareLinkId?: string | null;
   completedChunks: CompletedUploadChunk[];
 };
 
@@ -83,6 +85,7 @@ const toSession = (row: {
   stagingReleasedAt: Date | null;
   committedFileId: string | null;
   createdAt: Date;
+  shareLinkId: string | null;
   chunks?: Array<{
     chunkIndex: number;
     startByte: bigint;
@@ -244,7 +247,9 @@ export const createResumableSession = async (
     clientModifiedAt = null,
     protocolVersion = CURRENT_UPLOAD_PROTOCOL_VERSION,
     chunkSizeBytes = DEFAULT_RESUMABLE_CHUNK_SIZE,
+    shareLinkId = null,
   }: {
+    shareLinkId?: string | null;
     ownerUserId: string;
     folderId: string | null;
     originalName: string;
@@ -282,6 +287,7 @@ export const createResumableSession = async (
     conflictStrategy,
     clientModifiedAt,
     expiresAt: allocationExpiresAt,
+    shareLinkId,
   });
 
   let allocatingFilesystem = true;

@@ -211,6 +211,14 @@ const createFakeSharingRepository = () => {
         existing.tokenHash = params.tokenHash;
         existing.passwordHash = params.passwordHash;
         existing.downloadDisabled = params.downloadDisabled;
+        existing.access = params.access;
+        existing.uploadTitle = params.uploadTitle;
+        existing.uploadNote = params.uploadNote;
+        existing.senderName = params.senderName;
+        existing.uploadLimitBytes = params.uploadLimitBytes;
+        existing.receivedFiles = 0;
+        existing.receivedBytes = 0n;
+        existing.lastReceivedAt = null;
         existing.expiresAt = params.expiresAt;
         existing.revokedAt = params.revokedAt ?? null;
         existing.updatedAt = fixedNow;
@@ -227,6 +235,14 @@ const createFakeSharingRepository = () => {
         tokenHash: params.tokenHash,
         passwordHash: params.passwordHash,
         downloadDisabled: params.downloadDisabled,
+        access: params.access,
+        uploadTitle: params.uploadTitle,
+        uploadNote: params.uploadNote,
+        senderName: params.senderName,
+        uploadLimitBytes: params.uploadLimitBytes,
+        receivedFiles: 0,
+        receivedBytes: 0n,
+        lastReceivedAt: null,
         expiresAt: params.expiresAt,
         revokedAt: params.revokedAt ?? null,
         createdAt: fixedNow,
@@ -268,6 +284,18 @@ const createFakeSharingRepository = () => {
       if ("revokedAt" in params) {
         share.revokedAt = params.revokedAt ?? null;
       }
+
+      Object.assign(
+        share,
+        Object.fromEntries(
+          Object.entries({
+            uploadTitle: params.uploadTitle,
+            uploadNote: params.uploadNote,
+            senderName: params.senderName,
+            uploadLimitBytes: params.uploadLimitBytes,
+          }).filter(([, value]) => value !== undefined),
+        ),
+      );
 
       share.updatedAt = fixedNow;
       return share;
@@ -781,6 +809,57 @@ describe("sharing service", () => {
     ).rejects.toMatchObject({
       code: "SHARE_ACCESS_DENIED",
     });
+  });
+
+  it("keeps an upload link's folder unreadable and new counts at zero", async () => {
+    const sharingRepo = createFakeSharingRepository();
+    const service = createSharingService({
+      repo: sharingRepo.repo,
+      filesRepo: fakeFilesRepo,
+      now: () => fixedNow,
+    });
+    await expect(
+      service.createOrReissueShare({
+        actorUserId: "user-1",
+        actorRole: "member",
+        targetType: "file",
+        fileId: sharedFile.id,
+        access: "upload",
+      }),
+    ).rejects.toMatchObject({ code: "SHARE_INVALID" });
+    const created = await service.createOrReissueShare({
+      actorUserId: "user-1",
+      actorRole: "member",
+      targetType: "folder",
+      folderId: sharedFolder.id,
+      access: "upload",
+      uploadTitle: "  ",
+      uploadNote: " Receipts only ",
+    });
+    expect(created.share).toMatchObject({
+      access: "upload",
+      uploadTitle: null,
+      uploadNote: "Receipts only",
+      senderName: "optional",
+      receivedFiles: 0,
+    });
+    expect(derivativeMocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
+
+    expect(
+      await service.resolvePublicShare({
+        token: created.token,
+        requestedFolderId: childFolder.id,
+      }),
+    ).toMatchObject({ kind: "upload", folder: { id: sharedFolder.id } });
+    await expect(
+      service.getSharedNestedFileContent({
+        token: created.token,
+        fileId: childFile.id,
+      }),
+    ).rejects.toMatchObject({ code: "SHARE_ACCESS_DENIED" });
+    await expect(
+      service.createFolderArchive({ token: created.token }),
+    ).rejects.toMatchObject({ code: "SHARE_ACCESS_DENIED" });
   });
 
   it("fails closed when a visible shared-folder member is recovering", async () => {

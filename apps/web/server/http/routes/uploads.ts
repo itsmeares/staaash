@@ -3,6 +3,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { assertStorageProtocolReady } from "@/server/durable-storage-mutation";
 import { normalizeFileName } from "@/server/files/storage-layout";
 import {
+  actorOf,
   errorResponses,
   httpError,
   requireUser,
@@ -248,7 +249,7 @@ export const uploadRoutes = router()
       body: c.req.header("content-type")?.includes("application/json")
         ? c.req.valid("json")
         : null,
-      session: c.var.session,
+      actor: actorOf(c.var.session),
       id: c.req.valid("param").id,
     });
   });

@@ -2,9 +2,14 @@ import { jsonBody } from "./request";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { PreviewEnv } from "./state";
+import { uploadLink } from "./shares";
 import {
   type State,
+  type Share,
   assertRoom,
+  folderOf,
+  isDeleted,
+  within,
   fileOf,
   PreviewError,
   publicFile,
@@ -65,6 +70,23 @@ function chunkStart(range: string, total: number, size: number) {
     throw new PreviewError(400, "Invalid sample chunk size.");
   return start;
 }
+async function writeChunk(
+  upload: ReturnType<typeof uploadOf>,
+  request: Request,
+) {
+  const data = new Uint8Array(await request.arrayBuffer());
+  const start = chunkStart(
+    request.headers.get("content-range") ?? "",
+    upload.total,
+    data.byteLength,
+  );
+  upload.chunks.set(start, data);
+  upload.received = [...upload.chunks.values()].reduce(
+    (sum, b) => sum + b.byteLength,
+    0,
+  );
+  return { receivedBytes: upload.received, chunkIndex: start / (1024 * 1024) };
+}
 export function mountUploads(app: Hono<PreviewEnv>) {
   app.post("/api/files/folders/ensure", async (c) => {
     const body = z
@@ -72,17 +94,10 @@ export function mountUploads(app: Hono<PreviewEnv>) {
       .parse(await jsonBody(c.req.raw));
     const state = c.var.state;
     destination(state, body.folderId);
-    const folders = body.paths.map((path) => {
-      let parentId = body.folderId;
-      for (const part of path.split("/")) {
-        nameSchema.parse(part);
-        const existing = state.folders.find(
-          (f) => f.parentId === parentId && f.name === part && !f.deletedAt,
-        );
-        parentId = existing?.id ?? createFolder(state, parentId, part).id;
-      }
-      return { path, folderId: parentId };
-    });
+    const folders = body.paths.map((path) => ({
+      path,
+      folderId: ensurePath(state, body.folderId, path),
+    }));
     return c.json({ folders }, 201);
   });
   app.post("/api/files/folders/:folderId/name-conflicts", async (c) => {
@@ -180,24 +195,11 @@ export function mountUploads(app: Hono<PreviewEnv>) {
       status: "receiving",
     });
   });
-  app.patch("/api/uploads/sessions/:id", async (c) => {
-    const upload = uploadOf(c.var.state, c.req.param("id"));
-    const data = new Uint8Array(await c.req.arrayBuffer());
-    const start = chunkStart(
-      c.req.header("content-range") ?? "",
-      upload.total,
-      data.byteLength,
-    );
-    upload.chunks.set(start, data);
-    upload.received = [...upload.chunks.values()].reduce(
-      (sum, b) => sum + b.byteLength,
-      0,
-    );
-    return c.json({
-      receivedBytes: upload.received,
-      chunkIndex: start / (1024 * 1024),
-    });
-  });
+  app.patch("/api/uploads/sessions/:id", async (c) =>
+    c.json(
+      await writeChunk(uploadOf(c.var.state, c.req.param("id")), c.req.raw),
+    ),
+  );
   app.delete("/api/uploads/sessions/:id", (c) => {
     c.var.state.uploads.delete(c.req.param("id"));
     return c.body(null, 204);
@@ -232,5 +234,159 @@ export function mountUploads(app: Hono<PreviewEnv>) {
       c.var.state.uploads.set(upload.id, upload);
       throw error;
     }
+  });
+  mountLinkUploads(app);
+}
+
+/** Runs a visitor's change as the link's owner, like the server does. */
+function asOwner<T>(state: State, share: Share, change: () => T) {
+  const userId = state.userId;
+  state.userId = share.ownerId;
+  try {
+    return change();
+  } finally {
+    state.userId = userId;
+  }
+}
+function linkFolder(state: State, share: Share, id: string) {
+  const folder = folderOf(state, id);
+  if (isDeleted(state, folder) || !within(state, folder.id, share.targetId))
+    throw new PreviewError(404, "Folder is outside this sample link.");
+  return folder;
+}
+function linkUpload(state: State, share: Share, id: string) {
+  const upload = uploadOf(state, id);
+  if (upload.shareId !== share.id)
+    throw new PreviewError(404, "Sample upload not found.");
+  return upload;
+}
+function ensurePath(state: State, parentId: string, path: string) {
+  for (const part of path.split("/")) {
+    nameSchema.parse(part);
+    const existing = state.folders.find(
+      (f) => f.parentId === parentId && f.name === part && !f.deletedAt,
+    );
+    parentId = existing?.id ?? createFolder(state, parentId, part).id;
+  }
+  return parentId;
+}
+function freeName(taken: string[], name: string) {
+  let free = name;
+  for (let n = 1; taken.includes(free); n++) free = `${name} (${n})`;
+  taken.push(free);
+  return free;
+}
+function mountLinkUploads(app: Hono<PreviewEnv>) {
+  app.post("/s/:token/uploads/prepare", async (c) => {
+    const state = c.var.state;
+    const share = uploadLink(state, c.req.param("token"));
+    const body = z
+      .object({
+        senderName: z.string().max(200).nullable().default(null),
+        paths: z.array(z.string().min(1)).default([]),
+      })
+      .parse(await jsonBody(c.req.raw));
+    const senderName =
+      body.senderName?.replace(/[/\\]/g, "-").trim().slice(0, 80) || null;
+    if (share.senderName === "required" && !senderName)
+      throw new PreviewError(
+        400,
+        "Add your name to send files.",
+        "SHARE_SENDER_NAME_REQUIRED",
+      );
+    return c.json(
+      asOwner(state, share, () => {
+        const folderId =
+          share.senderName !== "off" && senderName
+            ? ensurePath(state, share.targetId, senderName)
+            : share.targetId;
+        const taken = state.folders
+          .filter((f) => f.parentId === folderId && !f.deletedAt)
+          .map((f) => f.name);
+        const renamed = new Map<string, string>();
+        const folders = body.paths.map((path) => {
+          const [top = "", ...rest] = path.split("/");
+          const free = renamed.get(top) ?? freeName(taken, top);
+          renamed.set(top, free);
+          return {
+            path,
+            folderId: ensurePath(state, folderId, [free, ...rest].join("/")),
+          };
+        });
+        return { folderId, folders };
+      }),
+    );
+  });
+  app.post("/s/:token/uploads", async (c) => {
+    const state = c.var.state;
+    const share = uploadLink(state, c.req.param("token"));
+    const body = z
+      .object({
+        folderId: z.string(),
+        originalName: nameSchema,
+        mimeType: z.string(),
+        totalSizeBytes: z.number().int().min(0),
+      })
+      .parse(await jsonBody(c.req.raw));
+    const folder = linkFolder(state, share, body.folderId);
+    const sending = [...state.uploads.values()]
+      .filter((u) => u.shareId === share.id)
+      .reduce((sum, u) => sum + u.total, 0);
+    if (
+      share.uploadLimitBytes !== null &&
+      share.receivedBytes + sending + body.totalSizeBytes >
+        share.uploadLimitBytes
+    )
+      throw new PreviewError(
+        413,
+        "This upload link has no room left for this file.",
+        "UPLOAD_LINK_LIMIT_EXCEEDED",
+      );
+    assertRoom(state, [body.totalSizeBytes]);
+    const upload = {
+      id: crypto.randomUUID(),
+      name: body.originalName,
+      mimeType: body.mimeType,
+      folderId: folder.id,
+      total: body.totalSizeBytes,
+      chunks: new Map<number, Uint8Array<ArrayBuffer>>(),
+      received: 0,
+      conflictStrategy: "safeRename" as const,
+      shareId: share.id,
+    };
+    state.uploads.set(upload.id, upload);
+    return c.json(sessionView(upload), 201);
+  });
+  app.patch("/s/:token/uploads/:id", async (c) => {
+    const state = c.var.state;
+    const share = uploadLink(state, c.req.param("token"));
+    return c.json(
+      await writeChunk(linkUpload(state, share, c.req.param("id")), c.req.raw),
+    );
+  });
+  app.delete("/s/:token/uploads/:id", (c) => {
+    const state = c.var.state;
+    const share = uploadLink(state, c.req.param("token"));
+    state.uploads.delete(linkUpload(state, share, c.req.param("id")).id);
+    return c.body(null, 204);
+  });
+  app.post("/s/:token/uploads/:id/complete", (c) => {
+    const state = c.var.state;
+    const share = uploadLink(state, c.req.param("token"));
+    const upload = linkUpload(state, share, c.req.param("id"));
+    if (upload.received !== upload.total)
+      throw new PreviewError(409, "Finish sending the sample upload first.");
+    const bytes = new Uint8Array(upload.total);
+    for (const [start, data] of upload.chunks) bytes.set(data, start);
+    asOwner(state, share, () =>
+      addFile(state, upload.folderId, upload.name, upload.mimeType, bytes, {
+        conflictStrategy: "safeRename",
+      }),
+    );
+    state.uploads.delete(upload.id);
+    share.receivedFiles += 1;
+    share.receivedBytes += upload.total;
+    share.lastReceivedAt = new Date().toISOString();
+    return c.json({ name: upload.name }, 201);
   });
 }

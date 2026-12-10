@@ -54,6 +54,7 @@ const pages = [
   ["Password-protected share", "/s/owner-locked"],
   ["Revoked share", "/s/owner-revoked"],
   ["Expired share", "/s/owner-expired"],
+  ["Upload link", "/s/owner-upload"],
 ];
 function ControlsPage() {
   const [data, setData] = useState<Controls | null>(null);

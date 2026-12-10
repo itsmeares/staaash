@@ -4,6 +4,7 @@ import type { FileSummary } from "@/server/files/types";
 
 import { sharingService } from "./service";
 import { getCardPicture, getCardVideo } from "./chat-media";
+import { uploadLinkTitle } from "./public-view";
 import type { PublicShareContext } from "./types";
 
 const DEFAULT_INSTANCE_NAME = "Staaash";
@@ -17,7 +18,7 @@ type OpenGraphMedia = {
 };
 
 /** What a link preview (chat apps, social sites) reads from a share page. */
-export type Metadata = {
+type Metadata = {
   title: string;
   description: string;
   robots?: { index: false; follow: false };
@@ -115,14 +116,15 @@ type FolderShareMetadataTarget = {
   kind: "folder";
   pagePath: string;
   folderName: string;
+  description?: string;
 };
 
-export type ShareMetadataTarget =
+type ShareMetadataTarget =
   | GenericShareMetadataTarget
   | FileShareMetadataTarget
   | FolderShareMetadataTarget;
 
-export type ShareMetadataInput = {
+type ShareMetadataInput = {
   baseUrl: string;
   instanceName?: string | null;
   target: ShareMetadataTarget;
@@ -199,7 +201,8 @@ export const buildShareMetadata = ({
 
   if (target.kind === "folder") {
     const title = `${target.folderName} - ${instanceName}`;
-    const description = `Folder shared via ${instanceName}.`;
+    const description =
+      target.description ?? `Folder shared via ${instanceName}.`;
 
     return {
       title,
@@ -365,6 +368,20 @@ export const getSharePageMetadata = async ({
 
     if (!shouldExposeShareDetails(resolution)) {
       return fallbackMetadata();
+    }
+
+    if (resolution.kind === "upload") {
+      if (fileId || folderId) return fallbackMetadata();
+      return buildShareMetadata({
+        baseUrl,
+        instanceName,
+        target: {
+          kind: "folder",
+          pagePath: buildRootSharePath(token),
+          folderName: uploadLinkTitle(resolution),
+          description: `Send files through ${instanceName}.`,
+        },
+      });
     }
 
     if (fileId) {

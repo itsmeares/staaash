@@ -321,6 +321,20 @@ export type EnumShareTargetTypeFilter<$PrismaModel = never> = {
   not?: Prisma.NestedEnumShareTargetTypeFilter<$PrismaModel> | $Enums.ShareTargetType
 }
 
+export type EnumShareAccessFilter<$PrismaModel = never> = {
+  equals?: $Enums.ShareAccess | Prisma.EnumShareAccessFieldRefInput<$PrismaModel>
+  in?: $Enums.ShareAccess[] | Prisma.ListEnumShareAccessFieldRefInput<$PrismaModel>
+  notIn?: $Enums.ShareAccess[] | Prisma.ListEnumShareAccessFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumShareAccessFilter<$PrismaModel> | $Enums.ShareAccess
+}
+
+export type EnumShareSenderNameFilter<$PrismaModel = never> = {
+  equals?: $Enums.ShareSenderName | Prisma.EnumShareSenderNameFieldRefInput<$PrismaModel>
+  in?: $Enums.ShareSenderName[] | Prisma.ListEnumShareSenderNameFieldRefInput<$PrismaModel>
+  notIn?: $Enums.ShareSenderName[] | Prisma.ListEnumShareSenderNameFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumShareSenderNameFilter<$PrismaModel> | $Enums.ShareSenderName
+}
+
 export type EnumShareTargetTypeWithAggregatesFilter<$PrismaModel = never> = {
   equals?: $Enums.ShareTargetType | Prisma.EnumShareTargetTypeFieldRefInput<$PrismaModel>
   in?: $Enums.ShareTargetType[] | Prisma.ListEnumShareTargetTypeFieldRefInput<$PrismaModel>
@@ -329,6 +343,26 @@ export type EnumShareTargetTypeWithAggregatesFilter<$PrismaModel = never> = {
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumShareTargetTypeFilter<$PrismaModel>
   _max?: Prisma.NestedEnumShareTargetTypeFilter<$PrismaModel>
+}
+
+export type EnumShareAccessWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.ShareAccess | Prisma.EnumShareAccessFieldRefInput<$PrismaModel>
+  in?: $Enums.ShareAccess[] | Prisma.ListEnumShareAccessFieldRefInput<$PrismaModel>
+  notIn?: $Enums.ShareAccess[] | Prisma.ListEnumShareAccessFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumShareAccessWithAggregatesFilter<$PrismaModel> | $Enums.ShareAccess
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumShareAccessFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumShareAccessFilter<$PrismaModel>
+}
+
+export type EnumShareSenderNameWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.ShareSenderName | Prisma.EnumShareSenderNameFieldRefInput<$PrismaModel>
+  in?: $Enums.ShareSenderName[] | Prisma.ListEnumShareSenderNameFieldRefInput<$PrismaModel>
+  notIn?: $Enums.ShareSenderName[] | Prisma.ListEnumShareSenderNameFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumShareSenderNameWithAggregatesFilter<$PrismaModel> | $Enums.ShareSenderName
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumShareSenderNameFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumShareSenderNameFilter<$PrismaModel>
 }
 
 export type EnumJobStatusFilter<$PrismaModel = never> = {
@@ -791,6 +825,20 @@ export type NestedEnumShareTargetTypeFilter<$PrismaModel = never> = {
   not?: Prisma.NestedEnumShareTargetTypeFilter<$PrismaModel> | $Enums.ShareTargetType
 }
 
+export type NestedEnumShareAccessFilter<$PrismaModel = never> = {
+  equals?: $Enums.ShareAccess | Prisma.EnumShareAccessFieldRefInput<$PrismaModel>
+  in?: $Enums.ShareAccess[] | Prisma.ListEnumShareAccessFieldRefInput<$PrismaModel>
+  notIn?: $Enums.ShareAccess[] | Prisma.ListEnumShareAccessFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumShareAccessFilter<$PrismaModel> | $Enums.ShareAccess
+}
+
+export type NestedEnumShareSenderNameFilter<$PrismaModel = never> = {
+  equals?: $Enums.ShareSenderName | Prisma.EnumShareSenderNameFieldRefInput<$PrismaModel>
+  in?: $Enums.ShareSenderName[] | Prisma.ListEnumShareSenderNameFieldRefInput<$PrismaModel>
+  notIn?: $Enums.ShareSenderName[] | Prisma.ListEnumShareSenderNameFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumShareSenderNameFilter<$PrismaModel> | $Enums.ShareSenderName
+}
+
 export type NestedEnumShareTargetTypeWithAggregatesFilter<$PrismaModel = never> = {
   equals?: $Enums.ShareTargetType | Prisma.EnumShareTargetTypeFieldRefInput<$PrismaModel>
   in?: $Enums.ShareTargetType[] | Prisma.ListEnumShareTargetTypeFieldRefInput<$PrismaModel>
@@ -799,6 +847,26 @@ export type NestedEnumShareTargetTypeWithAggregatesFilter<$PrismaModel = never> 
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumShareTargetTypeFilter<$PrismaModel>
   _max?: Prisma.NestedEnumShareTargetTypeFilter<$PrismaModel>
+}
+
+export type NestedEnumShareAccessWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.ShareAccess | Prisma.EnumShareAccessFieldRefInput<$PrismaModel>
+  in?: $Enums.ShareAccess[] | Prisma.ListEnumShareAccessFieldRefInput<$PrismaModel>
+  notIn?: $Enums.ShareAccess[] | Prisma.ListEnumShareAccessFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumShareAccessWithAggregatesFilter<$PrismaModel> | $Enums.ShareAccess
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumShareAccessFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumShareAccessFilter<$PrismaModel>
+}
+
+export type NestedEnumShareSenderNameWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: $Enums.ShareSenderName | Prisma.EnumShareSenderNameFieldRefInput<$PrismaModel>
+  in?: $Enums.ShareSenderName[] | Prisma.ListEnumShareSenderNameFieldRefInput<$PrismaModel>
+  notIn?: $Enums.ShareSenderName[] | Prisma.ListEnumShareSenderNameFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedEnumShareSenderNameWithAggregatesFilter<$PrismaModel> | $Enums.ShareSenderName
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedEnumShareSenderNameFilter<$PrismaModel>
+  _max?: Prisma.NestedEnumShareSenderNameFilter<$PrismaModel>
 }
 
 export type NestedEnumJobStatusFilter<$PrismaModel = never> = {

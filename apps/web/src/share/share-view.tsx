@@ -6,20 +6,17 @@ import { AppLink } from "@/components/app-link";
 import { Download } from "lucide-react";
 import { needsPhotoPreview } from "@staaash/config/media-types";
 
-import { DriveGlyph } from "@staaash/ui/drive-glyph";
 import { EntryShell } from "@/components/public/entry-shell";
-import { cn } from "@staaash/ui/utils";
 
 import { TextFileViewer } from "@/src/text-file-viewer";
 import { AudioPlayer } from "@/components/file-list/audio-player";
 import { Button } from "@staaash/ui/components/button";
 import { DayMonth } from "@/components/time-provider";
-import { useQuery } from "@tanstack/react-query";
 
-import { entryQuery } from "@/src/queries";
 import { ShareFolderList } from "./share-folder-list";
 import { SharePasswordForm } from "./share-password-form";
-import { Transfers } from "@/src/workspace/transfers";
+import { ShareShell, useInstanceName } from "./share-shell";
+import { UploadLinkPage } from "./upload-link-page";
 import type { ShareErrorCode } from "@/server/sharing/errors";
 import type {
   PublicShareView,
@@ -35,9 +32,6 @@ const GcodeViewer = lazy(() => import("@/src/gcode-viewer"));
 type PublicFile = Plain<ReturnType<typeof toPublicFile>>;
 type PublicShare = Plain<ReturnType<typeof toPublicShare>>;
 type ShareError = { code: ShareErrorCode; message: string };
-
-const useInstanceName = () =>
-  useQuery(entryQuery).data?.instanceName ?? "Staaash";
 
 /** Top right of every shared page: when the link stops, then Download. */
 function ShareActions({
@@ -69,50 +63,6 @@ function ShareActions({
           {label}
         </Button>
       ) : null}
-    </div>
-  );
-}
-
-/**
- * Every public page: the drive's name on top, the content, and a quiet
- * footer. Visitors see the drive, not an app chrome.
- */
-function ShareShell({
-  children,
-  width = "wide",
-}: {
-  children: React.ReactNode;
-  width?: "narrow" | "wide";
-}) {
-  const name = useInstanceName();
-  return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      <header className="mx-auto flex w-full max-w-6xl items-center gap-2.5 px-5 py-4">
-        <DriveGlyph />
-        <span className="min-w-0 truncate font-heading text-lg font-medium">
-          {name}
-        </span>
-        <span className="ms-auto text-meta text-muted-foreground">
-          Shared with you
-        </span>
-        {typeof window !== "undefined" && window.staaashDownloads ? (
-          <Transfers />
-        ) : null}
-      </header>
-      <main
-        className={cn(
-          "mx-auto grid w-full flex-1 content-start gap-5 px-5 pt-4 pb-12",
-          width === "narrow" ? "max-w-md" : "max-w-6xl",
-        )}
-      >
-        {children}
-      </main>
-      <footer className="pb-6 text-center text-label text-muted-foreground">
-        Shared with{" "}
-        <a className="text-foreground hover:underline" href={appPath("/")}>
-          Staaash
-        </a>
-      </footer>
     </div>
   );
 }
@@ -403,6 +353,9 @@ export function ShareView({
   token,
 }: ShareViewProps) {
   if (resolution.kind === "locked") return <ShareLockedView token={token} />;
+
+  if (resolution.kind === "upload")
+    return <UploadLinkPage link={resolution} token={token} />;
 
   if (resolution.kind === "file") {
     return (
