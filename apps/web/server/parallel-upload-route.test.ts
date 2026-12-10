@@ -354,6 +354,33 @@ describe("parallel upload route", () => {
     expect(response.status).toBe(201);
   });
 
+  it("answers not found for a finished upload whose file is gone", async () => {
+    vi.mocked(findActiveResumableSession).mockResolvedValueOnce(null);
+    vi.mocked(findCompletedResumableSession).mockResolvedValue(null);
+    vi.mocked(findResumableSessionStatus).mockResolvedValueOnce({
+      status: "completed",
+    });
+
+    const response = await app.request(
+      new Request(
+        "http://localhost:3000/api/uploads/sessions/session-1/complete",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            host: "localhost:3000",
+            origin: "http://localhost:3000",
+          },
+          body: JSON.stringify({ expectedChecksum: "a".repeat(64) }),
+        },
+      ),
+    );
+
+    expect(response.status).toBe(404);
+    expect(findCompletedResumableSession).toHaveBeenCalledTimes(2);
+    expect(filesService.commitResumableUpload).not.toHaveBeenCalled();
+  });
+
   it("verifies the final file checksum before committing it", async () => {
     const tmpPath = await createTempUpload(10);
     const expectedChecksum = "a".repeat(64);

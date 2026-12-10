@@ -287,6 +287,21 @@ const commitErrorResponse = async (
   return ambiguousCommitResponse(uploadSession, error);
 };
 
+/** The finished session, "committing" while recovery runs, or null. */
+const findFinishedSession = async (id: string, ownerUserId: string) => {
+  const completed = await findCompletedResumableSession(id, ownerUserId);
+  if (completed) return completed;
+  // A commit cut off by a crash stays "committing" until recovery settles it.
+  const current = await findResumableSessionStatus(id, ownerUserId);
+  // The commit may have finished between the two lookups: look once more.
+  // A finished session whose file was since deleted still finds nothing.
+  if (current?.status === UPLOAD_SESSION_STATUS_COMPLETED)
+    return findCompletedResumableSession(id, ownerUserId);
+  return current?.status === UPLOAD_SESSION_STATUS_COMMITTING
+    ? "committing"
+    : null;
+};
+
 /** A lost reply: the upload already finished, so answer with its file. */
 const replayCompletedUpload = async ({
   body,
@@ -297,26 +312,21 @@ const replayCompletedUpload = async ({
   actor: FilesActor;
   id: string;
 }): Promise<Response> => {
-  const completed = await findCompletedResumableSession(id, actor.actorUserId);
+  const completed = await findFinishedSession(id, actor.actorUserId);
+  if (completed === "committing") {
+    return attachResumableMutationHeader(
+      Response.json(
+        {
+          error: "Upload completion is still recovering. Retry shortly.",
+          code: "RESUMABLE_COMMIT_RETRYABLE",
+        },
+        { status: 503, headers: { "retry-after": "1" } },
+      ),
+      id,
+      actor.actorUserId,
+    );
+  }
   if (!completed) {
-    // A commit cut off by a crash stays "committing" until recovery settles it.
-    const current = await findResumableSessionStatus(id, actor.actorUserId);
-    // The commit finished between the two lookups: answer as finished.
-    if (current?.status === UPLOAD_SESSION_STATUS_COMPLETED)
-      return replayCompletedUpload({ body, actor, id });
-    if (current?.status === UPLOAD_SESSION_STATUS_COMMITTING) {
-      return attachResumableMutationHeader(
-        Response.json(
-          {
-            error: "Upload completion is still recovering. Retry shortly.",
-            code: "RESUMABLE_COMMIT_RETRYABLE",
-          },
-          { status: 503, headers: { "retry-after": "1" } },
-        ),
-        id,
-        actor.actorUserId,
-      );
-    }
     return Response.json(
       { error: "Upload session not found." },
       { status: 404 },
