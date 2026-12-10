@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-import { getMemberCredentials, signIn } from "./helpers";
+import {
+  downloadBytes,
+  getMemberCredentials,
+  makeFolder,
+  openFolder,
+  signIn,
+} from "./helpers";
 
 test("member can upload, rename, cut, paste, trash, restore and download unchanged bytes", async ({
   page,
@@ -16,18 +22,8 @@ test("member can upload, rename, cut, paste, trash, restore and download unchang
   await expect(
     page.getByRole("navigation", { name: "Breadcrumb" }).getByText("Files"),
   ).toBeVisible();
-  await page.getByRole("button", { name: "New", exact: true }).click();
-  await page.getByRole("menuitem", { name: "New folder" }).click();
-  const field = page.getByLabel("New folder name");
-  await field.fill(folderName);
-  await field.press("Enter");
-
-  const folder = page.getByRole("row").filter({ hasText: folderName });
-  await expect(folder).toBeVisible();
-  await folder.dblclick();
-  await expect(
-    page.getByRole("heading", { name: folderName, exact: true }),
-  ).toBeVisible();
+  await makeFolder(page, folderName);
+  await openFolder(page, folderName);
   const bytes = Buffer.from("Browser upload with accents: café.");
   await page.locator('input[type="file"]').first().setInputFiles({
     name: "Original.txt",
@@ -71,13 +67,5 @@ test("member can upload, rename, cut, paste, trash, restore and download unchang
   await expect(renamed).toHaveCount(0);
   await page.goto("/files");
   await expect(renamed).toBeVisible();
-  const pendingDownload = page.waitForEvent("download");
-  await renamed.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Download", exact: true }).click();
-  const download = await pendingDownload;
-  expect(download.suggestedFilename()).toBe(fileName);
-  const stream = await download.createReadStream();
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
-  expect(Buffer.concat(chunks)).toEqual(bytes);
+  expect(await downloadBytes(page, fileName)).toEqual(bytes);
 });

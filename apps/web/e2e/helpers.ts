@@ -64,3 +64,58 @@ export const signIn = async (
 export const expectQueuedOrRunningState = async (target: Locator) => {
   await expect(target).toContainText(/queued|running|succeeded|failed/i);
 };
+
+export const makeFolder = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("menuitem", { name: "New folder" }).click();
+  const field = page.getByLabel("New folder name");
+  await field.fill(name);
+  await field.press("Enter");
+  await expect(page.getByRole("row").filter({ hasText: name })).toBeVisible();
+};
+
+export const openFolder = async (page: Page, name: string) => {
+  await page.getByRole("row").filter({ hasText: name }).dblclick();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+};
+
+/** Opens Share from the item's menu and makes a link; returns the dialog and its address. */
+export const createShareLink = async (
+  page: Page,
+  name: string,
+  access?: "Upload only",
+) => {
+  await page.getByRole("row").filter({ hasText: name }).click({
+    button: "right",
+  });
+  await page.getByRole("menuitem", { name: "Share", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: `Share "${name}"` });
+  if (access) await dialog.getByText(access, { exact: true }).click();
+  await dialog.getByRole("button", { name: "Create link" }).click();
+  const link = dialog.getByRole("textbox", { name: "Link" });
+  await expect(link).toHaveValue(/\/s\//);
+  return { dialog, url: await link.inputValue() };
+};
+
+export const turnOffLink = async (page: Page, dialog: Locator) => {
+  await dialog.getByRole("button", { name: "Turn off link" }).click();
+  await page
+    .getByRole("dialog", { name: "Turn off this link?" })
+    .getByRole("button", { name: "Turn off", exact: true })
+    .click();
+  await expect(dialog.getByText("This link is turned off.")).toBeVisible();
+};
+
+export const downloadBytes = async (page: Page, name: string) => {
+  const pending = page.waitForEvent("download");
+  await page.getByRole("row").filter({ hasText: name }).click({
+    button: "right",
+  });
+  await page.getByRole("menuitem", { name: "Download", exact: true }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe(name);
+  const chunks: Buffer[] = [];
+  for await (const chunk of (await download.createReadStream())!)
+    chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks);
+};
