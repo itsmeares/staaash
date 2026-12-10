@@ -22,7 +22,8 @@ export function ShareShell({
 }: {
   children: React.ReactNode;
   width?: "narrow" | "wide";
-  label?: string;
+  /** A word on the right of the header; null leaves it out. */
+  label?: string | null;
 }) {
   const name = useInstanceName();
   return (
@@ -32,7 +33,11 @@ export function ShareShell({
         <span className="min-w-0 truncate font-heading text-lg font-medium">
           {name}
         </span>
-        <span className="ms-auto text-meta text-muted-foreground">{label}</span>
+        {label ? (
+          <span className="ms-auto text-meta text-muted-foreground">
+            {label}
+          </span>
+        ) : null}
         {typeof window !== "undefined" && window.staaashDownloads ? (
           <Transfers />
         ) : null}

@@ -1,11 +1,4 @@
-import {
-  Check,
-  CircleAlert,
-  FolderUp,
-  LockKeyhole,
-  Upload,
-  X,
-} from "lucide-react";
+import { Check, CircleAlert, FolderUp, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { ItemIcon } from "@/components/file-list/file-list";
@@ -24,6 +17,7 @@ import {
 import type { PublicShareView } from "@/server/sharing/public-view";
 import { ProgressRing } from "@/src/workspace/transfers";
 import { Button } from "@staaash/ui/components/button";
+import { Card } from "@staaash/ui/components/card";
 import {
   Field,
   FieldDescription,
@@ -280,58 +274,94 @@ function DropZone({
   };
 
   return (
-    <div className="grid gap-3">
-      <div
-        className={cn(
-          "grid min-h-56 place-items-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors duration-150 motion-reduce:transition-none",
-          dragging ? "border-primary bg-primary/6" : "border-foreground/14",
-        )}
-      >
-        <div className="grid justify-items-center gap-4">
-          <Upload
-            aria-hidden
-            className={cn(
-              "size-8",
-              dragging ? "text-primary" : "text-muted-foreground",
-            )}
-          />
-          <p className="m-0 text-body font-medium pointer-coarse:hidden">
-            {dragging ? "Drop to send" : "Drag files or folders here"}
-          </p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button onClick={() => filesInput.current?.click()}>
-              <Upload aria-hidden />
-              Choose files
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => folderInput.current?.click()}
-            >
-              <FolderUp aria-hidden />
-              Choose a folder
-            </Button>
-          </div>
+    <div
+      className={cn(
+        "grid min-h-48 place-items-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-colors duration-150 motion-reduce:transition-none",
+        dragging ? "border-primary bg-primary/6" : "border-foreground/14",
+      )}
+    >
+      <div className="grid justify-items-center gap-3">
+        <span
+          className={cn(
+            "grid size-12 place-items-center rounded-full transition-colors duration-150 motion-reduce:transition-none",
+            dragging
+              ? "bg-primary/12 text-primary"
+              : "bg-foreground/6 text-muted-foreground",
+          )}
+        >
+          <Upload aria-hidden className="size-5" />
+        </span>
+        <p className="m-0 text-body font-medium pointer-coarse:hidden">
+          {dragging ? "Drop to send" : "Drag files or folders here"}
+        </p>
+        <div className="mt-1 flex flex-wrap justify-center gap-2">
+          <Button onClick={() => filesInput.current?.click()}>
+            <Upload aria-hidden />
+            Choose files
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => folderInput.current?.click()}
+          >
+            <FolderUp aria-hidden />
+            Choose a folder
+          </Button>
         </div>
-        <input
-          ref={filesInput}
-          hidden
-          multiple
-          type="file"
-          onChange={(event) => pick(event.currentTarget)}
-        />
-        <input
-          ref={folderInput}
-          hidden
-          type="file"
-          {...{ webkitdirectory: "" }}
-          onChange={(event) => pick(event.currentTarget)}
-        />
       </div>
-      <p className="m-0 flex items-center gap-2 text-label text-muted-foreground">
-        <LockKeyhole aria-hidden className="size-3.5 shrink-0" />
-        Only the person who shared this link sees what you send.
-      </p>
+      <input
+        ref={filesInput}
+        hidden
+        multiple
+        type="file"
+        onChange={(event) => pick(event.currentTarget)}
+      />
+      <input
+        ref={folderInput}
+        hidden
+        type="file"
+        {...{ webkitdirectory: "" }}
+        onChange={(event) => pick(event.currentTarget)}
+      />
     </div>
+  );
+}
+
+function SentFiles({
+  uploads,
+}: {
+  uploads: ReturnType<typeof useLinkUploads>;
+}) {
+  const { rows } = uploads;
+  if (rows.length === 0) return null;
+  const sentCount = rows.filter((row) => row.status === "sent").length;
+  return (
+    <section aria-labelledby="sent-files" className="grid gap-2">
+      <h2
+        className="m-0 flex items-baseline justify-between gap-3 text-body font-semibold"
+        id="sent-files"
+      >
+        Your files
+        <span
+          aria-live="polite"
+          className="text-label font-normal text-muted-foreground tabular-nums"
+        >
+          {sentCount === rows.length
+            ? "All sent"
+            : `${sentCount} of ${rows.length} sent`}
+        </span>
+      </h2>
+      <Card render={<ul />} className="m-0 list-none px-4 py-1">
+        {rows.map((row) => (
+          <UploadRow
+            canRetry={uploads.canRetry(row.key)}
+            key={row.key}
+            row={row}
+            onRetry={() => uploads.retry(row.key)}
+            onStop={() => uploads.stop(row.key)}
+          />
+        ))}
+      </Card>
+    </section>
   );
 }
 
@@ -401,11 +431,9 @@ export function UploadLinkPage({
     });
   });
 
-  const sentCount = uploads.rows.filter((row) => row.status === "sent").length;
-
   return (
-    <ShareShell label="Send files">
-      <div className="mx-auto grid w-full max-w-2xl gap-8 pt-6">
+    <ShareShell label={null}>
+      <div className="mx-auto grid w-full max-w-xl gap-8 pt-6">
         <div className="grid gap-2">
           <h1 className="m-0 font-heading text-headline font-semibold break-words">
             {link.title}
@@ -421,7 +449,7 @@ export function UploadLinkPage({
         </div>
 
         {link.senderName === "off" ? null : (
-          <Field className="max-w-sm">
+          <Field>
             <FieldLabel htmlFor="sender-name">
               Your name
               {link.senderName === "optional" ? (
@@ -457,33 +485,7 @@ export function UploadLinkPage({
           onPick={(files) => void send(createFolderUploadSelection(files))}
         />
 
-        {uploads.rows.length > 0 ? (
-          <section aria-labelledby="sent-files" className="grid gap-2">
-            <h2
-              className="m-0 flex items-baseline justify-between gap-3 text-body font-semibold"
-              id="sent-files"
-            >
-              Your files
-              <span
-                aria-live="polite"
-                className="text-label font-normal text-muted-foreground tabular-nums"
-              >
-                {sentCount} of {uploads.rows.length} sent
-              </span>
-            </h2>
-            <ul className="m-0 grid list-none p-0">
-              {uploads.rows.map((row) => (
-                <UploadRow
-                  canRetry={uploads.canRetry(row.key)}
-                  key={row.key}
-                  row={row}
-                  onRetry={() => uploads.retry(row.key)}
-                  onStop={() => uploads.stop(row.key)}
-                />
-              ))}
-            </ul>
-          </section>
-        ) : null}
+        <SentFiles uploads={uploads} />
       </div>
     </ShareShell>
   );

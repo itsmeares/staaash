@@ -86,7 +86,9 @@ const createTopFolders = async (
         freeNames.set(top, free);
         break;
       } catch (error) {
-        if (!(error instanceof FilesError && error.code === "FOLDER_NAME_CONFLICT"))
+        if (!(
+          error instanceof FilesError && error.code === "FOLDER_NAME_CONFLICT"
+        ))
           throw error;
       }
     }

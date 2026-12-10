@@ -13,7 +13,10 @@ import { jsonError } from "@/server/http/core";
 import type { FilesActor } from "@/server/files/types";
 import { attachStorageMutationHeader } from "@/server/storage-idempotency";
 import { hasCompleteUploadChunkSet } from "@/server/uploads/chunk-protocol";
-import { UPLOAD_SESSION_STATUS_COMMITTING } from "@/server/uploads/session-state";
+import {
+  UPLOAD_SESSION_STATUS_COMMITTING,
+  UPLOAD_SESSION_STATUS_COMPLETED,
+} from "@/server/uploads/session-state";
 import {
   beginSessionCommit,
   failAndCleanupResumableSession,
@@ -298,6 +301,9 @@ const replayCompletedUpload = async ({
   if (!completed) {
     // A commit cut off by a crash stays "committing" until recovery settles it.
     const current = await findResumableSessionStatus(id, actor.actorUserId);
+    // The commit finished between the two lookups: answer as finished.
+    if (current?.status === UPLOAD_SESSION_STATUS_COMPLETED)
+      return replayCompletedUpload({ body, actor, id });
     if (current?.status === UPLOAD_SESSION_STATUS_COMMITTING) {
       return attachResumableMutationHeader(
         Response.json(
