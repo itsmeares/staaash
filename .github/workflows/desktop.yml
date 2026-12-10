@@ -1,7 +1,8 @@
 name: Desktop installers
 
-# Builds the desktop installers on each system. CI keeps them as artifacts;
-# a release attaches them to its GitHub Release.
+# Builds the desktop installers on each system and runs the sync tests on
+# Windows and macOS. CI keeps the installers as artifacts; a release attaches
+# them to its GitHub Release.
 on:
   workflow_call:
     inputs:
@@ -76,6 +77,13 @@ jobs:
       - name: Build the app
         if: hashFiles('apps/desktop/package.json') != ''
         run: pnpm --filter desktop build
+
+      # Linux runs these with the fast tests. Windows and macOS disks ignore
+      # letter case, so the sync rules for names differ there.
+      - name: Run sync tests
+        if: runner.os != 'Linux' && inputs.release_tag == '' && hashFiles('apps/desktop/package.json') != ''
+        working-directory: apps/desktop
+        run: pnpm exec vp test run
 
       - name: Build installers
         if: hashFiles('apps/desktop/package.json') != ''

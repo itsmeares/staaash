@@ -3,6 +3,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   utimes,
@@ -200,6 +201,90 @@ it("reports every planned transfer until it starts, not just the running ones", 
   const files = r.waiting.map((each) => each.files);
   // Only goes down as transfers start.
   expect(files.slice(1).every((count, i) => count <= files[i]!)).toBe(true);
+});
+
+// Windows and macOS disks treat "Probe" and "probe" as one name; Linux does not.
+const diskFoldsCase = async (directory: string) => {
+  const probe = path.join(path.dirname(directory), "Case-Probe");
+  await writeFile(probe, "");
+  return readFile(probe.toLowerCase()).then(
+    () => true,
+    () => false,
+  );
+};
+
+const serverFile = (
+  r: Awaited<ReturnType<typeof rig>>,
+  name: string,
+  bytes = Buffer.from(`server ${name}`),
+) => {
+  r.tree.set({
+    id: name,
+    type: "file",
+    parentId: "root",
+    name,
+    size: bytes.length,
+    checksum: createHash("sha256").update(bytes).digest("hex"),
+    rev: 1,
+    modifiedAt: null,
+  });
+  return bytes;
+};
+
+it("downloads server files that differ only in letter case only where the disk keeps them apart", async () => {
+  const r = await rig([]);
+  const upper = serverFile(r, "Report.txt");
+  const lower = serverFile(r, "report.txt");
+  const download = vi
+    .spyOn(r.ctx.api, "download")
+    .mockImplementation(async (id) =>
+      new Blob([id === "Report.txt" ? upper : lower]).stream(),
+    );
+  const result = await syncPair(r.ctx);
+  if (await diskFoldsCase(r.directory)) {
+    expect(result.issues).toEqual(
+      ["Report.txt", "report.txt"].map((rel) =>
+        expect.objectContaining({
+          rel,
+          kind: "invalid-name",
+          message: expect.stringContaining("different letter case"),
+        }),
+      ),
+    );
+    expect(download).not.toHaveBeenCalled();
+    expect(await readdir(r.directory)).toEqual([]);
+  } else {
+    expect(result.issues).toEqual([]);
+    expect(await readFile(path.join(r.directory, "Report.txt"))).toEqual(upper);
+    expect(await readFile(path.join(r.directory, "report.txt"))).toEqual(lower);
+  }
+});
+
+it("links a local file to the server file of the same name in other letter case where the disk folds case", async () => {
+  const r = await rig(["Notes.txt"]);
+  const bytes = serverFile(r, "notes.txt", Buffer.from("Notes.txt"));
+  const download = vi
+    .spyOn(r.ctx.api, "download")
+    .mockImplementation(async () => new Blob([bytes]).stream());
+  const result = await syncPair(r.ctx);
+  expect(result.issues).toEqual([]);
+  if (await diskFoldsCase(r.directory)) {
+    expect(r.start).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+    expect(r.store.baseEntries(r.ctx.pair.id)).toEqual([
+      expect.objectContaining({ remoteId: "notes.txt" }),
+    ]);
+    expect(await readdir(r.directory)).toEqual(["Notes.txt"]);
+  } else {
+    expect(r.start.mock.calls.map(([input]) => input.name)).toEqual([
+      "Notes.txt",
+    ]);
+    expect(download).toHaveBeenCalledWith("notes.txt", expect.anything());
+    expect((await readdir(r.directory)).sort()).toEqual([
+      "Notes.txt",
+      "notes.txt",
+    ]);
+  }
 });
 
 it("leaves a skipped path alone on both sides and syncs the rest", async () => {
