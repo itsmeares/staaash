@@ -334,6 +334,7 @@ function SentFiles({
   const { rows } = uploads;
   if (rows.length === 0) return null;
   const sentCount = rows.filter((row) => row.status === "sent").length;
+  const failedCount = rows.filter((row) => row.status === "failed").length;
   return (
     <section aria-labelledby="sent-files" className="grid gap-2">
       <h2
@@ -347,7 +348,7 @@ function SentFiles({
         >
           {sentCount === rows.length
             ? "All sent"
-            : `${sentCount} of ${rows.length} sent`}
+            : `${sentCount} of ${rows.length} sent${failedCount ? `, ${failedCount} failed` : ""}`}
         </span>
       </h2>
       <Card render={<ul />} className="m-0 list-none px-4 py-1">
@@ -461,6 +462,7 @@ export function UploadLinkPage({
             <Input
               ref={nameInput}
               aria-invalid={nameMissing || undefined}
+              aria-required={link.senderName === "required"}
               autoComplete="name"
               id="sender-name"
               maxLength={80}
