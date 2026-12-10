@@ -762,6 +762,14 @@ const transitionResumableSessionToTerminal = async ({
     ) {
       return true;
     }
+    // A cancel that lost the race to the commit must leave the staged bytes
+    // to the journal; only the commit's own path may end that session.
+    if (
+      status === UPLOAD_SESSION_STATUS_CANCELLED &&
+      session.status === UPLOAD_SESSION_STATUS_COMMITTING
+    ) {
+      return false;
+    }
     await tx.uploadChunk.deleteMany({ where: { sessionId: id } });
     await tx.uploadSession.update({
       where: { id },
@@ -801,10 +809,10 @@ export const cancelAndCleanupResumableSession = async ({
   ownerUserId: string;
   tmpPath: string;
 }) => {
-  await transitionResumableSessionToTerminal({
+  const ended = await transitionResumableSessionToTerminal({
     id,
     ownerUserId,
     status: UPLOAD_SESSION_STATUS_CANCELLED,
   });
-  return cleanupResumableSessionStaging({ id, tmpPath });
+  return ended && cleanupResumableSessionStaging({ id, tmpPath });
 };

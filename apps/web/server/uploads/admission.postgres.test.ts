@@ -1308,6 +1308,27 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     await expect(access(session.tmpPath)).rejects.toBeDefined();
   });
 
+  it("leaves a committing session and its staged bytes to the commit", async () => {
+    const user = await createUser();
+    const session = await createReadyToCommitSession({
+      ownerUserId: user.id,
+      name: "late-cancel.bin",
+    });
+
+    await expect(
+      cancelAndCleanupResumableSession({
+        id: session.id,
+        ownerUserId: user.id,
+        tmpPath: session.tmpPath,
+      }),
+    ).resolves.toBe(false);
+
+    expect(
+      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+    ).toMatchObject({ status: "committing", stagingReleasedAt: null });
+    expect(await readFile(session.tmpPath)).toEqual(Buffer.from("0123456789"));
+  });
+
   it("serializes duplicate chunk writes and records the bytes once", async () => {
     const user = await createUser();
     const session = await createResumableSession(

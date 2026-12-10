@@ -3,6 +3,7 @@ import type { Readable } from "node:stream";
 import { buildSafeRenamedFileName } from "@staaash/config/file-names";
 import { getPrisma } from "@staaash/db/client";
 
+import { FilesError } from "@/server/files/errors";
 import { prismaFilesRepository } from "@/server/files/repository";
 import { filesService } from "@/server/files/service";
 import {
@@ -51,33 +52,48 @@ const ownerActor = async (share: StoredShareLink): Promise<FilesActor> => {
   };
 };
 
-/** A sent folder never merges into one already there: it takes a free name. */
-const renameTopFolders = async (
-  ownerUserId: string,
+/**
+ * A sent folder never merges into one already there. Each top folder is
+ * created here under a free name, so a sender racing another for the same
+ * name gets the next one instead of sharing it.
+ */
+const createTopFolders = async (
+  actor: FilesActor,
   parentId: string,
   paths: string[],
 ) => {
   const [folders, files] = await Promise.all([
-    prismaFilesRepository.listChildFolders(ownerUserId, parentId, {
+    prismaFilesRepository.listChildFolders(actor.actorUserId, parentId, {
       includeDeleted: false,
     }),
-    prismaFilesRepository.listChildFiles(ownerUserId, parentId, {
+    prismaFilesRepository.listChildFiles(actor.actorUserId, parentId, {
       includeDeleted: false,
     }),
   ]);
-  const taken = [...folders, ...files].map(({ name }) => name);
+  const taken = new Set(
+    [...folders, ...files].map(({ name }) => name.toLowerCase()),
+  );
   const freeNames = new Map<string, string>();
+  for (const top of new Set(paths.map((path) => path.split("/")[0] ?? ""))) {
+    const wanted = normalizeFolderName(top);
+    for (;;) {
+      const free = taken.has(wanted.toLowerCase())
+        ? buildSafeRenamedFileName(wanted, taken, { keepExtension: false })
+        : wanted;
+      taken.add(free.toLowerCase());
+      try {
+        await filesService.createFolder({ ...actor, parentId, name: free });
+        freeNames.set(top, free);
+        break;
+      } catch (error) {
+        if (!(error instanceof FilesError && error.code === "FOLDER_NAME_CONFLICT"))
+          throw error;
+      }
+    }
+  }
   return paths.map((path) => {
     const [top = "", ...rest] = path.split("/");
-    let free = freeNames.get(top);
-    if (free === undefined) {
-      free = buildSafeRenamedFileName(normalizeFolderName(top), taken, {
-        keepExtension: false,
-      });
-      taken.push(free);
-      freeNames.set(top, free);
-    }
-    return [free, ...rest].join("/");
+    return [freeNames.get(top)!, ...rest].join("/");
   });
 };
 
@@ -107,7 +123,7 @@ export const prepareVisitorUpload = async ({
     : rootFolder.id;
   if (paths.length === 0) return { folderId, folders: [] };
 
-  const renamed = await renameTopFolders(actor.actorUserId, folderId, paths);
+  const renamed = await createTopFolders(actor, folderId, paths);
   const { folders } = await filesService.ensureFolderPaths({
     ...actor,
     parentId: folderId,
@@ -210,9 +226,14 @@ export const completeVisitorUpload = async ({
   const { share } = await sharingService.resolveUploadTarget(link);
   const sent = await getPrisma().uploadSession.findFirst({
     where: { id, ownerUserId: share.createdByUserId, shareLinkId: share.id },
-    select: { originalName: true },
+    select: { originalName: true, folderId: true },
   });
   if (!sent) throw new ShareError("SHARE_NOT_FOUND");
+  // The owner may have moved the folder out of the link since the upload began.
+  await sharingService.resolveUploadTarget({
+    ...link,
+    folderId: sent.folderId ?? undefined,
+  });
   const response = await completeResumableUpload({
     body,
     actor: await ownerActor(share),

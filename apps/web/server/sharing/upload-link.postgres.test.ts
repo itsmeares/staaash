@@ -2,8 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 
 import { getPrisma } from "@staaash/db/client";
-import { beforeAll, expect, it } from "vite-plus/test";
+import { beforeAll, expect, it, vi } from "vite-plus/test";
 
+import { prismaFilesRepository } from "@/server/files/repository";
 import { app } from "@/server/http/app";
 import { getStoragePath } from "@/server/storage";
 
@@ -78,7 +79,12 @@ const start = (token: string, folderId: string, name: string, size: number) =>
     totalSizeBytes: size,
   });
 
-const send = async (token: string, folderId: string, name: string) => {
+const send = async (
+  token: string,
+  folderId: string,
+  name: string,
+  beforeComplete?: () => Promise<unknown>,
+) => {
   const bytes = Buffer.from(`${name} ${randomUUID()}`);
   const started = await start(token, folderId, name, bytes.length);
   expect(started.status).toBe(201);
@@ -93,6 +99,7 @@ const send = async (token: string, folderId: string, name: string) => {
     body: bytes,
   });
   expect(chunk.status).toBe(200);
+  await beforeComplete?.();
   const done = await post(`/s/${token}/uploads/${id}/complete`, {
     expectedChecksum: createHash("sha256").update(bytes).digest("hex"),
   });
@@ -180,6 +187,35 @@ it("gives a sent folder a free name instead of merging it", async () => {
   expect(nested).toMatchObject({ name: "2026", parentId: top.id });
 });
 
+it("takes a free name when another sender creates the folder first", async () => {
+  const { owner, inbox, token } = await setup({ senderName: "off" });
+  // Another sender's "Scans" lands after this request looked at the folder.
+  const lookedEarlier = vi
+    .spyOn(prismaFilesRepository, "listChildFolders")
+    .mockImplementationOnce(async () => {
+      await db.folder.create({
+        data: { ownerUserId: owner.id, name: "Scans", parentId: inbox.id },
+      });
+      return [];
+    });
+
+  const prepared = await post(`/s/${token}/uploads/prepare`, {
+    senderName: null,
+    paths: ["Scans"],
+  });
+  lookedEarlier.mockRestore();
+
+  expect(prepared.status).toBe(200);
+  const { folders } = (await prepared.json()) as {
+    folders: Array<{ folderId: string }>;
+  };
+  const top = await db.folder.findUniqueOrThrow({
+    where: { id: folders[0]!.folderId },
+  });
+  expect(top).toMatchObject({ parentId: inbox.id });
+  expect(top.name).not.toBe("Scans");
+});
+
 it("shows a visitor nothing that is in the folder", async () => {
   const { owner, inbox, token } = await setup({});
   const kept = await db.file.create({
@@ -253,4 +289,17 @@ it("refuses uploads through a view link", async () => {
   expect(
     (await start(token, inbox.id, "a.txt", 1)).status,
   ).toBeGreaterThanOrEqual(400);
+});
+
+it("refuses to finish an upload whose folder was moved out of the link", async () => {
+  const { root, token } = await setup({ senderName: "optional" });
+  const prepared = await prepare(token, "Robin");
+  const { folderId } = (await prepared.json()) as { folderId: string };
+
+  const { done } = await send(token, folderId, "late.txt", () =>
+    db.folder.update({ where: { id: folderId }, data: { parentId: root.id } }),
+  );
+
+  expect(done.status).toBe(403);
+  expect(await filesIn(folderId)).toEqual([]);
 });

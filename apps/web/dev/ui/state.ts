@@ -700,6 +700,7 @@ type Upload = {
   received: number;
   conflictStrategy?: "fail" | "safeRename" | "replace";
   shareId?: string;
+  done?: boolean;
 };
 
 export class PreviewError extends Error {
@@ -727,7 +728,10 @@ export const uploadLimits = (state: State) =>
     : { file: 16 * MiB, total: 16 * MiB };
 const usedBytes = (state: State) =>
   [...state.blobs.values()].reduce((sum, b) => sum + b.byteLength, 0) +
-  [...state.uploads.values()].reduce((sum, u) => sum + u.total, 0);
+  [...state.uploads.values()].reduce(
+    (sum, u) => sum + (u.done ? 0 : u.total),
+    0,
+  );
 export function assertRoom(state: State, sizes: number[]) {
   const limits = uploadLimits(state);
   if (sizes.some((size) => size > limits.file))

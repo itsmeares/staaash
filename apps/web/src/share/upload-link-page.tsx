@@ -61,6 +61,8 @@ function useLinkUploads(token: string) {
   const waiting = useRef<Job[]>([]);
   const running = useRef(new Map<string, AbortController>());
   const retryable = useRef(new Map<string, Job>());
+  // Rows stopped while their folders were still being prepared.
+  const stopped = useRef(new Set<string>());
 
   const update = (key: string, patch: Partial<Row>) =>
     setRows((current) =>
@@ -113,8 +115,9 @@ function useLinkUploads(token: string) {
         update(key, { status: "failed", error: errorText(error) });
     },
     start: (jobs: Job[]) => {
-      for (const job of jobs) retryable.current.set(job.key, job);
-      waiting.current.push(...jobs);
+      const live = jobs.filter((job) => !stopped.current.has(job.key));
+      for (const job of live) retryable.current.set(job.key, job);
+      waiting.current.push(...live);
       pump();
     },
     retry: (key: string) => {
@@ -126,6 +129,7 @@ function useLinkUploads(token: string) {
     },
     canRetry: (key: string) => retryable.current.has(key),
     stop: (key: string) => {
+      stopped.current.add(key);
       running.current.get(key)?.abort();
       waiting.current = waiting.current.filter((job) => job.key !== key);
       retryable.current.delete(key);

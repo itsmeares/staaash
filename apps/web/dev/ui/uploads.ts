@@ -330,7 +330,7 @@ function mountLinkUploads(app: Hono<PreviewEnv>) {
       .parse(await jsonBody(c.req.raw));
     const folder = linkFolder(state, share, body.folderId);
     const sending = [...state.uploads.values()]
-      .filter((u) => u.shareId === share.id)
+      .filter((u) => u.shareId === share.id && !u.done)
       .reduce((sum, u) => sum + u.total, 0);
     if (
       share.uploadLimitBytes !== null &&
@@ -374,6 +374,8 @@ function mountLinkUploads(app: Hono<PreviewEnv>) {
     const state = c.var.state;
     const share = uploadLink(state, c.req.param("token"));
     const upload = linkUpload(state, share, c.req.param("id"));
+    // Like the server, a repeated completion answers without saving again.
+    if (upload.done) return c.json({ name: upload.name }, 201);
     if (upload.received !== upload.total)
       throw new PreviewError(409, "Finish sending the sample upload first.");
     const bytes = new Uint8Array(upload.total);
@@ -383,7 +385,7 @@ function mountLinkUploads(app: Hono<PreviewEnv>) {
         conflictStrategy: "safeRename",
       }),
     );
-    state.uploads.delete(upload.id);
+    upload.done = true;
     share.receivedFiles += 1;
     share.receivedBytes += upload.total;
     share.lastReceivedAt = new Date().toISOString();

@@ -12,6 +12,26 @@ import {
 const uploadsPath = (token: string) =>
   `/s/${encodeURIComponent(token)}/uploads`;
 
+/** The server answered, so the outcome is known. */
+class LinkUploadError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+const outcomeUnknown = (error: unknown) =>
+  !(error instanceof LinkUploadError) || error.status >= 500;
+
+// A file whose completion was sent but never answered. Trying it again asks
+// the same session, which answers a finished upload without saving it twice.
+const unanswered = new WeakMap<
+  File,
+  { sessionPath: string; expectedChecksum: string }
+>();
+
 const postJson = async <T>(
   path: string,
   body: unknown,
@@ -36,8 +56,9 @@ const postJson = async <T>(
     },
   );
   if (!response.ok) {
-    throw new Error(
+    throw new LinkUploadError(
       await readResponseError(response, "Something went wrong. Try again."),
+      response.status,
     );
   }
   return (await response.json()) as T;
@@ -54,19 +75,78 @@ export const prepareLinkUpload = (
     folders: Array<{ path: string; folderId: string }>;
   }>(`${uploadsPath(token)}/prepare`, { senderName, paths });
 
-export const sendLinkFile = async ({
-  token,
-  folderId,
-  file,
-  signal,
-  onProgress,
-}: {
-  token: string;
-  folderId: string;
+type Send = {
   file: File;
   signal: AbortSignal;
   onProgress: (sentBytes: number) => void;
-}) => {
+};
+
+/** True when an earlier try of this file turns out to have been saved. */
+const askAgain = async ({ file, signal, onProgress }: Send) => {
+  const earlier = unanswered.get(file);
+  if (!earlier) return false;
+  try {
+    await postJson(
+      `${earlier.sessionPath}/complete`,
+      { expectedChecksum: earlier.expectedChecksum },
+      signal,
+    );
+  } catch (error) {
+    if (signal.aborted || outcomeUnknown(error)) throw error;
+    // That session was never saved: send the file again from the start.
+    unanswered.delete(file);
+    return false;
+  }
+  unanswered.delete(file);
+  onProgress(file.size);
+  return true;
+};
+
+/** Sends every byte and returns the file's SHA-256. */
+const sendChunks = async (
+  sessionPath: string,
+  chunkSize: number,
+  { file, signal, onProgress }: Send,
+) => {
+  const hasher = await createFileSha256Hasher();
+  for (let start = 0; start < file.size; start += chunkSize) {
+    const end = Math.min(start + chunkSize, file.size);
+    const buffer = await file.slice(start, end).arrayBuffer();
+    hasher.update(new Uint8Array(buffer));
+    const result = await queuedXhrUpload({
+      url: appPath(sessionPath),
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
+      },
+      body: buffer,
+      signal,
+      onProgress: (loaded) => onProgress(start + loaded),
+      retries: 3,
+      backoffMs: 500,
+    });
+    if (result.status < 200 || result.status >= 300) {
+      let message = "The upload stopped. Try again.";
+      try {
+        message = JSON.parse(result.responseText)?.error ?? message;
+      } catch {
+        // Not JSON: keep the plain message.
+      }
+      throw new Error(message);
+    }
+  }
+  onProgress(file.size);
+  return hasher.digest("hex");
+};
+
+export const sendLinkFile = async ({
+  token,
+  folderId,
+  ...send
+}: Send & { token: string; folderId: string }) => {
+  if (await askAgain(send)) return;
+  const { file, signal } = send;
   const base = uploadsPath(token);
   const session = await postJson<{ id: string; chunkSizeBytes: number | null }>(
     base,
@@ -80,47 +160,23 @@ export const sendLinkFile = async ({
     signal,
   );
   const sessionPath = `${base}/${encodeURIComponent(session.id)}`;
+  let expectedChecksum: string | null = null;
   try {
-    const chunkSize = session.chunkSizeBytes ?? Math.max(file.size, 1);
-    const hasher = await createFileSha256Hasher();
-    for (let start = 0; start < file.size; start += chunkSize) {
-      const end = Math.min(start + chunkSize, file.size);
-      const buffer = await file.slice(start, end).arrayBuffer();
-      hasher.update(new Uint8Array(buffer));
-      const result = await queuedXhrUpload({
-        url: appPath(sessionPath),
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
-        },
-        body: buffer,
-        signal,
-        onProgress: (loaded) => onProgress(start + loaded),
-        retries: 3,
-        backoffMs: 500,
-      });
-      if (result.status < 200 || result.status >= 300) {
-        let message = "The upload stopped. Try again.";
-        try {
-          message = JSON.parse(result.responseText)?.error ?? message;
-        } catch {
-          // Not JSON: keep the plain message.
-        }
-        throw new Error(message);
-      }
-    }
-    onProgress(file.size);
-    await postJson(
-      `${sessionPath}/complete`,
-      { expectedChecksum: hasher.digest("hex") },
-      signal,
+    expectedChecksum = await sendChunks(
+      sessionPath,
+      session.chunkSizeBytes ?? Math.max(file.size, 1),
+      send,
     );
+    await postJson(`${sessionPath}/complete`, { expectedChecksum }, signal);
   } catch (error) {
-    // Stopped or failed: free the staged bytes now instead of at expiry.
-    void fetch(appPath(sessionPath), { method: "DELETE" }).catch(
-      () => undefined,
-    );
+    if (expectedChecksum && !signal.aborted && outcomeUnknown(error)) {
+      unanswered.set(file, { sessionPath, expectedChecksum });
+    } else {
+      // Stopped or failed: free the staged bytes now instead of at expiry.
+      void fetch(appPath(sessionPath), { method: "DELETE" }).catch(
+        () => undefined,
+      );
+    }
     throw error;
   }
 };
