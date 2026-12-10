@@ -839,18 +839,22 @@ describe("unfinished uploads", () => {
     },
   );
 
-  it("keeps one it cannot check and still cancels the rest", async () => {
-    const pair = pairOf("a");
-    // A file where a folder should be: checking the path fails, not "gone".
-    writeFileSync(path.join(pair.localPath, "notes"), "x");
-    pending("a", "notes/inner.bin", "unreadable");
-    pending("a", "deleted.bin", "gone");
-    const status = await syncOnce([pair]);
-    expect(cancelled).toEqual(["gone"]);
-    expect(left()).toEqual(["unreadable"]);
-    expect(status.state).not.toBe("problem");
-    expect(logged.map((entry) => entry.stage)).toContain(
-      "checking the upload of notes/inner.bin",
-    );
-  });
+  // Windows reports a path under a file as not found, which really is gone.
+  it.skipIf(process.platform === "win32")(
+    "keeps one it cannot check and still cancels the rest",
+    async () => {
+      const pair = pairOf("a");
+      // A file where a folder should be: checking the path fails, not "gone".
+      writeFileSync(path.join(pair.localPath, "notes"), "x");
+      pending("a", "notes/inner.bin", "unreadable");
+      pending("a", "deleted.bin", "gone");
+      const status = await syncOnce([pair]);
+      expect(cancelled).toEqual(["gone"]);
+      expect(left()).toEqual(["unreadable"]);
+      expect(status.state).not.toBe("problem");
+      expect(logged.map((entry) => entry.stage)).toContain(
+        "checking the upload of notes/inner.bin",
+      );
+    },
+  );
 });

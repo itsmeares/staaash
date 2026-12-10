@@ -90,9 +90,15 @@ export class Store {
 
   constructor(file: string) {
     this.db = new DatabaseSync(file);
-    this.db.exec(SCHEMA);
-    this.upgradeFileIds();
-    this.upgradeUploads();
+    try {
+      this.db.exec(SCHEMA);
+      this.upgradeFileIds();
+      this.upgradeUploads();
+    } catch (error) {
+      // Windows locks an open file, so a failed upgrade must not hold it.
+      this.db.close();
+      throw error;
+    }
   }
 
   /** Uploads used to hash the file before sending; the checksum now comes at the end. */
