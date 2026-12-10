@@ -25,6 +25,28 @@ In the share window you can set:
 
 People who open a folder link can browse the folder and the folders inside it. They cannot see anything outside it.
 
+## Collect files with an upload-only link
+
+:::note[Coming in v2.2.0]
+Upload-only links are not in v2.1.
+:::
+
+An upload-only link lets people send files to one of your folders. They do not need an account, and they never see what is in the folder.
+
+1. Open the folder's menu and choose **Share**.
+2. Pick **Upload only**, then press **Create link**.
+3. Copy the link and send it.
+
+In the share window you can also set:
+
+- **Ask for their name.** **Optional** by default. Each sender's files go into a folder with the name they type. Choose **Required** to make the name a must, or **Don't ask** to put every file straight into your folder.
+- **Size limit.** The most the link takes in total. Leave it empty for no limit. Files sent through the link also count toward your own storage limit.
+- **Title** and **Note.** The title replaces the folder name on the visitor's page and in link previews. Use the note to say what to send. The page never shows your name.
+
+Visitors can send files and whole folders. A file never replaces one already there: if the name is taken, the new file gets a free name, and a sent folder never merges into an existing one. Visitors can stop a file while it is sending, but cannot delete it afterwards.
+
+The share window and **Shared** show how many files arrived and when the last one came. To switch a folder link between **View** and **Upload only**, pick the other mode. Staaash makes a new link, and the old one stops working.
+
 ## See and manage your links
 
 Open **Shared** in the sidebar. It lists your links, with turned-off and expired ones folded below. Open a link's menu and choose **Manage link** to open its share window, where you can change the expiry or turn it off. A turned-off or expired link offers **Share again** or **Delete**. The **Manage** button next to **Share links** in **Settings → Storage** opens the same list.

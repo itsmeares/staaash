@@ -19,7 +19,7 @@ import {
   UPLOAD_TERMINAL_RETENTION_MS,
 } from "@/server/uploads/session-state";
 
-export type UploadAdmissionErrorCode =
+type UploadAdmissionErrorCode =
   | "UPLOAD_SIZE_LIMIT_EXCEEDED"
   | "RESUMABLE_USER_SESSION_LIMIT_EXCEEDED"
   | "RESUMABLE_INSTANCE_SESSION_LIMIT_EXCEEDED"
@@ -30,7 +30,8 @@ export type UploadAdmissionErrorCode =
   | "USER_STORAGE_QUOTA_EXCEEDED"
   | "UPLOAD_STORAGE_CAPACITY_EXCEEDED"
   | "UPLOAD_STORAGE_CAPACITY_UNAVAILABLE"
-  | "UPLOAD_ADMISSION_BUSY";
+  | "UPLOAD_ADMISSION_BUSY"
+  | "UPLOAD_LINK_LIMIT_EXCEEDED";
 
 const admissionErrorDetails: Record<
   UploadAdmissionErrorCode,
@@ -79,6 +80,10 @@ const admissionErrorDetails: Record<
   UPLOAD_ADMISSION_BUSY: {
     status: 503,
     message: "Upload admission is busy. Try again shortly.",
+  },
+  UPLOAD_LINK_LIMIT_EXCEEDED: {
+    status: 413,
+    message: "This upload link has no room left for this file.",
   },
 };
 
@@ -413,7 +418,9 @@ export const reserveResumableSession = async ({
   conflictStrategy,
   clientModifiedAt = null,
   expiresAt,
+  shareLinkId = null,
 }: {
+  shareLinkId?: string | null;
   id: string;
   ownerUserId: string;
   folderId: string | null;
@@ -437,6 +444,9 @@ export const reserveResumableSession = async ({
       stats,
       requestedBytes: BigInt(totalSizeBytes),
     });
+    if (shareLinkId) {
+      await assertUploadLinkRoom(tx, shareLinkId, BigInt(totalSizeBytes));
+    }
     return tx.uploadSession.create({
       data: {
         id,
@@ -453,9 +463,38 @@ export const reserveResumableSession = async ({
         clientModifiedAt,
         status: "allocating",
         expiresAt,
+        shareLinkId,
       },
     });
   });
+
+// Received files plus uploads still on their way must fit the link's cap.
+// The link row lock orders this against the trigger that counts a commit.
+const assertUploadLinkRoom = async (
+  tx: UploadTransactionClient,
+  shareLinkId: string,
+  requestedBytes: bigint,
+) => {
+  const [link] = await tx.$queryRaw<
+    Array<{ uploadLimitBytes: bigint | null; usedBytes: bigint }>
+  >`
+    SELECT "uploadLimitBytes", "receivedBytes" + (
+      SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM "UploadSession"
+      WHERE "shareLinkId" = ${shareLinkId}
+        AND (("status" IN ('allocating', 'created', 'receiving') AND "expiresAt" > CURRENT_TIMESTAMP)
+             OR "status" = 'committing')
+    ) AS "usedBytes"
+    FROM "ShareLink" WHERE "id" = ${shareLinkId}
+    FOR UPDATE
+  `;
+  if (!link) throw new UploadAdmissionError("UPLOAD_LINK_LIMIT_EXCEEDED");
+  if (
+    link.uploadLimitBytes !== null &&
+    toBigInt(link.usedBytes) + requestedBytes > toBigInt(link.uploadLimitBytes)
+  ) {
+    throw new UploadAdmissionError("UPLOAD_LINK_LIMIT_EXCEEDED");
+  }
+};
 
 export const getQuotaUsageInTransaction = async (
   tx: UploadTransactionClient,

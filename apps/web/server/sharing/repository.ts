@@ -1,4 +1,9 @@
-import { Prisma, getPrisma } from "@staaash/db/client";
+import {
+  Prisma,
+  getPrisma,
+  type ShareAccess,
+  type ShareSenderName,
+} from "@staaash/db/client";
 
 import type { StoredShareLink } from "./types";
 
@@ -12,6 +17,14 @@ const shareLinkSelect = {
   tokenHash: true,
   passwordHash: true,
   downloadDisabled: true,
+  access: true,
+  uploadTitle: true,
+  uploadNote: true,
+  senderName: true,
+  uploadLimitBytes: true,
+  receivedFiles: true,
+  receivedBytes: true,
+  lastReceivedAt: true,
   expiresAt: true,
   revokedAt: true,
   createdAt: true,
@@ -22,7 +35,14 @@ type ShareLinkRecord = Prisma.ShareLinkGetPayload<{
   select: typeof shareLinkSelect;
 }>;
 
-type SaveShareForTargetParams = {
+type UploadLinkColumns = {
+  uploadTitle: string | null;
+  uploadNote: string | null;
+  senderName: ShareSenderName;
+  uploadLimitBytes: bigint | null;
+};
+
+type SaveShareForTargetParams = UploadLinkColumns & {
   createdByUserId: string;
   targetType: "file" | "folder";
   fileId?: string | null;
@@ -31,11 +51,12 @@ type SaveShareForTargetParams = {
   tokenHash: string;
   passwordHash: string | null;
   downloadDisabled: boolean;
+  access: ShareAccess;
   expiresAt: Date;
   revokedAt?: Date | null;
 };
 
-type UpdateShareParams = {
+type UpdateShareParams = Partial<UploadLinkColumns> & {
   id: string;
   tokenLookupKey?: string;
   tokenHash?: string;
@@ -60,6 +81,14 @@ const toStoredShareLink = (shareLink: ShareLinkRecord): StoredShareLink => ({
   tokenHash: shareLink.tokenHash,
   passwordHash: shareLink.passwordHash,
   downloadDisabled: shareLink.downloadDisabled,
+  access: shareLink.access,
+  uploadTitle: shareLink.uploadTitle,
+  uploadNote: shareLink.uploadNote,
+  senderName: shareLink.senderName,
+  uploadLimitBytes: shareLink.uploadLimitBytes,
+  receivedFiles: shareLink.receivedFiles,
+  receivedBytes: shareLink.receivedBytes,
+  lastReceivedAt: shareLink.lastReceivedAt,
   expiresAt: shareLink.expiresAt,
   revokedAt: shareLink.revokedAt,
   createdAt: shareLink.createdAt,
@@ -161,6 +190,20 @@ const createPrismaSharingRepository = (
     async saveShareForTarget(params) {
       const client = getClient();
 
+      const settings = {
+        tokenLookupKey: params.tokenLookupKey,
+        tokenHash: params.tokenHash,
+        passwordHash: params.passwordHash,
+        downloadDisabled: params.downloadDisabled,
+        access: params.access,
+        uploadTitle: params.uploadTitle,
+        uploadNote: params.uploadNote,
+        senderName: params.senderName,
+        uploadLimitBytes: params.uploadLimitBytes,
+        expiresAt: params.expiresAt,
+        revokedAt: params.revokedAt ?? null,
+      };
+
       return client.$transaction(async (tx) => {
         const existing =
           params.targetType === "file"
@@ -186,13 +229,12 @@ const createPrismaSharingRepository = (
               where: {
                 id: existing.id,
               },
+              // A new link counts what it receives from zero.
               data: {
-                tokenLookupKey: params.tokenLookupKey,
-                tokenHash: params.tokenHash,
-                passwordHash: params.passwordHash,
-                downloadDisabled: params.downloadDisabled,
-                expiresAt: params.expiresAt,
-                revokedAt: params.revokedAt ?? null,
+                ...settings,
+                receivedFiles: 0,
+                receivedBytes: 0,
+                lastReceivedAt: null,
               },
               select: shareLinkSelect,
             })
@@ -202,12 +244,7 @@ const createPrismaSharingRepository = (
                 targetType: params.targetType,
                 fileId: params.fileId ?? null,
                 folderId: params.folderId ?? null,
-                tokenLookupKey: params.tokenLookupKey,
-                tokenHash: params.tokenHash,
-                passwordHash: params.passwordHash,
-                downloadDisabled: params.downloadDisabled,
-                expiresAt: params.expiresAt,
-                revokedAt: params.revokedAt ?? null,
+                ...settings,
               },
               select: shareLinkSelect,
             });
@@ -245,6 +282,16 @@ const createPrismaSharingRepository = (
 
       if ("revokedAt" in params) {
         data.revokedAt = params.revokedAt;
+      }
+
+      for (const key of [
+        "uploadTitle",
+        "uploadNote",
+        "senderName",
+        "uploadLimitBytes",
+      ] as const) {
+        if (params[key] !== undefined)
+          Object.assign(data, { [key]: params[key] });
       }
 
       const shareLink = await client.shareLink.update({

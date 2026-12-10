@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { needsPhotoPreview } from "@staaash/config/media-types";
-import type { ShareTargetType } from "@staaash/db/client";
+import type { ShareAccess, ShareTargetType } from "@staaash/db/client";
 import {
   DERIVATIVE_KIND_THUMBNAIL,
   canHaveThumbnail,
@@ -59,6 +59,7 @@ import type {
   ShareLinkSummary,
   ShareTargetSummary,
   StoredShareLink,
+  UploadLinkSettings,
 } from "./types";
 
 type CreateSharingServiceOptions = {
@@ -185,6 +186,40 @@ const toFileSummary = (file: StoredFile): FileSummary => ({
   updatedAt: file.updatedAt,
 });
 
+const trimmedOrNull = (value: string | null | undefined) =>
+  value === undefined ? undefined : value?.trim() || null;
+
+const toUploadColumns = (settings: UploadLinkSettings) => ({
+  uploadTitle: trimmedOrNull(settings.uploadTitle),
+  uploadNote: trimmedOrNull(settings.uploadNote),
+  senderName: settings.senderName,
+  uploadLimitBytes:
+    settings.uploadLimitBytes === undefined
+      ? undefined
+      : settings.uploadLimitBytes === null
+        ? null
+        : BigInt(settings.uploadLimitBytes),
+});
+
+const assertUploadTarget = (
+  access: ShareAccess,
+  targetType: ShareTargetType,
+) => {
+  if (access === "upload" && targetType !== "folder")
+    throw new ShareError("SHARE_INVALID", "Only a folder can take uploads.");
+};
+
+/** A new link's upload columns: what was set, and the defaults for the rest. */
+const newUploadColumns = (settings: UploadLinkSettings) => {
+  const upload = toUploadColumns(settings);
+  return {
+    uploadTitle: upload.uploadTitle ?? null,
+    uploadNote: upload.uploadNote ?? null,
+    senderName: upload.senderName ?? ("optional" as const),
+    uploadLimitBytes: upload.uploadLimitBytes ?? null,
+  };
+};
+
 const getShareStatus = ({
   share,
   targetUnavailable,
@@ -265,6 +300,7 @@ const ensureSharedDerivative = async ({
 };
 
 const schedulePreviewsForShare = async ({
+  access,
   targetType,
   file,
   folderId,
@@ -273,6 +309,7 @@ const schedulePreviewsForShare = async ({
   folderMap,
   now,
 }: {
+  access: ShareAccess;
   targetType: ShareTargetType;
   file: StoredFile | null;
   folderId: string | null;
@@ -281,6 +318,8 @@ const schedulePreviewsForShare = async ({
   folderMap: Map<string, FolderSummary>;
   now: Date;
 }): Promise<void> => {
+  // Nobody sees an upload link's files, so it makes no previews.
+  if (access === "upload") return;
   const sharedFiles =
     targetType === "file"
       ? file
@@ -559,6 +598,15 @@ export const createSharingService = ({
     shareUrl: buildShareUrl(secret, share.tokenLookupKey, base),
     hasPassword: Boolean(share.passwordHash),
     downloadDisabled: share.downloadDisabled,
+    access: share.access,
+    uploadTitle: share.uploadTitle,
+    uploadNote: share.uploadNote,
+    senderName: share.senderName,
+    uploadLimitBytes:
+      share.uploadLimitBytes === null ? null : Number(share.uploadLimitBytes),
+    receivedFiles: share.receivedFiles,
+    receivedBytes: Number(share.receivedBytes),
+    lastReceivedAt: share.lastReceivedAt,
     expiresAt: share.expiresAt,
     revokedAt: share.revokedAt,
     createdAt: share.createdAt,
@@ -654,14 +702,20 @@ export const createSharingService = ({
     };
   };
 
+  // Upload links never read: every path that shows or sends bytes comes
+  // through here and is refused unless it asks for the upload page.
   const resolvePublicTarget = async ({
     token,
     shareAccessCookieValue,
+    allowUpload = false,
   }: {
     token: string;
     shareAccessCookieValue?: string | null;
+    allowUpload?: boolean;
   }) => {
     const share = await getValidatedPublicShare(token);
+    if (share.access === "upload" && !allowUpload)
+      throw new ShareError("SHARE_ACCESS_DENIED");
     const repository = await resolveFilesRepo();
     const [{ file, folder }, filesRoot] = await Promise.all([
       findPublicTarget(share),
@@ -862,6 +916,7 @@ export const createSharingService = ({
     const rootState = await resolvePublicTarget({
       token,
       shareAccessCookieValue,
+      allowUpload: true,
     });
     const { share, access } = rootState;
     const target = buildTargetSummary({
@@ -878,6 +933,17 @@ export const createSharingService = ({
       secret,
       base,
     );
+    if (share.access === "upload") {
+      return {
+        context: {
+          kind: "upload",
+          share: shareSummary,
+          access,
+          folder: rootState.folder!,
+        },
+        folderMap: rootState.folderMap,
+      };
+    }
     if (share.targetType === "file") {
       return {
         context: {
@@ -961,16 +1027,21 @@ export const createSharingService = ({
       expiresAt,
       downloadDisabled = false,
       password,
+      access = "view",
       baseUrl,
-    }: FilesActor & {
-      targetType: ShareTargetType;
-      fileId?: string | null;
-      folderId?: string | null;
-      expiresAt?: Date;
-      downloadDisabled?: boolean;
-      password?: string | null;
-      baseUrl?: string;
-    }) {
+      ...uploadSettings
+    }: FilesActor &
+      UploadLinkSettings & {
+        targetType: ShareTargetType;
+        fileId?: string | null;
+        folderId?: string | null;
+        expiresAt?: Date;
+        downloadDisabled?: boolean;
+        password?: string | null;
+        access?: ShareAccess;
+        baseUrl?: string;
+      }) {
+      assertUploadTarget(access, targetType);
       const filesRepo = await resolveFilesRepo();
       const actor = { actorUserId, actorRole };
       const settings = await getSystemSettings();
@@ -1023,11 +1094,14 @@ export const createSharingService = ({
         tokenHash: issued.tokenHash,
         passwordHash,
         downloadDisabled,
+        access,
+        ...newUploadColumns(uploadSettings),
         expiresAt: effectiveExpiresAt,
         revokedAt: null,
       });
 
       const scheduling = schedulePreviewsForShare({
+        access,
         targetType,
         file,
         folderId: folderId ?? null,
@@ -1105,11 +1179,13 @@ export const createSharingService = ({
       shareId,
       expiresAt,
       downloadDisabled,
-    }: FilesActor & {
-      shareId: string;
-      expiresAt: Date;
-      downloadDisabled: boolean;
-    }) {
+      ...uploadSettings
+    }: FilesActor &
+      UploadLinkSettings & {
+        shareId: string;
+        expiresAt: Date;
+        downloadDisabled: boolean;
+      }) {
       if (expiresAt.getTime() <= now().getTime()) {
         throw new ShareError(
           "SHARE_INVALID",
@@ -1129,6 +1205,7 @@ export const createSharingService = ({
         id: share.id,
         expiresAt,
         downloadDisabled,
+        ...toUploadColumns(uploadSettings),
       });
     },
 
@@ -1287,6 +1364,37 @@ export const createSharingService = ({
       };
     },
 
+    /** The live, unlocked upload link and the folder a visitor's file goes to. */
+    async resolveUploadTarget({
+      token,
+      shareAccessCookieValue,
+      folderId,
+    }: {
+      token: string;
+      shareAccessCookieValue?: string | null;
+      folderId?: string;
+    }) {
+      const resolved = await resolvePublicTarget({
+        token,
+        shareAccessCookieValue,
+        allowUpload: true,
+      });
+      if (resolved.share.access !== "upload")
+        throw new ShareError("SHARE_ACCESS_DENIED");
+      if (!resolved.access.isUnlocked)
+        throw new ShareError("SHARE_PASSWORD_REQUIRED");
+      const rootFolder = resolved.folder!;
+      return {
+        share: resolved.share,
+        rootFolder,
+        targetFolder: await findPublicFolder(
+          rootFolder,
+          resolved.folderMap,
+          folderId,
+        ),
+      };
+    },
+
     async resolvePublicShareContext(input: {
       token: string;
       requestedFolderId?: string;
@@ -1313,7 +1421,7 @@ export const createSharingService = ({
         shareAccessCookieValue,
         baseUrl,
       });
-      if (context.kind === "file") return context;
+      if (context.kind !== "folder") return context;
       const { rootFolder, currentFolder } = context.listing;
       const { access } = context;
       const filesRepo = await resolveFilesRepo();

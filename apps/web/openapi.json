@@ -1103,6 +1103,52 @@
           "downloadDisabled": {
             "type": "boolean"
           },
+          "access": {
+            "type": "string",
+            "enum": [
+              "view",
+              "upload"
+            ],
+            "description": "`upload` takes files into the folder and never shows what is in it."
+          },
+          "uploadTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uploadNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "senderName": {
+            "type": "string",
+            "enum": [
+              "off",
+              "optional",
+              "required"
+            ]
+          },
+          "uploadLimitBytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "receivedFiles": {
+            "type": "integer"
+          },
+          "receivedBytes": {
+            "type": "integer"
+          },
+          "lastReceivedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "expiresAt": {
             "type": "string"
           },
@@ -1125,6 +1171,14 @@
           "id",
           "hasPassword",
           "downloadDisabled",
+          "access",
+          "uploadTitle",
+          "uploadNote",
+          "senderName",
+          "uploadLimitBytes",
+          "receivedFiles",
+          "receivedBytes",
+          "lastReceivedAt",
           "expiresAt",
           "revokedAt",
           "status"
@@ -7691,6 +7745,38 @@
                   {
                     "type": "object",
                     "properties": {
+                      "uploadTitle": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 120,
+                        "description": "Shown instead of the folder name. Empty shows the name."
+                      },
+                      "uploadNote": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 1000
+                      },
+                      "senderName": {
+                        "type": "string",
+                        "enum": [
+                          "off",
+                          "optional",
+                          "required"
+                        ],
+                        "description": "Whether senders give a name. Their files go into a folder with it."
+                      },
+                      "uploadLimitBytes": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "exclusiveMinimum": 0,
+                        "description": "Most bytes the link takes in. Null takes any amount."
+                      },
                       "mode": {
                         "type": "string",
                         "enum": [
@@ -7728,6 +7814,15 @@
                         "type": "string",
                         "minLength": 4,
                         "maxLength": 256
+                      },
+                      "access": {
+                        "type": "string",
+                        "enum": [
+                          "view",
+                          "upload"
+                        ],
+                        "default": "view",
+                        "description": "A folder's link either shows it or takes uploads. Creating it again with the other access makes a new address."
                       }
                     },
                     "required": [
@@ -7844,7 +7939,7 @@
         "tags": [
           "Shares"
         ],
-        "summary": "Change when a link expires and whether it allows downloads.",
+        "summary": "Change when a link expires, whether it allows downloads, and an upload link's settings.",
         "parameters": [
           {
             "schema": {
@@ -7862,6 +7957,38 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "uploadTitle": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 120,
+                    "description": "Shown instead of the folder name. Empty shows the name."
+                  },
+                  "uploadNote": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  },
+                  "senderName": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "optional",
+                      "required"
+                    ],
+                    "description": "Whether senders give a name. Their files go into a folder with it."
+                  },
+                  "uploadLimitBytes": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "exclusiveMinimum": 0,
+                    "description": "Most bytes the link takes in. Null takes any amount."
+                  },
                   "expiresAt": {
                     "type": [
                       "string",
@@ -8714,6 +8841,600 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or inaccessible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy or recovering. Retry after the Retry-After delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/s/{token}/uploads/prepare": {
+      "post": {
+        "tags": [
+          "Public links"
+        ],
+        "summary": "Start sending files through an upload link. Answers the folder to send them to, and creates the folders a folder upload needs.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "senderName": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200,
+                    "default": null,
+                    "description": "The sender's name, when the link asks for one. Their files go into a folder with this name."
+                  },
+                  "paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "maxItems": 10000,
+                    "default": [],
+                    "description": "Folder paths of a folder upload, like `Photos/2026`. A top folder whose name is taken gets a free one."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where to send each file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "folderId": {
+                      "type": "string"
+                    },
+                    "folders": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "folderId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "folderId"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "folderId",
+                    "folders"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or inaccessible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy or recovering. Retry after the Retry-After delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/s/{token}/uploads": {
+      "post": {
+        "tags": [
+          "Public links"
+        ],
+        "summary": "Start one file through an upload link. Send its chunks with PATCH, then complete it.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "folderId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "originalName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "totalSizeBytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "clientModifiedAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time",
+                    "default": null
+                  }
+                },
+                "required": [
+                  "folderId",
+                  "originalName",
+                  "mimeType",
+                  "totalSizeBytes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "chunkSizeBytes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "chunkSizeBytes",
+                    "expiresAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or inaccessible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than the upload limit or the link's room."
+          },
+          "503": {
+            "description": "Busy or recovering. Retry after the Retry-After delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/s/{token}/uploads/{id}": {
+      "patch": {
+        "tags": [
+          "Public links"
+        ],
+        "summary": "Send one chunk as the raw body with `Content-Range: bytes start-end/total`, aligned to chunkSizeBytes.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored. Answers `{ receivedBytes, chunkIndex }`."
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or inaccessible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy or recovering. Retry after the Retry-After delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Public links"
+        ],
+        "summary": "Stop a file that is still uploading and delete its staged bytes.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Stopped."
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or inaccessible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy or recovering. Retry after the Retry-After delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/s/{token}/uploads/{id}/complete": {
+      "post": {
+        "tags": [
+          "Public links"
+        ],
+        "summary": "Verify the checksum and add the file. Never replaces a file: a taken name gets a free one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedChecksum": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$/i"
+                  }
+                },
+                "required": [
+                  "expectedChecksum"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Added. Answers `{ name }`, the name that was sent."
           },
           "400": {
             "description": "The request is invalid.",

@@ -29,6 +29,17 @@ enum ShareTargetType {
   folder
 }
 
+enum ShareAccess {
+  view
+  upload
+}
+
+enum ShareSenderName {
+  off
+  optional
+  required
+}
+
 enum FileStorageStatus {
   available
   missing
@@ -425,6 +436,16 @@ model ShareLink {
   tokenHash        String          @unique
   passwordHash     String?
   downloadDisabled Boolean         @default(false)
+  /// Upload links take files into a folder and never show what is in it.
+  access           ShareAccess     @default(view)
+  uploadTitle      String?
+  uploadNote       String?
+  senderName       ShareSenderName @default(optional)
+  uploadLimitBytes BigInt?
+  /// Kept by the UploadSession trigger, so every commit path counts once.
+  receivedFiles    Int             @default(0)
+  receivedBytes    BigInt          @default(0)
+  lastReceivedAt   DateTime?
   expiresAt        DateTime
   revokedAt        DateTime?
   createdAt        DateTime        @default(now())
@@ -432,6 +453,7 @@ model ShareLink {
   createdBy        User            @relation("ShareLinkCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
   file             File?           @relation("ShareLinkFile", fields: [fileId], references: [id], onDelete: Cascade)
   folder           Folder?         @relation("ShareLinkFolder", fields: [folderId], references: [id], onDelete: Cascade)
+  uploadSessions   UploadSession[]
 
   @@unique([fileId])
   @@unique([folderId])
@@ -637,14 +659,18 @@ model UploadSession {
   cleanupLastError     String?
   committedFileId      String?
   storageMutationId    String?       @unique
+  /// Set when a visitor sends the file through an upload link.
+  shareLinkId          String?
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
   chunks               UploadChunk[]
+  shareLink            ShareLink?    @relation(fields: [shareLinkId], references: [id], onDelete: SetNull)
   committedFile        File?         @relation("UploadSessionCommittedFile", fields: [committedFileId], references: [id], onDelete: SetNull)
   storageMutation      StorageMutation? @relation(fields: [storageMutationId], references: [id], onDelete: SetNull)
 
   @@index([ownerUserId, status, expiresAt])
   @@index([status, expiresAt])
+  @@index([shareLinkId, status])
   @@index([ownerUserId, status, terminalAt])
   @@index([status, terminalAt])
   @@index([stagingReleasedAt])

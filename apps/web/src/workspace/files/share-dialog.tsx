@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Link2Off } from "lucide-react";
+import type { ShareAccess, ShareSenderName } from "@staaash/db/client";
 import { toast } from "@staaash/ui/components/toast";
 
 import { Button } from "@staaash/ui/components/button";
@@ -23,6 +24,14 @@ import {
   SelectValue,
 } from "@staaash/ui/components/select";
 import { Switch } from "@staaash/ui/components/switch";
+import { Textarea } from "@staaash/ui/components/textarea";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@staaash/ui/components/toggle-group";
+import { BYTES, UnitField } from "@staaash/ui/components/unit-field";
+import { useTime } from "@/components/time-provider";
+import { formatRelativeTime } from "@/lib/time";
 import { confirmAction } from "@/components/confirm-dialog";
 import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
 import type { ManagedShareView } from "@/server/sharing/mutation-response";
@@ -31,24 +40,49 @@ import type { Plain } from "@/lib/plain";
 
 type ShareLinkSummary = Plain<ServerShareLinkSummary>;
 
-type DialogShare = {
+type UploadSettings = {
+  uploadTitle: string | null;
+  uploadNote: string | null;
+  senderName: ShareSenderName;
+  uploadLimitBytes: number | null;
+};
+
+type DialogShare = UploadSettings & {
   id: string;
   shareUrl: string;
   hasPassword: boolean;
   downloadDisabled: boolean;
+  access: ShareAccess;
+  receivedFiles: number;
+  receivedBytes: number;
+  lastReceivedAt: Date | null;
   expiresAt: Date;
   revokedAt: Date | null;
   status: "active" | "expired" | "revoked";
 };
 
+const fromView = (
+  s: ShareLinkSummary | ManagedShareView,
+): Omit<DialogShare, "shareUrl" | "status"> => ({
+  id: s.id,
+  hasPassword: s.hasPassword,
+  downloadDisabled: s.downloadDisabled,
+  access: s.access,
+  uploadTitle: s.uploadTitle,
+  uploadNote: s.uploadNote,
+  senderName: s.senderName,
+  uploadLimitBytes: s.uploadLimitBytes,
+  receivedFiles: s.receivedFiles,
+  receivedBytes: s.receivedBytes,
+  lastReceivedAt: s.lastReceivedAt ? new Date(s.lastReceivedAt) : null,
+  expiresAt: new Date(s.expiresAt),
+  revokedAt: s.revokedAt ? new Date(s.revokedAt) : null,
+});
+
 function fromSummary(s: ShareLinkSummary): DialogShare {
   return {
-    id: s.id,
+    ...fromView(s),
     shareUrl: s.shareUrl,
-    hasPassword: s.hasPassword,
-    downloadDisabled: s.downloadDisabled,
-    expiresAt: new Date(s.expiresAt),
-    revokedAt: s.revokedAt ? new Date(s.revokedAt) : null,
     status: s.status as "active" | "expired" | "revoked",
   };
 }
@@ -58,15 +92,43 @@ function fromMutation(
   fallbackShareUrl: string,
 ): DialogShare {
   return {
-    id: share.id,
+    ...fromView(share),
     shareUrl: share.shareUrl ?? fallbackShareUrl,
-    hasPassword: share.hasPassword,
-    downloadDisabled: share.downloadDisabled,
-    expiresAt: new Date(share.expiresAt),
-    revokedAt: share.revokedAt ? new Date(share.revokedAt) : null,
     status: share.status,
   };
 }
+
+/** What an upload link has taken in: "12 files received, last 2 hours ago". */
+export const receivedText = (
+  {
+    receivedFiles,
+    lastReceivedAt,
+  }: { receivedFiles: number; lastReceivedAt: Date | string | null },
+  now: Date,
+  timeZone: string,
+) =>
+  receivedFiles && lastReceivedAt
+    ? `${receivedFiles} ${receivedFiles === 1 ? "file" : "files"}, last ${formatRelativeTime(lastReceivedAt, now, timeZone, "long").toLowerCase()}`
+    : "Nothing received yet";
+
+const ACCESS_OPTIONS: { value: ShareAccess; label: string; hint: string }[] = [
+  {
+    value: "view",
+    label: "View",
+    hint: "People with the link see the folder and what is in it.",
+  },
+  {
+    value: "upload",
+    label: "Upload only",
+    hint: "People with the link send files. They never see what is in the folder.",
+  },
+];
+
+const SENDER_NAME_OPTIONS: { value: ShareSenderName; label: string }[] = [
+  { value: "off", label: "Don't ask" },
+  { value: "optional", label: "Optional" },
+  { value: "required", label: "Required" },
+];
 
 function formatExpiry(date: Date): string {
   return new Intl.DateTimeFormat("en-GB", {
@@ -116,6 +178,8 @@ export function ShareDialog({
     initialShare ? fromSummary(initialShare) : null,
   );
   const [isBusy, setIsBusy] = useState(false);
+  const [access, setAccess] = useState<ShareAccess>("view");
+  const { now, timeZone } = useTime();
   const [copied, setCopied] = useState(false);
   const [passwordValue, setPasswordValue] = useState("");
   const [showPasswordField, setShowPasswordField] = useState(false);
@@ -191,8 +255,50 @@ export function ShareDialog({
     const result = await callApi("/api/shares", {
       targetType,
       [targetType === "file" ? "fileId" : "folderId"]: targetId,
+      access,
     });
     if (result) applyResult(result, "Link created");
+  };
+
+  // A new address, so nobody holding the old link gets the new access.
+  const changeAccess = async (next: ShareAccess) => {
+    if (!dialogShare || next === dialogShare.access) return;
+    const ok = await confirmAction({
+      title:
+        next === "upload"
+          ? "Make it upload only?"
+          : "Let people see the folder?",
+      description: dialogShare.hasPassword
+        ? "This makes a new link. The current one stops working, and its password is removed."
+        : "This makes a new link. The current one stops working.",
+      confirmLabel: "Make new link",
+    });
+    if (!ok) return;
+    const result = await callApi("/api/shares", {
+      targetType,
+      folderId: targetId,
+      access: next,
+      expiresAt: dialogShare.expiresAt.toISOString(),
+      downloadDisabled: dialogShare.downloadDisabled,
+      uploadTitle: dialogShare.uploadTitle,
+      uploadNote: dialogShare.uploadNote,
+      senderName: dialogShare.senderName,
+      uploadLimitBytes: dialogShare.uploadLimitBytes,
+    });
+    if (result) {
+      setPasswordOn(false);
+      applyResult(result, "New link made");
+    }
+  };
+
+  const saveUploadSettings = async (patch: Partial<UploadSettings>) => {
+    if (!dialogShare) return;
+    const result = await callApi(`/api/shares/${dialogShare.id}/update`, {
+      expiresAt: dialogShare.expiresAt.toISOString(),
+      downloadDisabled: dialogShare.downloadDisabled,
+      ...patch,
+    });
+    if (result) applyResult(result);
   };
 
   const reissueLink = async () => {
@@ -330,9 +436,14 @@ export function ShareDialog({
 
         <div className="grid gap-4 px-6 pb-2">
           {!dialogShare ? (
-            <Button onClick={createLink} disabled={isBusy}>
-              {isBusy ? "Creating…" : "Create link"}
-            </Button>
+            <>
+              {targetType === "folder" ? (
+                <AccessChoice value={access} onChange={setAccess} />
+              ) : null}
+              <Button onClick={createLink} disabled={isBusy}>
+                {isBusy ? "Creating…" : "Create link"}
+              </Button>
+            </>
           ) : null}
 
           {isActive && dialogShare ? (
@@ -352,6 +463,20 @@ export function ShareDialog({
                   {copied ? "Copied" : "Copy link"}
                 </Button>
               </div>
+
+              {targetType === "folder" ? (
+                <AccessChoice
+                  disabled={isBusy}
+                  value={dialogShare.access}
+                  onChange={(next) => void changeAccess(next)}
+                />
+              ) : null}
+
+              {dialogShare.access === "upload" ? (
+                <p className="m-0 text-label text-muted-foreground">
+                  {receivedText(dialogShare, now, timeZone)}
+                </p>
+              ) : null}
 
               <div className="overflow-hidden rounded-xl border border-border">
                 <div className={row}>
@@ -417,24 +542,34 @@ export function ShareDialog({
                     </Button>
                   </div>
                 ) : null}
-                <label className={row}>
-                  <span className="grid flex-1 gap-0.5">
-                    <span className="text-body font-medium">
-                      Allow downloads
-                    </span>
-                    {dialogShare.downloadDisabled ? (
-                      <span className="text-label text-muted-foreground">
-                        Photos, videos, music, PDFs and text still open in the
-                        browser.
+                {dialogShare.access === "view" ? (
+                  <label className={row}>
+                    <span className="grid flex-1 gap-0.5">
+                      <span className="text-body font-medium">
+                        Allow downloads
                       </span>
-                    ) : null}
-                  </span>
-                  <Switch
-                    checked={!dialogShare.downloadDisabled}
+                      {dialogShare.downloadDisabled ? (
+                        <span className="text-label text-muted-foreground">
+                          Photos, videos, music, PDFs and text still open in the
+                          browser.
+                        </span>
+                      ) : null}
+                    </span>
+                    <Switch
+                      checked={!dialogShare.downloadDisabled}
+                      disabled={isBusy}
+                      onCheckedChange={toggleDownloads}
+                    />
+                  </label>
+                ) : (
+                  <UploadSettingsRows
                     disabled={isBusy}
-                    onCheckedChange={toggleDownloads}
+                    folderName={name}
+                    rowClassName={row}
+                    share={dialogShare}
+                    onSave={saveUploadSettings}
                   />
-                </label>
+                )}
                 <label className={row}>
                   <span className="flex-1 text-body font-medium">Password</span>
                   <Switch
@@ -532,5 +667,147 @@ export function ShareDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function AccessChoice({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: ShareAccess;
+  disabled?: boolean;
+  onChange: (value: ShareAccess) => void;
+}) {
+  return (
+    <div className="grid gap-2">
+      <ToggleGroup
+        aria-label="What people can do"
+        className="w-full *:flex-1"
+        disabled={disabled}
+        size="sm"
+        value={[value]}
+        variant="outline"
+        onValueChange={(next) => {
+          const picked = next[0] as ShareAccess | undefined;
+          if (picked) onChange(picked);
+        }}
+      >
+        {ACCESS_OPTIONS.map((option) => (
+          <ToggleGroupItem key={option.value} value={option.value}>
+            {option.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <p className="m-0 text-label text-muted-foreground">
+        {ACCESS_OPTIONS.find((option) => option.value === value)?.hint}
+      </p>
+    </div>
+  );
+}
+
+/** An upload link's own settings, each saved as soon as it changes. */
+function UploadSettingsRows({
+  share,
+  folderName,
+  disabled,
+  rowClassName,
+  onSave,
+}: {
+  share: UploadSettings;
+  folderName?: string;
+  disabled: boolean;
+  rowClassName: string;
+  onSave: (patch: Partial<UploadSettings>) => Promise<void>;
+}) {
+  const [title, setTitle] = useState(share.uploadTitle ?? "");
+  const [note, setNote] = useState(share.uploadNote ?? "");
+  const [limit, setLimit] = useState(
+    share.uploadLimitBytes === null ? "" : String(share.uploadLimitBytes),
+  );
+  const saveText = (key: "uploadTitle" | "uploadNote", value: string) => {
+    if (value.trim() !== (share[key] ?? "")) void onSave({ [key]: value });
+  };
+  const saveLimit = () => {
+    const next = limit === "" ? null : Number(limit);
+    if (next !== share.uploadLimitBytes && (next === null || next > 0))
+      void onSave({ uploadLimitBytes: next });
+  };
+
+  return (
+    <>
+      <div className={rowClassName}>
+        <span className="flex-1 text-body font-medium">Ask for their name</span>
+        <Select
+          value={share.senderName}
+          onValueChange={(value) => {
+            if (value) void onSave({ senderName: value });
+          }}
+        >
+          <SelectTrigger
+            aria-label="Ask for their name"
+            className="w-36"
+            disabled={disabled}
+            size="sm"
+          >
+            <SelectValue>
+              {(value: ShareSenderName) =>
+                SENDER_NAME_OPTIONS.find((option) => option.value === value)
+                  ?.label
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent align="end" alignItemWithTrigger={false}>
+            {SENDER_NAME_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <label className={rowClassName} htmlFor="upload-limit">
+        <span className="flex-1 text-body font-medium">Size limit</span>
+        <UnitField
+          emptyUnit="GB"
+          id="upload-limit"
+          name="uploadLimitBytes"
+          placeholder="No limit"
+          units={BYTES}
+          value={limit}
+          onChange={setLimit}
+          onCommit={saveLimit}
+        />
+      </label>
+      <div className="grid gap-2 border-t border-border px-3.5 py-3">
+        <label className="text-body font-medium" htmlFor="upload-title">
+          Title
+        </label>
+        <Input
+          id="upload-title"
+          maxLength={120}
+          placeholder={folderName}
+          size="sm"
+          value={title}
+          onBlur={() => saveText("uploadTitle", title)}
+          onChange={(event) => setTitle(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") saveText("uploadTitle", title);
+          }}
+        />
+        <label className="text-body font-medium" htmlFor="upload-note">
+          Note
+        </label>
+        <Textarea
+          id="upload-note"
+          maxLength={1000}
+          placeholder="What to send, and by when"
+          rows={3}
+          value={note}
+          onBlur={() => saveText("uploadNote", note)}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      </div>
+    </>
   );
 }

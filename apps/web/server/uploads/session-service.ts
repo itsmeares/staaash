@@ -36,7 +36,7 @@ const CURRENT_UPLOAD_PROTOCOL_VERSION = 2;
 // keeps uploads faster on drives that slow down under many flushes.
 export const DEFAULT_RESUMABLE_CHUNK_SIZE = 32 * 1024 * 1024;
 
-export type CompletedUploadChunk = {
+type CompletedUploadChunk = {
   chunkIndex: number;
   startByte: number;
   endByte: number;
@@ -60,6 +60,8 @@ export type ResumableSession = {
   status: string;
   expiresAt: Date;
   createdAt: Date;
+  /** Set when a visitor sends the file through an upload link. */
+  shareLinkId?: string | null;
   completedChunks: CompletedUploadChunk[];
 };
 
@@ -83,6 +85,7 @@ const toSession = (row: {
   stagingReleasedAt: Date | null;
   committedFileId: string | null;
   createdAt: Date;
+  shareLinkId: string | null;
   chunks?: Array<{
     chunkIndex: number;
     startByte: bigint;
@@ -244,7 +247,9 @@ export const createResumableSession = async (
     clientModifiedAt = null,
     protocolVersion = CURRENT_UPLOAD_PROTOCOL_VERSION,
     chunkSizeBytes = DEFAULT_RESUMABLE_CHUNK_SIZE,
+    shareLinkId = null,
   }: {
+    shareLinkId?: string | null;
     ownerUserId: string;
     folderId: string | null;
     originalName: string;
@@ -282,6 +287,7 @@ export const createResumableSession = async (
     conflictStrategy,
     clientModifiedAt,
     expiresAt: allocationExpiresAt,
+    shareLinkId,
   });
 
   let allocatingFilesystem = true;
@@ -756,6 +762,14 @@ const transitionResumableSessionToTerminal = async ({
     ) {
       return true;
     }
+    // A cancel that lost the race to the commit must leave the staged bytes
+    // to the journal; only the commit's own path may end that session.
+    if (
+      status === UPLOAD_SESSION_STATUS_CANCELLED &&
+      session.status === UPLOAD_SESSION_STATUS_COMMITTING
+    ) {
+      return false;
+    }
     await tx.uploadChunk.deleteMany({ where: { sessionId: id } });
     await tx.uploadSession.update({
       where: { id },
@@ -795,10 +809,10 @@ export const cancelAndCleanupResumableSession = async ({
   ownerUserId: string;
   tmpPath: string;
 }) => {
-  await transitionResumableSessionToTerminal({
+  const ended = await transitionResumableSessionToTerminal({
     id,
     ownerUserId,
     status: UPLOAD_SESSION_STATUS_CANCELLED,
   });
-  return cleanupResumableSessionStaging({ id, tmpPath });
+  return ended && cleanupResumableSessionStaging({ id, tmpPath });
 };

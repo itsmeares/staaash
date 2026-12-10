@@ -68,7 +68,7 @@ function readUnfinishedUploads(): UnfinishedUpload[] {
 }
 
 /** A small ring that fills as the upload goes. */
-function ProgressRing({ value }: { value: number }) {
+export function ProgressRing({ value }: { value: number }) {
   const length = 2 * Math.PI * 8;
   return (
     <svg aria-hidden className="size-5 -rotate-90" viewBox="0 0 20 20">

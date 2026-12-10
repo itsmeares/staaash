@@ -25,6 +25,7 @@ import {
   beginSessionCommit,
   failAndCleanupResumableSession,
   findActiveResumableSession,
+  findCompletedResumableSession,
   findResumableSessionStatus,
   recordResumableCommitRecoveryError,
   restoreResumableSessionAfterCommitRollback,
@@ -316,6 +317,68 @@ describe("parallel upload route", () => {
       "session-1",
       "user-1",
     );
+  });
+
+  it("answers a commit that finished between its two lookups", async () => {
+    const expectedChecksum = "a".repeat(64);
+    vi.mocked(findActiveResumableSession).mockResolvedValueOnce(null);
+    vi.mocked(findCompletedResumableSession)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        ...uploadSession("/unused", 10),
+        status: "completed",
+        expectedChecksum,
+      });
+    vi.mocked(findResumableSessionStatus).mockResolvedValueOnce({
+      status: "completed",
+    });
+    vi.mocked(filesService.commitResumableUpload).mockResolvedValue({
+      id: "file-1",
+    } as Awaited<ReturnType<typeof filesService.commitResumableUpload>>);
+
+    const response = await app.request(
+      new Request(
+        "http://localhost:3000/api/uploads/sessions/session-1/complete",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            host: "localhost:3000",
+            origin: "http://localhost:3000",
+          },
+          body: JSON.stringify({ expectedChecksum }),
+        },
+      ),
+    );
+
+    expect(response.status).toBe(201);
+  });
+
+  it("answers not found for a finished upload whose file is gone", async () => {
+    vi.mocked(findActiveResumableSession).mockResolvedValueOnce(null);
+    vi.mocked(findCompletedResumableSession).mockResolvedValue(null);
+    vi.mocked(findResumableSessionStatus).mockResolvedValueOnce({
+      status: "completed",
+    });
+
+    const response = await app.request(
+      new Request(
+        "http://localhost:3000/api/uploads/sessions/session-1/complete",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            host: "localhost:3000",
+            origin: "http://localhost:3000",
+          },
+          body: JSON.stringify({ expectedChecksum: "a".repeat(64) }),
+        },
+      ),
+    );
+
+    expect(response.status).toBe(404);
+    expect(findCompletedResumableSession).toHaveBeenCalledTimes(2);
+    expect(filesService.commitResumableUpload).not.toHaveBeenCalled();
   });
 
   it("verifies the final file checksum before committing it", async () => {

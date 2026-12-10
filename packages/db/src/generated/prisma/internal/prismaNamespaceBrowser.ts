@@ -381,6 +381,14 @@ export const ShareLinkScalarFieldEnum = {
   tokenHash: 'tokenHash',
   passwordHash: 'passwordHash',
   downloadDisabled: 'downloadDisabled',
+  access: 'access',
+  uploadTitle: 'uploadTitle',
+  uploadNote: 'uploadNote',
+  senderName: 'senderName',
+  uploadLimitBytes: 'uploadLimitBytes',
+  receivedFiles: 'receivedFiles',
+  receivedBytes: 'receivedBytes',
+  lastReceivedAt: 'lastReceivedAt',
   expiresAt: 'expiresAt',
   revokedAt: 'revokedAt',
   createdAt: 'createdAt',
@@ -558,6 +566,7 @@ export const UploadSessionScalarFieldEnum = {
   cleanupLastError: 'cleanupLastError',
   committedFileId: 'committedFileId',
   storageMutationId: 'storageMutationId',
+  shareLinkId: 'shareLinkId',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

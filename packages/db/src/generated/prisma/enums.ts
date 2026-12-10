@@ -39,6 +39,23 @@ export const ShareTargetType = {
 export type ShareTargetType = (typeof ShareTargetType)[keyof typeof ShareTargetType]
 
 
+export const ShareAccess = {
+  view: 'view',
+  upload: 'upload'
+} as const
+
+export type ShareAccess = (typeof ShareAccess)[keyof typeof ShareAccess]
+
+
+export const ShareSenderName = {
+  off: 'off',
+  optional: 'optional',
+  required: 'required'
+} as const
+
+export type ShareSenderName = (typeof ShareSenderName)[keyof typeof ShareSenderName]
+
+
 export const FileStorageStatus = {
   available: 'available',
   missing: 'missing'

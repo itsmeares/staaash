@@ -1,6 +1,10 @@
 import type { FileSummary } from "@/server/files/types";
 
-import type { PublicShareResolution, ShareLinkSummary } from "./types";
+import type {
+  PublicShareResolution,
+  PublicUploadLink,
+  ShareLinkSummary,
+} from "./types";
 
 // Anyone holding a link sees these fields and nothing more: no owner ids,
 // storage ids, or paths outside the shared item.
@@ -32,10 +36,24 @@ export const toPublicFile = ({
   updatedAt,
 });
 
+/** The owner's title, or the folder's name. Never the owner's own name. */
+export const uploadLinkTitle = ({ share, folder }: PublicUploadLink) =>
+  share.uploadTitle ?? folder.name;
+
 /** A share page's data; a locked link says only that it is locked. */
 export const toPublicShareView = (resolution: PublicShareResolution) => {
   if (resolution.access.requiresPassword && !resolution.access.isUnlocked) {
     return { kind: "locked" as const };
+  }
+  if (resolution.kind === "upload") {
+    const { share } = resolution;
+    return {
+      kind: "upload" as const,
+      title: uploadLinkTitle(resolution),
+      note: share.uploadNote,
+      senderName: share.senderName,
+      expiresAt: share.expiresAt,
+    };
   }
   const share = toPublicShare(resolution.share);
   if (resolution.kind === "file") {
