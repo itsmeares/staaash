@@ -447,6 +447,11 @@ it("gives the same account its records back when it signs in again", async () =>
   expect(state().settings.filesRootId).toBe("root");
 });
 
+// The app joins paths the way this computer writes them.
+const onDisk = (...parts: string[]) => path.join(path.sep, ...parts);
+const openFiles = onDisk("unused-test-data", "Open files");
+const picked = onDisk("elsewhere", "Staaash open files");
+
 it("takes back the records of a sign-out that stopped halfway", async () => {
   const fs = await import("node:fs/promises");
   vi.resetModules();
@@ -458,7 +463,7 @@ it("takes back the records of a sign-out that stopped halfway", async () => {
   await vi.waitFor(() => expect(mocks.fork).toHaveBeenCalled());
   const [from, to] = vi.mocked(fs.copyFile).mock.calls[0]!.map(String);
   expect(from).toMatch(/kept.*sync\.db$/);
-  expect(to).toBe("/unused-test-data/sync/sync.db");
+  expect(to).toBe(onDisk("unused-test-data", "sync", "sync.db"));
   // Before the engine opens its records.
   expect(vi.mocked(fs.copyFile).mock.invocationCallOrder[0]).toBeLessThan(
     mocks.fork.mock.invocationCallOrder[0]!,
@@ -505,7 +510,7 @@ it("moves every account's folder back when one can't move", async () => {
   const fs = await import("node:fs/promises");
   vi.mocked(fs.readdir).mockResolvedValueOnce(["a", "b"] as never);
   mocks.exists.mockImplementation((file) =>
-    file.startsWith("/unused-test-data/Open files/"),
+    file.startsWith(openFiles + path.sep),
   );
   vi.mocked(fs.rename)
     .mockResolvedValueOnce()
@@ -516,8 +521,8 @@ it("moves every account's folder back when one can't move", async () => {
     await invoke<Promise<{ error: string | null }>>("move-open-files");
   expect(result.error).toBe("denied");
   expect(vi.mocked(fs.rename).mock.calls.at(-1)).toEqual([
-    "/elsewhere/Staaash open files/a",
-    "/unused-test-data/Open files/a",
+    path.join(picked, "a"),
+    path.join(openFiles, "a"),
   ]);
   expect(state().settings.openFilesPath).toBeNull();
   expect(state().settings.openFilesMove).toBeNull();
@@ -537,15 +542,15 @@ it("copies across disks under a temporary name, so a crash never leaves half a f
     await invoke<Promise<{ error: string | null }>>("move-open-files");
   expect(result.error).toBeNull();
   expect(vi.mocked(fs.cp)).toHaveBeenCalledWith(
-    "/unused-test-data/Open files/a",
-    "/elsewhere/Staaash open files/a.moving",
+    path.join(openFiles, "a"),
+    path.join(picked, "a.moving"),
     expect.anything(),
   );
   expect(vi.mocked(fs.rename).mock.calls.at(-1)).toEqual([
-    "/elsewhere/Staaash open files/a.moving",
-    "/elsewhere/Staaash open files/a",
+    path.join(picked, "a.moving"),
+    path.join(picked, "a"),
   ]);
-  expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
+  expect(state().settings.openFilesPath).toBe(picked);
 });
 
 it("keeps the old folder when a file is saved while it copies", async () => {
@@ -564,10 +569,10 @@ it("keeps the old folder when a file is saved while it copies", async () => {
     await invoke<Promise<{ error: string | null }>>("move-open-files");
   expect(result.error).toMatch(/changed while it was moving/);
   expect(vi.mocked(shell.trashItem)).not.toHaveBeenCalled();
-  expect(vi.mocked(fs.rm)).toHaveBeenCalledWith(
-    "/elsewhere/Staaash open files/a.moving",
-    { recursive: true, force: true },
-  );
+  expect(vi.mocked(fs.rm)).toHaveBeenCalledWith(path.join(picked, "a.moving"), {
+    recursive: true,
+    force: true,
+  });
   expect(state().settings.openFilesPath).toBeNull();
 });
 
@@ -581,8 +586,8 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
     .mockRejectedValueOnce(denied);
   await invoke<Promise<unknown>>("move-open-files");
   expect(state().settings.openFilesMove).toEqual({
-    from: "/unused-test-data/Open files",
-    to: "/elsewhere/Staaash open files",
+    from: openFiles,
+    to: picked,
   });
   expect(mocks.postMessage).not.toHaveBeenCalledWith(
     expect.objectContaining({
@@ -610,17 +615,12 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
   const again =
     await invoke<Promise<{ error: string | null }>>("move-open-files");
   expect(again.error).toMatch(/Couldn't finish moving/);
-  expect(state().settings.openFilesMove?.to).toBe(
-    "/elsewhere/Staaash open files",
-  );
+  expect(state().settings.openFilesMove?.to).toBe(picked);
 
   // "a" is already there; only "b" still has to move.
   vi.mocked(fs.readdir).mockResolvedValueOnce(["a", "b"] as never);
   mocks.exists.mockImplementation((file) =>
-    [
-      "/elsewhere/Staaash open files",
-      "/elsewhere/Staaash open files/a",
-    ].includes(file),
+    [picked, path.join(picked, "a")].includes(file),
   );
   vi.mocked(fs.rename).mockClear();
   vi.mocked(fs.mkdir).mockClear();
@@ -632,16 +632,14 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
     ),
   );
   // A crash may have come before the new place was made.
-  expect(vi.mocked(fs.mkdir)).toHaveBeenCalledWith(
-    "/elsewhere/Staaash open files",
-  );
+  expect(vi.mocked(fs.mkdir)).toHaveBeenCalledWith(picked);
   expect(vi.mocked(fs.mkdir).mock.invocationCallOrder[0]).toBeLessThan(
     vi.mocked(fs.rename).mock.invocationCallOrder[0]!,
   );
   expect(vi.mocked(fs.rename).mock.calls).toEqual([
-    ["/unused-test-data/Open files/b", "/elsewhere/Staaash open files/b"],
+    [path.join(openFiles, "b"), path.join(picked, "b")],
   ]);
-  expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
+  expect(state().settings.openFilesPath).toBe(picked);
   expect(state().settings.openFilesMove).toBeNull();
 });
 
@@ -653,7 +651,7 @@ it("won't move opened files from a place that is unplugged", async () => {
   const result =
     await invoke<Promise<{ error: string | null }>>("move-open-files");
   expect(result.error).toMatch(/is missing/);
-  expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
+  expect(state().settings.openFilesPath).toBe(picked);
   // Nor does Show make it again, for a later move to start from.
   vi.mocked(fs.mkdir).mockClear();
   await invoke<Promise<void>>("show-open-files");
@@ -667,18 +665,18 @@ it("makes a picked place's account folder without making the place again", async
   mocks.exists.mockReturnValue(true);
   vi.mocked(fs.mkdir).mockClear();
   await invoke<Promise<void>>("show-open-files");
-  expect(vi.mocked(fs.mkdir)).toHaveBeenCalledWith(
-    expect.stringMatching(/^\/elsewhere\/Staaash open files\/[^/]+$/),
-    { recursive: false },
+  expect(vi.mocked(fs.mkdir)).toHaveBeenCalledWith(expect.any(String), {
+    recursive: false,
+  });
+  expect(path.dirname(String(vi.mocked(fs.mkdir).mock.calls[0]![0]))).toBe(
+    picked,
   );
 });
 
 it("won't move opened files from a place that goes missing while picking", async () => {
   const fs = await import("node:fs/promises");
   await invoke<Promise<unknown>>("move-open-files");
-  mocks.exists.mockImplementation(
-    (file) => file === "/elsewhere/Staaash open files",
-  );
+  mocks.exists.mockImplementation((file) => file === picked);
   const { dialog } = await import("electron");
   vi.spyOn(dialog, "showOpenDialog").mockResolvedValueOnce({
     canceled: false,
@@ -690,7 +688,7 @@ it("won't move opened files from a place that goes missing while picking", async
   const result =
     await invoke<Promise<{ error: string | null }>>("move-open-files");
   expect(result.error).toMatch(/Couldn't read/);
-  expect(state().settings.openFilesPath).toBe("/elsewhere/Staaash open files");
+  expect(state().settings.openFilesPath).toBe(picked);
 });
 
 it("refuses to move opened files it can't list", async () => {
