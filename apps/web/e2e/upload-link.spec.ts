@@ -47,11 +47,11 @@ test("visitors send files through an upload-only link without seeing the folder"
   await expect(visitor.getByText("private.txt")).toHaveCount(0);
   await visitor.getByLabel("Your name").fill("Robin");
   const files = visitor.locator('input[type="file"]:not([webkitdirectory])');
-  const file = { name: "report.txt", mimeType: "text/plain", buffer: sent };
-  await files.setInputFiles(file);
+  const file = { name: "report.txt", mimeType: "text/plain" };
+  await files.setInputFiles({ ...file, buffer: sent });
   await expect(visitor.getByText("All sent")).toBeVisible();
   // A taken name gets a free one instead of replacing the first file.
-  await files.setInputFiles(file);
+  await files.setInputFiles({ ...file, buffer: Buffer.from("Second copy.") });
   await expect(
     visitor.getByRole("listitem").filter({ hasText: "Sent" }),
   ).toHaveCount(2);
