@@ -1,7 +1,10 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { getOwnerCredentials, signIn } from "./helpers";
+import {
+  expectNoSeriousA11yViolations,
+  getOwnerCredentials,
+  signIn,
+} from "./helpers";
 
 test.use({ hasTouch: true });
 
@@ -86,16 +89,7 @@ test("phone workspace routes do not overflow horizontally", async ({
     await expectNoHorizontalOverflow(page);
   }
 
-  const results = await new AxeBuilder({ page })
-    .include("#main-content")
-    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect(
-    results.violations.filter(
-      (violation) =>
-        violation.impact === "serious" || violation.impact === "critical",
-    ),
-  ).toEqual([]);
+  await expectNoSeriousA11yViolations(page, "#main-content");
 });
 
 test("tablets and short screens use the rail, desktops the sidebar", async ({

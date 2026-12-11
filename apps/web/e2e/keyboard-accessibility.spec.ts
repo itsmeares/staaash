@@ -1,39 +1,11 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
+  expectNoSeriousA11yViolations,
   getOnboardingCredentials,
   getOwnerCredentials,
   signIn,
 } from "./helpers";
-
-const axeTags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-
-const expectNoSeriousA11yViolations = async (
-  page: Page,
-  includeSelector = "main",
-) => {
-  const results = await new AxeBuilder({ page })
-    .include(includeSelector)
-    .withTags(axeTags)
-    .analyze();
-  const violations = results.violations.filter(
-    (violation) =>
-      violation.impact === "serious" || violation.impact === "critical",
-  );
-
-  expect(
-    violations,
-    violations
-      .map(
-        (violation) =>
-          `${violation.id}: ${violation.description}\n${violation.nodes
-            .map((node) => `  ${node.target.join(", ")}`)
-            .join("\n")}`,
-      )
-      .join("\n\n"),
-  ).toEqual([]);
-};
 
 const tabUntilFocused = async (page: Page, target: Locator, maxTabs = 6) => {
   for (let i = 0; i < maxTabs; i += 1) {

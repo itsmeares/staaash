@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 type Account = { identifier: string; password: string };
@@ -26,6 +27,33 @@ const workerAccount = (accounts: Account[]) => {
     );
   }
   return account;
+};
+
+/** Fails on serious or critical WCAG 2.2 AA problems inside `includeSelector`. */
+export const expectNoSeriousA11yViolations = async (
+  page: Page,
+  includeSelector = "main",
+) => {
+  const results = await new AxeBuilder({ page })
+    .include(includeSelector)
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  const violations = results.violations.filter(
+    (violation) =>
+      violation.impact === "serious" || violation.impact === "critical",
+  );
+
+  expect(
+    violations,
+    violations
+      .map(
+        (violation) =>
+          `${violation.id}: ${violation.description}\n${violation.nodes
+            .map((node) => `  ${node.target.join(", ")}`)
+            .join("\n")}`,
+      )
+      .join("\n\n"),
+  ).toEqual([]);
 };
 
 export const getOwnerCredentials = () =>

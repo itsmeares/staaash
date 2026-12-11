@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-import { downloadBytes, getMemberCredentials, signIn } from "./helpers";
+import {
+  downloadBytes,
+  expectNoSeriousA11yViolations,
+  getMemberCredentials,
+  signIn,
+} from "./helpers";
 
 test("text edits save, come back after a reload, and ask before they are thrown away", async ({
   page,
@@ -18,6 +23,7 @@ test("text edits save, come back after a reload, and ask before they are thrown 
   await editor.click();
   await page.keyboard.type("Saved line");
   await expect(viewer.getByText("Unsaved changes")).toBeVisible();
+  await expectNoSeriousA11yViolations(page, "[data-text-viewer]");
   await page.keyboard.press("ControlOrMeta+s");
   await expect(viewer.getByText("Saved", { exact: true })).toBeVisible();
 
@@ -31,6 +37,7 @@ test("text edits save, come back after a reload, and ask before they are thrown 
   await expect(page.getByText("Saved line")).toBeVisible();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page.getByText("You have unsaved changes")).toBeVisible();
+  await expectNoSeriousA11yViolations(page, "[data-text-viewer]");
   await page.getByRole("button", { name: "Restore" }).click();
   await expect(editor).toHaveText("Saved line and a draft");
 
@@ -38,6 +45,8 @@ test("text edits save, come back after a reload, and ask before they are thrown 
   const discard = page.getByRole("dialog", {
     name: "Discard unsaved changes?",
   });
+  await expect(discard).toBeVisible();
+  await expectNoSeriousA11yViolations(page, '[data-slot="dialog-popup"]');
   await discard.getByRole("button", { name: "Discard" }).click();
   await expect(page.getByText("Saved line and a draft")).toHaveCount(0);
   await expect(page.getByText("Saved line")).toBeVisible();

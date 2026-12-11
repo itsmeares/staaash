@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import {
   createShareLink,
   downloadBytes,
+  expectNoSeriousA11yViolations,
   getMemberCredentials,
   makeFolder,
   openFolder,
@@ -39,17 +40,20 @@ test("visitors send files through an upload-only link without seeing the folder"
     "Upload only",
   );
 
-  const visitor = await browser.newPage();
+  // The accessibility check needs a page from its own context.
+  const visitor = await (await browser.newContext()).newPage();
   await visitor.goto(url);
   await expect(
     visitor.getByRole("heading", { name: folderName, exact: true }),
   ).toBeVisible();
   await expect(visitor.getByText("private.txt")).toHaveCount(0);
+  await expectNoSeriousA11yViolations(visitor);
   await visitor.getByLabel("Your name").fill("Robin");
   const files = visitor.locator('input[type="file"]:not([webkitdirectory])');
   const file = { name: "report.txt", mimeType: "text/plain" };
   await files.setInputFiles({ ...file, buffer: sent });
   await expect(visitor.getByText("All sent")).toBeVisible();
+  await expectNoSeriousA11yViolations(visitor);
   // A taken name gets a free one instead of replacing the first file.
   await files.setInputFiles({ ...file, buffer: Buffer.from("Second copy.") });
   await expect(
