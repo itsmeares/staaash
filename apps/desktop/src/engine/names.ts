@@ -1,5 +1,10 @@
 /** Names that this computer cannot hold, and names sync never touches. */
 
+import {
+  findNameProblem,
+  WINDOWS_NAME_CHARACTERS,
+} from "@staaash/config/file-names";
+
 import type { SyncPair } from "../shared/types";
 
 /** Windows and macOS file systems ignore case by default. */
@@ -23,7 +28,6 @@ export const parentRel = (rel: string) => {
 export const baseName = (rel: string) => rel.slice(rel.lastIndexOf("/") + 1);
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
-const WINDOWS_BAD_CHARS = /[<>:"\\|?*]/;
 // Control characters are invalid in Windows names.
 const hasControlCharacter = (name: string) => {
   for (let index = 0; index < name.length; index += 1) {
@@ -32,23 +36,53 @@ const hasControlCharacter = (name: string) => {
   return false;
 };
 
-/** Why `name` cannot exist on this computer, or null when it can. */
+// A character in quotes; a quote mark itself goes in single quotes.
+const quoted = (character: string) =>
+  character === '"' ? `'"'` : `"${character}"`;
+
+/** Why `name` cannot exist on this computer, or null when it can. Short: a list shows it beside the path. */
 export const invalidNameReason = (
   name: string,
   platform: NodeJS.Platform = process.platform,
 ) => {
   if (platform === "win32") {
-    if (WINDOWS_BAD_CHARS.test(name) || hasControlCharacter(name)) {
-      return 'Windows does not allow < > : " \\ | ? * in names.';
+    const character = WINDOWS_NAME_CHARACTERS.exec(name)?.[0];
+    if (character) return `Windows doesn't allow ${quoted(character)}`;
+    if (hasControlCharacter(name)) {
+      return "Windows doesn't allow control characters";
     }
     if (/[. ]$/.test(name)) {
-      return "Windows does not allow names ending in a dot or space.";
+      return "Windows doesn't allow a dot or space at the end";
     }
-    if (WINDOWS_RESERVED.test(name)) {
-      return "Windows reserves this name.";
-    }
+    if (WINDOWS_RESERVED.test(name)) return "Windows reserves this name";
   }
-  if (Buffer.byteLength(name) > 255) return "The name is too long.";
+  if (Buffer.byteLength(name) > 255) return "Name is too long";
+  return null;
+};
+
+/**
+ * Why the server won't keep `name` as written, or null. Asked before an
+ * upload, so a refused name waits here instead of failing on every pass.
+ */
+export const serverNameReason = (name: string, windowsNamesOnly: boolean) => {
+  // The server trims names; the trimmed one would read as a different file.
+  if (name.trim() !== name) {
+    return "Server doesn't allow a space at the start or end";
+  }
+  const problem = findNameProblem(name, windowsNamesOnly);
+  if (problem === "invalidCharacter") {
+    // No disk here holds "/" or NUL in a name, so it is one of Windows'.
+    const character = WINDOWS_NAME_CHARACTERS.exec(name)?.[0] ?? "/";
+    // Finder shows the ":" a Mac file name holds as "/".
+    const shown =
+      character === ":" && process.platform === "darwin" ? "/" : character;
+    return `Server doesn't allow ${quoted(shown)}`;
+  }
+  if (problem === "trailingSpaceOrDot") {
+    return "Server doesn't allow a dot at the end";
+  }
+  if (problem === "reserved") return "Server reserves this name";
+  if (problem === "tooLong") return "Name is too long";
   return null;
 };
 

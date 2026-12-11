@@ -480,5 +480,7 @@ export const fetchVersion = async (serverUrl: string, stop?: AbortSignal) => {
   return (await response.json()) as {
     version: string;
     minClientVersion: string;
+    /** Missing on servers from before 2.2, which refuse these names everywhere. */
+    windowsNamesOnly?: boolean;
   };
 };

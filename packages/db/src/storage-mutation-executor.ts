@@ -778,6 +778,8 @@ type StorageFilesystemTraits = {
   ignoresCase: boolean;
   /** A file can have two names, which a set-aside needs to never replace. */
   hardLinks: boolean;
+  /** Names Windows refuses, such as `a:b` or `aux.js`, stay as written. */
+  windowsUnsafeNames: boolean;
 };
 
 type FilesystemProbeCacheEntry = {
@@ -786,6 +788,28 @@ type FilesystemProbeCacheEntry = {
 };
 
 const supportedFilesystemRoots = new Map<string, FilesystemProbeCacheEntry>();
+
+// Each breaks a different Windows rule. A disk that can't hold one refuses it
+// or changes it, as exFAT drops a trailing dot.
+const WINDOWS_UNSAFE_NAMES = ['a<>:"|?*b', "dot.", "space ", "aux.txt", "CON"];
+
+const keepsWindowsUnsafeNames = async (folder: string) => {
+  // On Windows, writing `a:b` writes a hidden stream inside `a`.
+  if (process.platform === "win32") return false;
+  try {
+    await mkdir(folder);
+    for (const name of WINDOWS_UNSAFE_NAMES) {
+      await (await open(path.join(folder, name), "wx")).close();
+    }
+    const kept = new Set(await readdir(folder));
+    return WINDOWS_UNSAFE_NAMES.every((name) => kept.has(name));
+  } catch {
+    // Any refusal keeps the Windows rules, which fit every disk.
+    return false;
+  } finally {
+    await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+  }
+};
 
 const probeStorageFilesystemSupport = async (
   filesRoot: string,
@@ -812,11 +836,12 @@ const probeStorageFilesystemSupport = async (
       },
     );
     await rm(`${source}.linked`, { force: true });
+    const windowsUnsafeNames = await keepsWindowsUnsafeNames(`${source}.names`);
     await rename(source, target);
     await syncDirectory(probeRoot);
     await rm(target);
     await syncDirectory(probeRoot);
-    return { ignoresCase, hardLinks };
+    return { ignoresCase, hardLinks, windowsUnsafeNames };
   } catch (error) {
     await rm(source, { force: true }).catch(() => undefined);
     await rm(`${source}.linked`, { force: true }).catch(() => undefined);
@@ -841,7 +866,11 @@ export const assertStorageFilesystemSupported = async (filesRoot: string) => {
     return existing.probe;
   }
   const entry: FilesystemProbeCacheEntry = {
-    probe: Promise.resolve({ ignoresCase: false, hardLinks: true }),
+    probe: Promise.resolve({
+      ignoresCase: false,
+      hardLinks: true,
+      windowsUnsafeNames: false,
+    }),
     verifiedAt: null,
   };
   entry.probe = probeStorageFilesystemSupport(resolvedRoot)

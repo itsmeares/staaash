@@ -67,6 +67,7 @@ export async function showDesktop(page: Page) {
           setupSkipped: false,
           updateChannel: "auto",
           confirmStopSync: true,
+          hiddenLinks: 0,
           filesAtOnce: 4,
           theme: "system",
           openFilesPath: null,
@@ -85,6 +86,7 @@ export async function showDesktop(page: Page) {
           fileCount: 1284,
           conflicts: [],
           issues: [],
+          links: [],
           lastSyncAt: minutes(1),
           folderSizes: {},
           activity: [

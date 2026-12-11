@@ -61,6 +61,8 @@ export type Settings = {
   updateChannel: UpdateChannel;
   /** Ask before stopping one file from syncing. */
   confirmStopSync: boolean;
+  /** Skipped links when the person hid their bar on Activity; more brings it back. */
+  hiddenLinks: number;
   theme: Theme;
   /** Holds a folder per account for files opened from the web drive; null is the app's own. */
   openFilesPath: string | null;
@@ -90,6 +92,8 @@ export type IssueKind =
   | "folder-missing"
   | "folder-emptied"
   | "server-folder-gone"
+  /** A link on this computer; sync leaves links alone. */
+  | "link"
   | "error";
 
 /** Something that stops one item or one pair from syncing. */
@@ -157,6 +161,8 @@ export type EngineStatus = {
   activity: Activity[];
   conflicts: Conflict[];
   issues: Issue[];
+  /** Left out on purpose, so they don't need the person. */
+  links: Issue[];
   lastSyncAt: number | null;
   folderSizes: Record<
     string,

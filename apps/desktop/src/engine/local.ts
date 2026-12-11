@@ -21,15 +21,16 @@ export const UNKNOWN_INO = "0";
 export type LocalScan = {
   entries: LocalEntry[];
   /**
-   * What the scan saw but leaves alone: ignored names, links, other special
-   * files, and anything it could not read. `reason` is set when the person
-   * should hear about it.
+   * What the scan saw but leaves alone: ignored names, links, names the
+   * server refuses, other special files, and anything it could not read.
+   * `reason` is set when the person should hear about it.
    */
   excluded: {
     rel: string;
     ino?: string;
     reason: string | null;
     unreadable?: boolean;
+    link?: boolean;
   }[];
 };
 
@@ -55,12 +56,14 @@ const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
  * Every file and folder under `root`. A path is only missing from `entries`
  * when the disk said it is gone; everything the scan could not see clearly
  * goes to `excluded`, so it never reads as a deletion. An unreadable root
- * throws. Ignored names and `leftOut` paths are not read inside.
+ * throws. Ignored names, `leftOut` paths and `refused` names are not read
+ * inside.
  */
 export const scanLocal = async (
   root: string,
   ignore: (name: string) => boolean,
   leftOut: (rel: string) => boolean = () => false,
+  refused: (name: string) => string | null = () => null,
 ): Promise<LocalScan> => {
   const entries: LocalEntry[] = [];
   const excluded: LocalScan["excluded"] = [];
@@ -72,7 +75,7 @@ export const scanLocal = async (
       reason:
         code(error) === "ENOENT"
           ? null
-          : `This can't be read (${code(error) ?? "error"}), so it is not synced.`,
+          : `Can't be read (${code(error) ?? "error"})`,
     });
   // Directory entries come in several kinds.
   // fallow-ignore-next-line complexity
@@ -105,16 +108,26 @@ export const scanLocal = async (
         continue;
       }
       // Checked on the lstat result: the entry may have changed since readdir.
-      if (ignore(dirent.name) || leftOut(childRel) || stats.isSymbolicLink()) {
+      if (ignore(dirent.name) || leftOut(childRel)) {
+        excluded.push({ rel: childRel, ino: String(stats.ino), reason: null });
+        continue;
+      }
+      if (stats.isSymbolicLink()) {
         excluded.push({
           rel: childRel,
           ino: String(stats.ino),
-          reason: stats.isSymbolicLink() ? "Links are not synced." : null,
+          reason: "Link",
+          link: true,
         });
         continue;
       }
       if (!stats.isDirectory() && !stats.isFile()) {
         excluded.push({ rel: childRel, reason: null });
+        continue;
+      }
+      const reason = refused(dirent.name);
+      if (reason) {
+        excluded.push({ rel: childRel, ino: String(stats.ino), reason });
         continue;
       }
       entries.push(toEntry(childRel, stats));

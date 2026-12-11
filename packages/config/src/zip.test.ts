@@ -98,6 +98,20 @@ describe("ZIP compression", () => {
     expect(await compressionMethod(file)).toBe(8);
   });
 
+  it("archives a top-level name that looks like a Windows drive", async () => {
+    const file = path.join(root, "source.txt");
+    await writeFile(file, "kept");
+    const stream = await createZipArchiveStream(
+      [{ filePath: file, archivePath: "a:b.txt" }],
+      ["c:d"],
+    );
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    const zip = Buffer.concat(chunks);
+    expect(zip.includes("./a:b.txt")).toBe(true);
+    expect(zip.includes("./c:d/")).toBe(true);
+  });
+
   it("rejects an unreadable source instead of choosing a compression level", async () => {
     await expect(
       compressionMethod(path.join(root, "missing")),

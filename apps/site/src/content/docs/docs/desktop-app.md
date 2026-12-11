@@ -44,7 +44,23 @@ A v2.2.0 server needs desktop app v2.2.0 or newer. An older app stops syncing an
 
 Under **Files to skip** you can leave out names you do not want to sync, one per line. `*` matches any text and `?` one character. System files such as `.DS_Store` and `Thumbs.db` are always skipped.
 
-To stop syncing one file, such as a big video that is uploading, press the **X** next to it in **Activity**. Both copies stay as they are. To drop a file before it starts, open **N more files waiting**. It lists the next files to sync, and **Biggest** puts the largest first. Under **Folders**, **N skipped** lists every file and folder left out, and **Sync again** brings one back. To stop without the question, tick **Don't ask again**, or turn off **Ask before you stop syncing a file** in Settings.
+To stop syncing one file, such as a big video that is uploading, press the **X** next to it in **Activity**. Both copies stay as they are. To drop a file before it starts, open **N more files waiting**. It lists the next files to sync, and **Biggest** puts the largest first. To stop without the question, tick **Don't ask again**, or turn off **Ask before you stop syncing a file** in Settings.
+
+### What doesn't sync
+
+:::note[Coming in v2.2.0]
+In v2.1, **N skipped** under **Folders** lists only what you stopped, and each link or refused name gets its own warning in **Activity**.
+:::
+
+When files stay out of sync, **Activity** shows one line, such as "3 files can't sync · 160 links skipped". **Review** opens the list. **N not syncing** next to a folder in **Folders** opens the same list for that folder. It has three parts:
+
+- **Can't sync** shows each file with the reason and its folder, such as a name the server refuses or a file this computer can't read. The **⋯** menu has **Show in folder**, or **Rename on the server** for a file only the server has, and **Stop syncing**.
+- **Stopped by you** lists the files and folders you stopped. **Sync again** brings back a file you stopped.
+- **Links**, also called symlinks, are counted per folder. The app never copies them, so they stay on this computer only.
+
+When only links are skipped, the line in **Activity** has an **×** that hides it. It comes back when more links appear. The links stay listed under **N not syncing** in **Folders**.
+
+A server on Linux keeps names that Windows can't use, such as `notes: day 1.txt`, `aux.js` or a name that ends in a dot. The server checks its disk when it starts. When the disk can't hold these names, as on the Windows server installer or an exFAT drive, the server refuses them, and they show under **Can't sync**. A Windows computer can't hold these names either, so it lists them under **Can't sync** with **Rename on the server**.
 
 Use the tray menu to pause for 1 hour, 1 day, 1 week, or until you resume. The settings also have limits for upload and download speed and for free space on your computer.
 

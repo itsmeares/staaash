@@ -13,6 +13,7 @@ import { streamSSE } from "hono/streaming";
 import { resolveAppVersion } from "@/server/app-version";
 import { getRequestSession } from "@/server/auth/guards";
 import { filesService } from "@/server/files/service";
+import { onlyWindowsNames } from "@/server/files/storage-layout";
 import {
   actorOf,
   errorResponses,
@@ -101,7 +102,14 @@ const version = createRoute({
   summary: "The server version and the oldest desktop app it supports.",
   responses: {
     200: json(
-      z.object({ version: z.string(), minClientVersion: z.string() }),
+      z.object({
+        version: z.string(),
+        minClientVersion: z.string(),
+        windowsNamesOnly: z.boolean().openapi({
+          description:
+            "Whether new names must also fit on Windows, so `a:b`, `aux.js` and names ending in a dot or space are refused. The server decides from its disk when it starts.",
+        }),
+      }),
       "Versions.",
     ),
   },
@@ -236,7 +244,11 @@ const toNumber = (value: bigint | null) =>
 export const syncRoutes = router()
   .openapi(version, (c) =>
     c.json(
-      { version: resolveAppVersion(), minClientVersion: MIN_CLIENT_VERSION },
+      {
+        version: resolveAppVersion(),
+        minClientVersion: MIN_CLIENT_VERSION,
+        windowsNamesOnly: onlyWindowsNames(),
+      },
       200,
     ),
   )

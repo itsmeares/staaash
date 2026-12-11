@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import {
-  LOCKED_FOLDER_NAME,
+  findNameProblem,
   maxFilesystemComponentBytes,
   takeUtf8Bytes,
 } from "@staaash/config/file-names";
@@ -16,34 +16,17 @@ import {
 import { FilesError } from "./errors";
 import type { FolderSummary, StoredFile } from "./types";
 
-const reservedWindowsNames = new Set([
-  "CON",
-  "PRN",
-  "AUX",
-  "NUL",
-  "COM1",
-  "COM2",
-  "COM3",
-  "COM4",
-  "COM5",
-  "COM6",
-  "COM7",
-  "COM8",
-  "COM9",
-  "LPT1",
-  "LPT2",
-  "LPT3",
-  "LPT4",
-  "LPT5",
-  "LPT6",
-  "LPT7",
-  "LPT8",
-  "LPT9",
-  ".",
-  "..",
-]);
+// Every disk can hold Windows names. Startup lifts this once it finds a disk
+// that keeps names such as `a:b` or `aux.js` exactly as written.
+let windowsNamesOnly = true;
 
-const invalidSegmentCharacters = /[\u0000\\/<>\:"|?*]/;
+export const keepWindowsUnsafeNames = (kept: boolean) => {
+  windowsNamesOnly = !kept;
+};
+
+/** Whether new names must also fit on a Windows disk. */
+export const onlyWindowsNames = () => windowsNamesOnly;
+
 // Linux PATH_MAX is 4096 bytes including the terminating NUL.
 const maxFilesystemPathBytes = 4095;
 
@@ -82,19 +65,10 @@ const segmentErrorCodes = {
   },
 } as const;
 
-const findSegmentError = (rawValue: string, value: string) => {
-  if (value.length === 0) return "required";
-  if (invalidSegmentCharacters.test(value)) return "invalidCharacter";
-  // Filesystems limit a name component to 255 bytes, not characters.
-  if (Buffer.byteLength(value) > maxFilesystemComponentBytes) return "tooLong";
-  if (/[ .]$/.test(rawValue)) return "trailingSpaceOrDot";
-  const reservedCandidate =
-    value.split(".")[0]?.toUpperCase() ?? value.toUpperCase();
-  if (reservedWindowsNames.has(reservedCandidate)) return "reserved";
-  // Locked's folder on disk; a second one would hide or block it.
-  if (value.toLowerCase() === LOCKED_FOLDER_NAME) return "reserved";
-  return null;
-};
+// A trailing space is trimmed below, but a Windows disk refuses it as typed.
+const findSegmentError = (rawValue: string, value: string) =>
+  findNameProblem(value, windowsNamesOnly) ??
+  (windowsNamesOnly && rawValue.endsWith(" ") ? "trailingSpaceOrDot" : null);
 
 const validateSegment = (rawValue: string, kind: "file" | "folder") => {
   if (typeof rawValue !== "string") {

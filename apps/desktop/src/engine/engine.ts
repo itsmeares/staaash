@@ -827,6 +827,11 @@ export class SyncEngine {
     try {
       await this.pull();
       if (this.config !== config) return;
+      // Asked every pass: a restarted server may store files on another disk.
+      const { windowsNamesOnly = true } = await fetchVersion(
+        config.serverUrl,
+        this.halt.signal,
+      );
       this.failure = null;
       const pairs = only ? [only] : config.pairs;
       for (const pair of pairs) {
@@ -870,6 +875,7 @@ export class SyncEngine {
             pair,
             deviceName: config.deviceName,
             ignore: createIgnore(config.ignore),
+            windowsNamesOnly,
             minFreeBytes: config.minFreeBytes,
             filesAtOnce: clampFilesAtOnce(config.filesAtOnce),
             uploads: this.uploads,
@@ -1118,7 +1124,7 @@ export class SyncEngine {
 
   private notifyIssues() {
     for (const issue of this.issues) {
-      if (issue.kind === "error") continue;
+      if (issue.kind === "error" || issue.kind === "link") continue;
       const key = `${issue.pairId}\0${issue.rel}\0${issue.kind}`;
       if (this.notified.has(key)) continue;
       this.notified.add(key);
@@ -1193,7 +1199,8 @@ export class SyncEngine {
       ),
       activity: this.activity,
       conflicts,
-      issues: this.issues,
+      issues: this.issues.filter((issue) => issue.kind !== "link"),
+      links: this.issues.filter((issue) => issue.kind === "link"),
       lastSyncAt: this.lastSyncAt,
       folderSizes: this.sizes,
     };

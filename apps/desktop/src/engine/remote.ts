@@ -223,7 +223,7 @@ export class RemoteTree {
           const reason =
             invalidNameReason(item.name) ??
             (group.length > 1
-              ? "Another item here has the same name in different letter case, which this computer treats as the same name."
+              ? "Another item here differs only in letter case"
               : null);
           if (reason) {
             skipped.push({ rel, item, reason });

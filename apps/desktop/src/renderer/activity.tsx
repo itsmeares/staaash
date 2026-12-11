@@ -6,18 +6,27 @@ import {
   ChevronRight,
   CircleAlert,
   Clock,
+  Ellipsis,
   FolderOpen,
   Info,
+  Link as LinkIcon,
   Pause,
+  PenLine,
   RotateCw,
   TriangleAlert,
   WifiOff,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { formatBytes } from "@/lib/format-bytes";
+import { Alert, AlertDescription } from "@staaash/ui/components/alert";
 import { Button } from "@staaash/ui/components/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@staaash/ui/components/collapsible";
 import {
   ContextMenu,
   ContextMenuItem,
@@ -34,11 +43,18 @@ import {
   DialogTitle,
 } from "@staaash/ui/components/dialog";
 import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
+} from "@staaash/ui/components/menu";
+import {
   Popover,
   PopoverPopup,
   PopoverTrigger,
 } from "@staaash/ui/components/popover";
 import { Tabs, TabsList, TabsTab } from "@staaash/ui/components/tabs";
+import { toastManager } from "@staaash/ui/components/toast";
 import { ItemTypeIcon } from "@staaash/ui/item-type-icon";
 import { getItemVisual } from "@staaash/ui/item-visuals";
 
@@ -48,6 +64,7 @@ import type {
   AppState,
   Conflict,
   Issue,
+  SyncPair,
   WaitingFile,
 } from "../shared/types";
 import { OPEN_FILES_PAIR } from "../shared/types";
@@ -56,6 +73,8 @@ import type { Page } from "./shell";
 import { desktop } from "./state";
 
 const fileName = (rel: string) => rel.slice(rel.lastIndexOf("/") + 1);
+const parentOf = (rel: string) =>
+  rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
 
 // Only the file's look depends on this, so the common types are enough.
 const MIME_BY_EXTENSION: [RegExp, string][] = [
@@ -126,16 +145,6 @@ function IssueRow({
             Delete them
           </Button>
         </div>
-      ) : issue.kind === "invalid-name" ? (
-        <div className="ps-6.5">
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => void desktop.openStaaash()}
-          >
-            Rename on the server
-          </Button>
-        </div>
       ) : issue.kind === "quota" ? (
         <div className="ps-6.5">
           <Button
@@ -163,6 +172,64 @@ function IssueRow({
   );
 }
 
+/** A synced folder as a file's place starts with it. */
+const folderName = (state: AppState, pairId: string) => {
+  const label = state.settings.pairs.find(
+    (pair) => pair.id === pairId,
+  )?.remoteLabel;
+  if (pairId === OPEN_FILES_PAIR) return "Opened from the drive";
+  return label === "Your whole drive" ? "Your drive" : (label ?? "");
+};
+
+/** Where a file sits: its synced folder, then the folders inside it. */
+const placeOf = (folder: string, rel: string) => {
+  const inside = parentOf(rel);
+  return inside ? `${folder}/${inside}` : folder;
+};
+
+/** A file's icon, name, and place, with an optional line saying why. */
+function FileLabel({
+  rel,
+  place,
+  folder = false,
+  mark,
+  note,
+}: {
+  rel: string;
+  place: string;
+  folder?: boolean;
+  mark?: ReactNode;
+  note?: string;
+}) {
+  return (
+    <>
+      <ItemTypeIcon
+        className="grid size-8.5 shrink-0 place-items-center rounded-[0.625rem]"
+        size={17}
+        visual={
+          folder
+            ? getItemVisual("folder", null, fileName(rel))
+            : fileVisual(rel)
+        }
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body font-medium">
+          {fileName(rel)}
+        </span>
+        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-label text-muted-foreground">
+          {mark}
+          <span className="truncate">{place}</span>
+        </span>
+        {note ? (
+          <span className="mt-0.5 block text-label text-muted-foreground">
+            {note}
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
+}
+
 /** A file moving, done, or still waiting for its turn. */
 function ActivityRow({
   activity,
@@ -177,7 +244,6 @@ function ActivityRow({
 }) {
   const Direction = activity.direction === "up" ? ArrowUp : ArrowDown;
   const name = fileName(activity.rel);
-  const inside = activity.rel.slice(0, -name.length - 1);
   // A download that has not started has nothing on this computer to show.
   const local = "state" in activity || activity.direction === "up";
   const open = () => void desktop.openFolder(activity.pairId, activity.rel);
@@ -195,20 +261,11 @@ function ActivityRow({
           type="button"
           onClick={open}
         >
-          <ItemTypeIcon
-            className="grid size-8.5 shrink-0 place-items-center rounded-[0.625rem]"
-            size={17}
-            visual={fileVisual(activity.rel)}
+          <FileLabel
+            mark={<Direction aria-hidden className="size-3 shrink-0" />}
+            place={placeOf(folder, activity.rel)}
+            rel={activity.rel}
           />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-body font-medium">{name}</span>
-            <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-label text-muted-foreground">
-              <Direction aria-hidden className="size-3 shrink-0" />
-              <span className="truncate">
-                {inside ? `${folder}/${inside}` : folder}
-              </span>
-            </span>
-          </span>
         </button>
         <RowEnd activity={activity} name={name} onStop={onStop} />
       </ContextMenuTrigger>
@@ -432,7 +489,7 @@ function StopSyncDialog({
               {fileName(file.rel)}
             </span>{" "}
             stays as it is now, on this computer and on the server. To sync it
-            again, remove it from the skipped list in Folders.
+            again, open its folder's Not syncing list in Folders.
           </DialogDescription>
           {error ? (
             <p className="m-0 text-meta text-destructive-foreground">{error}</p>
@@ -582,6 +639,432 @@ function WaitingDialog({
   );
 }
 
+// A problem with a whole folder gets its own card; one file's goes in the list.
+const FOLDER_KINDS = new Set<Issue["kind"]>([
+  "quota",
+  "disk-full",
+  "folder-missing",
+  "folder-emptied",
+  "server-folder-gone",
+]);
+const needsCard = (issue: Issue) => !issue.rel || FOLDER_KINDS.has(issue.kind);
+
+/** What sync leaves out, for one folder or, with `pairId` null, for all. */
+const notSyncing = (state: AppState, pairId: string | null) => {
+  const mine = (each: { pairId: string }) =>
+    pairId === null || each.pairId === pairId;
+  return {
+    cantSync: (state.status?.issues ?? []).filter(
+      (issue) => !needsCard(issue) && mine(issue),
+    ),
+    stopped: state.settings.pairs.filter((pair) => mine({ pairId: pair.id })),
+    links: (state.status?.links ?? []).filter(mine),
+  };
+};
+
+const stopCount = (pair: SyncPair) =>
+  (pair.skipFolders?.length ?? 0) + (pair.skipPaths?.length ?? 0);
+
+/** How many items the Not syncing list shows for one folder. */
+export const notSyncingCount = (state: AppState, pairId: string) => {
+  const { cantSync, stopped, links } = notSyncing(state, pairId);
+  return (
+    cantSync.length +
+    stopped.reduce((sum, pair) => sum + stopCount(pair), 0) +
+    links.length
+  );
+};
+
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
+function SectionTitle({ title, count }: { title: string; count: number }) {
+  return (
+    <h3 className="m-0 flex items-center gap-2 px-5 pt-3 pb-1 text-label font-medium text-muted-foreground">
+      <span className="min-w-0 truncate">{title}</span>
+      <span className="font-normal tabular-nums">{count.toLocaleString()}</span>
+    </h3>
+  );
+}
+
+const ROW = "flex min-h-10 items-center gap-2.5 px-5 py-1";
+
+/** The small file tile these lists share. */
+function Tile({ rel, folder = false }: { rel: string; folder?: boolean }) {
+  return (
+    <ItemTypeIcon
+      className="grid size-7 shrink-0 place-items-center rounded-lg"
+      size={15}
+      visual={
+        folder ? getItemVisual("folder", null, fileName(rel)) : fileVisual(rel)
+      }
+    />
+  );
+}
+
+/** Show in folder, or Rename on the server for an item only the server has, then Stop syncing. */
+function CantSyncMenu({ issue, onStop }: { issue: Issue; onStop: () => void }) {
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            aria-label={`More for ${fileName(issue.rel)}`}
+            size="icon-sm"
+            variant="ghost-muted"
+          />
+        }
+      >
+        <Ellipsis />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {issue.remoteId !== undefined ? (
+          <MenuItem onClick={() => void desktop.openStaaash()}>
+            <PenLine aria-hidden />
+            Rename on the server
+          </MenuItem>
+        ) : (
+          <MenuItem
+            onClick={() => void desktop.openFolder(issue.pairId, issue.rel)}
+          >
+            <FolderOpen aria-hidden />
+            Show in folder
+          </MenuItem>
+        )}
+        <MenuItem onClick={onStop}>
+          <X aria-hidden />
+          Stop syncing
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/** Groups items by a key, keeping the order each key first appears in. */
+const groupBy = <T,>(items: T[], key: (item: T) => string) => {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const group = groups.get(key(item));
+    if (group) group.push(item);
+    else groups.set(key(item), [item]);
+  }
+  return [...groups];
+};
+
+/** The folders links sit in, each with how many. */
+const linkFolders = (links: Issue[], folderOf: (pairId: string) => string) =>
+  groupBy(links, (link) => `${link.pairId}\u0000${parentOf(link.rel)}`).map(
+    ([key, inside]) => ({
+      key,
+      place: placeOf(folderOf(inside[0]!.pairId), inside[0]!.rel),
+      pairId: inside[0]!.pairId,
+      rel: parentOf(inside[0]!.rel),
+      count: inside.length,
+    }),
+  );
+
+function LinkFolderRow({
+  folder,
+}: {
+  folder: ReturnType<typeof linkFolders>[number];
+}) {
+  return (
+    <li className={ROW}>
+      <LinkIcon
+        aria-hidden
+        className="mx-1.5 size-4 shrink-0 text-muted-foreground"
+      />
+      <span className="min-w-0 flex-1 truncate text-meta" title={folder.place}>
+        {folder.place}
+      </span>
+      <span className="shrink-0 text-label text-muted-foreground tabular-nums">
+        {plural(folder.count, "link")}
+      </span>
+      <Button
+        aria-label={`Show ${folder.place}`}
+        size="icon-sm"
+        variant="ghost-muted"
+        onClick={() => void desktop.openFolder(folder.pairId, folder.rel)}
+      >
+        <FolderOpen />
+      </Button>
+    </li>
+  );
+}
+
+type Body = {
+  cantSync: Issue[];
+  stopped: SyncPair[];
+  links: Issue[];
+  folderOf: (pairId: string) => string;
+  onStop: (issue: Issue) => void;
+  onSyncAgain: (pairId: string, rel: string) => void;
+};
+
+const stoppedItems = (
+  pairs: SyncPair[],
+  folderOf: (pairId: string) => string,
+) =>
+  pairs.flatMap((pair) => [
+    // A server folder skip may keep a nested folder from syncing the same
+    // files twice, so it has no Sync again.
+    ...(pair.skipFolders ?? []).map(({ id, label }) => ({
+      key: `${pair.id}:${id}`,
+      pairId: pair.id,
+      rel: label,
+      place: placeOf("Your drive", label),
+      folder: true,
+    })),
+    ...(pair.skipPaths ?? []).map((rel) => ({
+      key: `${pair.id}:${rel}`,
+      pairId: pair.id,
+      rel,
+      place: placeOf(folderOf(pair.id), rel),
+      folder: false,
+    })),
+  ]);
+
+function SyncAgain({
+  item,
+  onSyncAgain,
+}: {
+  item: ReturnType<typeof stoppedItems>[number];
+  onSyncAgain: Body["onSyncAgain"];
+}) {
+  if (item.folder) return null;
+  return (
+    <Button
+      aria-label={`Sync ${fileName(item.rel)} again`}
+      size="xs"
+      variant="ghost"
+      onClick={() => onSyncAgain(item.pairId, item.rel)}
+    >
+      Sync again
+    </Button>
+  );
+}
+
+/** Two lines per file: the name, then why and where. */
+function NotSyncingList({
+  cantSync,
+  stopped,
+  links,
+  folderOf,
+  onStop,
+  onSyncAgain,
+}: Body) {
+  const items = stoppedItems(stopped, folderOf);
+  const folders = linkFolders(links, folderOf);
+  return (
+    <>
+      {cantSync.length > 0 ? (
+        <section>
+          <SectionTitle count={cantSync.length} title="Can't sync" />
+          <ul className="m-0 list-none p-0">
+            {cantSync.map((issue) => (
+              <li
+                className={ROW}
+                key={`${issue.pairId}:${issue.kind}:${issue.rel}`}
+              >
+                <Tile rel={issue.rel} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-meta font-medium">
+                    {fileName(issue.rel)}
+                  </span>
+                  {/* The reason leads so every row's reason lines up. */}
+                  <span className="flex min-w-0 gap-1.5 text-label text-muted-foreground">
+                    <span
+                      className="max-w-3/5 shrink-0 truncate text-warning-foreground"
+                      title={issue.message}
+                    >
+                      {issue.message}
+                    </span>
+                    <span aria-hidden>·</span>
+                    <span className="min-w-0 truncate">
+                      {placeOf(folderOf(issue.pairId), issue.rel)}
+                    </span>
+                  </span>
+                </span>
+                <CantSyncMenu issue={issue} onStop={() => onStop(issue)} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {items.length > 0 ? (
+        <section>
+          <SectionTitle count={items.length} title="Stopped by you" />
+          <ul className="m-0 list-none p-0">
+            {items.map((item) => (
+              <li className={ROW} key={item.key}>
+                <Tile folder={item.folder} rel={item.rel} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-meta font-medium">
+                    {fileName(item.rel)}
+                  </span>
+                  <span className="block truncate text-label text-muted-foreground">
+                    {item.place}
+                  </span>
+                </span>
+                <SyncAgain item={item} onSyncAgain={onSyncAgain} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {links.length > 0 ? (
+        <Collapsible render={<section />}>
+          <h3 className="m-0 px-5 pt-3 pb-1 text-label font-medium text-muted-foreground">
+            <CollapsibleTrigger className="group flex cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-start font-[inherit] tracking-[inherit] text-[inherit] hover:text-foreground focus-visible:text-foreground focus-visible:outline-none">
+              Links
+              <span className="font-normal tabular-nums">
+                {links.length.toLocaleString()}
+              </span>
+              <span className="font-normal">
+                in {plural(folders.length, "folder")}
+              </span>
+              <ChevronRight
+                aria-hidden
+                className="size-3.5 transition-transform group-data-panel-open:rotate-90"
+              />
+            </CollapsibleTrigger>
+          </h3>
+          <CollapsiblePanel>
+            <ul className="m-0 list-none p-0">
+              {folders.map((folder) => (
+                <LinkFolderRow folder={folder} key={folder.key} />
+              ))}
+            </ul>
+          </CollapsiblePanel>
+        </Collapsible>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Everything sync leaves alone, for one folder or all of them: files it
+ * can't sync, files and folders the person stopped, and links.
+ */
+export function NotSyncingDialog({
+  state,
+  pairId,
+  onClose,
+}: {
+  state: AppState;
+  pairId: string | null;
+  onClose: () => void;
+}) {
+  const folderOf = (id: string) => folderName(state, id);
+  const [error, setError] = useState<string | null>(null);
+  const stopSync = useStopSync(state.settings.confirmStopSync);
+  const { cantSync, stopped, links } = notSyncing(state, pairId);
+  const label = state.settings.pairs.find(
+    (pair) => pair.id === pairId,
+  )?.remoteLabel;
+  const syncAgain = async (id: string, rel: string) =>
+    setError(
+      await desktop
+        .editPair(id, { syncPath: rel })
+        .then((result) => result.error, why),
+    );
+  const body: Body = {
+    cantSync,
+    stopped,
+    links,
+    folderOf,
+    onStop: (issue) => stopSync.request(issue),
+    onSyncAgain: (id, rel) => void syncAgain(id, rel),
+  };
+  const empty =
+    cantSync.length +
+      stopped.reduce((sum, pair) => sum + stopCount(pair), 0) +
+      links.length ===
+    0;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogPopup className="sm:max-w-120">
+        <DialogHeader>
+          <DialogTitle>
+            {label ? `Not syncing in ${label}` : "Not syncing"}
+          </DialogTitle>
+        </DialogHeader>
+        <DialogPanel className="px-1 pb-2">
+          <NotSyncingList {...body} />
+          {empty ? (
+            <p className="m-0 px-6 py-6 text-center text-body text-muted-foreground">
+              Everything here syncs.
+            </p>
+          ) : null}
+          {error ? (
+            <Alert className="mt-3" variant="error">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+        </DialogPanel>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Done
+          </Button>
+        </DialogFooter>
+        {stopSync.dialog}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** One line for every file that can't sync and every link left out, styled like the cards below it. */
+function NotSyncingBanner({
+  files,
+  links,
+  onReview,
+  onHide,
+}: {
+  files: number;
+  links: number;
+  onReview: () => void;
+  onHide: () => void;
+}) {
+  const skipped = links ? `${plural(links, "link")} skipped` : null;
+  const look = files
+    ? {
+        Icon: TriangleAlert,
+        box: "bg-warning/8",
+        icon: "text-warning-foreground",
+      }
+    : { Icon: LinkIcon, box: "bg-foreground/4", icon: "text-muted-foreground" };
+  return (
+    <li
+      className={`mx-3 mb-2 flex items-center gap-2.5 rounded-xl px-4 py-2.5 ${look.box}`}
+    >
+      <look.Icon aria-hidden className={`size-4 shrink-0 ${look.icon}`} />
+      <p className="m-0 min-w-0 flex-1 truncate text-body font-medium">
+        {files ? `${plural(files, "file")} can't sync` : skipped}
+        {files && skipped ? (
+          <span className="font-normal text-muted-foreground">
+            {" "}
+            · {skipped}
+          </span>
+        ) : null}
+      </p>
+      <Button size="xs" variant="outline" onClick={onReview}>
+        Review
+      </Button>
+      {/* Files that can't sync need the person, so only a links-only bar hides. */}
+      {files ? null : (
+        <Button
+          aria-label="Hide skipped links"
+          size="icon-xs"
+          variant="ghost-muted"
+          onClick={onHide}
+        >
+          <X />
+        </Button>
+      )}
+    </li>
+  );
+}
+
 function ConflictRow({ conflict }: { conflict: Conflict }) {
   return (
     <li className="mx-3 mb-2 grid gap-2 rounded-xl bg-warning/8 px-4 py-3">
@@ -716,6 +1199,10 @@ export function ActivityPage({
 }) {
   const conflicts = state.status?.conflicts ?? [];
   const issues = state.status?.issues ?? [];
+  const cards = issues.filter(needsCard);
+  const links = state.status?.links.length ?? 0;
+  // shortcut: compares counts, so swapping links for as many new ones stays hidden; keep each link's path if that matters.
+  const shownLinks = links > state.settings.hiddenLinks ? links : 0;
   const activity = state.status?.activity ?? [];
   const running = activity.filter((each) => each.state === "active");
   const recent = activity.filter((each) => each.state !== "active");
@@ -731,15 +1218,10 @@ export function ActivityPage({
     uploadSpeed == null
       ? ""
       : uploadTimeLeft(state.status?.uploadRemainingBytes ?? 0, uploadSpeed);
-  const folderOf = (pairId: string) => {
-    const label = state.settings.pairs.find(
-      (pair) => pair.id === pairId,
-    )?.remoteLabel;
-    if (pairId === OPEN_FILES_PAIR) return "Opened from the drive";
-    return label === "Your whole drive" ? "Your drive" : (label ?? "");
-  };
+  const folderOf = (pairId: string) => folderName(state, pairId);
   const stopSync = useStopSync(state.settings.confirmStopSync);
   const [showWaiting, setShowWaiting] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const group =
     "m-0 px-5 pt-3.5 pb-1.5 text-label font-medium text-muted-foreground";
 
@@ -799,12 +1281,30 @@ export function ActivityPage({
       </div>
       <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto pb-3">
         <UpdateNotice state={state} />
-        {conflicts.length + issues.length > 0 ? (
+        {issues.length + links + conflicts.length > 0 ? (
           <ul aria-label="Needs you" className="m-0 list-none p-0 pt-3">
+            {issues.length > cards.length || shownLinks > 0 ? (
+              <NotSyncingBanner
+                files={issues.length - cards.length}
+                links={shownLinks}
+                onReview={() => setReviewing(true)}
+                onHide={() => {
+                  void desktop.updateSettings({ hiddenLinks: links });
+                  toastManager.add({
+                    title: "Skipped links hidden",
+                    description: "Still listed in Folders.",
+                    actionProps: {
+                      children: "Open Folders",
+                      onClick: () => onNavigate("folders"),
+                    },
+                  });
+                }}
+              />
+            ) : null}
             {conflicts.map((conflict) => (
               <ConflictRow conflict={conflict} key={conflict.id} />
             ))}
-            {issues.map((issue) => (
+            {cards.map((issue) => (
               <IssueRow
                 issue={issue}
                 key={`${issue.pairId}:${issue.kind}:${issue.rel}`}
@@ -868,6 +1368,13 @@ export function ActivityPage({
         ) : null}
       </div>
       {stopSync.dialog}
+      {reviewing ? (
+        <NotSyncingDialog
+          pairId={null}
+          state={state}
+          onClose={() => setReviewing(false)}
+        />
+      ) : null}
       {showWaiting ? (
         <WaitingDialog
           count={waiting}

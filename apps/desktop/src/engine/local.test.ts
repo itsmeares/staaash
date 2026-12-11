@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { rename } from "node:fs/promises";
@@ -11,6 +12,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { sameStat, scanLocal, statLocal } from "./local";
+import { serverNameReason } from "./names";
 
 let root: string;
 
@@ -33,6 +35,45 @@ describe("reading files from disk", () => {
       );
     }
   });
+
+  // Windows can't hold these names, and links there need extra rights.
+  it.skipIf(process.platform === "win32")(
+    "leaves out links and names the server refuses, and says why",
+    async () => {
+      mkdirSync(path.join(root, "a:b"));
+      writeFileSync(path.join(root, "a:b", "inner.txt"), "x");
+      writeFileSync(path.join(root, "aux.js"), "x");
+      symlinkSync(path.join(root, "docs"), path.join(root, "shortcut"));
+      const scan = await scanLocal(
+        root,
+        () => false,
+        () => false,
+        (name) => serverNameReason(name, true),
+      );
+      expect(scan.entries.map((entry) => entry.rel).sort()).toEqual([
+        "docs",
+        "docs/a.txt",
+      ]);
+      const colon = process.platform === "darwin" ? "/" : ":";
+      expect(
+        scan.excluded
+          .map(({ rel, reason, link }) => ({ rel, reason, link }))
+          .sort((a, b) => a.rel.localeCompare(b.rel)),
+      ).toEqual([
+        {
+          rel: "a:b",
+          reason: `Server doesn't allow "${colon}"`,
+          link: undefined,
+        },
+        {
+          rel: "aux.js",
+          reason: "Server reserves this name",
+          link: undefined,
+        },
+        { rel: "shortcut", reason: "Link", link: true },
+      ]);
+    },
+  );
 
   it("does not read inside a folder left out, and keeps its id", async () => {
     const scan = await scanLocal(

@@ -24,6 +24,7 @@ const defaults = (): Settings => ({
   setupSkipped: false,
   updateChannel: "auto",
   confirmStopSync: true,
+  hiddenLinks: 0,
   theme: "system",
   openFilesPath: null,
   openFilesMove: null,
