@@ -331,6 +331,13 @@ export const errorResponses = {
   503: errorResponse("Busy or recovering. Retry after the Retry-After delay."),
 } as const;
 
+/** Routes that check a password and wait after too many wrong ones. */
+export const waitResponse = {
+  429: errorResponse(
+    "Too many wrong tries. `details.retryAt` says when the next try may come.",
+  ),
+} as const;
+
 type CookieSpec = { name: string; value: string } & Parameters<
   typeof setCookie
 >[3];

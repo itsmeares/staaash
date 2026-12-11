@@ -13,6 +13,14 @@ const storageMutationMocks = vi.hoisted(() => ({
   getStorageMutationStateMap: vi.fn(),
 }));
 
+// Counting tries needs the database; the Postgres tests cover it.
+vi.mock("@/server/auth/wrong-tries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/auth/wrong-tries")>()),
+  claimTry: async () => {},
+  clearTries: async () => {},
+  clearSignInTries: async () => {},
+}));
+
 vi.mock("@staaash/db/media-derivatives", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@staaash/db/media-derivatives")>();

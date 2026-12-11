@@ -399,6 +399,7 @@ type FieldRefInputType<Model, FieldType> = Model extends never ? never : FieldRe
 export const ModelName = {
   Instance: 'Instance',
   SystemSettings: 'SystemSettings',
+  PasswordTry: 'PasswordTry',
   User: 'User',
   UserPreference: 'UserPreference',
   Session: 'Session',
@@ -442,7 +443,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "instance" | "systemSettings" | "user" | "userPreference" | "session" | "deviceAuthCode" | "storageChange" | "folder" | "file" | "fileVersion" | "favoriteFile" | "favoriteFolder" | "recentFile" | "recentFolder" | "shareLink" | "backgroundJob" | "workerInstance" | "backgroundJobEvent" | "restoreReconciliationRun" | "fileText" | "mediaDerivative" | "zipArchive" | "uploadSession" | "storageMutation" | "storageMutationStep" | "storageMutationEntity" | "storageMutationOperation" | "storageMutationResource" | "trashEntry" | "uploadChunk"
+    modelProps: "instance" | "systemSettings" | "passwordTry" | "user" | "userPreference" | "session" | "deviceAuthCode" | "storageChange" | "folder" | "file" | "fileVersion" | "favoriteFile" | "favoriteFolder" | "recentFile" | "recentFolder" | "shareLink" | "backgroundJob" | "workerInstance" | "backgroundJobEvent" | "restoreReconciliationRun" | "fileText" | "mediaDerivative" | "zipArchive" | "uploadSession" | "storageMutation" | "storageMutationStep" | "storageMutationEntity" | "storageMutationOperation" | "storageMutationResource" | "trashEntry" | "uploadChunk"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -591,6 +592,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.SystemSettingsCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.SystemSettingsCountAggregateOutputType> | number
+        }
+      }
+    }
+    PasswordTry: {
+      payload: Prisma.$PasswordTryPayload<ExtArgs>
+      fields: Prisma.PasswordTryFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PasswordTryFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PasswordTryFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload>
+        }
+        findFirst: {
+          args: Prisma.PasswordTryFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PasswordTryFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload>
+        }
+        findMany: {
+          args: Prisma.PasswordTryFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload>[]
+        }
+        create: {
+          args: Prisma.PasswordTryCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload>
+        }
+        createMany: {
+          args: Prisma.PasswordTryCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PasswordTryCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload>[]
+        }
+        delete: {
+          args: Prisma.PasswordTryDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload>
+        }
+        update: {
+          args: Prisma.PasswordTryUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload>
+        }
+        deleteMany: {
+          args: Prisma.PasswordTryDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PasswordTryUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PasswordTryUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload>[]
+        }
+        upsert: {
+          args: Prisma.PasswordTryUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PasswordTryPayload>
+        }
+        aggregate: {
+          args: Prisma.PasswordTryAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePasswordTry>
+        }
+        groupBy: {
+          args: Prisma.PasswordTryGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PasswordTryGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PasswordTryCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PasswordTryCountAggregateOutputType> | number
         }
       }
     }
@@ -2756,6 +2831,16 @@ export const SystemSettingsScalarFieldEnum = {
 export type SystemSettingsScalarFieldEnum = (typeof SystemSettingsScalarFieldEnum)[keyof typeof SystemSettingsScalarFieldEnum]
 
 
+export const PasswordTryScalarFieldEnum = {
+  key: 'key',
+  tries: 'tries',
+  retryAt: 'retryAt',
+  triedAt: 'triedAt'
+} as const
+
+export type PasswordTryScalarFieldEnum = (typeof PasswordTryScalarFieldEnum)[keyof typeof PasswordTryScalarFieldEnum]
+
+
 export const UserScalarFieldEnum = {
   id: 'id',
   email: 'email',
@@ -2773,8 +2858,6 @@ export const UserScalarFieldEnum = {
   storageLimitBytes: 'storageLimitBytes',
   committedStorageBytes: 'committedStorageBytes',
   lockedPinHash: 'lockedPinHash',
-  lockedPinFailures: 'lockedPinFailures',
-  lockedPinRetryAt: 'lockedPinRetryAt',
   lockedPinClearedAt: 'lockedPinClearedAt',
   disabledAt: 'disabledAt',
   deletingAt: 'deletingAt',
@@ -3712,6 +3795,7 @@ export type PrismaClientOptions = PrismaClientOptionsWithAccelerateUrl | PrismaC
 export type GlobalOmitConfig = {
   instance?: Prisma.InstanceOmit
   systemSettings?: Prisma.SystemSettingsOmit
+  passwordTry?: Prisma.PasswordTryOmit
   user?: Prisma.UserOmit
   userPreference?: Prisma.UserPreferenceOmit
   session?: Prisma.SessionOmit

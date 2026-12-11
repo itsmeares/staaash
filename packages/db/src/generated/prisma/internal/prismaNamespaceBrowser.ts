@@ -53,6 +53,7 @@ export const AnyNull = runtime.AnyNull
 export const ModelName = {
   Instance: 'Instance',
   SystemSettings: 'SystemSettings',
+  PasswordTry: 'PasswordTry',
   User: 'User',
   UserPreference: 'UserPreference',
   Session: 'Session',
@@ -150,6 +151,16 @@ export const SystemSettingsScalarFieldEnum = {
 export type SystemSettingsScalarFieldEnum = (typeof SystemSettingsScalarFieldEnum)[keyof typeof SystemSettingsScalarFieldEnum]
 
 
+export const PasswordTryScalarFieldEnum = {
+  key: 'key',
+  tries: 'tries',
+  retryAt: 'retryAt',
+  triedAt: 'triedAt'
+} as const
+
+export type PasswordTryScalarFieldEnum = (typeof PasswordTryScalarFieldEnum)[keyof typeof PasswordTryScalarFieldEnum]
+
+
 export const UserScalarFieldEnum = {
   id: 'id',
   email: 'email',
@@ -167,8 +178,6 @@ export const UserScalarFieldEnum = {
   storageLimitBytes: 'storageLimitBytes',
   committedStorageBytes: 'committedStorageBytes',
   lockedPinHash: 'lockedPinHash',
-  lockedPinFailures: 'lockedPinFailures',
-  lockedPinRetryAt: 'lockedPinRetryAt',
   lockedPinClearedAt: 'lockedPinClearedAt',
   disabledAt: 'disabledAt',
   deletingAt: 'deletingAt',

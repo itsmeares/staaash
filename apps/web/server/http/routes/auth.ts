@@ -10,6 +10,11 @@ import { env } from "@/lib/env";
 import { getAuthSecret } from "@/server/auth/crypto";
 import { getRequestSession } from "@/server/auth/guards";
 import {
+  buildKnownBrowserCookie,
+  KNOWN_BROWSER_COOKIE_NAME,
+  readKnownBrowser,
+} from "@/server/auth/known-browser";
+import {
   finishOidc,
   OIDC_FLOW_COOKIE_NAME,
   OIDC_FLOW_MAX_AGE_SECONDS,
@@ -43,6 +48,7 @@ import {
   requireUser,
   router,
   sessionToken,
+  waitResponse,
 } from "@/server/http/core";
 import {
   json,
@@ -94,6 +100,7 @@ const signIn = createRoute({
       "Signed in. The session cookie is set.",
     ),
     ...errorResponses,
+    ...waitResponse,
   },
 });
 
@@ -160,7 +167,11 @@ const password = createRoute({
   summary: "Change your password. Your other sessions are signed out.",
   middleware: [requireUser],
   request: { body: jsonBody(PasswordBody) },
-  responses: { 200: json(OkSchema, "Changed."), ...errorResponses },
+  responses: {
+    200: json(OkSchema, "Changed."),
+    ...errorResponses,
+    ...waitResponse,
+  },
 });
 
 const revokeSessions = createRoute({
@@ -259,13 +270,24 @@ const localPath = (value: string | undefined) =>
   value?.startsWith("/") && !/^\/[/\\]/.test(value) ? value : "/";
 
 /** The session cookie, and the theme cookie once onboarding is done. */
-const setSignedInCookies = (
+const knownBrowser = (c: Context) =>
+  readKnownBrowser(getCookie(c, KNOWN_BROWSER_COOKIE_NAME));
+
+const setSignedInCookies = async (
   c: Context,
   { sessionToken, session }: { sessionToken: string; session: AuthSession },
 ) => {
   applyCookie(
     c,
     buildSessionCookie(sessionToken, session.expiresAt, c.req.raw),
+  );
+  applyCookie(
+    c,
+    await buildKnownBrowserCookie(
+      session.user.id,
+      await knownBrowser(c),
+      c.req.raw,
+    ),
   );
   const prefs = session.user.preferences;
   if (prefs?.onboardingCompletedAt) {
@@ -347,7 +369,7 @@ export const authRoutes = router()
       c.req.valid("json"),
       getRequestSessionMetadata(c.req.raw.headers),
     );
-    setSignedInCookies(c, result);
+    await setSignedInCookies(c, result);
     return c.json(
       {
         user: toUserView(result.user),
@@ -360,8 +382,9 @@ export const authRoutes = router()
     const result = await authService.signIn(
       c.req.valid("json"),
       getRequestSessionMetadata(c.req.raw.headers),
+      await knownBrowser(c),
     );
-    setSignedInCookies(c, result);
+    await setSignedInCookies(c, result);
     return c.json({ user: { preferences: result.user.preferences } }, 200);
   })
   .openapi(signOut, async (c) => {
@@ -557,7 +580,7 @@ export const authRoutes = router()
         invitedUserId,
         getRequestSessionMetadata(c.req.raw.headers),
       );
-      setSignedInCookies(c, result);
+      await setSignedInCookies(c, result);
     } catch (error) {
       return failedOidc(c, "/", error, flow.next);
     }
@@ -577,6 +600,6 @@ export const authRoutes = router()
       getRequestSessionMetadata(c.req.raw.headers),
     ).catch(() => null);
     if (!result) return c.redirect("/", 303);
-    setSignedInCookies(c, result);
+    await setSignedInCookies(c, result);
     return c.redirect(localPath(c.req.query("next")), 303);
   });

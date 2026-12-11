@@ -22,6 +22,7 @@ import {
 
 import { canAccessPrivateNamespace } from "@/server/access";
 import { authCrypto } from "@/server/auth/crypto";
+import { claimTry, clearTries } from "@/server/auth/wrong-tries";
 import { shouldGenerateMediaPreview } from "@/server/media/preview-generation-policy";
 import { getAuthSecret, getSystemSettings } from "@/server/settings";
 import type { FilesRepository } from "@/server/files/repository";
@@ -69,6 +70,8 @@ type CreateSharingServiceOptions = {
   crypto?: typeof authCrypto;
   baseUrl?: string;
 };
+
+const shareTryKey = (shareId: string) => `share:${shareId}`;
 
 const getShareLookupKey = (token: string) => {
   const separatorIndex = token.indexOf(".");
@@ -1099,6 +1102,8 @@ export const createSharingService = ({
         expiresAt: effectiveExpiresAt,
         revokedAt: null,
       });
+      // The link may be an older one made again, with a new password.
+      await clearTries(shareTryKey(savedShare.id));
 
       const scheduling = schedulePreviewsForShare({
         access,
@@ -1226,10 +1231,14 @@ export const createSharingService = ({
         shareId,
       });
 
-      return (await resolveRepo()).updateShare({
+      const updated = await (
+        await resolveRepo()
+      ).updateShare({
         id: share.id,
         passwordHash: password ? await crypto.hashPassword(password) : null,
       });
+      await clearTries(shareTryKey(share.id));
+      return updated;
     },
 
     async reissueShare({
@@ -1348,11 +1357,12 @@ export const createSharingService = ({
         throw new ShareError("SHARE_INVALID");
       }
 
-      const isValid = await crypto.verifyPassword(password, share.passwordHash);
-
-      if (!isValid) {
+      // Counted per link: anyone with the link may try, from anywhere.
+      await claimTry(shareTryKey(share.id), now());
+      if (!(await crypto.verifyPassword(password, share.passwordHash))) {
         throw new ShareError("SHARE_PASSWORD_INVALID");
       }
+      await clearTries(shareTryKey(share.id));
 
       return {
         share,
