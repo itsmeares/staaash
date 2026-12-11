@@ -9,6 +9,7 @@ import { getCookie } from "hono/cookie";
 
 import { env } from "@/lib/env";
 import { app } from "@/server/http/app";
+import { pageContentSecurityPolicy } from "@/server/http/page-policy";
 import { getShareBaseUrl } from "@/server/request";
 import { SHARE_ACCESS_COOKIE_NAME } from "@/server/sharing/access-cookie";
 import { getSharePageMetadata, toMetaTags } from "@/server/sharing/metadata";
@@ -25,7 +26,15 @@ const serveClient =
 
 const withClient = async () => {
   const indexHtml = await readFile(path.join(clientDir, "index.html"), "utf8");
+  const pagePolicy = pageContentSecurityPolicy(indexHtml);
 
+  // Every app and share page, "/" included, which serveStatic answers itself.
+  app.use(async (c, next) => {
+    await next();
+    if (c.res.headers.get("content-type")?.startsWith("text/html")) {
+      c.header("content-security-policy", pagePolicy);
+    }
+  });
   app.use(
     "/assets/*",
     serveStatic({

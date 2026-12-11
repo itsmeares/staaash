@@ -1,4 +1,5 @@
 import { contentDisposition } from "@/server/downloads/content-disposition";
+import { servedMimeType } from "@/server/downloads/served-type";
 import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
 import { pipeline, Transform } from "node:stream";
@@ -145,7 +146,7 @@ export const createRangeResponseFromHandle = async (
   const rangeHeader = request.headers.get("range");
   const baseHeaders: Record<string, string> = {
     "content-disposition": contentDisposition("attachment", fileName),
-    "content-type": mimeType,
+    "content-type": servedMimeType(mimeType),
     "accept-ranges": "bytes",
     "x-content-type-options": "nosniff",
   };

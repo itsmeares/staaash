@@ -137,10 +137,11 @@ describe("http core", () => {
   });
 
   it.each(["/api/auth/token", "/api/busy", "/missing"])(
-    "lets only the drive itself frame %s",
+    "lets only the drive itself frame %s and keeps its address from other sites",
     async (path) => {
       const response = await app.request(path);
       expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+      expect(response.headers.get("referrer-policy")).toBe("same-origin");
     },
   );
 });
