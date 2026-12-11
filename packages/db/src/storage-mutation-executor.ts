@@ -846,7 +846,13 @@ const probeStorageFilesystemSupport = async (
     await rm(source, { force: true }).catch(() => undefined);
     await rm(`${source}.linked`, { force: true }).catch(() => undefined);
     await rm(target, { force: true }).catch(() => undefined);
-    if (error instanceof StorageFilesystemUnsupportedError) throw error;
+    // A permission error keeps its code so health checks can show the chown fix.
+    if (
+      error instanceof StorageFilesystemUnsupportedError ||
+      (error as NodeJS.ErrnoException).code === "EACCES"
+    ) {
+      throw error;
+    }
     throw new StorageFilesystemUnsupportedError(
       `Storage lacks atomic rename/fsync support: ${
         error instanceof Error ? error.message : "unknown error"

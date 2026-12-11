@@ -406,6 +406,28 @@ describe("request validation contracts", () => {
     expect((await response.json()).code).toBe("INVALID_REQUEST");
     expectNoMutation();
   });
+  it("a files folder the server may not write answers 503 without the host details", async () => {
+    mocks.signIn.mockRejectedValueOnce(
+      Object.assign(
+        new Error("EACCES: permission denied, open '/data/files/tmp/x'"),
+        {
+          code: "EACCES",
+        },
+      ),
+    );
+    const response = await app.request(
+      requestFor(
+        "/api/auth/sign-in",
+        "POST",
+        JSON.stringify({ email: "owner@example.com", password: "password" }),
+      ),
+    );
+    expect(response.status).toBe(503);
+    const body = await response.json();
+    expect(body.code).toBe("STORAGE_NOT_WRITABLE");
+    expect(body.error).not.toContain("/data");
+  });
+
   it("an unrelated service SyntaxError remains a 500", async () => {
     mocks.signIn.mockRejectedValueOnce(
       new SyntaxError("Internal service failure"),

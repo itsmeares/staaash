@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -93,4 +100,22 @@ describe("storage filesystem capability cache", () => {
     );
     await rm(filesRoot, { recursive: true, force: true });
   });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "keeps a permission error as one, so the chown fix can be shown",
+    async () => {
+      const filesRoot = await mkdtemp(
+        path.join(os.tmpdir(), "staaash-storage-denied-"),
+      );
+      const capabilityRoot = path.join(filesRoot, "tmp", "capability");
+      await mkdir(capabilityRoot, { recursive: true });
+      await chmod(capabilityRoot, 0o555);
+
+      await expect(
+        assertStorageFilesystemSupported(filesRoot),
+      ).rejects.toMatchObject({ code: "EACCES" });
+      await chmod(capabilityRoot, 0o755);
+      await rm(filesRoot, { recursive: true, force: true });
+    },
+  );
 });
