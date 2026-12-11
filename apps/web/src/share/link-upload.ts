@@ -1,4 +1,5 @@
 import { appPath } from "@/lib/app-path";
+import { randomClientId } from "@/lib/client-id";
 import { createFileSha256Hasher } from "@/lib/transfers/file-checksum";
 import {
   queuedFetch,
@@ -45,6 +46,8 @@ const postJson = async <T>(
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
+        // The same key on every retry: a retry gets back what the first try made.
+        "Idempotency-Key": randomClientId(),
       },
       body: JSON.stringify(body),
     },

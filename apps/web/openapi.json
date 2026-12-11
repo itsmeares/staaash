@@ -7203,7 +7203,7 @@
         "tags": [
           "Uploads"
         ],
-        "summary": "Start a resumable upload. Send chunks with PATCH, then complete it.",
+        "summary": "Start a resumable upload. Send chunks with PATCH, then complete it. Send an Idempotency-Key: a retry with the same key and body answers the same session.",
         "requestBody": {
           "required": true,
           "content": {
@@ -8940,7 +8940,7 @@
         "tags": [
           "Public links"
         ],
-        "summary": "Start sending files through an upload link. Answers the folder to send them to, and creates the folders a folder upload needs.",
+        "summary": "Start sending files through an upload link. Answers the folder to send them to, and creates the folders a folder upload needs. Send an Idempotency-Key: a retry with the same key reuses the folders the first try made.",
         "parameters": [
           {
             "schema": {
@@ -9089,7 +9089,7 @@
         "tags": [
           "Public links"
         ],
-        "summary": "Start one file through an upload link. Send its chunks with PATCH, then complete it.",
+        "summary": "Start one file through an upload link. Send its chunks with PATCH, then complete it. Send an Idempotency-Key: a retry with the same key and body answers the same upload.",
         "parameters": [
           {
             "schema": {

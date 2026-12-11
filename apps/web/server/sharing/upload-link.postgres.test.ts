@@ -2,9 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 
 import { getPrisma } from "@staaash/db/client";
-import { beforeAll, expect, it, vi } from "vite-plus/test";
+import { beforeAll, expect, it } from "vite-plus/test";
 
-import { prismaFilesRepository } from "@/server/files/repository";
 import { app } from "@/server/http/app";
 import { getStoragePath } from "@/server/storage";
 
@@ -187,33 +186,85 @@ it("gives a sent folder a free name instead of merging it", async () => {
   expect(nested).toMatchObject({ name: "2026", parentId: top.id });
 });
 
-it("takes a free name when another sender creates the folder first", async () => {
+it("gives a retried prepare the folders its first try made", async () => {
   const { owner, inbox, token } = await setup({ senderName: "off" });
-  // Another sender's "Scans" lands after this request looked at the folder.
-  const lookedEarlier = vi
-    .spyOn(prismaFilesRepository, "listChildFolders")
-    .mockImplementationOnce(async () => {
-      await db.folder.create({
-        data: { ownerUserId: owner.id, name: "Scans", parentId: inbox.id },
-      });
-      return [];
+  await db.folder.create({
+    data: { ownerUserId: owner.id, name: "Scans", parentId: inbox.id },
+  });
+  const prepareWith = async (key: string) => {
+    const response = await app.request(`/s/${token}/uploads/prepare`, {
+      method: "POST",
+      headers: { ...json, "idempotency-key": key },
+      body: JSON.stringify({ paths: ["Scans", "Scans/2026"] }),
+    });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { folders: unknown[] }).folders;
+  };
+
+  const first = await prepareWith("lost-reply");
+  expect(await prepareWith("lost-reply")).toEqual(first);
+  const sent = await db.folder.findMany({
+    where: { parentId: inbox.id },
+    orderBy: { name: "asc" },
+  });
+  expect(sent.map(({ name }) => name)).toEqual(["Scans", "Scans (1)"]);
+
+  expect(await prepareWith("another-send")).not.toEqual(first);
+  expect(await db.folder.count({ where: { parentId: inbox.id } })).toBe(3);
+});
+
+it("gives a retried start the same upload and holds the link's room once", async () => {
+  const { owner, root, inbox, token } = await setup({ uploadLimitBytes: 100 });
+  const startWith = (
+    key: string,
+    size = 80,
+    link = { token, folderId: inbox.id },
+  ) =>
+    app.request(`/s/${link.token}/uploads`, {
+      method: "POST",
+      headers: { ...json, "idempotency-key": key },
+      body: JSON.stringify({
+        folderId: link.folderId,
+        originalName: "retry.txt",
+        mimeType: "text/plain",
+        totalSizeBytes: size,
+      }),
     });
 
-  const prepared = await post(`/s/${token}/uploads/prepare`, {
-    senderName: null,
-    paths: ["Scans"],
-  });
-  lookedEarlier.mockRestore();
+  const first = await startWith("lost-reply");
+  expect(first.status).toBe(201);
+  const { id } = (await first.json()) as { id: string };
+  const again = await startWith("lost-reply");
+  expect(again.status).toBe(201);
+  expect(((await again.json()) as { id: string }).id).toBe(id);
+  expect((await startWith("another-file", 30)).status).toBe(413);
 
-  expect(prepared.status).toBe(200);
-  const { folders } = (await prepared.json()) as {
-    folders: Array<{ folderId: string }>;
-  };
-  const top = await db.folder.findUniqueOrThrow({
-    where: { id: folders[0]!.folderId },
+  const reused = await startWith("lost-reply", 81);
+  expect(reused.status).toBe(409);
+  expect(await reused.json()).toMatchObject({
+    code: "STORAGE_IDEMPOTENCY_KEY_REUSED",
   });
-  expect(top).toMatchObject({ parentId: inbox.id });
-  expect(top.name).not.toBe("Scans");
+
+  // The same key through another of the owner's links is another upload.
+  const drop = await db.folder.create({
+    data: { ownerUserId: owner.id, name: "Drop", parentId: root.id },
+  });
+  await mkdir(getStoragePath(`files/${owner.storageId}/Drop`), {
+    recursive: true,
+  });
+  const { token: otherToken } = await sharingService.createOrReissueShare({
+    actorUserId: owner.id,
+    actorRole: "member",
+    targetType: "folder",
+    folderId: drop.id,
+    access: "upload",
+  });
+  const other = await startWith("lost-reply", 80, {
+    token: otherToken,
+    folderId: drop.id,
+  });
+  expect(other.status).toBe(201);
+  expect(((await other.json()) as { id: string }).id).not.toBe(id);
 });
 
 it("shows a visitor nothing that is in the folder", async () => {

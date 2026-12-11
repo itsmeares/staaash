@@ -419,8 +419,12 @@ export const reserveResumableSession = async ({
   clientModifiedAt = null,
   expiresAt,
   shareLinkId = null,
+  idempotencyKey = null,
+  requestHash = null,
 }: {
   shareLinkId?: string | null;
+  idempotencyKey?: string | null;
+  requestHash?: string | null;
   id: string;
   ownerUserId: string;
   folderId: string | null;
@@ -437,6 +441,16 @@ export const reserveResumableSession = async ({
 }) =>
   runUploadTransaction(async (tx) => {
     const { settings, user } = await lockUploadCapacityRows(tx, ownerUserId);
+    // The owner's row lock orders this against a retry of the same start, so
+    // a retry finds the first session instead of reserving the space twice.
+    const earlier = idempotencyKey
+      ? await tx.uploadSession.findUnique({
+          where: {
+            ownerUserId_idempotencyKey: { ownerUserId, idempotencyKey },
+          },
+        })
+      : null;
+    if (earlier) return earlier;
     const stats = await readAdmissionStats(tx, ownerUserId);
     await assertAdmissionAllowed({
       settings,
@@ -464,6 +478,8 @@ export const reserveResumableSession = async ({
         status: "allocating",
         expiresAt,
         shareLinkId,
+        idempotencyKey,
+        requestHash,
       },
     });
   });

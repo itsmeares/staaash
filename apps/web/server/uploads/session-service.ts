@@ -10,6 +10,10 @@ import {
   type PostgresPoolClient,
 } from "@staaash/db/client";
 import { syncDirectory } from "@staaash/db/storage-mutation-executor";
+import {
+  hashStorageMutationRequest,
+  StorageMutationConflictError,
+} from "@staaash/db/storage-mutations";
 
 import { getTmpUploadPath } from "@/server/storage";
 import { normalizeFileName } from "@/server/files/storage-layout";
@@ -22,6 +26,7 @@ import {
 import {
   RECEIVABLE_UPLOAD_SESSION_STATUSES,
   UPLOAD_ALLOCATION_LEASE_MS,
+  UPLOAD_SESSION_STATUS_ALLOCATING,
   UPLOAD_SESSION_STATUS_CANCELLED,
   UPLOAD_SESSION_STATUS_COMMITTING,
   UPLOAD_SESSION_STATUS_COMPLETED,
@@ -235,6 +240,41 @@ const toStagingAllocationError = (error: unknown) => {
   );
 };
 
+/** A retried start: the session the first try made, while it can still take bytes. */
+const replayResumableSession = async (
+  earlier: {
+    id: string;
+    ownerUserId: string;
+    status: string;
+    expiresAt: Date;
+    requestHash: string | null;
+  },
+  requestHash: string,
+  now: Date,
+) => {
+  if (earlier.requestHash !== requestHash) {
+    throw new StorageMutationConflictError("STORAGE_IDEMPOTENCY_KEY_REUSED");
+  }
+  // The first try is still creating its staging file.
+  if (
+    earlier.status === UPLOAD_SESSION_STATUS_ALLOCATING &&
+    earlier.expiresAt > now
+  ) {
+    throw new UploadAdmissionError("UPLOAD_ADMISSION_BUSY");
+  }
+  const session = await findActiveResumableSession(
+    earlier.id,
+    earlier.ownerUserId,
+    true,
+    now,
+  );
+  // That upload already ended. A new upload needs a new key.
+  if (!session) {
+    throw new StorageMutationConflictError("STORAGE_IDEMPOTENCY_KEY_REUSED");
+  }
+  return session;
+};
+
 export const createResumableSession = async (
   {
     ownerUserId,
@@ -248,8 +288,10 @@ export const createResumableSession = async (
     protocolVersion = CURRENT_UPLOAD_PROTOCOL_VERSION,
     chunkSizeBytes = DEFAULT_RESUMABLE_CHUNK_SIZE,
     shareLinkId = null,
+    idempotencyKey = null,
   }: {
     shareLinkId?: string | null;
+    idempotencyKey?: string | null;
     ownerUserId: string;
     folderId: string | null;
     originalName: string;
@@ -272,10 +314,7 @@ export const createResumableSession = async (
   const allocationExpiresAt = new Date(
     now.getTime() + UPLOAD_ALLOCATION_LEASE_MS,
   );
-
-  await reserveResumableSession({
-    id,
-    ownerUserId,
+  const request = {
     folderId,
     originalName,
     mimeType: resolveUploadMimeType(mimeType, originalName),
@@ -283,12 +322,24 @@ export const createResumableSession = async (
     expectedChecksum,
     protocolVersion,
     chunkSizeBytes,
-    tmpPath,
     conflictStrategy,
     clientModifiedAt,
-    expiresAt: allocationExpiresAt,
     shareLinkId,
+  };
+  const requestHash = hashStorageMutationRequest(request);
+
+  const reserved = await reserveResumableSession({
+    ...request,
+    id,
+    ownerUserId,
+    tmpPath,
+    expiresAt: allocationExpiresAt,
+    idempotencyKey,
+    requestHash,
   });
+  if (reserved.id !== id) {
+    return replayResumableSession(reserved, requestHash, now);
+  }
 
   let allocatingFilesystem = true;
   try {

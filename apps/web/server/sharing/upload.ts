@@ -1,10 +1,10 @@
+import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 
 import { buildSafeRenamedFileName } from "@staaash/config/file-names";
 import { getPrisma } from "@staaash/db/client";
 
 import { FilesError } from "@/server/files/errors";
-import { prismaFilesRepository } from "@/server/files/repository";
 import { filesService } from "@/server/files/service";
 import {
   normalizeFileName,
@@ -52,38 +52,42 @@ const ownerActor = async (share: StoredShareLink): Promise<FilesActor> => {
   };
 };
 
+/** The visitor sends the key; mixing in the link keeps it to that link. */
+const linkKey = (shareId: string, idempotencyKey: string, part: string) =>
+  createHash("sha256")
+    .update(`upload-link:${shareId}:${idempotencyKey}:${part}`)
+    .digest("hex");
+
 /**
  * A sent folder never merges into one already there. Each top folder is
  * created here under a free name, so a sender racing another for the same
- * name gets the next one instead of sharing it.
+ * name gets the next one instead of sharing it. Every name tried has its own
+ * key, so a retried request gets back the folder the first try made instead
+ * of taking the next free name.
  */
 const createTopFolders = async (
   actor: FilesActor,
   parentId: string,
   paths: string[],
+  folderKey: (name: string) => string,
 ) => {
-  const [folders, files] = await Promise.all([
-    prismaFilesRepository.listChildFolders(actor.actorUserId, parentId, {
-      includeDeleted: false,
-    }),
-    prismaFilesRepository.listChildFiles(actor.actorUserId, parentId, {
-      includeDeleted: false,
-    }),
-  ]);
-  const taken = new Set(
-    [...folders, ...files].map(({ name }) => name.toLowerCase()),
-  );
+  const tried = new Set<string>();
   const freeNames = new Map<string, string>();
   for (const top of new Set(paths.map((path) => path.split("/")[0] ?? ""))) {
     const wanted = normalizeFolderName(top);
     for (;;) {
-      const free = taken.has(wanted.toLowerCase())
-        ? buildSafeRenamedFileName(wanted, taken, { keepExtension: false })
-        : wanted;
-      taken.add(free.toLowerCase());
+      const name = buildSafeRenamedFileName(wanted, tried, {
+        keepExtension: false,
+      });
+      tried.add(name.toLowerCase());
       try {
-        await filesService.createFolder({ ...actor, parentId, name: free });
-        freeNames.set(top, free);
+        await filesService.createFolder({
+          ...actor,
+          parentId,
+          name,
+          idempotencyKey: folderKey(`${parentId}/${name.toLowerCase()}`),
+        });
+        freeNames.set(top, name);
         break;
       } catch (error) {
         if (!(
@@ -106,8 +110,13 @@ const createTopFolders = async (
 export const prepareVisitorUpload = async ({
   senderName,
   paths,
+  idempotencyKey,
   ...link
-}: LinkAccess & { senderName?: string | null; paths: string[] }) => {
+}: LinkAccess & {
+  senderName?: string | null;
+  paths: string[];
+  idempotencyKey: string;
+}) => {
   const { share, rootFolder } = await sharingService.resolveUploadTarget(link);
   const name = share.senderName === "off" ? null : cleanSenderName(senderName);
   if (share.senderName === "required" && !name)
@@ -125,7 +134,9 @@ export const prepareVisitorUpload = async ({
     : rootFolder.id;
   if (paths.length === 0) return { folderId, folders: [] };
 
-  const renamed = await createTopFolders(actor, folderId, paths);
+  const renamed = await createTopFolders(actor, folderId, paths, (part) =>
+    linkKey(share.id, idempotencyKey, `prepare:${part}`),
+  );
   const { folders } = await filesService.ensureFolderPaths({
     ...actor,
     parentId: folderId,
@@ -147,6 +158,7 @@ export const startVisitorUpload = async ({
   mimeType,
   totalSizeBytes,
   clientModifiedAt,
+  idempotencyKey,
   ...link
 }: LinkAccess & {
   folderId: string;
@@ -154,6 +166,7 @@ export const startVisitorUpload = async ({
   mimeType: string;
   totalSizeBytes: number;
   clientModifiedAt: Date | null;
+  idempotencyKey: string;
 }) => {
   const { share, targetFolder } = await sharingService.resolveUploadTarget({
     ...link,
@@ -170,6 +183,7 @@ export const startVisitorUpload = async ({
     conflictStrategy: "safeRename",
     clientModifiedAt,
     shareLinkId: share.id,
+    idempotencyKey: linkKey(share.id, idempotencyKey, "start"),
   });
 };
 

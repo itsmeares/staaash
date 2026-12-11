@@ -10,6 +10,7 @@ import {
   router,
 } from "@/server/http/core";
 import { json, jsonBody } from "@/server/http/schemas";
+import { readStorageIdempotencyKey } from "@/server/storage-idempotency";
 import {
   requireStorageProtocol,
   writeUploadChunk,
@@ -53,7 +54,7 @@ const createSession = createRoute({
   path: "/api/uploads/sessions",
   tags: ["Uploads"],
   summary:
-    "Start a resumable upload. Send chunks with PATCH, then complete it.",
+    "Start a resumable upload. Send chunks with PATCH, then complete it. Send an Idempotency-Key: a retry with the same key and body answers the same session.",
   middleware: [requireUser],
   request: {
     body: jsonBody(
@@ -178,6 +179,7 @@ export const uploadRoutes = router()
     const session = await createResumableSession({
       ownerUserId: c.var.session.user.id,
       ...body,
+      idempotencyKey: readStorageIdempotencyKey(c.req.raw),
     });
     return c.json(
       {

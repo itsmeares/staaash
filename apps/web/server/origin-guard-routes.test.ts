@@ -207,6 +207,7 @@ describe("upload session creation", () => {
       expectedChecksum,
       conflictStrategy: "safeRename",
       clientModifiedAt: null,
+      idempotencyKey: expect.any(String),
     });
   });
 

@@ -724,6 +724,94 @@ describe("UPL-01 PostgreSQL admission control", () => {
     });
     await expect(access(session.tmpPath)).rejects.toBeDefined();
   });
+
+  it("answers a retried start with the first session and reserves its space once", async () => {
+    const user = await createUser(100n);
+    const start = (idempotencyKey: string, totalSizeBytes = 60) =>
+      createResumableSession(
+        {
+          ownerUserId: user.id,
+          folderId: null,
+          originalName: "retry.bin",
+          mimeType: "application/octet-stream",
+          totalSizeBytes,
+          expectedChecksum: null,
+          conflictStrategy: "safeRename",
+          idempotencyKey,
+        },
+        fixedNow,
+      );
+
+    // The retry can arrive while the first try is still running.
+    const results = await Promise.allSettled([
+      start("lost-reply"),
+      start("lost-reply"),
+    ]);
+    for (const result of results) {
+      if (result.status === "rejected") {
+        expect(result.reason).toMatchObject({ code: "UPLOAD_ADMISSION_BUSY" });
+      }
+    }
+    const first = await start("lost-reply");
+    for (const result of results) {
+      if (result.status === "fulfilled") expect(result.value.id).toBe(first.id);
+    }
+    expect(await db.uploadSession.count()).toBe(1);
+    await expect(getUserStorageUsed(user.id)).resolves.toMatchObject({
+      reservedBytes: 60n,
+    });
+
+    await expect(start("lost-reply", 61)).rejects.toMatchObject({
+      code: "STORAGE_IDEMPOTENCY_KEY_REUSED",
+    });
+    await expectAdmissionCode(
+      start("another-file"),
+      "USER_STORAGE_QUOTA_EXCEEDED",
+    );
+
+    await cancelAndCleanupResumableSession({
+      id: first.id,
+      ownerUserId: user.id,
+      tmpPath: first.tmpPath,
+    });
+    await expect(start("lost-reply")).rejects.toMatchObject({
+      code: "STORAGE_IDEMPOTENCY_KEY_REUSED",
+    });
+    await expect(start("next-try")).resolves.toMatchObject({
+      totalSizeBytes: 60,
+    });
+  });
+
+  it("reads the Idempotency-Key a client sends to start an upload", async () => {
+    const user = await createUser();
+    const folder = await filesRepo.ensureFilesRoot(user.id);
+    vi.mocked(getRequestSession).mockResolvedValue({
+      user: { id: user.id, role: "member", isOwner: false },
+    } as Awaited<ReturnType<typeof getRequestSession>>);
+    const start = () =>
+      app.request("/api/uploads/sessions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": "route-retry",
+        },
+        body: JSON.stringify({
+          folderId: folder.id,
+          originalName: "route.bin",
+          mimeType: "application/octet-stream",
+          totalSizeBytes: 10,
+        }),
+      });
+
+    const first = await start();
+    const again = await start();
+    expect([first.status, again.status]).toEqual([201, 201]);
+    const [{ id }, retried] = (await Promise.all([
+      first.json(),
+      again.json(),
+    ])) as Array<{ id: string }>;
+    expect(retried!.id).toBe(id);
+  });
 });
 
 describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {

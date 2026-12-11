@@ -319,6 +319,9 @@ const createResumableUploadSession = async ({
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        // Each retry below sends this same key, so a retry after a lost reply
+        // gets the first session back instead of reserving the space again.
+        "Idempotency-Key": randomClientId(),
       },
       body: JSON.stringify({
         folderId,
