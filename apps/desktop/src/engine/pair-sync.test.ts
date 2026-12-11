@@ -287,7 +287,7 @@ it("downloads server files that differ only in letter case only where the disk k
         expect.objectContaining({
           rel,
           kind: "invalid-name",
-          message: expect.stringContaining("different letter case"),
+          message: expect.stringContaining("only in letter case"),
         }),
       ),
     );
