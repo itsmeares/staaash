@@ -33,6 +33,18 @@ Staaash checks that the address in the browser matches the address it was called
 - Make sure the proxy passes on the original Host and says the visit was HTTPS.
 - Compare against [Reverse Proxy](/docs/reverse-proxy/).
 
+## "Too many wrong tries"
+
+:::note[Coming in v2.2.0]
+In v2.1, wrong passwords never make you wait.
+:::
+
+After five wrong tries, Staaash makes you wait before the next one: 1 minute, then 5, then 15, then 60 minutes for every wrong try after that. A right password starts the count over, and so does a day with no wrong tries. The same rule covers the sign-in page, **Change password** in Settings, share link passwords and the Locked PIN.
+
+- A browser that signed in with your password before has its own count. Someone guessing your password somewhere else does not make your own browsers wait.
+- Each share link has its own count.
+- If you forgot your password, ask the owner to press you in **Admin → Users**, then **Reset password**. A new password ends the wait in every browser.
+
 ## Share links have the wrong address
 
 Set `STAAASH_PUBLIC_URL` in `.env` to your public address, then run `docker compose up -d`. Links made after that use it. Links already sent keep their old address, so create a fresh share. See [Configuration](/docs/configuration/).
