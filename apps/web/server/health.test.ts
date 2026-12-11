@@ -41,7 +41,7 @@ describe("health summaries", () => {
       resolveStorageReadiness({
         storage,
         storageMutationProbe: { health: {} as never, error: null },
-        storageProtocolProbe: { version: null, error: null },
+        storageProtocolProbe: { ready: false, error: null },
       });
     expect(
       readiness({ status: "error", message: "EACCES: permission denied" }),

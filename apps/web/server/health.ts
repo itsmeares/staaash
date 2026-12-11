@@ -295,12 +295,13 @@ const readStorageProtocolProbe = async () => {
       where: { id: "singleton" },
       select: { storageProtocolVersion: true },
     });
+    // Before first-run setup there is no instance and nothing to recover.
     return {
-      version: instance?.storageProtocolVersion ?? null,
+      ready: !instance || instance.storageProtocolVersion === 2,
       error: null,
     };
   } catch (error) {
-    return { version: null, error };
+    return { ready: false, error };
   }
 };
 
@@ -319,8 +320,7 @@ export const resolveStorageReadiness = ({
   >;
   storageProtocolProbe: Awaited<ReturnType<typeof readStorageProtocolProbe>>;
 }) => {
-  const storageProtocolReady =
-    !storageProtocolProbe.error && storageProtocolProbe.version === 2;
+  const storageProtocolReady = storageProtocolProbe.ready;
   const status =
     storage.status === "healthy" &&
     storageMutationProbe.health !== null &&

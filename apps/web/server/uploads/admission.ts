@@ -274,7 +274,8 @@ export const assertPhysicalHeadroom = async (
   try {
     await mkdir(getStorageRoot(), { recursive: true });
     disk = await statfs(getStorageRoot());
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EACCES") throw error;
     throw new UploadAdmissionError("UPLOAD_STORAGE_CAPACITY_UNAVAILABLE");
   }
   const availableBytes = BigInt(disk.bavail) * BigInt(disk.bsize);

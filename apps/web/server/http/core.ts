@@ -243,6 +243,15 @@ const normalizeError = (error: unknown) => {
     const { status, code } = error as Error & { status: number; code: string };
     return { status, code, message: error.message };
   }
+  // Members only need to know saving is down; the chown fix shows in Admin.
+  if ((error as NodeJS.ErrnoException | null)?.code === "EACCES") {
+    return {
+      status: 503,
+      code: "STORAGE_NOT_WRITABLE",
+      message:
+        "Staaash can't save to its files folder. The owner can see the fix in Admin, Overview.",
+    };
+  }
   if (error instanceof ZodError) {
     return {
       status: 400,
