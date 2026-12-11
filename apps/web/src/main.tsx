@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { isDemo } from "@/lib/demo";
+import { CrashPage } from "@/src/workspace/crash-page";
 import { queryClient } from "./query-client";
 import { routeTree } from "./routeTree.gen";
 
@@ -17,6 +18,7 @@ const router = createRouter({
   // Loaders read through the query cache, which decides freshness.
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
+  defaultErrorComponent: CrashPage,
 });
 
 declare module "@tanstack/react-router" {

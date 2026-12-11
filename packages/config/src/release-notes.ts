@@ -282,6 +282,10 @@ export const renderReleaseNotes = ({
   ].sort();
   if (people.length > 0)
     out.push("## ❤️ Contributors", "", `Thank you ${people.join(", ")}.`, "");
+  out.push(
+    `If Staaash is useful to you, [a star on GitHub](https://github.com/${repository}) helps more people find it.`,
+    "",
+  );
   if (previousTag)
     out.push(
       `**Full changelog:** [${previousTag}...${tag}](https://github.com/${repository}/compare/${previousTag}...${tag})`,
