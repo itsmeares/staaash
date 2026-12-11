@@ -44,7 +44,8 @@ export const expectNoSeriousA11yViolations = async (
           (animation) =>
             animation.effect?.getComputedTiming().endTime !== Infinity,
         )
-        .map((animation) => animation.finished),
+        // A cancelled animation rejects; it no longer affects colors either way.
+        .map((animation) => animation.finished.catch(() => undefined)),
     ),
   );
   const results = await new AxeBuilder({ page })
