@@ -186,16 +186,16 @@ describe("upload session creation", () => {
     const expectedChecksum =
       "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
 
-    const response = await app.request(
-      sameOriginJsonRequest("/api/uploads/sessions", "POST", {
-        folderId: null,
-        originalName: "video.mp4",
-        mimeType: "video/mp4",
-        totalSizeBytes: 123,
-        conflictStrategy: "safeRename",
-        expectedChecksum,
-      }),
-    );
+    const request = sameOriginJsonRequest("/api/uploads/sessions", "POST", {
+      folderId: null,
+      originalName: "video.mp4",
+      mimeType: "video/mp4",
+      totalSizeBytes: 123,
+      conflictStrategy: "safeRename",
+      expectedChecksum,
+    });
+    request.headers.set("idempotency-key", "client-key-1");
+    const response = await app.request(request);
 
     expect(response.status).toBe(201);
     expect(createResumableSession).toHaveBeenCalledWith({
@@ -207,6 +207,7 @@ describe("upload session creation", () => {
       expectedChecksum,
       conflictStrategy: "safeRename",
       clientModifiedAt: null,
+      idempotencyKey: "client-key-1",
     });
   });
 

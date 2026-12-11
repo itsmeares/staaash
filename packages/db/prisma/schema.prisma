@@ -667,6 +667,10 @@ model UploadSession {
   storageMutationId    String?       @unique
   /// Set when a visitor sends the file through an upload link.
   shareLinkId          String?
+  /// The start request's Idempotency-Key: a retry gets this session back.
+  idempotencyKey       String?
+  /// What the start request asked for, so a key sent again for another file is refused.
+  requestHash          String?
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
   chunks               UploadChunk[]
@@ -683,6 +687,7 @@ model UploadSession {
   @@index([ownerUserId], map: "UploadSession_unreleased_owner_idx", where: raw("\"stagingReleasedAt\" IS NULL"))
   @@index([ownerUserId], map: "UploadSession_terminal_owner_idx", where: raw("\"status\" IN ('completed', 'failed', 'cancelled', 'expired')"))
   @@index([committedFileId])
+  @@unique([ownerUserId, idempotencyKey])
 }
 
 model StorageMutation {

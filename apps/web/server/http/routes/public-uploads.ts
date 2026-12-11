@@ -13,6 +13,7 @@ import {
   startVisitorUpload,
   writeVisitorChunk,
 } from "@/server/sharing/upload";
+import { readStorageIdempotencyKey } from "@/server/storage-idempotency";
 import { requireStorageProtocol } from "@/server/uploads/chunk-upload";
 
 const TokenParams = z.object({ token: z.string() });
@@ -23,12 +24,17 @@ const link = (c: Context) => ({
   shareAccessCookieValue: getCookie(c, SHARE_ACCESS_COOKIE_NAME) ?? null,
 });
 
+const sending = (c: Context) => ({
+  ...link(c),
+  idempotencyKey: readStorageIdempotencyKey(c.req.raw),
+});
+
 const prepare = createRoute({
   method: "post",
   path: "/s/{token}/uploads/prepare",
   tags: ["Public links"],
   summary:
-    "Start sending files through an upload link. Answers the folder to send them to, and creates the folders a folder upload needs.",
+    "Start sending files through an upload link. Answers the folder to send them to, and creates the folders a folder upload needs. Send an Idempotency-Key: a retry with the same key reuses the folders the first try made.",
   request: {
     params: TokenParams,
     body: jsonBody(
@@ -65,7 +71,7 @@ const start = createRoute({
   path: "/s/{token}/uploads",
   tags: ["Public links"],
   summary:
-    "Start one file through an upload link. Send its chunks with PATCH, then complete it.",
+    "Start one file through an upload link. Send its chunks with PATCH, then complete it. Send an Idempotency-Key: a retry with the same key and body answers the same upload.",
   request: {
     params: TokenParams,
     body: jsonBody(
@@ -141,14 +147,14 @@ const routes = router()
   .openapi(prepare, async (c) => {
     await assertStorageProtocolReady();
     return c.json(
-      await prepareVisitorUpload({ ...link(c), ...c.req.valid("json") }),
+      await prepareVisitorUpload({ ...sending(c), ...c.req.valid("json") }),
       200,
     );
   })
   .openapi(start, async (c) => {
     await assertStorageProtocolReady();
     const session = await startVisitorUpload({
-      ...link(c),
+      ...sending(c),
       ...c.req.valid("json"),
     });
     return c.json(

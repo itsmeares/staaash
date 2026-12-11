@@ -14,8 +14,10 @@ import {
   uploadDiskMarginBytes,
 } from "@/server/uploads/disk-margin";
 import {
+  ACTIVE_UPLOAD_SESSION_STATUSES,
   OPEN_SESSION_LIMITS,
   TERMINAL_BACKLOG_LIMITS,
+  UPLOAD_SESSION_STATUS_COMMITTING,
   UPLOAD_TERMINAL_RETENTION_MS,
 } from "@/server/uploads/session-state";
 
@@ -404,6 +406,18 @@ const assertAdmissionAllowed = async ({
   );
 };
 
+// The same rule as the reserved bytes in readAdmissionStats.
+const holdsSpace = ({
+  status,
+  expiresAt,
+}: {
+  status: string;
+  expiresAt: Date;
+}) =>
+  status === UPLOAD_SESSION_STATUS_COMMITTING ||
+  ((ACTIVE_UPLOAD_SESSION_STATUSES as readonly string[]).includes(status) &&
+    expiresAt > new Date());
+
 export const reserveResumableSession = async ({
   id,
   ownerUserId,
@@ -419,8 +433,12 @@ export const reserveResumableSession = async ({
   clientModifiedAt = null,
   expiresAt,
   shareLinkId = null,
+  idempotencyKey = null,
+  requestHash = null,
 }: {
   shareLinkId?: string | null;
+  idempotencyKey?: string | null;
+  requestHash?: string | null;
   id: string;
   ownerUserId: string;
   folderId: string | null;
@@ -437,6 +455,23 @@ export const reserveResumableSession = async ({
 }) =>
   runUploadTransaction(async (tx) => {
     const { settings, user } = await lockUploadCapacityRows(tx, ownerUserId);
+    // The owner's row lock orders this against a retry of the same start, so
+    // a retry finds the first session instead of reserving the space twice.
+    const earlier = idempotencyKey
+      ? await tx.uploadSession.findUnique({
+          where: {
+            ownerUserId_idempotencyKey: { ownerUserId, idempotencyKey },
+          },
+        })
+      : null;
+    if (earlier && holdsSpace(earlier)) return earlier;
+    // An ended session holds no space, so a retry after it ended starts anew.
+    if (earlier) {
+      await tx.uploadSession.update({
+        where: { id: earlier.id },
+        data: { idempotencyKey: null },
+      });
+    }
     const stats = await readAdmissionStats(tx, ownerUserId);
     await assertAdmissionAllowed({
       settings,
@@ -464,6 +499,8 @@ export const reserveResumableSession = async ({
         status: "allocating",
         expiresAt,
         shareLinkId,
+        idempotencyKey,
+        requestHash,
       },
     });
   });

@@ -3256,6 +3256,8 @@ export const UploadSessionScalarFieldEnum = {
   committedFileId: 'committedFileId',
   storageMutationId: 'storageMutationId',
   shareLinkId: 'shareLinkId',
+  idempotencyKey: 'idempotencyKey',
+  requestHash: 'requestHash',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const

@@ -1,4 +1,5 @@
 import { appPath } from "@/lib/app-path";
+import { randomClientId } from "@/lib/client-id";
 import { createFileSha256Hasher } from "@/lib/transfers/file-checksum";
 import {
   queuedFetch,
@@ -32,10 +33,15 @@ const unanswered = new WeakMap<
   { sessionPath: string; expectedChecksum: string }
 >();
 
+// A file whose start was never answered. Trying it again sends the same key,
+// so the server gives back that session instead of holding the room twice.
+const startKeys = new WeakMap<File, string>();
+
 const postJson = async <T>(
   path: string,
   body: unknown,
   signal?: AbortSignal,
+  idempotencyKey = randomClientId(),
 ): Promise<T> => {
   const response = await queuedFetch(
     "upload",
@@ -45,6 +51,8 @@ const postJson = async <T>(
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
+        // The same key on every retry: a retry gets back what the first try made.
+        "Idempotency-Key": idempotencyKey,
       },
       body: JSON.stringify(body),
     },
@@ -148,6 +156,8 @@ export const sendLinkFile = async ({
   if (await askAgain(send)) return;
   const { file, signal } = send;
   const base = uploadsPath(token);
+  const startKey = startKeys.get(file) ?? randomClientId();
+  startKeys.set(file, startKey);
   const session = await postJson<{ id: string; chunkSizeBytes: number | null }>(
     base,
     {
@@ -158,7 +168,9 @@ export const sendLinkFile = async ({
       clientModifiedAt: new Date(file.lastModified).toISOString(),
     },
     signal,
+    startKey,
   );
+  startKeys.delete(file);
   const sessionPath = `${base}/${encodeURIComponent(session.id)}`;
   let expectedChecksum: string | null = null;
   try {

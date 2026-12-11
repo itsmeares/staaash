@@ -66,6 +66,8 @@ export type UploadSessionMinAggregateOutputType = {
   committedFileId: string | null
   storageMutationId: string | null
   shareLinkId: string | null
+  idempotencyKey: string | null
+  requestHash: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -94,6 +96,8 @@ export type UploadSessionMaxAggregateOutputType = {
   committedFileId: string | null
   storageMutationId: string | null
   shareLinkId: string | null
+  idempotencyKey: string | null
+  requestHash: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -122,6 +126,8 @@ export type UploadSessionCountAggregateOutputType = {
   committedFileId: number
   storageMutationId: number
   shareLinkId: number
+  idempotencyKey: number
+  requestHash: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -168,6 +174,8 @@ export type UploadSessionMinAggregateInputType = {
   committedFileId?: true
   storageMutationId?: true
   shareLinkId?: true
+  idempotencyKey?: true
+  requestHash?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -196,6 +204,8 @@ export type UploadSessionMaxAggregateInputType = {
   committedFileId?: true
   storageMutationId?: true
   shareLinkId?: true
+  idempotencyKey?: true
+  requestHash?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -224,6 +234,8 @@ export type UploadSessionCountAggregateInputType = {
   committedFileId?: true
   storageMutationId?: true
   shareLinkId?: true
+  idempotencyKey?: true
+  requestHash?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -339,6 +351,8 @@ export type UploadSessionGroupByOutputType = {
   committedFileId: string | null
   storageMutationId: string | null
   shareLinkId: string | null
+  idempotencyKey: string | null
+  requestHash: string | null
   createdAt: Date
   updatedAt: Date
   _count: UploadSessionCountAggregateOutputType | null
@@ -390,6 +404,8 @@ export type UploadSessionWhereInput = {
   committedFileId?: Prisma.StringNullableFilter<"UploadSession"> | string | null
   storageMutationId?: Prisma.StringNullableFilter<"UploadSession"> | string | null
   shareLinkId?: Prisma.StringNullableFilter<"UploadSession"> | string | null
+  idempotencyKey?: Prisma.StringNullableFilter<"UploadSession"> | string | null
+  requestHash?: Prisma.StringNullableFilter<"UploadSession"> | string | null
   createdAt?: Prisma.DateTimeFilter<"UploadSession"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"UploadSession"> | Date | string
   chunks?: Prisma.UploadChunkListRelationFilter
@@ -422,6 +438,8 @@ export type UploadSessionOrderByWithRelationInput = {
   committedFileId?: Prisma.SortOrderInput | Prisma.SortOrder
   storageMutationId?: Prisma.SortOrderInput | Prisma.SortOrder
   shareLinkId?: Prisma.SortOrderInput | Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrderInput | Prisma.SortOrder
+  requestHash?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   chunks?: Prisma.UploadChunkOrderByRelationAggregateInput
@@ -434,6 +452,7 @@ export type UploadSessionWhereUniqueInput = Prisma.AtLeast<{
   id?: string
   tmpPath?: string
   storageMutationId?: string
+  ownerUserId_idempotencyKey?: Prisma.UploadSessionOwnerUserIdIdempotencyKeyCompoundUniqueInput
   AND?: Prisma.UploadSessionWhereInput | Prisma.UploadSessionWhereInput[]
   OR?: Prisma.UploadSessionWhereInput[]
   NOT?: Prisma.UploadSessionWhereInput | Prisma.UploadSessionWhereInput[]
@@ -457,13 +476,15 @@ export type UploadSessionWhereUniqueInput = Prisma.AtLeast<{
   cleanupLastError?: Prisma.StringNullableFilter<"UploadSession"> | string | null
   committedFileId?: Prisma.StringNullableFilter<"UploadSession"> | string | null
   shareLinkId?: Prisma.StringNullableFilter<"UploadSession"> | string | null
+  idempotencyKey?: Prisma.StringNullableFilter<"UploadSession"> | string | null
+  requestHash?: Prisma.StringNullableFilter<"UploadSession"> | string | null
   createdAt?: Prisma.DateTimeFilter<"UploadSession"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"UploadSession"> | Date | string
   chunks?: Prisma.UploadChunkListRelationFilter
   shareLink?: Prisma.XOR<Prisma.ShareLinkNullableScalarRelationFilter, Prisma.ShareLinkWhereInput> | null
   committedFile?: Prisma.XOR<Prisma.FileNullableScalarRelationFilter, Prisma.FileWhereInput> | null
   storageMutation?: Prisma.XOR<Prisma.StorageMutationNullableScalarRelationFilter, Prisma.StorageMutationWhereInput> | null
-}, "id" | "tmpPath" | "storageMutationId">
+}, "id" | "tmpPath" | "storageMutationId" | "ownerUserId_idempotencyKey">
 
 export type UploadSessionOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -489,6 +510,8 @@ export type UploadSessionOrderByWithAggregationInput = {
   committedFileId?: Prisma.SortOrderInput | Prisma.SortOrder
   storageMutationId?: Prisma.SortOrderInput | Prisma.SortOrder
   shareLinkId?: Prisma.SortOrderInput | Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrderInput | Prisma.SortOrder
+  requestHash?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.UploadSessionCountOrderByAggregateInput
@@ -525,6 +548,8 @@ export type UploadSessionScalarWhereWithAggregatesInput = {
   committedFileId?: Prisma.StringNullableWithAggregatesFilter<"UploadSession"> | string | null
   storageMutationId?: Prisma.StringNullableWithAggregatesFilter<"UploadSession"> | string | null
   shareLinkId?: Prisma.StringNullableWithAggregatesFilter<"UploadSession"> | string | null
+  idempotencyKey?: Prisma.StringNullableWithAggregatesFilter<"UploadSession"> | string | null
+  requestHash?: Prisma.StringNullableWithAggregatesFilter<"UploadSession"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"UploadSession"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"UploadSession"> | Date | string
 }
@@ -550,6 +575,8 @@ export type UploadSessionCreateInput = {
   cleanupAttemptCount?: number
   cleanupLastAttemptAt?: Date | string | null
   cleanupLastError?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   chunks?: Prisma.UploadChunkCreateNestedManyWithoutSessionInput
@@ -582,6 +609,8 @@ export type UploadSessionUncheckedCreateInput = {
   committedFileId?: string | null
   storageMutationId?: string | null
   shareLinkId?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   chunks?: Prisma.UploadChunkUncheckedCreateNestedManyWithoutSessionInput
@@ -608,6 +637,8 @@ export type UploadSessionUpdateInput = {
   cleanupAttemptCount?: Prisma.IntFieldUpdateOperationsInput | number
   cleanupLastAttemptAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   chunks?: Prisma.UploadChunkUpdateManyWithoutSessionNestedInput
@@ -640,6 +671,8 @@ export type UploadSessionUncheckedUpdateInput = {
   committedFileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageMutationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   shareLinkId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   chunks?: Prisma.UploadChunkUncheckedUpdateManyWithoutSessionNestedInput
@@ -669,6 +702,8 @@ export type UploadSessionCreateManyInput = {
   committedFileId?: string | null
   storageMutationId?: string | null
   shareLinkId?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -694,6 +729,8 @@ export type UploadSessionUpdateManyMutationInput = {
   cleanupAttemptCount?: Prisma.IntFieldUpdateOperationsInput | number
   cleanupLastAttemptAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -722,6 +759,8 @@ export type UploadSessionUncheckedUpdateManyInput = {
   committedFileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageMutationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   shareLinkId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -734,6 +773,11 @@ export type UploadSessionListRelationFilter = {
 
 export type UploadSessionOrderByRelationAggregateInput = {
   _count?: Prisma.SortOrder
+}
+
+export type UploadSessionOwnerUserIdIdempotencyKeyCompoundUniqueInput = {
+  ownerUserId: string
+  idempotencyKey: string
 }
 
 export type UploadSessionCountOrderByAggregateInput = {
@@ -760,6 +804,8 @@ export type UploadSessionCountOrderByAggregateInput = {
   committedFileId?: Prisma.SortOrder
   storageMutationId?: Prisma.SortOrder
   shareLinkId?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrder
+  requestHash?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -796,6 +842,8 @@ export type UploadSessionMaxOrderByAggregateInput = {
   committedFileId?: Prisma.SortOrder
   storageMutationId?: Prisma.SortOrder
   shareLinkId?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrder
+  requestHash?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -824,6 +872,8 @@ export type UploadSessionMinOrderByAggregateInput = {
   committedFileId?: Prisma.SortOrder
   storageMutationId?: Prisma.SortOrder
   shareLinkId?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrder
+  requestHash?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -1002,6 +1052,8 @@ export type UploadSessionCreateWithoutCommittedFileInput = {
   cleanupAttemptCount?: number
   cleanupLastAttemptAt?: Date | string | null
   cleanupLastError?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   chunks?: Prisma.UploadChunkCreateNestedManyWithoutSessionInput
@@ -1032,6 +1084,8 @@ export type UploadSessionUncheckedCreateWithoutCommittedFileInput = {
   cleanupLastError?: string | null
   storageMutationId?: string | null
   shareLinkId?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   chunks?: Prisma.UploadChunkUncheckedCreateNestedManyWithoutSessionInput
@@ -1090,6 +1144,8 @@ export type UploadSessionScalarWhereInput = {
   committedFileId?: Prisma.StringNullableFilter<"UploadSession"> | string | null
   storageMutationId?: Prisma.StringNullableFilter<"UploadSession"> | string | null
   shareLinkId?: Prisma.StringNullableFilter<"UploadSession"> | string | null
+  idempotencyKey?: Prisma.StringNullableFilter<"UploadSession"> | string | null
+  requestHash?: Prisma.StringNullableFilter<"UploadSession"> | string | null
   createdAt?: Prisma.DateTimeFilter<"UploadSession"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"UploadSession"> | Date | string
 }
@@ -1115,6 +1171,8 @@ export type UploadSessionCreateWithoutShareLinkInput = {
   cleanupAttemptCount?: number
   cleanupLastAttemptAt?: Date | string | null
   cleanupLastError?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   chunks?: Prisma.UploadChunkCreateNestedManyWithoutSessionInput
@@ -1145,6 +1203,8 @@ export type UploadSessionUncheckedCreateWithoutShareLinkInput = {
   cleanupLastError?: string | null
   committedFileId?: string | null
   storageMutationId?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   chunks?: Prisma.UploadChunkUncheckedCreateNestedManyWithoutSessionInput
@@ -1197,6 +1257,8 @@ export type UploadSessionCreateWithoutStorageMutationInput = {
   cleanupAttemptCount?: number
   cleanupLastAttemptAt?: Date | string | null
   cleanupLastError?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   chunks?: Prisma.UploadChunkCreateNestedManyWithoutSessionInput
@@ -1227,6 +1289,8 @@ export type UploadSessionUncheckedCreateWithoutStorageMutationInput = {
   cleanupLastError?: string | null
   committedFileId?: string | null
   shareLinkId?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   chunks?: Prisma.UploadChunkUncheckedCreateNestedManyWithoutSessionInput
@@ -1279,6 +1343,8 @@ export type UploadSessionCreateWithoutChunksInput = {
   cleanupAttemptCount?: number
   cleanupLastAttemptAt?: Date | string | null
   cleanupLastError?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   shareLink?: Prisma.ShareLinkCreateNestedOneWithoutUploadSessionsInput
@@ -1310,6 +1376,8 @@ export type UploadSessionUncheckedCreateWithoutChunksInput = {
   committedFileId?: string | null
   storageMutationId?: string | null
   shareLinkId?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1351,6 +1419,8 @@ export type UploadSessionUpdateWithoutChunksInput = {
   cleanupAttemptCount?: Prisma.IntFieldUpdateOperationsInput | number
   cleanupLastAttemptAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   shareLink?: Prisma.ShareLinkUpdateOneWithoutUploadSessionsNestedInput
@@ -1382,6 +1452,8 @@ export type UploadSessionUncheckedUpdateWithoutChunksInput = {
   committedFileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageMutationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   shareLinkId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1409,6 +1481,8 @@ export type UploadSessionCreateManyCommittedFileInput = {
   cleanupLastError?: string | null
   storageMutationId?: string | null
   shareLinkId?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1434,6 +1508,8 @@ export type UploadSessionUpdateWithoutCommittedFileInput = {
   cleanupAttemptCount?: Prisma.IntFieldUpdateOperationsInput | number
   cleanupLastAttemptAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   chunks?: Prisma.UploadChunkUpdateManyWithoutSessionNestedInput
@@ -1464,6 +1540,8 @@ export type UploadSessionUncheckedUpdateWithoutCommittedFileInput = {
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageMutationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   shareLinkId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   chunks?: Prisma.UploadChunkUncheckedUpdateManyWithoutSessionNestedInput
@@ -1492,6 +1570,8 @@ export type UploadSessionUncheckedUpdateManyWithoutCommittedFileInput = {
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageMutationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   shareLinkId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1519,6 +1599,8 @@ export type UploadSessionCreateManyShareLinkInput = {
   cleanupLastError?: string | null
   committedFileId?: string | null
   storageMutationId?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1544,6 +1626,8 @@ export type UploadSessionUpdateWithoutShareLinkInput = {
   cleanupAttemptCount?: Prisma.IntFieldUpdateOperationsInput | number
   cleanupLastAttemptAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   chunks?: Prisma.UploadChunkUpdateManyWithoutSessionNestedInput
@@ -1574,6 +1658,8 @@ export type UploadSessionUncheckedUpdateWithoutShareLinkInput = {
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   committedFileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageMutationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   chunks?: Prisma.UploadChunkUncheckedUpdateManyWithoutSessionNestedInput
@@ -1602,6 +1688,8 @@ export type UploadSessionUncheckedUpdateManyWithoutShareLinkInput = {
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   committedFileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   storageMutationId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1629,6 +1717,8 @@ export type UploadSessionCreateManyStorageMutationInput = {
   cleanupLastError?: string | null
   committedFileId?: string | null
   shareLinkId?: string | null
+  idempotencyKey?: string | null
+  requestHash?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1654,6 +1744,8 @@ export type UploadSessionUpdateWithoutStorageMutationInput = {
   cleanupAttemptCount?: Prisma.IntFieldUpdateOperationsInput | number
   cleanupLastAttemptAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   chunks?: Prisma.UploadChunkUpdateManyWithoutSessionNestedInput
@@ -1684,6 +1776,8 @@ export type UploadSessionUncheckedUpdateWithoutStorageMutationInput = {
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   committedFileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   shareLinkId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   chunks?: Prisma.UploadChunkUncheckedUpdateManyWithoutSessionNestedInput
@@ -1712,6 +1806,8 @@ export type UploadSessionUncheckedUpdateManyWithoutStorageMutationInput = {
   cleanupLastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   committedFileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   shareLinkId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1771,6 +1867,8 @@ export type UploadSessionSelect<ExtArgs extends runtime.Types.Extensions.Interna
   committedFileId?: boolean
   storageMutationId?: boolean
   shareLinkId?: boolean
+  idempotencyKey?: boolean
+  requestHash?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   chunks?: boolean | Prisma.UploadSession$chunksArgs<ExtArgs>
@@ -1804,6 +1902,8 @@ export type UploadSessionSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   committedFileId?: boolean
   storageMutationId?: boolean
   shareLinkId?: boolean
+  idempotencyKey?: boolean
+  requestHash?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   shareLink?: boolean | Prisma.UploadSession$shareLinkArgs<ExtArgs>
@@ -1835,6 +1935,8 @@ export type UploadSessionSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   committedFileId?: boolean
   storageMutationId?: boolean
   shareLinkId?: boolean
+  idempotencyKey?: boolean
+  requestHash?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   shareLink?: boolean | Prisma.UploadSession$shareLinkArgs<ExtArgs>
@@ -1866,11 +1968,13 @@ export type UploadSessionSelectScalar = {
   committedFileId?: boolean
   storageMutationId?: boolean
   shareLinkId?: boolean
+  idempotencyKey?: boolean
+  requestHash?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type UploadSessionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "folderId" | "originalName" | "mimeType" | "totalSizeBytes" | "receivedBytes" | "expectedChecksum" | "protocolVersion" | "chunkSizeBytes" | "tmpPath" | "conflictStrategy" | "clientModifiedAt" | "status" | "expiresAt" | "terminalAt" | "stagingReleasedAt" | "cleanupAttemptCount" | "cleanupLastAttemptAt" | "cleanupLastError" | "committedFileId" | "storageMutationId" | "shareLinkId" | "createdAt" | "updatedAt", ExtArgs["result"]["uploadSession"]>
+export type UploadSessionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "folderId" | "originalName" | "mimeType" | "totalSizeBytes" | "receivedBytes" | "expectedChecksum" | "protocolVersion" | "chunkSizeBytes" | "tmpPath" | "conflictStrategy" | "clientModifiedAt" | "status" | "expiresAt" | "terminalAt" | "stagingReleasedAt" | "cleanupAttemptCount" | "cleanupLastAttemptAt" | "cleanupLastError" | "committedFileId" | "storageMutationId" | "shareLinkId" | "idempotencyKey" | "requestHash" | "createdAt" | "updatedAt", ExtArgs["result"]["uploadSession"]>
 export type UploadSessionInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   chunks?: boolean | Prisma.UploadSession$chunksArgs<ExtArgs>
   shareLink?: boolean | Prisma.UploadSession$shareLinkArgs<ExtArgs>
@@ -1924,6 +2028,14 @@ export type $UploadSessionPayload<ExtArgs extends runtime.Types.Extensions.Inter
      * Set when a visitor sends the file through an upload link.
      */
     shareLinkId: string | null
+    /**
+     * The start request's Idempotency-Key: a retry gets this session back.
+     */
+    idempotencyKey: string | null
+    /**
+     * What the start request asked for, so a key sent again for another file is refused.
+     */
+    requestHash: string | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["uploadSession"]>
@@ -2376,6 +2488,8 @@ export interface UploadSessionFieldRefs {
   readonly committedFileId: Prisma.FieldRef<"UploadSession", 'String'>
   readonly storageMutationId: Prisma.FieldRef<"UploadSession", 'String'>
   readonly shareLinkId: Prisma.FieldRef<"UploadSession", 'String'>
+  readonly idempotencyKey: Prisma.FieldRef<"UploadSession", 'String'>
+  readonly requestHash: Prisma.FieldRef<"UploadSession", 'String'>
   readonly createdAt: Prisma.FieldRef<"UploadSession", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"UploadSession", 'DateTime'>
 }
