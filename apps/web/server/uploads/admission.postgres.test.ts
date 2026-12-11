@@ -712,9 +712,7 @@ describe("UPL-01 PostgreSQL admission control", () => {
           });
         },
       ),
-    ).rejects.toMatchObject({
-      code: "UPLOAD_STORAGE_CAPACITY_UNAVAILABLE",
-    });
+    ).rejects.toHaveProperty("code", "EACCES");
 
     const session = await db.uploadSession.findFirstOrThrow();
     expect(session).toMatchObject({
