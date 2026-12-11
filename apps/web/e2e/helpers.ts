@@ -34,6 +34,19 @@ export const expectNoSeriousA11yViolations = async (
   page: Page,
   includeSelector = "main",
 ) => {
+  // A dialog still fading in has see-through colors that fail contrast.
+  // Spinners never finish, so only animations with an end are awaited.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.effect?.getComputedTiming().endTime !== Infinity,
+        )
+        .map((animation) => animation.finished),
+    ),
+  );
   const results = await new AxeBuilder({ page })
     .include(includeSelector)
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
