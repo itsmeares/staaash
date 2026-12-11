@@ -100,7 +100,10 @@ async function fetchPart(
   href: string,
   { start, end, keep }: { start: number; end: number; keep: "start" | "end" },
 ): Promise<Part> {
+  // The browser's cache joins a cached range with a changed file's answer and
+  // hands back fewer bytes than asked, as after a save.
   const response = await fetch(href, {
+    cache: "no-store",
     headers: { range: `bytes=${start}-${end - 1}` },
   });
   const version = response.headers.get("etag");
