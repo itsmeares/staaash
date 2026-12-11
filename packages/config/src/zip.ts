@@ -53,6 +53,11 @@ export const buildArchiveFolderSegments = ({
   return names;
 };
 
+// The zip writer reads a leading "a:" as a Windows drive, but a disk that
+// keeps Windows-refused names can hold a top-level "a:b.txt".
+const relativeEntry = (archivePath: string) =>
+  /^[a-zA-Z]:/.test(archivePath) ? `./${archivePath}` : archivePath;
+
 export const createZipArchiveStream = async (
   files: { filePath: string; archivePath: string }[],
   directories: string[] = [],
@@ -82,7 +87,8 @@ export const createZipArchiveStream = async (
   let source: ReadStream | undefined;
   output.on("close", () => source?.destroy());
   zip.on("error", (error) => output.destroy(error));
-  for (const directory of directories) zip.addEmptyDirectory(directory);
+  for (const directory of directories)
+    zip.addEmptyDirectory(relativeEntry(directory));
   const addFiles = async () => {
     for (const entry of entries) {
       if (output.destroyed) return;
@@ -92,7 +98,7 @@ export const createZipArchiveStream = async (
       );
       if (output.destroyed) return;
       zip.addReadStreamLazy(
-        entry.archivePath,
+        relativeEntry(entry.archivePath),
         { ...entry.options, compressionLevel },
         (callback) => {
           if (output.destroyed)

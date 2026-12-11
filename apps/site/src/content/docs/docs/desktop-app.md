@@ -55,7 +55,7 @@ In v2.1, **N skipped** under **Folders** lists only what you stopped, and each l
 When files stay out of sync, **Activity** shows one line, such as "3 files can't sync · 160 links skipped". **Review** opens the list. **N not syncing** next to a folder in **Folders** opens the same list for that folder. It has three parts:
 
 - **Can't sync** shows each file with the reason and its folder, such as a name the server refuses or a file this computer can't read. The **⋯** menu has **Show in folder**, or **Rename on the server** for a file only the server has, and **Stop syncing**.
-- **Stopped by you** lists the files and folders you stopped. **Sync again** brings one back.
+- **Stopped by you** lists the files and folders you stopped. **Sync again** brings back a file you stopped.
 - **Links**, also called symlinks, are counted per folder. The app never copies them, so they stay on this computer only.
 
 When only links are skipped, the line in **Activity** has an **×** that hides it. It comes back when more links appear. The links stay listed under **N not syncing** in **Folders**.

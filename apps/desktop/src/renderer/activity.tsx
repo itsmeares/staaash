@@ -73,6 +73,8 @@ import type { Page } from "./shell";
 import { desktop } from "./state";
 
 const fileName = (rel: string) => rel.slice(rel.lastIndexOf("/") + 1);
+const parentOf = (rel: string) =>
+  rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
 
 // Only the file's look depends on this, so the common types are enough.
 const MIME_BY_EXTENSION: [RegExp, string][] = [
@@ -181,7 +183,7 @@ const folderName = (state: AppState, pairId: string) => {
 
 /** Where a file sits: its synced folder, then the folders inside it. */
 const placeOf = (folder: string, rel: string) => {
-  const inside = rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
+  const inside = parentOf(rel);
   return inside ? `${folder}/${inside}` : folder;
 };
 
@@ -686,7 +688,6 @@ function SectionTitle({ title, count }: { title: string; count: number }) {
 }
 
 const ROW = "flex min-h-10 items-center gap-2.5 px-5 py-1";
-const SHOWN = 100;
 
 /** The small file tile these lists share. */
 function Tile({ rel, folder = false }: { rel: string; folder?: boolean }) {
@@ -743,21 +744,21 @@ function CantSyncMenu({ issue, onStop }: { issue: Issue; onStop: () => void }) {
 const groupBy = <T,>(items: T[], key: (item: T) => string) => {
   const groups = new Map<string, T[]>();
   for (const item of items) {
-    groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
+    const group = groups.get(key(item));
+    if (group) group.push(item);
+    else groups.set(key(item), [item]);
   }
   return [...groups];
 };
 
 /** The folders links sit in, each with how many. */
 const linkFolders = (links: Issue[], folderOf: (pairId: string) => string) =>
-  groupBy(links, (link) => placeOf(folderOf(link.pairId), link.rel)).map(
-    ([place, inside]) => ({
-      place,
+  groupBy(links, (link) => `${link.pairId}\u0000${parentOf(link.rel)}`).map(
+    ([key, inside]) => ({
+      key,
+      place: placeOf(folderOf(inside[0]!.pairId), inside[0]!.rel),
       pairId: inside[0]!.pairId,
-      rel: inside[0]!.rel.slice(
-        0,
-        Math.max(0, inside[0]!.rel.lastIndexOf("/")),
-      ),
+      rel: parentOf(inside[0]!.rel),
       count: inside.length,
     }),
   );
@@ -930,8 +931,8 @@ function NotSyncingList({
           </h3>
           <CollapsiblePanel>
             <ul className="m-0 list-none p-0">
-              {folders.slice(0, SHOWN).map((folder) => (
-                <LinkFolderRow folder={folder} key={folder.place} />
+              {folders.map((folder) => (
+                <LinkFolderRow folder={folder} key={folder.key} />
               ))}
             </ul>
           </CollapsiblePanel>

@@ -792,7 +792,7 @@ const supportedFilesystemRoots = new Map<string, FilesystemProbeCacheEntry>();
 // Each breaks a different Windows rule. A disk that can't hold one refuses it
 // or changes it, as exFAT drops a trailing dot.
 const WINDOWS_UNSAFE_NAMES = [
-  'a<>:"|?*\\b',
+  'a<>:"|?*b',
   "dot.",
   "space ",
   "aux.txt",

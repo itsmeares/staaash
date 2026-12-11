@@ -41,6 +41,8 @@ export const findNameProblem = (name: string, windowsNamesOnly: boolean) => {
   if (name.length === 0) return "required";
   if (
     name.includes("/") ||
+    // Storage keys use "/" on every system, so the journal refuses "\\" too.
+    name.includes("\\") ||
     name.includes("\u0000") ||
     (windowsNamesOnly && WINDOWS_NAME_CHARACTERS.test(name))
   ) {

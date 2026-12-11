@@ -42,7 +42,6 @@ it("refuses names that are not a conflict copy of the file", () => {
 it.each([
   ["a:b.txt", "invalidCharacter"],
   ["what next?.md", "invalidCharacter"],
-  ["back\\slash", "invalidCharacter"],
   ["notes.", "trailingSpaceOrDot"],
   ["notes ", "trailingSpaceOrDot"],
   ["aux.js", "reserved"],
@@ -58,6 +57,7 @@ it.each([
 it.each([
   ["", "required"],
   ["a/b", "invalidCharacter"],
+  ["back\\slash", "invalidCharacter"],
   ["a\u0000b", "invalidCharacter"],
   [".", "reserved"],
   ["..", "reserved"],
