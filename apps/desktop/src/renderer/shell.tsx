@@ -1,6 +1,7 @@
 import { Activity, Folder, Globe, Settings } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { ToastProvider } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 
 import { ActivityPage } from "./activity";
@@ -182,6 +183,7 @@ export function App() {
       {customPause ? (
         <CustomPauseDialog onClose={() => setCustomPause(false)} />
       ) : null}
+      <ToastProvider />
     </div>
   );
 }

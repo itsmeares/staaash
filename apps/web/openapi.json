@@ -9700,11 +9700,16 @@
                     },
                     "minClientVersion": {
                       "type": "string"
+                    },
+                    "windowsNamesOnly": {
+                      "type": "boolean",
+                      "description": "Whether new names must also fit on Windows, so `a:b`, `aux.js` and names ending in a dot or space are refused. The server decides from its disk when it starts."
                     }
                   },
                   "required": [
                     "version",
-                    "minClientVersion"
+                    "minClientVersion",
+                    "windowsNamesOnly"
                   ]
                 }
               }

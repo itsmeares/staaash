@@ -18,6 +18,48 @@ export const hideLockedPaths = (text: string) =>
 /** The longest file or folder name a disk accepts, in bytes. */
 export const maxFilesystemComponentBytes = 255;
 
+/** Characters Windows refuses in a name. Linux and macOS disks keep them. */
+export const WINDOWS_NAME_CHARACTERS = /[\\<>:"|?*]/;
+
+const windowsDeviceNames = new Set([
+  "CON",
+  "PRN",
+  "AUX",
+  "NUL",
+  ...["COM", "LPT"].flatMap((port) =>
+    Array.from({ length: 9 }, (_, index) => `${port}${index + 1}`),
+  ),
+]);
+
+/**
+ * Why `name` can't be a stored file or folder name, or null. A server whose
+ * disk holds only Windows names, such as an exFAT drive or the Windows
+ * server, also refuses Windows' characters, a trailing dot or space, and
+ * device names with any extension, such as `aux.js`.
+ */
+export const findNameProblem = (name: string, windowsNamesOnly: boolean) => {
+  if (name.length === 0) return "required";
+  if (
+    name.includes("/") ||
+    name.includes("\u0000") ||
+    (windowsNamesOnly && WINDOWS_NAME_CHARACTERS.test(name))
+  ) {
+    return "invalidCharacter";
+  }
+  if (Buffer.byteLength(name) > maxFilesystemComponentBytes) return "tooLong";
+  if (windowsNamesOnly && /[ .]$/.test(name)) return "trailingSpaceOrDot";
+  if (name === "." || name === "..") return "reserved";
+  if (
+    windowsNamesOnly &&
+    windowsDeviceNames.has(name.replace(/\..*/s, "").toUpperCase())
+  ) {
+    return "reserved";
+  }
+  // Locked's folder on disk; a second one would hide or block it.
+  if (name.toLowerCase() === LOCKED_FOLDER_NAME) return "reserved";
+  return null;
+};
+
 export const takeUtf8Bytes = (value: string, maxBytes: number) => {
   let result = "";
   let usedBytes = 0;

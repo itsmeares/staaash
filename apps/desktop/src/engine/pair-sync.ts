@@ -13,7 +13,13 @@ import { ApiError } from "./api";
 import type { SyncLog } from "./log";
 import type { LocalEntry, LocalScan } from "./local";
 import { hashFile, localPath, sameStat, scanLocal, statLocal } from "./local";
-import { baseName, leftOutOf, parentRel, pathKey } from "./names";
+import {
+  baseName,
+  leftOutOf,
+  parentRel,
+  pathKey,
+  serverNameReason,
+} from "./names";
 import type { Action, Excluded, Hold, LocalFile } from "./plan";
 import { conflictCopyName, dirtyFolders, plan } from "./plan";
 import type { RemoteTree } from "./remote";
@@ -36,6 +42,8 @@ export type PairContext = {
   pair: SyncPair;
   deviceName: string;
   ignore: (name: string) => boolean;
+  /** The server refuses names Windows can't hold; see `serverNameReason`. */
+  windowsNamesOnly: boolean;
   minFreeBytes: number;
   filesAtOnce: number;
   uploads: Throttle;
@@ -917,7 +925,9 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
     const rules = pair.opened ? rulesOf(pair, tree, store) : leftOut;
     let scan;
     try {
-      scan = await scanLocal(pair.localPath, ctx.ignore, rules.local);
+      scan = await scanLocal(pair.localPath, ctx.ignore, rules.local, (name) =>
+        serverNameReason(name, ctx.windowsNamesOnly),
+      );
     } catch (error) {
       ctx.scanned(null);
       if (typeof (error as NodeJS.ErrnoException).syscall !== "string") {
@@ -966,7 +976,9 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
     if (round === 0) {
       issues.push(...result.issues);
       for (const each of scan.excluded) {
-        if (each.reason) issue(each.rel, "error", each.reason, "scan");
+        if (each.reason) {
+          issue(each.rel, each.link ? "link" : "error", each.reason, "scan");
+        }
       }
     }
     if (result.hold) {

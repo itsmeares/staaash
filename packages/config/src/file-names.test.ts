@@ -1,6 +1,10 @@
 import { expect, it } from "vite-plus/test";
 
-import { buildConflictCopyName, isConflictCopyName } from "./file-names";
+import {
+  buildConflictCopyName,
+  findNameProblem,
+  isConflictCopyName,
+} from "./file-names";
 
 const now = new Date(2026, 11, 4, 10, 30);
 
@@ -33,4 +37,32 @@ it("refuses names that are not a conflict copy of the file", () => {
       "aab.txt",
     ),
   ).toBe(false);
+});
+
+it.each([
+  ["a:b.txt", "invalidCharacter"],
+  ["what next?.md", "invalidCharacter"],
+  ["back\\slash", "invalidCharacter"],
+  ["notes.", "trailingSpaceOrDot"],
+  ["notes ", "trailingSpaceOrDot"],
+  ["aux.js", "reserved"],
+  ["CON", "reserved"],
+])(
+  "keeps %j only where the disk holds more than Windows names",
+  (name, problem) => {
+    expect(findNameProblem(name, true)).toBe(problem);
+    expect(findNameProblem(name, false)).toBeNull();
+  },
+);
+
+it.each([
+  ["", "required"],
+  ["a/b", "invalidCharacter"],
+  ["a\u0000b", "invalidCharacter"],
+  [".", "reserved"],
+  ["..", "reserved"],
+  [".Staaash-Locked", "reserved"],
+  ["x".repeat(256), "tooLong"],
+])("refuses %j on every disk", (name, problem) => {
+  expect(findNameProblem(name, false)).toBe(problem);
 });

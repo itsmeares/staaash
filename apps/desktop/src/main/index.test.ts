@@ -89,6 +89,7 @@ vi.mock("./settings", () => ({
     setupSkipped: true,
     updateChannel: "auto",
     confirmStopSync: true,
+    hiddenLinks: 0,
     filesAtOnce: 4,
     theme: "system",
     openFilesPath: null,

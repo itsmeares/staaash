@@ -6,6 +6,7 @@ import {
   readdir,
   readFile,
   rm,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -83,6 +84,7 @@ const rig = async (names = ["a.txt", "b.txt"]) => {
     },
     deviceName: "Fake PC",
     ignore: () => false,
+    windowsNamesOnly: true,
     minFreeBytes: 0,
     filesAtOnce: 4,
     uploads: new Throttle(null),
@@ -153,6 +155,38 @@ it.each([
   expect(second.issues).toEqual([]);
   expect(r.store.baseEntries(r.ctx.pair.id)).toHaveLength(names.length);
 });
+
+// Windows can't hold these names, and links there need extra rights.
+it.skipIf(process.platform === "win32")(
+  "uploads only names the server keeps, and lists links apart",
+  async () => {
+    const r = await rig(["a:b.txt", "plain.txt"]);
+    await symlink(
+      path.join(r.directory, "plain.txt"),
+      path.join(r.directory, "shortcut"),
+    );
+    const strict = await syncPair(r.ctx);
+    expect(r.start.mock.calls.map(([input]) => input.name)).toEqual([
+      "plain.txt",
+    ]);
+    expect(strict.issues).toHaveLength(2);
+    expect(strict.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ rel: "a:b.txt", kind: "error" }),
+        expect.objectContaining({ rel: "shortcut", kind: "link" }),
+      ]),
+    );
+
+    const open = await syncPair({ ...r.ctx, windowsNamesOnly: false });
+    expect(r.start.mock.calls.map(([input]) => input.name)).toEqual([
+      "plain.txt",
+      "a:b.txt",
+    ]);
+    expect(open.issues).toEqual([
+      expect.objectContaining({ rel: "shortcut", kind: "link" }),
+    ]);
+  },
+);
 
 it.each([1, 20])(
   "uploads at most what %i files at once allows",

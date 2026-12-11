@@ -9,6 +9,7 @@ import {
   rename,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -684,6 +685,34 @@ describe.skipIf(!origin)("sync against a real server", () => {
     expect(remote.get("docs/deep/b.txt")?.contentChecksum).toBe(sha("beta"));
     expect(remote.has("empty.txt")).toBe(true);
   });
+
+  // Windows can't hold these names, and links there need extra rights.
+  it.skipIf(process.platform === "win32")(
+    "uploads names Windows refuses where the server's disk keeps them, and lists links apart",
+    async (context) => {
+      const { windowsNamesOnly } = (await (
+        await web("/api/version")
+      ).json()) as {
+        windowsNamesOnly: boolean;
+      };
+      if (windowsNamesOnly) context.skip();
+      const r = await rig();
+      await writeOld(r.at("notes: day 1.txt"), "colon");
+      await writeOld(r.at("lib/aux.js"), "aux");
+      await symlink(r.at("lib"), r.at("shortcut"));
+      await r.sync();
+      const remote = await r.remote();
+      expect(remote.get("notes: day 1.txt")?.contentChecksum).toBe(
+        sha("colon"),
+      );
+      expect(remote.get("lib/aux.js")?.contentChecksum).toBe(sha("aux"));
+      expect(remote.has("shortcut")).toBe(false);
+      expect(r.engine.status()).toMatchObject({
+        issues: [],
+        links: [expect.objectContaining({ rel: "shortcut", kind: "link" })],
+      });
+    },
+  );
 
   it("downloads server files with their contents", async () => {
     const r = await rig();

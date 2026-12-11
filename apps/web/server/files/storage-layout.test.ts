@@ -7,6 +7,7 @@ import {
   buildFileStorageKey,
   buildFolderStorageKey,
   buildIsolatedTrashStorageKey,
+  keepWindowsUnsafeNames,
   normalizeFileName,
   normalizeFolderName,
 } from "@/server/files/storage-layout";
@@ -121,6 +122,25 @@ describe("files storage layout", () => {
       () => normalizeFileName("photo.jpg."),
       "FILE_NAME_TRAILING_SPACE_OR_DOT",
     );
+  });
+
+  it("keeps names Windows refuses once the disk holds them", () => {
+    keepWindowsUnsafeNames(true);
+    try {
+      expect(normalizeFileName("a:b.txt")).toBe("a:b.txt");
+      expect(normalizeFolderName("aux")).toBe("aux");
+      expect(normalizeFileName("notes.")).toBe("notes.");
+      expectFilesError(
+        () => normalizeFileName("a/b"),
+        "FILE_NAME_INVALID_CHARACTER",
+      );
+      expectFilesError(
+        () => normalizeFolderName(".staaash-locked"),
+        "FOLDER_NAME_RESERVED",
+      );
+    } finally {
+      keepWindowsUnsafeNames(false);
+    }
   });
 
   it("builds visible active and hidden trash keys from folder ancestry", () => {

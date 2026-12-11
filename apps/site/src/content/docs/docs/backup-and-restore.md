@@ -24,6 +24,10 @@ Preview pictures and zip files do not need special care. Staaash can rebuild the
 
 On the Windows server installer, the steps are different. See [Windows Server](/docs/windows-server/).
 
+:::caution[Moving to a Windows disk]
+From v2.2.0, a server on Linux keeps names that Windows can't use, such as `notes: day 1.txt` or `aux.js`. Those files can't be restored onto the Windows server installer or onto an exFAT or NTFS drive. Rename them in the drive before you move.
+:::
+
 ## Make a backup
 
 Stop everything first, so no file changes while you copy.

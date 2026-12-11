@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -66,11 +66,14 @@ describe("storage filesystem capability cache", () => {
     const supported = {
       ignoresCase: ["win32", "darwin"].includes(process.platform),
       hardLinks: true,
+      // Windows itself refuses them; macOS and Linux disks keep them.
+      windowsUnsafeNames: process.platform !== "win32",
     };
 
     await expect(assertStorageFilesystemSupported(filesRoot)).resolves.toEqual(
       supported,
     );
+    await expect(readdir(capabilityRoot)).resolves.toEqual([]);
     await rm(capabilityRoot, { recursive: true });
     await writeFile(capabilityRoot, "not-a-directory", "utf8");
 
