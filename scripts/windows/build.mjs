@@ -155,6 +155,10 @@ cpSync(
   path.join(repo, "packages", "db", "prisma.config.ts"),
   path.join(migrate, "prisma.config.ts"),
 );
+cpSync(
+  path.join(repo, "packages", "db", "src", "database-url.ts"),
+  path.join(migrate, "src", "database-url.ts"),
+);
 
 const setup = path.join(payload, "setup");
 mkdirSync(setup);
