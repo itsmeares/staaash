@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { getMemberCredentials, signIn } from "./helpers";
+import {
+  expectNoSeriousA11yViolations,
+  getMemberCredentials,
+  signIn,
+} from "./helpers";
 
 const PIN = "482915";
 const pinPrompt = (page: Page) =>
@@ -78,6 +82,7 @@ test("member hides a file in Locked, out of Files and search, behind the PIN", a
   await expect(row).toHaveCount(0);
   await page.reload();
   await expect(pinPrompt(page)).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
 
   await page.getByLabel("PIN", { exact: true }).fill("000000");
   await page.getByRole("button", { name: "Open" }).click();
@@ -85,4 +90,5 @@ test("member hides a file in Locked, out of Files and search, behind the PIN", a
   await page.getByLabel("PIN", { exact: true }).fill(PIN);
   await page.getByRole("button", { name: "Open" }).click();
   await expect(row).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
 });

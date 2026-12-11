@@ -52,6 +52,7 @@ export function ItemTypeIcon({
     <span
       aria-label={visual.label}
       className={className}
+      role="img"
       style={style}
       title={visual.label}
     >
