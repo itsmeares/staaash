@@ -1,7 +1,5 @@
 name: staaash
 
-x-database-url: &database-url postgresql://${DB_USERNAME:-postgres}:${DB_PASSWORD:?Set DB_PASSWORD in .env}@db:5432/${DB_DATABASE_NAME:-staaash}
-
 # Docker keeps container logs forever unless they are capped.
 x-logging: &logging
   driver: json-file
@@ -23,7 +21,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: "2113"
-      DATABASE_URL: *database-url
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_DATABASE_NAME: ${DB_DATABASE_NAME:-staaash}
       UPLOAD_LOCATION: /data/files
       SECURE_COOKIES: "${SECURE_COOKIES:-}"
       STAAASH_PUBLIC_URL: "${STAAASH_PUBLIC_URL:-}"
@@ -75,7 +75,9 @@ services:
 
     environment:
       NODE_ENV: production
-      DATABASE_URL: *database-url
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_DATABASE_NAME: ${DB_DATABASE_NAME:-staaash}
       UPLOAD_LOCATION: /data/files
       UPLOAD_STAGING_RETENTION_HOURS: "${UPLOAD_STAGING_RETENTION_HOURS:-}"
 

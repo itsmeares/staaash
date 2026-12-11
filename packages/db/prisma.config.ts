@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 
 import { defineConfig } from "prisma/config";
 
+import "./src/database-url";
+
 if (!process.env.DATABASE_URL) {
   const envFile = resolve(__dirname, "../../.env.local");
   if (existsSync(envFile)) {

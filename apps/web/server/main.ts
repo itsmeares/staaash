@@ -1,3 +1,5 @@
+// First: it fills DATABASE_URL before any module reads it.
+import "@staaash/db/database-url";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";

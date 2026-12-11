@@ -32,6 +32,7 @@ export default defineConfig({
   pack: {
     entry: {
       client: "src/client.ts",
+      "database-url": "src/database-url.ts",
       jobs: "src/jobs.ts",
       health: "src/health.ts",
       instance: "src/instance.ts",

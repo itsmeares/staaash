@@ -55,6 +55,7 @@ COPY --from=build /deploy/web ./
 # Prisma schema + migrations + config
 COPY --from=build /app/packages/db/prisma ./prisma
 COPY --from=build /app/packages/db/prisma.config.ts ./
+COPY --from=build /app/packages/db/src/database-url.ts ./src/
 
 # Worker (self-contained via pnpm deploy)
 COPY --from=build /deploy/worker /worker

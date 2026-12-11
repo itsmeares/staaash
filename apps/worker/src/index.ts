@@ -1,3 +1,5 @@
+// First: it fills DATABASE_URL before any module reads it.
+import "@staaash/db/database-url";
 import os from "node:os";
 import { mkdir } from "node:fs/promises";
 
