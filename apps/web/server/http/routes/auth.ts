@@ -10,6 +10,11 @@ import { env } from "@/lib/env";
 import { getAuthSecret } from "@/server/auth/crypto";
 import { getRequestSession } from "@/server/auth/guards";
 import {
+  buildKnownBrowserCookie,
+  KNOWN_BROWSER_COOKIE_NAME,
+  readKnownBrowser,
+} from "@/server/auth/known-browser";
+import {
   finishOidc,
   OIDC_FLOW_COOKIE_NAME,
   OIDC_FLOW_MAX_AGE_SECONDS,
@@ -43,6 +48,7 @@ import {
   requireUser,
   router,
   sessionToken,
+  waitResponse,
 } from "@/server/http/core";
 import {
   json,
@@ -94,6 +100,7 @@ const signIn = createRoute({
       "Signed in. The session cookie is set.",
     ),
     ...errorResponses,
+    ...waitResponse,
   },
 });
 
@@ -160,7 +167,11 @@ const password = createRoute({
   summary: "Change your password. Your other sessions are signed out.",
   middleware: [requireUser],
   request: { body: jsonBody(PasswordBody) },
-  responses: { 200: json(OkSchema, "Changed."), ...errorResponses },
+  responses: {
+    200: json(OkSchema, "Changed."),
+    ...errorResponses,
+    ...waitResponse,
+  },
 });
 
 const revokeSessions = createRoute({
@@ -258,6 +269,19 @@ const DeviceApproveBody = z.object({
 const localPath = (value: string | undefined) =>
   value?.startsWith("/") && !/^\/[/\\]/.test(value) ? value : "/";
 
+const knownBrowser = (c: Context) =>
+  readKnownBrowser(getCookie(c, KNOWN_BROWSER_COOKIE_NAME));
+
+/**
+ * Only a right password marks a browser as known. A device code or the
+ * provider never does, or each one would bring a fresh set of free tries.
+ */
+const rememberBrowser = async (c: Context, userId: string) =>
+  applyCookie(
+    c,
+    await buildKnownBrowserCookie(userId, await knownBrowser(c), c.req.raw),
+  );
+
 /** The session cookie, and the theme cookie once onboarding is done. */
 const setSignedInCookies = (
   c: Context,
@@ -348,6 +372,7 @@ export const authRoutes = router()
       getRequestSessionMetadata(c.req.raw.headers),
     );
     setSignedInCookies(c, result);
+    await rememberBrowser(c, result.user.id);
     return c.json(
       {
         user: toUserView(result.user),
@@ -360,8 +385,10 @@ export const authRoutes = router()
     const result = await authService.signIn(
       c.req.valid("json"),
       getRequestSessionMetadata(c.req.raw.headers),
+      await knownBrowser(c),
     );
     setSignedInCookies(c, result);
+    await rememberBrowser(c, result.user.id);
     return c.json({ user: { preferences: result.user.preferences } }, 200);
   })
   .openapi(signOut, async (c) => {
@@ -406,6 +433,7 @@ export const authRoutes = router()
       session.user.id,
       session.id,
       c.req.valid("json"),
+      await knownBrowser(c),
     );
     return c.json({ ok: true as const }, 200);
   })

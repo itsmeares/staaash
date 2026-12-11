@@ -377,13 +377,13 @@ it("waits after five wrong tries, even when tries arrive together", async () => 
       : "OPENED",
   );
   expect(codes.filter((code) => code === "LOCKED_PIN_WRONG")).toHaveLength(5);
-  expect(codes.filter((code) => code === "LOCKED_WAIT")).toHaveLength(5);
+  expect(codes.filter((code) => code === "TOO_MANY_TRIES")).toHaveLength(5);
 
   // The right PIN waits too.
   await expect(
     lockedService.unlock(await session(), PIN, now),
   ).rejects.toMatchObject({
-    code: "LOCKED_WAIT",
+    code: "TOO_MANY_TRIES",
     details: { retryAt: new Date(now.getTime() + 60_000).toISOString() },
   });
 
@@ -400,11 +400,10 @@ it("waits after five wrong tries, even when tries arrive together", async () => 
   await lockedService.unlock(await session(), PIN, afterWait);
   expect(isLockedOpen(await session(), afterWait)).toBe(true);
   expect(
-    await db.user.findUniqueOrThrow({
-      where: { id: (await session()).user.id },
-      select: { lockedPinFailures: true, lockedPinRetryAt: true },
+    await db.passwordTry.findUnique({
+      where: { key: `locked:${(await session()).user.id}` },
     }),
-  ).toEqual({ lockedPinFailures: 0, lockedPinRetryAt: null });
+  ).toBeNull();
 });
 
 it("never opens Locked for a desktop device or a key", async () => {

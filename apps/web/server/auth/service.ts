@@ -10,6 +10,13 @@ import {
   type AuthCrypto,
 } from "@/server/auth/crypto";
 import { AuthError } from "@/server/auth/errors";
+import type { KnownBrowser } from "@/server/auth/known-browser";
+import {
+  claimTry,
+  clearSignInTries,
+  clearTries,
+  signInTryKey,
+} from "@/server/auth/wrong-tries";
 import {
   adminCreateUserInputSchema,
   adminUpdateUserInputSchema,
@@ -440,6 +447,7 @@ export const createAuthService = ({
     async signIn(
       input: SignInInput,
       metadata?: SessionMetadata,
+      knownBrowser?: KnownBrowser | null,
     ): Promise<AuthResult> {
       requirePasswordLogin();
       const parsed = signInInputSchema.parse(input);
@@ -452,12 +460,15 @@ export const createAuthService = ({
 
       const user = await activeRepo.findUserByEmail(parsed.email);
 
-      if (
-        !user?.passwordHash ||
-        !(await crypto.verifyPassword(parsed.password, user.passwordHash))
-      ) {
+      if (!user?.passwordHash) {
         throw new AuthError("INVALID_CREDENTIALS");
       }
+      const tryKey = signInTryKey(user.id, knownBrowser);
+      await claimTry(tryKey, now());
+      if (!(await crypto.verifyPassword(parsed.password, user.passwordHash))) {
+        throw new AuthError("INVALID_CREDENTIALS");
+      }
+      await clearTries(tryKey);
 
       return createSessionForUser(user, metadata);
     },
@@ -641,6 +652,7 @@ export const createAuthService = ({
         requirePasswordChange,
         now: now(),
       });
+      await clearSignInTries(targetUserId);
 
       return {
         user,
@@ -763,13 +775,19 @@ export const createAuthService = ({
         password: string;
         confirmPassword: string;
       },
+      knownBrowser?: KnownBrowser | null,
     ) {
       requirePasswordLogin();
       const activeRepo = await resolveRepo();
       const user = await activeRepo.findUserById(userId);
       const stored = user ? await activeRepo.findUserByEmail(user.email) : null;
+      if (!stored?.passwordHash) throw new AuthError("CURRENT_PASSWORD_WRONG");
+      // Counted like sign-in. New sessions come without the password, from a
+      // desktop app or the provider, so a count per session would let one
+      // guess on without end.
+      const tryKey = signInTryKey(userId, knownBrowser);
+      await claimTry(tryKey, now());
       if (
-        !stored?.passwordHash ||
         !(await crypto.verifyPassword(
           input.currentPassword,
           stored.passwordHash,
@@ -777,6 +795,7 @@ export const createAuthService = ({
       ) {
         throw new AuthError("CURRENT_PASSWORD_WRONG");
       }
+      await clearTries(tryKey);
       const parsed = requiredPasswordChangeInputSchema.parse(input);
       if (parsed.password !== parsed.confirmPassword) {
         throw new AuthError("PASSWORD_CONFIRMATION_MISMATCH");

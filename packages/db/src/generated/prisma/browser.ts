@@ -28,6 +28,12 @@ export type Instance = Prisma.InstanceModel
  */
 export type SystemSettings = Prisma.SystemSettingsModel
 /**
+ * Model PasswordTry
+ * Wrong passwords and PINs, counted before each check. One row per account,
+ * known browser, share link, or Locked PIN; a right answer deletes it.
+ */
+export type PasswordTry = Prisma.PasswordTryModel
+/**
  * Model User
  * 
  */

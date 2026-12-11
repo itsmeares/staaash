@@ -1673,6 +1673,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too many wrong tries. `details.retryAt` says when the next try may come.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Busy or recovering. Retry after the Retry-After delay.",
             "content": {
@@ -2229,6 +2239,16 @@
           },
           "409": {
             "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong tries. `details.retryAt` says when the next try may come.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8884,6 +8904,16 @@
           },
           "409": {
             "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong tries. `details.retryAt` says when the next try may come.",
             "content": {
               "application/json": {
                 "schema": {

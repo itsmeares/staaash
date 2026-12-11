@@ -97,6 +97,15 @@ model SystemSettings {
   updatedAt                          DateTime @updatedAt
 }
 
+/// Wrong passwords and PINs, counted before each check. One row per account,
+/// known browser, share link, or Locked PIN; a right answer deletes it.
+model PasswordTry {
+  key     String    @id
+  tries   Int
+  retryAt DateTime?
+  triedAt DateTime
+}
+
 model User {
   id                              String                     @id @default(cuid())
   email                           String                     @unique
@@ -116,9 +125,6 @@ model User {
   committedStorageBytes           BigInt?                    @default(0)
   /// The Locked PIN, hashed like a password. Null until the person sets one.
   lockedPinHash                   String?
-  /// Wrong PINs and passwords since the last right one, counted per person.
-  lockedPinFailures               Int                        @default(0)
-  lockedPinRetryAt                DateTime?
   /// When the owner last cleared this person's PIN, so they can be told.
   lockedPinClearedAt              DateTime?
   /// Turned off by the owner: no sign-in, no session, no share link.

@@ -42,7 +42,7 @@ const countTry = (
     throw new PreviewError(
       429,
       "Too many wrong tries. Wait, then try again.",
-      "LOCKED_WAIT",
+      "TOO_MANY_TRIES",
       { retryAt: new Date(locked.retryAt).toISOString() },
     );
   }

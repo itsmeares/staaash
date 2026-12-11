@@ -8,6 +8,7 @@ import {
   errorResponses,
   jsonError,
   router,
+  waitResponse,
 } from "@/server/http/core";
 import { json, jsonBody, OkSchema } from "@/server/http/schemas";
 import {
@@ -117,7 +118,11 @@ const unlock = createRoute({
     params: TokenParams,
     body: jsonBody(z.object({ password: z.string().trim().min(1).max(256) })),
   },
-  responses: { 200: json(OkSchema, "Unlocked."), ...errorResponses },
+  responses: {
+    200: json(OkSchema, "Unlocked."),
+    ...errorResponses,
+    ...waitResponse,
+  },
 });
 
 // The share page's own waiting step, not something other clients call, so it
