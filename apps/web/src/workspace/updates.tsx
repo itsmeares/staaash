@@ -1,4 +1,10 @@
-import { ArrowRight, ExternalLink, RotateCw, Zap } from "lucide-react";
+import {
+  ExternalLink,
+  RotateCw,
+  Sparkle,
+  TriangleAlert,
+  Zap,
+} from "lucide-react";
 import {
   createContext,
   lazy,
@@ -11,9 +17,8 @@ import {
 import { formatVersionLabel } from "@staaash/config/version";
 
 import { DriveGlyph } from "@staaash/ui/drive-glyph";
-import { Halftone } from "@/components/halftone";
 import { useTime } from "@/components/time-provider";
-import { Badge } from "@staaash/ui/components/badge";
+import { Alert, AlertDescription } from "@staaash/ui/components/alert";
 import { Button } from "@staaash/ui/components/button";
 import {
   Dialog,
@@ -64,18 +69,19 @@ export const useUpdates = () => {
 
 const TOLD_KEY = "staaash:update-told:";
 
-/** The first line of release notes that reads like a sentence. */
-const leadLine = (notes: string) =>
-  notes
+const plainText = (markdown: string) =>
+  markdown.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_`]/g, "");
+
+/** The first sentence of the release summary, as plain text. */
+const leadLine = (notes: string) => {
+  const line = notes
     .split("\n")
-    .filter((line) => !line.startsWith("#"))
-    .map((line) =>
-      line
-        .replace(/^[>*\-\s]+/, "")
-        .replace(/[*_`]/g, "")
-        .trim(),
-    )
-    .find((line) => line.length > 12) ?? null;
+    .filter((text) => !text.startsWith("#"))
+    .map((text) => plainText(text.replace(/^[>*\-\s]+/, "")).trim())
+    .find((text) => text.length > 12);
+  if (!line) return null;
+  return /^.+?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
+};
 
 // Release notes show whatever each release carries: name, date, link, notes.
 // fallow-ignore-next-line complexity
@@ -309,6 +315,40 @@ function AboutDialog({
   );
 }
 
+/** The "- " lines under the release notes heading that contains `title`. */
+const sectionItems = (notes: string, title: string) => {
+  const lines = notes.split("\n");
+  const start = lines.findIndex(
+    (line) => line.startsWith("## ") && line.includes(title),
+  );
+  if (start === -1) return [];
+  const items: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith("## ")) break;
+    if (line.startsWith("- ")) items.push(line.slice(2));
+  }
+  return items;
+};
+
+/**
+ * The bold titles of the hand-written Highlights, or the generated New
+ * features list until the highlights are added after publishing.
+ */
+const highlightsOf = (notes: string) => {
+  const highlights = sectionItems(notes, "Highlights").flatMap((item) => {
+    const title = /^\*\*(.+?)\.?\*\*/.exec(item)?.[1];
+    return title ? [plainText(title)] : [];
+  });
+  if (highlights.length) return highlights;
+  return sectionItems(notes, "New features").map((item) =>
+    plainText(
+      item.replace(/^\*\([^)]*\)\*\s*/, "").replace(/\s*\(#\d+\).*$/, ""),
+    ),
+  );
+};
+
+const SHOWN_HIGHLIGHTS = 5;
+
 function Announcement({
   state,
   open,
@@ -320,43 +360,63 @@ function Announcement({
   onOpenChange: (open: boolean) => void;
   onOpenNotes: () => void;
 }) {
+  const { installKind } = useUpdates();
   const release = state.missed[0];
   if (!release) return null;
   const lead = leadLine(release.notes);
+  const highlights = highlightsOf(release.notes);
+  const upgradeNotes = sectionItems(release.notes, "Upgrade notes").length;
+  const hidden = highlights.length - SHOWN_HIGHLIGHTS;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="overflow-hidden sm:max-w-md">
-        <div className="relative h-36 overflow-hidden">
-          <Halftone
-            still={
-              typeof window !== "undefined" &&
-              window.matchMedia("(prefers-reduced-motion: reduce)").matches
-            }
-          />
-          <span className="absolute bottom-3 left-5 flex items-center gap-2 text-white">
-            <DriveGlyph className="w-7" />
-          </span>
-        </div>
-        <DialogHeader>
-          <DialogTitle>
-            {formatVersionLabel(release.version)} is out
-          </DialogTitle>
-          {lead ? <DialogDescription>{lead}</DialogDescription> : null}
-        </DialogHeader>
-        <DialogPanel>
-          <div className="flex items-center gap-2 text-meta">
-            <span className="text-muted-foreground">You&apos;re on</span>
-            <Badge variant="neutral">
-              {formatVersionLabel(state.currentVersion)}
-            </Badge>
-            <ArrowRight
-              aria-hidden
-              className="size-3.5 text-muted-foreground"
-            />
-            <Badge variant="accent">
-              {formatVersionLabel(release.version)}
-            </Badge>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader className="flex-row items-center gap-3">
+          <DriveGlyph className="w-9 shrink-0" />
+          <div className="grid gap-1">
+            <DialogTitle>
+              {formatVersionLabel(release.version)} is out
+            </DialogTitle>
+            <DialogDescription>
+              You&apos;re on {formatVersionLabel(state.currentVersion)}.{" "}
+              {HOW_TO_UPDATE[installKind]}
+            </DialogDescription>
           </div>
+        </DialogHeader>
+        <DialogPanel className="grid gap-4">
+          {lead ? (
+            <p className="m-0 line-clamp-2 text-body text-muted-foreground">
+              {lead}
+            </p>
+          ) : null}
+          {highlights.length ? (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {highlights.slice(0, SHOWN_HIGHLIGHTS).map((title) => (
+                <li className="flex items-center gap-2.5 text-body" key={title}>
+                  <Sparkle
+                    aria-hidden
+                    className="size-3.5 shrink-0 text-primary-ink"
+                  />
+                  {title}
+                </li>
+              ))}
+              {hidden > 0 ? (
+                <li className="ps-6 text-meta text-muted-foreground">
+                  and {hidden} more
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
+          {upgradeNotes ? (
+            <Alert variant="warning">
+              <TriangleAlert aria-hidden />
+              <AlertDescription>
+                {upgradeNotes === 1
+                  ? "One upgrade note. Read it"
+                  : `${upgradeNotes} upgrade notes. Read them`}{" "}
+                in What&apos;s new before you update.
+              </AlertDescription>
+            </Alert>
+          ) : null}
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
@@ -415,11 +475,13 @@ export function UpdatesProvider({
     if (!notify || !newest || !state) return;
     const key = `${TOLD_KEY}${newest.version}`;
     if (window.localStorage.getItem(key)) return;
-    window.localStorage.setItem(key, "1");
+    // The announcement counts as seen once the owner closes it, so a reload
+    // before then shows it again.
     if (state.kind === "major" || state.kind === "minor") {
       setAnnounceOpen(true);
       return;
     }
+    window.localStorage.setItem(key, "1");
     toastManager.add({
       title: `${formatVersionLabel(newest.version)} is out`,
       description:
@@ -465,7 +527,14 @@ export function UpdatesProvider({
             state={state}
           />
           <Announcement
-            onOpenChange={setAnnounceOpen}
+            onOpenChange={(next) => {
+              if (!next && newest)
+                window.localStorage.setItem(
+                  `${TOLD_KEY}${newest.version}`,
+                  "1",
+                );
+              setAnnounceOpen(next);
+            }}
             onOpenNotes={() => setNotesOpen(true)}
             open={announceOpen}
             state={state}
