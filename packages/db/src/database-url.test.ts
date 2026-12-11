@@ -16,6 +16,17 @@ describe("fillDatabaseUrl", () => {
     expect(url.pathname).toBe("/staaash");
   });
 
+  it("keeps the database name as compose wrote it", () => {
+    const env: Record<string, string | undefined> = {
+      DB_PASSWORD: "secret",
+      DB_DATABASE_NAME: "my:db",
+    };
+
+    fillDatabaseUrl(env);
+
+    expect(new URL(env.DATABASE_URL!).pathname).toBe("/my:db");
+  });
+
   it("leaves a full DATABASE_URL alone", () => {
     const env: Record<string, string | undefined> = {
       DATABASE_URL: "postgresql://staaash:old@db:5432/staaash",
