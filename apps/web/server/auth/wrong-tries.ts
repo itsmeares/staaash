@@ -1,5 +1,7 @@
 import { getPrisma, Prisma } from "@staaash/db/client";
 
+import type { KnownBrowser } from "@/server/auth/known-browser";
+
 const FREE_TRIES = 5;
 const WAIT_MINUTES = [1, 5, 15, 60];
 /** Rare typos never add up to a wait: the count starts over after this. */
@@ -59,8 +61,17 @@ export const clearTries = async (key: string) => {
   await getPrisma().passwordTry.deleteMany({ where: { key } });
 };
 
-export const signInTryKey = (userId: string, browserId?: string) =>
-  browserId ? `sign-in:${userId}:${browserId}` : `sign-in:${userId}`;
+/**
+ * The count a password check for this account uses. A browser that signed in
+ * here with the password before has its own; everyone else shares one.
+ */
+export const signInTryKey = (
+  userId: string,
+  knownBrowser?: KnownBrowser | null,
+) =>
+  knownBrowser?.userId === userId
+    ? `sign-in:${userId}:${knownBrowser.browserId}`
+    : `sign-in:${userId}`;
 
 /** A new password from the owner: every browser may try again at once. */
 export const clearSignInTries = async (userId: string) => {

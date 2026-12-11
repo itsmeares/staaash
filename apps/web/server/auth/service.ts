@@ -463,11 +463,7 @@ export const createAuthService = ({
       if (!user?.passwordHash) {
         throw new AuthError("INVALID_CREDENTIALS");
       }
-      // A browser that signed in here before waits only for its own tries.
-      const tryKey = signInTryKey(
-        user.id,
-        knownBrowser?.userId === user.id ? knownBrowser.browserId : undefined,
-      );
+      const tryKey = signInTryKey(user.id, knownBrowser);
       await claimTry(tryKey, now());
       if (!(await crypto.verifyPassword(parsed.password, user.passwordHash))) {
         throw new AuthError("INVALID_CREDENTIALS");
@@ -779,15 +775,17 @@ export const createAuthService = ({
         password: string;
         confirmPassword: string;
       },
+      knownBrowser?: KnownBrowser | null,
     ) {
       requirePasswordLogin();
       const activeRepo = await resolveRepo();
       const user = await activeRepo.findUserById(userId);
       const stored = user ? await activeRepo.findUserByEmail(user.email) : null;
       if (!stored?.passwordHash) throw new AuthError("CURRENT_PASSWORD_WRONG");
-      // Counted per session: a stolen session can't guess on, and it can't
-      // make the account's own sign-ins wait.
-      const tryKey = `password:${currentSessionId}`;
+      // Counted like sign-in. New sessions come without the password, from a
+      // desktop app or the provider, so a count per session would let one
+      // guess on without end.
+      const tryKey = signInTryKey(userId, knownBrowser);
       await claimTry(tryKey, now());
       if (
         !(await crypto.verifyPassword(

@@ -4,7 +4,10 @@ import { getPrisma } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
 
 import { authCrypto } from "@/server/auth/crypto";
+import { issueWebSessionCode } from "@/server/auth/device";
 import { KNOWN_BROWSER_COOKIE_NAME } from "@/server/auth/known-browser";
+import { authService } from "@/server/auth/service";
+import { SESSION_COOKIE_NAME } from "@/server/auth/session";
 import {
   claimTry,
   clearSignInTries,
@@ -101,6 +104,51 @@ it("makes strangers wait after five wrong passwords, while a browser that signed
   expect((await signIn(email, PASSWORD, known)).status).toBe(200);
 });
 
+it("gives a desktop app's browser window no free tries of its own", async () => {
+  const { id, email } = await person();
+  const known = knownBrowserCookie(await signIn(email, PASSWORD));
+  const device = await authService.createSession(id, {});
+  await db.session.update({
+    where: { id: device.session.id },
+    data: { deviceName: "Laptop" },
+  });
+  const { code } = await issueWebSessionCode({
+    id: device.session.id,
+    userId: id,
+  });
+  const opened = await app.request(
+    `http://localhost:3000/auth/device-callback?code=${code}`,
+    { headers: { host: "localhost:3000" } },
+  );
+  const cookies = opened.headers.getSetCookie();
+  expect(
+    cookies.some((line) => line.startsWith(`${SESSION_COOKIE_NAME}=`)),
+  ).toBe(true);
+  expect(
+    cookies.some((line) => line.startsWith(`${KNOWN_BROWSER_COOKIE_NAME}=`)),
+  ).toBe(false);
+  const windowSession = cookies
+    .find((line) => line.startsWith(`${SESSION_COOKIE_NAME}=`))!
+    .split(";")[0]!;
+
+  for (let i = 0; i < 5; i += 1) {
+    expect((await signIn(email, "wrong password")).status).toBe(401);
+  }
+  const change = (cookie: string) =>
+    post(
+      "/api/user/password",
+      {
+        currentPassword: PASSWORD,
+        password: "a brand new password",
+        confirmPassword: "a brand new password",
+      },
+      cookie,
+    );
+  // The window's session shares the strangers' wait for the password too.
+  expect((await change(windowSession)).status).toBe(429);
+  expect((await change(`${windowSession}; ${known}`)).status).toBe(200);
+});
+
 it("forgets wrong tries a day after the last one", async () => {
   const key = `test:${randomUUID()}`;
   const start = new Date();
@@ -121,7 +169,7 @@ it("clears every sign-in wait for one account and no other", async () => {
   const now = new Date();
   const keys = [
     signInTryKey(userId),
-    signInTryKey(userId, "browser"),
+    signInTryKey(userId, { userId, browserId: "browser" }),
     signInTryKey(`${userId}x`),
   ];
   for (const key of keys) await claimTry(key, now);

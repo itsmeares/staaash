@@ -269,25 +269,27 @@ const DeviceApproveBody = z.object({
 const localPath = (value: string | undefined) =>
   value?.startsWith("/") && !/^\/[/\\]/.test(value) ? value : "/";
 
-/** The session cookie, and the theme cookie once onboarding is done. */
 const knownBrowser = (c: Context) =>
   readKnownBrowser(getCookie(c, KNOWN_BROWSER_COOKIE_NAME));
 
-const setSignedInCookies = async (
+/**
+ * Only a right password marks a browser as known. A device code or the
+ * provider never does, or each one would bring a fresh set of free tries.
+ */
+const rememberBrowser = async (c: Context, userId: string) =>
+  applyCookie(
+    c,
+    await buildKnownBrowserCookie(userId, await knownBrowser(c), c.req.raw),
+  );
+
+/** The session cookie, and the theme cookie once onboarding is done. */
+const setSignedInCookies = (
   c: Context,
   { sessionToken, session }: { sessionToken: string; session: AuthSession },
 ) => {
   applyCookie(
     c,
     buildSessionCookie(sessionToken, session.expiresAt, c.req.raw),
-  );
-  applyCookie(
-    c,
-    await buildKnownBrowserCookie(
-      session.user.id,
-      await knownBrowser(c),
-      c.req.raw,
-    ),
   );
   const prefs = session.user.preferences;
   if (prefs?.onboardingCompletedAt) {
@@ -369,7 +371,8 @@ export const authRoutes = router()
       c.req.valid("json"),
       getRequestSessionMetadata(c.req.raw.headers),
     );
-    await setSignedInCookies(c, result);
+    setSignedInCookies(c, result);
+    await rememberBrowser(c, result.user.id);
     return c.json(
       {
         user: toUserView(result.user),
@@ -384,7 +387,8 @@ export const authRoutes = router()
       getRequestSessionMetadata(c.req.raw.headers),
       await knownBrowser(c),
     );
-    await setSignedInCookies(c, result);
+    setSignedInCookies(c, result);
+    await rememberBrowser(c, result.user.id);
     return c.json({ user: { preferences: result.user.preferences } }, 200);
   })
   .openapi(signOut, async (c) => {
@@ -429,6 +433,7 @@ export const authRoutes = router()
       session.user.id,
       session.id,
       c.req.valid("json"),
+      await knownBrowser(c),
     );
     return c.json({ ok: true as const }, 200);
   })
@@ -580,7 +585,7 @@ export const authRoutes = router()
         invitedUserId,
         getRequestSessionMetadata(c.req.raw.headers),
       );
-      await setSignedInCookies(c, result);
+      setSignedInCookies(c, result);
     } catch (error) {
       return failedOidc(c, "/", error, flow.next);
     }
@@ -600,6 +605,6 @@ export const authRoutes = router()
       getRequestSessionMetadata(c.req.raw.headers),
     ).catch(() => null);
     if (!result) return c.redirect("/", 303);
-    await setSignedInCookies(c, result);
+    setSignedInCookies(c, result);
     return c.redirect(localPath(c.req.query("next")), 303);
   });
