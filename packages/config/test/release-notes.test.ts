@@ -68,6 +68,9 @@ describe("release notes", () => {
       /Pick an update channel.*\n- Move to Vite/su,
     );
     expect(body).toContain("Thank you @itsmeares, @someone.");
+    expect(section(body, "Contributors")).toContain(
+      "[a star on GitHub](https://github.com/itsmeares/staaash)",
+    );
   });
 
   it("folds tooling, dependency and documentation work away from user changes", () => {

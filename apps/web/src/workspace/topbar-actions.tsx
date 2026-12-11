@@ -1,8 +1,13 @@
 import { appPath } from "@/lib/app-path";
 import { useLocation } from "@tanstack/react-router";
 import {
+  BookOpen,
+  Bug,
   Check,
   Keyboard,
+  LifeBuoy,
+  MessageCircleQuestion,
+  Star,
   LogOut,
   MonitorDown,
   Settings2,
@@ -18,11 +23,17 @@ import {
   MenuLinkItem,
   MenuPopup,
   MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
   MenuTrigger,
 } from "@staaash/ui/components/menu";
 
+import { bugReportUrl, helpLinks } from "@/lib/help-links";
+
 import { openShortcuts } from "./shortcuts-dialog";
 import { Transfers } from "./transfers";
+import { useUpdates } from "./updates";
 import { isAdminPath } from "./workspace-nav";
 
 /** An app link in the menu; on its own page it only shows a check. */
@@ -50,6 +61,52 @@ function PageLink({
         </span>
       ) : null}
     </MenuLinkItem>
+  );
+}
+
+function ExternalItem({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <MenuItem
+      render={<a href={href} rel="noopener noreferrer" target="_blank" />}
+    >
+      {children}
+    </MenuItem>
+  );
+}
+
+function HelpMenu() {
+  const { appVersion } = useUpdates();
+  return (
+    <MenuSub>
+      <MenuSubTrigger>
+        <LifeBuoy aria-hidden />
+        Help and feedback
+      </MenuSubTrigger>
+      <MenuSubPopup className="w-52">
+        <ExternalItem href={helpLinks.guides}>
+          <BookOpen aria-hidden />
+          Guides
+        </ExternalItem>
+        <ExternalItem href={helpLinks.question}>
+          <MessageCircleQuestion aria-hidden />
+          Ask a question
+        </ExternalItem>
+        <ExternalItem href={bugReportUrl(appVersion)}>
+          <Bug aria-hidden />
+          Report a bug
+        </ExternalItem>
+        <ExternalItem href={helpLinks.repo}>
+          <Star aria-hidden />
+          Star on GitHub
+        </ExternalItem>
+      </MenuSubPopup>
+    </MenuSub>
   );
 }
 
@@ -109,18 +166,11 @@ export function TopbarActions({
             <Keyboard aria-hidden />
             Keyboard shortcuts
           </MenuItem>
-          <MenuItem
-            render={
-              <a
-                href={appPath("/api/desktop-app")}
-                rel="noopener noreferrer"
-                target="_blank"
-              />
-            }
-          >
+          <ExternalItem href={appPath("/api/desktop-app")}>
             <MonitorDown aria-hidden />
             Get the desktop app
-          </MenuItem>
+          </ExternalItem>
+          <HelpMenu />
           <MenuSeparator />
           <form
             action={appPath("/api/auth/sign-out")}
