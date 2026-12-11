@@ -148,8 +148,9 @@ function UploadRow({
         <MiddleName className="text-body" name={upload.name} />
         <span
           className={cn(
-            "truncate text-label text-muted-foreground tabular-nums",
-            failed && "text-destructive-foreground",
+            "text-label text-muted-foreground tabular-nums",
+            // An error says what to do next, so it wraps instead of being cut off.
+            failed ? "text-destructive-foreground" : "truncate",
           )}
         >
           {uploadNote(upload)}
