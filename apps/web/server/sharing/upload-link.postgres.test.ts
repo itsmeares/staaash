@@ -2,8 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 
 import { getPrisma } from "@staaash/db/client";
-import { beforeAll, expect, it } from "vite-plus/test";
+import { StorageMutationConflictError } from "@staaash/db/storage-mutations";
+import { beforeAll, expect, it, vi } from "vite-plus/test";
 
+import { FilesError } from "@/server/files/errors";
+import { filesService } from "@/server/files/service";
 import { app } from "@/server/http/app";
 import { getStoragePath } from "@/server/storage";
 
@@ -211,6 +214,40 @@ it("gives a retried prepare the folders its first try made", async () => {
 
   expect(await prepareWith("another-send")).not.toEqual(first);
   expect(await db.folder.count({ where: { parentId: inbox.id } })).toBe(3);
+});
+
+it("gives a prepare retried while the first still runs one set of folders", async () => {
+  const { inbox, token } = await setup({ senderName: "off" });
+  const createFolder = filesService.createFolder.bind(filesService);
+  const prepare = () =>
+    app.request(`/s/${token}/uploads/prepare`, {
+      method: "POST",
+      headers: { ...json, "idempotency-key": "slow-reply" },
+      body: JSON.stringify({ paths: ["Scans"] }),
+    });
+
+  // This try looked for the key, then the first try made the folder.
+  const spy = vi
+    .spyOn(filesService, "createFolder")
+    .mockImplementationOnce(async (input) => {
+      await createFolder(input);
+      throw new FilesError("FOLDER_NAME_CONFLICT");
+    });
+  try {
+    expect((await prepare()).status).toBe(200);
+    // This try found the first try's record before it finished.
+    spy.mockRejectedValueOnce(
+      new StorageMutationConflictError("STORAGE_MUTATION_RECOVERING"),
+    );
+    const busy = await prepare();
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get("retry-after")).not.toBeNull();
+  } finally {
+    spy.mockRestore();
+  }
+
+  const sent = await db.folder.findMany({ where: { parentId: inbox.id } });
+  expect(sent.map(({ name }) => name)).toEqual(["Scans"]);
 });
 
 it("gives a retried start the same upload and holds the link's room once", async () => {

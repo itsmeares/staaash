@@ -240,7 +240,7 @@ const toStagingAllocationError = (error: unknown) => {
   );
 };
 
-/** A retried start: the session the first try made, while it can still take bytes. */
+/** A retried start: the session the first try made, which still holds its space. */
 const replayResumableSession = async (
   earlier: {
     id: string;
@@ -268,7 +268,8 @@ const replayResumableSession = async (
     true,
     now,
   );
-  // That upload already ended. A new upload needs a new key.
+  // It is committing: its client already sent every byte, so this start is no
+  // lost reply's retry.
   if (!session) {
     throw new StorageMutationConflictError("STORAGE_IDEMPOTENCY_KEY_REUSED");
   }

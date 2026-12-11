@@ -774,11 +774,11 @@ describe("UPL-01 PostgreSQL admission control", () => {
       ownerUserId: user.id,
       tmpPath: first.tmpPath,
     });
-    await expect(start("lost-reply")).rejects.toMatchObject({
-      code: "STORAGE_IDEMPOTENCY_KEY_REUSED",
-    });
-    await expect(start("next-try")).resolves.toMatchObject({
-      totalSizeBytes: 60,
+    // A Retry after the first upload ended gets a new session.
+    const next = await start("lost-reply");
+    expect(next.id).not.toBe(first.id);
+    await expect(getUserStorageUsed(user.id)).resolves.toMatchObject({
+      reservedBytes: 60n,
     });
   });
 

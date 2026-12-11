@@ -3,6 +3,7 @@ import type { Readable } from "node:stream";
 
 import { buildSafeRenamedFileName } from "@staaash/config/file-names";
 import { getPrisma } from "@staaash/db/client";
+import { StorageMutationConflictError } from "@staaash/db/storage-mutations";
 
 import { FilesError } from "@/server/files/errors";
 import { filesService } from "@/server/files/service";
@@ -11,6 +12,7 @@ import {
   normalizeFolderName,
 } from "@/server/files/storage-layout";
 import type { FilesActor } from "@/server/files/types";
+import { UploadAdmissionError } from "@/server/uploads/admission";
 import { writeUploadChunk } from "@/server/uploads/chunk-upload";
 import { completeResumableUpload } from "@/server/uploads/complete";
 import {
@@ -58,12 +60,48 @@ const linkKey = (shareId: string, idempotencyKey: string, part: string) =>
     .update(`upload-link:${shareId}:${idempotencyKey}:${part}`)
     .digest("hex");
 
+/** True when this key made the folder, false when another sender has the name. */
+const createFolderAs = async (
+  actor: FilesActor,
+  parentId: string,
+  name: string,
+  idempotencyKey: string,
+): Promise<boolean> => {
+  try {
+    await filesService.createFolder({
+      ...actor,
+      parentId,
+      name,
+      idempotencyKey,
+    });
+    return true;
+  } catch (error) {
+    // The first try is still making it: the visitor's retry asks later.
+    if (
+      error instanceof StorageMutationConflictError &&
+      error.code === "STORAGE_MUTATION_RECOVERING"
+    )
+      throw new UploadAdmissionError("UPLOAD_ADMISSION_BUSY");
+    if (!(error instanceof FilesError && error.code === "FOLDER_NAME_CONFLICT"))
+      throw error;
+  }
+  // The same key's first try made it after this one looked: asking again
+  // gets that folder back from the journal.
+  const madeBySameKey = await getPrisma().storageMutation.findUnique({
+    where: { idempotencyKey },
+    select: { id: true },
+  });
+  return madeBySameKey
+    ? createFolderAs(actor, parentId, name, idempotencyKey)
+    : false;
+};
+
 /**
  * A sent folder never merges into one already there. Each top folder is
  * created here under a free name, so a sender racing another for the same
  * name gets the next one instead of sharing it. Every name tried has its own
  * key, so a retried request gets back the folder the first try made instead
- * of taking the next free name.
+ * of taking the next free name, even while that first try still runs.
  */
 const createTopFolders = async (
   actor: FilesActor,
@@ -80,20 +118,10 @@ const createTopFolders = async (
         keepExtension: false,
       });
       tried.add(name.toLowerCase());
-      try {
-        await filesService.createFolder({
-          ...actor,
-          parentId,
-          name,
-          idempotencyKey: folderKey(`${parentId}/${name.toLowerCase()}`),
-        });
+      const key = folderKey(`${parentId}/${name.toLowerCase()}`);
+      if (await createFolderAs(actor, parentId, name, key)) {
         freeNames.set(top, name);
         break;
-      } catch (error) {
-        if (!(
-          error instanceof FilesError && error.code === "FOLDER_NAME_CONFLICT"
-        ))
-          throw error;
       }
     }
   }

@@ -304,11 +304,13 @@ const createResumableUploadSession = async ({
   folderId,
   file,
   replace,
+  idempotencyKey,
   signal,
 }: {
   folderId: string;
   file: File;
   replace?: ReplaceTarget;
+  idempotencyKey: string;
   signal: AbortSignal;
 }): Promise<ResumableSessionResponse> => {
   const response = await queuedFetch(
@@ -319,9 +321,9 @@ const createResumableUploadSession = async ({
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
-        // Each retry below sends this same key, so a retry after a lost reply
+        // The upload's own key, so a retry or a Retry click after a lost reply
         // gets the first session back instead of reserving the space again.
-        "Idempotency-Key": randomClientId(),
+        "Idempotency-Key": idempotencyKey,
       },
       body: JSON.stringify({
         folderId,
@@ -861,6 +863,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     file: File,
     folderId: string,
     signal: AbortSignal,
+    storageMutationKey: string,
     replace?: ReplaceTarget,
   ) => {
     // A session is created for one choice, so Keep both never resumes a Replace.
@@ -973,6 +976,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
           folderId,
           file,
           replace,
+          idempotencyKey: storageMutationKey,
           signal,
         });
         sessionId = data.id;
@@ -1204,7 +1208,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         small.push(upload);
         continue;
       }
-      const { clientKey, file, replace } = upload;
+      const { clientKey, file, replace, storageMutationKey } = upload;
       uploadAbortControllers.current.get(clientKey)?.abort();
       const controller = new AbortController();
       uploadAbortControllers.current.set(clientKey, controller);
@@ -1213,6 +1217,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         file,
         folderId,
         controller.signal,
+        storageMutationKey,
         replace,
       );
     }

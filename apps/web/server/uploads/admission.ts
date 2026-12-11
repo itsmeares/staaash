@@ -14,8 +14,10 @@ import {
   uploadDiskMarginBytes,
 } from "@/server/uploads/disk-margin";
 import {
+  ACTIVE_UPLOAD_SESSION_STATUSES,
   OPEN_SESSION_LIMITS,
   TERMINAL_BACKLOG_LIMITS,
+  UPLOAD_SESSION_STATUS_COMMITTING,
   UPLOAD_TERMINAL_RETENTION_MS,
 } from "@/server/uploads/session-state";
 
@@ -404,6 +406,18 @@ const assertAdmissionAllowed = async ({
   );
 };
 
+// The same rule as the reserved bytes in readAdmissionStats.
+const holdsSpace = ({
+  status,
+  expiresAt,
+}: {
+  status: string;
+  expiresAt: Date;
+}) =>
+  status === UPLOAD_SESSION_STATUS_COMMITTING ||
+  ((ACTIVE_UPLOAD_SESSION_STATUSES as readonly string[]).includes(status) &&
+    expiresAt > new Date());
+
 export const reserveResumableSession = async ({
   id,
   ownerUserId,
@@ -450,7 +464,14 @@ export const reserveResumableSession = async ({
           },
         })
       : null;
-    if (earlier) return earlier;
+    if (earlier && holdsSpace(earlier)) return earlier;
+    // An ended session holds no space, so a retry after it ended starts anew.
+    if (earlier) {
+      await tx.uploadSession.update({
+        where: { id: earlier.id },
+        data: { idempotencyKey: null },
+      });
+    }
     const stats = await readAdmissionStats(tx, ownerUserId);
     await assertAdmissionAllowed({
       settings,
