@@ -15,6 +15,10 @@
       "types": "./dist/client.d.ts",
       "default": "./dist/client.js"
     },
+    "./database-url": {
+      "types": "./dist/database-url.d.ts",
+      "default": "./dist/database-url.js"
+    },
     "./jobs": {
       "types": "./dist/jobs.d.ts",
       "default": "./dist/jobs.js"

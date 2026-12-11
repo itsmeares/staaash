@@ -7,6 +7,8 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import type { Handler } from "hono";
 import { getCookie } from "hono/cookie";
 
+import { fillDatabaseUrl } from "@staaash/db/database-url";
+
 import { env } from "@/lib/env";
 import { app } from "@/server/http/app";
 import { pageContentSecurityPolicy } from "@/server/http/page-policy";
@@ -14,6 +16,8 @@ import { getShareBaseUrl } from "@/server/request";
 import { SHARE_ACCESS_COOKIE_NAME } from "@/server/sharing/access-cookie";
 import { getSharePageMetadata, toMetaTags } from "@/server/sharing/metadata";
 import { startup } from "@/server/startup";
+
+fillDatabaseUrl(process.env);
 
 // The built app sits next to this file in production. In development Vite
 // serves it and forwards API calls here.

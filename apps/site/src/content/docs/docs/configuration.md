@@ -14,21 +14,21 @@ Staaash has two places for settings:
 The database keeps the password it was made with. Changing `DB_PASSWORD` after the first start stops Staaash from connecting.
 :::
 
-| Setting                                  | What it does                                                                                                                         | Default      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
-| `UPLOAD_LOCATION`                        | The folder on your computer that holds your files.                                                                                   | `./library`  |
-| `DB_DATA_LOCATION`                       | The folder on your computer that holds the database.                                                                                 | `./postgres` |
-| `DB_PASSWORD`                            | The database password. Use letters and numbers only. Change it before the first start. To make one: `openssl rand -hex 24`.          | `change-me`  |
-| `STAAASH_PORT`                           | The port Staaash opens on your computer. See [Change the port](#change-the-port).                                                    | `2113`       |
-| `STAAASH_PUBLIC_URL`                     | The web address people use, such as `https://drive.example.com`. Share links use it. Leave it unset if you only use Staaash at home. | not set      |
-| `STAAASH_VERSION`                        | Which version of Staaash to run. Release files set this to an exact version.                                                         | `latest`     |
-| `STAAASH_USER`                           | The user and group Staaash runs as, such as `1000:1000`. See [Run as your own user](#run-as-your-own-user).                          | root         |
-| `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR` | Turn on HTTPS with the release files. See [Reverse Proxy](/docs/reverse-proxy/).                                                     | not set      |
-| `DB_USERNAME`                            | The database user. Leave it alone.                                                                                                   | `postgres`   |
-| `DB_DATABASE_NAME`                       | The database name. Leave it alone.                                                                                                   | `staaash`    |
-| `SECURE_COOKIES`                         | `true` or `false`. Usually you do not need it. Staaash already uses secure cookies on HTTPS and normal cookies on plain HTTP.        | not set      |
-| `UPLOAD_STAGING_RETENTION_HOURS`         | How many hours a half-finished upload is kept before cleanup. When set, it wins over the admin setting.                              | 2 hours      |
-| `OIDC_*`                                 | Single sign-on with Pocket ID or another OIDC provider. See [Single Sign-On](/docs/single-sign-on/).                                 | not set      |
+| Setting                                  | What it does                                                                                                                                                                                      | Default      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `UPLOAD_LOCATION`                        | The folder on your computer that holds your files.                                                                                                                                                | `./library`  |
+| `DB_DATA_LOCATION`                       | The folder on your computer that holds the database.                                                                                                                                              | `./postgres` |
+| `DB_PASSWORD`                            | The database password. Change it before the first start. To make one: `openssl rand -hex 24`. Put it in single quotes if it has `$`, `#` or a space. Before v2.2.0, use letters and numbers only. | `change-me`  |
+| `STAAASH_PORT`                           | The port Staaash opens on your computer. See [Change the port](#change-the-port).                                                                                                                 | `2113`       |
+| `STAAASH_PUBLIC_URL`                     | The web address people use, such as `https://drive.example.com`. Share links use it. Leave it unset if you only use Staaash at home.                                                              | not set      |
+| `STAAASH_VERSION`                        | Which version of Staaash to run. Release files set this to an exact version.                                                                                                                      | `latest`     |
+| `STAAASH_USER`                           | The user and group Staaash runs as, such as `1000:1000`. See [Run as your own user](#run-as-your-own-user).                                                                                       | root         |
+| `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR` | Turn on HTTPS with the release files. See [Reverse Proxy](/docs/reverse-proxy/).                                                                                                                  | not set      |
+| `DB_USERNAME`                            | The database user. Leave it alone.                                                                                                                                                                | `postgres`   |
+| `DB_DATABASE_NAME`                       | The database name. Leave it alone.                                                                                                                                                                | `staaash`    |
+| `SECURE_COOKIES`                         | `true` or `false`. Usually you do not need it. Staaash already uses secure cookies on HTTPS and normal cookies on plain HTTP.                                                                     | not set      |
+| `UPLOAD_STAGING_RETENTION_HOURS`         | How many hours a half-finished upload is kept before cleanup. When set, it wins over the admin setting.                                                                                           | 2 hours      |
+| `OIDC_*`                                 | Single sign-on with Pocket ID or another OIDC provider. See [Single Sign-On](/docs/single-sign-on/).                                                                                              | not set      |
 
 `DB_USERNAME`, `DB_DATABASE_NAME`, `SECURE_COOKIES` and `UPLOAD_STAGING_RETENTION_HOURS` are under **Advanced** in `example.env`, with a `#` in front. Remove the `#` only if you need one.
 

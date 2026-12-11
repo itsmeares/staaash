@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 
 import { defineConfig } from "prisma/config";
 
+import { fillDatabaseUrl } from "./src/database-url";
+
 if (!process.env.DATABASE_URL) {
   const envFile = resolve(__dirname, "../../.env.local");
   if (existsSync(envFile)) {
@@ -20,6 +22,9 @@ if (!process.env.DATABASE_URL) {
     }
   }
 }
+
+// After .env.local, so a DATABASE_URL there still wins.
+fillDatabaseUrl(process.env);
 
 export default defineConfig({
   datasource: {

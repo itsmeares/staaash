@@ -301,7 +301,8 @@ launch() {
   if [[ "$STAAASH_VERIFY_SHARE" == tailnet ]]; then
     STAAASH_VERIFY_TAILNET_IP="$(tailnet_ip)"
   fi
-  db_password="verifydb$(date +%s)$$"
+  # Symbols an address would choke on; run.env is read by Compose and bash, so no $ or space.
+  db_password="v/db#$(openssl rand -hex 8)?@%41"
   auth_secret="$(openssl rand -hex 24)"
   ready_attempts="${STAAASH_VERIFY_READY_ATTEMPTS:-180}"
   [[ "$ready_attempts" =~ ^[1-9][0-9]*$ ]] || die "STAAASH_VERIFY_READY_ATTEMPTS must be a positive integer"

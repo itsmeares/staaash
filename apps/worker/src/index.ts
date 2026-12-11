@@ -2,6 +2,7 @@ import os from "node:os";
 import { mkdir } from "node:fs/promises";
 
 import { describeStorageAccessError } from "@staaash/config";
+import { fillDatabaseUrl } from "@staaash/db/database-url";
 import {
   markWorkerInstanceStopped,
   registerWorkerInstance,
@@ -32,6 +33,8 @@ import {
   waitForMigrations,
   waitForStorageProtocolReady,
 } from "./startup-readiness.js";
+
+fillDatabaseUrl(process.env);
 
 const storagePaths = getWorkerStoragePaths();
 const workerId = `${os.hostname()}-${process.pid}-${Date.now()}`;

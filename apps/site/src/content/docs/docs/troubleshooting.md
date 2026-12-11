@@ -21,7 +21,7 @@ docker compose logs --tail 100 staaash worker db
 
 ## The database will not start, or Staaash keeps restarting
 
-- `DB_PASSWORD` must use letters and numbers only. A symbol or a space breaks the connection.
+- Before v2.2.0, `DB_PASSWORD` must use letters and numbers only. A `/`, `#` or `?` stops Staaash from starting.
 - The database remembers the password from its first start. If you change `DB_PASSWORD` in `.env` later, the database keeps the old one, and Staaash cannot sign in to it. Put the old password back.
 - Read the last lines of `docker compose logs db` and `docker compose logs staaash`.
 
