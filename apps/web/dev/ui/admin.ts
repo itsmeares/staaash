@@ -56,12 +56,12 @@ export function updateView(state: State): UpdateState {
   const latest =
     state.scenario === "update"
       ? {
-          version: "2.1.0",
-          name: "Sample release",
+          version: "2.2.0",
+          name: "v2.2.0",
           notes:
-            "## Sample release\n\nThis release exists only in the frontend preview.",
+            "Staaash 2.2 keeps older versions of your files for 30 days so a bad save never costs you work, hides private files behind a PIN that stays out of search, Recent and shares, and edits text, Markdown and CSV files right in the browser. Try it in your browser at [demo.staaash.org](https://demo.staaash.org/).\n\n## ⚠️ Upgrade notes\n\n- This release runs 8 database migrations. You cannot go back to an older version without a backup. Back up your database and files together first.\n- `docker-compose.yml` changed. Download the new one from this release and replace your old one.\n- `example.env` has a new setting: `STAAASH_USER`. Your `.env` keeps working without it.\n\n## 🌟 Highlights\n\n- **Version history.** Replacing a file keeps the older version for 30 days. Open it, or bring it back.\n- **Locked folder.** Keep private files behind a PIN. They stay out of search, Recent and shares.\n- **Edit text files.** Edit text, Markdown and CSV files right in the browser.\n- **RAW, HEIC and TIFF photos.** Open camera photos without converting them first.\n- **Upload-only links.** Let anyone send files to a folder without seeing what is in it.\n\n## ✨ New features\n\n- *(files)* Keep older versions of replaced files (#694) by @itsmeares\n- *(files)* Add a Locked folder behind a PIN (#693) by @itsmeares\n- *(files)* Edit text, Markdown and CSV files in the browser (#706) by @itsmeares\n- *(sharing)* Add upload-only links (#728) by @itsmeares\n\n## 🐛 Bug fixes\n\n- *(auth)* Wait after five wrong passwords (#734) by @itsmeares\n- *(install)* Allow any character in the database password (#739) by @itsmeares\n\n## ❤️ Contributors\n\nThank you @itsmeares.",
           publishedAt: timestamp,
-          url: null,
+          url: "https://github.com/itsmeares/staaash/releases/tag/v2.2.0",
         }
       : null;
   return {
