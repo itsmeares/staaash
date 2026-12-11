@@ -286,6 +286,34 @@ describe("media content response", () => {
     expect(await response.text()).toBe("<h1>private</h1>");
   });
 
+  it("shows uploaded JavaScript as text, so a page can never run it", async () => {
+    const fakeHandle = {
+      stat: vi.fn().mockResolvedValue({ size: 9 }),
+      close: vi.fn().mockResolvedValue(undefined),
+      createReadStream: vi.fn(() => Readable.from([Buffer.from("alert(1);")])),
+    };
+    openMock.mockResolvedValueOnce(fakeHandle);
+    getStoragePathMock.mockReturnValueOnce("C:\\temp\\payload.js");
+
+    const { createInlineOriginalContentResponse } =
+      await import("@/server/media/content-response");
+    const response = await createInlineOriginalContentResponse({
+      request: new Request("http://localhost/content"),
+      file: makeFile({
+        name: "payload.js",
+        mimeType: "text/javascript",
+        sizeBytes: 9,
+        viewerKind: "text",
+      }),
+    });
+
+    expect(response.headers.get("content-type")).toBe(
+      "text/plain; charset=utf-8",
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await response.text()).toBe("alert(1);");
+  });
+
   it("streams declared JPEG bytes with a HEIC name without conversion", async () => {
     const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     openMock.mockResolvedValueOnce({

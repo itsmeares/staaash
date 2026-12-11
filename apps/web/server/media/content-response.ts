@@ -1,4 +1,5 @@
 import { contentDisposition } from "@/server/downloads/content-disposition";
+import { servedMimeType } from "@/server/downloads/served-type";
 import { open } from "node:fs/promises";
 
 import { nodeBodyStream } from "@/server/downloads/body-stream";
@@ -136,7 +137,7 @@ const createBaseHeaders = (file: StoredFile): HeadersInit => ({
   "cache-control": "private, max-age=0, must-revalidate",
   etag: versionTag(file),
   "content-disposition": contentDisposition("inline", file.name),
-  "content-type": file.mimeType || "application/octet-stream",
+  "content-type": servedMimeType(file.mimeType),
   "x-content-type-options": "nosniff",
   // HTML or SVG opened straight from this URL must not run scripts on the
   // drive's origin. The viewer shows images with <img>, where they never run.

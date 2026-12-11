@@ -37,6 +37,27 @@ const realChecksum = createHash("sha256")
   .digest("hex");
 
 describe("file downloads", () => {
+  it.each([
+    ["text/javascript", "text/plain; charset=utf-8"],
+    ["Application/X-JavaScript; charset=utf-8", "text/plain; charset=utf-8"],
+    ["text/jscript", "text/plain; charset=utf-8"],
+    ["application/json", "application/json"],
+    ["", "application/octet-stream"],
+  ])(
+    "never labels stored bytes as runnable script: %s",
+    async (stored, sent) => {
+      const response = await createRangeResponseFromPath(
+        new Request("http://localhost/x"),
+        filePath,
+        4 * 1024 * 1024,
+        stored,
+        "big.bin",
+      );
+      expect(response!.headers.get("content-type")).toBe(sent);
+      await response!.body?.cancel();
+    },
+  );
+
   it("streams one range of the file", async () => {
     const response = await download(
       new Request("http://localhost/x", { headers: { range: "bytes=10-19" } }),
