@@ -9,7 +9,15 @@ import { WorkspaceLoading } from "@/src/workspace/workspace-loading";
 function FolderPage() {
   const { folderId } = Route.useParams();
   const { data } = useSuspenseQuery(filesQuery(folderId));
-  return <FilesView {...data} currentPath={`/files/f/${folderId}`} />;
+  // A new key per folder, so the last folder's rows and selection never show
+  // under the new folder's name while it loads.
+  return (
+    <FilesView
+      key={folderId}
+      {...data}
+      currentPath={`/files/f/${folderId}`}
+    />
+  );
 }
 
 export const Route = createFileRoute("/_workspace/files/f/$folderId")({
