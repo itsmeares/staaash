@@ -530,8 +530,13 @@ export function FileList<T extends FileListItem>({
   );
   // One row renderer for list and grid, with every optional part a page can pass.
   // fallow-ignore-next-line complexity
-  const renderItem = (item: T, index: number) => {
+  const renderItem = (item: T, index: number, items: T[]) => {
     const selected = selection.selected.has(item.id);
+    // Neighboring selected rows join into one block, like a music queue.
+    const joinsAbove =
+      selected && selection.selected.has(items[index - 1]?.id ?? "");
+    const joinsBelow =
+      selected && selection.selected.has(items[index + 1]?.id ?? "");
     const disabled = Boolean(item.blocked);
     const sub = typeof item.sub === "function" ? item.sub() : item.sub;
     const actions = disabled ? [] : (getActions?.(item) ?? []);
@@ -621,6 +626,8 @@ export function FileList<T extends FileListItem>({
             "group/item relative min-h-11 cursor-default rounded-lg px-1.5 py-1 text-body outline-none select-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-14",
             !selected && "hover:bg-hover",
             selected && "bg-selected",
+            joinsAbove && "rounded-t-none",
+            joinsBelow && "rounded-b-none",
             (item.dimmed || disabled) && "text-muted-foreground",
             itemClassName?.(item),
           )}
@@ -728,7 +735,7 @@ export function FileList<T extends FileListItem>({
               : (loading?.total ?? items.length) + headerRows
         }
         data-file-list
-        className="relative min-h-40 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="relative min-h-40 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring/60"
         role={hasRows ? "grid" : "region"}
       >
         {view === "list" && head && !isEmpty && columns.length > 0 ? (

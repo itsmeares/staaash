@@ -28,6 +28,9 @@ type RubberBand = {
 };
 
 const LONG_PRESS_MS = 420;
+/** Controls and text fields keep their own mouse behavior. */
+const BAND_BLOCKERS =
+  "button, input, textarea, select, a, label, [role='button'], [contenteditable='true']";
 const NAV_KEYS = new Set([
   "ArrowUp",
   "ArrowDown",
@@ -140,6 +143,39 @@ export function useListSelection({
   const selectedIds = ids.filter((id) => state.selected.has(id));
 
   // ---- Rubber band, desktop only ----
+  const startBand = useCallback(
+    (event: globalThis.MouseEvent, list: HTMLElement) => {
+      event.preventDefault();
+      // Keyboard keeps working after the press; the ring is for Tab users.
+      list.focus({ preventScroll: true, focusVisible: false });
+      const rect = list.getBoundingClientRect();
+      bandStart.current = {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      };
+      if (!event.shiftKey && !event.ctrlKey && !event.metaKey) {
+        select(emptySelection);
+      }
+    },
+    [select],
+  );
+
+  // Like Finder and Drive, a band can start on any empty part of the page
+  // around the list, not only inside the list's own box.
+  useEffect(() => {
+    const list = listRef.current;
+    const pane = list?.closest("main");
+    if (coarse || !list || !pane) return;
+    const onDown = (event: globalThis.MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (event.button !== 0 || list.contains(target)) return;
+      if (target.closest(BAND_BLOCKERS)) return;
+      startBand(event, list);
+    };
+    pane.addEventListener("mousedown", onDown);
+    return () => pane.removeEventListener("mousedown", onDown);
+  }, [coarse, startBand]);
+
   useEffect(() => {
     if (coarse) return;
     const onMove = (event: globalThis.MouseEvent) => {
@@ -225,18 +261,11 @@ export function useListSelection({
       // Portaled menus bubble through React but are not inside the list.
       if (!event.currentTarget.contains(target)) return;
       if (
-        target.closest("[data-list-item], button, input, a, [data-list-head]")
+        target.closest(`[data-list-item], [data-list-head], ${BAND_BLOCKERS}`)
       ) {
         return;
       }
-      event.preventDefault();
-      event.currentTarget.focus({ preventScroll: true });
-      const rect = event.currentTarget.getBoundingClientRect();
-      bandStart.current = {
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top,
-      };
-      if (!event.shiftKey && !event.ctrlKey && !event.metaKey) clear();
+      startBand(event.nativeEvent, event.currentTarget);
     },
     onClick: (event: MouseEvent<HTMLDivElement>) => {
       if (didBand.current) return;
