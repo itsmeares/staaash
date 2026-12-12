@@ -66,6 +66,6 @@ export const statusLine = (state: AppState, withBytes = false) => {
     default:
       return attention
         ? `${attention} item${attention === 1 ? "" : "s"} need${attention === 1 ? "s" : ""} you`
-        : `Up to date · ${status.fileCount.toLocaleString()} files`;
+        : `Up to date · ${status.fileCount.toLocaleString()} file${status.fileCount === 1 ? "" : "s"}`;
   }
 };

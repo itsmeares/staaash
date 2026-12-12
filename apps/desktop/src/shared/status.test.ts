@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
-import { syncDetail, uploadTimeLeft } from "./status";
-import type { EngineStatus } from "./types";
+import { statusLine, syncDetail, uploadTimeLeft } from "./status";
+import type { AppState, EngineStatus } from "./types";
 
 it("shows short estimates and hides them when there is no transfer speed", () => {
   expect(uploadTimeLeft(19, 1)).toBe("~19 sec left");
@@ -23,4 +23,14 @@ it("says how much is left and how many folders are not checked yet", () => {
   expect(detail(0, 1)).toBe("checking 1 more folder");
   expect(detail(2048, 0)).toBe("2 KB left");
   expect(detail(0, 0)).toBe("");
+});
+
+it("counts synced files in words", () => {
+  const line = (fileCount: number) =>
+    statusLine({
+      signedIn: true,
+      status: { state: "idle", conflicts: [], issues: [], fileCount },
+    } as unknown as AppState);
+  expect(line(1)).toBe("Up to date · 1 file");
+  expect(line(1200)).toBe("Up to date · 1,200 files");
 });
