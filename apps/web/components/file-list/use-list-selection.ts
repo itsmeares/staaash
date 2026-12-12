@@ -163,17 +163,20 @@ export function useListSelection({
   // Like Finder and Drive, a band can start on any empty part of the page
   // around the list, not only inside the list's own box.
   useEffect(() => {
-    const list = listRef.current;
-    const pane = list?.closest("main");
-    if (coarse || !list || !pane) return;
+    if (coarse) return;
     const onDown = (event: globalThis.MouseEvent) => {
+      // Read the list per press: some pages swap the list element.
+      const list = listRef.current;
+      const pane = list?.closest("main");
       const target = event.target as HTMLElement;
-      if (event.button !== 0 || list.contains(target)) return;
-      if (target.closest(BAND_BLOCKERS)) return;
+      if (event.button !== 0 || !list || !pane?.contains(target)) return;
+      if (list.contains(target) || target.closest(BAND_BLOCKERS)) return;
+      // A page with several lists (Shared) has no single owner for the gaps.
+      if (pane.querySelectorAll("[data-file-list]").length !== 1) return;
       startBand(event, list);
     };
-    pane.addEventListener("mousedown", onDown);
-    return () => pane.removeEventListener("mousedown", onDown);
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
   }, [coarse, startBand]);
 
   useEffect(() => {
