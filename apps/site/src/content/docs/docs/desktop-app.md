@@ -97,6 +97,6 @@ On Windows and Linux, the app downloads new versions by itself. It installs one 
 In the app's settings, under **Updates**:
 
 - **Check now** looks for a new version right away.
-- **Channel** picks which releases to follow. **Automatic** follows release candidates only while you run one, so a test version moves back to stable releases once the stable one is out. **Stable** never offers release candidates. **Release candidates** always offers them.
+- **Channel** picks which releases to follow. **Automatic** follows release candidates while you run one or your server does, so a test version moves back to stable releases once the stable one is out. **Stable** never offers release candidates. **Release candidates** always offers them.
 
 If the app will not connect, check the address and read [Troubleshooting](/docs/troubleshooting/).
