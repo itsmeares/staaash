@@ -69,7 +69,10 @@ const drive = async () => {
       origin: "http://localhost:3000",
     });
   const fromDevice = (path: string, body: unknown) =>
-    post(path, body, { authorization: `Bearer ${device}` });
+    post(path, body, {
+      authorization: `Bearer ${device}`,
+      "x-staaash-client": "2.2.0",
+    });
   const ticketFor = async (fileId: string) =>
     fromBrowser("/api/desktop/open-ticket", { fileId });
   return { user, root, file, fromBrowser, fromDevice, ticketFor };

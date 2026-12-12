@@ -18,7 +18,13 @@ import type {
 import { clampFilesAtOnce } from "../shared/files-at-once";
 import { OPEN_FILES_PAIR } from "../shared/types";
 import type { Api } from "./api";
-import { ApiError, SignedOutError, createApi, fetchVersion } from "./api";
+import {
+  ApiError,
+  AppTooOldError,
+  SignedOutError,
+  createApi,
+  fetchVersion,
+} from "./api";
 import type { LocalEntry } from "./local";
 import { localPath, sameStat, statLocal } from "./local";
 import { folderSizes } from "./folder-sizes";
@@ -629,6 +635,9 @@ export class SyncEngine {
           }, controller.signal);
         } catch (error) {
           if (error instanceof SignedOutError) return this.signOut();
+          // A paused app runs no passes, so only this request hears it.
+          if (error instanceof AppTooOldError)
+            this.deps.emit({ type: "app-too-old" });
         }
         this.liveConnected = false;
         if (controller.signal.aborted) return;
@@ -930,7 +939,12 @@ export class SyncEngine {
             full,
           });
         } catch (error) {
-          if (error instanceof SignedOutError || this.stopped) throw error;
+          if (
+            error instanceof SignedOutError ||
+            error instanceof AppTooOldError ||
+            this.stopped
+          )
+            throw error;
           // Ended on purpose by a pause or a settings change: not a failure.
           if (stop.signal.aborted) continue;
           await this.recordFailure(`sync folder ${pair.id}`, error);
@@ -994,6 +1008,8 @@ export class SyncEngine {
       if (!this.failure) this.lastSyncAt = Date.now();
     } catch (error) {
       if (error instanceof SignedOutError) this.signOut();
+      else if (error instanceof AppTooOldError)
+        this.deps.emit({ type: "app-too-old" });
       else if (!this.stopped) {
         await this.recordFailure("reading server changes", error);
       }

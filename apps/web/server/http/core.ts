@@ -39,6 +39,25 @@ const bearerToken = (request: Request) => {
 
 export const MCP_PATH = "/mcp";
 
+/**
+ * The oldest desktop app this server still speaks to. Older apps read a move
+ * into Locked as a delete, and a backup folder uploads the file again.
+ */
+export const MIN_CLIENT_VERSION = "2.2.0";
+const CLIENT_VERSION_HEADER = "x-staaash-client";
+
+const release = (version: string) =>
+  /^(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number) ?? null;
+
+/** A candidate counts as its release, as the desktop app counts it. */
+const isSupportedClient = (version: string | undefined) => {
+  const have = release(version ?? "");
+  const need = release(MIN_CLIENT_VERSION);
+  if (!have || !need) return false;
+  const differs = have.findIndex((part, index) => part !== need[index]);
+  return differs === -1 || have[differs] > need[differs];
+};
+
 /** Where an API key works at all. Anywhere else a key counts as no sign-in. */
 const KEY_ROUTES =
   /^\/(?:mcp$|api\/(?:files|uploads|shares|search|sync)(?:\/|$))/;
@@ -167,6 +186,21 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
     throw new AuthError("NOT_SIGNED_IN");
   }
   if (session.key) assertKeyAllowed(session.key, c.req);
+  // An app checks the minimum only when it starts, so one left running
+  // through a server update is turned away here. Apps before 2.2.0 send no
+  // version at all.
+  if (
+    session.deviceName &&
+    !session.key &&
+    bearerToken(c.req.raw) &&
+    !isSupportedClient(c.req.header(CLIENT_VERSION_HEADER))
+  ) {
+    throw httpError(
+      426,
+      "APP_TOO_OLD",
+      `This server needs Staaash for desktop ${MIN_CLIENT_VERSION} or newer. Quit and reopen the app to update it.`,
+    );
+  }
   c.set("session", session);
   await next();
 });

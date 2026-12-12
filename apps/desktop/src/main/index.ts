@@ -300,6 +300,16 @@ const startEngine = () => {
             send({ type: "trashed", requestId: event.requestId, error }),
           );
         return;
+      case "app-too-old":
+        void serial(async () => {
+          if (engine !== child || versionProblem || !settings.serverUrl) return;
+          if (await checkVersions(settings.serverUrl))
+            notify(
+              "Update Staaash",
+              "Your server needs a newer version of this app. Open Staaash to update it.",
+            );
+        });
+        return;
       case "signed-out":
         // A stale engine's sign-out must not end the account that replaced it.
         void serial(async () => {

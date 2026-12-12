@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { shell } from "electron";
 
+import { deviceHeaders } from "../engine/api";
+
 const TIMEOUT_MS = 10 * 60_000;
 
 // The shared theme colours; this page cannot load the app's stylesheet.
@@ -88,7 +90,7 @@ export const signInWithBrowser = async (
 export const webSessionUrl = async (serverUrl: string, token: string) => {
   const response = await fetch(
     new URL("/api/auth/device/web-session", serverUrl),
-    { method: "POST", headers: { authorization: `Bearer ${token}` } },
+    { method: "POST", headers: deviceHeaders(token) },
   );
   if (!response.ok)
     throw new Error(`Could not open Staaash (${response.status}).`);
@@ -101,7 +103,7 @@ export const webSessionUrl = async (serverUrl: string, token: string) => {
 export const signOutDevice = async (serverUrl: string, token: string) => {
   await fetch(new URL("/api/auth/sign-out", serverUrl), {
     method: "POST",
-    headers: { authorization: `Bearer ${token}` },
+    headers: deviceHeaders(token),
     signal: AbortSignal.timeout(10_000),
   }).catch(() => {});
 };

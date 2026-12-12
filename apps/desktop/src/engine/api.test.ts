@@ -2,7 +2,8 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { expect, it } from "vite-plus/test";
 
-import { ApiError, createApi } from "./api";
+import { version } from "../../package.json";
+import { ApiError, AppTooOldError, createApi } from "./api";
 
 it("keeps the server's upload limit message and exact byte details", async () => {
   const refusal = {
@@ -262,6 +263,28 @@ it("reports a background folder change that failed as the server's error", async
       code: "REVISION_MISMATCH",
       message: "The folder changed meanwhile.",
     });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+it("tells the server its version and stops when the server needs a newer app", async () => {
+  const seen: (string | undefined)[] = [];
+  const server = createServer((request, response) => {
+    seen.push(request.headers["x-staaash-client"] as string | undefined);
+    response.writeHead(426, { "content-type": "application/json" });
+    response.end(JSON.stringify({ code: "APP_TOO_OLD", error: "Too old." }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No port");
+    const api = createApi(`http://127.0.0.1:${address.port}`, "fake-token");
+    await expect(api.changes("0")).rejects.toBeInstanceOf(AppTooOldError);
+    expect(seen).toEqual([version]);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

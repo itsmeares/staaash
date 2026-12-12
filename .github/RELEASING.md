@@ -30,6 +30,10 @@ The workflow globally queues releases and performs:
 
 The first release using this path may therefore be `v1.1.0`; no package files need to be edited in advance.
 
+## Desktop app minimum
+
+`MIN_CLIENT_VERSION` in `apps/web/server/http/core.ts` is the oldest desktop app the server syncs with. Older apps get `426 APP_TOO_OLD` on every request. Before a candidate that raises it, run the last stable desktop app against the new server twice: left running while the server updates, and started after it. The running app must stop syncing. After a restart it must show the update screen, and its button must get the new version.
+
 ## Release notes
 
 The workflow writes the notes from the merged pull requests since the previous release. A candidate compares with the release just before it, and a stable release compares with the previous stable release. Each PR title becomes one line, so write titles for people running Staaash.
