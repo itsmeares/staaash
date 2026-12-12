@@ -45,7 +45,7 @@ const ModelViewer = lazy(() => import("@/src/model-viewer"));
 const GcodeViewer = lazy(() => import("@/src/gcode-viewer"));
 
 /** A button in the phone viewer's bottom bar. */
-export type ViewerAction = {
+type ViewerAction = {
   label: string;
   icon: ReactNode;
   onClick: () => void;
@@ -119,12 +119,13 @@ export type ViewerFile = {
 };
 
 // A control inside the viewer, like the text find field, already used the
-// key, or arrow keys are moving through text rather than to the next file.
+// key, or arrow keys are moving through text or a slider rather than to the
+// next file.
 const keyUsedInside = (event: KeyboardEvent) =>
   event.defaultPrevented ||
   (event.key !== "Escape" &&
     event.target instanceof Element &&
-    event.target.closest("[data-text-viewer]") !== null);
+    event.target.closest("[data-text-viewer], input") !== null);
 
 const noSubscription = () => () => {};
 
