@@ -3,6 +3,91 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import { middleCut } from "./list-model";
 
+type Measured = {
+  name: string;
+  lines: 1 | 3;
+  box: HTMLSpanElement;
+  shown: HTMLSpanElement;
+  probe: HTMLSpanElement;
+  sample: Text;
+  show: (text: string) => void;
+};
+
+const measured = new Map<Element, Measured>();
+let watcher: ResizeObserver | undefined;
+
+// Reads only, so every name on the page shares one layout.
+const fitsAsShown = ({ name, lines, shown }: Measured) => {
+  if (shown.textContent !== name) return false;
+  // Linux allows line feeds in names; the search counts them as lines.
+  if (name.includes("\n")) return false;
+  if (lines === 3) return shown.scrollHeight <= shown.clientHeight;
+  // The box grows to the name's width when it has room, so compare the
+  // text's exact width; scrollWidth rounds a slight overflow away.
+  const text = document.createRange();
+  text.selectNodeContents(shown);
+  return (
+    text.getBoundingClientRect().width <= shown.getBoundingClientRect().width
+  );
+};
+
+// Candidates go through one text node's data. Replacing the probe's children
+// instead makes the browser restyle much of the page before each read.
+const findCut = ({ name, lines, probe, sample }: Measured) => {
+  sample.data = "M";
+  // scrollHeight rounds, so count lines instead of comparing heights.
+  const line = probe.scrollHeight;
+  const text = middleCut(name, (candidate) => {
+    sample.data = candidate;
+    return Math.round(probe.scrollHeight / line) <= lines;
+  });
+  sample.data = "";
+  return text;
+};
+
+/**
+ * Every name checks whether it fits before any name writes a candidate, so
+ * a page of names that fit costs one layout instead of several per name.
+ * Names that need a cut look for it on the next frame: the cut shows after
+ * the first paint either way, so searching now only delays that paint.
+ */
+const fitAll = (names: Iterable<Measured | undefined>) => {
+  const onScreen = [...names].filter(
+    (entry): entry is Measured => !!entry && entry.box.clientWidth > 0,
+  );
+  const tooLong = new Set(onScreen.filter((entry) => !fitsAsShown(entry)));
+  for (const entry of onScreen) {
+    if (!tooLong.has(entry)) entry.show(entry.name);
+  }
+  if (tooLong.size === 0) return;
+  requestAnimationFrame(() => {
+    for (const entry of tooLong) {
+      // Skip names that unmounted or changed since.
+      if (measured.get(entry.box) === entry) entry.show(findCut(entry));
+    }
+  });
+};
+
+// One observer for all names. Observing a box reports its size once, which
+// measures a name when it mounts or changes.
+const watch = (entry: Measured) => {
+  if (!watcher) {
+    watcher = new ResizeObserver((changes) =>
+      fitAll(changes.map((change) => measured.get(change.target))),
+    );
+    document.fonts.addEventListener("loadingdone", () =>
+      fitAll(measured.values()),
+    );
+  }
+  measured.set(entry.box, entry);
+  watcher.observe(entry.box);
+};
+
+const unwatch = (box: Element) => {
+  measured.delete(box);
+  watcher?.unobserve(box);
+};
+
 /** Name that keeps its end visible when cut short, on one line or up to three. */
 export function MiddleName({
   name,
@@ -14,46 +99,32 @@ export function MiddleName({
   className?: string;
 }) {
   const box = useRef<HTMLSpanElement>(null);
+  const shown = useRef<HTMLSpanElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   // Keyed by name, so a renamed item never shows the old name's cut.
   const [cut, setCut] = useState({ name, text: name });
   const display = cut.name === name ? cut.text : name;
 
   useLayoutEffect(() => {
+    if (!box.current || !shown.current || !probe.current) return;
+    const sample = probe.current.appendChild(document.createTextNode(""));
     const container = box.current;
-    const measure = probe.current;
-    if (!container || !measure) return;
-
-    // Candidates go through one text node's data. Replacing the probe's
-    // children instead makes the browser restyle much of the page before each
-    // read, which stalls it when hundreds of names mount together.
-    const sample = measure.appendChild(document.createTextNode(""));
-    let frame = 0;
-    let active = true;
-    const update = () => {
-      if (!active || container.clientWidth === 0) return;
-      sample.data = "M";
-      // scrollHeight rounds, so count lines instead of comparing heights.
-      const line = measure.scrollHeight;
-      const text = middleCut(name, (candidate) => {
-        sample.data = candidate;
-        return Math.round(measure.scrollHeight / line) <= lines;
-      });
-      sample.data = "";
-      setCut({ name, text });
-    };
-    const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(update);
-    };
-    const observer = new ResizeObserver(schedule);
-    observer.observe(container);
-    void document.fonts.ready.then(schedule);
-    schedule();
+    watch({
+      name,
+      lines,
+      box: container,
+      shown: shown.current,
+      probe: probe.current,
+      sample,
+      show: (text) =>
+        setCut((current) =>
+          current.name === name && current.text === text
+            ? current
+            : { name, text },
+        ),
+    });
     return () => {
-      active = false;
-      cancelAnimationFrame(frame);
-      observer.disconnect();
+      unwatch(container);
       sample.remove();
     };
   }, [name, lines]);
@@ -76,6 +147,7 @@ export function MiddleName({
       {cutShort ? <span className="sr-only">{name}</span> : null}
       {/* Pre keeps a space at the cut, which nowrap would drop. */}
       <span
+        ref={shown}
         aria-hidden={cutShort || undefined}
         className={cn(
           "[grid-area:1/1]",
