@@ -40,7 +40,7 @@ Locked is not in v2.1.
 
 When something you sync goes into [Locked](/docs/using-the-drive/#locked) on the drive, two-way and download-only folders treat it as deleted and move the computer's copy to your computer's trash. An upload-only folder keeps its copy and never uploads it again.
 
-A v2.2.0 server needs desktop app v2.2.0 or newer. An older app stops syncing and asks you to update, because it would upload a file you moved into Locked back into **Files**.
+A v2.2.0 server needs desktop app v2.2.0 or newer, because an older app would upload a file you moved into Locked back into **Files**. An older app stops syncing right away and asks you to update the next time it opens. If its update button does nothing, download the app from the [releases page](https://github.com/itsmeares/staaash/releases).
 
 Under **Files to skip** you can leave out names you do not want to sync, one per line. `*` matches any text and `?` one character. System files such as `.DS_Store` and `Thumbs.db` are always skipped.
 

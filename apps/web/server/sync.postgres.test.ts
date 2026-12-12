@@ -651,7 +651,10 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
     {},
   );
   expect(device.session.deviceName).toBe("Laptop");
-  const bearer = { authorization: `Bearer ${device.sessionToken}` };
+  const bearer = {
+    authorization: `Bearer ${device.sessionToken}`,
+    "x-staaash-client": "2.2.0",
+  };
   const cursor = await currentStorageChangeCursor(db);
 
   // A cross-site Origin does not matter for a header token.

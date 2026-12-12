@@ -203,7 +203,9 @@ export type EngineEvent =
   | { type: "trash"; requestId: number; path: string }
   /** Null when the engine failed to answer. */
   | { type: "answer"; requestId: number; answer: EngineAnswer | null }
-  | { type: "signed-out" };
+  | { type: "signed-out" }
+  /** The server turned this app away; it may have been updated while we ran. */
+  | { type: "app-too-old" };
 
 export type OpenAnswer = { path: string } | { error: string };
 

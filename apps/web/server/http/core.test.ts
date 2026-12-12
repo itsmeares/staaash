@@ -152,6 +152,7 @@ describe("API keys", () => {
     path: string,
     token: string,
     via: "header" | "cookie" = "header",
+    client: string | null = "2.2.0",
   ) =>
     app.request(
       new Request(`http://localhost:3000${path}`, {
@@ -161,6 +162,7 @@ describe("API keys", () => {
           ...(via === "header"
             ? { authorization: `Bearer ${token}` }
             : { cookie: `${SESSION_COOKIE_NAME}=${token}` }),
+          ...(client ? { "x-staaash-client": client } : {}),
         },
       }),
     );
@@ -227,6 +229,38 @@ describe("API keys", () => {
     expect(await codeOf(response)).toBe("DEVICE_REQUIRED");
     expect(
       (await call("GET", "/api/sync/device-only", "device-token")).status,
+    ).toBe(200);
+  });
+
+  it.each([null, "2.1.0", "2.1.9", "garbage"])(
+    "turns away a desktop app that reports %s",
+    async (client) => {
+      const response = await call(
+        "GET",
+        "/api/files/item",
+        "device-token",
+        "header",
+        client,
+      );
+      expect(response.status).toBe(426);
+      expect(await codeOf(response)).toBe("APP_TOO_OLD");
+    },
+  );
+
+  it.each(["2.2.0", "2.2.0-rc.2", "2.10.0", "3.0.0"])(
+    "lets a desktop app on %s sync",
+    async (client) => {
+      expect(
+        (await call("GET", "/api/files/item", "device-token", "header", client))
+          .status,
+      ).toBe(200);
+    },
+  );
+
+  it("never asks keys for an app version", async () => {
+    expect(
+      (await call("GET", "/api/files/item", "stsh_script", "header", null))
+        .status,
     ).toBe(200);
   });
 

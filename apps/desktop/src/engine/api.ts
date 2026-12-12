@@ -6,10 +6,28 @@ import { ApiError, read } from "@/lib/api";
 import type { FolderOperationResponse } from "@/server/files/types";
 import type { AppType } from "@/server/http/app";
 
+import { version } from "../../package.json";
+
 export { ApiError };
 
 /** The device token stopped working: signed out from the web app, or revoked. */
 export class SignedOutError extends Error {}
+
+/** The server needs a newer app; it says so with 426. */
+export class AppTooOldError extends Error {}
+
+/** What every request signed in as this device sends. */
+export const deviceHeaders = (token: string) => ({
+  authorization: `Bearer ${token}`,
+  // The server turns away apps older than it supports, even mid-run.
+  "x-staaash-client": version,
+});
+
+const refusal = (response: Response) => {
+  if (response.status === 401) return new SignedOutError("Signed out.");
+  if (response.status === 426) return new AppTooOldError("App too old.");
+  return null;
+};
 
 const RETRIES = 5;
 const SLOW_CHUNK_MS = 8000;
@@ -51,7 +69,8 @@ const retryingFetch = async (
       failed = error;
     }
     if (response && response.status !== 503) {
-      if (response.status === 401) throw new SignedOutError("Signed out.");
+      const refused = refusal(response);
+      if (refused) throw refused;
       return response;
     }
     if (response && attempt >= RETRIES) return response;
@@ -114,7 +133,7 @@ export const createApi = (
   signal?: AbortSignal,
   note?: Note,
 ) => {
-  const headers = { authorization: `Bearer ${token}` };
+  const headers = deviceHeaders(token);
   const send = (
     input: RequestInfo | URL,
     init?: RequestInit,
@@ -138,7 +157,8 @@ export const createApi = (
     makeBody?: () => ReadableStream<Uint8Array>,
   ) => {
     const merged = new Headers(init.headers);
-    merged.set("authorization", headers.authorization);
+    for (const [name, value] of Object.entries(headers))
+      merged.set(name, value);
     return send(
       new URL(path, serverUrl),
       {
@@ -449,7 +469,8 @@ export const createApi = (
         headers: { ...headers, accept: "text/event-stream" },
         signal,
       });
-      if (response.status === 401) throw new SignedOutError("Signed out.");
+      const refused = refusal(response);
+      if (refused) throw refused;
       if (!response.ok || !response.body) {
         throw new ApiError(response.status, "Live updates are unavailable.");
       }

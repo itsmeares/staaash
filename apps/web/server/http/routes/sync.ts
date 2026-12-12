@@ -18,6 +18,7 @@ import {
   actorOf,
   errorResponses,
   httpError,
+  MIN_CLIENT_VERSION,
   requireUser,
   router,
   sessionToken,
@@ -25,11 +26,6 @@ import {
 } from "@/server/http/core";
 import { FileMutationSchema, json, jsonBody } from "@/server/http/schemas";
 
-/**
- * The oldest desktop app this server still speaks to. Older apps read a move
- * into Locked as a delete, and a backup folder uploads the file again.
- */
-const MIN_CLIENT_VERSION = "2.2.0";
 const HEARTBEAT_MS = 25_000;
 
 const Cursor = z
