@@ -235,6 +235,8 @@ export type AppState = {
   settings: Settings;
   signedIn: boolean;
   avatarUrl: string | null;
+  /** Null until the server answered, and while offline at start. */
+  serverVersion: string | null;
   status: EngineStatus | null;
   /** The server and this app cannot work together until one is updated. */
   versionProblem: {

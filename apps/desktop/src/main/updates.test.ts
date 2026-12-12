@@ -22,9 +22,10 @@ const updater = vi.hoisted(() => {
   };
 });
 
+const openExternal = vi.hoisted(() => vi.fn());
 vi.mock("electron", () => ({
   app: { isPackaged: true, getVersion: () => "2.0.0-rc.8" },
-  shell: { openExternal: vi.fn() },
+  shell: { openExternal },
 }));
 vi.mock("electron-updater", () => ({ default: { autoUpdater: updater } }));
 
@@ -209,4 +210,20 @@ it("reports where the AppImage went when an update saved it under a new name", (
   updater.emit("appimage-filename-updated", "/apps/Staaash-2.0.0.AppImage");
 
   expect(moved).toHaveBeenCalledWith("/apps/Staaash-2.0.0.AppImage");
+});
+
+it("before an update is downloaded, the button opens its release page", async () => {
+  setPlatform("linux");
+  const updates = startUpdates(vi.fn(), false);
+  updater.emit("update-available", { version: "2.2.0" });
+
+  await updates.install();
+  expect(openExternal).toHaveBeenLastCalledWith(
+    "https://github.com/itsmeares/staaash/releases/tag/v2.2.0",
+  );
+  expect(updater.quitAndInstall).not.toHaveBeenCalled();
+
+  updater.emit("update-downloaded", { version: "2.2.0" });
+  await updates.install();
+  expect(updater.quitAndInstall).toHaveBeenCalledOnce();
 });

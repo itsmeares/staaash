@@ -29,6 +29,8 @@ export const startUpdates = (
   const manual = process.platform === "darwin";
   let includeCandidates = releaseCandidates;
   let latest: string | null = null;
+  const openReleasePage = () =>
+    shell.openExternal(latest ? `${RELEASES}/tag/v${latest}` : RELEASES);
   /** Leaving candidates drops a candidate already found, so the channel wins. */
   const dropCandidate = () => {
     if (!latest?.includes("-")) return;
@@ -68,11 +70,7 @@ export const startUpdates = (
     void check();
     setInterval(check, CHECK_MS);
     return {
-      install: async () => {
-        await shell.openExternal(
-          latest ? `${RELEASES}/tag/v${latest}` : RELEASES,
-        );
-      },
+      install: openReleasePage,
       check,
       setReleaseCandidates: (on: boolean) => {
         includeCandidates = on;
@@ -123,7 +121,12 @@ export const startUpdates = (
   void check();
   setInterval(check, CHECK_MS);
   return {
-    install: async () => autoUpdater.quitAndInstall(),
+    // Before a download is ready there is nothing to install, so the page
+    // gives the new version now instead of a button that does nothing.
+    install: async () =>
+      downloaded && !unwanted(downloaded)
+        ? autoUpdater.quitAndInstall()
+        : openReleasePage(),
     check,
     setReleaseCandidates: (on: boolean) => {
       includeCandidates = on;
