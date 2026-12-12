@@ -429,7 +429,12 @@ function CheckMark({ selected }: { selected: boolean }) {
   );
 }
 
-type OpenMoreMenu = (id: string, button: HTMLElement) => void;
+/** `edge` picks the item to focus first when an arrow key opens the menu. */
+type OpenMoreMenu = (
+  id: string,
+  button: HTMLElement,
+  edge?: "first" | "last",
+) => void;
 
 /** Opens the list's shared menu next to this button, or the phone sheet. */
 function MoreActions({
@@ -463,7 +468,11 @@ function MoreActions({
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         event.preventDefault();
         event.stopPropagation();
-        menu.current?.(id, event.currentTarget);
+        menu.current?.(
+          id,
+          event.currentTarget,
+          event.key === "ArrowDown" ? "first" : "last",
+        );
       }}
     >
       <MoreHorizontal aria-hidden />
@@ -485,10 +494,12 @@ function SharedMoreMenu({
   const [target, setTarget] = useState<{
     id: string;
     button: HTMLElement;
+    edge?: "first" | "last";
   } | null>(null);
   const [open, setOpen] = useState(false);
-  useImperativeHandle(ref, () => (id, button) => {
-    setTarget({ id, button });
+  const popup = useRef<HTMLDivElement>(null);
+  useImperativeHandle(ref, () => (id, button, edge) => {
+    setTarget({ id, button, edge });
     setOpen(true);
   });
   useEffect(() => {
@@ -501,6 +512,16 @@ function SharedMoreMenu({
       onOpenChange={(next) => {
         if (!next) setOpen(false);
       }}
+      onOpenChangeComplete={(opened) => {
+        if (!opened || !target?.edge) return;
+        const items = popup.current?.querySelectorAll<HTMLElement>(
+          "[role=menuitem]:not([aria-disabled=true])",
+        );
+        (target.edge === "first"
+          ? items?.[0]
+          : items?.[items.length - 1]
+        )?.focus();
+      }}
     >
       <MenuPopup
         align="end"
@@ -508,6 +529,7 @@ function SharedMoreMenu({
         // Named like the "…" button that opened it, for screen readers.
         aria-label={target?.button.ariaLabel ?? undefined}
         className="min-w-56"
+        ref={popup}
         // Back to "…", unless an action already moved focus, like Rename.
         finalFocus={() => {
           const active = document.activeElement;
