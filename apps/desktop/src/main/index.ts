@@ -1143,11 +1143,7 @@ const registerIpc = () => {
         await setStartAtLogin(patch.startAtLogin);
       if (patch.updateChannel !== undefined)
         updates?.setReleaseCandidates(
-          wantsCandidates(
-            patch.updateChannel,
-            app.getVersion(),
-            serverVersion,
-          ),
+          wantsCandidates(patch.updateChannel, app.getVersion(), serverVersion),
         );
     }),
   );
