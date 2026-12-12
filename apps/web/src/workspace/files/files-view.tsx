@@ -139,7 +139,7 @@ import {
 import { canEditText } from "@/src/text-editing";
 import { openOnComputer } from "../open-on-computer";
 import { isLeavingForTrash, useMoveToTrash } from "../trash-moves";
-import { useTransferContext } from "../transfer-context";
+import { useTransferContext, useUploads } from "../transfer-context";
 import { useCoarsePointer } from "../use-coarse-pointer";
 import { LockButton, LockedTabs } from "../locked/locked-header";
 import { useKeepLockedOpenWhileUploading } from "../locked/locked-client";
@@ -258,6 +258,9 @@ const nameInListing = (
       )?.name;
 
 /** A file keeps the time it was last changed on the uploader's computer. */
+const sameKeys = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((key, index) => key === b[index]);
+
 const modifiedAt = (item: {
   updatedAt: string;
   clientModifiedAt?: string | null;
@@ -292,11 +295,12 @@ export function FilesView({
   const isCoarsePointer = useCoarsePointer();
 
   // ---- Transfer context (upload + download state lives in WorkspaceProvider) ----
-  const { uploadingFiles, beginUpload, handleDownload, registerFileInput } =
+  const { beginUpload, handleDownload, registerFileInput } =
     useTransferContext();
-  useKeepLockedOpenWhileUploading(
-    locked && uploadingFiles.some((upload) => upload.status === "uploading"),
+  const uploading = useUploads((uploads) =>
+    uploads.some((upload) => upload.status === "uploading"),
   );
+  useKeepLockedOpenWhileUploading(locked && uploading);
   const { now, timeZone } = useTime();
   const [view, setView] = useViewMode("files");
   const details = useDetailsPanel();
@@ -2222,11 +2226,17 @@ export function FilesView({
 
   const selectedItems = allItems.filter((item) => selectedIds.has(item.id));
   // Files on their way into this folder show before they land.
-  const uploadsHere = uploadingFiles.filter(
-    (upload) =>
-      upload.status === "uploading" &&
-      upload.folderId === listing.currentFolder.id &&
-      !upload.name.includes("/"),
+  const uploadsHere = useUploads(
+    (uploads) =>
+      uploads
+        .filter(
+          (upload) =>
+            upload.status === "uploading" &&
+            upload.folderId === listing.currentFolder.id &&
+            !upload.name.includes("/"),
+        )
+        .map((upload) => upload.clientKey),
+    sameKeys,
   );
 
   // ---------------------------------------------------------------------------

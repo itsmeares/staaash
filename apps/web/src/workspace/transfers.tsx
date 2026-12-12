@@ -20,6 +20,7 @@ import { cn } from "@staaash/ui/utils";
 import {
   formatEta,
   useTransferContext,
+  useUploads,
   type DownloadProgressState,
   type UploadingFile,
 } from "./transfer-context";
@@ -660,8 +661,8 @@ function useUnfinishedUploads(uploads: UploadingFile[]) {
 export function Transfers() {
   const desktop = useDesktopDownloads();
   const downloads = summarizeDownloads(desktop.downloads);
-  const { uploadingFiles, activeDownload, dismissUpload, retryUpload } =
-    useTransferContext();
+  const { activeDownload, dismissUpload, retryUpload } = useTransferContext();
+  const uploadingFiles = useUploads((uploads) => uploads);
   const phone = useMediaQuery("(max-width: 39.99rem)");
   const justDone = useFinishedUploads(uploadingFiles);
   useReadyArchive();
@@ -760,15 +761,15 @@ export function Transfers() {
  * out of sight. Finished files show up as the folder's own.
  */
 export function uploadCells(
-  uploads: UploadingFile[],
+  clientKeys: string[],
   view: "list" | "grid",
 ): ReactNode[] {
-  const waiting = uploads.length - SENDING_ROWS;
+  const waiting = clientKeys.length - SENDING_ROWS;
   return [
-    ...uploads
+    ...clientKeys
       .slice(0, SENDING_ROWS)
-      .map((upload) => (
-        <UploadingRow key={upload.clientKey} upload={upload} view={view} />
+      .map((clientKey) => (
+        <UploadingRow clientKey={clientKey} key={clientKey} view={view} />
       )),
     ...(waiting > 0
       ? [<WaitingUploads count={waiting} key="waiting" view={view} />]
@@ -806,14 +807,21 @@ function WaitingUploads({
   );
 }
 
-/** A file on its way into the open folder, shown before it lands. */
+/**
+ * A file on its way into the open folder, shown before it lands. It reads its
+ * own progress, so the folder around it does not draw again on every tick.
+ */
 function UploadingRow({
-  upload,
+  clientKey,
   view,
 }: {
-  upload: UploadingFile;
+  clientKey: string;
   view: "list" | "grid";
 }) {
+  const upload = useUploads((uploads) =>
+    uploads.find((candidate) => candidate.clientKey === clientKey),
+  );
+  if (!upload) return null;
   const note = uploadNote(upload);
   if (view === "grid") {
     return (
