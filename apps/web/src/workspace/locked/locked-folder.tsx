@@ -11,5 +11,6 @@ export function LockedFolder({
   currentPath: string;
 }) {
   const { data } = useSuspenseQuery(lockedFilesQuery(folderId));
-  return <FilesView {...data} currentPath={currentPath} />;
+  // See the files folder route: one fresh view per folder.
+  return <FilesView key={folderId} {...data} currentPath={currentPath} />;
 }
