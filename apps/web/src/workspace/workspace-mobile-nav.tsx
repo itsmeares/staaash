@@ -154,7 +154,7 @@ export function WorkspaceMobileNav({
                     variant="ghost"
                     onClick={() => setOpen(false)}
                   >
-                    <ItemIcon item={pin} />
+                    <ItemIcon className="-mx-[3px]" item={pin} />
                     <span className="truncate">{pin.name}</span>
                   </Button>
                 ))}

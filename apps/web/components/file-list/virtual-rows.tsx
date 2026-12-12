@@ -11,7 +11,8 @@ import {
 
 const layouts = {
   list: "grid",
-  grid: "grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-2",
+  // Phones keep two cards a row even when 10.5rem would fit only one.
+  grid: "grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,calc(50%-4px)),1fr))] gap-2",
   tiles: "grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2",
 };
 const layoutFor = (grid: boolean, tiles: boolean) =>
@@ -22,7 +23,10 @@ const GAP = 8;
 /** Columns the auto-fill grid makes at this width; one for a list. */
 const columnsFor = (width: number, grid: boolean, tiles: boolean) =>
   grid
-    ? Math.max(1, Math.floor((width + GAP) / ((tiles ? 112 : 168) + GAP)))
+    ? Math.max(
+        tiles ? 1 : 2,
+        Math.floor((width + GAP) / ((tiles ? 112 : 168) + GAP)),
+      )
     : 1;
 
 const rowHeight = (
