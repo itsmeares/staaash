@@ -191,3 +191,61 @@ it("finds 3D files and G-code by name for the type filter and the viewer", async
     viewable.sort(),
   );
 });
+
+it("finds config and data files by name for the type filter and the viewer", async () => {
+  const db = getPrisma();
+  const user = await db.user.create({
+    data: {
+      email: `${randomUUID()}@types.test`,
+      storageId: randomUUID(),
+      passwordHash: "fake",
+    },
+  });
+  const folder = await db.folder.create({
+    data: { ownerUserId: user.id, name: "Files", isFilesRoot: true },
+  });
+  const entries = [
+    ["app.cfg", "application/octet-stream"],
+    ["data.json", "application/json"],
+    ["feed.xml", "application/xml"],
+    ["Settings.INI", ""],
+    ["icon.xml", "image/svg+xml"],
+    ["setup.exe", "application/octet-stream"],
+  ] as const;
+  const names = new Map<string, string>();
+  for (const [name, mimeType] of entries) {
+    const file = await db.file.create({
+      data: {
+        ownerUserId: user.id,
+        folderId: folder.id,
+        originalName: name,
+        mimeType,
+        storageKey: `${user.storageId}/${name}`,
+        sizeBytes: 10n,
+      },
+    });
+    names.set(file.id, name);
+  }
+  const list = async (query: object) =>
+    (
+      await getListWindow({
+        userId: user.id,
+        scope: "folder",
+        folderId: folder.id,
+        query: { sort: "name", limit: 100, ...query },
+      })
+    ).items
+      .map((item) => names.get(item.id)!)
+      .sort();
+  const text = entries
+    .filter(([name, mimeType]) => resolveViewerKind(mimeType, name) === "text")
+    .map(([name]) => name);
+
+  expect(text.sort()).toEqual(
+    ["Settings.INI", "app.cfg", "data.json", "feed.xml"].sort(),
+  );
+  expect(await list({ filter: "text" })).toEqual(text);
+  expect(await list({ filesOnly: true, viewerOnly: true })).toEqual(
+    [...text, "icon.xml"].sort(),
+  );
+});
