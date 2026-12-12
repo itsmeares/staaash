@@ -46,6 +46,7 @@ export async function showDesktop(page: Page) {
         appVersion: "2.0.0",
         signedIn: true,
         avatarUrl: null,
+        serverVersion: "2.0.0",
         versionProblem: null,
         update: null,
         settings: {
