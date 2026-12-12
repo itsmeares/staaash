@@ -325,7 +325,7 @@ export function WorkspaceSearch() {
             aria-controls={listId}
             aria-expanded={showPanel}
             autoComplete="off"
-            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body text-foreground outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:appearance-none"
             id="workspace-search"
             name="q"
             ref={inputRef}
