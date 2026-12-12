@@ -1,4 +1,3 @@
-import { FileText, Folder } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { submitStorageMutationPost } from "@/src/storage-mutation-submit";
@@ -12,6 +11,7 @@ import {
   DrawerTitle,
 } from "@staaash/ui/components/drawer";
 import { Input } from "@staaash/ui/components/input";
+import { NameField } from "@/components/file-list/name-field";
 
 export type NewItemKind = "folder" | "text" | "markdown";
 
@@ -85,7 +85,10 @@ function useCreateItem({ kind, parentId, onDone }: NewItemProps) {
 }
 
 /** Selects the name without its extension, so typing keeps ".md". */
-const selectName = (input: HTMLInputElement, kind: NewItemKind) => {
+const selectName = (
+  input: HTMLInputElement | HTMLTextAreaElement,
+  kind: NewItemKind,
+) => {
   const dot = input.value.lastIndexOf(".");
   input.focus();
   if (kind === "folder" || dot <= 0) input.select();
@@ -93,36 +96,40 @@ const selectName = (input: HTMLInputElement, kind: NewItemKind) => {
 };
 
 /**
- * A new folder or text file named in place, at the top of the list. Enter
- * makes it, Esc drops it; nothing exists on the server before Enter.
+ * A new folder or text file named in place, at the top of the list, drawn
+ * like the items around it. Enter makes it, Esc drops it; nothing exists on
+ * the server before Enter.
  */
-export function NewItemRow({
-  view,
-  ...props
-}: NewItemProps & { view: "list" | "grid" }) {
+export const newItemDraft = (props: NewItemProps) => ({
+  item: {
+    id: "new-item",
+    kind: props.kind === "folder" ? ("folder" as const) : ("file" as const),
+    name: KINDS[props.kind].name,
+  },
+  name: <NewItemField key={props.kind} {...props} />,
+});
+
+function NewItemField(props: NewItemProps) {
   const { create, error, pending } = useCreateItem(props);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const { name: defaultName, title } = KINDS[props.kind];
-  const Icon = props.kind === "folder" ? Folder : FileText;
 
   useEffect(() => {
     if (inputRef.current) selectName(inputRef.current, props.kind);
   }, [props.kind]);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     event.stopPropagation();
     if (event.key === "Enter") void create(event.currentTarget.value);
     if (event.key === "Escape") props.onDone(null);
   };
-  const field = (
-    <span className="grid min-w-0 flex-1 gap-1">
-      <Input
+  return (
+    <>
+      <NameField
         ref={inputRef}
         aria-label={`${title} name`}
         defaultValue={defaultName}
         disabled={pending}
-        key={props.kind}
-        size="sm"
         onBlur={(event) => {
           const value = event.currentTarget.value.trim();
           if (!value || value === defaultName) props.onDone(null);
@@ -134,24 +141,7 @@ export function NewItemRow({
           {error}
         </span>
       ) : null}
-    </span>
-  );
-
-  if (view === "grid") {
-    return (
-      <div className="grid min-w-0 grid-cols-1 gap-1.5 rounded-xl border border-primary/45 bg-primary/9 p-1.5">
-        <div className="grid aspect-4/3 place-items-center rounded-lg bg-hover text-muted-foreground">
-          <Icon aria-hidden className="size-10" strokeWidth={1.4} />
-        </div>
-        {field}
-      </div>
-    );
-  }
-  return (
-    <div className="flex min-h-11 items-center gap-2.5 rounded-lg bg-selected px-1.5 py-1">
-      <Icon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-      {field}
-    </div>
+    </>
   );
 }
 

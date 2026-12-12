@@ -43,7 +43,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@staaash/ui/components/empty";
-import { Input } from "@staaash/ui/components/input";
+import { NameField } from "@/components/file-list/name-field";
 import { ViewToggle } from "@/components/view-toggle";
 import { TypeFilter } from "@/components/file-list/type-filter";
 import {
@@ -131,7 +131,7 @@ import { showMoveFailure } from "./move-notifications";
 import { FolderColorPicker } from "@/components/file-list/folder-color-picker";
 import {
   asNewItemKind,
-  NewItemRow,
+  newItemDraft,
   NewItemSheet,
   type NewItemKind,
   type NewItemResult,
@@ -2316,20 +2316,16 @@ export function FilesView({
 
           <FileList
             loading={continuous}
-            leading={[
-              ...(newItem && !isCoarsePointer
-                ? [
-                    <NewItemRow
-                      key="new-item"
-                      kind={newItem}
-                      parentId={listing.currentFolder.id}
-                      view={view}
-                      onDone={finishNewItem}
-                    />,
-                  ]
-                : []),
-              ...uploadCells(uploadsHere, view),
-            ]}
+            draft={
+              newItem && !isCoarsePointer
+                ? newItemDraft({
+                    kind: newItem,
+                    parentId: listing.currentFolder.id,
+                    onDone: finishNewItem,
+                  })
+                : undefined
+            }
+            leading={uploadCells(uploadsHere, view)}
             coarse={isCoarsePointer}
             columns={columns}
             empty={
@@ -2400,11 +2396,9 @@ export function FilesView({
             label={`${listing.currentFolder.name} files`}
             renderName={(item) =>
               renamingId === item.id ? (
-                <Input
+                <NameField
                   autoFocus
                   aria-label={`Rename ${item.name}`}
-                  className="w-full"
-                  size="sm"
                   value={renameValue}
                   onBlur={() => void submitRename(item.id, item.kind)}
                   onChange={(event) => setRenameValue(event.target.value)}
