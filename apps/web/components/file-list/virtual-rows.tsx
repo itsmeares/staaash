@@ -10,7 +10,7 @@ import {
 } from "react";
 
 const layouts = {
-  list: "grid gap-px",
+  list: "grid",
   grid: "grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-2",
   tiles: "grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2",
 };
@@ -64,7 +64,7 @@ function VirtualRows<T extends { id: string }>({
   grid: boolean;
   tiles: boolean;
   leading: ReactNode[];
-  renderItem: (item: T, index: number) => ReactNode;
+  renderItem: (item: T, index: number, items: T[]) => ReactNode;
   browse?: (id: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -77,7 +77,7 @@ function VirtualRows<T extends { id: string }>({
   // are mounted only near the screen like items, however many there are.
   const leadingCells = leading.length;
   const cells = leadingCells + items.length;
-  const gap = grid ? GAP : 1;
+  const gap = grid ? GAP : 0;
   // A row is keyed by its first cell, so a row that a change above moves
   // keeps its measured height and its watched element.
   const getItemKey = useCallback(
@@ -174,7 +174,9 @@ function VirtualRows<T extends { id: string }>({
                 cell % columns === 0 ? virtualizer.measureElement : undefined
               }
             >
-              {index < 0 ? leading[cell] : renderItem(items[index]!, index)}
+              {index < 0
+                ? leading[cell]
+                : renderItem(items[index]!, index, items)}
             </div>
           );
         })}
@@ -199,7 +201,7 @@ export function VirtualSection<T extends { id: string }>({
   view: "list" | "grid";
   tiles: boolean;
   leading: ReactNode[];
-  renderItem: (item: T, index: number) => ReactNode;
+  renderItem: (item: T, index: number, items: T[]) => ReactNode;
   browse?: (id: string) => void;
 }) {
   return (
@@ -209,7 +211,7 @@ export function VirtualSection<T extends { id: string }>({
           <span role="columnheader">{label}</span>
         </div>
       ) : null}
-      <div className={view === "grid" ? "grid gap-2 pt-2" : "grid gap-px pt-1"}>
+      <div className="grid">
         {virtual && items.length + leading.length > 0 ? (
           <VirtualRows
             browse={browse}
