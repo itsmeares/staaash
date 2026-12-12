@@ -1,5 +1,9 @@
 appId: org.staaash.desktop
 productName: Staaash
+# Names the Linux package and the Windows install and update folders. The
+# workspace stays "desktop" because the repo root is already "staaash".
+extraMetadata:
+  name: staaash
 copyright: Staaash contributors
 directories:
   output: release
@@ -48,6 +52,7 @@ nsis:
   # Pinned so a later appId change keeps upgrading existing installs in place.
   guid: 2b25d318-9f3c-5dad-88c2-c1e20f4c59e4
   buildUniversalInstaller: false
+  include: resources/installer.nsh
   oneClick: true
   perMachine: false
 linux:
@@ -62,11 +67,17 @@ linux:
   maintainer: Staaash <itsmeares@users.noreply.github.com>
   synopsis: Sync files with your Staaash drive
 # The AppImage reads the file from extraFiles. DEB and RPM need it under /usr.
+# Before 2.2 the package was named "desktop". Replacing it lets apt, dnf and
+# the in-app updater move existing installs to "staaash".
 deb:
   fpm:
+    - --conflicts=desktop
+    - --replaces=desktop
     - resources/org.staaash.desktop.metainfo.xml=/usr/share/metainfo/org.staaash.desktop.metainfo.xml
 rpm:
   fpm:
+    - --replaces=desktop
+    - --rpm-posttrans=resources/rpm-posttrans.sh
     - resources/org.staaash.desktop.metainfo.xml=/usr/share/metainfo/org.staaash.desktop.metainfo.xml
 toolsets:
   # The static runtime needs no libfuse2, which new distributions dropped.
