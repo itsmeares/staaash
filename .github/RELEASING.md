@@ -50,7 +50,7 @@ Lines are sorted by area and end with the PR number and its author. Performance 
 
 The notes end with 📥 Downloads and ❤️ Contributors. Desktop installers build after the server release is published, so their links work only after those builds finish. Check the desktop workflow and its attached assets before sharing the release.
 
-After publication, replace the summary comment under the heading. A feature release or its candidate gets 2 or 3 sentences: what it brings, then who should update or what a candidate is for, in a paragraph of its own. The update window shows only the first sentence, cut to 2 lines, so it must stand alone. A patch release needs one sentence.
+After publication, replace the summary comment under the heading. A feature release or its candidate gets 2 or 3 sentences: what it brings, then who should update or what a candidate is for, in a paragraph of its own. The update window shows only the first sentence, cut to 2 lines, so it must stand alone. Keep that sentence on one line: the window reads the first line of the notes and stops at a line break. A patch release needs one sentence.
 
 A feature release also gets `## 🌟 Highlights` where the notes say so, and its first candidate gets one after ⚠️ Upgrade notes: one `- **Title.** What it does.` line per big feature. The update window lists the bold titles, up to 5. A stable release can add a picture under each line. Add any upgrade step the script cannot see to ⚠️ Upgrade notes. The app shows these notes in its update dialog without the heading, folded Dependencies and Maintenance lists, and HTML.
 

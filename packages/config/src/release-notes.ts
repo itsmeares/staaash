@@ -231,7 +231,7 @@ export const renderReleaseNotes = ({
   const out = [
     `# 🚀 Staaash ${tag.slice(1)}`,
     "",
-    "<!-- Write 2 or 3 sentences: what this release brings, then who should update. The update window shows only the first one. A patch release needs one. -->",
+    "<!-- Write 2 or 3 sentences: what this release brings, then, in its own paragraph, who should update or what a candidate is for. The update window shows only the first sentence, so keep it on one line. A patch release needs one. -->",
     "",
   ];
   if (upgrade.length > 0)
