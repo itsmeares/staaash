@@ -12,11 +12,7 @@ function FolderPage() {
   // A new key per folder, so the last folder's rows and selection never show
   // under the new folder's name while it loads.
   return (
-    <FilesView
-      key={folderId}
-      {...data}
-      currentPath={`/files/f/${folderId}`}
-    />
+    <FilesView key={folderId} {...data} currentPath={`/files/f/${folderId}`} />
   );
 }
 
