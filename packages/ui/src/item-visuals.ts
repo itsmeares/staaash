@@ -99,6 +99,7 @@ export function getItemVisual(
   if (mime.startsWith("audio/")) return fileVisuals.audio;
   if (mime.includes("pdf")) return fileVisuals.pdf;
   if (
+    viewerKind === "text" ||
     mime.startsWith("text/") ||
     mime.includes("typescript") ||
     mime.includes("json") ||

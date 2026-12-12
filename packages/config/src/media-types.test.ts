@@ -53,13 +53,28 @@ describe("HEIC recognition", () => {
   it("preserves declared viewer types and rejects active SVG thumbnails", () => {
     expect(resolveViewerKind("application/pdf", "photo.heic")).toBe("pdf");
     expect(resolveViewerKind("text/plain", "photo.heic")).toBe("text");
-    expect(
-      resolveViewerKind("application/octet-stream", "notes.txt"),
-    ).toBeNull();
     expect(resolveViewerKind("application/octet-stream", "heic")).toBeNull();
     expect(
       canHaveThumbnail(" IMAGE/SVG+XML; charset=utf-8 ", "photo.svg"),
     ).toBe(false);
+  });
+
+  it.each([
+    ["app.cfg", "application/octet-stream"],
+    ["Settings.INI", ""],
+    ["data.json", "application/json"],
+    ["feed.xml", "application/xml"],
+    ["compose.yml", "application/x-yaml"],
+    [".env", ""],
+    ["notes.txt", "application/octet-stream"],
+  ])("opens %s as text by its name", (name, mimeType) => {
+    expect(resolveViewerKind(mimeType, name)).toBe("text");
+  });
+
+  it("keeps a declared viewer type over a text name", () => {
+    expect(resolveViewerKind("image/svg+xml", "icon.xml")).toBe("image");
+    expect(resolveViewerKind("application/pdf", "report.txt")).toBe("pdf");
+    expect(resolveViewerKind("application/octet-stream", "app.exe")).toBeNull();
   });
 
   it.each(["image/jpeg", "image/png", "image/svg+xml", "application/pdf"])(

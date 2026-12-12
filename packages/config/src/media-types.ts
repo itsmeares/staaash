@@ -170,6 +170,11 @@ export const MODEL_NAME_PATTERN = "[.](stl|3mf|obj|glb)$";
 export const GCODE_NAME_PATTERN = "[.]gcode$";
 const modelNamePattern = new RegExp(MODEL_NAME_PATTERN, "i");
 const gcodeNamePattern = new RegExp(GCODE_NAME_PATTERN, "i");
+// Plain-text files that browsers label application/* or send with no type.
+// Known by name, so files uploaded before this list open too.
+export const TEXT_NAME_PATTERN =
+  "[.](cfg|conf|csv|env|ini|json|log|md|properties|toml|txt|xml|yaml|yml)$";
+const textNamePattern = new RegExp(TEXT_NAME_PATTERN, "i");
 
 /** G-code opens on the picture the slicer saved in it, which is also its card picture. */
 export const isGcodeFile = (fileName: string) =>
@@ -193,6 +198,7 @@ export const resolveViewerKind = (
     }
   }
 
+  if (fileName && textNamePattern.test(fileName)) return "text";
   if (fileName && photoPreviewSource({ mimeType: normalized, name: fileName }))
     return "image";
 

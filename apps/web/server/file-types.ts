@@ -5,6 +5,7 @@ import {
   RAW_NAME_PATTERN,
   TIFF_NAME_PATTERN,
   MODEL_NAME_PATTERN,
+  TEXT_NAME_PATTERN,
   VIEWER_MIME_PREFIXES,
 } from "@staaash/config/media-types";
 
@@ -12,7 +13,7 @@ const viewerMimePattern = `^(${VIEWER_MIME_PREFIXES.map(([prefix]) => prefix).jo
 
 /**
  * Matches the viewer's recognition without rewriting stored metadata: 3D
- * files and G-code by name, the rest by MIME type first.
+ * files and G-code by name, the rest by MIME type first, then by name.
  */
 export const fileMimeTypeSql = (mime: Prisma.Sql, name: Prisma.Sql) => {
   const normalized = Prisma.sql`btrim(split_part(lower(${mime}), ';', 1))`;
@@ -20,6 +21,7 @@ export const fileMimeTypeSql = (mime: Prisma.Sql, name: Prisma.Sql) => {
     WHEN lower(${name}) ~ ${MODEL_NAME_PATTERN} THEN 'model/' || substring(lower(${name}) from ${MODEL_NAME_PATTERN})
     WHEN lower(${name}) ~ ${GCODE_NAME_PATTERN} THEN 'text/x-gcode'
     WHEN ${normalized} ~ ${viewerMimePattern} THEN ${normalized}
+    WHEN lower(${name}) ~ ${TEXT_NAME_PATTERN} THEN 'text/plain'
     WHEN lower(${name}) ~ ${RAW_NAME_PATTERN} THEN 'image/x-dcraw'
     WHEN lower(${name}) ~ ${HEIC_NAME_PATTERN} THEN 'image/heic'
     WHEN lower(${name}) ~ ${TIFF_NAME_PATTERN} THEN 'image/tiff'

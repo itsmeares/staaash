@@ -9,7 +9,9 @@ describe("file type presentation", () => {
     ["photo.heif", "", "image"],
     ["photo.bin", " IMAGE/HEIC; charset=binary ", "image"],
     ["photo.heic", "application/pdf", "pdf"],
-    ["notes.txt", "application/octet-stream", "file"],
+    ["notes.txt", "application/octet-stream", "text"],
+    ["app.cfg", "", "text"],
+    ["setup.exe", "application/octet-stream", "file"],
   ] as const)(
     "uses the same icon and filter for %s",
     (name, mimeType, kind) => {
@@ -18,8 +20,8 @@ describe("file type presentation", () => {
       expect(filterWorkspaceItems([item], "image")).toEqual(
         kind === "image" ? [item] : [],
       );
-      if (kind === "pdf")
-        expect(filterWorkspaceItems([item], "pdf")).toEqual([item]);
+      if (kind === "pdf" || kind === "text")
+        expect(filterWorkspaceItems([item], kind)).toEqual([item]);
     },
   );
 

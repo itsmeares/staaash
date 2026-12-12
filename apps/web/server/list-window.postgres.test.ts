@@ -150,7 +150,11 @@ it("hydrates only the requested favorite and activity window, including trash in
   // A file with no viewer links to the real download route.
   await db.file.update({
     where: { id: newest.id },
-    data: { mimeType: "application/octet-stream", deletedAt: null },
+    data: {
+      originalName: "setup.exe",
+      mimeType: "application/octet-stream",
+      deletedAt: null,
+    },
   });
   const [opaque] = (await getRetrievalPage(user.id, "recent", { limit: 1 }))
     .items;
