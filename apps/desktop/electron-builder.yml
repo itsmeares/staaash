@@ -73,6 +73,7 @@ deb:
   fpm:
     - --conflicts=desktop
     - --replaces=desktop
+    - --before-install=resources/deb-preinst.sh
     - resources/org.staaash.desktop.metainfo.xml=/usr/share/metainfo/org.staaash.desktop.metainfo.xml
 rpm:
   fpm:
