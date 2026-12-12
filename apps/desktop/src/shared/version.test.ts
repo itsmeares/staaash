@@ -34,9 +34,15 @@ describe("newestRelease", () => {
 
 describe("wantsCandidates", () => {
   it("follows the installed version on Automatic", () => {
-    expect(wantsCandidates("auto", "2.0.0-rc.9")).toBe(true);
-    expect(wantsCandidates("auto", "2.0.0")).toBe(false);
-    expect(wantsCandidates("rc", "2.0.0")).toBe(true);
-    expect(wantsCandidates("stable", "2.1.0-rc.1")).toBe(false);
+    expect(wantsCandidates("auto", "2.0.0-rc.9", null)).toBe(true);
+    expect(wantsCandidates("auto", "2.0.0", null)).toBe(false);
+    expect(wantsCandidates("auto", "2.0.0", "2.0.0")).toBe(false);
+    expect(wantsCandidates("rc", "2.0.0", null)).toBe(true);
+    expect(wantsCandidates("stable", "2.1.0-rc.1", null)).toBe(false);
+  });
+
+  it("follows a server on a candidate, so a stable app can meet its minimum", () => {
+    expect(wantsCandidates("auto", "2.1.0", "2.2.0-rc.1")).toBe(true);
+    expect(wantsCandidates("stable", "2.1.0", "2.2.0-rc.1")).toBe(false);
   });
 });

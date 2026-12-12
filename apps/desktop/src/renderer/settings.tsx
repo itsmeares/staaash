@@ -479,9 +479,13 @@ const CHANNELS: Record<UpdateChannel, string> = {
   rc: "Release candidates",
 };
 
-const channelDescription = (channel: UpdateChannel, appVersion: string) => {
+const channelDescription = (
+  channel: UpdateChannel,
+  appVersion: string,
+  serverVersion: string | null,
+) => {
   if (channel === "auto")
-    return `Now on ${wantsCandidates(channel, appVersion) ? "release candidates" : "stable"}.`;
+    return `Now on ${wantsCandidates(channel, appVersion, serverVersion) ? "release candidates" : "stable"}.`;
   if (channel === "rc")
     return "New versions before their release. They can have bugs.";
   return undefined;
@@ -754,6 +758,7 @@ export function SettingsPage({ state }: { state: AppState }) {
           description={channelDescription(
             settings.updateChannel,
             state.appVersion,
+            state.serverVersion,
           )}
           label="Channel"
         >

@@ -91,6 +91,7 @@ let profileRequest: {
 } | null = null;
 let status: EngineStatus | null = null;
 let versionProblem: AppState["versionProblem"] = null;
+let serverVersion: string | null = null;
 let update: UpdateState | null = null;
 let engine: UtilityProcess | null = null;
 let quitting = false;
@@ -146,6 +147,7 @@ const state = (): AppState => ({
   settings,
   signedIn: Boolean(token && settings.serverUrl),
   avatarUrl,
+  serverVersion,
   status,
   versionProblem,
   update,
@@ -551,6 +553,7 @@ const resetAccount = async (
   token = null;
   status = null;
   versionProblem = null;
+  serverVersion = null;
   await saveToken(null);
   startEngine();
   return saved?.filesRootId ?? null;
@@ -572,6 +575,7 @@ const signedOut = async (message: string | null, kept?: number | null) => {
 const checkVersions = async (serverUrl: string) => {
   try {
     const versions = await fetchVersion(serverUrl);
+    serverVersion = versions.version;
     // A development build carries the repository version, not a release one.
     versionProblem =
       app.isPackaged && newer(versions.minClientVersion, app.getVersion())
@@ -581,6 +585,11 @@ const checkVersions = async (serverUrl: string) => {
             needed: versions.minClientVersion,
           }
         : null;
+    // Checks now, not in up to 6 hours, so an app the server turns away
+    // has its update ready soon.
+    updates?.setReleaseCandidates(
+      wantsCandidates(settings.updateChannel, app.getVersion(), serverVersion),
+    );
   } catch (error) {
     const status = (error as { status?: number }).status;
     // Servers from before sync have no /api/version.
@@ -1134,7 +1143,7 @@ const registerIpc = () => {
         await setStartAtLogin(patch.startAtLogin);
       if (patch.updateChannel !== undefined)
         updates?.setReleaseCandidates(
-          wantsCandidates(patch.updateChannel, app.getVersion()),
+          wantsCandidates(patch.updateChannel, app.getVersion(), serverVersion),
         );
     }),
   );
@@ -1242,7 +1251,7 @@ void app.whenReady().then(async () => {
       publish();
       tray?.rebuild();
     },
-    wantsCandidates(settings.updateChannel, app.getVersion()),
+    wantsCandidates(settings.updateChannel, app.getVersion(), serverVersion),
     pointLinuxEntriesAt,
   );
   powerMonitor.on("resume", () => send({ type: "sync-now" }));
