@@ -9,23 +9,28 @@ const toDate = (value: DateInput) =>
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const dayKeyFormatters = new Map<string, Intl.DateTimeFormat>();
-const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-const shortDateFormatters = new Map<string, Intl.DateTimeFormat>();
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** One cached formatter per locale and options. */
+function formatter(options: Intl.DateTimeFormatOptions, locale = "en-GB") {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let cached = formatters.get(key);
+  if (!cached) {
+    cached = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, cached);
+  }
+  return cached;
+}
 
 // Days since 1970-01-01 for the calendar date `date` falls on in `timeZone`.
 function zonedDayNumber(date: Date, timeZone: string) {
-  let formatter = dayKeyFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-CA", {
-      day: "2-digit",
-      month: "2-digit",
-      timeZone,
-      year: "numeric",
-    });
-    dayKeyFormatters.set(timeZone, formatter);
-  }
-  const [year, month, day] = formatter.format(date).split("-").map(Number);
+  const [year, month, day] = formatter(
+    { day: "2-digit", month: "2-digit", timeZone, year: "numeric" },
+    "en-CA",
+  )
+    .format(date)
+    .split("-")
+    .map(Number);
   return Date.UTC(year, month - 1, day) / DAY_MS;
 }
 
@@ -40,85 +45,68 @@ export function calendarDaysUntil(
   );
 }
 
+/**
+ * "29 Oct" or "29 Oct 2026": day first, then a three-letter English month.
+ * Built from parts because `en-GB` writes September as "Sept".
+ */
+function dayFirst(value: DateInput, timeZone: string, withYear: boolean) {
+  const parts = formatter(
+    {
+      day: "numeric",
+      month: "short",
+      year: withYear ? "numeric" : undefined,
+      timeZone,
+    },
+    "en",
+  ).formatToParts(toDate(value));
+  const part = (type: string) =>
+    parts.find((entry) => entry.type === type)?.value;
+  return [part("day"), part("month"), part("year")].filter(Boolean).join(" ");
+}
+
+/** "29 Oct 2026, 14:05", with the time on the person's clock. */
 export function formatDateTime(
   value: DateInput,
   timeZone: string,
   clock: string = "24h",
 ) {
-  const key = `${timeZone}|${clock}`;
-  let formatter = dateTimeFormatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-GB", {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone,
-      hour12: clock === "12h",
-    });
-    dateTimeFormatters.set(key, formatter);
-  }
-  return formatter.format(toDate(value));
+  return `${formatDate(value, timeZone)}, ${formatClock(value, timeZone, clock)}`;
 }
 
-function formatShortDate(value: DateInput, timeZone: string) {
-  let formatter = shortDateFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en", {
-      day: "numeric",
-      month: "short",
-      timeZone,
-    });
-    shortDateFormatters.set(timeZone, formatter);
-  }
-  return formatter.format(toDate(value));
+/** "29 Oct" this year, "29 Oct 2025" in another year. */
+function formatShortDate(value: DateInput, now: Date, timeZone: string) {
+  const year = (at: DateInput) =>
+    formatter({ year: "numeric", timeZone }).format(toDate(at));
+  return dayFirst(value, timeZone, year(value) !== year(now));
 }
-
-const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /** "25 Feb 2027": a day that may fall in another year. */
 export function formatDate(value: DateInput, timeZone: string) {
-  let formatter = dateFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-GB", {
-      dateStyle: "medium",
-      timeZone,
-    });
-    dateFormatters.set(timeZone, formatter);
-  }
-  return formatter.format(toDate(value));
+  return dayFirst(value, timeZone, true);
 }
-
-const dayMonthFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /** "11 Oct": a day in this or a recent year, for "Expired 11 Oct". */
 export function formatDayMonth(value: DateInput, timeZone: string) {
-  let formatter = dayMonthFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-GB", {
-      day: "numeric",
-      month: "short",
-      timeZone,
-    });
-    dayMonthFormatters.set(timeZone, formatter);
-  }
-  return formatter.format(toDate(value));
+  return dayFirst(value, timeZone, false);
 }
 
-const clockFormatters = new Map<string, Intl.DateTimeFormat>();
+/** "10:51" (or "10:51 am"): the time of day, for lists grouped by day. */
+export function formatClock(value: DateInput, timeZone: string, clock = "24h") {
+  return formatter({
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: clock === "12h",
+    timeZone,
+  }).format(toDate(value));
+}
 
-/** "10:51" (or "10:51 AM"): the time of day, for lists grouped by day. */
-function formatClock(value: DateInput, timeZone: string, clock = "24h") {
-  const key = `${timeZone}|${clock}`;
-  let formatter = clockFormatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: clock === "12h",
-      timeZone,
-    });
-    clockFormatters.set(key, formatter);
-  }
-  return formatter.format(toDate(value));
+/** The hour of day, 0 to 23, that `value` falls on in `timeZone`. */
+export function zonedHour(value: DateInput, timeZone: string) {
+  return Number(
+    formatter({ hour: "numeric", hourCycle: "h23", timeZone }).format(
+      toDate(value),
+    ),
+  );
 }
 
 /** The time within this week's day groups, the date further back. */
@@ -130,7 +118,7 @@ export function formatGroupedTime(
 ) {
   return getDateGroup(value, now, timeZone).rank < 7
     ? formatClock(value, timeZone, clock)
-    : formatShortDate(value, timeZone);
+    : formatShortDate(value, now, timeZone);
 }
 
 const plural = (count: number, unit: string) =>
@@ -170,24 +158,15 @@ export function formatRelativeTime(
   if (diffDays === 1) return "Yesterday";
   if (diffDays < 7) return `${diffDays} days ago`;
 
-  return formatShortDate(date, timeZone);
+  return formatShortDate(date, now, timeZone);
 }
-
-const monthFormatters = new Map<string, Intl.DateTimeFormat>();
 
 // The weekday, month and year `date` falls on in `timeZone`.
 function zonedParts(date: Date, timeZone: string) {
-  let formatter = monthFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en", {
-      month: "long",
-      weekday: "long",
-      year: "numeric",
-      timeZone,
-    });
-    monthFormatters.set(timeZone, formatter);
-  }
-  const parts = formatter.formatToParts(date);
+  const parts = formatter(
+    { month: "long", weekday: "long", year: "numeric", timeZone },
+    "en",
+  ).formatToParts(date);
   const part = (type: string) =>
     parts.find((entry) => entry.type === type)?.value ?? "";
   return {

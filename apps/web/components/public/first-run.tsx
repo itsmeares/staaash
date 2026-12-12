@@ -10,6 +10,7 @@ import { TimeZonePicker } from "@/components/time-zone-picker";
 import { startPath } from "@/lib/start-page";
 import { applyTheme } from "@/lib/theme";
 import { cn } from "@staaash/ui/utils";
+import { formatClock } from "@/lib/time";
 
 import { EntryBackground } from "./entry-background";
 import styles from "./first-run.module.css";
@@ -93,11 +94,7 @@ function Clock({ zone }: { zone: string }) {
       className={cn(styles.clock, styles.readable)}
       suppressHydrationWarning
     >
-      {new Intl.DateTimeFormat("en-GB", {
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: zone,
-      }).format(now)}
+      {formatClock(now, zone)}
     </span>
   );
 }
