@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, rmdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { app } from "electron";
@@ -89,6 +89,24 @@ export const installLinuxMenuEntry = async () => {
   );
   await mkdir(path.dirname(menuEntry), { recursive: true });
   await writeFile(menuEntry, desktopEntry(appImage));
+};
+
+/**
+ * Before 2.2 the Windows app cached updates in desktop-updater. The installer
+ * that moves the app clears that folder but cannot delete itself while it
+ * runs, so the app removes it after starting. Only Staaash's own file names go.
+ */
+export const removeOldUpdateCache = async () => {
+  const local = process.env.LOCALAPPDATA;
+  if (process.platform !== "win32" || !local) return;
+  const cache = path.join(local, "desktop-updater");
+  const pending = path.join(cache, "pending");
+  const names = await readdir(pending).catch(() => []);
+  for (const name of names.filter((it) => it.startsWith("Staaash-Desktop-")))
+    await rm(path.join(pending, name), { force: true });
+  // rmdir only removes empty folders, so anything else in them stays.
+  await rmdir(pending).catch(() => {});
+  await rmdir(cache).catch(() => {});
 };
 
 /** Folders other sync apps own. Two sync apps on one folder fight. */

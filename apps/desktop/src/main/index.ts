@@ -60,6 +60,7 @@ import {
   foldersOverlap,
   installLinuxMenuEntry,
   pointLinuxEntriesAt,
+  removeOldUpdateCache,
   otherSyncAppWarning,
   setStartAtLogin,
 } from "./system";
@@ -1269,6 +1270,8 @@ void app.whenReady().then(async () => {
   await updateSettings({});
   await setStartAtLogin(settings.startAtLogin);
   await installLinuxMenuEntry().catch(() => {});
+  // The installer that moved the app is still exiting and holds its own file.
+  setTimeout(() => void removeOldUpdateCache().catch(() => {}), 60_000);
   const links = earlyLinks ?? [];
   earlyLinks = null;
   for (const link of links) openLink(link);
