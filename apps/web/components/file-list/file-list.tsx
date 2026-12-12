@@ -456,6 +456,15 @@ function MoreActions({
         if (coarse) onOpenSheet();
         else menu.current?.(id, event.currentTarget);
       }}
+      // Arrows open the menu, as on any menu button, instead of moving the
+      // list selection.
+      onKeyDown={(event) => {
+        if (coarse) return;
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        event.stopPropagation();
+        menu.current?.(id, event.currentTarget);
+      }}
     >
       <MoreHorizontal aria-hidden />
     </Button>
