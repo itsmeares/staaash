@@ -43,6 +43,8 @@ it("keeps a folder that holds files Staaash did not name", async () => {
     true,
   );
   expect(
-    existsSync(path.join(cache, "pending", "Staaash-Desktop-2.2.0-win-x64.exe")),
+    existsSync(
+      path.join(cache, "pending", "Staaash-Desktop-2.2.0-win-x64.exe"),
+    ),
   ).toBe(false);
 });
