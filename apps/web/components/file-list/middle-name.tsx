@@ -19,6 +19,8 @@ let watcher: ResizeObserver | undefined;
 // Reads only, so every name on the page shares one layout.
 const fitsAsShown = ({ name, lines, shown }: Measured) => {
   if (shown.textContent !== name) return false;
+  // Linux allows line feeds in names; the search counts them as lines.
+  if (name.includes("\n")) return false;
   if (lines === 3) return shown.scrollHeight <= shown.clientHeight;
   // The box grows to the name's width when it has room, so compare the
   // text's exact width; scrollWidth rounds a slight overflow away.
