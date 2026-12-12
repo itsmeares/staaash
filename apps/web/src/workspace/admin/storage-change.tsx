@@ -9,6 +9,8 @@ import { PageHeader } from "@/components/page-header";
 import { SettingsCard, SettingsRow } from "@/components/settings-layout";
 import { api, read } from "@/lib/api";
 import { formatBytes } from "@/lib/format-bytes";
+import { formatDateTime } from "@/lib/time";
+import { useTime } from "@/components/time-provider";
 import { AdminGroup, AdminPage } from "./admin-panel";
 import { adminStorageChangeQuery } from "@/src/queries";
 import { Badge } from "@staaash/ui/components/badge";
@@ -27,16 +29,6 @@ type ChoiceId = Inspection["choices"][number]["id"];
 
 const words = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
-
-const shortDate = (value: string | null) =>
-  value
-    ? new Date(value).toLocaleString(undefined, {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "";
 
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -254,7 +246,7 @@ const refetchWhileBusy = (query: { state: { data?: Change } }) => {
   return busy ? 2_000 : false;
 };
 
-const doneText = (change: Change) => {
+const doneText = (change: Change, dateOf: (value: string) => string) => {
   if (!isDone(change.status)) return "Staaash is finishing this change.";
   const fix = change.fixes.at(-1);
   if (!fix) return "This change is finished.";
@@ -264,13 +256,16 @@ const doneText = (change: Change) => {
   const kept = fix.kept.length
     ? ` ${plural(fix.kept.length, "copy")} kept in ${change.ownerName}'s drive.`
     : "";
-  return `${who} on ${shortDate(fix.at)}.${kept}`;
+  return `${who} on ${dateOf(fix.at)}.${kept}`;
 };
 
 function ChangeSummary({ change, item }: { change: Change; item: string }) {
+  const { timeZone, clock } = useTime();
   if (change.status !== "recovery_required") {
     return (
-      <p className="m-0 text-body text-muted-foreground">{doneText(change)}</p>
+      <p className="m-0 text-body text-muted-foreground">
+        {doneText(change, (value) => formatDateTime(value, timeZone, clock))}
+      </p>
     );
   }
   if (!change.inspection) {
@@ -477,6 +472,7 @@ function ChangeHeader({
   change: Change;
   actions: ReactNode;
 }) {
+  const { timeZone, clock } = useTime();
   const badge = statusBadges[change.status] ?? {
     variant: "warning",
     label: "Finishing",
@@ -494,7 +490,7 @@ function ChangeHeader({
       </Button>
       <PageHeader
         actions={actions}
-        description={`${change.ownerName} · ${shortDate(change.stoppedAt ?? change.createdAt)}`}
+        description={`${change.ownerName} · ${formatDateTime(change.stoppedAt ?? change.createdAt, timeZone, clock)}`}
         meta={<Badge variant={badge.variant}>{badge.label}</Badge>}
         title={words(change.kind)}
       />

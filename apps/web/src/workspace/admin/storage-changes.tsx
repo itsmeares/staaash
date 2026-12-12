@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import { MutationRow } from "./storage-mutation-row";
 import { AppLink } from "@/components/app-link";
+import { DateTime } from "@/components/time-provider";
 
 import { PageHeader } from "@/components/page-header";
 import { SettingsCard } from "@/components/settings-layout";
@@ -18,14 +19,6 @@ const plural = (count: number, word: string) =>
 
 const words = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
-
-const shortDate = (value: string) =>
-  new Date(value).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 
 const outcomes = {
   finish: "Finished",
@@ -124,7 +117,7 @@ function FixedGroup({
               </span>
             </span>
             <span className="text-label text-muted-foreground tabular-nums">
-              {shortDate(item.reviewedAt)}
+              <DateTime value={item.reviewedAt} />
             </span>
           </AppLink>
         ))}

@@ -26,6 +26,8 @@ import type { ConflictHandle } from "./text-conflict";
 import { dropDraft, saveDraft, type TextDraft } from "./text-drafts";
 import { FORMATTED_MAX_BYTES, isCsvName, isMarkdown } from "./text-editing";
 import { FindField, useFindShortcut } from "./text-find";
+import { useTime } from "@/components/time-provider";
+import { formatDateTime } from "@/lib/time";
 import {
   readTextToEdit,
   saveText,
@@ -117,12 +119,6 @@ const confirmDiscard = (name: string) =>
     destructive: true,
   });
 
-const savedAt = (time: number) =>
-  new Date(time).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-
 /** How the editor opens: on the saved file, or on a draft's text. */
 type Opening =
   | { kind: "saved" }
@@ -158,6 +154,8 @@ function DraftChoice({
   fileId: string;
   onChoose: (opening: Opening) => void;
 }) {
+  const { timeZone, clock } = useTime();
+  const savedAt = formatDateTime(new Date(draft.savedAt), timeZone, clock);
   const discard = () => {
     // Only as shown: a newer draft from another tab stays.
     void dropDraft(fileId, draft.id, draft.write);
@@ -178,8 +176,8 @@ function DraftChoice({
         <p className="m-0 font-medium">You have unsaved changes</p>
         <p className="m-0 text-label text-muted-foreground">
           {current
-            ? `They're from ${savedAt(draft.savedAt)}, kept in this browser.`
-            : `They're from ${savedAt(draft.savedAt)}, made before this file changed. Compare them with the saved file.`}
+            ? `They're from ${savedAt}, kept in this browser.`
+            : `They're from ${savedAt}, made before this file changed. Compare them with the saved file.`}
         </p>
       </div>
       <div className="flex justify-center gap-2">

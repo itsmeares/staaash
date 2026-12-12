@@ -41,6 +41,12 @@ import { toastManager } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 import { PageHeader } from "@/components/page-header";
 import { useTime } from "@/components/time-provider";
+import {
+  calendarDaysUntil,
+  formatClock,
+  formatDateTime,
+  zonedHour,
+} from "@/lib/time";
 import { copyText } from "@/lib/clipboard";
 import { subscribeLive } from "@/lib/live-events";
 
@@ -211,73 +217,23 @@ function effectiveStatus(
   return job.status;
 }
 
-function getLocalDateParts(date: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    hour: "2-digit",
-    hour12: false,
-    minute: "2-digit",
-    month: "2-digit",
-    timeZone,
-    year: "numeric",
-  }).formatToParts(date);
-
-  const getPart = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-
-  return {
-    day: getPart("day"),
-    hour: Number.parseInt(getPart("hour"), 10),
-    minute: getPart("minute"),
-    month: getPart("month"),
-    time: `${getPart("hour")}:${getPart("minute")}`,
-    year: getPart("year"),
-  };
-}
-
-function addDays(date: Date, days: number) {
-  const next = new Date(date);
-  next.setUTCDate(next.getUTCDate() + days);
-  return next;
-}
-
-function getLocalDateKey(parts: ReturnType<typeof getLocalDateParts>) {
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
-
+// "14:05 today", "01:30 tonight" (early tomorrow), "09:00 tomorrow", or the
+// full date and time further out.
 function formatTimelineDate(
   dateStr: string,
   nowMs: number,
   timeZone: string,
-  mode: "absolute" | "scheduled" = "absolute",
+  clock: string,
 ) {
   const date = new Date(dateStr);
   if (Number.isNaN(date.getTime())) return dateStr;
-
-  const now = new Date(nowMs);
-  const targetParts = getLocalDateParts(date, timeZone);
-  const todayKey = getLocalDateKey(getLocalDateParts(now, timeZone));
-  const tomorrowKey = getLocalDateKey(
-    getLocalDateParts(addDays(now, 1), timeZone),
-  );
-  const targetKey = getLocalDateKey(targetParts);
-
-  if (mode === "scheduled") {
-    if (targetKey === todayKey) return `${targetParts.time} today`;
-    if (targetKey === tomorrowKey && targetParts.hour < 6) {
-      return `${targetParts.time} tonight`;
-    }
-    if (targetKey === tomorrowKey) return `${targetParts.time} tomorrow`;
+  const days = calendarDaysUntil(date, new Date(nowMs), timeZone);
+  const time = formatClock(date, timeZone, clock);
+  if (days === 0) return `${time} today`;
+  if (days === 1) {
+    return `${time} ${zonedHour(date, timeZone) < 6 ? "tonight" : "tomorrow"}`;
   }
-
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    hour: "2-digit",
-    hour12: false,
-    minute: "2-digit",
-    month: "short",
-    timeZone,
-  }).format(date);
+  return formatDateTime(date, timeZone, clock);
 }
 
 function formatJobKind(kind: string) {
@@ -356,22 +312,25 @@ const times = (count: number) => (count === 1 ? "once" : `${count} times`);
 
 // One plain sentence per job state.
 // fallow-ignore-next-line complexity
-function getJobSentence({
-  job,
-  kind,
-  nowMs,
-  status,
-  timeZone,
-}: {
-  job: JsonBackgroundJob | null;
-  kind: string;
-  nowMs: number;
-  status: JsonBackgroundJob["status"] | null;
-  timeZone: string;
-}) {
+function getJobSentence(
+  {
+    job,
+    kind,
+    nowMs,
+    status,
+    timeZone,
+  }: {
+    job: JsonBackgroundJob | null;
+    kind: string;
+    nowMs: number;
+    status: JsonBackgroundJob["status"] | null;
+    timeZone: string;
+  },
+  clock: string,
+) {
   if (!job || !status) return JOB_META[kind]?.idle ?? "Hasn't run yet.";
   const when = (value: string | null | undefined) =>
-    formatTimelineDate(value ?? job.updatedAt, nowMs, timeZone, "scheduled");
+    formatTimelineDate(value ?? job.updatedAt, nowMs, timeZone, clock);
   if (status === "dead") {
     return `Gave up after ${job.attemptCount} tries.${reasonOf(job.lastError)}`;
   }
@@ -399,6 +358,7 @@ function JobSentence({
   error,
   ...state
 }: Parameters<typeof getJobSentence>[0] & { error: string | null }) {
+  const { clock } = useTime();
   const alarming =
     getJobTone(state.status) === "failed" || isRetrying(state.job) || error;
   return (
@@ -408,7 +368,7 @@ function JobSentence({
         alarming ? "text-destructive-foreground" : "text-muted-foreground",
       )}
     >
-      {getJobSentence(state)}
+      {getJobSentence(state, clock)}
       {error ? ` ${error}` : null}
     </p>
   );
@@ -438,9 +398,10 @@ function runTitle(
   status: JsonBackgroundJob["status"],
   nowMs: number,
   timeZone: string,
+  clock: string,
 ): { what: string; why?: string } {
   const when = (value: string) =>
-    formatTimelineDate(value, nowMs, timeZone, "scheduled");
+    formatTimelineDate(value, nowMs, timeZone, clock);
   if (status === "dead") {
     return {
       // Retry keeps the try count, so more tries than allowed means an admin
@@ -506,11 +467,16 @@ const tookPart = ({
     : [];
 
 /** Whose file it was (previews only), when it ended and how long it took. */
-const runMeta = (job: JsonBackgroundJob, nowMs: number, timeZone: string) => {
+const runMeta = (
+  job: JsonBackgroundJob,
+  nowMs: number,
+  timeZone: string,
+  clock: string,
+) => {
   const at = job.completedAt ?? job.cancelledAt ?? job.startedAt;
   return [
     ...ownerPart(job),
-    ...(at ? [formatTimelineDate(at, nowMs, timeZone, "scheduled")] : []),
+    ...(at ? [formatTimelineDate(at, nowMs, timeZone, clock)] : []),
     ...tookPart(job),
   ].join(" · ");
 };
@@ -526,8 +492,9 @@ function RunText({
   status: JsonBackgroundJob["status"];
   timeZone: string;
 }) {
-  const { what, why } = runTitle(job, status, nowMs, timeZone);
-  const meta = runMeta(job, nowMs, timeZone);
+  const { clock } = useTime();
+  const { what, why } = runTitle(job, status, nowMs, timeZone, clock);
+  const meta = runMeta(job, nowMs, timeZone, clock);
   return (
     <span className="grid min-w-0 flex-1 gap-0.5">
       <span className="text-body wrap-anywhere">
@@ -649,6 +616,7 @@ function RunSteps({
   onRetry: () => void;
   timeZone: string;
 }) {
+  const { clock: hours } = useTime();
   if (failed)
     return (
       <p className={cn(JOB_NOTE, "flex flex-wrap items-center gap-2")}>
@@ -659,8 +627,7 @@ function RunSteps({
       </p>
     );
   if (events === null) return <p className={JOB_NOTE}>Loading steps…</p>;
-  const clock = (iso: string) =>
-    getLocalDateParts(new Date(iso), timeZone).time;
+  const clock = (iso: string) => formatClock(iso, timeZone, hours);
   const steps = events.flatMap((event) => {
     const sentence = eventSentence(event, clock);
     return sentence
@@ -890,13 +857,14 @@ function FailedRuns({
   nowMs: number;
   timeZone: string;
 }) {
+  const { clock } = useTime();
   return (
     <div className="grid gap-3">
       {errors.length ? (
         <Alert variant="error">
           {errors.map((entry) => {
             const job = jobs.find((item) => item.id === entry.jobId);
-            const label = job ? runMeta(job, nowMs, timeZone) : "";
+            const label = job ? runMeta(job, nowMs, timeZone, clock) : "";
             return (
               <p className="wrap-anywhere" key={entry.jobId}>
                 {label || "A run"}: {entry.error}

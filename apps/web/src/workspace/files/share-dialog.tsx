@@ -31,7 +31,8 @@ import {
 } from "@staaash/ui/components/toggle-group";
 import { BYTES, UnitField } from "@staaash/ui/components/unit-field";
 import { useTime } from "@/components/time-provider";
-import { formatRelativeTime } from "@/lib/time";
+import { formatDateTime, formatRelativeTime } from "@/lib/time";
+import { getBrowserTimeZone } from "@staaash/config/time-zone";
 import { confirmAction } from "@/components/confirm-dialog";
 import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
 import type { ManagedShareView } from "@/server/sharing/mutation-response";
@@ -130,13 +131,6 @@ const SENDER_NAME_OPTIONS: { value: ShareSenderName; label: string }[] = [
   { value: "required", label: "Required" },
 ];
 
-function formatExpiry(date: Date): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date);
-}
-
 function toLocalDateString(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -179,7 +173,7 @@ export function ShareDialog({
   );
   const [isBusy, setIsBusy] = useState(false);
   const [access, setAccess] = useState<ShareAccess>("view");
-  const { now, timeZone } = useTime();
+  const { now, timeZone, clock } = useTime();
   const [copied, setCopied] = useState(false);
   const [passwordValue, setPasswordValue] = useState("");
   const [showPasswordField, setShowPasswordField] = useState(false);
@@ -483,7 +477,12 @@ export function ShareDialog({
                   <span className="grid flex-1 gap-0.5">
                     <span className="text-body font-medium">Expires</span>
                     <span className="text-label text-muted-foreground tabular-nums">
-                      {formatExpiry(dialogShare.expiresAt)}
+                      {/* The browser's zone, like the date and time fields. */}
+                      {formatDateTime(
+                        dialogShare.expiresAt,
+                        getBrowserTimeZone(),
+                        clock,
+                      )}
                     </span>
                   </span>
                   <Select

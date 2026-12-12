@@ -31,8 +31,27 @@ describe("formatRelativeTime", () => {
   it("formats older dates in the viewer's zone", () => {
     // 23:30 UTC on 1 May is already 2 May in Tokyo.
     const older = "2026-05-01T23:30:00.000Z";
-    expect(formatRelativeTime(older, now, "UTC")).toBe("May 1");
-    expect(formatRelativeTime(older, now, "Asia/Tokyo")).toBe("May 2");
+    expect(formatRelativeTime(older, now, "UTC")).toBe("1 May");
+    expect(formatRelativeTime(older, now, "Asia/Tokyo")).toBe("2 May");
+  });
+
+  it("writes every month with three letters", () => {
+    expect(formatRelativeTime("2025-09-30T12:00:00.000Z", now, "UTC")).toBe(
+      "30 Sep 2025",
+    );
+    expect(formatDateTime("2026-09-30T14:05:00.000Z", "UTC")).toBe(
+      "30 Sep 2026, 14:05",
+    );
+  });
+
+  it("adds the year to dates from another year", () => {
+    expect(formatRelativeTime("2025-10-29T12:00:00.000Z", now, "UTC")).toBe(
+      "29 Oct 2025",
+    );
+    // 23:30 UTC on 31 Dec 2025 is already 2026 in Tokyo.
+    const newYear = "2025-12-31T23:30:00.000Z";
+    expect(formatRelativeTime(newYear, now, "UTC")).toBe("31 Dec 2025");
+    expect(formatRelativeTime(newYear, now, "Asia/Tokyo")).toBe("1 Jan");
   });
 });
 
