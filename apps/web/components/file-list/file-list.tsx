@@ -496,8 +496,18 @@ function SharedMoreMenu({
       <MenuPopup
         align="end"
         anchor={target?.button}
+        // Named like the "…" button that opened it, for screen readers.
+        aria-label={target?.button.ariaLabel ?? undefined}
         className="min-w-56"
-        finalFocus={() => target?.button ?? true}
+        // Back to "…", unless an action already moved focus, like Rename.
+        finalFocus={() => {
+          const active = document.activeElement;
+          const stillHere =
+            !active ||
+            active === document.body ||
+            active.closest("[role=menu]");
+          return stillHere ? (target?.button ?? true) : false;
+        }}
       >
         <DashboardMenuItems groups={groups} />
       </MenuPopup>
