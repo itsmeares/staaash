@@ -1181,7 +1181,7 @@ const headline = (state: AppState) => {
     Icon: Check,
     color: "var(--success)",
     title: "Everything is up to date",
-    detail: `${(status?.fileCount ?? 0).toLocaleString()} files`,
+    detail: plural(status?.fileCount ?? 0, "file"),
   };
 };
 
