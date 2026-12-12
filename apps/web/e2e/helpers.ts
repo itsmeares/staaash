@@ -34,20 +34,32 @@ export const expectNoSeriousA11yViolations = async (
   page: Page,
   includeSelector = "main",
 ) => {
-  // A dialog still fading in has see-through colors that fail contrast.
-  // Spinners never finish, so only animations with an end are awaited.
-  await page.evaluate(() =>
-    Promise.all(
-      document
+  // A dialog still fading in has see-through colors that fail contrast. It
+  // first sits one frame see-through with `data-starting-style` and no fade
+  // running yet, so wait frame by frame until nothing is left to finish.
+  // Spinners never finish, so only playing animations with an end count.
+  await page.evaluate(async () => {
+    for (;;) {
+      await new Promise(requestAnimationFrame);
+      const running = document
         .getAnimations()
         .filter(
           (animation) =>
+            animation.playState === "running" &&
             animation.effect?.getComputedTiming().endTime !== Infinity,
-        )
-        // A cancelled animation rejects; it no longer affects colors either way.
-        .map((animation) => animation.finished.catch(() => undefined)),
-    ),
-  );
+        );
+      if (
+        running.length === 0 &&
+        !document.querySelector("[data-starting-style], [data-ending-style]")
+      ) {
+        return;
+      }
+      // A cancelled animation rejects; it no longer affects colors either way.
+      await Promise.all(
+        running.map((animation) => animation.finished.catch(() => undefined)),
+      );
+    }
+  });
   const results = await new AxeBuilder({ page })
     .include(includeSelector)
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
