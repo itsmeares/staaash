@@ -635,6 +635,9 @@ export class SyncEngine {
           }, controller.signal);
         } catch (error) {
           if (error instanceof SignedOutError) return this.signOut();
+          // A paused app runs no passes, so only this request hears it.
+          if (error instanceof AppTooOldError)
+            this.deps.emit({ type: "app-too-old" });
         }
         this.liveConnected = false;
         if (controller.signal.aborted) return;
