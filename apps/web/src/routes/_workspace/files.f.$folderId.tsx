@@ -25,9 +25,12 @@ export const Route = createFileRoute("/_workspace/files/f/$folderId")({
   // fallow-ignore-next-line complexity
   loader: async ({ context, params: { folderId } }) => {
     try {
-      const props = await context.queryClient.ensureQueryData(
-        filesQuery(folderId),
-      );
+      // Cached listings are reused, but not after a change marked them
+      // stale: a folder moved into Locked must not open from an old listing.
+      const props = await context.queryClient.fetchQuery({
+        ...filesQuery(folderId),
+        staleTime: Infinity,
+      });
       if (props.listing.currentFolder.isFilesRoot) {
         throw redirect({ to: "/files" });
       }
