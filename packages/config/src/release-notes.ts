@@ -231,7 +231,7 @@ export const renderReleaseNotes = ({
   const out = [
     `# 🚀 Staaash ${tag.slice(1)}`,
     "",
-    "<!-- Write one or two sentences for people updating. -->",
+    "<!-- Write 2 or 3 sentences: what this release brings, then, in its own paragraph, who should update or what a candidate is for. The update window shows only the first sentence, so keep it on one line. A patch release needs one. -->",
     "",
   ];
   if (upgrade.length > 0)
@@ -242,7 +242,10 @@ export const renderReleaseNotes = ({
       "",
     );
   if (!facts.prerelease)
-    out.push("<!-- Optional: add ## 🌟 Highlights here. -->", "");
+    out.push(
+      "<!-- Feature release: add ## 🌟 Highlights here, one line per big feature: - **Title.** What it does. -->",
+      "",
+    );
   for (const { kind, title, lines } of sections) {
     const folded =
       ALWAYS_FOLDED.has(kind) ||
