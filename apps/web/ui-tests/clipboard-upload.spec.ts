@@ -198,7 +198,7 @@ test.describe("clipboard uploads", { tag: "@smoke" }, () => {
     expect(await pasteFiles(page)).toBe(false);
     await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
     expect(
-      await pasteFiles(page, undefined, 'input[aria-label="Rename Coast.jpg"]'),
+      await pasteFiles(page, undefined, '[aria-label="Rename Coast.jpg"]'),
     ).toBe(false);
     await page.keyboard.press("Escape");
     await page

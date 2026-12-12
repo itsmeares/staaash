@@ -111,6 +111,8 @@ type FileListProps<T extends FileListItem> = {
    * files still uploading. Each needs a key.
    */
   leading?: ReactNode[];
+  /** An item being named before it exists, drawn like the others, first. */
+  draft?: { item: FileListItem; name: ReactNode };
   className?: string;
 };
 
@@ -573,7 +575,8 @@ export function FileList<T extends FileListItem>({
   tiles = false,
   empty,
   children,
-  leading = [],
+  leading: after = [],
+  draft,
   className,
 }: FileListProps<T>) {
   const [sheetItem, setSheetItem] = useState<T | null>(null);
@@ -613,31 +616,42 @@ export function FileList<T extends FileListItem>({
       column.align === "end" && "text-right",
     );
 
-  const hasRows = !isEmpty || leading.length > 0;
+  const hasRows = !isEmpty || after.length > 0 || Boolean(draft);
   const headerRows = Number(
     view === "list" && head && !isEmpty && columns.length > 0,
   );
-  // One row renderer for list and grid, with every optional part a page can pass.
+  // One row renderer for list and grid, with every optional part a page can
+  // pass. A draft has no `real` item: it is not selectable and has no actions.
   // fallow-ignore-next-line complexity
-  const renderItem = (item: T, index: number, items: T[]) => {
+  const renderCell = (
+    item: FileListItem,
+    real: T | undefined,
+    index: number,
+    items: readonly FileListItem[],
+    draftName?: ReactNode,
+  ) => {
     const selected = selection.selected.has(item.id);
     // Neighboring selected rows join into one block, like a music queue.
     const joinsAbove =
       selected && selection.selected.has(items[index - 1]?.id ?? "");
     const joinsBelow =
       selected && selection.selected.has(items[index + 1]?.id ?? "");
-    const disabled = Boolean(item.blocked);
+    const disabled = Boolean(item.blocked) || !real;
     const sub = typeof item.sub === "function" ? item.sub() : item.sub;
     const hasActions = Boolean(getActions) && !disabled;
-    const base = {
-      ...selection.itemProps(item.id, { disabled }),
-      "aria-rowindex": loading && !groups ? index + headerRows + 1 : undefined,
-      "data-item-menu": hasActions ? item.id : undefined,
-    };
-    const extra = disabled ? {} : (itemProps?.(item) ?? {});
+    const base = real
+      ? {
+          ...selection.itemProps(item.id, { disabled }),
+          "aria-rowindex":
+            loading && !groups ? index + headerRows + 1 : undefined,
+          "data-item-menu": hasActions ? item.id : undefined,
+        }
+      : {};
+    const extra = !real || disabled ? {} : (itemProps?.(real) ?? {});
     // Grid cards wrap long names onto a second line before cutting.
     const name =
-      renderName?.(item) ??
+      draftName ??
+      (real && renderName?.(real)) ??
       (view === "grid" ? (
         <MiddleName className="font-medium" lines={3} name={item.name} />
       ) : (
@@ -649,7 +663,7 @@ export function FileList<T extends FileListItem>({
         id={item.id}
         menu={moreMenu}
         name={item.name}
-        onOpenSheet={() => setSheetItem(item)}
+        onOpenSheet={() => real && setSheetItem(real)}
       />
     ) : null;
 
@@ -659,11 +673,13 @@ export function FileList<T extends FileListItem>({
         {...extra}
         {...base}
         className={cn(
-          "group/item relative grid min-w-0 cursor-default gap-1.5 rounded-xl border border-transparent p-1.5 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
-          !selected && "hover:bg-hover",
-          selected && "border-primary/45 bg-primary/9",
-          (item.dimmed || disabled) && "text-muted-foreground",
-          itemClassName?.(item),
+          // content-start: a card stretched by a taller neighbor keeps its
+          // name and date at the top instead of spreading them apart.
+          "group/item relative grid min-w-0 cursor-default content-start gap-1.5 rounded-xl border border-transparent p-1.5 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+          real && !selected && "hover:bg-hover",
+          (selected || !real) && "border-primary/45 bg-primary/9",
+          (item.dimmed || (real && disabled)) && "text-muted-foreground",
+          real && itemClassName?.(real),
         )}
         role="row"
       >
@@ -672,9 +688,11 @@ export function FileList<T extends FileListItem>({
             className={tiles ? "aspect-square" : undefined}
             item={item}
           />
-          <span className="absolute top-3 left-3">
-            <CheckMark selected={selected} />
-          </span>
+          {real ? (
+            <span className="absolute top-3 left-3">
+              <CheckMark selected={selected} />
+            </span>
+          ) : null}
           {/* Touch cards have no "…": press and hold selects, and the
                 selection offers the actions. */}
           {moreActions && !coarse ? (
@@ -691,14 +709,23 @@ export function FileList<T extends FileListItem>({
           {tiles && item.thumbnailUrl ? (
             <span className="sr-only">{item.name}</span>
           ) : (
+            // Icon and marks sit in boxes one line tall, so they center on
+            // the name's first line however many lines it wraps to.
             <span className="flex min-w-0 items-start gap-2 px-1 pb-0.5 text-body">
-              <ItemIcon className="mt-0.5 size-5 [&_svg]:size-4" item={item} />
+              <span className="flex h-lh shrink-0 items-center">
+                <ItemIcon className="size-5 [&_svg]:size-4" item={item} />
+              </span>
               <span className="min-w-0 flex-1">{name}</span>
-              {item.flags}
+              {item.flags ? (
+                <span className="flex h-lh shrink-0 items-center">
+                  {item.flags}
+                </span>
+              ) : null}
             </span>
           )}
           {(item.blocked || sub) && (!tiles || item.blocked) ? (
-            <span className="truncate px-1 text-label text-muted-foreground">
+            // Starts under the name, past the icon (px-1, size-5, gap-2).
+            <span className="truncate pr-1 pl-8 text-label text-muted-foreground">
               {item.blocked ?? sub}
             </span>
           ) : null}
@@ -712,12 +739,12 @@ export function FileList<T extends FileListItem>({
         className={cn(
           gridCols,
           "group/item relative min-h-11 cursor-default rounded-lg px-1.5 py-1 text-body outline-none select-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-14",
-          !selected && "hover:bg-hover",
-          selected && "bg-selected",
+          real && !selected && "hover:bg-hover",
+          (selected || !real) && "bg-selected",
           joinsAbove && "rounded-t-none",
           joinsBelow && "rounded-b-none",
-          (item.dimmed || disabled) && "text-muted-foreground",
-          itemClassName?.(item),
+          (item.dimmed || (real && disabled)) && "text-muted-foreground",
+          real && itemClassName?.(real),
         )}
         role="row"
       >
@@ -727,12 +754,12 @@ export function FileList<T extends FileListItem>({
           <span className="relative grid size-7 shrink-0 place-items-center max-sm:size-10">
             <RowLead
               className={cn(
-                !coarse && "group-hover/item:opacity-0",
+                real && !coarse && "group-hover/item:opacity-0",
                 selected && !coarse && "opacity-0",
               )}
               item={item}
             />
-            {coarse ? (
+            {!real ? null : coarse ? (
               selected ? (
                 <span
                   aria-hidden
@@ -749,7 +776,11 @@ export function FileList<T extends FileListItem>({
           </span>
           <span className="grid min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="min-w-0">{name}</span>
+              {/* A field fills the name's room and stays on one line, like
+                  the name; a name keeps its flags beside it. */}
+              <span className="min-w-0 has-[textarea]:flex-1 [&_textarea]:whitespace-pre">
+                {name}
+              </span>
               {item.flags}
             </span>
             {item.blocked ? (
@@ -772,7 +803,7 @@ export function FileList<T extends FileListItem>({
         </span>
         {columns.map((column) => (
           <span className={columnCell(column)} key={column.key} role="gridcell">
-            {column.render(item)}
+            {real && column.render(real)}
           </span>
         ))}
         <span
@@ -783,12 +814,17 @@ export function FileList<T extends FileListItem>({
           )}
           role="gridcell"
         >
-          {coarse || disabled ? null : quickActions?.(item)}
+          {coarse || disabled || !real ? null : quickActions?.(real)}
           {moreActions}
         </span>
       </div>
     );
   };
+  const renderItem = (item: T, index: number, items: T[]) =>
+    renderCell(item, item, index, items);
+  const leading = draft
+    ? [renderCell(draft.item, undefined, 0, [], draft.name), ...after]
+    : after;
 
   return (
     <div

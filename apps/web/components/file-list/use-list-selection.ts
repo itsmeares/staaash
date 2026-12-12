@@ -330,7 +330,9 @@ export function useListSelection({
         event.key === "Enter" &&
         selected.length === 1 &&
         // A focused control inside a row, like its Actions menu, owns Enter.
-        !(event.target as HTMLElement).closest("button, input, a[data-stop]")
+        !(event.target as HTMLElement).closest(
+          "button, input, textarea, a[data-stop]",
+        )
       ) {
         event.preventDefault();
         onOpen(selected[0]!);
@@ -372,7 +374,11 @@ export function useListSelection({
         return;
       }
       if (didBand.current) return;
-      if ((event.target as HTMLElement).closest("button, input, a[data-stop]"))
+      if (
+        (event.target as HTMLElement).closest(
+          "button, input, textarea, a[data-stop]",
+        )
+      )
         return;
       event.preventDefault();
       // The check mark toggles, like a ctrl click.
@@ -399,7 +405,8 @@ export function useListSelection({
     },
     onDoubleClick: (event: MouseEvent<HTMLElement>) => {
       if (disabled || coarse) return;
-      if ((event.target as HTMLElement).closest("button, input")) return;
+      if ((event.target as HTMLElement).closest("button, input, textarea"))
+        return;
       onOpen(id);
     },
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
@@ -410,7 +417,8 @@ export function useListSelection({
     },
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       if (disabled || !coarse || event.pointerType === "mouse") return;
-      if ((event.target as HTMLElement).closest("button, input, a")) return;
+      if ((event.target as HTMLElement).closest("button, input, textarea, a"))
+        return;
       cancelLongPress();
       suppressClick.current = false;
       longPress.current = setTimeout(() => {
