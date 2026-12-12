@@ -1,6 +1,6 @@
 import { blockedLabel } from "../storage-recovery";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRefresh } from "@/lib/use-refresh";
 import {
   startTransition,
@@ -162,6 +162,8 @@ type ShareLinkSummary = Plain<ServerShareLinkSummary>;
 // ---------------------------------------------------------------------------
 
 const CUT_STATE_KEY = "staaash:cut-items";
+// Longer than the mouse spends on a folder it only passes over.
+const FOLDER_PRELOAD_DELAY_MS = 200;
 
 type CutItem = { id: string; kind: "folder" | "file"; name: string };
 type MoveRequestSource = "direct" | "paste";
@@ -273,6 +275,7 @@ export function FilesView({
   folderSizeBytes,
 }: FilesViewProps) {
   const navigate = useNavigate();
+  const router = useRouter();
   const refresh = useRefresh();
   const queryClient = useQueryClient();
   // Locked uses this page too, without sharing or favorites.
@@ -759,6 +762,31 @@ export function FilesView({
       });
     }
   };
+
+  // Resting on a folder or the first click of a double click starts loading
+  // it, so it opens sooner. A quick sweep across the grid loads nothing, and a
+  // loaded folder stays cached, so repeat clicks ask the server once.
+  const preloadTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const preloadFolder = (folderId: string) => {
+    clearTimeout(preloadTimer.current);
+    // Locked folders load only on their own pages, so Lock can forget them.
+    if (locked || listing.childFolders.find((f) => f.id === folderId)?.locked)
+      return;
+    void router
+      .preloadRoute({ to: "/files/f/$folderId", params: { folderId } })
+      .catch(() => {});
+  };
+  const folderPreloadProps = (folderId: string) => ({
+    onMouseEnter: () => {
+      clearTimeout(preloadTimer.current);
+      preloadTimer.current = setTimeout(
+        () => preloadFolder(folderId),
+        FOLDER_PRELOAD_DELAY_MS,
+      );
+    },
+    onMouseLeave: () => clearTimeout(preloadTimer.current),
+    onMouseDown: () => preloadFolder(folderId),
+  });
 
   const openItem = (id: string) => {
     const folder = listing.childFolders.find((f) => f.id === id);
@@ -2353,6 +2381,7 @@ export function FilesView({
                     onDragLeave: (event) =>
                       handleFolderDragLeave(item.id, event),
                     onDrop: (event) => handleFolderDrop(item.id, event),
+                    ...folderPreloadProps(item.id),
                   }
                 : {}),
             })}
