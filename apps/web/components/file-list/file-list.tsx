@@ -4,7 +4,10 @@ import { ArrowDown, ArrowUp, Check, MoreHorizontal, Play } from "lucide-react";
 import {
   Fragment,
   useEffect,
+  useImperativeHandle,
+  useRef,
   useState,
+  type RefObject,
   type CSSProperties,
   type HTMLAttributes,
   type ReactNode,
@@ -12,8 +15,8 @@ import {
 import type { LucideIcon } from "lucide-react";
 
 import {
-  DashboardItemContextMenu,
   DashboardMenuItems,
+  useItemContextMenu,
   type DashboardContextMenuGroup,
 } from "@/src/dashboard-context-menu";
 import { ItemTypeIcon } from "@staaash/ui/item-type-icon";
@@ -23,7 +26,7 @@ import { WorkspaceActionSheet } from "./action-sheet";
 import { matchedWords, startNearMatch } from "@/lib/matched-words";
 import { MiddleName } from "./middle-name";
 import { Button } from "@staaash/ui/components/button";
-import { Menu, MenuPopup, MenuTrigger } from "@staaash/ui/components/menu";
+import { Menu, MenuPopup } from "@staaash/ui/components/menu";
 import { canHaveThumbnail } from "@staaash/config/media-types";
 import { cn } from "@staaash/ui/utils";
 import { privateFileUrl } from "@/lib/private-viewer";
@@ -426,42 +429,117 @@ function CheckMark({ selected }: { selected: boolean }) {
   );
 }
 
+/** `edge` picks the item to focus first when an arrow key opens the menu. */
+type OpenMoreMenu = (
+  id: string,
+  button: HTMLElement,
+  edge?: "first" | "last",
+) => void;
+
+/** Opens the list's shared menu next to this button, or the phone sheet. */
 function MoreActions({
-  groups,
+  id,
+  menu,
   name,
   onOpenSheet,
   coarse,
 }: {
-  groups: DashboardContextMenuGroup[];
+  id: string;
+  menu: RefObject<OpenMoreMenu | null>;
   name: string;
   onOpenSheet: () => void;
   coarse: boolean;
 }) {
-  if (coarse) {
-    return (
-      <Button
-        aria-label={`Actions for ${name}`}
-        size="icon-sm"
-        variant="ghost-muted"
-        onClick={(event) => {
-          event.stopPropagation();
-          onOpenSheet();
+  return (
+    <Button
+      aria-haspopup={coarse ? "dialog" : "menu"}
+      aria-label={`Actions for ${name}`}
+      size="icon-sm"
+      variant="ghost-muted"
+      onClick={(event) => {
+        event.stopPropagation();
+        if (coarse) onOpenSheet();
+        else menu.current?.(id, event.currentTarget);
+      }}
+      // Arrows open the menu, as on any menu button, instead of moving the
+      // list selection.
+      onKeyDown={(event) => {
+        if (coarse) return;
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        event.stopPropagation();
+        menu.current?.(
+          id,
+          event.currentTarget,
+          event.key === "ArrowDown" ? "first" : "last",
+        );
+      }}
+    >
+      <MoreHorizontal aria-hidden />
+    </Button>
+  );
+}
+
+/**
+ * The list's one "…" menu. Its state stays here, so opening it draws only
+ * the menu, not every item. Items keep plain buttons instead of a menu each.
+ */
+function SharedMoreMenu({
+  ref,
+  actionsFor,
+}: {
+  ref: RefObject<OpenMoreMenu | null>;
+  actionsFor: (id: string) => DashboardContextMenuGroup[];
+}) {
+  const [target, setTarget] = useState<{
+    id: string;
+    button: HTMLElement;
+    edge?: "first" | "last";
+  } | null>(null);
+  const [open, setOpen] = useState(false);
+  const popup = useRef<HTMLDivElement>(null);
+  useImperativeHandle(ref, () => (id, button, edge) => {
+    setTarget({ id, button, edge });
+    setOpen(true);
+  });
+  useEffect(() => {
+    target?.button.setAttribute("aria-expanded", String(open));
+  }, [target, open]);
+  const groups = target ? actionsFor(target.id) : [];
+  return (
+    <Menu
+      open={open && groups.length > 0}
+      onOpenChange={(next) => {
+        if (!next) setOpen(false);
+      }}
+      onOpenChangeComplete={(opened) => {
+        if (!opened || !target?.edge) return;
+        const items = popup.current?.querySelectorAll<HTMLElement>(
+          "[role=menuitem]:not([aria-disabled=true])",
+        );
+        (target.edge === "first"
+          ? items?.[0]
+          : items?.[items.length - 1]
+        )?.focus();
+      }}
+    >
+      <MenuPopup
+        align="end"
+        anchor={target?.button}
+        // Named like the "…" button that opened it, for screen readers.
+        aria-label={target?.button.ariaLabel ?? undefined}
+        className="min-w-56"
+        ref={popup}
+        // Back to "…", unless an action already moved focus, like Rename.
+        finalFocus={() => {
+          const active = document.activeElement;
+          const stillHere =
+            !active ||
+            active === document.body ||
+            active.closest("[role=menu]");
+          return stillHere ? (target?.button ?? true) : false;
         }}
       >
-        <MoreHorizontal aria-hidden />
-      </Button>
-    );
-  }
-  return (
-    <Menu>
-      <MenuTrigger
-        aria-label={`Actions for ${name}`}
-        render={<Button size="icon-sm" variant="ghost-muted" />}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <MoreHorizontal aria-hidden />
-      </MenuTrigger>
-      <MenuPopup align="end" className="min-w-56">
         <DashboardMenuItems groups={groups} />
       </MenuPopup>
     </Menu>
@@ -501,6 +579,17 @@ export function FileList<T extends FileListItem>({
   const [sheetItem, setSheetItem] = useState<T | null>(null);
   const sections = groups ?? [{ label: "", items }];
   const isEmpty = sections.every((section) => section.items.length === 0);
+  // One "…" menu and one right-click menu serve every item. Each builds the
+  // item's actions only when it opens, so a click that changes the selection
+  // does not rebuild a menu per item.
+  const moreMenu = useRef<OpenMoreMenu>(null);
+  const actionsFor = (id: string) => {
+    const item = sections
+      .flatMap((section) => section.items)
+      .find((candidate) => candidate.id === id);
+    return item && !item.blocked ? (getActions?.(item) ?? []) : [];
+  };
+  const itemMenu = useItemContextMenu(actionsFor, coarse);
 
   // Touch rows show only "More"; quick actions are for pointers.
   const actions = coarse
@@ -539,10 +628,11 @@ export function FileList<T extends FileListItem>({
       selected && selection.selected.has(items[index + 1]?.id ?? "");
     const disabled = Boolean(item.blocked);
     const sub = typeof item.sub === "function" ? item.sub() : item.sub;
-    const actions = disabled ? [] : (getActions?.(item) ?? []);
+    const hasActions = Boolean(getActions) && !disabled;
     const base = {
       ...selection.itemProps(item.id, { disabled }),
       "aria-rowindex": loading && !groups ? index + headerRows + 1 : undefined,
+      "data-item-menu": hasActions ? item.id : undefined,
     };
     const extra = disabled ? {} : (itemProps?.(item) ?? {});
     // Grid cards wrap long names onto a second line before cutting.
@@ -553,168 +643,150 @@ export function FileList<T extends FileListItem>({
       ) : (
         <MiddleName className="font-medium" name={item.name} />
       ));
-    const moreActions =
-      actions.length > 0 ? (
-        <MoreActions
-          coarse={coarse}
-          groups={actions}
-          name={item.name}
-          onOpenSheet={() => setSheetItem(item)}
-        />
-      ) : null;
+    const moreActions = hasActions ? (
+      <MoreActions
+        coarse={coarse}
+        id={item.id}
+        menu={moreMenu}
+        name={item.name}
+        onOpenSheet={() => setSheetItem(item)}
+      />
+    ) : null;
 
-    const body =
-      view === "grid" ? (
-        <div
-          {...extra}
-          {...base}
-          className={cn(
-            "group/item relative grid min-w-0 cursor-default gap-1.5 rounded-xl border border-transparent p-1.5 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
-            !selected && "hover:bg-hover",
-            selected && "border-primary/45 bg-primary/9",
-            (item.dimmed || disabled) && "text-muted-foreground",
-            itemClassName?.(item),
+    return view === "grid" ? (
+      <div
+        key={item.id}
+        {...extra}
+        {...base}
+        className={cn(
+          "group/item relative grid min-w-0 cursor-default gap-1.5 rounded-xl border border-transparent p-1.5 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+          !selected && "hover:bg-hover",
+          selected && "border-primary/45 bg-primary/9",
+          (item.dimmed || disabled) && "text-muted-foreground",
+          itemClassName?.(item),
+        )}
+        role="row"
+      >
+        <div className="contents" role="gridcell">
+          <ItemPreview
+            className={tiles ? "aspect-square" : undefined}
+            item={item}
+          />
+          <span className="absolute top-3 left-3">
+            <CheckMark selected={selected} />
+          </span>
+          {/* Touch cards have no "…": press and hold selects, and the
+                selection offers the actions. */}
+          {moreActions && !coarse ? (
+            <span
+              className={cn(
+                "absolute top-2.5 right-2.5 rounded-md bg-card/90 opacity-0 shadow-raised group-hover/item:opacity-100 focus-within:opacity-100",
+                selected && "opacity-100",
+              )}
+            >
+              {moreActions}
+            </span>
+          ) : null}
+          {/* Timeline tiles show photos bare; the name is in the tooltip. */}
+          {tiles && item.thumbnailUrl ? (
+            <span className="sr-only">{item.name}</span>
+          ) : (
+            <span className="flex min-w-0 items-start gap-2 px-1 pb-0.5 text-body">
+              <ItemIcon className="mt-0.5 size-5 [&_svg]:size-4" item={item} />
+              <span className="min-w-0 flex-1">{name}</span>
+              {item.flags}
+            </span>
           )}
-          role="row"
-        >
-          <div className="contents" role="gridcell">
-            <ItemPreview
-              className={tiles ? "aspect-square" : undefined}
+          {(item.blocked || sub) && (!tiles || item.blocked) ? (
+            <span className="truncate px-1 text-label text-muted-foreground">
+              {item.blocked ?? sub}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    ) : (
+      <div
+        key={item.id}
+        {...extra}
+        {...base}
+        className={cn(
+          gridCols,
+          "group/item relative min-h-11 cursor-default rounded-lg px-1.5 py-1 text-body outline-none select-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-14",
+          !selected && "hover:bg-hover",
+          selected && "bg-selected",
+          joinsAbove && "rounded-t-none",
+          joinsBelow && "rounded-b-none",
+          (item.dimmed || disabled) && "text-muted-foreground",
+          itemClassName?.(item),
+        )}
+        role="row"
+      >
+        <span className="flex min-w-0 items-center gap-2.5" role="gridcell">
+          {/* The checkbox takes the icon's place on hover or when selected,
+                so no column is kept empty for it. Touch selects by long press. */}
+          <span className="relative grid size-7 shrink-0 place-items-center max-sm:size-10">
+            <RowLead
+              className={cn(
+                !coarse && "group-hover/item:opacity-0",
+                selected && !coarse && "opacity-0",
+              )}
               item={item}
             />
-            <span className="absolute top-3 left-3">
-              <CheckMark selected={selected} />
+            {coarse ? (
+              selected ? (
+                <span
+                  aria-hidden
+                  className="absolute -right-1 -bottom-1 grid size-4.5 place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-card"
+                >
+                  <Check className="size-3" strokeWidth={3} />
+                </span>
+              ) : null
+            ) : (
+              <span className="absolute inset-0 grid place-items-center">
+                <CheckMark selected={selected} />
+              </span>
+            )}
+          </span>
+          <span className="grid min-w-0 flex-1">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0">{name}</span>
+              {item.flags}
             </span>
-            {/* Touch cards have no "…": press and hold selects, and the
-                selection offers the actions. */}
-            {moreActions && !coarse ? (
+            {item.blocked ? (
+              <span className="truncate text-label text-muted-foreground">
+                {item.blocked}
+              </span>
+            ) : sub ? (
               <span
                 className={cn(
-                  "absolute top-2.5 right-2.5 rounded-md bg-card/90 opacity-0 shadow-raised group-hover/item:opacity-100 focus-within:opacity-100",
-                  selected && "opacity-100",
+                  "truncate text-label text-muted-foreground",
+                  subline === "narrow" &&
+                    columns.length > 0 &&
+                    "@xl/list:hidden",
                 )}
               >
-                {moreActions}
+                {sub}
               </span>
             ) : null}
-            {/* Timeline tiles show photos bare; the name is in the tooltip. */}
-            {tiles && item.thumbnailUrl ? (
-              <span className="sr-only">{item.name}</span>
-            ) : (
-              <span className="flex min-w-0 items-start gap-2 px-1 pb-0.5 text-body">
-                <ItemIcon
-                  className="mt-0.5 size-5 [&_svg]:size-4"
-                  item={item}
-                />
-                <span className="min-w-0 flex-1">{name}</span>
-                {item.flags}
-              </span>
-            )}
-            {(item.blocked || sub) && (!tiles || item.blocked) ? (
-              <span className="truncate px-1 text-label text-muted-foreground">
-                {item.blocked ?? sub}
-              </span>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <div
-          {...extra}
-          {...base}
+          </span>
+        </span>
+        {columns.map((column) => (
+          <span className={columnCell(column)} key={column.key} role="gridcell">
+            {column.render(item)}
+          </span>
+        ))}
+        <span
           className={cn(
-            gridCols,
-            "group/item relative min-h-11 cursor-default rounded-lg px-1.5 py-1 text-body outline-none select-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-14",
-            !selected && "hover:bg-hover",
-            selected && "bg-selected",
-            joinsAbove && "rounded-t-none",
-            joinsBelow && "rounded-b-none",
-            (item.dimmed || disabled) && "text-muted-foreground",
-            itemClassName?.(item),
+            "flex items-center justify-end gap-0.5",
+            !coarse &&
+              "opacity-0 group-hover/item:opacity-100 group-aria-selected/item:opacity-100 focus-within:opacity-100",
           )}
-          role="row"
+          role="gridcell"
         >
-          <span className="flex min-w-0 items-center gap-2.5" role="gridcell">
-            {/* The checkbox takes the icon's place on hover or when selected,
-                so no column is kept empty for it. Touch selects by long press. */}
-            <span className="relative grid size-7 shrink-0 place-items-center max-sm:size-10">
-              <RowLead
-                className={cn(
-                  !coarse && "group-hover/item:opacity-0",
-                  selected && !coarse && "opacity-0",
-                )}
-                item={item}
-              />
-              {coarse ? (
-                selected ? (
-                  <span
-                    aria-hidden
-                    className="absolute -right-1 -bottom-1 grid size-4.5 place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-card"
-                  >
-                    <Check className="size-3" strokeWidth={3} />
-                  </span>
-                ) : null
-              ) : (
-                <span className="absolute inset-0 grid place-items-center">
-                  <CheckMark selected={selected} />
-                </span>
-              )}
-            </span>
-            <span className="grid min-w-0 flex-1">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="min-w-0">{name}</span>
-                {item.flags}
-              </span>
-              {item.blocked ? (
-                <span className="truncate text-label text-muted-foreground">
-                  {item.blocked}
-                </span>
-              ) : sub ? (
-                <span
-                  className={cn(
-                    "truncate text-label text-muted-foreground",
-                    subline === "narrow" &&
-                      columns.length > 0 &&
-                      "@xl/list:hidden",
-                  )}
-                >
-                  {sub}
-                </span>
-              ) : null}
-            </span>
-          </span>
-          {columns.map((column) => (
-            <span
-              className={columnCell(column)}
-              key={column.key}
-              role="gridcell"
-            >
-              {column.render(item)}
-            </span>
-          ))}
-          <span
-            className={cn(
-              "flex items-center justify-end gap-0.5",
-              !coarse &&
-                "opacity-0 group-hover/item:opacity-100 group-aria-selected/item:opacity-100 focus-within:opacity-100",
-            )}
-            role="gridcell"
-          >
-            {coarse || disabled ? null : quickActions?.(item)}
-            {moreActions}
-          </span>
-        </div>
-      );
-
-    return actions.length > 0 ? (
-      <DashboardItemContextMenu
-        disabled={coarse}
-        groups={actions}
-        key={item.id}
-      >
-        {body}
-      </DashboardItemContextMenu>
-    ) : (
-      <Fragment key={item.id}>{body}</Fragment>
+          {coarse || disabled ? null : quickActions?.(item)}
+          {moreActions}
+        </span>
+      </div>
     );
   };
 
@@ -722,6 +794,7 @@ export function FileList<T extends FileListItem>({
     <div
       className={cn("@container/list relative min-w-0", className)}
       style={style}
+      onContextMenu={itemMenu.onContextMenu}
     >
       <div
         {...selection.listProps}
@@ -819,6 +892,8 @@ export function FileList<T extends FileListItem>({
         ) : null}
       </div>
       {loading ? <ListLoadingRow {...loading} /> : null}
+      {itemMenu.menu}
+      <SharedMoreMenu actionsFor={actionsFor} ref={moreMenu} />
       <WorkspaceActionSheet
         groups={sheetItem ? (getActions?.(sheetItem) ?? []) : []}
         item={

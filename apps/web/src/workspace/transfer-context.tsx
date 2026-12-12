@@ -9,6 +9,8 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
+  type SetStateAction,
 } from "react";
 import { toast } from "@staaash/ui/components/toast";
 import { api, read } from "@/lib/api";
@@ -75,8 +77,51 @@ export type DownloadProgressState =
   | { status: "processing"; fileCount?: number }
   | { status: "ready"; archiveId: string };
 
+/**
+ * The upload list lives outside React state: progress changes it many times a
+ * second, and only the parts that show progress should draw again.
+ */
+type UploadStore = ReturnType<typeof createUploadStore>;
+
+function createUploadStore() {
+  let uploads: UploadingFile[] = [];
+  const listeners = new Set<() => void>();
+  return {
+    get: () => uploads,
+    set: (next: SetStateAction<UploadingFile[]>) => {
+      uploads = typeof next === "function" ? next(uploads) : next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+const isBatchSettled = (uploads: UploadingFile[]) =>
+  !uploads.some((upload) => upload.status === "uploading") &&
+  uploads.some((upload) => upload.status === "done");
+
+/** Reads part of the upload list, and draws again only when that part changes. */
+function useUploadStore<T>(
+  store: UploadStore,
+  select: (uploads: UploadingFile[]) => T,
+  isEqual: (a: T, b: T) => boolean = Object.is,
+) {
+  const last = useRef<{ value: T } | null>(null);
+  return useSyncExternalStore(store.subscribe, () => {
+    const next = select(store.get());
+    if (last.current && isEqual(last.current.value, next)) {
+      return last.current.value;
+    }
+    last.current = { value: next };
+    return next;
+  });
+}
+
 type TransferContextValue = {
-  uploadingFiles: UploadingFile[];
+  uploads: UploadStore;
   activeDownload: { archiveId: string; state: DownloadProgressState } | null;
   currentFilesViewFolderId: string | null;
   beginUpload: (
@@ -478,6 +523,13 @@ export function useTransferContext() {
   return ctx;
 }
 
+export function useUploads<T>(
+  select: (uploads: UploadingFile[]) => T,
+  isEqual?: (a: T, b: T) => boolean,
+) {
+  return useUploadStore(useTransferContext().uploads, select, isEqual);
+}
+
 // ---------------------------------------------------------------------------
 // Provider
 // ---------------------------------------------------------------------------
@@ -485,15 +537,14 @@ export function useTransferContext() {
 export function TransferProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const refresh = useRefresh();
-  const [uploadingFiles, setUploadingFiles] = useState<UploadingFile[]>([]);
+  const [uploads] = useState(createUploadStore);
+  const setUploadingFiles = uploads.set;
   const [activeDownload, setActiveDownload] = useState<{
     archiveId: string;
     state: DownloadProgressState;
   } | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const uploadingFilesRef = useRef<UploadingFile[]>([]);
-  uploadingFilesRef.current = uploadingFiles;
   const uploadAbortControllers = useRef<Map<string, AbortController>>(
     new Map(),
   );
@@ -555,15 +606,12 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Finished rows stay until their batch settles, then leave together.
-  const batchRunning = uploadingFiles.some(
-    (upload) => upload.status === "uploading",
-  );
-  const hasFinished = uploadingFiles.some((upload) => upload.status === "done");
+  const batchSettled = useUploadStore(uploads, isBatchSettled);
   useEffect(() => {
-    if (batchRunning || !hasFinished) return;
+    if (!batchSettled) return;
     const timer = setTimeout(() => setUploadingFiles(settleUploads), 1800);
     return () => clearTimeout(timer);
-  }, [batchRunning, hasFinished]);
+  }, [batchSettled, setUploadingFiles]);
 
   const registerFileInput = useCallback(
     (el: HTMLInputElement | null, folderId?: string) => {
@@ -1376,9 +1424,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     cancelledUploadKeys.current.add(clientKey);
     const controller = uploadAbortControllers.current.get(clientKey);
     if (controller) {
-      const upload = uploadingFilesRef.current.find(
-        (item) => item.clientKey === clientKey,
-      );
+      const upload = uploads.get().find((item) => item.clientKey === clientKey);
       const waiting = upload?.status === "uploading" && upload.progress >= 100;
       uploadAbortControllers.current.delete(clientKey);
       const sharedWithGroup = [...uploadAbortControllers.current.values()].some(
@@ -1402,9 +1448,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
   };
 
   const retryUpload = (clientKey: string) => {
-    const file = uploadingFilesRef.current.find(
-      (f) => f.clientKey === clientKey,
-    );
+    const file = uploads.get().find((f) => f.clientKey === clientKey);
     if (!file?.fileRef) return;
     const fileRef = file.fileRef;
     const uploadDirectoryPath = file.folderUploadRootId
@@ -1481,7 +1525,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
   return (
     <TransferContext.Provider
       value={{
-        uploadingFiles,
+        uploads,
         activeDownload,
         currentFilesViewFolderId,
         beginUpload,

@@ -8,6 +8,7 @@ import {
   useMemo,
   useState,
   type HTMLAttributes,
+  type MouseEvent as ReactMouseEvent,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -152,6 +153,11 @@ export function DashboardMenuItems({ groups }: DashboardContextMenuItemsProps) {
   );
 }
 
+/**
+ * A right-click menu for one item. A few cards (Home, pins, search folders)
+ * use it because it also opens on a long press on touch. Lists use
+ * `useItemContextMenu` instead.
+ */
 export function DashboardItemContextMenu({
   children,
   disabled,
@@ -177,6 +183,77 @@ export function DashboardItemContextMenu({
   );
 }
 
+type Point = { x: number; y: number };
+
+/** A right-click menu at the pointer, opened by whoever owns `at`. */
+function PointerContextMenu({
+  at,
+  open,
+  groups,
+  onClose,
+}: {
+  at: Point | null;
+  open: boolean;
+  groups: DashboardContextMenuGroup[];
+  onClose: () => void;
+}) {
+  const anchor = useMemo(
+    () =>
+      at
+        ? {
+            getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y }),
+          }
+        : undefined,
+    [at],
+  );
+  return (
+    <ContextMenu
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <ContextMenuPopup align="start" anchor={anchor} sideOffset={0}>
+        <DashboardContextMenuItems groups={groups} />
+      </ContextMenuPopup>
+    </ContextMenu>
+  );
+}
+
+/**
+ * One right-click menu for a whole list. Items mark themselves with
+ * `data-item-menu={id}`, and their actions are built only when it opens, so
+ * a list of hundreds mounts one menu instead of one per item.
+ */
+export function useItemContextMenu(
+  groupsFor: (id: string) => DashboardContextMenuGroup[],
+  disabled = false,
+) {
+  const [menu, setMenu] = useState<(Point & { id: string }) | null>(null);
+  const [open, setOpen] = useState(false);
+  const onContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    const id = (event.target as Element).closest<HTMLElement>(
+      "[data-item-menu]",
+    )?.dataset.itemMenu;
+    if (disabled || !id || groupsFor(id).length === 0) return;
+    event.preventDefault();
+    setMenu({ id, x: event.clientX, y: event.clientY });
+    setOpen(true);
+  };
+  return {
+    onContextMenu,
+    // The last item stays in place while the menu fades out.
+    menu: (
+      <PointerContextMenu
+        at={menu}
+        groups={menu ? groupsFor(menu.id) : []}
+        open={open}
+        onClose={() => setOpen(false)}
+      />
+    ),
+  };
+}
+
 type DashboardPageContextMenuProps = HTMLAttributes<HTMLDivElement> & {
   groups: DashboardContextMenuGroup[];
   ignoreSelector?: string;
@@ -188,9 +265,7 @@ export function DashboardPageContextMenu({
   ignoreSelector,
   ...props
 }: DashboardPageContextMenuProps) {
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(
-    null,
-  );
+  const [position, setPosition] = useState<Point | null>(null);
 
   useEffect(() => {
     const onDocumentContextMenu = (event: MouseEvent) => {
@@ -210,31 +285,15 @@ export function DashboardPageContextMenu({
       document.removeEventListener("contextmenu", onDocumentContextMenu);
   }, [ignoreSelector]);
 
-  const anchor = useMemo(
-    () =>
-      position
-        ? {
-            getBoundingClientRect: () =>
-              DOMRect.fromRect({ x: position.x, y: position.y }),
-          }
-        : undefined,
-    [position],
-  );
-
   return (
     <>
       <div {...props}>{children}</div>
-
-      <ContextMenu
+      <PointerContextMenu
+        at={position}
+        groups={groups}
         open={position !== null}
-        onOpenChange={(open) => {
-          if (!open) setPosition(null);
-        }}
-      >
-        <ContextMenuPopup align="start" anchor={anchor} sideOffset={0}>
-          <DashboardContextMenuItems groups={groups} />
-        </ContextMenuPopup>
-      </ContextMenu>
+        onClose={() => setPosition(null)}
+      />
     </>
   );
 }
