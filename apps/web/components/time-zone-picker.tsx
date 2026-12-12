@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, SearchIcon, XIcon } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -17,6 +17,7 @@ import {
   normalizeTimeZone,
 } from "@staaash/config/time-zone";
 
+import { Button } from "@staaash/ui/components/button";
 import { cn } from "@staaash/ui/utils";
 
 type TimeZonePickerProps = {
@@ -375,7 +376,7 @@ export function TimeZonePicker({
         />
         <input
           aria-label="Search time zones"
-          className="min-h-11 w-full rounded-md border border-hairline bg-muted py-2 pr-2.5 pl-8 text-body text-foreground outline-none placeholder:text-muted-foreground focus:border-ring/55"
+          className="min-h-11 w-full rounded-md border border-hairline bg-muted py-2 pr-9 pl-8 text-body text-foreground outline-none placeholder:text-muted-foreground focus:border-ring/55 [&::-webkit-search-cancel-button]:appearance-none"
           id={searchId}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -388,6 +389,21 @@ export function TimeZonePicker({
           type="search"
           value={query}
         />
+        {query ? (
+          <Button
+            aria-label="Clear search"
+            className="absolute top-1/2 right-2 -translate-y-1/2"
+            size="icon-xs"
+            variant="ghost-muted"
+            onClick={() => {
+              setQuery("");
+              setHighlightedIndex(0);
+              searchRef.current?.focus();
+            }}
+          >
+            <XIcon aria-hidden />
+          </Button>
+        ) : null}
       </div>
       <div
         aria-labelledby={pickerId}

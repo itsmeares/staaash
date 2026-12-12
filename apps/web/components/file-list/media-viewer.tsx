@@ -67,7 +67,8 @@ function PhoneViewerBar({
   return (
     <div
       className={cn(
-        "grid shrink-0 gap-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:hidden",
+        // The bar sits on the black viewer in both themes.
+        "dark grid shrink-0 gap-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:hidden",
         className,
       )}
     >

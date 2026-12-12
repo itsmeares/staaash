@@ -275,11 +275,11 @@ export function SidebarPins({ pins }: { pins: ShellPin[] }) {
             {thumbnail ? (
               <img
                 alt=""
-                className="size-4.5 shrink-0 rounded-xs object-cover"
+                className="-mx-px size-4.5 shrink-0 rounded-xs object-cover"
                 src={thumbnail}
               />
             ) : (
-              <ItemIcon className="size-5 [&_svg]:size-4" item={pin} />
+              <ItemIcon className="-mx-0.5 size-5 [&_svg]:size-4" item={pin} />
             )}
             <span className="truncate">{pin.name}</span>
           </AppLink>

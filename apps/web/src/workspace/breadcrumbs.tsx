@@ -14,7 +14,10 @@ export type BreadcrumbItem = {
   onDrop?: (event: React.DragEvent<HTMLAnchorElement>) => void;
 };
 
-/** Path links ending in the current location, rendered as the page title. */
+/**
+ * Path links ending in the current location, rendered as the page title.
+ * Phones show only the parent link and keep the title on one line.
+ */
 export function Breadcrumbs({
   items,
   className,
@@ -25,14 +28,18 @@ export function Breadcrumbs({
   return (
     <nav
       aria-label="Breadcrumb"
-      className={cn("flex flex-wrap items-baseline", className)}
+      className={cn(
+        "flex flex-wrap items-baseline max-sm:flex-nowrap",
+        items.length > 1 && "max-sm:basis-full",
+        className,
+      )}
     >
       {items.map((item, index) => {
         if (index === items.length - 1) {
           return (
             <h1
               key={item.id}
-              className="m-0 font-heading text-headline leading-tight font-semibold tracking-tight text-foreground max-xs:text-xl"
+              className="m-0 min-w-0 font-heading text-headline leading-tight font-semibold tracking-tight text-foreground max-sm:truncate max-xs:text-xl"
             >
               {item.label}
             </h1>
@@ -42,7 +49,8 @@ export function Breadcrumbs({
           <AppLink
             key={item.id}
             className={cn(
-              "text-label text-muted-foreground transition-colors duration-150 after:px-1.75 after:font-light after:text-muted-foreground/30 after:content-['/'] hover:text-muted-foreground motion-reduce:transition-none",
+              "text-label text-muted-foreground transition-colors duration-150 after:px-1.75 after:font-light after:text-muted-foreground/30 after:content-['/'] hover:text-foreground motion-reduce:transition-none max-sm:max-w-[40%] max-sm:shrink-0 max-sm:truncate",
+              index < items.length - 2 && "max-sm:hidden",
               item.isDropTarget && "text-foreground",
             )}
             href={item.href}

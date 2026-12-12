@@ -158,6 +158,7 @@ export function WorkspaceSearch() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const boxRef = useRef<HTMLFormElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const pathname = useLocation({ select: (location) => location.pathname });
   const paramsStr = useLocation({ select: (location) => location.searchStr });
   const params = useMemo(() => new URLSearchParams(paramsStr), [paramsStr]);
@@ -324,9 +325,10 @@ export function WorkspaceSearch() {
             aria-controls={listId}
             aria-expanded={showPanel}
             autoComplete="off"
-            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body text-foreground outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:appearance-none"
             id="workspace-search"
             name="q"
+            ref={inputRef}
             placeholder={
               inLocked ? "Search Locked" : "Search files and folders"
             }
@@ -356,6 +358,19 @@ export function WorkspaceSearch() {
               }
             }}
           />
+          {query ? (
+            <Button
+              aria-label="Clear search"
+              size="icon-xs"
+              variant="ghost-muted"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+            >
+              <X aria-hidden />
+            </Button>
+          ) : null}
           <Kbd className="max-lg:hidden">/</Kbd>
         </div>
         {open ? (
