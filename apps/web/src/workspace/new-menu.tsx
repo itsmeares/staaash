@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ChevronLeft,
   FilePlus,
@@ -35,30 +35,36 @@ const isTyping = (target: EventTarget | null) =>
 
 /**
  * The one place to create things. Works from every page: uploads go to the
- * open folder, or to Files when no folder is open.
+ * open folder, or to the top of Files, or of Locked on Locked's pages. A
+ * closed Locked asks for the PIN first, then runs the action.
  */
 function useNewActions() {
   const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const { currentFilesViewFolderId } = useTransferContext();
   const inFolder = Boolean(currentFilesViewFolderId);
+  const top = /^\/locked(\/|$)/.test(pathname) ? "/locked" : "/files";
   return {
     newFolder: () => {
       if (inFolder) window.dispatchEvent(new Event("staaash:new-folder"));
-      else void navigate({ href: "/files?new=folder" });
+      else void navigate({ href: `${top}?new=folder` });
     },
     newFile: (kind: "text" | "markdown") => {
       if (inFolder)
         window.dispatchEvent(
           new CustomEvent("staaash:new-file", { detail: kind }),
         );
-      else void navigate({ href: `/files?new=${kind}` });
+      else void navigate({ href: `${top}?new=${kind}` });
     },
-    uploadFiles: () => window.dispatchEvent(new Event("staaash:upload-click")),
+    uploadFiles: () => {
+      if (inFolder) window.dispatchEvent(new Event("staaash:upload-click"));
+      else void navigate({ href: `${top}?upload=1` });
+    },
     uploadFolder: () => {
       if (inFolder) {
         window.dispatchEvent(new Event("staaash:upload-folder-click"));
       } else {
-        void navigate({ href: "/files?upload=folder" });
+        void navigate({ href: `${top}?upload=folder` });
       }
     },
   };

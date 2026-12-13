@@ -351,6 +351,16 @@ it("hides Locked from Files, search, and the move picker even while it is open",
     ).breadcrumbs.map((crumb) => crumb.name);
   expect(await pathOf(lockedRoot.id)).toEqual(["Locked"]);
   expect(await pathOf(secret.id)).toEqual(["Locked", "Secret"]);
+  // The page names its open folder in upload toasts and the drop overlay.
+  expect(
+    (
+      await service.getFilesListing({
+        ...actor,
+        lockedOpen: true,
+        folderId: lockedRoot.id,
+      })
+    ).currentFolder.name,
+  ).toBe("Locked");
 
   const tree = await service.listFolderTree({ ...actor, lockedOpen: true });
   expect(tree.map((folder) => folder.name)).toEqual(["Files"]);
