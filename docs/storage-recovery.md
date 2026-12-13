@@ -276,10 +276,12 @@ unchanged.
 
 Storage transactions have a five-second client ceiling. PostgreSQL 18 receives
 transaction-local statement and full-transaction deadlines below that ceiling.
-The five-second admission window bounds waiting and is checked again when the
-transaction starts; it does not shorten an admitted transaction's work budget.
-A successful attempt may therefore use up to five seconds to gain admission
-after its queue turn, and another five seconds to finish its database work.
+For new work, the five-second admission window bounds waiting and is checked
+again when the transaction starts; it does not shorten the transaction's work
+budget. A successful attempt may therefore use up to five seconds to gain
+admission after its queue turn, and another five seconds to finish its database
+work. Admitted work waits within the 60-second window described above instead,
+and each of its attempts keeps the five-second transaction ceiling.
 Prisma's exact refusal to start a transaction is retryable because its callback
 never ran. Other transaction errors remain unavailable failures. The full-transaction
 deadline ends the database session; it is not treated as a retryable lock refusal. Fallback lock
