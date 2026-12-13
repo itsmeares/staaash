@@ -111,6 +111,7 @@ vi.mock("./tray", () => ({
 }));
 vi.mock("./updates", () => ({ startUpdates: vi.fn() }));
 vi.mock("./windows", () => ({
+  addZoomShortcut: vi.fn(),
   browserDownloads: { activeCount: 0, register: vi.fn(), reset: vi.fn() },
   resetAppWindow: vi.fn(),
   openMainWindow: vi.fn(),

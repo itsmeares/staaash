@@ -2,6 +2,8 @@ import path from "node:path";
 import {
   app,
   BrowserWindow,
+  Menu,
+  MenuItem,
   nativeTheme,
   shell,
   WebContentsView,
@@ -98,6 +100,26 @@ const keepInside = (window: BrowserWindow) => {
   window.webContents.on("will-navigate", (event) => event.preventDefault());
 };
 
+/**
+ * Electron's own Zoom In key is Ctrl + Plus, which needs Shift on most
+ * keyboards. A hidden item makes plain Ctrl + = zoom in too.
+ */
+export const addZoomShortcut = () => {
+  const menu = Menu.getApplicationMenu();
+  const view = menu?.items.find(
+    (item) => item.role?.toLowerCase() === "viewmenu",
+  );
+  if (!menu || !view?.submenu) return;
+  view.submenu.append(
+    new MenuItem({
+      role: "zoomIn",
+      accelerator: "CommandOrControl+=",
+      visible: false,
+    }),
+  );
+  Menu.setApplicationMenu(menu);
+};
+
 let mainWindow: BrowserWindow | null = null;
 let appWindow: BrowserWindow | null = null;
 let command: WindowCommand | null = null;
@@ -177,6 +199,9 @@ export const openAppWindow = async (
   };
   fitView();
   window.on("resize", fitView);
+  // Focusing the window focuses the top row, so typing and zoom keys would
+  // miss the drive until it is clicked.
+  window.on("focus", () => contents.focus());
   window.on("close", (event) => {
     if (!browserDownloads.activeCount) return;
     event.preventDefault();
