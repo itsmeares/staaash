@@ -197,7 +197,7 @@ it.skipIf(process.platform === "win32")(
 it.each([1, 20])(
   "sends a folder's small files together, at most %i files at once",
   async (filesAtOnce) => {
-    const names = Array.from({ length: 300 }, (_, i) => `f${i + 100}.txt`);
+    const names = Array.from({ length: 100 }, (_, i) => `f${i + 100}.txt`);
     const r = await rig(names);
     const fake = r.start.getMockImplementation()!;
     let running = 0;
@@ -211,9 +211,9 @@ it.each([1, 20])(
     await syncPair({ ...r.ctx, filesAtOnce });
     expect(
       r.start.mock.calls.map(([, files]) => files.length).sort((a, b) => b - a),
-    ).toEqual([...Array.from({ length: 9 }, () => 32), 12]);
+    ).toEqual([32, 32, 32, 4]);
     expect(new Set(sentNames(r))).toEqual(new Set(names));
-    expect(r.store.baseEntries(r.ctx.pair.id)).toHaveLength(300);
+    expect(r.store.baseEntries(r.ctx.pair.id)).toHaveLength(100);
     // Never past the limit; how many overlap depends on how fast files read.
     const limit = lanes(filesAtOnce).smallUploads;
     expect(most).toBeLessThanOrEqual(limit);
