@@ -26,6 +26,11 @@ export const TERMINAL_UPLOAD_SESSION_STATUSES = [
 ] as const;
 
 export const UPLOAD_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+// A completing request touches its committing session this often. Hashing a
+// large file can take minutes before the journal owns the session, so cleanup
+// treats a session as abandoned only once these touches stop.
+export const UPLOAD_COMMIT_HEARTBEAT_MS = 30 * 1000;
+export const UPLOAD_COMMIT_STALE_MS = 5 * 60 * 1000;
 export const UPLOAD_ALLOCATION_LEASE_MS = 10 * 60 * 1000;
 export const UPLOAD_TERMINAL_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const STAGING_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;

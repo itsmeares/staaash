@@ -99,7 +99,9 @@ Doing so would remove its capacity liability before physical deletion.
 
 The linked storage mutation is the sole authority after a session enters
 `committing`. Restart recovery validates staged, incoming, backup, and canonical
-bytes by checksum. An unlinked stale session with intact staging may return to
+bytes by checksum. The completing request touches its committing session every
+30 seconds while it verifies and commits. Once those touches have stopped for
+five minutes, cleanup returns an unlinked session with intact staging to
 receiving; an ambiguous linked mutation fails closed.
 
 ## Upgrade ordering
@@ -156,9 +158,12 @@ derived usage, preserves timestamps, and does not release upload reservations.
 ## Busy admission
 
 Admission uses the shared storage transaction deadlines and bounded waiting
-outside transactions. Capacity rows use nonblocking locks. After five seconds
-of confirmed contention, the endpoint returns `503 UPLOAD_ADMISSION_BUSY` with
-`Retry-After: 1`. Transaction expiry and ambiguous commits are not automatically
+outside transactions. Capacity rows use nonblocking locks, and only reserving a
+new session takes the instance-wide settings row. Later session steps keep or
+free reserved space, so they lock only their own session. After five seconds
+of confirmed contention, session creation returns `503 UPLOAD_ADMISSION_BUSY`
+with `Retry-After: 1`. Putting a refused commit back to receiving is admitted
+work and waits past a busy moment instead. Transaction expiry and ambiguous commits are not automatically
 repeated. Existing session reservations and recovery ownership remain intact.
 Session creation reports `503 STORAGE_TRANSACTION_UNAVAILABLE` when its
 transaction loses the database connection, without a busy retry header.

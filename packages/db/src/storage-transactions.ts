@@ -4,6 +4,9 @@ const TRANSACTION_MS = 5_000;
 const ADMISSION_MS = 5_000;
 const MAX_WAITING_REQUESTS = 32;
 const OWNER_QUEUE_MS = 30_000;
+// Accepted work outlasts a busy moment instead of being shed with new work.
+// Fenced journal steps are also bounded by their lease.
+const ADMITTED_MS = 60_000;
 let waitingRequests = 0;
 const ownerTails = new Map<string, Promise<void>>();
 
@@ -157,11 +160,12 @@ const waitForAdmissionRetry = (milliseconds: number, signal?: AbortSignal) =>
     if (signal?.aborted) abort();
   });
 
-const createAdmissionWaiter = () => {
+// Only new work counts against the waiting limit: refusing it costs nothing.
+const createAdmissionWaiter = (admitted: boolean) => {
   let waiting = false;
   return {
     acquire() {
-      if (waiting) return;
+      if (waiting || admitted) return;
       if (waitingRequests >= MAX_WAITING_REQUESTS)
         throw new StorageAdmissionBusyError();
       waitingRequests++;
@@ -174,7 +178,11 @@ const createAdmissionWaiter = () => {
   };
 };
 
-const waitForOwnerTurn = (prior: Promise<void>, signal?: AbortSignal) =>
+const waitForOwnerTurn = (
+  prior: Promise<void>,
+  waitMs: number,
+  signal?: AbortSignal,
+) =>
   new Promise<void>((resolve, reject) => {
     const finish = (error?: Error) => {
       clearTimeout(timer);
@@ -184,7 +192,7 @@ const waitForOwnerTurn = (prior: Promise<void>, signal?: AbortSignal) =>
     };
     const timer = setTimeout(
       () => finish(new StorageAdmissionBusyError()),
-      OWNER_QUEUE_MS,
+      waitMs,
     );
     const abort = () => finish(new StorageAdmissionCancelledError());
     signal?.addEventListener("abort", abort, { once: true });
@@ -192,9 +200,13 @@ const waitForOwnerTurn = (prior: Promise<void>, signal?: AbortSignal) =>
     if (signal?.aborted) abort();
   });
 
-const acquireOwnerTurn = async (ownerUserId: string, signal?: AbortSignal) => {
+const acquireOwnerTurn = async (
+  ownerUserId: string,
+  admitted: boolean,
+  signal?: AbortSignal,
+) => {
   const prior = ownerTails.get(ownerUserId);
-  const waiter = createAdmissionWaiter();
+  const waiter = createAdmissionWaiter(admitted);
   if (prior) waiter.acquire();
   let complete!: () => void;
   const completion = new Promise<void>((resolve) => {
@@ -207,7 +219,12 @@ const acquireOwnerTurn = async (ownerUserId: string, signal?: AbortSignal) => {
     if (ownerTails.get(ownerUserId) === tail) ownerTails.delete(ownerUserId);
   });
   try {
-    if (prior) await waitForOwnerTurn(prior, signal);
+    if (prior)
+      await waitForOwnerTurn(
+        prior,
+        admitted ? ADMITTED_MS : OWNER_QUEUE_MS,
+        signal,
+      );
     assertStorageAdmissionActive(signal);
     return complete;
   } catch (error) {
@@ -218,15 +235,25 @@ const acquireOwnerTurn = async (ownerUserId: string, signal?: AbortSignal) => {
   }
 };
 
+/**
+ * Runs `operation` once storage lets it in, retrying proven contention.
+ * New work (the default) is refused as busy when too many requests wait or
+ * its short window runs out: nothing has changed yet, so the caller can
+ * simply try again. `admitted` work continues something already accepted,
+ * such as a journal step after files moved, where a refusal would turn a busy
+ * moment into a recovery. It skips the waiting limit and waits longer.
+ */
 export const waitForStorageAdmission = async <T>(
   operation: (deadline: number) => Promise<T>,
   {
     signal,
     ownerUserId,
+    admitted = false,
     retryable = (error: unknown) => error instanceof StorageAdmissionBusyError,
   }: {
     signal?: AbortSignal;
     ownerUserId?: string;
+    admitted?: boolean;
     retryable?: (error: unknown) => boolean;
   } = {},
 ): Promise<T> => {
@@ -236,9 +263,9 @@ export const waitForStorageAdmission = async <T>(
     // The turn covers one attempt, not the backoff: an admitted change of the
     // same account must be able to commit while this request waits for it.
     const releaseOwner = ownerUserId
-      ? await acquireOwnerTurn(ownerUserId, signal)
+      ? await acquireOwnerTurn(ownerUserId, admitted, signal)
       : undefined;
-    deadline ??= Date.now() + ADMISSION_MS;
+    deadline ??= Date.now() + (admitted ? ADMITTED_MS : ADMISSION_MS);
     let failure: unknown;
     try {
       return await operation(deadline);
@@ -250,7 +277,7 @@ export const waitForStorageAdmission = async <T>(
     if (!retryable(failure)) throw failure;
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw failure;
-    const waiter = createAdmissionWaiter();
+    const waiter = createAdmissionWaiter(admitted);
     waiter.acquire();
     try {
       await waitForAdmissionRetry(

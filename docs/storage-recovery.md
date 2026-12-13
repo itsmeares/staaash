@@ -241,15 +241,25 @@ database fault testing on the target platform.
 
 Journal preparation tries quota and resource locks without waiting in a database
 transaction. Preparation and metadata commits first join a per-account FIFO
-queue in their process. Queue waiting is limited to 30 seconds; admission retries
-then have a separate five-second window with jitter. At most 32 requests per
-process may wait in the queue or between admission attempts. A cancelled ticket
-does not let later requests skip an active predecessor. Other accounts can proceed
-independently. Each retry uses the same
-mutation ID, request hash and staged bytes. The database remains the ownership
-authority across processes; the FIFO queue does not coordinate separate runtimes.
-Sustained contention or a full queue returns `503
-STORAGE_ADMISSION_BUSY` with `Retry-After: 1`.
+queue in their process. A cancelled ticket does not let later requests skip an
+active predecessor. Other accounts can proceed independently. Each retry uses
+the same mutation ID, request hash and staged bytes. The database remains the
+ownership authority across processes; the FIFO queue does not coordinate
+separate runtimes.
+
+New work and admitted work wait differently. New work is preparing a journal,
+reserving an upload session, or beginning a session commit: nothing has
+changed yet, so refusing it is safe. It waits at most 30 seconds in the queue,
+then retries contention within a five-second window with jitter. At most 32 new
+requests per process may wait in the queue or between attempts. Sustained
+contention or a full queue returns `503 STORAGE_ADMISSION_BUSY` with
+`Retry-After: 1`.
+
+Admitted work continues something already accepted: every fenced step of a
+claimed mutation, and the upload session steps that put a session back or end
+it. Refusing it would turn a busy moment into a recovery, so it does not count
+against the 32-request limit and retries contention for up to 60 seconds. A
+fenced step also stops when its lease is lost.
 
 Storage transactions use a separate Prisma pool with at most three connections
 per process, so ordinary reads cannot consume their connections. This adds three
@@ -280,8 +290,8 @@ Every step of a claimed mutation first locks the mutation's row without
 waiting. When another transaction holds it, such as a lease renewal whose
 commit waits on a slow disk, the step retries only its database transaction.
 A busy metadata commit retries only its database transaction while the existing
-journal retains ownership. Its five-second admission window limits contention
-retries, while each admitted attempt keeps the separate five-second transaction
+journal retains ownership. Its 60-second admitted window limits contention
+retries, while each attempt keeps the separate five-second transaction
 ceiling. It does not repeat byte promotion or create a second upload. Other
 failures leave the existing journal available to worker recovery.
 Web logs retain the original preparation or execution error with the mutation

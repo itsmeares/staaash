@@ -14,6 +14,8 @@ import { getPostgresPool, getPrisma } from "@staaash/db/client";
 import {
   OPEN_SESSION_LIMITS,
   TERMINAL_BACKLOG_LIMITS,
+  UPLOAD_COMMIT_HEARTBEAT_MS,
+  UPLOAD_COMMIT_STALE_MS,
   UPLOAD_TERMINAL_RETENTION_MS,
 } from "@staaash/db/upload-sessions";
 import {
@@ -53,6 +55,7 @@ import {
   cancelAndCleanupResumableSession,
   completeResumableSessionWithFile,
   createResumableSession,
+  keepSessionCommitAlive,
   writeAndRecordUploadChunk,
 } from "@/server/uploads/session-service";
 import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
@@ -832,7 +835,42 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     });
   });
 
-  it("recovers a stale commit when the original staging file is present", async () => {
+  it("leaves a commit alone while its request keeps touching it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    const user = await createUser();
+    const session = await createReadyToCommitSession({
+      ownerUserId: user.id,
+      name: "live.bin",
+    });
+    const quiet = new Date(Date.now() - 60 * 60 * 1000);
+    await db.uploadSession.update({
+      where: { id: session.id },
+      data: { updatedAt: quiet },
+    });
+    const stop = keepSessionCommitAlive(session.id, user.id);
+    try {
+      await vi.advanceTimersByTimeAsync(UPLOAD_COMMIT_HEARTBEAT_MS);
+      await expect
+        .poll(
+          async () =>
+            (
+              await db.uploadSession.findUniqueOrThrow({
+                where: { id: session.id },
+              })
+            ).updatedAt.getTime() > quiet.getTime(),
+        )
+        .toBe(true);
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
+    await runCleanup({ now: new Date() });
+    expect(
+      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+    ).toMatchObject({ status: "committing" });
+  });
+
+  it("recovers a quiet commit long before its session expires", async () => {
     const user = await createUser();
     const bytes = Buffer.from("recover-me");
     const session = await createReadyToCommitSession({
@@ -842,7 +880,10 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     });
     await db.uploadSession.update({
       where: { id: session.id },
-      data: { expiresAt: new Date(fixedNow.getTime() - 1) },
+      data: {
+        expiresAt: futureExpiry,
+        updatedAt: new Date(fixedNow.getTime() - UPLOAD_COMMIT_STALE_MS),
+      },
     });
 
     const warnings = await runCleanup({ now: fixedNow });

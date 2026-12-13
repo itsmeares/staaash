@@ -23,6 +23,7 @@ import {
   findActiveResumableSession,
   findCompletedResumableSession,
   findResumableSessionStatus,
+  keepSessionCommitAlive,
   recordResumableCommitRecoveryError,
   restoreResumableSessionAfterCommitRollback,
   type ResumableSession,
@@ -421,21 +422,29 @@ export const completeResumableUpload = async ({
     );
   }
 
-  const verified = await verifyUploadedFile(
-    uploadSession,
-    checksumResult.expectedChecksum,
-  );
-  if (verified instanceof Response) return verified;
-
-  return attachResumableMutationHeader(
-    await commitUploadedFile(
-      uploadSession,
-      actor,
-      checksumResult.expectedChecksum,
-      expectSchema.safeParse(body).data ?? {},
-      verified.fileStat,
-    ),
+  const stopHeartbeat = keepSessionCommitAlive(
     uploadSession.id,
     actor.actorUserId,
   );
+  try {
+    const verified = await verifyUploadedFile(
+      uploadSession,
+      checksumResult.expectedChecksum,
+    );
+    if (verified instanceof Response) return verified;
+
+    return attachResumableMutationHeader(
+      await commitUploadedFile(
+        uploadSession,
+        actor,
+        checksumResult.expectedChecksum,
+        expectSchema.safeParse(body).data ?? {},
+        verified.fileStat,
+      ),
+      uploadSession.id,
+      actor.actorUserId,
+    );
+  } finally {
+    stopHeartbeat();
+  }
 };

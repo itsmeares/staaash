@@ -658,6 +658,48 @@ describe("storage admission on real PostgreSQL", () => {
       ),
     });
   }, 10000);
+  it("commits a claimed change while new requests fill the waiting line", async () => {
+    const { owner } = await createOwner();
+    const plan = input(owner.id);
+    await prepareStorageMutation(plan);
+    const claimed = await claimStorageMutation({
+      id: plan.id,
+      leaseOwner: "full-line-test",
+    });
+    expect(claimed).not.toBeNull();
+    let release!: () => void;
+    const holder = waitForStorageAdmission(
+      () => new Promise<void>((resolve) => (release = resolve)),
+      { ownerUserId: owner.id },
+    );
+    await expect.poll(() => typeof release).toBe("function");
+    const controller = new AbortController();
+    const waiting = Array.from({ length: 32 }, () =>
+      waitForStorageAdmission(async () => "new", {
+        ownerUserId: owner.id,
+        signal: controller.signal,
+      }).catch((error) => error),
+    );
+    await expect(
+      waitForStorageAdmission(async () => "new", { ownerUserId: owner.id }),
+    ).rejects.toBeInstanceOf(StorageAdmissionBusyError);
+
+    const commit = commitStorageMutationMetadata({
+      mutationId: plan.id,
+      ownerUserId: owner.id,
+      leaseOwner: claimed!.leaseOwner,
+      leaseToken: claimed!.leaseToken,
+      callback: async () => null,
+    });
+    controller.abort();
+    release();
+    await holder;
+    await commit;
+    await Promise.all(waiting);
+    expect(
+      await db.storageMutation.findUnique({ where: { id: plan.id } }),
+    ).toMatchObject({ status: "metadata_committed" });
+  }, 10000);
   it("bounds the entire transaction across multiple individually short queries", async () => {
     await expect(
       runStorageTransaction(

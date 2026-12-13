@@ -25,6 +25,7 @@ type TestUploadSession = {
   id: string;
   status: string;
   expiresAt: Date;
+  updatedAt?: Date;
   tmpPath: string;
   terminalAt: Date | null;
   stagingReleasedAt: Date | null;
@@ -74,6 +75,12 @@ const createSessionClient = (sessions: TestUploadSession[]) => {
         (session) => session.expiresAt <= query.where.expiresAt.lte,
       );
     }
+    if (query.where?.updatedAt?.lte) {
+      matches = matches.filter(
+        (session) =>
+          (session.updatedAt ?? fixedNow) <= query.where.updatedAt.lte,
+      );
+    }
     if (query.where?.stagingReleasedAt === null) {
       matches = matches.filter((session) => session.stagingReleasedAt === null);
     }
@@ -120,6 +127,12 @@ const createSessionClient = (sessions: TestUploadSession[]) => {
     if (
       query.where.expiresAt?.lte &&
       session.expiresAt > query.where.expiresAt.lte
+    ) {
+      return { count: 0 };
+    }
+    if (
+      query.where.updatedAt?.lte &&
+      (session.updatedAt ?? fixedNow) > query.where.updatedAt.lte
     ) {
       return { count: 0 };
     }
@@ -483,7 +496,7 @@ describe("staging cleanup handler", () => {
     await rm(filesRoot, { recursive: true, force: true });
   });
 
-  it("recovers stale commits only when original staging still exists", async () => {
+  it("recovers a commit whose request went quiet, before its session expires", async () => {
     const filesRoot = createTempRoot();
     const tmpRoot = path.join(filesRoot, "tmp");
     const presentPath = path.join(tmpRoot, "present.upload");
@@ -492,12 +505,17 @@ describe("staging cleanup handler", () => {
     await mkdir(tmpRoot, { recursive: true });
     await writeFile(presentPath, "complete upload", "utf8");
     await writeFile(replacementPath, "replacement upload", "utf8");
-    const staleExpiry = new Date(fixedNow.getTime() - 1);
+    const livePath = path.join(tmpRoot, "live.upload");
+    await writeFile(livePath, "still hashing", "utf8");
+    // A commit sets its session to expire a day later; only the quiet counts.
+    const expiresAt = new Date(fixedNow.getTime() + 23 * 60 * 60 * 1000);
+    const quiet = new Date(fixedNow.getTime() - 6 * 60 * 1000);
     const sessions: TestUploadSession[] = [
       {
         id: "present",
         status: "committing",
-        expiresAt: staleExpiry,
+        expiresAt,
+        updatedAt: quiet,
         tmpPath: presentPath,
         terminalAt: null,
         stagingReleasedAt: null,
@@ -507,7 +525,8 @@ describe("staging cleanup handler", () => {
       {
         id: "missing",
         status: "committing",
-        expiresAt: staleExpiry,
+        expiresAt,
+        updatedAt: quiet,
         tmpPath: missingPath,
         terminalAt: null,
         stagingReleasedAt: null,
@@ -517,13 +536,25 @@ describe("staging cleanup handler", () => {
       {
         id: "replacement",
         status: "committing",
-        expiresAt: staleExpiry,
+        expiresAt,
+        updatedAt: quiet,
         tmpPath: replacementPath,
         terminalAt: null,
         stagingReleasedAt: null,
         cleanupAttemptCount: 0,
         committedFileId: null,
         conflictStrategy: "replace",
+      },
+      {
+        id: "live",
+        status: "committing",
+        expiresAt,
+        updatedAt: new Date(fixedNow.getTime() - 30 * 1000),
+        tmpPath: livePath,
+        terminalAt: null,
+        stagingReleasedAt: null,
+        cleanupAttemptCount: 0,
+        committedFileId: null,
       },
     ];
     const { client } = createSessionClient(sessions);
@@ -567,6 +598,10 @@ describe("staging cleanup handler", () => {
       cleanupAttemptCount: 1,
       cleanupLastError:
         "Commit outcome ambiguous: replacement storage state requires reconciliation.",
+    });
+    expect(sessions[3]).toMatchObject({
+      status: "committing",
+      cleanupAttemptCount: 0,
     });
     await expectPathToExist(replacementPath);
     expect(warnings).toEqual([

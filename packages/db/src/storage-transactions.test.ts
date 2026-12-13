@@ -312,6 +312,51 @@ describe("waiting outside storage transactions", () => {
     ).resolves.toBe("saved");
   });
 
+  it("lets admitted work queue past a full waiting limit", async () => {
+    let release!: () => void;
+    const first = waitForStorageAdmission(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      { ownerUserId: "busy-owner" },
+    );
+    await Promise.resolve();
+    const controller = new AbortController();
+    const requests = Array.from({ length: 32 }, () =>
+      waitForStorageAdmission(async () => "new", {
+        ownerUserId: "busy-owner",
+        signal: controller.signal,
+      }).catch((error) => error),
+    );
+    const commit = waitForStorageAdmission(async () => "committed", {
+      ownerUserId: "busy-owner",
+      admitted: true,
+    });
+    await expect(
+      waitForStorageAdmission(async () => "refused", {
+        ownerUserId: "busy-owner",
+      }),
+    ).rejects.toBeInstanceOf(StorageAdmissionBusyError);
+    controller.abort();
+    release();
+    await first;
+    await expect(commit).resolves.toBe("committed");
+    await Promise.all(requests);
+  });
+
+  it("keeps retrying admitted contention after new work would give up", async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    const operation = vi.fn(async () => {
+      if (Date.now() - start < 10_000) throw new StorageAdmissionBusyError();
+      return "committed";
+    });
+    const result = waitForStorageAdmission(operation, { admitted: true });
+    await vi.runAllTimersAsync();
+    await expect(result).resolves.toBe("committed");
+  });
+
   it("retries known rollbacks with one deadline", async () => {
     vi.useFakeTimers();
     const operation = vi

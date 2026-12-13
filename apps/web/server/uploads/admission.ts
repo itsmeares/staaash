@@ -145,12 +145,19 @@ const toBigInt = (value: unknown): bigint => {
   throw new TypeError("Expected a PostgreSQL integer aggregate.");
 };
 
+/**
+ * `admitted` steps settle a session that already holds its space, such as
+ * putting it back after a refused commit. Refusing them would leave the
+ * session stuck, so they wait past a busy moment instead.
+ */
 export const runUploadTransaction = async <T>(
   callback: (tx: UploadTransactionClient) => Promise<T>,
+  { admitted = false }: { admitted?: boolean } = {},
 ): Promise<T> => {
   try {
-    return await waitForStorageAdmission((deadline) =>
-      runStorageTransaction(callback, { deadline }),
+    return await waitForStorageAdmission(
+      (deadline) => runStorageTransaction(callback, { deadline }),
+      { admitted },
     );
   } catch (error) {
     if (error instanceof StorageAdmissionBusyError)
@@ -159,7 +166,7 @@ export const runUploadTransaction = async <T>(
   }
 };
 
-export const lockUploadCapacityRows = async (
+const lockUploadCapacityRows = async (
   tx: UploadTransactionClient,
   ownerUserId: string,
 ) => {
