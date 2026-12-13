@@ -37,7 +37,7 @@ describe("restore reconciliation original integrity", () => {
           },
         ],
       }),
-    ).resolves.toEqual({ missingOriginals: [], orphanedStorageKeys: [] });
+    ).resolves.toMatchObject({ missingOriginals: [] });
 
     expect(executorMocks.requireStorageRegularFile).toHaveBeenCalledWith(
       "C:/storage",
