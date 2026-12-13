@@ -15,7 +15,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { UploadRateTracker } from "@/lib/transfers/upload-progress";
 
-import type { Api } from "./api";
+import type { Api, SmallFile } from "./api";
 import { ApiError } from "./api";
 import { mtimeMsOf } from "./local";
 import { TEMP_PREFIX } from "./names";
@@ -111,13 +111,14 @@ export class UploadMeter {
 export const SMALL_UPLOAD_BYTES = 10 * 1024 * 1024;
 /**
  * Each lane's size for the "files at once" setting. A big file sends a few
- * chunks at once, so a handful of them fill the line. Small files hold no
- * upload session, so more go at once, capped because each sits in memory.
+ * chunks at once, so a handful of them fill the line. Small files of one
+ * folder go up together, so each place in their lane is one request, capped
+ * because each holds up to 32 MiB in memory.
  */
 export const lanes = (filesAtOnce: number) => ({
   downloads: filesAtOnce,
   bigUploads: filesAtOnce,
-  smallUploads: Math.min(32, filesAtOnce * 4),
+  smallUploads: Math.min(8, filesAtOnce),
 });
 const CHUNKS_AT_ONCE = 3;
 
@@ -345,6 +346,8 @@ const sendFile = async (
     onBytes: (bytes: number) => void;
     /** Every byte is on the server; only its check is left. */
     onSent?: () => void;
+    /** For a small file: the request it goes up in with others. */
+    batch?: SmallBatch;
     signal: AbortSignal;
   },
   completed: (bytes: number) => void,
@@ -554,29 +557,111 @@ const sendSmall = async (
   input.signal.throwIfAborted();
   await input.throttle.take(body.length, input.signal);
   const sent = progress(input, completed);
-  // The request also carries form framing, so progress stops at the file size.
+  // A retry sends the bytes again; the row only moves forward.
   let shown = 0;
   const show = (upTo: number) => {
     if (upTo > shown) input.onBytes(upTo - shown);
     shown = Math.max(shown, upTo);
   };
-  const file = await api.uploadSmall(
+  const batch = input.batch ?? new SmallBatch(api, 1);
+  const file = await batch.send(
+    input.rel,
+    input.folderId,
     {
-      folderId: input.folderId,
       name: input.name,
       checksum,
       modifiedAt: input.mtimeMs,
       replace: input.replace,
+      body,
+      onBytes: (bytes, offset) => {
+        sent(bytes, offset);
+        show(offset);
+      },
     },
-    body,
-    (bytes, offset) => {
-      sent(bytes, Math.min(offset, body.length));
-      show(Math.min(offset, body.length));
-    },
+    input.signal,
   );
   show(body.length);
   return { file: file as unknown as UploadedFile, checksum };
 };
+
+/**
+ * A whole request of small files was refused for something one file can
+ * cause, such as a path too long or no room for all of them: each goes again
+ * on its own and gets its own answer.
+ */
+export class BatchRefused extends Error {
+  constructor(readonly refusal: ApiError) {
+    super(refusal.message, { cause: refusal });
+  }
+}
+
+/**
+ * Small files of one folder that go up in one request, which the server saves
+ * as one change instead of one each. Every member either sends or leaves; the
+ * request goes once all of them have.
+ */
+export class SmallBatch {
+  private members: {
+    file: SmallFile;
+    resolve: (file: UploadedFile) => void;
+    reject: (error: unknown) => void;
+  }[] = [];
+  private arrived = new Set<string>();
+  private folderId = "";
+  private signal: AbortSignal | null = null;
+
+  constructor(
+    private readonly api: Api,
+    private readonly size: number,
+  ) {}
+
+  send(key: string, folderId: string, file: SmallFile, signal: AbortSignal) {
+    const answer = new Promise<UploadedFile>((resolve, reject) =>
+      this.members.push({ file, resolve, reject }),
+    );
+    this.folderId = folderId;
+    this.signal = signal;
+    this.arrive(key);
+    return answer;
+  }
+
+  /** A member that sends nothing, so the rest stop waiting for it. */
+  leave(key: string) {
+    this.arrive(key);
+  }
+
+  private arrive(key: string) {
+    if (this.arrived.has(key)) return;
+    this.arrived.add(key);
+    if (this.arrived.size === this.size && this.members.length > 0) {
+      void this.flush();
+    }
+  }
+
+  private async flush() {
+    const { members } = this;
+    try {
+      this.signal?.throwIfAborted();
+      const answers = await this.api.uploadSmall(
+        this.folderId,
+        members.map((member) => member.file),
+      );
+      members.forEach((member, index) => {
+        const answer = answers[index];
+        if (answer instanceof ApiError) member.reject(answer);
+        else member.resolve(answer as unknown as UploadedFile);
+      });
+    } catch (error) {
+      const refused =
+        members.length > 1 &&
+        error instanceof ApiError &&
+        [400, 413, 507].includes(error.status)
+          ? new BatchRefused(error)
+          : error;
+      for (const member of members) member.reject(refused);
+    }
+  }
+}
 
 /** Sends a file and answers the committed file with the checksum it was sent with. */
 export const uploadFile = async (input: UploadInput) => {

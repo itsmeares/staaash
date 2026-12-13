@@ -929,6 +929,15 @@ export class SyncEngine {
                   issue.source !== "operation" ||
                   pathKey(issue.rel) !== pathKey(rel),
               );
+              // A row left waiting or failed by an earlier try, such as a
+              // file the server already had, is done now too.
+              this.activity = this.activity.map((row) =>
+                row.pairId === pair.id &&
+                pathKey(row.rel) === pathKey(rel) &&
+                (row.state === "waiting" || row.state === "failed")
+                  ? { ...row, state: "done", reason: undefined, at: Date.now() }
+                  : row,
+              );
               this.emitStatus();
             },
             notify: (title, body) =>

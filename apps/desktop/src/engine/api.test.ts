@@ -126,7 +126,7 @@ it("stops a chunk's retry wait when sync pauses", async () => {
   }
 });
 
-it("sends a small file as a multipart body the server can parse", async () => {
+it("sends small files as one multipart body and answers each one", async () => {
   let form: FormData | null = null;
   let length = "";
   const server = createServer(async (request, response) => {
@@ -136,8 +136,16 @@ it("sends a small file as a multipart body the server can parse", async () => {
     form = await new Response(Buffer.concat(parts), {
       headers: { "content-type": request.headers["content-type"] ?? "" },
     }).formData();
-    response.writeHead(201, { "content-type": "application/json" });
-    response.end(JSON.stringify({ uploadedFiles: [{ id: "remote" }] }));
+    // The first name is taken; the second file is saved.
+    response.writeHead(409, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify({
+        error: "Taken.",
+        code: "FILE_NAME_CONFLICT",
+        uploadedFiles: [{ id: "remote" }],
+        conflicts: [{ clientKey: "0" }],
+      }),
+    );
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -145,37 +153,55 @@ it("sends a small file as a multipart body the server can parse", async () => {
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("No port");
     const api = createApi(`http://127.0.0.1:${address.port}`, "fake-token");
-    const body = Buffer.alloc(150_000, 7);
-    const name = 'a "quoted"\nnote.heic';
-    const file = await api.uploadSmall(
-      {
-        folderId: "folder",
-        name,
-        checksum: "hash",
+    const bodies = [Buffer.alloc(150_000, 7), Buffer.alloc(90_000, 8)];
+    const names = ['a "quoted"\nnote.heic', "plain.txt"];
+    const sent = [0, 0];
+    const answers = await api.uploadSmall(
+      "folder",
+      bodies.map((body, index) => ({
+        name: names[index]!,
+        checksum: `hash-${index}`,
         modifiedAt: 0,
-        replace: { id: "file-1", rev: 4 },
-      },
-      body,
-      () => {},
+        replace: index === 0 ? null : { id: "file-1", rev: 4 },
+        body,
+        onBytes: (bytes: number, offset: number) => {
+          sent[index] += bytes;
+          expect(offset).toBe(sent[index]);
+        },
+      })),
     );
-    expect(file).toEqual({ id: "remote" });
+    expect(answers[0]).toMatchObject({
+      status: 409,
+      code: "FILE_NAME_CONFLICT",
+    });
+    expect(answers[1]).toEqual({ id: "remote" });
+    expect(sent).toEqual(bodies.map((body) => body.length));
     const parsed = form as unknown as FormData;
     expect(parsed.get("folderId")).toBe("folder");
     expect(JSON.parse(parsed.get("manifest") as string)).toEqual([
       {
-        clientKey: "file",
-        originalName: name,
-        expectedChecksum: "hash",
+        clientKey: "0",
+        originalName: names[0],
+        expectedChecksum: "hash-0",
+        conflictStrategy: "fail",
+        clientModifiedAt: new Date(0).toISOString(),
+      },
+      {
+        clientKey: "1",
+        originalName: names[1],
+        expectedChecksum: "hash-1",
         conflictStrategy: "replace",
         clientModifiedAt: new Date(0).toISOString(),
         ifRevision: 4,
         ifFileId: "file-1",
       },
     ]);
-    const sent = parsed.get("files") as File;
-    expect(sent.name).toBe(name);
-    expect(Buffer.from(await sent.arrayBuffer())).toEqual(body);
-    expect(Number(length)).toBeGreaterThan(body.length);
+    const files = parsed.getAll("files") as File[];
+    expect(files.map((file) => file.name)).toEqual(names);
+    for (const [index, file] of files.entries()) {
+      expect(Buffer.from(await file.arrayBuffer())).toEqual(bodies[index]);
+    }
+    expect(Number(length)).toBeGreaterThan(150_000 + 90_000);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

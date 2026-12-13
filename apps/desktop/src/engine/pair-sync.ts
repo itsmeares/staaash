@@ -1,6 +1,8 @@
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
+import { groupUploads } from "@/lib/transfers/upload-groups";
+
 import type {
   Activity,
   EngineStatus,
@@ -26,12 +28,14 @@ import type { RemoteTree } from "./remote";
 import type { BaseEntry, RemoteItem, Store } from "./store";
 import type { Throttle, UploadMeter } from "./transfer";
 import {
+  BatchRefused,
   downloadToTemp,
   freeBytes,
   lanes,
   moveIntoPlace,
   pool,
   SMALL_UPLOAD_BYTES,
+  SmallBatch,
   uploadFile,
 } from "./transfer";
 
@@ -141,6 +145,14 @@ const MAX_ROUNDS = 20;
 const SETTLE_MS = 2000;
 
 const hashes = new Map<string, { entry: LocalEntry; checksum: string }>();
+/** Files whose group was refused as a whole; each goes alone until it lands. */
+const sendAlone = new Set<string>();
+
+/** Refusals that last until the owner fixes the server. */
+const NEEDS_OWNER = new Set([
+  "STORAGE_RECOVERY_REQUIRED",
+  "STORAGE_NOT_WRITABLE",
+]);
 
 const serverFull = new Map([
   [
@@ -164,18 +176,54 @@ const transferSize = (action: Action) =>
 const pathsOf = (action: Action) =>
   "rel" in action ? [action.rel] : [action.from, action.to];
 
+/**
+ * New small files of one folder go up together, as the web app sends them.
+ * A replacement goes alone: the server checks its revision on its own.
+ */
+const smallGroups = (actions: Action[], alone: (rel: string) => boolean) => {
+  const groups: Action[][] = [];
+  const byFolder = new Map<
+    string,
+    { file: { size: number }; action: Action }[]
+  >();
+  for (const action of actions) {
+    if (action.kind !== "upload" || action.replace || alone(action.rel)) {
+      groups.push([action]);
+      continue;
+    }
+    const folder = pathKey(parentRel(action.rel));
+    const uploads = byFolder.get(folder) ?? [];
+    uploads.push({ file: { size: action.local.size }, action });
+    byFolder.set(folder, uploads);
+  }
+  for (const uploads of byFolder.values())
+    for (const group of groupUploads(uploads))
+      groups.push(group.map((each) => each.action));
+  return groups;
+};
+
 /** Downloads, big uploads and small uploads each get their own lane. */
-const transferLanes = (actions: Action[], filesAtOnce: number) => {
+const transferLanes = (
+  actions: Action[],
+  filesAtOnce: number,
+  alone: (rel: string) => boolean,
+) => {
   const sizes = lanes(filesAtOnce);
   const lane = (action: Action) => {
     const size = uploadSize(action);
     if (size === null) return "downloads";
     return size <= SMALL_UPLOAD_BYTES ? "smallUploads" : "bigUploads";
   };
-  return (Object.keys(sizes) as (keyof typeof sizes)[]).map((name) => ({
-    items: actions.filter((action) => lane(action) === name),
-    size: sizes[name],
-  }));
+  return (Object.keys(sizes) as (keyof typeof sizes)[]).map((name) => {
+    const items = actions.filter((action) => lane(action) === name);
+    return {
+      items:
+        name === "smallUploads"
+          ? smallGroups(items, alone)
+          : items.map((action) => [action]),
+      size: sizes[name],
+    };
+  });
 };
 
 const diskMessage = (error: NodeJS.ErrnoException) =>
@@ -315,6 +363,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
   const { pair, store, tree, api } = ctx;
   let issues: Issue[] = [];
   const resolved = (rel: string) => {
+    sendAlone.delete(keyOf(rel));
     issues = issues.filter(
       (each) =>
         each.source !== "operation" || pathKey(each.rel) !== pathKey(rel),
@@ -352,6 +401,8 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
     return size !== null && size >= ctx.full.size;
   };
   let pullAgain = false;
+  /** A group was refused as a whole; its files go alone in the next round. */
+  let splitGroup = false;
 
   const rootStats = await stat(pair.localPath).catch(() => null);
   if (!rootStats?.isDirectory()) {
@@ -421,6 +472,21 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       issue(rel, "error", reason);
       return { state: "failed", reason };
     }
+    if (error instanceof BatchRefused) {
+      ctx.log(`the server refused a group with ${rel}`, error.refusal);
+      sendAlone.add(keyOf(rel));
+      splitGroup = true;
+      // No room for the group; each file alone shows which ones fit.
+      const full = serverFull.get(error.refusal.code ?? "");
+      if (full) {
+        ctx.full.message = full;
+        serverFullIssue(full);
+      }
+      return {
+        state: "waiting",
+        reason: full ?? "Sending this file on its own.",
+      };
+    }
     if (!(error instanceof ApiError)) throw error;
     // The row shows a short reason; the server's full answer goes here.
     ctx.log(`the server refused ${rel}`, error);
@@ -438,8 +504,13 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       pullAgain = true;
       return changed;
     }
-    // Too many uploads in flight on the server: try again once some finish.
-    if (error.status === 429) {
+    // Too many uploads in flight, or the server still finishing a change or
+    // too busy to take one: try again soon. A 503 that needs the owner stays
+    // a problem the person sees.
+    if (
+      error.status === 429 ||
+      (error.status === 503 && !NEEDS_OWNER.has(error.code ?? ""))
+    ) {
       retrySoon = true;
       return {
         state: "waiting",
@@ -681,6 +752,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
           : null,
         throttle: ctx.uploads,
         meter: ctx.uploadMeter,
+        batch: batches.get(action),
         signal: transfers,
         onBytes: (bytes) => {
           activity.doneBytes += bytes;
@@ -771,6 +843,9 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
     };
   };
 
+  const lanesOf = (actions: Action[]) =>
+    transferLanes(actions, ctx.filesAtOnce, (rel) => sendAlone.has(keyOf(rel)));
+
   // Running totals: summing the queue again for every action that starts is
   // quadratic: 100,000 queued files froze the engine for most of a minute.
   let queued = new Set<Action>();
@@ -792,7 +867,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       waiting.uploadBytes += uploadSize(action) ?? 0;
     }
     lists = [
-      ...transferLanes([...queued], ctx.filesAtOnce).map((lane) => lane.items),
+      ...lanesOf([...queued]).map((lane) => lane.items.flat()),
       [...queued].sort(
         (a, b) => (transferSize(b) ?? 0) - (transferSize(a) ?? 0),
       ),
@@ -905,6 +980,24 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       }
       open = open.filter((each) => each.rel !== rel);
     }
+  };
+
+  /** Each file keeps its own row and outcome; a group shares one request. */
+  const batches = new Map<Action, SmallBatch>();
+  const runGroup = async (group: Action[], sent: () => void) => {
+    if (group.length === 1) return run(group[0]!, sent);
+    const batch = new SmallBatch(api, group.length);
+    const ran = await Promise.allSettled(
+      group.map((action) => {
+        batches.set(action, batch);
+        return run(action, sent).finally(() => {
+          batches.delete(action);
+          batch.leave("rel" in action ? action.rel : action.from);
+        });
+      }),
+    );
+    const failed = ran.find((each) => each.status === "rejected");
+    if (failed) throw failed.reason;
   };
 
   const checksumOf = async (entry: LocalFile) => {
@@ -1025,12 +1118,13 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
     for (const stage of [0, 1, 2, 3, 4, 5]) {
       const batch = sorted.filter((action) => order[action.kind] === stage);
       if (stage === 4)
-        await pool(transferLanes(batch, ctx.filesAtOnce), run, () =>
-          fatal.abort(),
-        );
+        await pool(lanesOf(batch), runGroup, () => fatal.abort());
       else for (const action of batch) await run(action);
     }
     if (pullAgain) break;
+    // The same files go again, each on its own, so it is not the same plan.
+    if (splitGroup) previousPlan = "";
+    splitGroup = false;
   }
   if (allowEmptied) store.setMeta(`allow-emptied:${pair.id}`, null);
   return { issues, hold: null, pullAgain, retrySoon };

@@ -123,6 +123,17 @@ type FileMutation = {
   };
 };
 
+/** One file of a small-file upload. */
+export type SmallFile = {
+  name: string;
+  checksum: string;
+  modifiedAt: number;
+  replace: { id: string; rev: number } | null;
+  body: Buffer;
+  /** Bytes of this file sent, and how far into it. */
+  onBytes: (bytes: number, offset: number) => void;
+};
+
 /**
  * Every call the sync engine makes, signed in with the device token.
  * `signal` ends every request and retry wait, so a stop never waits on them.
@@ -373,47 +384,55 @@ export const createApi = (
       }
       if (!response.ok) await read(Promise.resolve(response as never));
     },
-    /** A file up to one chunk in one multipart request, with no session. */
-    uploadSmall: async (
-      input: {
-        folderId: string;
-        name: string;
-        checksum: string;
-        modifiedAt: number;
-        replace: { id: string; rev: number } | null;
-      },
-      body: Buffer,
-      onBytes: (bytes: number, offset: number) => void,
-    ) => {
-      const manifest = JSON.stringify([
-        {
-          clientKey: "file",
-          originalName: input.name,
-          expectedChecksum: input.checksum,
-          conflictStrategy: input.replace ? "replace" : "fail",
-          clientModifiedAt: new Date(input.modifiedAt).toISOString(),
-          ...(input.replace && {
-            ifRevision: input.replace.rev,
-            ifFileId: input.replace.id,
+    /**
+     * Files up to one chunk each, into one folder, in one multipart request
+     * with no session. Answers each file in order, or the refusal for a name
+     * that is taken; any other refusal is the whole request's.
+     */
+    uploadSmall: async (folderId: string, files: SmallFile[]) => {
+      const manifest = JSON.stringify(
+        files.map((file, index) => ({
+          clientKey: String(index),
+          originalName: file.name,
+          expectedChecksum: file.checksum,
+          conflictStrategy: file.replace ? "replace" : "fail",
+          clientModifiedAt: new Date(file.modifiedAt).toISOString(),
+          ...(file.replace && {
+            ifRevision: file.replace.rev,
+            ifFileId: file.replace.id,
           }),
-        },
-      ]);
-      // Framed by hand around the file's own buffer, so a 10 MiB file is not
-      // copied again; 16 of these may run at once.
+        })),
+      );
+      // Framed by hand around each file's own buffer, so the files are not
+      // copied again.
       const boundary = `staaash-${randomUUID()}`;
       const field = (name: string, value: string) =>
         `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
-      // Escaped as browsers do; the parser turns it back into the name.
-      const filename = input.name.replace(/["\r\n]/g, encodeURIComponent);
-      const parts = [
-        Buffer.from(
-          field("folderId", input.folderId) +
-            field("manifest", manifest) +
-            `--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
-        ),
-        body,
-        Buffer.from(`\r\n--${boundary}--\r\n`),
+      const parts: Buffer[] = [
+        Buffer.from(field("folderId", folderId) + field("manifest", manifest)),
       ];
+      // Where each file's bytes start in the body.
+      const starts: number[] = [];
+      let length = parts[0]!.length;
+      for (const file of files) {
+        // Escaped as browsers do; the parser turns it back into the name.
+        const filename = file.name.replace(/["\r\n]/g, encodeURIComponent);
+        const head = Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+        );
+        parts.push(head, file.body, Buffer.from("\r\n"));
+        starts.push(length + head.length);
+        length += head.length + file.body.length + 2;
+      }
+      parts.push(Buffer.from(`--${boundary}--\r\n`));
+      const onBytes = (bytes: number, offset: number) =>
+        files.forEach((file, index) => {
+          const within = (at: number) =>
+            Math.min(Math.max(at - starts[index]!, 0), file.body.length);
+          const from = within(offset - bytes);
+          const to = within(offset);
+          if (to > from) file.onBytes(to - from, to);
+        });
       const response = await raw(
         "/api/files/files",
         {
@@ -428,10 +447,35 @@ export const createApi = (
         },
         () => streamOf(parts, onBytes),
       );
-      const result = (await read(Promise.resolve(response as never))) as {
+      type Answer = {
         uploadedFiles: FileMutation["file"][];
+        conflicts?: { clientKey: string }[];
       };
-      return result.uploadedFiles[0];
+      let answer: Answer;
+      let taken: ApiError | null = null;
+      try {
+        answer = (await read(Promise.resolve(response as never))) as Answer;
+      } catch (error) {
+        // A taken name comes back with the files that did go up.
+        if (
+          !(error instanceof ApiError) ||
+          error.code !== "FILE_NAME_CONFLICT" ||
+          !Array.isArray(error.body?.uploadedFiles)
+        )
+          throw error;
+        answer = error.body as Answer;
+        taken = error;
+      }
+      const conflicted = new Set(
+        (answer.conflicts ?? []).map((each) => each.clientKey),
+      );
+      // The server answers the files it saved in the order they were sent.
+      const saved = answer.uploadedFiles.values();
+      return files.map((_file, index) =>
+        taken && conflicted.has(String(index))
+          ? taken
+          : (saved.next().value as FileMutation["file"]),
+      );
     },
     completeUpload: (
       id: string,

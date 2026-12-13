@@ -465,6 +465,42 @@ it("keeps active transfers in place and retains them while recent transfers fill
   await syncOnce([pairOf("a")]);
 });
 
+it("marks a file's waiting or failed row done once the file is in sync", async () => {
+  vi.spyOn(pairSync, "syncPair").mockImplementation(
+    async ({ activity, resolved }) => {
+      const row = (rel: string, state: "waiting" | "failed") => ({
+        pairId: "a",
+        rel,
+        direction: "up" as const,
+        state,
+        bytes: 100,
+        doneBytes: 0,
+        at: 1,
+        reason: "The server is busy. Trying again soon.",
+      });
+      activity(row("waited.txt", "waiting"));
+      activity(row("failed.txt", "failed"));
+      activity(row("other.txt", "waiting"));
+      // Found on the server already, as a later pass links it.
+      resolved("waited.txt");
+      resolved("failed.txt");
+      return { issues: [], hold: null, pullAgain: false, retrySoon: false };
+    },
+  );
+  await syncOnce([pairOf("a")]);
+  const rows = engine.status().activity;
+  expect(rows.find((row) => row.rel === "waited.txt")).toMatchObject({
+    state: "done",
+    reason: undefined,
+  });
+  expect(rows.find((row) => row.rel === "failed.txt")).toMatchObject({
+    state: "done",
+  });
+  expect(rows.find((row) => row.rel === "other.txt")).toMatchObject({
+    state: "waiting",
+  });
+});
+
 it("counts waiting work, bytes moved and folders not checked yet across a pass", async () => {
   const seen: { pair: string; status: ReturnType<typeof engine.status> }[] = [];
   vi.spyOn(pairSync, "syncPair").mockImplementation(

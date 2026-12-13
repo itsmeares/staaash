@@ -15,7 +15,7 @@ import path from "node:path";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import type { Activity } from "../shared/types";
-import { ApiError, createApi } from "./api";
+import { ApiError, createApi, type SmallFile } from "./api";
 import * as local from "./local";
 import { pathKey } from "./names";
 import {
@@ -37,6 +37,11 @@ afterEach(async () => {
 const quota = () =>
   new ApiError(413, "Quota full", "USER_STORAGE_QUOTA_EXCEEDED");
 
+/** Every file name sent, request after request. */
+const sentNames = (r: {
+  start: { mock: { calls: [string, SmallFile[]][] } };
+}) => r.start.mock.calls.flatMap(([, files]) => files.map((file) => file.name));
+
 const rig = async (names = ["a.txt", "b.txt"]) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "staaash-pair-"));
   const directory = path.join(root, "files");
@@ -53,19 +58,22 @@ const rig = async (names = ["a.txt", "b.txt"]) => {
   }
   const api = createApi("http://unused.invalid", "fake-token");
   const failures = new Map<string, ApiError[]>();
+  // A refusal queued for any file of a request refuses the whole request.
   const start = vi
     .spyOn(api, "uploadSmall")
-    .mockImplementation(async (input, body) => {
-      const error = failures.get(input.name)?.shift();
-      if (error) throw error;
-      return {
-        id: `remote-${input.name}`,
-        folderId: input.folderId,
-        name: input.name,
-        sizeBytes: body.length,
+    .mockImplementation(async (folderId, files) => {
+      for (const file of files) {
+        const error = failures.get(file.name)?.shift();
+        if (error) throw error;
+      }
+      return files.map((file) => ({
+        id: `remote-${file.name}`,
+        folderId,
+        name: file.name,
+        sizeBytes: file.body.length,
         storageRevision: 1,
-        clientModifiedAt: new Date(input.modifiedAt).toISOString(),
-      };
+        clientModifiedAt: new Date(file.modifiedAt).toISOString(),
+      }));
     });
   const activity: Activity[] = [];
   const waiting: Waiting[] = [];
@@ -131,7 +139,10 @@ it.each([
   });
   const first = await syncPair(r.ctx);
   expect(r.start.mock.calls.length).toBeGreaterThan(0);
-  expect(r.start.mock.calls.length).toBeLessThanOrEqual(lanes(4).smallUploads);
+  // The group, refused as a whole, then a lane's worth of files alone.
+  expect(r.start.mock.calls.length).toBeLessThanOrEqual(
+    1 + lanes(4).smallUploads,
+  );
   expect(first.retrySoon).toBe(false);
   expect(first.issues).toEqual([
     expect.objectContaining({ rel: "", source: "scan", kind: "quota" }),
@@ -166,9 +177,7 @@ it.skipIf(process.platform === "win32")(
       path.join(r.directory, "shortcut"),
     );
     const strict = await syncPair(r.ctx);
-    expect(r.start.mock.calls.map(([input]) => input.name)).toEqual([
-      "plain.txt",
-    ]);
+    expect(sentNames(r)).toEqual(["plain.txt"]);
     expect(strict.issues).toHaveLength(2);
     expect(strict.issues).toEqual(
       expect.arrayContaining([
@@ -178,10 +187,7 @@ it.skipIf(process.platform === "win32")(
     );
 
     const open = await syncPair({ ...r.ctx, windowsNamesOnly: false });
-    expect(r.start.mock.calls.map(([input]) => input.name)).toEqual([
-      "plain.txt",
-      "a:b.txt",
-    ]);
+    expect(sentNames(r)).toEqual(["plain.txt", "a:b.txt"]);
     expect(open.issues).toEqual([
       expect.objectContaining({ rel: "shortcut", kind: "link" }),
     ]);
@@ -189,9 +195,9 @@ it.skipIf(process.platform === "win32")(
 );
 
 it.each([1, 20])(
-  "uploads at most what %i files at once allows",
+  "sends a folder's small files together, at most %i files at once",
   async (filesAtOnce) => {
-    const names = Array.from({ length: 90 }, (_, i) => `f${i + 10}.txt`);
+    const names = Array.from({ length: 300 }, (_, i) => `f${i + 100}.txt`);
     const r = await rig(names);
     const fake = r.start.getMockImplementation()!;
     let running = 0;
@@ -203,8 +209,12 @@ it.each([1, 20])(
       return fake(...args);
     });
     await syncPair({ ...r.ctx, filesAtOnce });
-    expect(r.start).toHaveBeenCalledTimes(90);
-    expect(most).toBe(lanes(filesAtOnce).smallUploads);
+    expect(
+      r.start.mock.calls.map(([, files]) => files.length).sort((a, b) => b - a),
+    ).toEqual([...Array.from({ length: 9 }, () => 32), 12]);
+    expect(new Set(sentNames(r))).toEqual(new Set(names));
+    expect(r.store.baseEntries(r.ctx.pair.id)).toHaveLength(300);
+    expect(most).toBe(Math.min(10, lanes(filesAtOnce).smallUploads));
   },
 );
 
@@ -318,9 +328,7 @@ it("links a local file to the server file of the same name in other letter case 
     ]);
     expect(await readdir(r.directory)).toEqual(["Notes.txt"]);
   } else {
-    expect(r.start.mock.calls.map(([input]) => input.name)).toEqual([
-      "Notes.txt",
-    ]);
+    expect(sentNames(r)).toEqual(["Notes.txt"]);
     expect(download).toHaveBeenCalledWith("notes.txt", expect.anything());
     expect((await readdir(r.directory)).sort()).toEqual([
       "Notes.txt",
@@ -357,7 +365,7 @@ it("leaves a skipped path alone on both sides and syncs the rest", async () => {
   const ctx = { ...r.ctx, pair: { ...r.ctx.pair, skipPaths: ["Raw"] } };
   const result = await syncPair(ctx);
   expect(result.issues).toEqual([]);
-  expect(r.start.mock.calls.map(([input]) => input.name)).toEqual(["a.txt"]);
+  expect(sentNames(r)).toEqual(["a.txt"]);
   expect(download).not.toHaveBeenCalled();
   expect(r.store.baseEntries(ctx.pair.id).map((entry) => entry.rel)).toEqual([
     "a.txt",
@@ -445,7 +453,7 @@ it("takes newly skipped files out of the line and syncs the rest", async () => {
   expect(after?.next.map((each) => each.rel)).toEqual(["a.txt"]);
   expect(r.waiting[1]).toEqual({ files: 1, bytes: 5, uploadBytes: 5 });
   expect(result.issues).toEqual([]);
-  expect(r.start.mock.calls.map(([input]) => input.name)).toEqual(["a.txt"]);
+  expect(sentNames(r)).toEqual(["a.txt"]);
   expect(r.store.baseEntries(r.ctx.pair.id).map((entry) => entry.rel)).toEqual([
     "a.txt",
   ]);
@@ -474,7 +482,7 @@ it("leaves a file skipped during the scan out of the line", async () => {
   expect(before).toEqual({ next: [], biggest: [] });
   expect(queued).toEqual({ files: 1, bytes: 5, uploadBytes: 5 });
   expect(listed).toEqual(["a.txt"]);
-  expect(r.start.mock.calls.map(([input]) => input.name)).toEqual(["a.txt"]);
+  expect(sentNames(r)).toEqual(["a.txt"]);
 });
 
 it("will not skip a file while it uploads", async () => {
@@ -508,9 +516,9 @@ it("keeps uploading smaller files and downloading while the server is full", asy
   const old = new Date(Date.now() - 60_000);
   await utimes(big, old, old);
   const fake = r.start.getMockImplementation();
-  r.start.mockImplementation(async (input, body, onBytes) => {
-    if (body.length > 100) throw quota();
-    return fake!(input, body, onBytes);
+  r.start.mockImplementation(async (folderId, files) => {
+    if (files.some((file) => file.body.length > 100)) throw quota();
+    return fake!(folderId, files);
   });
   const bytes = Buffer.from("from the server");
   r.tree.set({
@@ -527,9 +535,11 @@ it("keeps uploading smaller files and downloading while the server is full", asy
     new Blob([bytes]).stream(),
   );
   const result = await syncPair(r.ctx);
+  // Refused with small.txt, then alone.
+  expect(sentNames(r).filter((name) => name === "big.bin")).toHaveLength(2);
   expect(
-    r.start.mock.calls.filter(([input]) => input.name === "big.bin"),
-  ).toHaveLength(1);
+    r.start.mock.calls.map(([, files]) => files.map((f) => f.name)),
+  ).toContainEqual(["big.bin"]);
   expect(result.retrySoon).toBe(false);
   expect(result.issues).toEqual([
     expect.objectContaining({
@@ -544,16 +554,35 @@ it("keeps uploading smaller files and downloading while the server is full", asy
   expect(await readFile(path.join(r.directory, "down.txt"))).toEqual(bytes);
 });
 
-it("waits without an issue while the server has too many uploads open", async () => {
+it.each([
+  new ApiError(429, "Too many", "RESUMABLE_USER_SESSION_LIMIT_EXCEEDED"),
+  new ApiError(503, "Recovering", "STORAGE_MUTATION_RECOVERING"),
+  new ApiError(503, "Still recovering", "RESUMABLE_COMMIT_RETRYABLE"),
+  new ApiError(503, "Busy", "UPLOAD_ADMISSION_BUSY"),
+])("waits without an issue while the server is busy: $code", async (error) => {
   const r = await rig(["a.txt"]);
-  r.failures.set("a.txt", [
-    new ApiError(429, "Too many", "RESUMABLE_USER_SESSION_LIMIT_EXCEEDED"),
-  ]);
+  r.failures.set("a.txt", [error]);
   const first = await syncPair(r.ctx);
   expect(first).toMatchObject({ retrySoon: true, issues: [] });
+  expect(r.activity.at(-1)).toMatchObject({
+    rel: "a.txt",
+    state: "waiting",
+    reason: "The server is busy. Trying again soon.",
+  });
   expect(r.ctx.resolved).not.toHaveBeenCalled();
   expect((await syncPair(r.ctx)).issues).toEqual([]);
   expect(r.ctx.resolved).toHaveBeenCalledWith("a.txt");
+});
+
+it("shows a refusal that needs the owner as a file issue", async () => {
+  const r = await rig(["a.txt"]);
+  const message = "Storage recovery is required.";
+  r.failures.set("a.txt", [
+    new ApiError(503, message, "STORAGE_RECOVERY_REQUIRED"),
+  ]);
+  expect((await syncPair(r.ctx)).issues).toEqual([
+    expect.objectContaining({ rel: "a.txt", kind: "error", message }),
+  ]);
 });
 
 it("stops an unchanged failed plan and retries it in the next pass", async () => {
@@ -590,15 +619,24 @@ it("shows the server's upload limit in the file issue and clears it after retry"
   expect(r.ctx.resolved).toHaveBeenCalledWith("a.txt");
 });
 
-it("keeps another file's latest failure after one file recovers", async () => {
+it("sends a refused group's files alone, and keeps another file's latest failure", async () => {
   const r = await rig(["a.txt", "b.txt", "c.txt"]);
-  r.failures.set("a.txt", [new ApiError(500, "Server error")]);
+  const fake = r.start.getMockImplementation()!;
+  r.start.mockImplementation(async (folderId, files) => {
+    if (files.length > 1) {
+      throw new ApiError(400, "Path too long", "STORAGE_PATH_TOO_LONG");
+    }
+    return fake(folderId, files);
+  });
   r.failures.set("b.txt", [
     new ApiError(500, "Server error"),
     new ApiError(500, "Still broken"),
     new ApiError(500, "Still broken"),
   ]);
   const result = await syncPair(r.ctx);
+  expect(r.start.mock.calls.map(([, files]) => files.length)).toEqual([
+    3, 1, 1, 1, 1,
+  ]);
   expect(result.issues).toEqual([
     expect.objectContaining({
       rel: "b.txt",
@@ -846,13 +884,13 @@ it("keeps a backed-up file that went into Locked, and backs up a new one at its 
   const r = await rig(["a.txt", "b.txt"]);
   const ctx = { ...r.ctx, pair: { ...r.ctx.pair, mode: "upload" as const } };
   await syncPair(ctx);
-  expect(r.start).toHaveBeenCalledTimes(2);
+  expect(sentNames(r)).toHaveLength(2);
 
   // The change feed says a.txt was deleted because it went into Locked.
   r.store.markLockedAway(r.tree.subtree("remote-a.txt"));
   r.tree.removeSubtree("remote-a.txt");
   expect((await syncPair(ctx)).issues).toEqual([]);
-  expect(r.start).toHaveBeenCalledTimes(2);
+  expect(sentNames(r)).toHaveLength(2);
   expect(await readFile(path.join(r.directory, "a.txt"), "utf8")).toBe("a.txt");
 
   // Written in place, so the inode stays, as when a disk reuses a freed one.
@@ -860,7 +898,7 @@ it("keeps a backed-up file that went into Locked, and backs up a new one at its 
   const old = new Date(Date.now() - 60_000);
   await utimes(path.join(r.directory, "a.txt"), old, old);
   await syncPair(ctx);
-  expect(r.start).toHaveBeenCalledTimes(3);
+  expect(sentNames(r)).toHaveLength(3);
   expect(r.store.lockedAway(ctx.pair.id)).toEqual([]);
 });
 
@@ -882,19 +920,19 @@ it("backs up a new file put inside a kept folder that went into Locked", async (
   await put("box/a.txt", "a");
   await utimes(path.join(r.directory, "box"), old, old);
   await syncPair(ctx);
-  expect(r.start).toHaveBeenCalledTimes(1);
+  expect(sentNames(r)).toHaveLength(1);
 
   r.store.markLockedAway(r.tree.subtree("remote-box"));
   r.tree.removeSubtree("remote-box");
   await syncPair(ctx);
   expect(r.ctx.api.createFolder).toHaveBeenCalledTimes(1);
-  expect(r.start).toHaveBeenCalledTimes(1);
+  expect(sentNames(r)).toHaveLength(1);
 
   await put("box/new.txt", "new");
   await syncPair(ctx);
   expect(r.ctx.api.createFolder).toHaveBeenCalledTimes(2);
-  expect(r.start).toHaveBeenCalledTimes(2);
-  expect(r.start.mock.calls.at(-1)?.[0]).toMatchObject({ name: "new.txt" });
+  expect(sentNames(r)).toHaveLength(2);
+  expect(sentNames(r).at(-1)).toBe("new.txt");
   expect(r.store.lockedAway(ctx.pair.id)).toEqual([
     expect.objectContaining({ rel: "box/a.txt" }),
   ]);
