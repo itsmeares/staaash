@@ -1,7 +1,7 @@
 import { mkdir, statfs } from "node:fs/promises";
 
+import { STORAGE_FULL_MESSAGE } from "@staaash/config";
 import { type Prisma } from "@staaash/db/client";
-import { STORAGE_FULL_MESSAGE } from "@staaash/db/storage-mutations";
 import {
   runStorageTransaction,
   waitForStorageAdmission,

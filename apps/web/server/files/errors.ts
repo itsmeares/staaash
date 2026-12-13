@@ -1,4 +1,4 @@
-import { STORAGE_FULL_MESSAGE } from "@staaash/db/storage-mutations";
+import { STORAGE_FULL_MESSAGE } from "@staaash/config";
 
 type FilesErrorCode =
   | "ACCESS_DENIED"

@@ -4,6 +4,7 @@ export { StorageMutationConflictError } from "./storage-mutation-conflict";
 // fallow-ignore-file code-duplication
 import { createHash, randomUUID } from "node:crypto";
 
+import { STORAGE_FULL_MESSAGE } from "@staaash/config";
 import {
   hideLockedPaths,
   LOCKED_FOLDER_NAME,
@@ -358,10 +359,6 @@ export class StorageMutationIntentError extends Error {
     this.name = "StorageMutationIntentError";
   }
 }
-
-// Saves and replacements keep the old content as a version, which counts too.
-export const STORAGE_FULL_MESSAGE =
-  "Your storage is full. A save keeps the old version too, so it needs room for both. Empty trash or delete older versions in Settings, or ask the owner for more space.";
 
 const storageMutationRejections = {
   USER_STORAGE_QUOTA_EXCEEDED: {
