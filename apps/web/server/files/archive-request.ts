@@ -67,7 +67,6 @@ export const requestArchive = async (actor: FilesActor, ids: string[]) => {
   // Someone else's item reads as missing before any Locked check can say more.
   const owns = (item: { ownerUserId: string }) =>
     canAccessPrivateNamespace({
-      actorRole: actor.actorRole,
       actorUserId: actor.actorUserId,
       namespaceOwnerUserId: item.ownerUserId,
     });

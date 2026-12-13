@@ -217,14 +217,6 @@ const toFileIssue = (file: ReconciliationFileRecord) => ({
   ),
 });
 
-export const collectMissingOriginals = async (
-  fileRecords: ReconciliationFileRecord[],
-  filesRoot: string,
-): Promise<RestoreReconciliationIssueDetails["missingOriginals"]> =>
-  (await collectOriginalIntegrityIssues(fileRecords, filesRoot)).missing.map(
-    toFileIssue,
-  );
-
 const findUntrackedStorageKeys = async ({
   filesRoot,
   knownStorageKeys,
@@ -266,13 +258,6 @@ const findUntrackedStorageKeys = async ({
       !isStorageKeyTracked(storageKey, knownStorageKeys, knownStoragePrefixes),
   );
 };
-
-export const collectOrphanedStorageKeys = async (
-  input: Parameters<typeof findUntrackedStorageKeys>[0],
-): Promise<string[]> =>
-  (await findUntrackedStorageKeys(input)).map((storageKey) =>
-    safeStorageLabel(storageKey),
-  );
 
 const findReconciliationIssues = async ({
   filesRoot,

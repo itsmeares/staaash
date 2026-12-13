@@ -639,7 +639,6 @@ const assertFolderAccess = (
 
   if (
     !canAccessPrivateNamespace({
-      actorRole: actor.actorRole,
       actorUserId: actor.actorUserId,
       namespaceOwnerUserId: folder.ownerUserId,
     })
@@ -658,7 +657,6 @@ const assertFileAccess = (actor: FilesActor, file: StoredFile | null) => {
 
   if (
     !canAccessPrivateNamespace({
-      actorRole: actor.actorRole,
       actorUserId: actor.actorUserId,
       namespaceOwnerUserId: file.ownerUserId,
     })
@@ -933,7 +931,6 @@ export const createFilesService = ({
     entityType,
     entityId,
     requestHashPayload,
-    actorRole,
     actorUserId,
   }: {
     prior: {
@@ -952,7 +949,6 @@ export const createFilesService = ({
         entity.entityType === entityType && entity.entityId === entityId,
     );
     const accessible = canAccessPrivateNamespace({
-      actorRole,
       actorUserId,
       namespaceOwnerUserId: prior.ownerUserId,
     });
@@ -3662,7 +3658,6 @@ export const createFilesService = ({
             prior.requestHash !==
               hashDurableStorageRequest(requestHashPayload) ||
             !canAccessPrivateNamespace({
-              actorRole,
               actorUserId,
               namespaceOwnerUserId: prior.ownerUserId,
             })

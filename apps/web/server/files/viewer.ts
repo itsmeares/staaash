@@ -5,7 +5,6 @@ import type { FilesActor, StoredFile } from "@/server/files/types";
 import { FilesError } from "./errors";
 
 export const getAccessiblePrivateFile = async ({
-  actorRole,
   actorUserId,
   lockedOpen,
   fileId,
@@ -20,7 +19,6 @@ export const getAccessiblePrivateFile = async ({
 
   if (
     !canAccessPrivateNamespace({
-      actorRole,
       actorUserId,
       namespaceOwnerUserId: file.ownerUserId,
     })

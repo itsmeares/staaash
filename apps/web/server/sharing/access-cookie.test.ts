@@ -145,36 +145,18 @@ describe("share access cookies", () => {
     ).toMatchObject({ secure: false });
   });
 
-  it("clears the scoped cookie with the same request-aware policy", async () => {
-    const { buildClearedShareAccessCookie } = await loadAccessCookieModule({
-      nodeEnv: "production",
-    });
-    const directHttpCookie = buildClearedShareAccessCookie(
-      "lookup-1.signature",
-      requestContext("http://46.1.113.7:2113/s/lookup-1.signature"),
-    );
-    const forwardedHttpsCookie = buildClearedShareAccessCookie(
-      "lookup-1.signature",
-      requestContext("http://staaash:2113/s/lookup-1.signature", {
-        "x-forwarded-proto": "https",
-      }),
-    );
-
-    expect(directHttpCookie).toMatchObject({
-      maxAge: 0,
-      path: "/s/lookup-1.signature",
-      secure: false,
-    });
-    expect(forwardedHttpsCookie).toMatchObject({ secure: true });
-  });
-
   it("keeps the secure production fallback without request context", async () => {
-    const { buildClearedShareAccessCookie } = await loadAccessCookieModule({
+    const { buildShareAccessCookie } = await loadAccessCookieModule({
       nodeEnv: "production",
     });
 
-    expect(buildClearedShareAccessCookie("lookup-1.signature")).toMatchObject({
-      secure: true,
-    });
+    expect(
+      buildShareAccessCookie({
+        shareId: "share-1",
+        tokenLookupKey: "lookup-1",
+        accessFingerprint: "fingerprint-1",
+        token: "lookup-1.signature",
+      }),
+    ).toMatchObject({ secure: true });
   });
 });

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   canAccessAdminSurface,
   canAccessPrivateNamespace,
-  canOwnerBrowseMemberPrivateContent,
 } from "@/server/access";
 
 describe("ownership boundaries", () => {
@@ -12,14 +11,9 @@ describe("ownership boundaries", () => {
     expect(canAccessAdminSurface("member")).toBe(false);
   });
 
-  it("keeps owner superuser browsing disabled by default", () => {
-    expect(canOwnerBrowseMemberPrivateContent()).toBe(false);
-  });
-
   it("allows members to access only their own private namespace", () => {
     expect(
       canAccessPrivateNamespace({
-        actorRole: "member",
         actorUserId: "member-1",
         namespaceOwnerUserId: "member-1",
       }),
@@ -27,7 +21,6 @@ describe("ownership boundaries", () => {
 
     expect(
       canAccessPrivateNamespace({
-        actorRole: "member",
         actorUserId: "member-1",
         namespaceOwnerUserId: "member-2",
       }),
@@ -37,7 +30,6 @@ describe("ownership boundaries", () => {
   it("does not grant owners implicit browse access to member private files", () => {
     expect(
       canAccessPrivateNamespace({
-        actorRole: "owner",
         actorUserId: "owner-1",
         namespaceOwnerUserId: "member-2",
       }),

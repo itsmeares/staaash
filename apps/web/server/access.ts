@@ -3,29 +3,14 @@ import type { UserRole } from "@/server/types";
 export const canAccessAdminSurface = (role: UserRole) =>
   role === "owner" || role === "admin";
 
-export const canMutateUsers = (input: { isOwner: boolean }) => input.isOwner;
-
-export const canOwnerBrowseMemberPrivateContent = () => false;
-
+// The owner role does not open other members' private files.
 export const canAccessPrivateNamespace = ({
-  actorRole,
   actorUserId,
   namespaceOwnerUserId,
 }: {
-  actorRole: UserRole;
   actorUserId: string;
   namespaceOwnerUserId: string;
-}) => {
-  if (actorUserId === namespaceOwnerUserId) {
-    return true;
-  }
-
-  if (actorRole === "owner") {
-    return canOwnerBrowseMemberPrivateContent();
-  }
-
-  return false;
-};
+}) => actorUserId === namespaceOwnerUserId;
 
 /**
  * A Locked item opens only while Locked is open in this browser. Desktop
