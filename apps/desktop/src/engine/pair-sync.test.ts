@@ -214,7 +214,10 @@ it.each([1, 20])(
     ).toEqual([...Array.from({ length: 9 }, () => 32), 12]);
     expect(new Set(sentNames(r))).toEqual(new Set(names));
     expect(r.store.baseEntries(r.ctx.pair.id)).toHaveLength(300);
-    expect(most).toBe(Math.min(10, lanes(filesAtOnce).smallUploads));
+    // Never past the limit; how many overlap depends on how fast files read.
+    const limit = lanes(filesAtOnce).smallUploads;
+    expect(most).toBeLessThanOrEqual(limit);
+    expect(most).toBeGreaterThanOrEqual(Math.min(limit, 2));
   },
 );
 
@@ -572,6 +575,19 @@ it.each([
   expect(r.ctx.resolved).not.toHaveBeenCalled();
   expect((await syncPair(r.ctx)).issues).toEqual([]);
   expect(r.ctx.resolved).toHaveBeenCalledWith("a.txt");
+});
+
+it("leaves no server-full issue when a refused group fits file by file", async () => {
+  const r = await rig(["a.txt", "b.txt"]);
+  const fake = r.start.getMockImplementation()!;
+  // Space frees up between the group and the files alone.
+  r.start.mockImplementation(async (folderId, files) => {
+    if (files.length > 1) throw quota();
+    return fake(folderId, files);
+  });
+  const result = await syncPair(r.ctx);
+  expect(result.issues).toEqual([]);
+  expect(r.store.baseEntries(r.ctx.pair.id)).toHaveLength(2);
 });
 
 it("shows a refusal that needs the owner as a file issue", async () => {

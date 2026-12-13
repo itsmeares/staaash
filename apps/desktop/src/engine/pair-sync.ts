@@ -476,12 +476,9 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       ctx.log(`the server refused a group with ${rel}`, error.refusal);
       sendAlone.add(keyOf(rel));
       splitGroup = true;
-      // No room for the group; each file alone shows which ones fit.
+      // No room for the group. Each file alone raises the issue if it still
+      // does not fit, so a later success leaves no stale warning.
       const full = serverFull.get(error.refusal.code ?? "");
-      if (full) {
-        ctx.full.message = full;
-        serverFullIssue(full);
-      }
       return {
         state: "waiting",
         reason: full ?? "Sending this file on its own.",
