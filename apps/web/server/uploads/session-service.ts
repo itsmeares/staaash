@@ -685,14 +685,20 @@ const lockCommittingSession = async ({
   id,
   ownerUserId,
   requireUnreleasedReservation = false,
+  attempt,
 }: {
   tx: Prisma.TransactionClient;
   id: string;
   ownerUserId: string;
   requireUnreleasedReservation?: boolean;
+  /** Only this commit attempt, from `beginSessionCommit`. */
+  attempt?: Date;
 }) => {
   const unreleasedConditions = requireUnreleasedReservation
     ? Prisma.sql`AND "stagingReleasedAt" IS NULL AND "committedFileId" IS NULL`
+    : Prisma.empty;
+  const attemptCondition = attempt
+    ? Prisma.sql`AND "expiresAt" = ${attempt}`
     : Prisma.empty;
   const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     SELECT "id"
@@ -701,6 +707,7 @@ const lockCommittingSession = async ({
       AND "ownerUserId" = ${ownerUserId}
       AND "status" = 'committing'
       ${unreleasedConditions}
+      ${attemptCondition}
     FOR UPDATE NOWAIT
   `);
   if (!rows[0]) throw new Error("UPLOAD_SESSION_NOT_COMMITTING");
@@ -770,15 +777,22 @@ export const recordResumableCommitRecoveryError = async ({
     },
   });
 
+/**
+ * Puts this commit attempt's session back to receiving. A newer attempt's
+ * commit is left alone: back in receiving, a cancel could delete the staging
+ * file its journal entry still needs.
+ */
 export const restoreResumableSessionAfterCommitRollback = async ({
   id,
   ownerUserId,
   error,
+  attempt,
   now = new Date(),
 }: {
   id: string;
   ownerUserId: string;
   error: unknown;
+  attempt: Date | null;
   now?: Date;
 }) =>
   runUploadTransaction(
@@ -788,6 +802,7 @@ export const restoreResumableSessionAfterCommitRollback = async ({
         id,
         ownerUserId,
         requireUnreleasedReservation: true,
+        attempt: attempt ?? undefined,
       });
 
       await tx.uploadSession.update({

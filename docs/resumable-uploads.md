@@ -103,9 +103,9 @@ bytes by checksum. The completing request touches its committing session every
 30 seconds while it verifies and commits. Once those touches have stopped for
 five minutes, cleanup returns an unlinked session with intact staging to
 receiving; an ambiguous linked mutation fails closed. Each commit attempt is
-named by the expiry it set when it began, and a request fails the session and
-removes staging only for its own attempt, so a request that outlived its
-touches cannot end a newer commit.
+named by the expiry it set when it began. A request fails the session, removes
+staging, or puts the session back to receiving only for its own attempt, so a
+request that outlived its touches cannot end or reopen a newer commit.
 
 ## Upgrade ordering
 

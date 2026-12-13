@@ -112,6 +112,7 @@ const verifyUploadedFile = async (
       await restoreResumableSessionAfterCommitRollback({
         id: uploadSession.id,
         ownerUserId: uploadSession.ownerUserId,
+        attempt,
         error: new Error("Could not read staging for checksum verification.", {
           cause: error,
         }),
@@ -180,12 +181,14 @@ const ambiguousCommitResponse = async (
 const retryLaterResponse = async (
   uploadSession: ResumableSession,
   error: StorageMutationConflictError | StorageAdmissionBusyError,
+  attempt: Date,
 ): Promise<Response> => {
   try {
     await restoreResumableSessionAfterCommitRollback({
       id: uploadSession.id,
       ownerUserId: uploadSession.ownerUserId,
       error,
+      attempt,
     });
   } catch (restoreError) {
     return ambiguousCommitResponse(uploadSession, restoreError);
@@ -200,9 +203,10 @@ const retryLaterResponse = async (
 const storageMutationConflictResponse = async (
   uploadSession: ResumableSession,
   error: StorageMutationConflictError,
+  attempt: Date,
 ): Promise<Response> =>
   error.code === "STORAGE_MUTATION_IN_PROGRESS"
-    ? retryLaterResponse(uploadSession, error)
+    ? retryLaterResponse(uploadSession, error, attempt)
     : Response.json(
         { error: error.message, code: error.code },
         { status: error.status },
@@ -214,6 +218,7 @@ const commitResumableUpload = (
   expectedChecksum: string | null,
   expected: ReplaceExpectation,
   stagedFileStat: string | null = null,
+  commitAttempt?: Date,
 ) =>
   filesService.commitResumableUpload({
     ...actor,
@@ -231,6 +236,7 @@ const commitResumableUpload = (
       | "replace",
     clientModifiedAt: uploadSession.clientModifiedAt,
     ...expected,
+    commitAttempt,
   });
 
 const commitUploadedFile = async (
@@ -248,6 +254,7 @@ const commitUploadedFile = async (
       expectedChecksum,
       expected,
       stagedFileStat,
+      attempt,
     );
     return Response.json(file, { status: 201 });
   } catch (error) {
@@ -284,11 +291,11 @@ const commitErrorResponse = async (
     return jsonError(error);
   }
   if (error instanceof StorageMutationConflictError) {
-    return storageMutationConflictResponse(uploadSession, error);
+    return storageMutationConflictResponse(uploadSession, error, attempt);
   }
   // Admission refused before any journal entry existed.
   if (error instanceof StorageAdmissionBusyError) {
-    return retryLaterResponse(uploadSession, error);
+    return retryLaterResponse(uploadSession, error, attempt);
   }
   return ambiguousCommitResponse(uploadSession, error);
 };

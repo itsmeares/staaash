@@ -57,6 +57,7 @@ import {
   createResumableSession,
   failAndCleanupResumableSession,
   keepSessionCommitAlive,
+  restoreResumableSessionAfterCommitRollback,
   writeAndRecordUploadChunk,
 } from "@/server/uploads/session-service";
 import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
@@ -871,7 +872,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     ).toMatchObject({ status: "committing" });
   });
 
-  it("keeps a newer commit and its staging when an older attempt fails", async () => {
+  it("keeps a newer commit and its staging when an older attempt ends", async () => {
     const user = await createUser();
     const session = await createReadyToCommitSession({
       ownerUserId: user.id,
@@ -900,6 +901,22 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       });
 
     await expect(fail(older)).resolves.toBe(false);
+    // An older rollback would leave the newer commit open to a cancel.
+    await expect(
+      restoreResumableSessionAfterCommitRollback({
+        id: session.id,
+        ownerUserId: user.id,
+        error: new Error("rolled back"),
+        attempt: older,
+      }),
+    ).rejects.toThrow("UPLOAD_SESSION_NOT_COMMITTING");
+    await expect(
+      cancelAndCleanupResumableSession({
+        id: session.id,
+        ownerUserId: user.id,
+        tmpPath: session.tmpPath,
+      }),
+    ).resolves.toBe(false);
     expect(
       await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
     ).toMatchObject({ status: "committing", expiresAt: newer });
