@@ -2360,7 +2360,8 @@ const runFencedStorageTransaction = <T>(
         },
         { client, deadline },
       ),
-    { ownerUserId },
+    // The mutation holds a lease and may have moved files already.
+    { ownerUserId, admitted: true },
   );
 
 export const renewStorageMutationLease = async ({

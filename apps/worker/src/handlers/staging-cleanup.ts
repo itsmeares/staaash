@@ -8,6 +8,7 @@ import { pruneStorageChanges } from "@staaash/db/storage-changes";
 import {
   ACTIVE_UPLOAD_SESSION_STATUSES,
   TERMINAL_UPLOAD_SESSION_STATUSES,
+  UPLOAD_COMMIT_STALE_MS,
   UPLOAD_SESSION_STATUS_COMMITTING,
   UPLOAD_SESSION_STATUS_EXPIRED,
   UPLOAD_SESSION_STATUS_RECEIVING,
@@ -346,10 +347,12 @@ const recoverStaleCommittingSessions = async ({
   tmpRoot: string;
   now: Date;
 }) => {
+  // The completing request stops touching the session when it dies.
+  const quietSince = new Date(now.getTime() - UPLOAD_COMMIT_STALE_MS);
   const sessions = await client.uploadSession.findMany({
     where: {
       status: UPLOAD_SESSION_STATUS_COMMITTING,
-      expiresAt: { lte: now },
+      updatedAt: { lte: quietSince },
       stagingReleasedAt: null,
       committedFileId: null,
       storageMutationId: null,
@@ -388,7 +391,7 @@ const recoverStaleCommittingSessions = async ({
         where: {
           id: session.id,
           status: UPLOAD_SESSION_STATUS_COMMITTING,
-          expiresAt: { lte: now },
+          updatedAt: { lte: quietSince },
           stagingReleasedAt: null,
           committedFileId: null,
           storageMutationId: null,
