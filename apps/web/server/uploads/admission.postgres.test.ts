@@ -55,6 +55,7 @@ import {
   cancelAndCleanupResumableSession,
   completeResumableSessionWithFile,
   createResumableSession,
+  failAndCleanupResumableSession,
   keepSessionCommitAlive,
   writeAndRecordUploadChunk,
 } from "@/server/uploads/session-service";
@@ -868,6 +869,47 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     expect(
       await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
     ).toMatchObject({ status: "committing" });
+  });
+
+  it("keeps a newer commit and its staging when an older attempt fails", async () => {
+    const user = await createUser();
+    const session = await createReadyToCommitSession({
+      ownerUserId: user.id,
+      name: "handed-over.bin",
+    });
+    const { expiresAt: older } = await db.uploadSession.findUniqueOrThrow({
+      where: { id: session.id },
+    });
+    // Cleanup put the quiet commit back, and the device began again.
+    await db.uploadSession.update({
+      where: { id: session.id },
+      data: { status: "receiving" },
+    });
+    const newer = await beginSessionCommit({
+      id: session.id,
+      ownerUserId: user.id,
+      expectedChecksum: null,
+      now: new Date(fixedNow.getTime() + 1000),
+    });
+    const fail = (attempt: Date) =>
+      failAndCleanupResumableSession({
+        id: session.id,
+        ownerUserId: user.id,
+        tmpPath: session.tmpPath,
+        attempt,
+      });
+
+    await expect(fail(older)).resolves.toBe(false);
+    expect(
+      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+    ).toMatchObject({ status: "committing", expiresAt: newer });
+    await expect(access(session.tmpPath)).resolves.toBeUndefined();
+
+    await expect(fail(newer)).resolves.toBe(true);
+    expect(
+      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+    ).toMatchObject({ status: "failed" });
+    await expect(access(session.tmpPath)).rejects.toThrow();
   });
 
   it("recovers a quiet commit long before its session expires", async () => {

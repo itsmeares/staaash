@@ -469,6 +469,7 @@ describe("parallel upload route", () => {
       id: "session-1",
       ownerUserId: "user-1",
       tmpPath,
+      attempt: undefined,
     });
     expect(filesService.commitResumableUpload).not.toHaveBeenCalled();
   });

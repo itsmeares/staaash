@@ -102,7 +102,10 @@ The linked storage mutation is the sole authority after a session enters
 bytes by checksum. The completing request touches its committing session every
 30 seconds while it verifies and commits. Once those touches have stopped for
 five minutes, cleanup returns an unlinked session with intact staging to
-receiving; an ambiguous linked mutation fails closed.
+receiving; an ambiguous linked mutation fails closed. Each commit attempt is
+named by the expiry it set when it began, and a request fails the session and
+removes staging only for its own attempt, so a request that outlived its
+touches cannot end a newer commit.
 
 ## Upgrade ordering
 
