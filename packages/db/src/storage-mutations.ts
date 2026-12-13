@@ -359,10 +359,14 @@ export class StorageMutationIntentError extends Error {
   }
 }
 
+// Saves and replacements keep the old content as a version, which counts too.
+export const STORAGE_FULL_MESSAGE =
+  "Your storage is full. A save keeps the old version too, so it needs room for both. Empty trash or delete older versions in Settings, or ask the owner for more space.";
+
 const storageMutationRejections = {
   USER_STORAGE_QUOTA_EXCEEDED: {
     status: 413,
-    message: "This upload would exceed the user's storage quota.",
+    message: STORAGE_FULL_MESSAGE,
   },
   STORAGE_PATH_TOO_LONG: {
     status: 400,

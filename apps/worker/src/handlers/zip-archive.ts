@@ -41,6 +41,14 @@ const zipArchiveIdsSchema = z.object({
   locked: z.boolean().default(false),
 });
 
+// The browser shows this text, so a full disk must not read as "ENOSPC".
+const zipFailureMessage = (error: unknown) => {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (code === "ENOSPC" || code === "EDQUOT")
+    return "The server is out of disk space, so the zip couldn't be made. The owner needs to free some first.";
+  return error instanceof Error ? error.message : "Unknown zip error.";
+};
+
 export const handleZipArchiveGenerate = async (
   job: BackgroundJobRecord,
   storagePaths: WorkerStoragePaths,
@@ -235,9 +243,7 @@ export const handleZipArchiveGenerate = async (
       throw error;
     }
     if (wroteTemporaryOutput) await rm(tmpPath, { force: true });
-    const message =
-      error instanceof Error ? error.message : "Unknown zip error.";
-    await updateZipArchiveFailed(archiveId, message);
+    await updateZipArchiveFailed(archiveId, zipFailureMessage(error));
     throw error;
   }
 };

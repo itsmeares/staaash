@@ -365,6 +365,24 @@ it("keeps uploads inside the link's folder, its size limit, and its lifetime", a
   );
 });
 
+it("tells a visitor the link's owner is out of storage, not them", async () => {
+  const { owner, token } = await setup({});
+  const { folderId } = (await (await prepare(token, null)).json()) as {
+    folderId: string;
+  };
+  await db.user.update({
+    where: { id: owner.id },
+    data: { storageLimitBytes: 10n },
+  });
+
+  const refused = await start(token, folderId, "big.txt", 11);
+  expect(refused.status).toBe(413);
+  expect(await refused.json()).toEqual({
+    error: "The person who shared this link is out of storage. Let them know.",
+    code: "USER_STORAGE_QUOTA_EXCEEDED",
+  });
+});
+
 it("refuses uploads through a view link", async () => {
   const { owner, inbox } = await setup({});
   const { token } = await sharingService.createOrReissueShare({

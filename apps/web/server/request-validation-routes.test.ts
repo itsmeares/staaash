@@ -428,6 +428,29 @@ describe("request validation contracts", () => {
     expect(body.error).not.toContain("/data");
   });
 
+  for (const code of ["ENOSPC", "EDQUOT"]) {
+    it(`a full files disk (${code}) answers 507 without the host details`, async () => {
+      mocks.signIn.mockRejectedValueOnce(
+        Object.assign(
+          new Error(`${code}: no space left on device, write '/data/files/x'`),
+          { code },
+        ),
+      );
+      const response = await app.request(
+        requestFor(
+          "/api/auth/sign-in",
+          "POST",
+          JSON.stringify({ email: "owner@example.com", password: "password" }),
+        ),
+      );
+      expect(response.status).toBe(507);
+      const body = await response.json();
+      expect(body.code).toBe("UPLOAD_STORAGE_CAPACITY_EXCEEDED");
+      expect(body.error).toContain("out of disk space");
+      expect(body.error).not.toContain("/data");
+    });
+  }
+
   it("an unrelated service SyntaxError remains a 500", async () => {
     mocks.signIn.mockRejectedValueOnce(
       new SyntaxError("Internal service failure"),
