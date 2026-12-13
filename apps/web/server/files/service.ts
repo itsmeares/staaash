@@ -3415,7 +3415,9 @@ export const createFilesService = ({
         counts,
         total: window ? window.total : childFolders.length + files.length,
         ownerUserId: currentFolder.ownerUserId,
-        currentFolder,
+        currentFolder: currentFolder.isLockedRoot
+          ? { ...currentFolder, name: LOCKED_LABEL }
+          : currentFolder,
         folderPreviews,
         breadcrumbs: await buildBreadcrumbs(currentFolder, filesRoot),
         childFolders: childFolders

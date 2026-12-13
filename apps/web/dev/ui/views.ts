@@ -209,7 +209,10 @@ export function filesView(
       total: page.total,
       counts: { folders: folders.length, files: files.length },
       ownerUserId: user.id,
-      currentFolder: publicFolder(folder),
+      currentFolder: {
+        ...publicFolder(folder),
+        name: folder.isLockedRoot ? "Locked" : folder.name,
+      },
       breadcrumbs,
       childFolders: page.items
         .filter((i) => i.kind === "folder")
