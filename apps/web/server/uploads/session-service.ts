@@ -18,13 +18,13 @@ import {
 import { getTmpUploadPath } from "@/server/storage";
 import { normalizeFileName } from "@/server/files/storage-layout";
 import {
-  lockUploadCapacityRows,
   reserveResumableSession,
   runUploadTransaction,
   UploadAdmissionError,
 } from "@/server/uploads/admission";
 import {
   RECEIVABLE_UPLOAD_SESSION_STATUSES,
+  UPLOAD_COMMIT_HEARTBEAT_MS,
   UPLOAD_ALLOCATION_LEASE_MS,
   UPLOAD_SESSION_STATUS_ALLOCATING,
   UPLOAD_SESSION_STATUS_CANCELLED,
@@ -629,6 +629,8 @@ export const updateSessionProgress = async (
   if (updated.count !== 1) throw new Error("UPLOAD_SESSION_NOT_RECEIVABLE");
 };
 
+// Only reserving a session takes the shared capacity rows. The steps after it
+// keep or free the space a session holds, so they lock just that session.
 export const beginSessionCommit = async ({
   id,
   ownerUserId,
@@ -642,7 +644,6 @@ export const beginSessionCommit = async ({
 }) =>
   runUploadTransaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`upload-session:${id}`}, 0))`;
-    await lockUploadCapacityRows(tx, ownerUserId);
     const rows = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id"
       FROM "UploadSession"
@@ -653,30 +654,51 @@ export const beginSessionCommit = async ({
       FOR UPDATE NOWAIT
     `;
     if (!rows[0]) throw new Error("UPLOAD_SESSION_NOT_RECEIVABLE");
+    // Each attempt sets its own expiry, so it also names the attempt.
+    const attempt = new Date(now.getTime() + UPLOAD_SESSION_TTL_MS);
     await tx.uploadSession.update({
       where: { id },
-      data: {
-        status: "committing",
-        expectedChecksum,
-        expiresAt: new Date(now.getTime() + UPLOAD_SESSION_TTL_MS),
-      },
+      data: { status: "committing", expectedChecksum, expiresAt: attempt },
     });
+    return attempt;
   });
+
+/**
+ * Keeps a committing session marked alive until the returned stop runs, so
+ * cleanup can tell this request from one that died mid-commit.
+ */
+export const keepSessionCommitAlive = (id: string, ownerUserId: string) => {
+  const timer = setInterval(() => {
+    void getPrisma()
+      .uploadSession.updateMany({
+        where: { id, ownerUserId, status: UPLOAD_SESSION_STATUS_COMMITTING },
+        data: { updatedAt: new Date() },
+      })
+      .catch(() => undefined);
+  }, UPLOAD_COMMIT_HEARTBEAT_MS);
+  timer.unref();
+  return () => clearInterval(timer);
+};
 
 const lockCommittingSession = async ({
   tx,
   id,
   ownerUserId,
   requireUnreleasedReservation = false,
+  attempt,
 }: {
   tx: Prisma.TransactionClient;
   id: string;
   ownerUserId: string;
   requireUnreleasedReservation?: boolean;
+  /** Only this commit attempt, from `beginSessionCommit`. */
+  attempt?: Date;
 }) => {
-  await lockUploadCapacityRows(tx, ownerUserId);
   const unreleasedConditions = requireUnreleasedReservation
     ? Prisma.sql`AND "stagingReleasedAt" IS NULL AND "committedFileId" IS NULL`
+    : Prisma.empty;
+  const attemptCondition = attempt
+    ? Prisma.sql`AND "expiresAt" = ${attempt}`
     : Prisma.empty;
   const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     SELECT "id"
@@ -685,6 +707,7 @@ const lockCommittingSession = async ({
       AND "ownerUserId" = ${ownerUserId}
       AND "status" = 'committing'
       ${unreleasedConditions}
+      ${attemptCondition}
     FOR UPDATE NOWAIT
   `);
   if (!rows[0]) throw new Error("UPLOAD_SESSION_NOT_COMMITTING");
@@ -703,23 +726,26 @@ export const completeResumableSessionWithFile = async <T>({
   callback: (tx: Prisma.TransactionClient) => Promise<T>;
   now?: Date;
 }) =>
-  runUploadTransaction(async (tx) => {
-    await lockCommittingSession({ tx, id, ownerUserId });
+  runUploadTransaction(
+    async (tx) => {
+      await lockCommittingSession({ tx, id, ownerUserId });
 
-    const result = await callback(tx);
-    await tx.uploadChunk.deleteMany({ where: { sessionId: id } });
-    await tx.uploadSession.update({
-      where: { id },
-      data: {
-        status: UPLOAD_SESSION_STATUS_COMPLETED,
-        terminalAt: now,
-        stagingReleasedAt: now,
-        committedFileId,
-        cleanupLastError: null,
-      },
-    });
-    return result;
-  });
+      const result = await callback(tx);
+      await tx.uploadChunk.deleteMany({ where: { sessionId: id } });
+      await tx.uploadSession.update({
+        where: { id },
+        data: {
+          status: UPLOAD_SESSION_STATUS_COMPLETED,
+          terminalAt: now,
+          stagingReleasedAt: now,
+          committedFileId,
+          cleanupLastError: null,
+        },
+      });
+      return result;
+    },
+    { admitted: true },
+  );
 
 const resumableRecoveryErrorMessage = (error: unknown) =>
   (error instanceof Error ? error.message : "Unknown commit recovery error.")
@@ -751,36 +777,47 @@ export const recordResumableCommitRecoveryError = async ({
     },
   });
 
+/**
+ * Puts this commit attempt's session back to receiving. A newer attempt's
+ * commit is left alone: back in receiving, a cancel could delete the staging
+ * file its journal entry still needs.
+ */
 export const restoreResumableSessionAfterCommitRollback = async ({
   id,
   ownerUserId,
   error,
+  attempt,
   now = new Date(),
 }: {
   id: string;
   ownerUserId: string;
   error: unknown;
+  attempt: Date | null;
   now?: Date;
 }) =>
-  runUploadTransaction(async (tx) => {
-    await lockCommittingSession({
-      tx,
-      id,
-      ownerUserId,
-      requireUnreleasedReservation: true,
-    });
+  runUploadTransaction(
+    async (tx) => {
+      await lockCommittingSession({
+        tx,
+        id,
+        ownerUserId,
+        requireUnreleasedReservation: true,
+        attempt: attempt ?? undefined,
+      });
 
-    await tx.uploadSession.update({
-      where: { id },
-      data: {
-        status: UPLOAD_SESSION_STATUS_RECEIVING,
-        expiresAt: new Date(now.getTime() + UPLOAD_SESSION_TTL_MS),
-        cleanupAttemptCount: { increment: 1 },
-        cleanupLastAttemptAt: now,
-        cleanupLastError: resumableRecoveryErrorMessage(error),
-      },
-    });
-  });
+      await tx.uploadSession.update({
+        where: { id },
+        data: {
+          status: UPLOAD_SESSION_STATUS_RECEIVING,
+          expiresAt: new Date(now.getTime() + UPLOAD_SESSION_TTL_MS),
+          cleanupAttemptCount: { increment: 1 },
+          cleanupLastAttemptAt: now,
+          cleanupLastError: resumableRecoveryErrorMessage(error),
+        },
+      });
+    },
+    { admitted: true },
+  );
 
 const transitionResumableSessionToTerminal = async ({
   id,
@@ -788,6 +825,7 @@ const transitionResumableSessionToTerminal = async ({
   status,
   committedFileId,
   stagingReleasedAt,
+  attempt,
   now = new Date(),
 }: {
   id: string;
@@ -798,60 +836,79 @@ const transitionResumableSessionToTerminal = async ({
     | typeof UPLOAD_SESSION_STATUS_CANCELLED;
   committedFileId?: string | null;
   stagingReleasedAt?: Date | null;
+  /** The commit attempt that ends the session, from `beginSessionCommit`. */
+  attempt?: Date;
   now?: Date;
 }) =>
-  runUploadTransaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`upload-session:${id}`}, 0))`;
-    await lockUploadCapacityRows(tx, ownerUserId);
-    const rows = await tx.$queryRaw<Array<{ id: string; status: string }>>`
-      SELECT "id", "status"
+  runUploadTransaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`upload-session:${id}`}, 0))`;
+      const rows = await tx.$queryRaw<
+        Array<{ id: string; status: string; expiresAt: Date }>
+      >`
+      SELECT "id", "status", "expiresAt"
       FROM "UploadSession"
       WHERE "id" = ${id} AND "ownerUserId" = ${ownerUserId}
       FOR UPDATE NOWAIT
     `;
-    const session = rows[0];
-    if (!session) return false;
-    if (
-      ["completed", "failed", "cancelled", "expired"].includes(session.status)
-    ) {
+      const session = rows[0];
+      if (!session) return false;
+      if (
+        ["completed", "failed", "cancelled", "expired"].includes(session.status)
+      ) {
+        return true;
+      }
+      // A cancel that lost the race to the commit must leave the staged bytes
+      // to the journal; only the commit's own path may end that session.
+      if (
+        status === UPLOAD_SESSION_STATUS_CANCELLED &&
+        session.status === UPLOAD_SESSION_STATUS_COMMITTING
+      ) {
+        return false;
+      }
+      // Cleanup may have handed a quiet commit to a newer attempt; an older
+      // one must not end it.
+      if (
+        attempt &&
+        (session.status !== UPLOAD_SESSION_STATUS_COMMITTING ||
+          session.expiresAt.getTime() !== attempt.getTime())
+      ) {
+        return false;
+      }
+      await tx.uploadChunk.deleteMany({ where: { sessionId: id } });
+      await tx.uploadSession.update({
+        where: { id },
+        data: {
+          status,
+          terminalAt: now,
+          committedFileId,
+          ...(stagingReleasedAt === undefined ? {} : { stagingReleasedAt }),
+        },
+      });
       return true;
-    }
-    // A cancel that lost the race to the commit must leave the staged bytes
-    // to the journal; only the commit's own path may end that session.
-    if (
-      status === UPLOAD_SESSION_STATUS_CANCELLED &&
-      session.status === UPLOAD_SESSION_STATUS_COMMITTING
-    ) {
-      return false;
-    }
-    await tx.uploadChunk.deleteMany({ where: { sessionId: id } });
-    await tx.uploadSession.update({
-      where: { id },
-      data: {
-        status,
-        terminalAt: now,
-        committedFileId,
-        ...(stagingReleasedAt === undefined ? {} : { stagingReleasedAt }),
-      },
-    });
-    return true;
-  });
+    },
+    { admitted: true },
+  );
 
+/** Fails this commit attempt and removes its staging, unless the session moved on. */
 export const failAndCleanupResumableSession = async ({
   id,
   ownerUserId,
   tmpPath,
+  attempt,
 }: {
   id: string;
   ownerUserId: string;
   tmpPath: string;
+  attempt: Date;
 }) => {
-  await transitionResumableSessionToTerminal({
+  const ended = await transitionResumableSessionToTerminal({
     id,
     ownerUserId,
     status: UPLOAD_SESSION_STATUS_FAILED,
+    attempt,
   });
-  return cleanupResumableSessionStaging({ id, tmpPath });
+  return ended && cleanupResumableSessionStaging({ id, tmpPath });
 };
 
 export const cancelAndCleanupResumableSession = async ({

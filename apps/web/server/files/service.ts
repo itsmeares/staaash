@@ -539,6 +539,8 @@ type CommitResumableUploadInput = FilesActor & {
   ifRevision?: number;
   /** With replace: the id of that file, so a newer file of the same name is kept. */
   ifFileId?: string;
+  /** The commit attempt a rollback may put back, from `beginSessionCommit`. */
+  commitAttempt?: Date;
 };
 
 /**
@@ -6962,6 +6964,7 @@ export const createFilesService = ({
       clientModifiedAt = null,
       ifRevision,
       ifFileId,
+      commitAttempt,
     }: CommitResumableUploadInput): Promise<FileSummary> {
       if (!repo) await assertStorageProtocolReady();
       const normalizedName = normalizeFileName(originalName);
@@ -7254,6 +7257,7 @@ export const createFilesService = ({
                   error,
                   uploadSessionId,
                   ownerUserId: targetFolder.ownerUserId,
+                  commitAttempt,
                 });
               }
             }
@@ -7422,6 +7426,7 @@ export const createFilesService = ({
               error,
               uploadSessionId,
               ownerUserId: targetFolder.ownerUserId,
+              commitAttempt,
             });
           }
 
@@ -7453,10 +7458,12 @@ const recoverResumableCompletionFailure = async ({
   error,
   uploadSessionId,
   ownerUserId,
+  commitAttempt,
 }: {
   error: unknown;
   uploadSessionId: string;
   ownerUserId: string;
+  commitAttempt?: Date;
 }): Promise<never> => {
   const diagnostic = resumableRecoveryDiagnostic(error);
   if (
@@ -7483,6 +7490,7 @@ const recoverResumableCompletionFailure = async ({
       id: uploadSessionId,
       ownerUserId,
       error: diagnostic,
+      attempt: commitAttempt ?? null,
     });
   } catch (restoreError) {
     const combinedDiagnostic = new Error(

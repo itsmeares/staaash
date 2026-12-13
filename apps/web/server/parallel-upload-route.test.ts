@@ -125,9 +125,13 @@ const patchRequest = (
     body: body.slice().buffer as ArrayBuffer,
   });
 
+/** The commit attempt `beginSessionCommit` answers with. */
+const ATTEMPT = new Date("2026-01-02T00:00:00.000Z");
+
 describe("parallel upload route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(beginSessionCommit).mockResolvedValue(ATTEMPT);
     vi.mocked(getRequestSession).mockResolvedValue({
       user: { id: "user-1", role: "owner" },
     } as Awaited<ReturnType<typeof getRequestSession>>);
@@ -426,6 +430,7 @@ describe("parallel upload route", () => {
       expect.objectContaining({
         uploadSessionId: "session-1",
         contentChecksum: expectedChecksum,
+        commitAttempt: ATTEMPT,
       }),
     );
   });
@@ -469,6 +474,7 @@ describe("parallel upload route", () => {
       id: "session-1",
       ownerUserId: "user-1",
       tmpPath,
+      attempt: ATTEMPT,
     });
     expect(filesService.commitResumableUpload).not.toHaveBeenCalled();
   });
@@ -504,7 +510,11 @@ describe("parallel upload route", () => {
     expect(response.status).toBe(503);
     expect(beginSessionCommit).toHaveBeenCalledOnce();
     expect(restoreResumableSessionAfterCommitRollback).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "session-1", ownerUserId: "user-1" }),
+      expect.objectContaining({
+        id: "session-1",
+        ownerUserId: "user-1",
+        attempt: ATTEMPT,
+      }),
     );
     expect(failAndCleanupResumableSession).not.toHaveBeenCalled();
     expect(filesService.commitResumableUpload).not.toHaveBeenCalled();
@@ -601,6 +611,7 @@ describe("parallel upload route", () => {
         id: "session-1",
         ownerUserId: "user-1",
         error,
+        attempt: ATTEMPT,
       });
       expect(recordResumableCommitRecoveryError).not.toHaveBeenCalled();
     },

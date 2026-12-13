@@ -23,6 +23,7 @@ import {
   findActiveResumableSession,
   findCompletedResumableSession,
   findResumableSessionStatus,
+  keepSessionCommitAlive,
   recordResumableCommitRecoveryError,
   restoreResumableSessionAfterCommitRollback,
   type ResumableSession,
@@ -99,6 +100,7 @@ const resolveExpectedChecksum = async (
 const verifyUploadedFile = async (
   uploadSession: ResumableSession,
   expectedChecksum: string | null,
+  attempt: Date,
 ): Promise<{ fileStat: string | null } | Response> => {
   if (!expectedChecksum) return { fileStat: null };
 
@@ -110,6 +112,7 @@ const verifyUploadedFile = async (
       await restoreResumableSessionAfterCommitRollback({
         id: uploadSession.id,
         ownerUserId: uploadSession.ownerUserId,
+        attempt,
         error: new Error("Could not read staging for checksum verification.", {
           cause: error,
         }),
@@ -142,6 +145,7 @@ const verifyUploadedFile = async (
     id: uploadSession.id,
     ownerUserId: uploadSession.ownerUserId,
     tmpPath: uploadSession.tmpPath,
+    attempt,
   });
   return Response.json(
     { error: "Checksum mismatch.", code: "CHECKSUM_MISMATCH" },
@@ -177,12 +181,14 @@ const ambiguousCommitResponse = async (
 const retryLaterResponse = async (
   uploadSession: ResumableSession,
   error: StorageMutationConflictError | StorageAdmissionBusyError,
+  attempt: Date,
 ): Promise<Response> => {
   try {
     await restoreResumableSessionAfterCommitRollback({
       id: uploadSession.id,
       ownerUserId: uploadSession.ownerUserId,
       error,
+      attempt,
     });
   } catch (restoreError) {
     return ambiguousCommitResponse(uploadSession, restoreError);
@@ -197,9 +203,10 @@ const retryLaterResponse = async (
 const storageMutationConflictResponse = async (
   uploadSession: ResumableSession,
   error: StorageMutationConflictError,
+  attempt: Date,
 ): Promise<Response> =>
   error.code === "STORAGE_MUTATION_IN_PROGRESS"
-    ? retryLaterResponse(uploadSession, error)
+    ? retryLaterResponse(uploadSession, error, attempt)
     : Response.json(
         { error: error.message, code: error.code },
         { status: error.status },
@@ -211,6 +218,7 @@ const commitResumableUpload = (
   expectedChecksum: string | null,
   expected: ReplaceExpectation,
   stagedFileStat: string | null = null,
+  commitAttempt?: Date,
 ) =>
   filesService.commitResumableUpload({
     ...actor,
@@ -228,6 +236,7 @@ const commitResumableUpload = (
       | "replace",
     clientModifiedAt: uploadSession.clientModifiedAt,
     ...expected,
+    commitAttempt,
   });
 
 const commitUploadedFile = async (
@@ -236,6 +245,7 @@ const commitUploadedFile = async (
   expectedChecksum: string | null,
   expected: ReplaceExpectation,
   stagedFileStat: string | null,
+  attempt: Date,
 ): Promise<Response> => {
   try {
     const file = await commitResumableUpload(
@@ -244,10 +254,11 @@ const commitUploadedFile = async (
       expectedChecksum,
       expected,
       stagedFileStat,
+      attempt,
     );
     return Response.json(file, { status: 201 });
   } catch (error) {
-    return commitErrorResponse(uploadSession, error);
+    return commitErrorResponse(uploadSession, error, attempt);
   }
 };
 
@@ -255,6 +266,7 @@ const commitUploadedFile = async (
 const commitErrorResponse = async (
   uploadSession: ResumableSession,
   error: unknown,
+  attempt: Date,
 ): Promise<Response> => {
   if (error instanceof ResumableCompletionError) {
     return Response.json(
@@ -274,15 +286,16 @@ const commitErrorResponse = async (
       id: uploadSession.id,
       ownerUserId: uploadSession.ownerUserId,
       tmpPath: uploadSession.tmpPath,
+      attempt,
     });
     return jsonError(error);
   }
   if (error instanceof StorageMutationConflictError) {
-    return storageMutationConflictResponse(uploadSession, error);
+    return storageMutationConflictResponse(uploadSession, error, attempt);
   }
   // Admission refused before any journal entry existed.
   if (error instanceof StorageAdmissionBusyError) {
-    return retryLaterResponse(uploadSession, error);
+    return retryLaterResponse(uploadSession, error, attempt);
   }
   return ambiguousCommitResponse(uploadSession, error);
 };
@@ -387,8 +400,9 @@ export const completeResumableUpload = async ({
   const checksumResult = await resolveExpectedChecksum(body, uploadSession);
   if (checksumResult.errorResponse) return checksumResult.errorResponse;
 
+  let attempt: Date;
   try {
-    await beginSessionCommit({
+    attempt = await beginSessionCommit({
       id: uploadSession.id,
       ownerUserId: actor.actorUserId,
       expectedChecksum: checksumResult.expectedChecksum,
@@ -421,21 +435,31 @@ export const completeResumableUpload = async ({
     );
   }
 
-  const verified = await verifyUploadedFile(
-    uploadSession,
-    checksumResult.expectedChecksum,
-  );
-  if (verified instanceof Response) return verified;
-
-  return attachResumableMutationHeader(
-    await commitUploadedFile(
-      uploadSession,
-      actor,
-      checksumResult.expectedChecksum,
-      expectSchema.safeParse(body).data ?? {},
-      verified.fileStat,
-    ),
+  const stopHeartbeat = keepSessionCommitAlive(
     uploadSession.id,
     actor.actorUserId,
   );
+  try {
+    const verified = await verifyUploadedFile(
+      uploadSession,
+      checksumResult.expectedChecksum,
+      attempt,
+    );
+    if (verified instanceof Response) return verified;
+
+    return attachResumableMutationHeader(
+      await commitUploadedFile(
+        uploadSession,
+        actor,
+        checksumResult.expectedChecksum,
+        expectSchema.safeParse(body).data ?? {},
+        verified.fileStat,
+        attempt,
+      ),
+      uploadSession.id,
+      actor.actorUserId,
+    );
+  } finally {
+    stopHeartbeat();
+  }
 };
