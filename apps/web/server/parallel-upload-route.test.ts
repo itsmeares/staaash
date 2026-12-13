@@ -441,6 +441,8 @@ describe("parallel upload route", () => {
         { chunkIndex: 2, startByte: 8, endByte: 9, sizeBytes: 2 },
       ],
     });
+    const attempt = new Date("2026-01-02T00:00:00.000Z");
+    vi.mocked(beginSessionCommit).mockResolvedValue(attempt);
     vi.mocked(hashFileWithStat).mockResolvedValue({
       checksum: "b".repeat(64),
       fileStat: null,
@@ -469,7 +471,7 @@ describe("parallel upload route", () => {
       id: "session-1",
       ownerUserId: "user-1",
       tmpPath,
-      attempt: undefined,
+      attempt,
     });
     expect(filesService.commitResumableUpload).not.toHaveBeenCalled();
   });
