@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const executorMocks = vi.hoisted(() => ({
@@ -17,18 +21,21 @@ vi.mock("@staaash/db/storage-mutation-executor", async (importOriginal) => ({
 const { collectRestoreReconciliationIssues } =
   await import("./restore-reconciliation.js");
 
+// A folder that does not exist, so the orphan scan finds nothing on any machine.
+const filesRoot = path.join(tmpdir(), `staaash-missing-${randomUUID()}`);
+
 describe("restore reconciliation original integrity", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     executorMocks.requireStorageRegularFile.mockResolvedValue(
-      "C:/storage/files/member/file.txt",
+      path.join(filesRoot, "files/member/file.txt"),
     );
   });
 
   it("does not read file contents when metadata has no checksum", async () => {
     await expect(
       collectRestoreReconciliationIssues({
-        filesRoot: "C:/storage",
+        filesRoot,
         fileRecords: [
           {
             id: "file-1",
@@ -40,7 +47,7 @@ describe("restore reconciliation original integrity", () => {
     ).resolves.toMatchObject({ missingOriginals: [] });
 
     expect(executorMocks.requireStorageRegularFile).toHaveBeenCalledWith(
-      "C:/storage",
+      filesRoot,
       "files/member/file.txt",
     );
     expect(executorMocks.calculateStorageFileChecksum).not.toHaveBeenCalled();
