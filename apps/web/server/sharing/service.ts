@@ -416,7 +416,6 @@ export const createSharingService = ({
 
     if (
       !canAccessPrivateNamespace({
-        actorRole: actor.actorRole,
         actorUserId: actor.actorUserId,
         namespaceOwnerUserId: target.ownerUserId,
       }) ||

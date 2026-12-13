@@ -3,7 +3,6 @@
   "entry": [
     "apps/*/vite.config.ts",
     "packages/*/vite.config.ts",
-    "apps/web/server/main.ts",
     "apps/web/vitest.postgres.config.ts",
     "apps/web/vitest.ui.config.ts",
     "apps/web/playwright.ui.config.ts",
@@ -19,10 +18,7 @@
     "scripts/windows/build.mjs",
     "scripts/windows/setup.mjs",
     "scripts/windows/start-web.mjs",
-    // Electron loads these three by path, and the window page loads main.tsx.
-    "apps/desktop/src/main/index.ts",
-    "apps/desktop/src/preload/index.ts",
-    "apps/desktop/src/engine/index.ts",
+    // The window page loads main.tsx.
     "apps/desktop/src/renderer/main.tsx",
     "apps/desktop/scripts/tray-icons.cjs",
     // The desktop packager loads its hooks from the YAML configuration.
@@ -42,7 +38,6 @@
     "apps/web/brand/**",
     "!.agents/**",
   ],
-  "ignoreDependencies": ["@staaash/config"],
   // zsyncmake comes with the Linux installer workflow; gdbus with Linux desktops.
   "ignoreBinaries": ["zsyncmake", "gdbus"],
   // packages/ui components are a vendored component kit: its full API is kept even when

@@ -58,7 +58,6 @@ const assertFolderAccess = (
 
   if (
     !canAccessPrivateNamespace({
-      actorRole: actor.actorRole,
       actorUserId: actor.actorUserId,
       namespaceOwnerUserId: folder.ownerUserId,
     })
@@ -78,7 +77,6 @@ const assertFileAccess = (actor: FilesActor, file: FileSummary | null) => {
 
   if (
     !canAccessPrivateNamespace({
-      actorRole: actor.actorRole,
       actorUserId: actor.actorUserId,
       namespaceOwnerUserId: file.ownerUserId,
     })

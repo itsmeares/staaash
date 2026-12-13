@@ -96,17 +96,6 @@ export const buildShareAccessCookie = (
   };
 };
 
-export const buildClearedShareAccessCookie = (
-  token: string,
-  context?: CookieRequestContext,
-) => ({
-  ...baseCookie(context),
-  path: `/s/${encodeURIComponent(token)}`,
-  value: "",
-  expires: new Date(0),
-  maxAge: 0,
-});
-
 export const verifyShareAccessCookie = ({
   cookieValue,
   shareId,

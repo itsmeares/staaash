@@ -14,7 +14,8 @@ vi.mock("@staaash/db/storage-mutation-executor", async (importOriginal) => ({
   requireStorageRegularFile: executorMocks.requireStorageRegularFile,
 }));
 
-const { collectMissingOriginals } = await import("./restore-reconciliation.js");
+const { collectRestoreReconciliationIssues } =
+  await import("./restore-reconciliation.js");
 
 describe("restore reconciliation original integrity", () => {
   beforeEach(() => {
@@ -26,17 +27,17 @@ describe("restore reconciliation original integrity", () => {
 
   it("does not read file contents when metadata has no checksum", async () => {
     await expect(
-      collectMissingOriginals(
-        [
+      collectRestoreReconciliationIssues({
+        filesRoot: "C:/storage",
+        fileRecords: [
           {
             id: "file-1",
             storageKey: "files/member/file.txt",
             contentChecksum: null,
           },
         ],
-        "C:/storage",
-      ),
-    ).resolves.toEqual([]);
+      }),
+    ).resolves.toEqual({ missingOriginals: [], orphanedStorageKeys: [] });
 
     expect(executorMocks.requireStorageRegularFile).toHaveBeenCalledWith(
       "C:/storage",

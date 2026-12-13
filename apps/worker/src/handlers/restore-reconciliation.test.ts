@@ -20,12 +20,16 @@ const {
   markRestoreReconciliationRunRunning,
 } = await import("@staaash/db/reconciliation");
 
-const {
-  collectMissingOriginals,
-  collectOrphanedStorageKeys,
-  collectRestoreReconciliationIssues,
-  handleRestoreReconciliation,
-} = await import("./restore-reconciliation.js");
+const { collectRestoreReconciliationIssues, handleRestoreReconciliation } =
+  await import("./restore-reconciliation.js");
+
+type FileRecords = Parameters<
+  typeof collectRestoreReconciliationIssues
+>[0]["fileRecords"];
+
+const missingOriginals = async (fileRecords: FileRecords, filesRoot: string) =>
+  (await collectRestoreReconciliationIssues({ filesRoot, fileRecords }))
+    .missingOriginals;
 
 const createTempFilesRoot = () =>
   path.join(
@@ -80,7 +84,7 @@ describe("restore reconciliation worker handler", () => {
     );
 
     await expect(
-      collectMissingOriginals(
+      missingOriginals(
         [
           {
             id: "file-1",
@@ -108,7 +112,7 @@ describe("restore reconciliation worker handler", () => {
     await mkdir(filesRoot, { recursive: true });
 
     await expect(
-      collectMissingOriginals(
+      missingOriginals(
         [
           {
             id: "file-1",
@@ -144,7 +148,7 @@ describe("restore reconciliation worker handler", () => {
     );
 
     await expect(
-      collectMissingOriginals(
+      missingOriginals(
         [{ id: "file-link", storageKey: "files/member/linked.txt" }],
         filesRoot,
       ),
@@ -243,11 +247,12 @@ describe("restore reconciliation worker handler", () => {
     );
 
     await expect(
-      collectOrphanedStorageKeys({
+      collectRestoreReconciliationIssues({
         filesRoot,
-        knownStorageKeys: new Set(["files/member/known.txt"]),
-        knownStoragePrefixes: new Set(["tmp/quarantine/mutation/tree"]),
-      }),
+        fileRecords: [],
+        additionalKnownStorageKeys: ["files/member/known.txt"],
+        additionalKnownStoragePrefixes: ["tmp/quarantine/mutation/tree"],
+      }).then((issues) => issues.orphanedStorageKeys),
     ).resolves.toEqual([
       "files/…/orphan.txt",
       ".trash/…/trashed-orphan.txt",

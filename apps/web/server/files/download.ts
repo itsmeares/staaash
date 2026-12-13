@@ -40,7 +40,6 @@ export const downloadPrivateFile = async ({
 
   if (
     !canAccessPrivateNamespace({
-      actorRole: session.user.role,
       actorUserId: session.user.id,
       namespaceOwnerUserId: file.ownerUserId,
     })
