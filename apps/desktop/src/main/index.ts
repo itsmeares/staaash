@@ -67,6 +67,7 @@ import {
 import { createTray } from "./tray";
 import { startUpdates, type UpdateState } from "./updates";
 import {
+  addZoomShortcut,
   browserDownloads,
   localWindows,
   openAppWindow,
@@ -1233,6 +1234,7 @@ app.on("before-quit", (event) => {
 void app.whenReady().then(async () => {
   app.setAppUserModelId("org.staaash.desktop");
   app.dock?.hide();
+  addZoomShortcut();
   // Installers register it too; this keeps it pointing at this copy of the app.
   if (app.isPackaged) app.setAsDefaultProtocolClient("staaash");
   token = loadToken();
