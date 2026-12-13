@@ -233,13 +233,9 @@ const recoverFailedResumableAllocation = async ({
 
 const toStagingAllocationError = (error: unknown) => {
   const code = (error as NodeJS.ErrnoException).code ?? "";
-  // A folder Staaash may not write is not a capacity problem; the API names it.
-  if (code === "EACCES") return error;
-  return new UploadAdmissionError(
-    ["EDQUOT", "ENOSPC"].includes(code)
-      ? "UPLOAD_STORAGE_CAPACITY_EXCEEDED"
-      : "UPLOAD_STORAGE_CAPACITY_UNAVAILABLE",
-  );
+  // The API answers a folder it may not write and a full disk by name.
+  if (["EACCES", "EDQUOT", "ENOSPC"].includes(code)) return error;
+  return new UploadAdmissionError("UPLOAD_STORAGE_CAPACITY_UNAVAILABLE");
 };
 
 /** A retried start: the session the first try made, which still holds its space. */

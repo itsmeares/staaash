@@ -33,6 +33,10 @@ type LinkAccess = { token: string; shareAccessCookieValue: string | null };
 
 const MAX_SENDER_NAME_LENGTH = 80;
 
+// The usual text tells the reader to free their own space; a visitor cannot.
+const OWNER_STORAGE_FULL =
+  "The person who shared this link is out of storage. Let them know.";
+
 /** One folder name from what a visitor typed, or null. */
 const cleanSenderName = (value: string | null | undefined) =>
   (value ?? "")
@@ -212,6 +216,14 @@ export const startVisitorUpload = async ({
     clientModifiedAt,
     shareLinkId: share.id,
     idempotencyKey: linkKey(share.id, idempotencyKey, "start"),
+  }).catch((error: unknown) => {
+    if (
+      error instanceof UploadAdmissionError &&
+      error.code === "USER_STORAGE_QUOTA_EXCEEDED"
+    ) {
+      throw new UploadAdmissionError(error.code, undefined, OWNER_STORAGE_FULL);
+    }
+    throw error;
   });
 };
 

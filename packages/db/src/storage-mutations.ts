@@ -4,6 +4,7 @@ export { StorageMutationConflictError } from "./storage-mutation-conflict";
 // fallow-ignore-file code-duplication
 import { createHash, randomUUID } from "node:crypto";
 
+import { STORAGE_FULL_MESSAGE } from "@staaash/config";
 import {
   hideLockedPaths,
   LOCKED_FOLDER_NAME,
@@ -362,7 +363,7 @@ export class StorageMutationIntentError extends Error {
 const storageMutationRejections = {
   USER_STORAGE_QUOTA_EXCEEDED: {
     status: 413,
-    message: "This upload would exceed the user's storage quota.",
+    message: STORAGE_FULL_MESSAGE,
   },
   STORAGE_PATH_TOO_LONG: {
     status: 400,

@@ -1,4 +1,6 @@
-export type FilesErrorCode =
+import { STORAGE_FULL_MESSAGE } from "@staaash/config";
+
+type FilesErrorCode =
   | "ACCESS_DENIED"
   | "FILE_ALREADY_ACTIVE"
   | "FILE_CONTENT_CHANGED"
@@ -87,8 +89,7 @@ const filesErrorMessages: Record<FilesErrorCode, string> = {
     "Your Files has a folder named .staaash-locked. Rename it, then set up Locked.",
   STORAGE_PATH_TOO_LONG:
     "That location is nested too deeply for the storage filesystem.",
-  USER_STORAGE_QUOTA_EXCEEDED:
-    "This upload would exceed the user's storage quota.",
+  USER_STORAGE_QUOTA_EXCEEDED: STORAGE_FULL_MESSAGE,
 };
 
 const filesErrorStatuses: Record<FilesErrorCode, number> = {
@@ -146,7 +147,7 @@ export class FilesError extends Error {
   }
 }
 
-export type ResumableCompletionErrorCode =
+type ResumableCompletionErrorCode =
   | "RESUMABLE_COMMIT_RETRYABLE"
   | "RESUMABLE_COMMIT_AMBIGUOUS";
 

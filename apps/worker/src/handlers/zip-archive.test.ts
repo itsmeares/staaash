@@ -327,6 +327,46 @@ describe("zip archive handler", () => {
     expect(mocks.updateZipArchiveFailed).not.toHaveBeenCalled();
   });
 
+  it("tells the person the disk is full instead of the raw error", async () => {
+    tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-full-"));
+    await writeFile(path.join(tempRoot, "source.txt"), "source bytes");
+    mocks.getPrisma.mockReturnValue({
+      file: {
+        findMany: async () => [
+          {
+            id: "file-1",
+            originalName: "source.txt",
+            storageKey: "source.txt",
+            storageRevision: 0,
+          },
+        ],
+      },
+    });
+    const full = Object.assign(
+      new Error("ENOSPC: no space left on device, write"),
+      { code: "ENOSPC" },
+    );
+    mocks.runWorkerStorageMutation.mockRejectedValueOnce(full);
+
+    await expect(
+      handleZipArchiveGenerate(createJob(), {
+        filesRoot: tempRoot,
+        tmpRoot: path.join(tempRoot, "tmp"),
+        heartbeatPath: path.join(tempRoot, "heartbeat.json"),
+        pendingDeleteRoot: path.join(tempRoot, "pending-delete"),
+        uploadStagingTtlMs: 1,
+      }),
+    ).rejects.toBe(full);
+
+    expect(mocks.updateZipArchiveFailed).toHaveBeenCalledWith(
+      "archive-1",
+      expect.stringContaining("out of disk space"),
+    );
+    expect(mocks.updateZipArchiveFailed.mock.calls[0]?.[1]).not.toContain(
+      "ENOSPC",
+    );
+  });
+
   it.each([
     { folderIds: ["a", "b"], nestedPath: "Alpha/Empty-A/nested.txt" },
     {

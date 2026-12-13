@@ -259,6 +259,8 @@ const RETRY_AFTER_CODES = new Set([
   "UPLOAD_ADMISSION_BUSY",
 ]);
 
+const DISK_FULL_CODES = new Set<string | undefined>(["ENOSPC", "EDQUOT"]);
+
 // One branch per error family the API answers.
 // fallow-ignore-next-line complexity
 const normalizeError = (error: unknown) => {
@@ -284,6 +286,14 @@ const normalizeError = (error: unknown) => {
       code: "STORAGE_NOT_WRITABLE",
       message:
         "Staaash can't save to its files folder. The owner can see the fix in Admin, Overview.",
+    };
+  }
+  if (DISK_FULL_CODES.has((error as NodeJS.ErrnoException | null)?.code)) {
+    return {
+      status: 507,
+      code: "UPLOAD_STORAGE_CAPACITY_EXCEEDED",
+      message:
+        "The server is out of disk space. The owner needs to free some before anything new can be saved.",
     };
   }
   if (error instanceof ZodError) {

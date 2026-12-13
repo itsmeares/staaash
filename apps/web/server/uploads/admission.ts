@@ -1,5 +1,6 @@
 import { mkdir, statfs } from "node:fs/promises";
 
+import { STORAGE_FULL_MESSAGE } from "@staaash/config";
 import { type Prisma } from "@staaash/db/client";
 import {
   runStorageTransaction,
@@ -69,7 +70,7 @@ const admissionErrorDetails: Record<
   },
   USER_STORAGE_QUOTA_EXCEEDED: {
     status: 413,
-    message: "This upload would exceed the user's storage quota.",
+    message: STORAGE_FULL_MESSAGE,
   },
   UPLOAD_STORAGE_CAPACITY_EXCEEDED: {
     status: 507,
