@@ -200,11 +200,19 @@ it.each([1, 20])(
     const names = Array.from({ length: 100 }, (_, i) => `f${i + 100}.txt`);
     const r = await rig(names);
     const fake = r.start.getMockImplementation()!;
+    const limit = lanes(filesAtOnce).smallUploads;
     let running = 0;
     let most = 0;
+    let overlapped = () => {};
+    const overlap = new Promise<void>((resolve) => (overlapped = resolve));
     r.start.mockImplementation(async (...args) => {
       most = Math.max(most, ++running);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (running > 1) overlapped();
+      // Holds a request until a second one runs, so the check does not
+      // depend on how fast each group reads its files.
+      const wait = (ms: number) =>
+        new Promise((resolve) => setTimeout(resolve, ms));
+      await (limit > 1 ? Promise.race([overlap, wait(1000)]) : wait(5));
       running -= 1;
       return fake(...args);
     });
@@ -214,8 +222,6 @@ it.each([1, 20])(
     ).toEqual([32, 32, 32, 4]);
     expect(new Set(sentNames(r))).toEqual(new Set(names));
     expect(r.store.baseEntries(r.ctx.pair.id)).toHaveLength(100);
-    // Never past the limit; how many overlap depends on how fast files read.
-    const limit = lanes(filesAtOnce).smallUploads;
     expect(most).toBeLessThanOrEqual(limit);
     expect(most).toBeGreaterThanOrEqual(Math.min(limit, 2));
   },
