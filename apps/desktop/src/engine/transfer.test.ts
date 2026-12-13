@@ -12,7 +12,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { ApiError } from "./api";
+import { ApiError, type SmallFile } from "./api";
 import { statLocal, UNKNOWN_INO } from "./local";
 import type { PendingUpload } from "./store";
 import {
@@ -268,15 +268,10 @@ describe("uploadFile", () => {
     const { dir, input } = await base(5);
     try {
       const uploadSmall = vi.fn(
-        async (
-          _input: unknown,
-          body: Buffer,
-          onBytes: (bytes: number, offset: number) => void,
-        ) => {
-          // Form framing makes the request longer than the file.
-          onBytes(3, 3);
-          onBytes(body.length + 200, body.length + 203);
-          return { id: "remote" };
+        async (_folderId: string, files: SmallFile[]) => {
+          files[0]!.onBytes(3, 3);
+          files[0]!.onBytes(2, 5);
+          return [{ id: "remote" }];
         },
       );
       const shown = vi.fn<(bytes: number) => void>();
@@ -294,17 +289,15 @@ describe("uploadFile", () => {
       });
       const checksum = sha256(Buffer.alloc(5, 7));
       expect(result).toEqual({ file: { id: "remote" }, checksum });
-      expect(uploadSmall).toHaveBeenCalledWith(
-        {
-          folderId: "folder",
+      expect(uploadSmall).toHaveBeenCalledWith("folder", [
+        expect.objectContaining({
           name: "notes.txt",
           checksum,
           modifiedAt: input.mtimeMs,
           replace: { id: "file-1", rev: 3 },
-        },
-        Buffer.alloc(5, 7),
-        expect.any(Function),
-      );
+          body: Buffer.alloc(5, 7),
+        }),
+      ]);
       expect(shown.mock.calls).toEqual([[3], [2]]);
       expect(cancelUpload).toHaveBeenCalledWith("old");
       expect(deleteUpload).toHaveBeenCalledWith("pair", "notes.txt");

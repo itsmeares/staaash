@@ -874,7 +874,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
   it("waits while the account is full, then uploads once there is space", async () => {
     // Paused until the limit is set, so no pass uploads the files first.
     const r = await rig("two-way", undefined, { paused: true });
-    // More files than run at once, so a full account stops the rest.
+    // Refused together, then one by one, until the account has space.
     const names = Array.from(
       { length: lanes(4).smallUploads + 4 },
       (_, index) => `f${index}.txt`,
@@ -898,7 +898,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       const status = r.engine.status();
       const tried = status.activity.filter((each) => each.direction === "up");
       expect(tried.length).toBeGreaterThan(0);
-      expect(tried.length).toBeLessThanOrEqual(lanes(4).smallUploads);
+      expect(tried.every((each) => each.state === "waiting")).toBe(true);
       expect(status.issues).toEqual([
         expect.objectContaining({ rel: "", kind: "quota" }),
       ]);
@@ -1513,19 +1513,24 @@ describe.skipIf(!origin)("sync against a real server", () => {
     });
 
     it("stops a pass before its next upload when an ignore rule is added", async () => {
-      const r = await rig("two-way", undefined, { uploadLimitKBps: 1024 });
-      const count = lanes(4).smallUploads + 8;
+      // One request at a time, each with a full group of 32 files.
+      const r = await rig("two-way", undefined, {
+        uploadLimitKBps: 1024,
+        filesAtOnce: 1,
+      });
+      const group = 32;
+      const count = group + 8;
       for (let index = 0; index < count; index += 1) {
-        await writeOld(r.at(`f${index}.bin`), "x".repeat(512 * 1024));
+        await writeOld(r.at(`f${index}.bin`), "x".repeat(64 * 1024));
       }
       const syncing = r.engine.syncNow();
       await transferStarted(r.engine);
       const done = finished(r.engine);
       await r.configure({ ignore: ["*.bin"] });
       await syncing;
-      // Only what had finished, plus the uploads already running.
+      // Only what had finished, plus the group already on its way.
       const sent = (await r.remote()).size;
-      expect(sent).toBeLessThanOrEqual(done + lanes(4).smallUploads);
+      expect(sent).toBeLessThanOrEqual(done + group);
       expect(sent).toBeLessThan(count);
       await r.sync();
       expect((await r.remote()).size).toBe(sent);
