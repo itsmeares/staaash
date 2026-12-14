@@ -12,6 +12,10 @@ export default defineConfig({
   ),
   testIgnore: ["visual/**"],
   timeout: 60_000,
+  // A write may wait up to 5 s to get into storage, then the worker picks it
+  // up within 1 s and the page polls every 2 s. Playwright's 5 s default sits
+  // inside that window, so checks after a write failed on busy CI runners.
+  expect: { timeout: 15_000 },
   fullyParallel: false,
   // The e2e seed creates one owner and one member per worker, from the
   // same setting.

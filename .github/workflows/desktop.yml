@@ -83,6 +83,12 @@ jobs:
       - name: Run sync tests
         if: runner.os != 'Linux' && inputs.release_tag == '' && hashFiles('apps/desktop/package.json') != ''
         working-directory: apps/desktop
+        # The sync database flushes to disk on every save. On Windows runners
+        # the default temp folder sits on the slow system drive, where those
+        # flushes pushed tests past their timeouts.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: pnpm exec vp test run
 
       - name: Build installers
