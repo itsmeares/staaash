@@ -1,6 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import type { BatchMoveOperationResponse } from "../server/files/types";
+
+// A replaced or closed toast stays in the page while it fades out, so these
+// look only at toasts that are still open.
+const openToasts = (page: Page) =>
+  page.locator('[data-slot="toast-viewport"] > :not([data-ending-style])');
+const toastTitles = (page: Page) =>
+  openToasts(page).locator('[data-slot="toast-title"]');
+const closeToast = (page: Page) =>
+  openToasts(page).getByLabel("Close", { exact: true }).click();
 
 test.setTimeout(60_000);
 
@@ -36,11 +45,9 @@ test("keeps a dismissed move warning closed after reload and reopening", async (
   await expect(
     page.getByRole("heading", { name: "Files", exact: true }),
   ).toBeVisible({ timeout: 20_000 });
-  const warning = page.locator('[data-slot="toast-title"]');
+  const warning = toastTitles(page);
   await expect(warning).toHaveText("Some items could not be moved.");
-  await page
-    .locator('[data-slot="toast-viewport"] [aria-label="Close"]')
-    .click();
+  await closeToast(page);
   await expect(warning).toHaveCount(0);
   await page.reload();
   await expect(
@@ -54,7 +61,7 @@ test("keeps a dismissed move warning closed after reload and reopening", async (
   await expect(
     reopened.getByRole("heading", { name: "Files", exact: true }),
   ).toBeVisible();
-  await expect(reopened.locator('[data-slot="toast-title"]')).toHaveCount(0);
+  await expect(toastTitles(reopened)).toHaveCount(0);
   await reopened.close();
 });
 
@@ -69,16 +76,14 @@ test("keeps unread failures visible and shows a different failed move", async ({
   await expect(
     page.getByRole("heading", { name: "Files", exact: true }),
   ).toBeVisible({ timeout: 20_000 });
-  const warnings = page.locator('[data-slot="toast-title"]');
+  const warnings = toastTitles(page);
   await expect(warnings).toHaveCount(1);
   await page.locator('a[href="/home"]:visible').first().click();
   await page.locator('a[href="/files"]:visible').first().click();
   await expect(warnings).toHaveCount(1);
   await page.reload();
   await expect(warnings).toHaveCount(1);
-  await page
-    .locator('[data-slot="toast-viewport"] [aria-label="Close"]')
-    .click();
+  await closeToast(page);
   await expect(warnings).toHaveCount(0);
   operation = { ...failedMove, operationId: "different-move" };
   await page.reload();
@@ -98,17 +103,13 @@ test("reports a failed Retry and remembers its separate dismissal", async ({
   });
   await page.goto("/files");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.locator('[data-slot="toast-title"]')).toContainText(
-    "1 failed",
-  );
-  await page
-    .locator('[data-slot="toast-viewport"] [aria-label="Close"]')
-    .click();
+  await expect(toastTitles(page)).toContainText("1 failed");
+  await closeToast(page);
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Files", exact: true }),
   ).toBeVisible();
-  await expect(page.locator('[data-slot="toast-title"]')).toHaveCount(0);
+  await expect(toastTitles(page)).toHaveCount(0);
 });
 
 test("keeps recovery information and blocked actions after dismissal", async ({
@@ -139,21 +140,17 @@ test("keeps recovery information and blocked actions after dismissal", async ({
     await route.fulfill({ response, json: data });
   });
   await page.goto("/files");
-  await expect(page.locator('[data-slot="toast-title"]')).toHaveText(
-    "Please check the file state.",
-  );
+  await expect(toastTitles(page)).toHaveText("Please check the file state.");
   await expect(
     page.getByRole("button", { name: "Retry", exact: true }),
   ).toHaveCount(0);
-  await page
-    .locator('[data-slot="toast-viewport"] [aria-label="Close"]')
-    .click();
+  await closeToast(page);
   await page.reload();
   const coast = page.getByRole("row").filter({ hasText: "Coast.jpg" });
   await expect(
     coast.getByRole("button", { name: "Needs a storage check" }),
   ).toBeVisible();
-  await expect(page.locator('[data-slot="toast-title"]')).toHaveCount(0);
+  await expect(toastTitles(page)).toHaveCount(0);
   await expect(coast).toHaveAttribute("aria-disabled", "true");
 });
 
@@ -186,14 +183,12 @@ for (const recovery of [false, true]) {
     await page
       .getByRole("button", { name: "Move to Photo archive", exact: true })
       .click();
-    await expect(page.locator('[data-slot="toast-title"]')).toHaveCount(1);
-    await page
-      .locator('[data-slot="toast-viewport"] [aria-label="Close"]')
-      .click();
+    await expect(toastTitles(page)).toHaveCount(1);
+    await closeToast(page);
     await page.goto("/files");
     await expect(
       page.getByRole("heading", { name: "Files", exact: true }),
     ).toBeVisible();
-    await expect(page.locator('[data-slot="toast-title"]')).toHaveCount(0);
+    await expect(toastTitles(page)).toHaveCount(0);
   });
 }
