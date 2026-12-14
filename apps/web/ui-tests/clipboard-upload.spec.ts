@@ -21,7 +21,7 @@ const pasteFiles = (
     return event.defaultPrevented;
   }, files);
 
-test.describe("clipboard uploads", { tag: "@smoke" }, () => {
+test.describe("clipboard uploads", () => {
   test("uploads a native clipboard image even with pending cut items", async ({
     page,
   }) => {
@@ -316,7 +316,10 @@ test.describe("clipboard uploads", { tag: "@smoke" }, () => {
       page.getByRole("grid", { name: "Files files", exact: true }),
     ).toBeVisible();
     await page.getByRole("link", { name: "Home", exact: true }).click();
-    await expect(page).toHaveURL(/\/home$/);
+    // Files stays on screen, and takes pastes, until Home has rendered.
+    await expect(
+      page.getByRole("heading", { name: "Home", exact: true }),
+    ).toBeVisible();
     expect(await pasteFiles(page)).toBe(false);
     await page.goto("/s/owner-folder");
     await expect(page.locator("main")).toBeVisible();

@@ -25,39 +25,38 @@ const failedMove: BatchMoveOperationResponse = {
   },
 };
 
-test(
-  "keeps a dismissed move warning closed after reload and reopening",
-  { tag: "@smoke" },
-  async ({ page, context }, info) => {
-    await context.route("**/api/files/move", (route) =>
-      route.fulfill({ json: [failedMove] }),
-    );
-    await page.goto("/files");
-    await expect(
-      page.getByRole("heading", { name: "Files", exact: true }),
-    ).toBeVisible({ timeout: 20_000 });
-    const warning = page.locator('[data-slot="toast-title"]');
-    await expect(warning).toHaveText("Some items could not be moved.");
-    await page
-      .locator('[data-slot="toast-viewport"] [aria-label="Close"]')
-      .click();
-    await expect(warning).toHaveCount(0);
-    await page.reload();
-    await expect(
-      page.getByRole("heading", { name: "Files", exact: true }),
-    ).toBeVisible();
-    await page.screenshot({ path: info.outputPath("after-reload.png") });
-    await expect(warning).toHaveCount(0);
-    await page.close();
-    const reopened = await context.newPage();
-    await reopened.goto("/files");
-    await expect(
-      reopened.getByRole("heading", { name: "Files", exact: true }),
-    ).toBeVisible();
-    await expect(reopened.locator('[data-slot="toast-title"]')).toHaveCount(0);
-    await reopened.close();
-  },
-);
+test("keeps a dismissed move warning closed after reload and reopening", async ({
+  page,
+  context,
+}, info) => {
+  await context.route("**/api/files/move", (route) =>
+    route.fulfill({ json: [failedMove] }),
+  );
+  await page.goto("/files");
+  await expect(
+    page.getByRole("heading", { name: "Files", exact: true }),
+  ).toBeVisible({ timeout: 20_000 });
+  const warning = page.locator('[data-slot="toast-title"]');
+  await expect(warning).toHaveText("Some items could not be moved.");
+  await page
+    .locator('[data-slot="toast-viewport"] [aria-label="Close"]')
+    .click();
+  await expect(warning).toHaveCount(0);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Files", exact: true }),
+  ).toBeVisible();
+  await page.screenshot({ path: info.outputPath("after-reload.png") });
+  await expect(warning).toHaveCount(0);
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.goto("/files");
+  await expect(
+    reopened.getByRole("heading", { name: "Files", exact: true }),
+  ).toBeVisible();
+  await expect(reopened.locator('[data-slot="toast-title"]')).toHaveCount(0);
+  await reopened.close();
+});
 
 test("keeps unread failures visible and shows a different failed move", async ({
   page,
@@ -150,13 +149,12 @@ test("keeps recovery information and blocked actions after dismissal", async ({
     .locator('[data-slot="toast-viewport"] [aria-label="Close"]')
     .click();
   await page.reload();
+  const coast = page.getByRole("row").filter({ hasText: "Coast.jpg" });
   await expect(
-    page.getByText("Recovery required", { exact: true }),
+    coast.getByRole("button", { name: "Needs a storage check" }),
   ).toBeVisible();
   await expect(page.locator('[data-slot="toast-title"]')).toHaveCount(0);
-  await expect(
-    page.getByRole("row").filter({ hasText: "Coast.jpg" }),
-  ).toHaveAttribute("aria-disabled", "true");
+  await expect(coast).toHaveAttribute("aria-disabled", "true");
 });
 
 for (const recovery of [false, true]) {
