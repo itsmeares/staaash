@@ -75,6 +75,9 @@ type UploadSessionCleanupClient = {
 const MAX_ERROR_LENGTH = 2_000;
 const CLEANUP_BATCH_SIZE = 500;
 
+/** Limits session cleanup to one person's uploads; empty means everyone's. */
+type SessionScope = { ownerUserId?: string };
+
 const errorMessage = (error: unknown) =>
   (error instanceof Error ? error.message : "Unknown error.").slice(
     0,
@@ -300,14 +303,17 @@ const recordSessionCleanupFailure = async ({
 
 const expireStaleSessions = async ({
   client,
+  scope,
   now,
 }: {
   client: UploadSessionCleanupClient;
+  scope: SessionScope;
   now: Date;
 }) => {
   const expirableStatuses = [...ACTIVE_UPLOAD_SESSION_STATUSES];
   const sessions = await client.uploadSession.findMany({
     where: {
+      ...scope,
       status: { in: expirableStatuses },
       expiresAt: { lte: now },
     },
@@ -340,10 +346,12 @@ const expireStaleSessions = async ({
 
 const recoverStaleCommittingSessions = async ({
   client,
+  scope,
   tmpRoot,
   now,
 }: {
   client: UploadSessionCleanupClient;
+  scope: SessionScope;
   tmpRoot: string;
   now: Date;
 }) => {
@@ -351,6 +359,7 @@ const recoverStaleCommittingSessions = async ({
   const quietSince = new Date(now.getTime() - UPLOAD_COMMIT_STALE_MS);
   const sessions = await client.uploadSession.findMany({
     where: {
+      ...scope,
       status: UPLOAD_SESSION_STATUS_COMMITTING,
       updatedAt: { lte: quietSince },
       stagingReleasedAt: null,
@@ -420,21 +429,29 @@ const recoverStaleCommittingSessions = async ({
   return warnings;
 };
 
-const deleteTerminalChunks = async (client: UploadSessionCleanupClient) => {
+const deleteTerminalChunks = async (
+  client: UploadSessionCleanupClient,
+  scope: SessionScope,
+) => {
   await client.uploadChunk.deleteMany({
     where: {
-      session: { status: { in: [...TERMINAL_UPLOAD_SESSION_STATUSES] } },
+      session: {
+        ...scope,
+        status: { in: [...TERMINAL_UPLOAD_SESSION_STATUSES] },
+      },
     },
   });
 };
 
 const releaseTerminalStaging = async ({
   client,
+  scope,
   tmpRoot,
   now,
   removeStagingPath,
 }: {
   client: UploadSessionCleanupClient;
+  scope: SessionScope;
   tmpRoot: string;
   now: Date;
   removeStagingPath: (targetPath: string) => Promise<void>;
@@ -442,6 +459,7 @@ const releaseTerminalStaging = async ({
   const warnings: string[] = [];
   const sessions = await client.uploadSession.findMany({
     where: {
+      ...scope,
       status: { in: [...TERMINAL_UPLOAD_SESSION_STATUSES] },
       stagingReleasedAt: null,
     },
@@ -483,16 +501,19 @@ const releaseTerminalStaging = async ({
 
 const deleteRetainedTerminalSessions = async ({
   client,
+  scope,
   now,
   deleteTerminalRows,
 }: {
   client: UploadSessionCleanupClient;
+  scope: SessionScope;
   now: Date;
   deleteTerminalRows: (sessionIds: string[]) => Promise<unknown>;
 }) => {
   const cutoff = new Date(now.getTime() - UPLOAD_TERMINAL_RETENTION_MS);
   const sessions = await client.uploadSession.findMany({
     where: {
+      ...scope,
       status: { in: [...TERMINAL_UPLOAD_SESSION_STATUSES] },
       stagingReleasedAt: { not: null },
       terminalAt: { lte: cutoff },
@@ -567,6 +588,7 @@ export const pruneOldRecords = async (now = new Date()) => {
 
 export const cleanupUploadSessionLifecycle = async ({
   client = getPrisma() as unknown as UploadSessionCleanupClient,
+  scope = {},
   storagePaths,
   stagingTtlMs,
   now = new Date(),
@@ -575,6 +597,7 @@ export const cleanupUploadSessionLifecycle = async ({
     client.uploadSession.deleteMany({ where: { id: { in: sessionIds } } }),
 }: {
   client?: UploadSessionCleanupClient;
+  scope?: SessionScope;
   storagePaths: WorkerStoragePaths;
   stagingTtlMs?: number | null;
   now?: Date;
@@ -585,14 +608,15 @@ export const cleanupUploadSessionLifecycle = async ({
   warnings.push(
     ...(await recoverStaleCommittingSessions({
       client,
+      scope,
       tmpRoot: storagePaths.tmpRoot,
       now,
     })),
   );
-  await expireStaleSessions({ client, now });
+  await expireStaleSessions({ client, scope, now });
 
   try {
-    await deleteTerminalChunks(client);
+    await deleteTerminalChunks(client, scope);
   } catch (error) {
     warnings.push(`terminal chunks: ${errorMessage(error)}`);
   }
@@ -600,6 +624,7 @@ export const cleanupUploadSessionLifecycle = async ({
   warnings.push(
     ...(await releaseTerminalStaging({
       client,
+      scope,
       tmpRoot: storagePaths.tmpRoot,
       now,
       removeStagingPath,
@@ -608,6 +633,7 @@ export const cleanupUploadSessionLifecycle = async ({
   warnings.push(
     ...(await deleteRetainedTerminalSessions({
       client,
+      scope,
       now,
       deleteTerminalRows,
     })),

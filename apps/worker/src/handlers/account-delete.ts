@@ -55,7 +55,8 @@ const setStop = (userId: string, stop: AccountDeleteStop) =>
 /**
  * Lets every change the person started finish first. Live uploads are cut
  * short and their staging is released here, since the scheduled cleanup
- * needs the job lane this delete holds. A change waiting on the review page
+ * needs the job lane this delete holds. Only this person's uploads are
+ * touched, so another person's slow upload cannot hold the delete up. A change waiting on the review page
  * stops the delete until the owner fixes it.
  */
 const waitForQuietStorage = async (
@@ -74,9 +75,14 @@ const waitForQuietStorage = async (
     },
     data: { expiresAt: now },
   });
-  await cleanupUploadSessionLifecycle({ storagePaths, stagingTtlMs: null });
   const deadline = Date.now() + QUIET_WAIT_MS;
   for (;;) {
+    // Each pass releases one batch, and picks up uploads that ended meanwhile.
+    await cleanupUploadSessionLifecycle({
+      scope: { ownerUserId: userId },
+      storagePaths,
+      stagingTtlMs: null,
+    });
     const [stopped, unfinished, staging] = await Promise.all([
       prisma.storageMutation.findFirst({
         where: { ownerUserId: userId, status: "recovery_required" },
