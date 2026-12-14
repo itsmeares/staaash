@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   updateInstance: vi.fn(),
   transaction: vi.fn(),
+  countFiles: vi.fn(),
   enqueueCheck: vi.fn(),
   notifyUpdateState: vi.fn(),
   scheduleRead: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("@staaash/db/client", () => ({
     systemSettings: { upsert: mocks.upsert, findUnique: mocks.findUnique },
     instance: { update: mocks.updateInstance },
     $transaction: mocks.transaction,
+    file: { count: mocks.countFiles },
   }),
 }));
 vi.mock("@staaash/db/instance", () => ({
@@ -61,6 +63,7 @@ const defaults = {
   mediaPreviewMaxHeight: 1080,
   zipArchiveRetentionDays: 7,
   fileVersionRetentionDays: 30,
+  trashRetentionDays: 30,
   mediaPreviewCrf: 22,
   ocrMode: null,
   ocrLanguages: ["eng"],
@@ -293,6 +296,51 @@ describe("admin settings validation", () => {
       expect(result.fieldErrors?.ocrLanguages).toBeDefined();
     }
     expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+
+  it("asks before fewer trash days delete trashed files", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-14T12:00:00.000Z") });
+    mocks.countFiles.mockResolvedValue(3);
+    const data = form();
+    data.set("trashRetentionDays", "7");
+    const asked = await saveSystemSettings(Object.fromEntries(data));
+    expect(asked).toEqual({ confirmTrashCleanup: 3 });
+    expect(mocks.countFiles).toHaveBeenCalledWith({
+      where: {
+        deletedAt: {
+          lte: new Date("2026-12-07T12:00:00.000Z"),
+          gt: new Date("2026-11-14T12:00:00.000Z"),
+        },
+      },
+    });
+    expect(mocks.upsert).not.toHaveBeenCalled();
+
+    data.set("confirmTrashCleanup", "yes");
+    const saved = await saveSystemSettings(Object.fromEntries(data));
+    expect(saved.values?.trashRetentionDays).toBe("7");
+    expect(mocks.upsert.mock.calls[0][0].update).toMatchObject({
+      trashRetentionDays: 7,
+    });
+    expect(mocks.upsert.mock.calls[0][0].update).not.toHaveProperty(
+      "confirmTrashCleanup",
+    );
+    vi.useRealTimers();
+  });
+
+  it("saves fewer trash days at once when no trashed file is affected", async () => {
+    mocks.countFiles.mockResolvedValue(0);
+    const data = form();
+    data.set("trashRetentionDays", "7");
+    expect((await saveSystemSettings(Object.fromEntries(data))).success).toBe(
+      true,
+    );
+
+    mocks.countFiles.mockClear();
+    data.set("trashRetentionDays", "60");
+    expect((await saveSystemSettings(Object.fromEntries(data))).success).toBe(
+      true,
+    );
+    expect(mocks.countFiles).not.toHaveBeenCalled();
   });
 
   it("saves Automatic as no stored channel", async () => {

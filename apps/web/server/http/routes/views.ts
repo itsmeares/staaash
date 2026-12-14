@@ -472,17 +472,19 @@ const userViews = user
   )
   .post("/trash", trashJson, async (c) => {
     const { query, locked = false } = c.req.valid("json");
-    const listing = await filesService.listTrashFolders({
-      ...actorOf(c.var.session),
-      query,
-      locked,
-    });
+    const [listing, settings] = await Promise.all([
+      filesService.listTrashFolders({
+        ...actorOf(c.var.session),
+        query,
+        locked,
+      }),
+      getSystemSettings(),
+    ]);
     return c.json(
       plain({
         items: toTrashClientItems(listing),
         total: listing.total,
-        // The worker reads the same setting; 30 days unless an operator changed it.
-        retentionDays: Number(process.env.TRASH_RETENTION_DAYS) || 30,
+        retentionDays: settings.trashRetentionDays,
       }),
     );
   })

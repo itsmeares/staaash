@@ -39,6 +39,8 @@ import {
   temporaryPasswordInputSchema,
 } from "../../server/auth/schema";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function editableUser(state: State, id: string) {
   if (requireUser(state).role !== "owner")
     throw new PreviewError(403, "Owner access required.");
@@ -337,6 +339,16 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
         },
         400,
       );
+    const days = parsed.data.trashRetentionDays;
+    const previous = c.var.state.settings.trashRetentionDays;
+    if (days < previous && body.confirmTrashCleanup !== "yes") {
+      const age = (file: { deletedAt: string | null }) =>
+        file.deletedAt ? (Date.now() - Date.parse(file.deletedAt)) / DAY_MS : 0;
+      const expiring = c.var.state.files.filter(
+        (file) => age(file) >= days && age(file) < previous,
+      ).length;
+      if (expiring > 0) return c.json({ confirmTrashCleanup: expiring });
+    }
     const { instanceName, ...settings } = parsed.data;
     Object.assign(c.var.state.settings, plain(settings));
     c.var.state.instanceName = instanceName;

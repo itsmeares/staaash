@@ -84,10 +84,12 @@ const createMockPrisma = ({
   files,
   folders,
   revalidateFolderById = new Map<string, TestFolderRecord | null>(),
+  trashRetentionDays = 30,
 }: {
   files: TestFileRecord[];
   folders: TestFolderRecord[];
   revalidateFolderById?: Map<string, TestFolderRecord | null>;
+  trashRetentionDays?: number;
 }) => {
   for (const file of files) {
     file.storageRevision ??= 0;
@@ -99,6 +101,9 @@ const createMockPrisma = ({
   }
   const client = {
     storageMutation: {},
+    systemSettings: {
+      findUnique: vi.fn(async () => ({ trashRetentionDays })),
+    },
     file: {
       findMany: vi.fn(async (args: object) => {
         const where = (args as { where?: Record<string, unknown> }).where ?? {};
@@ -311,7 +316,6 @@ describe("trash retention handler", () => {
 
     await handleTrashRetention(createJob(), {
       UPLOAD_LOCATION: filesRoot,
-      TRASH_RETENTION_DAYS: "30",
     });
 
     await expect(access(blobPath)).rejects.toBeDefined();
@@ -355,7 +359,6 @@ describe("trash retention handler", () => {
 
     await handleTrashRetention(createJob(), {
       UPLOAD_LOCATION: filesRoot,
-      TRASH_RETENTION_DAYS: "30",
     });
 
     await expect(access(blobPath)).resolves.toBeUndefined();
@@ -395,7 +398,6 @@ describe("trash retention handler", () => {
 
     await handleTrashRetention(createJob(), {
       UPLOAD_LOCATION: filesRoot,
-      TRASH_RETENTION_DAYS: "30",
     });
 
     expect(durableMocks.prepareStorageMutationParent).toHaveBeenCalledWith(
@@ -451,7 +453,6 @@ describe("trash retention handler", () => {
 
     await handleTrashRetention(createJob(), {
       UPLOAD_LOCATION: filesRoot,
-      TRASH_RETENTION_DAYS: "30",
     });
 
     await expect(access(blobPath)).rejects.toBeDefined();
@@ -491,7 +492,6 @@ describe("trash retention handler", () => {
 
     await handleTrashRetention(job, {
       UPLOAD_LOCATION: filesRoot,
-      TRASH_RETENTION_DAYS: "30",
     });
     vi.setSystemTime(new Date("2026-05-06T12:00:00.000Z"));
     files.reverse();
@@ -499,7 +499,6 @@ describe("trash retention handler", () => {
       { ...job, runAt: new Date("2026-05-06T12:00:00.000Z") },
       {
         UPLOAD_LOCATION: filesRoot,
-        TRASH_RETENTION_DAYS: "30",
       },
     );
 
@@ -508,6 +507,39 @@ describe("trash retention handler", () => {
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
     expect(second.requestHash).toBe(first.requestHash);
     expect(second.intentJson).toEqual(first.intentJson);
+    await rm(filesRoot, { recursive: true, force: true });
+  });
+
+  it("resumes the same parent when the trash days change before a retry", async () => {
+    const filesRoot = await mkdtemp(
+      path.join(os.tmpdir(), "staaash-trash-retention-"),
+    );
+    const files: TestFileRecord[] = [
+      {
+        id: "old-file",
+        ownerUserId: "member-1",
+        folderId: null,
+        storageKey: ".trash/member-1/old-file.txt",
+        deletedAt: new Date("2026-01-26T12:00:00.000Z"),
+      },
+    ];
+    durableMocks.hashWorkerStorageRequest.mockImplementation((value) =>
+      JSON.stringify(value),
+    );
+    const { handleTrashRetention } = await import("./trash-retention.js");
+    const job = createJob();
+
+    getPrismaMock.mockReturnValue(createMockPrisma({ files, folders: [] }));
+    await handleTrashRetention(job, { UPLOAD_LOCATION: filesRoot });
+    getPrismaMock.mockReturnValue(
+      createMockPrisma({ files, folders: [], trashRetentionDays: 60 }),
+    );
+    await handleTrashRetention(job, { UPLOAD_LOCATION: filesRoot });
+
+    const first = durableMocks.prepareStorageMutationParent.mock.calls[0]![0];
+    const second = durableMocks.prepareStorageMutationParent.mock.calls[1]![0];
+    expect(second.idempotencyKey).toBe(first.idempotencyKey);
+    expect(second.requestHash).toBe(first.requestHash);
     await rm(filesRoot, { recursive: true, force: true });
   });
 
@@ -560,12 +592,10 @@ describe("trash retention handler", () => {
 
     await handleTrashRetention(job, {
       UPLOAD_LOCATION: filesRoot,
-      TRASH_RETENTION_DAYS: "30",
     });
     files.splice(0, 1);
     await handleTrashRetention(job, {
       UPLOAD_LOCATION: filesRoot,
-      TRASH_RETENTION_DAYS: "30",
     });
 
     const first = durableMocks.prepareStorageMutationParent.mock.calls[0]![0];
@@ -576,6 +606,48 @@ describe("trash retention handler", () => {
       durableMocks.recoverStorageMutationParent.mock.calls[1]![0].parent
         .intentJson,
     ).toEqual(first.intentJson);
+    await rm(filesRoot, { recursive: true, force: true });
+  });
+
+  it("empties the trash after the days set in admin settings", async () => {
+    const filesRoot = await mkdtemp(
+      path.join(os.tmpdir(), "staaash-trash-retention-"),
+    );
+    const daysAgo = (days: number) =>
+      new Date(fixedNow.getTime() - days * 24 * 60 * 60 * 1000);
+    const files: TestFileRecord[] = [
+      {
+        id: "trashed-10-days-ago",
+        ownerUserId: "member-1",
+        folderId: null,
+        storageKey: ".trash/member-1/old.txt",
+        deletedAt: daysAgo(10),
+      },
+      {
+        id: "trashed-3-days-ago",
+        ownerUserId: "member-1",
+        folderId: null,
+        storageKey: ".trash/member-1/new.txt",
+        deletedAt: daysAgo(3),
+      },
+    ];
+    const client = createMockPrisma({
+      files,
+      folders: [],
+      trashRetentionDays: 7,
+    });
+    getPrismaMock.mockReturnValue(client);
+    const { handleTrashRetention } = await import("./trash-retention.js");
+
+    await handleTrashRetention(createJob(), { UPLOAD_LOCATION: filesRoot });
+
+    expect(client.file.findMany.mock.calls[0]![0]).toMatchObject({
+      where: { deletedAt: { lte: daysAgo(7) } },
+    });
+    const intent =
+      durableMocks.prepareStorageMutationParent.mock.calls[0]![0].intentJson;
+    expect(JSON.stringify(intent)).toContain("trashed-10-days-ago");
+    expect(JSON.stringify(intent)).not.toContain("trashed-3-days-ago");
     await rm(filesRoot, { recursive: true, force: true });
   });
 
@@ -621,7 +693,6 @@ describe("trash retention handler", () => {
 
     await handleTrashRetention(createJob(), {
       UPLOAD_LOCATION: filesRoot,
-      TRASH_RETENTION_DAYS: "30",
     });
 
     await expect(access(blobPath)).resolves.toBeUndefined();

@@ -174,7 +174,9 @@ export function mountViews(app: Hono<PreviewEnv>) {
       }));
       return c.json({
         ...windowItems(rows, body.query, all),
-        ...(route === "trash" ? { retentionDays: 30 } : {}),
+        ...(route === "trash"
+          ? { retentionDays: state.settings.trashRetentionDays }
+          : {}),
       });
     });
   }

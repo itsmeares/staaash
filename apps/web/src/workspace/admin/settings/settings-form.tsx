@@ -8,6 +8,7 @@ import {
   KeyRound,
   RefreshCw,
   ScanText,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { useActionState, useState, type ReactNode } from "react";
@@ -15,6 +16,7 @@ import { useActionState, useState, type ReactNode } from "react";
 import { OCR_LANGUAGES, automaticOcrMode } from "@staaash/config/ocr";
 import type { SystemSettings } from "@staaash/db/client";
 
+import { confirmAction } from "@/components/confirm-dialog";
 import { formatAdminDateTime } from "@/src/workspace/admin/admin-format";
 import {
   SettingsCard,
@@ -166,6 +168,7 @@ const SECTIONS: Record<string, SettingsField[]> = {
     "mediaPreviewRetentionDays",
   ],
   versions: ["fileVersionRetentionDays"],
+  trash: ["trashRetentionDays"],
   sessions: ["sessionMaxAgeDays", "shareMaxAgeDays"],
   downloads: ["zipArchiveRetentionDays"],
   search: ["ocrMode", "ocrLanguages"],
@@ -208,16 +211,31 @@ export function SettingsForm({
   const [checking, setChecking] = useState(false);
   const [, action, saving] = useActionState(
     async (_previous: SettingsActionState, data: FormData) => {
-      const response = await api.api.admin.settings.$put({
-        json: Object.fromEntries(
-          [...data.entries()].map(([name, value]) => [
-            name,
-            typeof value === "string" ? value : "",
-          ]),
-        ),
-      });
-      // Invalid fields come back as 400 with every field's message.
-      const result = (await response.json()) as SettingsActionState;
+      const json = Object.fromEntries(
+        [...data.entries()].map(([name, value]) => [
+          name,
+          typeof value === "string" ? value : "",
+        ]),
+      );
+      const put = async () =>
+        // Invalid fields come back as 400 with every field's message.
+        (await (
+          await api.api.admin.settings.$put({ json })
+        ).json()) as SettingsActionState;
+      let result = await put();
+      if (result.confirmTrashCleanup) {
+        const files = result.confirmTrashCleanup;
+        const days = Number(json.trashRetentionDays);
+        const ok = await confirmAction({
+          title: `Delete ${files === 1 ? "1 file" : `${files.toLocaleString("en-GB")} files`} in the trash?`,
+          description: `Anything trashed more than ${days === 1 ? "1 day" : `${days} days`} ago is deleted for good at the next daily cleanup.`,
+          confirmLabel: "Save",
+          destructive: true,
+        });
+        if (!ok) return {};
+        json.confirmTrashCleanup = "yes";
+        result = await put();
+      }
       setErrors(result.fieldErrors ?? {});
       if (result.values) {
         setSaved(result.values);
@@ -421,6 +439,21 @@ export function SettingsForm({
             "Keep older versions for",
             "Counted in each person's storage until then",
             unit("fileVersionRetentionDays", fixed("days")),
+          )}
+        </SettingsCard>
+      ),
+    },
+    {
+      id: "trash",
+      label: "Trash",
+      icon: Trash2,
+      content: (
+        <SettingsCard>
+          {row(
+            "trashRetentionDays",
+            "Empty trash after",
+            "Then items are deleted for good",
+            unit("trashRetentionDays", fixed("days")),
           )}
         </SettingsCard>
       ),

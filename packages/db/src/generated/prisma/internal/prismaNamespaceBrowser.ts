@@ -144,6 +144,7 @@ export const SystemSettingsScalarFieldEnum = {
   ocrMode: 'ocrMode',
   ocrLanguages: 'ocrLanguages',
   fileVersionRetentionDays: 'fileVersionRetentionDays',
+  trashRetentionDays: 'trashRetentionDays',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
