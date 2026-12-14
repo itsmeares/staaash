@@ -806,7 +806,9 @@ test("find counts again as parts load, and says what it searched", async ({
   await find.fill(`line ${lines}`);
   await expect(viewer.getByText("Not in loaded text")).toBeVisible();
   await scrollText(viewer, "bottom");
-  await expect(viewer.getByText("1 found", { exact: true })).toBeVisible();
+  // Typing searches after a short pause. If the part lands first, that search
+  // jumps to the match ("1 of 1"); otherwise the recount says "1 found".
+  await expect(viewer.getByText(/^1 (found|of 1)$/)).toBeVisible();
 });
 
 test("loads a file that is one line longer than a part", async ({ page }) => {
