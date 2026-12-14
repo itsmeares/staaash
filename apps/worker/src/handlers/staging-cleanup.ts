@@ -565,9 +565,8 @@ export const pruneOldRecords = async (now = new Date()) => {
   });
 };
 
-// fallow-ignore-next-line unused-export
 export const cleanupUploadSessionLifecycle = async ({
-  client,
+  client = getPrisma() as unknown as UploadSessionCleanupClient,
   storagePaths,
   stagingTtlMs,
   now = new Date(),
@@ -575,7 +574,7 @@ export const cleanupUploadSessionLifecycle = async ({
   deleteTerminalRows = (sessionIds) =>
     client.uploadSession.deleteMany({ where: { id: { in: sessionIds } } }),
 }: {
-  client: UploadSessionCleanupClient;
+  client?: UploadSessionCleanupClient;
   storagePaths: WorkerStoragePaths;
   stagingTtlMs?: number | null;
   now?: Date;

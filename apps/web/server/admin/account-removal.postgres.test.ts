@@ -238,6 +238,33 @@ it("removes every byte and row of a deleted account and leaves others alone", as
   await expect(verifyCommittedStorageUsage()).resolves.toBeUndefined();
 });
 
+it("does not wait for the scheduled cleanup to drop an unfinished upload", async () => {
+  const person = await createPerson();
+  const tmpPath = path.join(storagePaths().tmpRoot, `${randomUUID()}.part`);
+  await mkdir(path.dirname(tmpPath), { recursive: true });
+  await writeFile(tmpPath, "half an upload");
+  await db.uploadSession.create({
+    data: {
+      ownerUserId: person.user.id,
+      folderId: person.root.id,
+      originalName: "big.bin",
+      mimeType: "application/octet-stream",
+      totalSizeBytes: 100n,
+      receivedBytes: 14n,
+      tmpPath,
+      conflictStrategy: "fail",
+      status: "receiving",
+      expiresAt: new Date(Date.now() + 60 * 60_000),
+    },
+  });
+
+  await turnOffAndDelete(person.user);
+  await runDeleteJob(person.user.id);
+
+  expect(await rowsLeft(person.user.id)).toEqual(NONE);
+  await expect(access(tmpPath)).rejects.toThrow();
+});
+
 it("stops before deleting anything on a file it has no record of", async () => {
   const person = await createPerson();
   await person.upload("known.txt", "known");
