@@ -47,7 +47,7 @@
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-virtual": "^3.14.32",
     "@tanstack/router-plugin": "^1.170.1",
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
