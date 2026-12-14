@@ -355,8 +355,11 @@ export default function CodeView({
   text: string;
   wrap: boolean;
   numbered: boolean;
-  /** Called while the reader is a few screens from the top or bottom. */
-  onNearEdge?: (edge: "top" | "bottom") => void;
+  /**
+   * Called when the reader comes within a few screens of the top or bottom.
+   * Returns whether it started loading more.
+   */
+  onNearEdge?: (edge: "top" | "bottom") => boolean;
   /** Set once: another value needs a new view. */
   editable?: boolean;
   /** Each change the person makes, as CodeMirror changes. */
@@ -375,13 +378,25 @@ export default function CodeView({
   const crlf = useRef(false);
 
   useEffect(() => {
+    // One trip to an edge loads one part. Right after a load the view can
+    // still sit at that edge, as when CodeMirror gives up measuring a very
+    // tall document, so an edge asks again only once the reader has left it.
+    const ready = { top: true, bottom: true };
     // Start the next load a few screens early so it usually lands first.
     // Both edges are checked: a short view can be near both at once.
-    const checkEdges = ({ scrollTop, scrollHeight, clientHeight }: Element) => {
+    const checkEdges = (
+      { scrollTop, scrollHeight, clientHeight }: Element,
+      again = false,
+    ) => {
       const margin = clientHeight * 4;
-      if (scrollTop + clientHeight > scrollHeight - margin)
-        nearEdge.current?.("bottom");
-      if (scrollTop < margin) nearEdge.current?.("top");
+      const near = {
+        bottom: scrollTop + clientHeight > scrollHeight - margin,
+        top: scrollTop < margin,
+      };
+      for (const edge of ["bottom", "top"] as const) {
+        if (!near[edge]) ready[edge] = true;
+        else if (ready[edge] || again) ready[edge] = !nearEdge.current?.(edge);
+      }
     };
     crlf.current = initial.current.text.includes("\r\n");
     const editor = new EditorView({
@@ -416,7 +431,7 @@ export default function CodeView({
                 geometryChanged &&
                 scrollDOM.scrollHeight <= scrollDOM.clientHeight
               )
-                checkEdges(scrollDOM);
+                checkEdges(scrollDOM, true);
             },
           ),
           theme,

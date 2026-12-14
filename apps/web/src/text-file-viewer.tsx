@@ -408,8 +408,15 @@ function useParts(
     });
   const onNearEdge = (edge: "top" | "bottom") => {
     // After a failure only Try again loads, so the failed request is kept.
-    if (failed.current || !canLoad(held.current, edge)) return;
+    if (
+      failed.current ||
+      loading.current ||
+      changed.current ||
+      !canLoad(held.current, edge)
+    )
+      return false;
     void (edge === "bottom" ? loadMore() : loadEarlier());
+    return true;
   };
 
   return {
