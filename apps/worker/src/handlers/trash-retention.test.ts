@@ -510,6 +510,39 @@ describe("trash retention handler", () => {
     await rm(filesRoot, { recursive: true, force: true });
   });
 
+  it("resumes the same parent when the trash days change before a retry", async () => {
+    const filesRoot = await mkdtemp(
+      path.join(os.tmpdir(), "staaash-trash-retention-"),
+    );
+    const files: TestFileRecord[] = [
+      {
+        id: "old-file",
+        ownerUserId: "member-1",
+        folderId: null,
+        storageKey: ".trash/member-1/old-file.txt",
+        deletedAt: new Date("2026-01-26T12:00:00.000Z"),
+      },
+    ];
+    durableMocks.hashWorkerStorageRequest.mockImplementation((value) =>
+      JSON.stringify(value),
+    );
+    const { handleTrashRetention } = await import("./trash-retention.js");
+    const job = createJob();
+
+    getPrismaMock.mockReturnValue(createMockPrisma({ files, folders: [] }));
+    await handleTrashRetention(job, { UPLOAD_LOCATION: filesRoot });
+    getPrismaMock.mockReturnValue(
+      createMockPrisma({ files, folders: [], trashRetentionDays: 60 }),
+    );
+    await handleTrashRetention(job, { UPLOAD_LOCATION: filesRoot });
+
+    const first = durableMocks.prepareStorageMutationParent.mock.calls[0]![0];
+    const second = durableMocks.prepareStorageMutationParent.mock.calls[1]![0];
+    expect(second.idempotencyKey).toBe(first.idempotencyKey);
+    expect(second.requestHash).toBe(first.requestHash);
+    await rm(filesRoot, { recursive: true, force: true });
+  });
+
   it("replays the stored parent intent when one live item disappears before retry", async () => {
     const filesRoot = await mkdtemp(
       path.join(os.tmpdir(), "staaash-trash-retention-"),

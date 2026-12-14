@@ -151,8 +151,9 @@ test("asks before fewer trash days delete trashed files", async ({ page }) => {
   const save = page.getByRole("button", { name: "Save", exact: true });
   const dialog = page.getByRole("dialog", { name: /in the trash\?/ });
 
-  // The sample trash holds a file trashed 46 days ago, so start above that.
-  await days.fill("60");
+  // Start at the most days allowed so every sample in the trash stays inside
+  // the window whatever today's date is.
+  await days.fill("3650");
   await save.click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(save).toBeHidden();
@@ -165,7 +166,7 @@ test("asks before fewer trash days delete trashed files", async ({ page }) => {
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(save).toBeVisible();
   await page.reload();
-  await expect(days).toHaveValue("60");
+  await expect(days).toHaveValue("3650");
 
   await days.fill("1");
   await save.click();

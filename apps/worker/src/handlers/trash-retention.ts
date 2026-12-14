@@ -237,11 +237,12 @@ const runRetentionParent = async ({
     cutoff: cutoff.toISOString(),
     orderedItems,
   };
+  // The cutoff stays out of the hash: the trash days can change between
+  // retries, and a retry must resume the parent the first attempt stored.
   const requestHash = hashWorkerStorageRequest({
     kind: "trash_retention",
     jobId: job.id,
     ownerUserId,
-    cutoff: cutoff.toISOString(),
   });
   const prepared = await prepareStorageMutationParent({
     kind: "trash_retention",
