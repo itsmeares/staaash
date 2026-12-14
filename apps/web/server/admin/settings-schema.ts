@@ -91,6 +91,7 @@ export const settingsSchema = z
     mediaPreviewMaxHeight: integerSetting(),
     zipArchiveRetentionDays: integerSetting(0),
     fileVersionRetentionDays: integerSetting(1, 3650),
+    trashRetentionDays: integerSetting(1, 3650),
     mediaPreviewCrf: integerSetting(0, 51),
     // "auto" picks by the worker's CPU count.
     ocrMode: z
@@ -134,6 +135,8 @@ export type SettingsField = keyof z.infer<typeof settingsSchema>;
 export type SettingsValues = Record<SettingsField, string>;
 export type SettingsActionState = {
   fieldErrors?: Partial<Record<SettingsField, string>>;
+  /** Files the shorter trash days would delete; nothing is saved until confirmed. */
+  confirmTrashCleanup?: number;
   success?: boolean;
   values?: SettingsValues;
 };
@@ -185,6 +188,7 @@ export const SETTINGS_DEFAULTS: Omit<SettingsValues, "instanceName"> = {
   mediaPreviewMaxHeight: "1080",
   zipArchiveRetentionDays: "7",
   fileVersionRetentionDays: "30",
+  trashRetentionDays: "30",
   mediaPreviewCrf: "22",
   ocrMode: "auto",
   ocrLanguages: "eng",

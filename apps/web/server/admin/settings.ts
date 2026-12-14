@@ -13,6 +13,8 @@ import {
 } from "@/server/admin/settings-schema";
 import { enqueueAdminUpdateCheck } from "@/server/admin/updates";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 // Validation, save and the follow-up jobs each setting change needs.
 // fallow-ignore-next-line complexity
 export async function saveSystemSettings(
@@ -34,6 +36,24 @@ export async function saveSystemSettings(
   const previous = await db.systemSettings.findUnique({
     where: { id: "singleton" },
   });
+
+  // Fewer trash days delete older trash for good at the next cleanup.
+  if (
+    previous &&
+    settings.trashRetentionDays < previous.trashRetentionDays &&
+    raw.confirmTrashCleanup !== "yes"
+  ) {
+    const cutoff = (days: number) => new Date(Date.now() - days * DAY_MS);
+    const expiring = await db.file.count({
+      where: {
+        deletedAt: {
+          lte: cutoff(settings.trashRetentionDays),
+          gt: cutoff(previous.trashRetentionDays),
+        },
+      },
+    });
+    if (expiring > 0) return { confirmTrashCleanup: expiring };
+  }
   await db.$transaction([
     db.systemSettings.upsert({
       where: { id: "singleton" },

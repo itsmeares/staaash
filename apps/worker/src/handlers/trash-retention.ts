@@ -15,8 +15,10 @@ import type { TrashItemIdentity } from "./trash-retention-eligibility.js";
 
 const trashEnvSchema = z.object({
   UPLOAD_LOCATION: z.string().trim().min(1),
-  TRASH_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
 });
+
+// The column default, for a drive whose settings were never saved.
+const DEFAULT_TRASH_RETENTION_DAYS = 30;
 
 type FileRecord = {
   id: string;
@@ -40,6 +42,9 @@ type FolderRecord = {
 };
 
 type PrismaClient = {
+  systemSettings: {
+    findUnique(args: object): Promise<{ trashRetentionDays: number } | null>;
+  };
   file: {
     findMany(args: object): Promise<FileRecord[]>;
     deleteMany(args: object): Promise<{ count: number }>;
@@ -297,12 +302,15 @@ export const handleTrashRetention = async (
   job: BackgroundJobRecord,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> => {
-  const { TRASH_RETENTION_DAYS } = trashEnvSchema.parse(env);
+  trashEnvSchema.parse(env);
   const storagePaths = getWorkerStoragePaths(env);
-  const cutoff = new Date(
-    job.createdAt.getTime() - TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000,
-  );
   const prisma = getPrisma() as unknown as PrismaClient;
+  const settings = await prisma.systemSettings.findUnique({
+    where: { id: "singleton" },
+    select: { trashRetentionDays: true },
+  });
+  const days = settings?.trashRetentionDays ?? DEFAULT_TRASH_RETENTION_DAYS;
+  const cutoff = new Date(job.createdAt.getTime() - days * 24 * 60 * 60 * 1000);
   const { expiredFiles, parentFolderById } = await loadExpiredFiles(
     prisma,
     cutoff,

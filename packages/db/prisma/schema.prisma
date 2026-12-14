@@ -93,6 +93,8 @@ model SystemSettings {
   ocrLanguages                       String[] @default(["eng"])
   /// Days an older version of a file is kept after newer content replaced it.
   fileVersionRetentionDays           Int      @default(30)
+  /// Days an item stays in the trash before the daily cleanup deletes it for good.
+  trashRetentionDays                 Int      @default(30)
   createdAt                          DateTime @default(now())
   updatedAt                          DateTime @updatedAt
 }

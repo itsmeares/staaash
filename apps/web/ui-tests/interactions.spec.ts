@@ -72,6 +72,7 @@ for (const [path, sections] of [
       "General",
       "Uploads",
       "Media previews",
+      "Trash",
       "Sessions",
       "Downloads",
       "Updates",
@@ -142,6 +143,36 @@ test("renames the drive from admin settings", async ({ page }) => {
 
   await page.reload();
   await expect(name).toHaveValue("remote-drive");
+});
+
+test("asks before fewer trash days delete trashed files", async ({ page }) => {
+  await page.goto("/admin/settings?section=trash");
+  const days = page.getByRole("textbox", { name: "Empty trash after" });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const dialog = page.getByRole("dialog", { name: /in the trash\?/ });
+
+  // The sample trash holds a file trashed 46 days ago, so start above that.
+  await days.fill("60");
+  await save.click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(save).toBeHidden();
+
+  await days.fill("1");
+  await save.click();
+  await expect(dialog).toContainText(
+    "Anything trashed more than 1 day ago is deleted for good",
+  );
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(save).toBeVisible();
+  await page.reload();
+  await expect(days).toHaveValue("60");
+
+  await days.fill("1");
+  await save.click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(days).toHaveValue("1");
 });
 
 for (const width of [390, 1280])
