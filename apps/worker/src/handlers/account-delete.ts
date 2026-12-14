@@ -9,11 +9,7 @@ import {
   type AccountDeleteStop,
 } from "@staaash/db/account-deletion";
 import { getPrisma } from "@staaash/db/client";
-import {
-  ensureBackgroundJobScheduled,
-  STAGING_CLEANUP_JOB_KIND,
-  type BackgroundJobRecord,
-} from "@staaash/db/jobs";
+import type { BackgroundJobRecord } from "@staaash/db/jobs";
 import {
   findStorageMutationByIdempotencyKey,
   ownerResourceKey,
@@ -35,6 +31,7 @@ import {
 } from "../durable-storage-mutation.js";
 import type { JobContext } from "../job-context.js";
 import type { WorkerStoragePaths } from "../storage-maintenance.js";
+import { cleanupUploadSessionLifecycle } from "./staging-cleanup.js";
 
 export const accountDeletePayloadSchema = z.object({
   userId: z.string().min(1),
@@ -57,32 +54,37 @@ const setStop = (userId: string, stop: AccountDeleteStop) =>
 
 /**
  * Lets every change the person started finish first. Live uploads are cut
- * short and their staging is released by the usual cleanup. A change waiting
- * on the review page stops the delete until the owner fixes it.
+ * short and their staging is released here, since the scheduled cleanup
+ * needs the job lane this delete holds. Only this person's uploads are
+ * touched, so another person's slow upload cannot hold the delete up. A change waiting on the review page
+ * stops the delete until the owner fixes it.
  */
 const waitForQuietStorage = async (
   userId: string,
   ownKey: string,
+  storagePaths: WorkerStoragePaths,
   signal: AbortSignal,
 ): Promise<AccountDeleteStop | null> => {
   const prisma = getPrisma();
-  const now = new Date();
-  const cut = await prisma.uploadSession.updateMany({
-    where: {
-      ownerUserId: userId,
-      status: { in: [...ACTIVE_UPLOAD_SESSION_STATUSES] },
-      expiresAt: { gt: now },
-    },
-    data: { expiresAt: now },
-  });
-  if (cut.count > 0) {
-    await ensureBackgroundJobScheduled({
-      kind: STAGING_CLEANUP_JOB_KIND,
-      runAt: now,
-    });
-  }
   const deadline = Date.now() + QUIET_WAIT_MS;
   for (;;) {
+    // Repeated each pass: the cleanup hands a dead commit back as a live
+    // upload, and releases one batch at a time.
+    const now = new Date();
+    await prisma.uploadSession.updateMany({
+      where: {
+        ownerUserId: userId,
+        status: { in: [...ACTIVE_UPLOAD_SESSION_STATUSES] },
+        expiresAt: { gt: now },
+      },
+      data: { expiresAt: now },
+    });
+    const warnings = await cleanupUploadSessionLifecycle({
+      scope: { ownerUserId: userId },
+      storagePaths,
+      stagingTtlMs: null,
+      now,
+    });
     const [stopped, unfinished, staging] = await Promise.all([
       prisma.storageMutation.findFirst({
         where: { ownerUserId: userId, status: "recovery_required" },
@@ -103,7 +105,12 @@ const waitForQuietStorage = async (
     if (stopped) return { reason: "review", mutationId: stopped.id };
     if (unfinished === 0 && staging === 0) return null;
     if (Date.now() > deadline) {
-      throw new Error("Waiting for this account's last changes to finish.");
+      throw new Error(
+        [
+          "Waiting for this account's last changes to finish.",
+          ...warnings,
+        ].join(" "),
+      );
     }
     await delay(QUIET_POLL_MS, undefined, { signal });
   }
@@ -375,7 +382,12 @@ export const handleAccountDelete = async (
     return;
   }
   const stop =
-    (await waitForQuietStorage(userId, deleteKey(job), context.signal)) ??
+    (await waitForQuietStorage(
+      userId,
+      deleteKey(job),
+      storagePaths,
+      context.signal,
+    )) ??
     (await deleteStoredBytes({
       job,
       userId,

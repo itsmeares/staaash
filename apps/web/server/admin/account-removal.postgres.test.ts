@@ -238,6 +238,47 @@ it("removes every byte and row of a deleted account and leaves others alone", as
   await expect(verifyCommittedStorageUsage()).resolves.toBeUndefined();
 });
 
+it("drops an unfinished upload itself and leaves other people's uploads alone", async () => {
+  const person = await createPerson();
+  const other = await createPerson();
+  const halfUpload = async (
+    owner: Awaited<ReturnType<typeof createPerson>>,
+    expiresAt: Date,
+  ) => {
+    const tmpPath = path.join(storagePaths().tmpRoot, `${randomUUID()}.part`);
+    await mkdir(path.dirname(tmpPath), { recursive: true });
+    await writeFile(tmpPath, "half an upload");
+    const session = await db.uploadSession.create({
+      data: {
+        ownerUserId: owner.user.id,
+        folderId: owner.root.id,
+        originalName: "big.bin",
+        mimeType: "application/octet-stream",
+        totalSizeBytes: 100n,
+        receivedBytes: 14n,
+        tmpPath,
+        conflictStrategy: "fail",
+        status: "receiving",
+        expiresAt,
+      },
+    });
+    return { id: session.id, tmpPath };
+  };
+  const mine = await halfUpload(person, new Date(Date.now() + 60 * 60_000));
+  const theirs = await halfUpload(other, new Date(Date.now() - 60_000));
+
+  await turnOffAndDelete(person.user);
+  await runDeleteJob(person.user.id);
+
+  expect(await rowsLeft(person.user.id)).toEqual(NONE);
+  await expect(access(mine.tmpPath)).rejects.toThrow();
+  // Expired, but only the scheduled cleanup may end it.
+  await expect(
+    db.uploadSession.findUniqueOrThrow({ where: { id: theirs.id } }),
+  ).resolves.toMatchObject({ status: "receiving", stagingReleasedAt: null });
+  await expect(access(theirs.tmpPath)).resolves.toBeUndefined();
+});
+
 it("stops before deleting anything on a file it has no record of", async () => {
   const person = await createPerson();
   await person.upload("known.txt", "known");
