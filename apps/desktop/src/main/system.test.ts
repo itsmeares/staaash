@@ -1,12 +1,15 @@
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync, mkdtempSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({ app: { isPackaged: true } }));
 
-const { removeOldUpdateCache } = await import("./system");
+const home = mkdtempSync(path.join(os.tmpdir(), "staaash-home-"));
+vi.spyOn(os, "homedir").mockReturnValue(home);
+
+const { pointLinuxEntriesAt, removeOldUpdateCache } = await import("./system");
 
 const platform = process.platform;
 let local = "";
@@ -47,4 +50,23 @@ it("keeps a folder that holds files Staaash did not name", async () => {
       path.join(cache, "pending", "Staaash-Desktop-2.2.0-win-x64.exe"),
     ),
   ).toBe(false);
+});
+
+it("writes the menu entry path so xdg-open on any desktop can run it", async () => {
+  const menu = path.join(home, ".local", "share", "applications");
+  await mkdir(menu, { recursive: true });
+  const entry = path.join(menu, "staaash.desktop");
+  await writeFile(entry, "");
+  const exec = async (appImage: string) => {
+    pointLinuxEntriesAt(appImage);
+    return (await readFile(entry, "utf8")).match(/^Exec=(.*)$/m)?.[1];
+  };
+
+  expect(await exec("/home/me/Apps/Staaash-Desktop-2.2.0.AppImage")).toBe(
+    "/home/me/Apps/Staaash-Desktop-2.2.0.AppImage %u",
+  );
+  expect(await exec("/home/me/My Apps/100% $\\x.AppImage")).toBe(
+    '"/home/me/My Apps/100%% \\\\$\\\\\\\\x.AppImage" %u',
+  );
+  await rm(home, { recursive: true, force: true });
 });
