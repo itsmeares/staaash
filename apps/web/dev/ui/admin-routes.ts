@@ -148,7 +148,10 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
     if (requireUser(c.var.state).role !== "owner")
       throw new PreviewError(403, "Owner access required.");
     return c.json({
-      settings: c.var.state.settings,
+      settings: {
+        ...c.var.state.settings,
+        instanceName: c.var.state.instanceName,
+      },
       updateState: updateView(c.var.state),
       textReading: textReadingView(c.var.state),
     });
@@ -331,15 +334,13 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
           fieldErrors: Object.fromEntries(
             parsed.error.issues.map((i) => [i.path[0], i.message]),
           ),
-          values: body,
         },
         400,
       );
-    Object.assign(c.var.state.settings, plain(parsed.data));
-    return c.json({
-      success: true,
-      values: toSettingsValues(c.var.state.settings),
-    });
+    const { instanceName, ...settings } = parsed.data;
+    Object.assign(c.var.state.settings, plain(settings));
+    c.var.state.instanceName = instanceName;
+    return c.json({ success: true, values: toSettingsValues(parsed.data) });
   });
   app.post("/api/admin/users", async (c) => {
     if (requireUser(c.var.state).role !== "owner")

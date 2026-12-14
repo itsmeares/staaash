@@ -30,8 +30,14 @@ const storageLimitSchema = z
     return parsed;
   });
 
+export const instanceNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Give your drive a name.")
+  .max(80, "Use 80 characters or fewer.");
+
 export const bootstrapInputSchema = z.object({
-  instanceName: z.string().trim().min(1, "Give your drive a name.").max(80),
+  instanceName: instanceNameSchema,
   email: z
     .string()
     .trim()

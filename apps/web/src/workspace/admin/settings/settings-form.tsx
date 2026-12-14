@@ -3,6 +3,7 @@ import {
   Cpu,
   Download,
   Film,
+  HardDrive,
   History,
   KeyRound,
   RefreshCw,
@@ -140,8 +141,12 @@ const languageLabel = (codes: string[]) =>
     ? `${OCR_LANGUAGES[codes[0]!]} and ${codes.length - 1} more`
     : codes.map((code) => OCR_LANGUAGES[code]).join(", ");
 
+// The drive name has no default, so its section offers no reset.
+const DEFAULTS: Partial<SettingsValues> = SETTINGS_DEFAULTS;
+
 // The settings each category holds, for its changed dot and reset.
 const SECTIONS: Record<string, SettingsField[]> = {
+  general: ["instanceName"],
   uploads: [
     "maxUploadBytes",
     "uploadTimeoutMinutes",
@@ -171,7 +176,7 @@ const SECTIONS: Record<string, SettingsField[]> = {
 
 const differs = (
   a: SettingsValues,
-  b: SettingsValues,
+  b: Partial<SettingsValues>,
   fields: SettingsField[],
 ) => fields.some((name) => a[name] !== b[name]);
 
@@ -182,7 +187,7 @@ export function SettingsForm({
   textReading,
   section,
 }: {
-  settings: Plain<SystemSettings>;
+  settings: Plain<SystemSettings> & { instanceName: string };
   updateState: UpdateState;
   textReading: TextReading;
   section?: string | null;
@@ -282,6 +287,27 @@ export function SettingsForm({
   };
 
   const categories = [
+    {
+      id: "general",
+      label: "General",
+      icon: HardDrive,
+      content: (
+        <SettingsCard>
+          {row(
+            "instanceName",
+            "Drive name",
+            "Shown in the sidebar, on sign-in and on share links",
+            <SettingsText
+              id="settings-instanceName"
+              maxLength={80}
+              name="instanceName"
+              value={draft.instanceName}
+              onChange={(event) => set("instanceName", event.target.value)}
+            />,
+          )}
+        </SettingsCard>
+      ),
+    },
     {
       id: "uploads",
       label: "Uploads",
@@ -645,18 +671,20 @@ export function SettingsForm({
     },
   ].map((category) => {
     const fields = SECTIONS[category.id]!;
+    const resettable = fields.every((name) => name in DEFAULTS);
     return {
       ...category,
       changed: differs(draft, saved, fields),
-      onReset: differs(draft, SETTINGS_DEFAULTS, fields)
-        ? () =>
-            replace({
-              ...draft,
-              ...Object.fromEntries(
-                fields.map((name) => [name, SETTINGS_DEFAULTS[name]]),
-              ),
-            })
-        : undefined,
+      onReset:
+        resettable && differs(draft, DEFAULTS, fields)
+          ? () =>
+              replace({
+                ...draft,
+                ...Object.fromEntries(
+                  fields.map((name) => [name, DEFAULTS[name]]),
+                ),
+              })
+          : undefined,
     };
   });
 

@@ -783,12 +783,19 @@ const adminViews = admin
     );
   })
   .get("/settings", requireOwner, async (c) => {
-    const [settings, updateState, textReading] = await Promise.all([
+    const [settings, name, updateState, textReading] = await Promise.all([
       getSystemSettings(),
+      instanceName(),
       getUpdateState(),
       getTextReadingStatus(),
     ]);
-    return c.json(plain({ settings, updateState, textReading }));
+    return c.json(
+      plain({
+        settings: { ...settings, instanceName: name },
+        updateState,
+        textReading,
+      }),
+    );
   });
 
 const entryView = router().get("/api/views/entry", async (c) => {

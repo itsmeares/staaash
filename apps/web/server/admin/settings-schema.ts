@@ -7,6 +7,8 @@ import {
   isValidTimeZone,
 } from "@staaash/config/time-zone";
 
+import { instanceNameSchema } from "@/server/auth/schema";
+
 const integerSetting = (min = 1, max = 2147483647) =>
   z
     .string()
@@ -52,6 +54,8 @@ export const ownerOnboardingSettingsSchema = z.object({
 
 export const settingsSchema = z
   .object({
+    // Lives on Instance, not SystemSettings; saveSystemSettings writes both.
+    instanceName: instanceNameSchema,
     sessionMaxAgeDays: integerSetting(),
     shareMaxAgeDays: integerSetting(),
     maxUploadBytes: byteSetting,
@@ -157,7 +161,7 @@ export function toSettingsValues(
 }
 
 /** What Reset to defaults puts back: the column defaults in schema.prisma. */
-export const SETTINGS_DEFAULTS: SettingsValues = {
+export const SETTINGS_DEFAULTS: Omit<SettingsValues, "instanceName"> = {
   sessionMaxAgeDays: "30",
   shareMaxAgeDays: "30",
   maxUploadBytes: "10737418240",

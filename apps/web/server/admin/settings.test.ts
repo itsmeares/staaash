@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
   upsert: vi.fn(),
   findUnique: vi.fn(),
+  updateInstance: vi.fn(),
+  transaction: vi.fn(),
   enqueueCheck: vi.fn(),
   notifyUpdateState: vi.fn(),
   scheduleRead: vi.fn(),
@@ -13,6 +15,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@staaash/db/client", () => ({
   getPrisma: () => ({
     systemSettings: { upsert: mocks.upsert, findUnique: mocks.findUnique },
+    instance: { update: mocks.updateInstance },
+    $transaction: mocks.transaction,
   }),
 }));
 vi.mock("@staaash/db/instance", () => ({
@@ -33,6 +37,7 @@ import {
 } from "@/server/admin/settings-schema";
 
 const defaults = {
+  instanceName: "Sample Drive",
   sessionMaxAgeDays: 30,
   shareMaxAgeDays: 30,
   maxUploadBytes: 10737418240n,
@@ -88,6 +93,35 @@ describe("admin settings validation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.findUnique.mockResolvedValue(defaults);
+    mocks.transaction.mockImplementation((writes) => Promise.all(writes));
+  });
+
+  it("renames the drive in the same write as the other settings", async () => {
+    const data = form();
+    data.set("instanceName", "  remote-drive  ");
+    const result = await saveSystemSettings(Object.fromEntries(data));
+    expect(result.values?.instanceName).toBe("remote-drive");
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.updateInstance).toHaveBeenCalledWith({
+      where: { id: "singleton" },
+      data: { name: "remote-drive" },
+    });
+    expect(mocks.upsert.mock.calls[0][0].update).not.toHaveProperty(
+      "instanceName",
+    );
+  });
+
+  it("keeps the setup rules for the drive name", async () => {
+    for (const [name, message] of [
+      ["   ", "Give your drive a name."],
+      ["x".repeat(81), "Use 80 characters or fewer."],
+    ]) {
+      const data = form();
+      data.set("instanceName", name);
+      const result = await saveSystemSettings(Object.fromEntries(data));
+      expect(result.fieldErrors?.instanceName).toBe(message);
+    }
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
   it.each(integerFields)(
@@ -294,6 +328,7 @@ describe("admin settings defaults", () => {
     expect(Object.keys(columns).sort()).toEqual(
       Object.keys(SETTINGS_DEFAULTS).sort(),
     );
-    expect(toSettingsValues(columns)).toEqual(SETTINGS_DEFAULTS);
+    const { instanceName: _, ...values } = toSettingsValues(columns);
+    expect(values).toEqual(SETTINGS_DEFAULTS);
   });
 });

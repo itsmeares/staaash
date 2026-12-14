@@ -75,6 +75,7 @@ describe("preview follow-up regressions", () => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               ...SETTINGS_DEFAULTS,
+              instanceName: "Sample Drive",
               shareMaxAgeDays: "14",
             }),
           })
