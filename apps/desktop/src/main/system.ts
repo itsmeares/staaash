@@ -6,13 +6,25 @@ import { app } from "electron";
 
 const home = os.homedir();
 
+// xdg-open on desktops it does not know (Hyprland, Sway, i3) keeps the quotes
+// when it reads the program name, so only a path that needs quotes gets them.
+// Inside quotes the spec escapes " ` $ \ with a backslash, then doubles every
+// backslash for the file, and writes % as %%.
+const execPath = (file: string) =>
+  /^[\w/.-]+$/.test(file)
+    ? file
+    : `"${file
+        .replace(/["`$\\]/g, "\\$&")
+        .replace(/\\/g, "\\\\")
+        .replace(/%/g, "%%")}"`;
+
 // The menu entry also opens staaash:// links from the web drive; autostart
 // passes --hidden instead.
 const desktopEntry = (exec: string, extra = "") => `[Desktop Entry]
 Type=Application
 Name=Staaash
 Comment=Sync files with your Staaash drive
-Exec="${exec}"${extra || " %u"}
+Exec=${execPath(exec)}${extra || " %u"}
 Icon=staaash
 Terminal=false
 Categories=Network;FileTransfer;
