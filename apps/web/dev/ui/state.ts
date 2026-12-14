@@ -15,6 +15,15 @@ import {
   SETTINGS_DEFAULTS,
 } from "../../server/admin/settings-schema";
 
+// The drive name lives on Instance; the sample keeps it in state.instanceName.
+const defaultSettings = () => {
+  const { instanceName: _, ...settings } = settingsSchema.parse({
+    ...SETTINGS_DEFAULTS,
+    instanceName: "Staaash",
+  });
+  return settings;
+};
+
 export const scenarios = {
   owner: "Owner with a populated drive",
   admin: "Admin with a populated drive",
@@ -310,7 +319,7 @@ export function createState(scenario: Scenario = "owner") {
     ),
     keys: sampleKeys(scenario),
     settings: {
-      ...plain(settingsSchema.parse(SETTINGS_DEFAULTS)),
+      ...plain(defaultSettings()),
       id: "singleton",
       createdAt: timestamp,
       updatedAt: timestamp,

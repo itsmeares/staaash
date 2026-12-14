@@ -29,21 +29,28 @@ export async function saveSystemSettings(
     return { fieldErrors };
   }
 
+  const { instanceName, ...settings } = parsed.data;
   const db = getPrisma();
   const previous = await db.systemSettings.findUnique({
     where: { id: "singleton" },
   });
-  await db.systemSettings.upsert({
-    where: { id: "singleton" },
-    create: { id: "singleton", ...parsed.data },
-    update: parsed.data,
-  });
+  await db.$transaction([
+    db.systemSettings.upsert({
+      where: { id: "singleton" },
+      create: { id: "singleton", ...settings },
+      update: settings,
+    }),
+    db.instance.update({
+      where: { id: "singleton" },
+      data: { name: instanceName },
+    }),
+  ]);
 
   // A new channel or repository, or checks switched back on: check right away.
   if (
-    parsed.data.updateCheckEnabled &&
-    (previous?.updateChannel !== parsed.data.updateChannel ||
-      previous?.updateCheckRepository !== parsed.data.updateCheckRepository ||
+    settings.updateCheckEnabled &&
+    (previous?.updateChannel !== settings.updateChannel ||
+      previous?.updateCheckRepository !== settings.updateCheckRepository ||
       previous?.updateCheckEnabled === false)
   ) {
     await enqueueAdminUpdateCheck();
@@ -52,8 +59,8 @@ export async function saveSystemSettings(
   await notifyUpdateStateChanged();
   // New scan choices start scanning now instead of at the next run.
   if (
-    previous?.ocrMode !== parsed.data.ocrMode ||
-    previous?.ocrLanguages.join() !== parsed.data.ocrLanguages.join()
+    previous?.ocrMode !== settings.ocrMode ||
+    previous?.ocrLanguages.join() !== settings.ocrLanguages.join()
   ) {
     await scheduleFileTextRead();
   }

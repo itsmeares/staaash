@@ -69,6 +69,7 @@ for (const [path, sections] of [
   [
     "/admin/settings",
     [
+      "General",
       "Uploads",
       "Media previews",
       "Sessions",
@@ -104,7 +105,7 @@ for (const [path, sections] of [
 test("shows saved admin settings after leaving and returning", async ({
   page,
 }) => {
-  await page.goto("/admin/settings");
+  await page.goto("/admin/settings?section=uploads");
   const maxUpload = page.getByRole("textbox", { name: "Max upload size" });
   await expect(maxUpload).toHaveValue("10");
   await maxUpload.fill("15");
@@ -113,7 +114,34 @@ test("shows saved admin settings after leaving and returning", async ({
 
   await page.getByRole("link", { name: "Users", exact: true }).click();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Uploads", exact: true }).click();
   await expect(maxUpload).toHaveValue("15");
+});
+
+test("renames the drive from admin settings", async ({ page }) => {
+  await page.goto("/admin/settings");
+  const name = page.getByRole("textbox", { name: "Drive name" });
+  await expect(name).toHaveValue("Sample Drive");
+  await expect(
+    page.getByRole("button", { name: "Reset to defaults" }),
+  ).toHaveCount(0);
+
+  await name.fill("");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("alert").first()).toHaveText(
+    "Give your drive a name.",
+  );
+
+  await name.fill("  remote-drive  ");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(name).toHaveValue("remote-drive");
+  await expect(page.getByText("remote-drive", { exact: true })).not.toHaveCount(
+    0,
+  );
+
+  await page.reload();
+  await expect(name).toHaveValue("remote-drive");
 });
 
 for (const width of [390, 1280])

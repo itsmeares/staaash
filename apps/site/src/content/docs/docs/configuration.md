@@ -91,6 +91,7 @@ Only the owner can open these. Go to **Admin**, then **Settings**.
 
 | Section        | What you can change                                                                                                                                                                                                                                                          |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| General        | The drive name shown in the sidebar, on the sign-in page and on share links. Coming in v2.2.0.                                                                                                                                                                               |
 | Uploads        | Largest single file, how long one upload may take, how long unfinished uploads are kept, and the space unfinished uploads may use per person and in total.                                                                                                                   |
 | Media previews | Small pictures of photos and videos, smaller video copies for smooth playback, when to make them (on upload, on first play, or when shared), which videos get a copy, and how long unused copies are kept. Video copies use a lot of processing power.                       |
 | Versions       | How long an older version of a file is kept after it is replaced, 30 days by default. Versions count toward each person's storage until then. Coming in v2.2.0.                                                                                                              |
@@ -101,7 +102,7 @@ Only the owner can open these. Go to **Admin**, then **Settings**.
 | Scheduling     | The drive time zone, and the time of daily maintenance.                                                                                                                                                                                                                      |
 | Worker         | When the worker counts as down because it has not reported in.                                                                                                                                                                                                               |
 
-Hover or read the small text under each setting. It says what the setting does. When a section differs from the defaults, a reset button appears to put it back.
+Hover or read the small text under each setting. It says what the setting does. When a section differs from the defaults, a reset button appears to put it back. General has no reset button, because the drive name has no default.
 
 ## Reading scans
 
