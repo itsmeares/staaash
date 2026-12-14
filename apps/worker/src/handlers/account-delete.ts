@@ -66,22 +66,24 @@ const waitForQuietStorage = async (
   signal: AbortSignal,
 ): Promise<AccountDeleteStop | null> => {
   const prisma = getPrisma();
-  const now = new Date();
-  await prisma.uploadSession.updateMany({
-    where: {
-      ownerUserId: userId,
-      status: { in: [...ACTIVE_UPLOAD_SESSION_STATUSES] },
-      expiresAt: { gt: now },
-    },
-    data: { expiresAt: now },
-  });
   const deadline = Date.now() + QUIET_WAIT_MS;
   for (;;) {
-    // Each pass releases one batch, and picks up uploads that ended meanwhile.
-    await cleanupUploadSessionLifecycle({
+    // Repeated each pass: the cleanup hands a dead commit back as a live
+    // upload, and releases one batch at a time.
+    const now = new Date();
+    await prisma.uploadSession.updateMany({
+      where: {
+        ownerUserId: userId,
+        status: { in: [...ACTIVE_UPLOAD_SESSION_STATUSES] },
+        expiresAt: { gt: now },
+      },
+      data: { expiresAt: now },
+    });
+    const warnings = await cleanupUploadSessionLifecycle({
       scope: { ownerUserId: userId },
       storagePaths,
       stagingTtlMs: null,
+      now,
     });
     const [stopped, unfinished, staging] = await Promise.all([
       prisma.storageMutation.findFirst({
@@ -103,7 +105,12 @@ const waitForQuietStorage = async (
     if (stopped) return { reason: "review", mutationId: stopped.id };
     if (unfinished === 0 && staging === 0) return null;
     if (Date.now() > deadline) {
-      throw new Error("Waiting for this account's last changes to finish.");
+      throw new Error(
+        [
+          "Waiting for this account's last changes to finish.",
+          ...warnings,
+        ].join(" "),
+      );
     }
     await delay(QUIET_POLL_MS, undefined, { signal });
   }
