@@ -23,6 +23,9 @@ export default defineConfig({
   outputDir: path.resolve("test-results/ui", port),
   workers: 1,
   timeout: 30_000,
+  // The dev server sends each module on its own, so a fresh browser needs
+  // 4 to 6 s to show /home. Playwright's 5 s default failed it at random.
+  expect: { timeout: 15_000 },
   use: { baseURL, trace: "retain-on-failure" },
   webServer: {
     command: `pnpm ui --host 127.0.0.1 --port ${port} --strictPort`,

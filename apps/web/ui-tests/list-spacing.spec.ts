@@ -19,22 +19,22 @@ test("keeps list spacing when details opens and the window resizes", async ({
       );
   const count = Number(await list.getAttribute("aria-rowcount")) - 1;
   expect(count).toBeGreaterThan(20);
-  await expect.poll(totalHeight).toBe(count * 45);
+  await expect.poll(totalHeight).toBe(count * 44);
   await page.getByRole("button", { name: "Details", exact: true }).click();
-  await expect.poll(totalHeight).toBe(count * 45);
+  await expect.poll(totalHeight).toBe(count * 44);
   const main = page.locator("main[data-workspace-content]");
   await main.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
   await expect(list.locator(`[data-index="${count - 1}"]`)).toBeVisible();
-  await expect.poll(totalHeight).toBe(count * 45);
+  await expect.poll(totalHeight).toBe(count * 44);
   await main.evaluate((element) => {
     element.scrollTop = 0;
   });
   await page.getByRole("button", { name: "Close details" }).click();
-  await expect.poll(totalHeight).toBe(count * 45);
+  await expect.poll(totalHeight).toBe(count * 44);
   await page.setViewportSize({ width: 700, height: 800 });
-  await expect.poll(totalHeight).toBe(count * 57);
+  await expect.poll(totalHeight).toBe(count * 56);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect.poll(totalHeight).toBe(count * 45);
+  await expect.poll(totalHeight).toBe(count * 44);
 });

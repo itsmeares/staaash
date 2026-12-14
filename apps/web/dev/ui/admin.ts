@@ -65,7 +65,8 @@ export function updateView(state: State): UpdateState {
         }
       : null;
   return {
-    currentVersion: version,
+    // The offered release is fixed, so the install sits one release before it.
+    currentVersion: latest ? "2.1.0" : version,
     enabled: state.settings.updateCheckEnabled,
     channel: state.settings.updateChannel ?? "rc",
     channelChosen: !!state.settings.updateChannel,
@@ -259,7 +260,7 @@ export function healthView(state: State): Plain<InstanceHealthSummary> {
       message: "Sample disk has space.",
     },
     version: {
-      currentVersion: version,
+      currentVersion: updateView(state).currentVersion,
       lastUpdateCheckAt: timestamp,
       updateStatus: updateView(state).status,
       latestVersion: updateView(state).latest?.version ?? null,
