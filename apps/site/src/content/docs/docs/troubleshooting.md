@@ -35,10 +35,6 @@ Staaash checks that the address in the browser matches the address it was called
 
 ## "Too many wrong tries"
 
-:::note[Coming in v2.2.0]
-In v2.1, wrong passwords never make you wait.
-:::
-
 After five wrong tries, Staaash makes you wait before the next one: 1 minute, then 5, then 15, then 60 minutes for every wrong try after that. A right password starts the count over, and so does a day with no wrong tries. The same rule covers the sign-in page, **Change password** in Settings, share link passwords and the Locked PIN.
 
 - A browser that signed in with your password before has its own count. Someone guessing your password somewhere else does not make your own browsers wait.

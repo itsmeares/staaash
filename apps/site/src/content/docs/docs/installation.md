@@ -19,10 +19,6 @@ Open the [releases page](https://github.com/itsmeares/staaash/releases), pick th
 1. Rename `example.env` to `.env`.
 2. Open `.env` and set `DB_PASSWORD` to a long password. `openssl rand -hex 24` makes a good one. If yours has `$`, `#` or a space, put it in single quotes: `DB_PASSWORD='your password'`.
 
-:::note[Coming in v2.2.0]
-Symbols in `DB_PASSWORD` are not in a stable release yet. Until then, use letters and numbers only: a `/`, `#` or `?` stops Staaash from starting.
-:::
-
 Leave the rest as it is. Every setting is explained in [Configuration](/docs/configuration/).
 
 ## Step 3. Start it

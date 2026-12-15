@@ -34,10 +34,6 @@ The installers are not code signed yet, so your computer may stop the first laun
 - **Download only.** Your computer gets what is in the drive. Nothing goes back.
 - **Upload only.** Your computer sends files up. Nothing comes down.
 
-:::note[Coming in v2.2.0]
-Locked is not in v2.1.
-:::
-
 When something you sync goes into [Locked](/docs/using-the-drive/#locked) on the drive, two-way and download-only folders treat it as deleted and move the computer's copy to your computer's trash. An upload-only folder keeps its copy and never uploads it again.
 
 A v2.2.0 server needs desktop app v2.2.0 or newer, because an older app would upload a file you moved into Locked back into **Files**. An older app stops syncing right away and asks you to update the next time it opens. If its update button does nothing, download the app from the [releases page](https://github.com/itsmeares/staaash/releases).
@@ -47,10 +43,6 @@ Under **Files to skip** you can leave out names you do not want to sync, one per
 To stop syncing one file, such as a big video that is uploading, press the **X** next to it in **Activity**. Both copies stay as they are. To drop a file before it starts, open **N more files waiting**. It lists the next files to sync, and **Biggest** puts the largest first. To stop without the question, tick **Don't ask again**, or turn off **Ask before you stop syncing a file** in Settings.
 
 ### What doesn't sync
-
-:::note[Coming in v2.2.0]
-In v2.1, **N skipped** under **Folders** lists only what you stopped, and each link or refused name gets its own warning in **Activity**.
-:::
 
 When files stay out of sync, **Activity** shows one line, such as "3 files can't sync · 160 links skipped". **Review** opens the list. **N not syncing** next to a folder in **Folders** opens the same list for that folder. It has three parts:
 
@@ -69,10 +61,6 @@ The app starts in the tray when you log in. On Hyprland, add `exec-once = staaas
 **Theme**, under **General**, picks **System**, **Light** or **Dark** for the app. The drive window follows the theme set in your account instead. **Files at once**, under **Speed**, sets how many files upload and download at the same time, from 1 to 20. The default is 4. Files up to 10 MB upload four times as many at once, up to 32. More helps with many small files and uses more memory.
 
 ## Open files from the drive
-
-:::note[Coming in v2.2.0]
-Opening files from the drive is not in a stable release yet.
-:::
 
 In the drive, choose **Open on this computer** from a file's **⋯** menu, or click it at the top of an open file. The file opens in the program your computer uses for that type, and every save syncs back to the drive. The first time, the browser asks to open Staaash Desktop. The desktop app must be signed in to the same account.
 
