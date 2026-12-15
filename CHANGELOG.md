@@ -4,7 +4,7 @@ See linked GitHub release notes for full details.
 
 ## [2.2.0](https://github.com/itsmeares/staaash/releases/tag/v2.2.0)
 
-Staaash 2.2 adds a Locked folder behind a PIN, keeps older versions of replaced files, and lets you edit text files in the browser.
+Staaash 2.2 adds a Locked folder, file versions, text editing in the browser and upload-only links. It also opens drive files in your desktop programs, lets the owner turn off or delete accounts, and previews RAW photos and 3D models.
 
 ### ⚠️ Upgrade notes
 
