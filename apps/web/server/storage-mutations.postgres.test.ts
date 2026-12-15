@@ -118,6 +118,13 @@ const forceMutationRecoveryNow = (mutationId: string) =>
     },
   });
 
+/** As if the request stopped a minute ago, before it ran the change. */
+const passPreparedGrace = (mutationId: string) =>
+  db.storageMutation.update({
+    where: { id: mutationId },
+    data: { updatedAt: new Date(Date.now() - 60_000) },
+  });
+
 type ExecutorFamily =
   | "ordinary upload create"
   | "resumable upload replace"
@@ -974,6 +981,12 @@ afterAll(async () => {
 });
 
 describe("STO-02 durable PostgreSQL protocol", () => {
+  it("leaves a fresh upload to the request about to run it", async () => {
+    const fixture = await prepareOrdinaryUploadCreateFixture();
+    await recoverStorageMutations({ storagePaths: storagePaths() });
+    await execute(fixture.mutation);
+    await fixture.assertRecovered();
+  });
   it("keeps an upload receipt when the worker finishes a prepared upload", async () => {
     const fixture = await prepareOrdinaryUploadCreateFixture();
     const receipt = fixture.mutation.resultJson;
@@ -981,6 +994,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     await expect(
       db.file.count({ where: { ownerUserId: fixture.mutation.ownerUserId } }),
     ).resolves.toBe(0);
+    await passPreparedGrace(fixture.mutation.id);
     await recoverStorageMutations({ storagePaths: storagePaths() });
     await fixture.assertRecovered();
     await expect(
@@ -3336,6 +3350,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     };
     const parent = await prepareStorageMutationParent({
       kind: "batch_move",
+      handOffToWorker: true,
       ownerUserId: user.id,
       idempotencyKey: `batch:${randomUUID()}`,
       requestHash: "parent-hash",
@@ -3395,6 +3410,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     const destinationFolderId = "destination";
     const parent = await prepareStorageMutationParent({
       kind: "batch_move",
+      handOffToWorker: true,
       ownerUserId: user.id,
       idempotencyKey: `batch:${randomUUID()}`,
       requestHash: "parent-hash",
@@ -3471,6 +3487,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     const destinationFolderId = root.id;
     const parent = await prepareStorageMutationParent({
       kind: "batch_move",
+      handOffToWorker: true,
       ownerUserId: user.id,
       idempotencyKey: `batch:${randomUUID()}`,
       requestHash: "parent-hash",
@@ -3583,6 +3600,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     await writeFile(storagePath(loose.storageKey), bytes);
     const parent = await prepareStorageMutationParent({
       kind: "batch_move",
+      handOffToWorker: true,
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
@@ -3686,6 +3704,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     );
     const parent = await prepareStorageMutationParent({
       kind: "batch_move",
+      handOffToWorker: true,
       ownerUserId: user.id,
       idempotencyKey: `batch:${randomUUID()}`,
       requestHash: "parent-hash",
@@ -3745,6 +3764,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     };
     const parent = await prepareStorageMutationParent({
       kind: "clear_trash",
+      handOffToWorker: true,
       ownerUserId: user.id,
       idempotencyKey: `clear:${randomUUID()}`,
       requestHash: "parent-hash",

@@ -2,39 +2,74 @@
 
 See linked GitHub release notes for full details.
 
+## [2.2.0](https://github.com/itsmeares/staaash/releases/tag/v2.2.0) - 2026-12-15
+
+Staaash 2.2 adds a Locked folder, file versions, text editing in the browser and upload-only links. It also opens drive files in your desktop programs, lets the owner turn off or delete accounts, and previews RAW photos and 3D models.
+
+### ⚠️ Upgrade notes
+
+- Back up your database and files together first. 9 database migrations run, and going back to 2.1 means restoring that backup.
+- Replace your `docker-compose.yml` with the one from this release. If a tool such as CasaOS manages it, import the new file.
+- Update the desktop app to 2.2.0 too. A 2.1 app stops syncing with a 2.2 server.
+- Before you set the new `STAAASH_USER`, follow [Run as your own user](https://staaash.org/docs/configuration/#run-as-your-own-user), or uploads fail.
+- Older versions of a file count toward its owner's storage limit for 30 days. Admins can change that.
+- Other sites and apps can no longer show Staaash inside a frame.
+
+### ✨ New features
+
+- **Locked folder.** Keep private files behind a PIN. It is not encryption.
+- **File versions.** Replacing or editing a file keeps the old one for 30 days.
+- **Text editing.** Edit text, Markdown, CSV and config files in the browser.
+- **Upload-only links.** Let people send you files without an account.
+- **Open on this computer.** Edit a drive file in a desktop program, and saves sync back.
+- **Accounts.** The owner can turn off or delete an account.
+- **Previews.** Open RAW, HEIC and TIFF photos, 3D models and G-code.
+- Drop files onto a folder, rename the drive, and choose how long the trash keeps items.
+
+### 🏎️ Performance
+
+- Folders open faster, and so does selecting items in long lists.
+
+### 🐛 Bug fixes
+
+- An upload no longer shows an error when the worker finishes saving the file first.
+- Saves finish when the server is busy, and a full disk gets a clear message.
+- The database password can have any character.
+- Dates follow your own time zone and clock.
+- Desktop app: drive links open on Hyprland, Sway and i3.
+
+### 🔒 Security
+
+- After five wrong passwords or PINs, the next try has to wait.
+- App pages block injected scripts and framing by other sites.
+
 ## [2.1.0](https://github.com/itsmeares/staaash/releases/tag/v2.1.0) - 2026-11-29
 
 Staaash 2.1 finds the words inside your files, signs you in with your own identity provider, and lets AI apps and scripts use your drive with API keys.
 
 ### ⚠️ Upgrade notes
 
-- Back up your database and files together before upgrading. This release runs 6 database migrations. Going back to 2.0 means restoring that backup.
-- `docker-compose.yml` changed. Download it from this release and replace your old one. The separate `migrate` service is gone: the server updates the database when it starts, and the worker waits for it. Remove the old container with `docker compose up -d --remove-orphans`.
-- If a tool manages your compose file for you, such as CasaOS, import the new `docker-compose.yml` instead of only changing the version. If an update already left the server and worker at **Created**, run `docker update --restart=no staaash-migrate-1`, wait until it shows as exited, then run `docker start staaash_server staaash_worker`.
-- `example.env` has new `OIDC_*` settings for single sign-on. Your `.env` keeps working without them.
-- After the upgrade, the worker reads the text in your existing files for search, a little at a time. A big library takes a while. By default it also reads scanned PDFs on servers with 2 or more CPU cores. Admin **Settings, Search** shows the progress and can turn scans off.
-- Admins can no longer pin a preview to keep it past cleanup. Previews rebuild from the original file when someone opens them.
+- Back up your database and files together first. 6 database migrations run, and going back to 2.0 means restoring that backup.
+- Replace your `docker-compose.yml` with the one from this release, then run `docker compose up -d --remove-orphans`. The separate `migrate` service is gone.
+- If a tool such as CasaOS manages your compose file, import the new one. If the server and worker stay at **Created**, follow the [update guide](https://staaash.org/docs/updating/#update).
+- The worker reads the text in your existing files for search, which takes a while on a big library. Admins can turn scans off in **Settings, Search**.
+- Admins can no longer pin a preview to keep it past cleanup.
 
 ### ✨ New features
 
-- **Search inside files.** Search finds the words inside PDFs, Office and OpenDocument files, EPUB books, text files and web pages, and shows the matching words under each result. The worker can also read scanned PDFs and pictures, in 31 languages.
-- **Single sign-on.** Sign in through an OIDC provider such as Pocket ID, Authentik, Authelia or Keycloak. Connect an existing account in Settings, invite people with a link, or let a first sign-in make an account. A provider group can decide who is an admin, and passwords can be turned off.
-- **API keys and MCP.** Make a key in **Settings, Signed in** for an AI app or a script. A key can be read-only, kept to one folder, and end after 30, 90 or 365 days. AI apps connect through `/mcp` to search, read and change files.
-- **New admin pages.** Every admin page has the same layout. Overview lists what needs attention. Jobs explains each run in a plain sentence and retries failed ones. A new Maintenance page holds storage changes and the restore check. Changes to a user wait for Save.
-- **Storage review.** When Staaash cannot tell whether a move, rename, trash, restore or upload finished, it still stops and keeps every byte. It now fixes the cases with only one safe answer by itself, and the owner gets a review page for the rest.
-- Desktop app: stop syncing one file from Activity, and sync it again from Folders.
-- Desktop app: see which files are waiting to sync, in the order they start or biggest first, and stop any of them.
-- Desktop app: choose light or dark, and how many files sync at once.
-- Desktop app: a paused upload resumes without reading the part already sent again.
-- Try a release candidate in your browser at [demo.staaash.org/rc](https://demo.staaash.org/rc/) before it comes out.
+- **Search inside files.** Find words in PDFs, Office files, EPUB books, text files and scans.
+- **Single sign-on.** Sign in through an OIDC provider such as Pocket ID, Authentik, Authelia or Keycloak.
+- **API keys and MCP.** Let AI apps and scripts use your drive, with keys you control.
+- **New admin pages.** See what needs attention, and retry failed jobs.
+- **Storage review.** The owner can settle file changes that Staaash could not finish safely.
+- Desktop app: stop syncing one file, see what is waiting, and choose the theme and how many files sync at once.
+- Try a release candidate at [demo.staaash.org/rc](https://demo.staaash.org/rc/).
 
 ### 🐛 Bug fixes
 
-- The server and worker start after an update whatever restart setting your compose file uses.
-- Big folder moves, renames, trashes and restores work on slow servers such as a Raspberry Pi, and emptying a trash that holds a folder of more than 32,767 files works.
-- Browser uploads just under 100 MB no longer fail behind Cloudflare Tunnel. Files of 32 MB and up now upload in pieces.
+- Big folder moves, trashes and restores work on slow servers such as a Raspberry Pi.
+- Browser uploads just under 100 MB no longer fail behind Cloudflare Tunnel.
 - Desktop apps on a release candidate are offered the stable release.
-- The demo asks before it switches an open tab to a new release, instead of signing you out.
 
 ## [2.0.0](https://github.com/itsmeares/staaash/releases/tag/v2.0.0) - 2026-11-20
 
@@ -42,27 +77,21 @@ Staaash 2.0 adds a desktop app that syncs folders, a new design for every screen
 
 ### ⚠️ Upgrade notes
 
-- Back up your database and files together before upgrading. This release runs 19 database migrations, and four of them remove columns. Going back to 1.x means restoring that backup.
-- `docker-compose.yml` changed. Download it from this release and replace your old one. Keep your own `.env` and set `STAAASH_VERSION` in it to this release. With the old version left there, the new file starts the old server and it does not come up. If it says `latest`, run `docker compose pull` before `docker compose up -d`. Migrations now run in their own `migrate` service before the server and worker start.
+- Back up your database and files together first. 19 database migrations run, and going back to 1.x means restoring that backup.
+- Replace your `docker-compose.yml` with the one from this release. Keep your `.env`, and set `STAAASH_VERSION` in it to this release, or the server does not come up. If it says `latest`, run `docker compose pull` first.
 - Another member's private file, folder, zip or share now answers 404 instead of 403.
-- Upload session limits are fixed at 32 per user and 128 per server, and their admin settings are gone. Two preview size settings and the video preview concurrency setting are gone too.
+- The settings for upload session limits, two preview sizes and video preview concurrency are gone.
 
 ### ✨ New features
 
-- **Desktop app.** Sync folders between your computer and your drive on Windows, macOS and Linux. Choose two-way, download only or upload only, leave out subfolders, and see speed and time left. Conflicting versions are both kept, and deletes go to the trash on both sides.
-- **New design.** The drive, admin, settings and sign-in are rebuilt, in light and dark, on desktop and phone. Every page uses one list with list and grid views, and phones get a bottom bar and a swiping viewer.
-- **New engine.** A Vite app on a Hono server replaces Next.js. The public API is described in `openapi.json` and only gains routes and fields within 2.x.
-- **Windows server.** Run Staaash on Windows 10, 11 or Server 2019 and newer without Docker. The installer sets up the web app, worker and PostgreSQL as Windows services.
+- **Desktop app.** Sync folders with your drive on Windows, macOS and Linux.
+- **New design.** Every screen is rebuilt, in light and dark, on desktop and phone.
+- **New engine.** A Vite app on a Hono server replaces Next.js, with the public API described in `openapi.json`.
+- **Windows server.** Run Staaash on Windows without Docker.
 - **HTTPS.** An optional Caddy setup gets a certificate for your own domain.
 - **Demo.** [Try Staaash](https://demo.staaash.org) in your browser before installing.
-- One transfers menu for uploads, zips and downloads, with speed and time left.
-- Paste a screenshot or copied file into a folder to upload it.
-- Move with a folder picker, and undo the move.
-- Folder links show photos as a gallery.
+- Paste files to upload them, undo a move, and see shared folders as a photo gallery.
 - Sign out your other devices from Settings.
-- Empty a large trash in the background, and change folders with thousands of items reliably.
-- Big files upload in 32 MB pieces and are read once instead of twice when they finish.
-- The owner can turn thumbnails and smaller video copies on and off separately.
 
 ### 🔒 Security
 

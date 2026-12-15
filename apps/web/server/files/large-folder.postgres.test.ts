@@ -682,6 +682,11 @@ it("keeps an accepted operation after the web request stops before execution", a
   expect(
     await fresh.readFolderOperation(operation.operationId, id),
   ).toMatchObject({ status: "queued" });
+  // The worker takes over once the request had its time to run the change.
+  await db.storageMutation.update({
+    where: { id: operation.operationId },
+    data: { updatedAt: new Date(Date.now() - 60_000) },
+  });
   await recoverStorageMutations({ storagePaths: storagePaths() });
   expect(
     await fresh.readFolderOperation(operation.operationId, id),
