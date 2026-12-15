@@ -41,7 +41,7 @@ Jobs are tasks the worker does in the background. Each row says when the job las
 | ----------------------- | ------------------------------------------------------------------------------------------------- | -------------- |
 | Clean temporary uploads | Removes leftovers of unfinished uploads.                                                          | Yes            |
 | Empty trash             | Permanently deletes files that stayed in trash too long.                                          | Yes            |
-| Remove old versions     | Deletes older versions of files once they pass the keep window. Coming in v2.2.0.                 | Yes            |
+| Remove old versions     | Deletes older versions of files once they pass the keep window.                                   | Yes            |
 | Check for updates       | Looks for a new Staaash release.                                                                  | Yes            |
 | Restore check           | Compares files on disk with the database. Run it after a restore.                                 | Yes            |
 | Create preview files    | Makes video preview files.                                                                        | Automatic only |
@@ -51,7 +51,7 @@ Jobs are tasks the worker does in the background. Each row says when the job las
 
 Press **Details** to see a job's latest runs. Press a run to see each step it took. When runs fail, the row shows how many. Press that count to open the failed runs and **Retry** or **Dismiss** each one, or all at once. A failed preview names whose file it was, not the file, and it never stops the file itself from working.
 
-From v2.2.0, Staaash deletes successful runs after 7 days, and cancelled or dismissed runs after 30 days. Failed runs stay until you retry or dismiss them, and the latest run of each job always stays.
+Staaash deletes successful runs after 7 days, and cancelled or dismissed runs after 30 days. Failed runs stay until you retry or dismiss them, and the latest run of each job always stays.
 
 ## Maintenance
 

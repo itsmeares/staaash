@@ -19,17 +19,13 @@ In the share window you can set:
 
 - **Expires.** When the link stops working. Pick a preset or choose a date and time. Your owner sets the longest time a link may last.
 - **Password.** Turn it on and type a password. People must type it to open the link.
-- **Allow downloads.** Turn it off to hide the download buttons. Photos, videos, music, PDFs and text still open in the browser, so people can save them from there. It is not copy protection. 3D models and G-code then show only their picture, since the 3D view needs the whole file. (3D files open in shares from v2.2.0.)
+- **Allow downloads.** Turn it off to hide the download buttons. Photos, videos, music, PDFs and text still open in the browser, so people can save them from there. It is not copy protection. 3D models and G-code then show only their picture, since the 3D view needs the whole file.
 
 ## Share a folder
 
 People who open a folder link can browse the folder and the folders inside it. They cannot see anything outside it.
 
 ## Collect files with an upload-only link
-
-:::note[Coming in v2.2.0]
-Upload-only links are not in v2.1.
-:::
 
 An upload-only link lets people send files to one of your folders. They do not need an account, and they never see what is in the folder.
 

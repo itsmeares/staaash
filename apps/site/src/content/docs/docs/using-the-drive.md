@@ -18,7 +18,7 @@ The sidebar has **Home**, **Files**, **Recent**, **Favorites**, **Shared** and *
 
 Uploads show their progress while they run. Staaash checks every file after it arrives, so a broken upload never shows up as a file.
 
-To make a folder, click **New**, then **New folder**. **New text file** and **New Markdown file** make an empty file and open it for editing. Coming in v2.2.0.
+To make a folder, click **New**, then **New folder**. **New text file** and **New Markdown file** make an empty file and open it for editing.
 
 ## Work with files and folders
 
@@ -55,29 +55,17 @@ Click a file to open it. Photos, videos, music, PDFs, text files and 3D print fi
 
 ### 3D print files
 
-:::note[Coming in v2.2.0]
-The 3D view is not in a stable release yet.
-:::
-
 STL, 3MF, OBJ and GLB files open in a 3D view. Drag to turn the model, and scroll or pinch to zoom. **Reset view** brings it back. STL and 3MF files show their size in millimetres on a grid of 10 mm squares. OBJ and GLB files don't say which unit they use, so they show no size. 3MF files show the filament colors saved in them, and a project with several build plates shows plate 1 first, with buttons for the others. On a phone, swipe in from the side of the screen to go to the next file, since a drag turns the model.
 
 G-code opens on the picture the slicer saved in it, with the print time, filament, layer height, printer and material when the file names them. **Show G-code** shows the raw lines.
 
 Lists show a picture of each 3D file and G-code file, the same way they show photo thumbnails. Staaash uses the picture the slicer saved, or draws the model when there is none. Models larger than 256 MB or with more than 5 million triangles are not shown, and compressed GLB files can't be read. Download those to open them in another app.
 
-:::note[Coming in v2.2.0]
-Camera RAW and TIFF photos open only as downloads in v2.1.
-:::
-
 Camera RAW photos (such as NEF, ARW, CR3, RAF and DNG), HEIC and TIFF photos open too. The server makes a JPEG of each one to show, which takes a few seconds after upload; until then the viewer says **Preparing preview**. **Download** always gives you the original file. A camera that came out after the server's RAW reader was last updated shows only **Download** until an update adds it.
 
-With the [desktop app](/docs/desktop-app/#open-files-from-the-drive), **Open on this computer** opens a file in a program on your computer and syncs your changes back to the drive. Coming in v2.2.0.
+With the [desktop app](/docs/desktop-app/#open-files-from-the-drive), **Open on this computer** opens a file in a program on your computer and syncs your changes back to the drive.
 
 ### Edit text files
-
-:::note[Coming in v2.2.0]
-Editing is not in a stable release yet.
-:::
 
 Text, Markdown and CSV files up to 16 MB can be edited in the browser. Open the file and click **Edit**, or choose **Edit** from the **⋯** menu. Click **Save** or press `Ctrl+S` (`⌘S` on a Mac). Each save keeps the old content as an [older version](#older-versions).
 
@@ -98,10 +86,6 @@ Text, Markdown and CSV files up to 16 MB can be edited in the browser. Open the 
 
 ### Older versions
 
-:::note[Coming in v2.2.0]
-Older versions are not in a stable release yet.
-:::
-
 When you upload a file whose name is already taken, Staaash asks whether to **Replace** it or **Keep both**. Keep both saves the upload with a number added, like `notes (1).txt`. When several names clash, you can also **Skip** a file, or turn on the switch to give the same answer for the rest.
 
 When you replace or edit a file, or the desktop app, a script or an AI app does, Staaash keeps the old content as an older version. Uploading the exact same content again makes no new version. Open a file's details with the **i** button or the **i** key, and look under **Versions**.
@@ -114,10 +98,6 @@ Each version stays 30 days after it is replaced, unless your owner changed that.
 A version marked **Damaged** lost its content on disk, so it can only be deleted.
 
 ## Locked
-
-:::note[Coming in v2.2.0]
-Locked is not in v2.1.
-:::
 
 **Locked**, just above **Trash** in the sidebar, keeps private files behind a PIN. What is inside never shows in search, **Recent**, **Favorites**, share links, the desktop app or keys.
 

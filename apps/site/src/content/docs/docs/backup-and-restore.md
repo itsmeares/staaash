@@ -9,7 +9,7 @@ Staaash is not a backup system. It is a drive. If the disk dies, or you delete t
 
 Two folders, always together:
 
-- `library` holds your uploaded files, and from v2.2.0 their older versions.
+- `library` holds your uploaded files and their older versions.
 - `postgres` holds the database. It remembers file names, folders, people and share links.
 
 A backup with only one of them is not complete. Files without the database lose their names and folders. A database without the files has names that point to nothing.
@@ -25,7 +25,7 @@ Preview pictures and zip files do not need special care. Staaash can rebuild the
 On the Windows server installer, the steps are different. See [Windows Server](/docs/windows-server/).
 
 :::caution[Moving to a Windows disk]
-From v2.2.0, a server on Linux keeps names that Windows can't use, such as `notes: day 1.txt` or `aux.js`. Those files can't be restored onto the Windows server installer or onto an exFAT or NTFS drive. Rename them in the drive before you move. Trash keeps the old names, so restore and rename the ones you want to keep, then empty Trash.
+A server on Linux keeps names that Windows can't use, such as `notes: day 1.txt` or `aux.js`. Those files can't be restored onto the Windows server installer or onto an exFAT or NTFS drive. Rename them in the drive before you move. Trash keeps the old names, so restore and rename the ones you want to keep, then empty Trash.
 :::
 
 ## Make a backup

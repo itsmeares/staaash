@@ -54,10 +54,6 @@ If people open your drive through a domain name, set `STAAASH_PUBLIC_URL` so sha
 
 ### Run as your own user
 
-:::note[Coming in v2.2.0]
-`STAAASH_USER` is not in a stable release yet.
-:::
-
 Staaash runs as root by default, so root owns every file in your `library` folder. To own them yourself, for example to read them over a network share, run Staaash as your own user:
 
 1. Find your user and group numbers. Run `id`. The output starts like `uid=1000(you) gid=1000(you)`, so yours are `1000:1000`.
@@ -91,11 +87,11 @@ Only the owner can open these. Go to **Admin**, then **Settings**.
 
 | Section        | What you can change                                                                                                                                                                                                                                                          |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| General        | The drive name shown in the sidebar, on the sign-in page and on share links. Coming in v2.2.0.                                                                                                                                                                               |
+| General        | The drive name shown in the sidebar, on the sign-in page and on share links.                                                                                                                                                                                                 |
 | Uploads        | Largest single file, how long one upload may take, how long unfinished uploads are kept, and the space unfinished uploads may use per person and in total.                                                                                                                   |
 | Media previews | Small pictures of photos and videos, smaller video copies for smooth playback, when to make them (on upload, on first play, or when shared), which videos get a copy, and how long unused copies are kept. Video copies use a lot of processing power.                       |
-| Versions       | How long an older version of a file is kept after it is replaced, 30 days by default. Versions count toward each person's storage until then. Coming in v2.2.0.                                                                                                              |
-| Trash          | How long trashed items wait before they are deleted for good, 30 days by default. Lowering it asks first, because the next daily cleanup deletes everything older. Coming in v2.2.0.                                                                                         |
+| Versions       | How long an older version of a file is kept after it is replaced, 30 days by default. Versions count toward each person's storage until then.                                                                                                                                |
+| Trash          | How long trashed items wait before they are deleted for good, 30 days by default. Lowering it asks first, because the next daily cleanup deletes everything older.                                                                                                           |
 | Sessions       | How long people stay signed in, and the longest expiry a share link may have.                                                                                                                                                                                                |
 | Downloads      | How long generated zip files are kept.                                                                                                                                                                                                                                       |
 | Search         | Whether to read scans: Off, Scanned PDFs, or PDFs and pictures, and which languages to read them in. Automatic reads scanned PDFs on a server with 2 or more CPU cores and nothing on 1 core. The status line shows how many files are read and how many scanned pages wait. |

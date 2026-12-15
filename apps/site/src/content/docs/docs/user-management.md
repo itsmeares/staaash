@@ -56,10 +56,6 @@ Resetting signs them out everywhere and deletes their keys. You can also sign ou
 
 ## Clear a Locked PIN
 
-:::note[Coming in v2.2.0]
-Locked is not in v2.1.
-:::
-
 People reset their own [Locked](/docs/using-the-drive/#locked) PIN with **Forgot PIN?**, using their password or a new single sign-on sign-in. If someone still can't get back in, press the person, then **Clear PIN** next to **Locked PIN**. Their files stay in Locked, Staaash never shows you their names (they are still normal files on the server's disk), and they are signed out in every browser, so only someone who signs in again can pick the new PIN. Their desktop apps and keys keep working. The next time they open Locked they pick a new PIN and see that you cleared the old one. Your own PIN isn't listed here; use **Forgot PIN?** like everyone else. If passwords are off and your provider won't ask you to sign in again, set `OIDC_PASSWORD_LOGIN=true`, run `docker compose up -d`, and use your password on **Forgot PIN?**. You always have one from setup. Then turn passwords off again.
 
 ## Sign-in time
@@ -67,15 +63,6 @@ People reset their own [Locked](/docs/using-the-drive/#locked) PIN with **Forgot
 By default people stay signed in for a while and then sign in again. Change the time under admin **Settings**, **Sessions**. See [Configuration](/docs/configuration/).
 
 ## Turn off or delete someone
-
-:::note[Coming in v2.2.0]
-v2.1 has no Turn off or Delete, and their share links keep working. To take someone's access away there:
-
-1. If they sign in with single sign-on, remove them at your provider first. With `OIDC_AUTO_REGISTER=true`, that is the only thing that stops them from getting a new account.
-2. If they are connected, open them in **Admin → Users** and press **Disconnect** next to the provider's name. If they never used their invite link, press **New invite link** instead and don't send it.
-3. If passwords are on, reset their password and keep the new password to yourself.
-4. Sign out their devices and delete their keys from the lists under their account details. A password reset already does this.
-:::
 
 Press the person, then look under **Access**. Turn off is what other apps call disabling an account.
 
