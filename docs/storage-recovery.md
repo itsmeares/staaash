@@ -23,6 +23,10 @@ reported by reconciliation.
 
 The worker claims expired mutations with a new monotonic fence token and renews
 a 30-second lease every 10 seconds. A stale executor cannot commit metadata.
+A `prepared` mutation belongs to the process that prepared it for the same 30
+seconds, so the worker does not take a change its request is about to run. A
+batch move or background Empty trash is handed to the worker instead: its
+`nextAttemptAt` is set when it is prepared, and the worker starts it at once.
 Filesystem steps are idempotent:
 
 - source present and target absent: validate fingerprint, then apply;

@@ -316,6 +316,8 @@ type PrepareStorageMutationInput = {
   uploadSessionId?: string | null;
   /** The device session that asked; children inherit their parent's. */
   originDeviceId?: string | null;
+  /** The caller leaves the change to the worker, which may start it at once. */
+  handOffToWorker?: boolean;
   /**
    * A stopped change whose locks and entity guards this one may share. A
    * review keeps copies at paths that change still holds, and that change
@@ -1655,6 +1657,7 @@ const createPreparingStorageMutation = async (
       resultJson: input.initialResultJson,
       reservedBytes: input.reservedBytes ?? null,
       originDeviceId,
+      nextAttemptAt: input.handOffToWorker ? new Date() : null,
     },
     select: { id: true },
   });
@@ -3000,6 +3003,7 @@ export const prepareStorageMutationParent = async (
     resourceKeys,
     entities = [],
     originDeviceId,
+    handOffToWorker,
   }: {
     id?: string;
     kind: "clear_trash" | "batch_move" | "trash_retention";
@@ -3010,6 +3014,7 @@ export const prepareStorageMutationParent = async (
     resourceKeys?: string[];
     entities?: StorageMutationEntityInput[];
     originDeviceId?: string | null;
+    handOffToWorker?: boolean;
   },
   options: StorageTransactionOptions = {},
 ) => {
@@ -3031,6 +3036,7 @@ export const prepareStorageMutationParent = async (
       steps: [],
       entities,
       originDeviceId,
+      handOffToWorker,
     },
     options,
   );
@@ -3141,7 +3147,14 @@ export const listRecoverableStorageMutations = async ({
           }
         : {}),
       OR: [
-        { status: "prepared" },
+        { status: "prepared", nextAttemptAt: { lte: now } },
+        // Whoever prepared it is about to run it, so it gets as long as a lease.
+        {
+          status: "prepared",
+          updatedAt: {
+            lte: new Date(now.getTime() - STORAGE_MUTATION_LEASE_MS),
+          },
+        },
         { status: "retrying", nextAttemptAt: { lte: now } },
         { status: "running", leaseExpiresAt: { lte: now } },
         { status: "metadata_committed" },

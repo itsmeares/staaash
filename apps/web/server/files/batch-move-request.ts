@@ -154,6 +154,7 @@ export const startBatchMove = async ({
       },
       resourceKeys: [],
       entities: await buildMoveGuardEntities(ownerUserId, request),
+      handOffToWorker: true,
     },
     { allowInProgress: true },
   );
