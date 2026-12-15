@@ -211,6 +211,10 @@ export class SyncEngine {
   async configure(config: EngineConfig) {
     const previous = this.config;
     this.config = config;
+    // A pass only replaces the issues of the pairs it syncs.
+    this.issues = this.issues.filter((issue) =>
+      config.pairs.some((pair) => pair.id === issue.pairId),
+    );
     // Pausing, or changing the folder being synced, ends its running
     // transfers too. A big upload would otherwise carry on until it finished.
     // Skipping files that are not moving only takes them out of the line.
@@ -901,7 +905,16 @@ export class SyncEngine {
               syncing.pass = pass;
             },
             scanned: (scan) => {
-              if (!live() || pair.opened) return;
+              if (!live()) return;
+              // Both sides are back; the rest of the pass can take hours.
+              if (scan)
+                this.issues = this.issues.filter(
+                  (issue) =>
+                    issue.pairId !== pair.id ||
+                    (issue.kind !== "folder-missing" &&
+                      issue.kind !== "server-folder-gone"),
+                );
+              if (pair.opened) return;
               const result = folderSizes(
                 this.tree,
                 syncing.pair,

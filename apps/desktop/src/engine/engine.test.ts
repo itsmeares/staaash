@@ -668,6 +668,37 @@ describe("resolved operation issues", () => {
   );
 });
 
+describe("a folder removed from the server", () => {
+  beforeEach(() => {
+    vi.spyOn(engine, "request").mockImplementation(() => {});
+  });
+  const goneIssue = expect.objectContaining({ kind: "server-folder-gone" });
+
+  it("takes its warning along when the person removes it", async () => {
+    const gone = pairOf("gone");
+    expect((await syncOnce([gone])).issues).toEqual([goneIssue]);
+    expect((await syncOnce([pairOf("a")])).issues).toEqual([]);
+  });
+
+  it("loses its warning when it syncs again, before the pass ends", async () => {
+    const pair = pairOf("gone");
+    expect((await syncOnce([pair])).issues).toEqual([goneIssue]);
+    const sync = vi
+      .spyOn(pairSync, "syncPair")
+      .mockImplementation(async ({ scanned }) => {
+        scanned(null);
+        expect(engine.status().issues).toEqual([goneIssue]);
+        scanned({ entries: [], excluded: [] });
+        expect(engine.status().issues).toEqual([]);
+        return { issues: [], hold: null, pullAgain: false, retrySoon: false };
+      });
+    await engine.syncNow();
+    expect(logged).toEqual([]);
+    expect(sync).toHaveBeenCalled();
+    expect(engine.status().state).toBe("idle");
+  });
+});
+
 describe("what the engine says when a pass fails", () => {
   it.each(cases)("when %s", async (_name, reply, state) => {
     replies = { ...replies, ...reply };
