@@ -300,6 +300,7 @@ export const startClearTrash = async (
           await filesService.listTrashFolders({ ...actor, locked }),
         ),
       },
+      handOffToWorker: true,
     },
     { allowInProgress: true },
   );

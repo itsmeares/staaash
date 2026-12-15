@@ -2,6 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getPrisma } from "@staaash/db/client";
+import {
+  claimStorageMutation,
+  prepareStorageMutationParent,
+} from "@staaash/db/storage-mutations";
 import { beforeAll, expect, it } from "vite-plus/test";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { getStoragePath, getStorageRoot } from "../storage";
@@ -122,6 +126,21 @@ it("empties the trash in the worker and reports progress", async () => {
   await expect(startClearTrash(actor, randomUUID())).resolves.not.toMatchObject(
     { operationId: started.operationId },
   );
+});
+
+it("leaves Empty trash to the request that runs it itself", async () => {
+  const { id } = await createOwner();
+  const { mutation } = await prepareStorageMutationParent({
+    kind: "clear_trash",
+    ownerUserId: id,
+    idempotencyKey: randomUUID(),
+    requestHash: randomUUID(),
+    intentJson: { version: 1, orderedItems: [] },
+  });
+  await runWorkerTrashLane();
+  await expect(
+    claimStorageMutation({ id: mutation.id, leaseOwner: "request" }),
+  ).resolves.toMatchObject({ status: "running" });
 });
 
 it("counts finished items while the run is under way", () => {
