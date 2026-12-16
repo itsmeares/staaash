@@ -100,13 +100,34 @@ const ago = (at: number) => {
   return hours < 24 ? `${hours} hr ago` : `${Math.floor(hours / 24)} d ago`;
 };
 
+const stopFolder = async (pairId: string, folder: string) => {
+  const error = await desktop
+    .editPair(pairId, { remove: true })
+    .then((result) => result.error, why);
+  toastManager.add(
+    error
+      ? {
+          type: "error",
+          title: `Couldn't stop syncing ${folder}`,
+          description: error,
+        }
+      : {
+          type: "success",
+          title: `Stopped syncing ${folder}`,
+          description: "Your files are still on this computer.",
+        },
+  );
+};
+
 // Each kind of problem offers its own way out.
 // fallow-ignore-next-line complexity
 function IssueRow({
   issue,
+  folder,
   onNavigate,
 }: {
   issue: Issue;
+  folder: string;
   onNavigate: (page: Page) => void;
 }) {
   const emptied = issue.kind === "folder-emptied";
@@ -145,8 +166,8 @@ function IssueRow({
             Delete them
           </Button>
         </div>
-      ) : issue.kind === "quota" ? (
-        <div className="ps-6.5">
+      ) : issue.kind === "quota" || issue.kind === "server-folder-gone" ? (
+        <div className="flex gap-2 ps-6.5">
           <Button
             size="xs"
             variant="outline"
@@ -154,6 +175,15 @@ function IssueRow({
           >
             Open drive
           </Button>
+          {issue.kind === "server-folder-gone" ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => void stopFolder(issue.pairId, folder)}
+            >
+              Stop syncing
+            </Button>
+          ) : null}
         </div>
       ) : issue.kind === "error" ? null : (
         <div className="ps-6.5">
@@ -1306,6 +1336,7 @@ export function ActivityPage({
             ))}
             {cards.map((issue) => (
               <IssueRow
+                folder={folderOf(issue.pairId)}
                 issue={issue}
                 key={`${issue.pairId}:${issue.kind}:${issue.rel}`}
                 onNavigate={onNavigate}
