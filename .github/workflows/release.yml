@@ -87,6 +87,10 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: node scripts/release/index.mjs prepare-version
 
+      # CI checks the format of the release commit too.
+      - name: Format changelog entry
+        run: pnpm exec vp fmt CHANGELOG.md
+
       - name: Reject existing release tag
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}

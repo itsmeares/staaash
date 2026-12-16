@@ -2,7 +2,7 @@
 
 See linked GitHub release notes for full details.
 
-## [2.2.1](https://github.com/itsmeares/staaash/releases/tag/v2.2.1) - 2026-12-16
+## [2.2.2](https://github.com/itsmeares/staaash/releases/tag/v2.2.2) - 2026-12-16
 
 ### ⚠️ Upgrade notes
 
@@ -10,12 +10,12 @@ See linked GitHub release notes for full details.
 
 ### 🐛 Bug fixes
 
-- *(desktop)* Clear and solve the removed folder warning (#787) by @itsmeares
-- *(docker)* Leave the website out of the server image (#789) by @itsmeares
+- _(desktop)_ Clear and solve the removed folder warning (#787) by @itsmeares
+- _(docker)_ Leave the website out of the server image (#789) by @itsmeares
 
 ### 🔒 Security
 
-- *(auth)* Keep the return link after sign-in inside Staaash (#790) by @itsmeares
+- _(auth)_ Keep the return link after sign-in inside Staaash (#790) by @itsmeares
 
 ## [2.2.0](https://github.com/itsmeares/staaash/releases/tag/v2.2.0) - 2026-12-15
 
