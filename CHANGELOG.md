@@ -2,6 +2,21 @@
 
 See linked GitHub release notes for full details.
 
+## [2.2.1](https://github.com/itsmeares/staaash/releases/tag/v2.2.1) - 2026-12-16
+
+### ⚠️ Upgrade notes
+
+- This release fixes a security issue. Update soon.
+
+### 🐛 Bug fixes
+
+- *(desktop)* Clear and solve the removed folder warning (#787) by @itsmeares
+- *(docker)* Leave the website out of the server image (#789) by @itsmeares
+
+### 🔒 Security
+
+- *(auth)* Keep the return link after sign-in inside Staaash (#790) by @itsmeares
+
 ## [2.2.0](https://github.com/itsmeares/staaash/releases/tag/v2.2.0) - 2026-12-15
 
 Staaash 2.2 adds a Locked folder, file versions, text editing in the browser and upload-only links. It also opens drive files in your desktop programs, lets the owner turn off or delete accounts, and previews RAW photos and 3D models.
