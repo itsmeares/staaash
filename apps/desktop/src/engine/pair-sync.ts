@@ -419,7 +419,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
     issue(
       "",
       "server-folder-gone",
-      `${pair.remoteLabel} was removed from the server. Restore it there, or remove this folder in Settings.`,
+      `${pair.remoteLabel} was removed from the server, so it isn't syncing. Restore it in your drive, or stop syncing it.`,
       "scan",
     );
     return { issues, hold: null, pullAgain, retrySoon: false };

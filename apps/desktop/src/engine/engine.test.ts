@@ -54,6 +54,7 @@ let logged: { stage: string; error: unknown }[];
 let emitted: EngineStatus[];
 let cancelled: string[];
 let onCancel: (() => void) | null;
+let onServer: Set<string>;
 let inLocked: Set<string>;
 let askedLocked: string[][];
 
@@ -345,6 +346,7 @@ beforeEach(async () => {
   emitted = [];
   cancelled = [];
   onCancel = null;
+  onServer = new Set(["root-a", "root-b"]);
   inLocked = new Set();
   askedLocked = [];
   server = createServer((request, response) => {
@@ -372,7 +374,7 @@ beforeEach(async () => {
     if (pathname === "/api/sync/events" && replies.events)
       return replies.events(response);
     if (pathname === "/api/sync/snapshot") {
-      if (searchParams.get("folderId") === "root-gone")
+      if (!onServer.has(searchParams.get("folderId") ?? ""))
         return json(404, {})(response);
       const items =
         searchParams.get("folderId") === "root-b" ? [docsFolder] : [];
@@ -668,34 +670,86 @@ describe("resolved operation issues", () => {
   );
 });
 
-describe("a folder removed from the server", () => {
+describe("a folder that stopped syncing", () => {
   beforeEach(() => {
     vi.spyOn(engine, "request").mockImplementation(() => {});
   });
-  const goneIssue = expect.objectContaining({ kind: "server-folder-gone" });
+  const issueOf = (kind: Issue["kind"]) => expect.objectContaining({ kind });
 
-  it("takes its warning along when the person removes it", async () => {
-    const gone = pairOf("gone");
-    expect((await syncOnce([gone])).issues).toEqual([goneIssue]);
-    expect((await syncOnce([pairOf("a")])).issues).toEqual([]);
+  /** Starts a pass that stays in the first folder until `finish` is called. */
+  const longPass = async () => {
+    let started!: () => void;
+    let finish!: () => void;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    vi.spyOn(pairSync, "syncPair").mockImplementation(async () => {
+      started();
+      await held;
+      return NOTHING_TO_DO;
+    });
+    const pass = engine.syncNow();
+    await running;
+    return { pass, finish };
+  };
+
+  it("takes its warning along when removed, while another folder syncs", async () => {
+    const [a, gone] = [pairOf("a"), pairOf("gone")];
+    expect((await syncOnce([a, gone])).issues).toEqual([
+      issueOf("server-folder-gone"),
+    ]);
+    const { pass, finish } = await longPass();
+    const removed = engine.configure(configOf([a]));
+    await vi.waitFor(() => expect(emitted.at(-1)?.issues).toEqual([]));
+    finish();
+    await Promise.all([pass, removed]);
+    expect(engine.status().issues).toEqual([]);
   });
 
-  it("loses its warning when it syncs again, before the pass ends", async () => {
-    const pair = pairOf("gone");
-    expect((await syncOnce([pair])).issues).toEqual([goneIssue]);
-    const sync = vi
-      .spyOn(pairSync, "syncPair")
-      .mockImplementation(async ({ scanned }) => {
-        scanned(null);
-        expect(engine.status().issues).toEqual([goneIssue]);
-        scanned({ entries: [], excluded: [] });
-        expect(engine.status().issues).toEqual([]);
-        return { issues: [], hold: null, pullAgain: false, retrySoon: false };
+  it("loses its warning once back, before the folders ahead of it finish", async () => {
+    const [a, gone, unplugged] = [pairOf("a"), pairOf("gone"), pairOf("b")];
+    rmSync(unplugged.localPath, { recursive: true });
+    expect((await syncOnce([a, gone, unplugged])).issues).toEqual([
+      issueOf("server-folder-gone"),
+      issueOf("folder-missing"),
+    ]);
+    onServer.add("root-gone");
+    mkdirSync(unplugged.localPath);
+    const { pass, finish } = await longPass();
+    expect(engine.status().issues).toEqual([]);
+    finish();
+    await pass;
+  });
+
+  it.each([
+    ["the trash", { kind: "trashed" }, { kind: "restored" }],
+    ["Locked", { kind: "deleted", reason: "locked" }, { kind: "moved" }],
+  ])("syncs again after coming back from %s", async (_place, out, back) => {
+    const feed = (change: object, cursor: string) =>
+      json(200, {
+        changes: [
+          {
+            itemId: "root-a",
+            itemType: "folder",
+            parentId: "files",
+            name: "a",
+            storageRevision: 1,
+            ...change,
+          },
+        ],
+        cursor,
+        hasMore: false,
       });
+    await syncOnce([pairOf("a")]);
+    replies.changes = feed(out, "2");
     await engine.syncNow();
-    expect(logged).toEqual([]);
-    expect(sync).toHaveBeenCalled();
-    expect(engine.status().state).toBe("idle");
+    expect(engine.status().issues).toEqual([issueOf("server-folder-gone")]);
+    replies.changes = feed(back, "3");
+    await engine.syncNow();
+    expect(engine.status().issues).toEqual([]);
   });
 });
 

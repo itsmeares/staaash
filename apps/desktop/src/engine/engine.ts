@@ -215,6 +215,7 @@ export class SyncEngine {
     this.issues = this.issues.filter((issue) =>
       config.pairs.some((pair) => pair.id === issue.pairId),
     );
+    this.emitStatus();
     // Pausing, or changing the folder being synced, ends its running
     // transfers too. A big upload would otherwise carry on until it finished.
     // Skipping files that are not moving only takes them out of the line.
@@ -751,7 +752,8 @@ export class SyncEngine {
             (change.kind === "trashed" || change.kind === "deleted")
           ) {
             this.store.setMeta(`gone:${pairId}`, "1");
-          } else if (pairId && change.kind === "restored") {
+          } else if (pairId && this.store.getMeta(`gone:${pairId}`)) {
+            // Back from the trash, or from Locked, which reads as a move.
             this.store.setMeta(`ready:${pairId}`, null);
           }
           if (change.kind === "deleted" && change.reason === "locked") {
@@ -840,6 +842,19 @@ export class SyncEngine {
     try {
       await this.pull();
       if (this.config !== config) return;
+      // A folder that is back loses its warning now; the pass can take hours.
+      for (const pair of config.pairs) {
+        const serverBack = !this.store.getMeta(`gone:${pair.id}`);
+        const computerBack = existsSync(pair.localPath);
+        this.issues = this.issues.filter(
+          (issue) =>
+            issue.pairId !== pair.id ||
+            !(
+              (serverBack && issue.kind === "server-folder-gone") ||
+              (computerBack && issue.kind === "folder-missing")
+            ),
+        );
+      }
       // Asked every pass: a restarted server may store files on another disk.
       const { windowsNamesOnly = true } = await fetchVersion(
         config.serverUrl,
@@ -905,16 +920,7 @@ export class SyncEngine {
               syncing.pass = pass;
             },
             scanned: (scan) => {
-              if (!live()) return;
-              // Both sides are back; the rest of the pass can take hours.
-              if (scan)
-                this.issues = this.issues.filter(
-                  (issue) =>
-                    issue.pairId !== pair.id ||
-                    (issue.kind !== "folder-missing" &&
-                      issue.kind !== "server-folder-gone"),
-                );
-              if (pair.opened) return;
+              if (!live() || pair.opened) return;
               const result = folderSizes(
                 this.tree,
                 syncing.pair,
