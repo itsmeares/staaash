@@ -246,6 +246,8 @@ export const renderReleaseNotes = ({
       "<!-- Feature release: add ## 🌟 Highlights here, one line per big feature: - **Title.** What it does. -->",
       "",
     );
+  // GitHub's release list cuts long notes, so downloads go above the change lists.
+  out.push(...downloads({ repository, tag, hasDesktop, hasWindowsServer }), "");
   for (const { kind, title, lines } of sections) {
     const folded =
       ALWAYS_FOLDED.has(kind) ||
@@ -275,7 +277,6 @@ export const renderReleaseNotes = ({
         .join(" · "),
       "",
     );
-  out.push(...downloads({ repository, tag, hasDesktop, hasWindowsServer }), "");
   const people = [
     ...new Set(
       changes
