@@ -8,6 +8,9 @@ node_modules/
 # The desktop app ships as its own installers, not in the server image
 apps/desktop/
 
+# The website deploys on its own, not in the server image
+apps/site/
+
 # Git
 .git/
 .gitignore
