@@ -6,7 +6,7 @@ import { z } from "zod";
 import { startPath } from "@/lib/start-page";
 import { SignIn } from "@/components/public/entry-experience";
 import { FirstRun } from "@/components/public/first-run";
-import { getSafeLocalPath } from "@/src/auth-ui";
+import { getSafeLocalPath } from "@/lib/local-path";
 import { entryQuery } from "@/src/queries";
 
 function EntryPage() {

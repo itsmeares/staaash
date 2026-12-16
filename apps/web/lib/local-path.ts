@@ -11,7 +11,8 @@ export const getSafeLocalPath = (value: string | undefined) => {
   } catch {
     return undefined; // "//[" has no valid host, so the browser can't open it either
   }
-  return url.origin === HERE
+  // "/.//host" is a page here, but parsing drops the dot and "//host" is not.
+  return url.origin === HERE && !url.pathname.startsWith("//")
     ? `${url.pathname}${url.search}${url.hash}`
     : undefined;
 };
