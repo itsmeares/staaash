@@ -1,10 +1,20 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { createServer, type Server } from "node:http";
 
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
-import type { OidcEnv } from "@/lib/env";
+import { env, type OidcEnv } from "@/lib/env";
 import { finishOidc, startOidc } from "@/server/auth/oidc";
+import { authService } from "@/server/auth/service";
+import { app } from "@/server/http/app";
 
 const SECRET = "test-auth-secret";
 
@@ -139,6 +149,7 @@ beforeAll(async () => {
   };
 });
 
+afterEach(() => vi.restoreAllMocks());
 afterAll(() => provider.close());
 
 /** Off to the provider and back: the query string it sends to the callback. */
@@ -180,6 +191,33 @@ describe("single sign-on trip", () => {
       groups: ["family"],
     });
     expect(flow.next).toBe("/auth/device?port=4000");
+  });
+
+  it("lands on this site whatever return link it started with", async () => {
+    vi.spyOn(env, "oidc", "get").mockReturnValue(oidc);
+    vi.spyOn(authService, "signInWithOidc").mockResolvedValue({
+      sessionToken: "session-token",
+      session: { expiresAt: new Date(), user: { preferences: null } },
+    } as Awaited<ReturnType<typeof authService.signInWithOidc>>);
+    const headers = { host: "drive.example.com" };
+
+    for (const [next, landsOn] of [
+      ["/files/f/abc?view=grid", "/files/f/abc?view=grid"],
+      ["//example.invalid/x", "/"],
+      ["/\t/example.invalid/x", "/"],
+      ["/.//example.invalid/x", "/"],
+    ] as const) {
+      const away = await app.request(
+        `${oidc.startUrl}?next=${encodeURIComponent(next)}`,
+        { headers },
+      );
+      const search = await signInAtProvider(away.headers.get("location")!);
+      const cookie = away.headers.getSetCookie()[0]!.split(";")[0]!;
+      const back = await app.request(`${oidc.callbackUrl}${search}`, {
+        headers: { ...headers, cookie },
+      });
+      expect(back.headers.get("location"), JSON.stringify(next)).toBe(landsOn);
+    }
   });
 
   it("remembers whose Forgot PIN the trip is for", async () => {

@@ -7,6 +7,7 @@ import { deleteCookie, getCookie } from "hono/cookie";
 import { validator } from "hono/validator";
 
 import { env } from "@/lib/env";
+import { getSafeLocalPath } from "@/lib/local-path";
 import { getAuthSecret } from "@/server/auth/crypto";
 import { getRequestSession } from "@/server/auth/guards";
 import {
@@ -265,10 +266,6 @@ const DeviceApproveBody = z.object({
   deviceName: z.string().trim().min(1).max(80),
 });
 
-/** Only a redirect back into this app counts; anything else goes home. */
-const localPath = (value: string | undefined) =>
-  value?.startsWith("/") && !/^\/[/\\]/.test(value) ? value : "/";
-
 const knownBrowser = (c: Context) =>
   readKnownBrowser(getCookie(c, KNOWN_BROWSER_COOKIE_NAME));
 
@@ -509,7 +506,7 @@ export const authRoutes = router()
   // Browser redirects for single sign-on, not JSON, so they stay out of
   // openapi.json. An invite link from the owner starts here too.
   .get("/api/auth/oidc/start", async (c) => {
-    const next = c.req.query("next") ? localPath(c.req.query("next")) : null;
+    const next = getSafeLocalPath(c.req.query("next")) ?? null;
     return goToProvider(c, {
       next,
       connectUserId: null,
@@ -589,7 +586,7 @@ export const authRoutes = router()
     } catch (error) {
       return failedOidc(c, "/", error, flow.next);
     }
-    return c.redirect(localPath(flow.next ?? undefined), 303);
+    return c.redirect(getSafeLocalPath(flow.next ?? undefined) ?? "/", 303);
   })
   // Settings' Disconnect. Only while a password still lets them back in.
   .post("/api/user/oidc/disconnect", requireUser, async (c) => {
@@ -606,5 +603,5 @@ export const authRoutes = router()
     ).catch(() => null);
     if (!result) return c.redirect("/", 303);
     setSignedInCookies(c, result);
-    return c.redirect(localPath(c.req.query("next")), 303);
+    return c.redirect(getSafeLocalPath(c.req.query("next")) ?? "/", 303);
   });

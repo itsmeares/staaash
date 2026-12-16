@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { getSafeLocalPath } from "@/src/auth-ui";
+import { getSafeLocalPath } from "@/lib/local-path";
 
 it("keeps a sign-in return link on this site, the way a browser reads it", () => {
   expect(getSafeLocalPath("/files/f/abc?view=grid#top")).toBe(
@@ -19,6 +19,10 @@ it("keeps a sign-in return link on this site, the way a browser reads it", () =>
     "/\t/example.invalid",
     "/\n/example.invalid",
     "/\r\\example.invalid",
+    // These lose their dots and come out as "//example.invalid".
+    "/.//example.invalid",
+    "/%2e//example.invalid",
+    "/files/..//example.invalid",
     "javascript:alert(1)",
     "//[",
     "/\\[",
