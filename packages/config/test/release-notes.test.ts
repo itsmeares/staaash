@@ -182,6 +182,25 @@ describe("release notes", () => {
     );
   });
 
+  it("puts downloads above the change lists, which GitHub's release list may cut", () => {
+    const changes = [change("feat: add a thing"), change("fix: fix a thing")];
+    const stable = notes(changes);
+    const candidate = notes(changes, { prerelease: true });
+
+    expect(stable.indexOf("🌟 Highlights")).toBeLessThan(
+      stable.indexOf("## 📥 Downloads"),
+    );
+    expect(stable.indexOf("## 📥 Downloads")).toBeLessThan(
+      stable.indexOf("## ✨ New features"),
+    );
+    expect(candidate.indexOf("## ⚠️ Upgrade notes")).toBeLessThan(
+      candidate.indexOf("## 📥 Downloads"),
+    );
+    expect(candidate.indexOf("## 📥 Downloads")).toBeLessThan(
+      candidate.indexOf("## ✨ New features"),
+    );
+  });
+
   it("lists the release candidates of a stable release", () => {
     const body = renderReleaseNotes({
       repository: REPOSITORY,

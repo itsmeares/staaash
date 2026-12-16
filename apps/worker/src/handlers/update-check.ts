@@ -60,6 +60,8 @@ const PROVENANCE_START = "<!-- staaash:release-provenance:start -->";
 const PROVENANCE_END = /<!-- staaash:release-provenance:end -->/;
 const DETAILS_END = /^\s*<\/details>\s*$/i;
 const COMMENT_END = /--!?>/;
+// Download tables are for GitHub readers; the dialog links to the release.
+const DOWNLOADS = /^## .*Downloads\s*$/u;
 
 /** A line outside code blocks, and the line that ends a block to drop. */
 const cleanProseLine = (line: string): { lines: string[]; until?: RegExp } => {
@@ -85,6 +87,7 @@ const cleanProseLine = (line: string): { lines: string[]; until?: RegExp } => {
 const cleanReleaseNotes = (body: string) => {
   let fence: string | undefined;
   let until: RegExp | undefined;
+  let downloads = false;
   return (
     body
       .replace(/\r\n/g, "\n")
@@ -98,6 +101,10 @@ const cleanReleaseNotes = (body: string) => {
           if (closesFence(line, fence)) fence = undefined;
           return [line];
         }
+        if (downloads && (line.trim() === "" || line.startsWith("|")))
+          return [];
+        downloads = DOWNLOADS.test(line);
+        if (downloads) return [];
         fence = openingFence(line);
         if (fence) return [line];
         const cleaned = cleanProseLine(line);
