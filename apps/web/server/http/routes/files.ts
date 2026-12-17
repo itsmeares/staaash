@@ -82,6 +82,7 @@ import {
 import { respondWithPrivateFile } from "@/server/media/private-file-route";
 import {
   recordFileAccessBestEffort,
+  recordFilesAccessBestEffort,
   recordFolderAccessBestEffort,
 } from "@/server/retrieval/recent-tracking";
 import { retrievalService } from "@/server/retrieval/service";
@@ -1603,15 +1604,11 @@ export const filesRoutes = router()
       signal: c.req.raw.signal,
       idempotencyKey: c.var.idempotencyKey,
     });
-    await Promise.all(
-      result.uploadedFiles.map((file) =>
-        recordFileAccessBestEffort({
-          ...actor,
-          fileId: file.id,
-          action: "uploaded",
-        }),
-      ),
-    );
+    await recordFilesAccessBestEffort({
+      ...actor,
+      files: result.uploadedFiles,
+      action: "uploaded",
+    });
     if (result.conflicts.length > 0) {
       return c.json(
         {

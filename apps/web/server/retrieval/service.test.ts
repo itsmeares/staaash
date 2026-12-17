@@ -274,6 +274,11 @@ const createMemoryRepository = () => {
       });
     },
 
+    async upsertRecentFiles({ fileIds, ...rest }) {
+      for (const fileId of fileIds)
+        await this.upsertRecentFile({ ...rest, fileId });
+    },
+
     async upsertRecentFolder({
       userId,
       folderId,

@@ -1,4 +1,4 @@
-import type { FilesActor } from "@/server/files/types";
+import type { FileSummary, FilesActor } from "@/server/files/types";
 
 import { retrievalService } from "./service";
 import type { RecentAction } from "./types";
@@ -32,6 +32,22 @@ export const recordFileAccessBestEffort = async ({
       targetKind: "file",
       targetId: fileId,
       actorUserId,
+      error,
+    });
+  }
+};
+
+export const recordFilesAccessBestEffort = async (
+  input: FilesActor & { files: FileSummary[]; action: RecentAction },
+): Promise<void> => {
+  try {
+    await retrievalService.recordFilesAccess(input);
+  } catch (error) {
+    console.error("recent-tracking: failed to record file access", {
+      action: input.action,
+      targetKind: "file",
+      fileCount: input.files.length,
+      actorUserId: input.actorUserId,
       error,
     });
   }

@@ -590,6 +590,9 @@ const uploadRequestHash = (
 
 /** At most this many new files commit as one upload_create mutation. */
 const UPLOAD_CREATE_GROUP_LIMIT = 100;
+// Each staged file waits on its own disk flushes; staging several at once
+// lets those flushes overlap.
+const STAGE_AT_ONCE = 8;
 const FOLDER_CREATE_GROUP_LIMIT = 100;
 
 /**
@@ -6470,18 +6473,34 @@ export const createFilesService = ({
       const replayKeys = itemIdempotencyKeys.filter(
         (key): key is string => key !== undefined,
       );
-      if (!repo && replayKeys.length > 0) {
+      if (!repo) {
         try {
-          for (const [itemOrdinal, item] of items.entries()) {
-            preStagedUploads.set(
-              itemOrdinal,
-              await stageUpload(
-                { ...item, originalName: normalizedNames[itemOrdinal]! },
-                uploadDeadline,
-              ),
+          for (let at = 0; at < items.length; at += STAGE_AT_ONCE) {
+            const outcomes = await Promise.allSettled(
+              items
+                .slice(at, at + STAGE_AT_ONCE)
+                .map((item, offset) =>
+                  stageUpload(
+                    { ...item, originalName: normalizedNames[at + offset]! },
+                    uploadDeadline,
+                  ),
+                ),
             );
+            const failed = outcomes.find(
+              (outcome): outcome is PromiseRejectedResult =>
+                outcome.status === "rejected",
+            );
+            outcomes.forEach((outcome, offset) => {
+              if (outcome.status === "fulfilled") {
+                preStagedUploads.set(at + offset, outcome.value);
+              }
+            });
+            if (failed) throw failed.reason;
           }
-          const findPrior = await findUploadReplays(actorUserId, replayKeys);
+          const findPrior =
+            replayKeys.length > 0
+              ? await findUploadReplays(actorUserId, replayKeys)
+              : () => undefined;
           for (const [itemOrdinal, item] of items.entries()) {
             const key = itemIdempotencyKeys[itemOrdinal];
             const prior = key ? findPrior(key) : undefined;

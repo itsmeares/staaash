@@ -159,6 +159,24 @@ const createPrismaRetrievalRepository = ({
       });
     },
 
+    async upsertRecentFiles({ userId, fileIds, lastInteractedAt, lastAction }) {
+      const client = getClient();
+      // Update the rows that exist first, so new rows are not touched twice.
+      await client.recentFile.updateMany({
+        where: { userId, fileId: { in: fileIds } },
+        data: { lastInteractedAt, lastAction },
+      });
+      await client.recentFile.createMany({
+        data: fileIds.map((fileId) => ({
+          userId,
+          fileId,
+          lastInteractedAt,
+          lastAction,
+        })),
+        skipDuplicates: true,
+      });
+    },
+
     async upsertRecentFolder({
       userId,
       folderId,

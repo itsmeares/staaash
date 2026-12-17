@@ -100,6 +100,12 @@ export type RetrievalRepository = {
     lastInteractedAt: Date;
     lastAction: RecentAction;
   }): Promise<void>;
+  upsertRecentFiles(params: {
+    userId: string;
+    fileIds: string[];
+    lastInteractedAt: Date;
+    lastAction: RecentAction;
+  }): Promise<void>;
   upsertRecentFolder(params: {
     userId: string;
     folderId: string;

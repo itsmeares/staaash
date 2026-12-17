@@ -292,6 +292,27 @@ export const createRetrievalService = ({
       });
     },
 
+    /** One write for a whole upload group. */
+    async recordFilesAccess({
+      actorUserId,
+      actorRole,
+      files,
+      action,
+    }: FilesActor & { files: FileSummary[]; action: RecentAction }) {
+      // Locked keeps no history, so Recent never names what is inside.
+      const fileIds = files
+        .filter((file) => !file.locked)
+        .map((file) => assertFileAccess({ actorUserId, actorRole }, file).id);
+      if (fileIds.length === 0) return;
+      const activeRepo = await resolveRepo();
+      await activeRepo.upsertRecentFiles({
+        userId: actorUserId,
+        fileIds,
+        lastInteractedAt: now(),
+        lastAction: action,
+      });
+    },
+
     async recordFolderAccess({
       actorUserId,
       actorRole,
