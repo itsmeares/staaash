@@ -69,6 +69,10 @@ export type RecentRetrievalItem = RetrievalItem & {
 export type RetrievalRepository = {
   findFolderById(folderId: string): Promise<FolderSummary | null>;
   findFileById(fileId: string): Promise<FileSummary | null>;
+  listFilesByIds(
+    ownerUserId: string,
+    fileIds: string[],
+  ): Promise<FileSummary[]>;
   upsertFileFavorite(params: {
     userId: string;
     fileId: string;

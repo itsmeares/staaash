@@ -1606,7 +1606,7 @@ export const filesRoutes = router()
     });
     await recordFilesAccessBestEffort({
       ...actor,
-      files: result.uploadedFiles,
+      fileIds: result.uploadedFiles.map((file) => file.id),
       action: "uploaded",
     });
     if (result.conflicts.length > 0) {

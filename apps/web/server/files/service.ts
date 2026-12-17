@@ -6473,34 +6473,44 @@ export const createFilesService = ({
       const replayKeys = itemIdempotencyKeys.filter(
         (key): key is string => key !== undefined,
       );
-      if (!repo) {
+      // Staged side by side, the files' disk flushes overlap. Whatever
+      // staged before a failure stays in the map for the caller to clean up.
+      const stageItems = async (ordinals: number[]) => {
+        const outcomes = await Promise.allSettled(
+          ordinals.map((ordinal) =>
+            stageUpload(
+              { ...items[ordinal]!, originalName: normalizedNames[ordinal]! },
+              uploadDeadline,
+            ),
+          ),
+        );
+        outcomes.forEach((outcome, index) => {
+          if (outcome.status === "fulfilled") {
+            preStagedUploads.set(ordinals[index]!, outcome.value);
+          }
+        });
+        const failed = outcomes.find(
+          (outcome): outcome is PromiseRejectedResult =>
+            outcome.status === "rejected",
+        );
+        if (failed) throw failed.reason;
+      };
+      const releasePreStaged = () =>
+        Promise.all(
+          Array.from(preStagedUploads.values()).map((stagedFile) =>
+            cleanupStagedUpload(stagedFile.tmpPath),
+          ),
+        );
+      if (!repo && replayKeys.length > 0) {
         try {
           for (let at = 0; at < items.length; at += STAGE_AT_ONCE) {
-            const outcomes = await Promise.allSettled(
+            await stageItems(
               items
                 .slice(at, at + STAGE_AT_ONCE)
-                .map((item, offset) =>
-                  stageUpload(
-                    { ...item, originalName: normalizedNames[at + offset]! },
-                    uploadDeadline,
-                  ),
-                ),
+                .map((_item, offset) => at + offset),
             );
-            const failed = outcomes.find(
-              (outcome): outcome is PromiseRejectedResult =>
-                outcome.status === "rejected",
-            );
-            outcomes.forEach((outcome, offset) => {
-              if (outcome.status === "fulfilled") {
-                preStagedUploads.set(at + offset, outcome.value);
-              }
-            });
-            if (failed) throw failed.reason;
           }
-          const findPrior =
-            replayKeys.length > 0
-              ? await findUploadReplays(actorUserId, replayKeys)
-              : () => undefined;
+          const findPrior = await findUploadReplays(actorUserId, replayKeys);
           for (const [itemOrdinal, item] of items.entries()) {
             const key = itemIdempotencyKeys[itemOrdinal];
             const prior = key ? findPrior(key) : undefined;
@@ -6526,11 +6536,7 @@ export const createFilesService = ({
             await cleanupStagedUpload(stagedFile.tmpPath);
           }
         } catch (error) {
-          await Promise.all(
-            Array.from(preStagedUploads.values()).map((stagedFile) =>
-              cleanupStagedUpload(stagedFile.tmpPath),
-            ),
-          );
+          await releasePreStaged();
           throw error;
         }
         if (replayedUploads.size === items.length) {
@@ -6543,6 +6549,9 @@ export const createFilesService = ({
         }
       }
       let targetFolder: FolderSummary;
+      let activeRepo: Awaited<ReturnType<typeof resolveRepo>>;
+      let filesRoot: Awaited<ReturnType<typeof ensureFilesRoot>>;
+      let folderMap: Awaited<ReturnType<typeof readFolderMap>>;
       try {
         targetFolder = folderId
           ? await getActiveOwnedFolder({
@@ -6564,19 +6573,15 @@ export const createFilesService = ({
             ),
           );
         }
+        activeRepo = await resolveRepo();
+        filesRoot = await ensureFilesRoot(targetFolder.ownerUserId);
+        folderMap = await readFolderMap(targetFolder.ownerUserId, [
+          targetFolder.id,
+        ]);
       } catch (error) {
-        await Promise.all(
-          Array.from(preStagedUploads.values()).map((stagedFile) =>
-            cleanupStagedUpload(stagedFile.tmpPath),
-          ),
-        );
+        await releasePreStaged();
         throw error;
       }
-      const activeRepo = await resolveRepo();
-      const filesRoot = await ensureFilesRoot(targetFolder.ownerUserId);
-      const folderMap = await readFolderMap(targetFolder.ownerUserId, [
-        targetFolder.id,
-      ]);
       const targetFolderPath = getStoragePath(
         buildFolderStorageKey({
           folder: targetFolder,
@@ -6756,15 +6761,30 @@ export const createFilesService = ({
         if (replayedUploads.has(itemOrdinal)) continue;
         const itemIdempotencyKey = itemIdempotencyKeys[itemOrdinal];
         const normalizedName = normalizedNames[itemOrdinal]!;
-        const stagedFile =
-          preStagedUploads.get(itemOrdinal) ??
-          (await stageUpload(
-            {
-              ...item,
-              originalName: normalizedName,
-            },
-            uploadDeadline,
-          ));
+        if (!preStagedUploads.has(itemOrdinal)) {
+          // A few files ahead, so staging never holds many unsaved copies.
+          try {
+            await stageItems(
+              items
+                .slice(itemOrdinal, itemOrdinal + STAGE_AT_ONCE)
+                .map((_item, offset) => itemOrdinal + offset)
+                .filter(
+                  (ordinal) =>
+                    !replayedUploads.has(ordinal) &&
+                    !preStagedUploads.has(ordinal),
+                ),
+            );
+          } catch (error) {
+            await Promise.all(
+              [
+                ...preStagedUploads.values(),
+                ...pendingCreates.map((entry) => entry.stagedFile),
+              ].map((staged) => cleanupStagedUpload(staged.tmpPath)),
+            );
+            throw error;
+          }
+        }
+        const stagedFile = preStagedUploads.get(itemOrdinal)!;
         preStagedUploads.delete(itemOrdinal);
         stagedAnyUpload = true;
 

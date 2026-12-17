@@ -34,6 +34,10 @@ const createPrismaRetrievalRepository = ({
       return getFilesRepo().findFileById(fileId);
     },
 
+    listFilesByIds(ownerUserId, fileIds) {
+      return getFilesRepo().listFilesByIds(ownerUserId, fileIds);
+    },
+
     async upsertFileFavorite({ userId, fileId, createdAt }) {
       const client = getClient();
 

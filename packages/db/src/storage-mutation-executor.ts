@@ -1106,6 +1106,8 @@ const applyRename = async (
   );
   if (!sourceState.exists) {
     await validateExpectedNode(target, step, trustStats);
+    // The move may have landed just before a crash, ahead of its flush.
+    await syncDirectory(path.dirname(target));
     return;
   }
   try {
@@ -1591,43 +1593,74 @@ export const applyStorageMutationSteps = async ({
         applyFilesystemStep({ mutation, filesRoot, step, assertLease }),
       ),
     );
-    const applied = batch.filter(
-      (_step, index) => outcomes[index]!.status === "fulfilled",
-    );
+    await recordStepBatch({
+      mutationId: mutation.id,
+      leaseOwner,
+      leaseToken,
+      batch,
+      outcomes,
+      afterFilesystemStep,
+    });
+  }
+};
+
+/** Records which steps of a batch landed and which failed, then throws the failure. */
+const recordStepBatch = async ({
+  mutationId,
+  leaseOwner,
+  leaseToken,
+  batch,
+  outcomes,
+  afterFilesystemStep,
+}: {
+  mutationId: string;
+  leaseOwner: string;
+  leaseToken: bigint;
+  batch: StorageMutationStep[];
+  outcomes: PromiseSettledResult<void>[];
+  afterFilesystemStep?: (step: StorageMutationStep) => Promise<void>;
+}) => {
+  const applied = batch.filter(
+    (_step, index) => outcomes[index]!.status === "fulfilled",
+  );
+  const failures = outcomes.flatMap((outcome, index) =>
+    outcome.status === "rejected"
+      ? [{ step: batch[index]!, error: outcome.reason as unknown }]
+      : [],
+  );
+  // An outcome in doubt outranks one that a retry can fix, even when
+  // recording the rest of the batch fails.
+  const inDoubt = failures.find(
+    ({ error }) =>
+      error instanceof StorageMutationAmbiguityError ||
+      error instanceof StorageMutationIntentError ||
+      error instanceof StorageMutationFenceError,
+  );
+  try {
     for (const step of applied) await afterFilesystemStep?.(step);
     if (applied.length > 0) {
       await markStorageMutationStepsApplied({
-        mutationId: mutation.id,
+        mutationId,
         stepIds: applied.map((step) => step.id),
         leaseOwner,
         leaseToken,
       });
       for (const step of applied) step.status = "applied";
     }
-    const failures = outcomes.flatMap((outcome, index) =>
-      outcome.status === "rejected"
-        ? [{ step: batch[index]!, error: outcome.reason as unknown }]
-        : [],
-    );
     for (const { step, error } of failures) {
       await markStorageMutationStepFailed({
-        mutationId: mutation.id,
+        mutationId,
         stepId: step.id,
         leaseOwner,
         leaseToken,
         error: messageOf(error),
       });
     }
-    // An outcome in doubt outranks one that a retry can fix.
-    const failure =
-      failures.find(
-        ({ error }) =>
-          error instanceof StorageMutationAmbiguityError ||
-          error instanceof StorageMutationIntentError ||
-          error instanceof StorageMutationFenceError,
-      ) ?? failures[0];
-    if (failure) throw failure.error;
+  } catch (bookkeepingError) {
+    throw inDoubt?.error ?? bookkeepingError;
   }
+  const failure = inDoubt ?? failures[0];
+  if (failure) throw failure.error;
 };
 
 const messageOf = (error: unknown) =>
