@@ -117,3 +117,11 @@ export const takeRollingChecksum = async (
     ? null
     : entry.hash.digest("hex");
 };
+
+/** A cancelled upload stops reading its pieces and frees its state. */
+export const forgetRollingChecksum = (sessionId: string) => {
+  const entry = rolling.get(sessionId);
+  if (!entry) return;
+  entry.failed = true;
+  rolling.delete(sessionId);
+};

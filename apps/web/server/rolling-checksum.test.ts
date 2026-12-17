@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  forgetRollingChecksum,
   hashRecordedChunk,
   takeRollingChecksum,
 } from "@/server/uploads/rolling-checksum";
@@ -71,6 +72,16 @@ describe("checksums worked out while pieces arrive", () => {
     const { session } = await stagedUpload(2 * CHUNK);
     await unlink(session.tmpPath);
     for (const index of [0, 1]) hashRecordedChunk(session, index);
+
+    await expect(
+      takeRollingChecksum(session.id, session.totalSizeBytes),
+    ).resolves.toBeNull();
+  });
+
+  it("has no answer after the upload was cancelled", async () => {
+    const { session } = await stagedUpload(2 * CHUNK);
+    for (const index of [0, 1]) hashRecordedChunk(session, index);
+    forgetRollingChecksum(session.id);
 
     await expect(
       takeRollingChecksum(session.id, session.totalSizeBytes),

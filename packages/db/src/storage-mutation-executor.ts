@@ -192,8 +192,12 @@ const FINE_TIMESTAMP_FILESYSTEMS = new Set([
 ]);
 const FINE_TIMESTAMP_SETTLE_MS = 50;
 
-const settleMsFor = async (filePath: string) =>
+const settleMsFor = async (filePath: string, info: BigIntStats) =>
   process.platform === "linux" &&
+  // ext2, ext3, and ext4 with small inodes share ext4's type but keep whole
+  // seconds, so the file's own timestamps must show finer steps.
+  (info.mtimeNs % 1_000_000_000n !== 0n ||
+    info.ctimeNs % 1_000_000_000n !== 0n) &&
   FINE_TIMESTAMP_FILESYSTEMS.has((await statfs(filePath)).type)
     ? FINE_TIMESTAMP_SETTLE_MS
     : TREE_STAT_SETTLE_MS;
@@ -212,8 +216,8 @@ export const hashFileWithStat = async (
   filePath: string,
   hashedChecksum?: string,
 ) => {
-  const settleMs = await settleMsFor(filePath);
   let before = await lstat(filePath, { bigint: true });
+  const settleMs = await settleMsFor(filePath, before);
   // Rounded up: a wait cut short by part of a millisecond leaves it unsettled.
   const lastWriteMs = Number(
     ((before.mtimeNs > before.ctimeNs ? before.mtimeNs : before.ctimeNs) +
