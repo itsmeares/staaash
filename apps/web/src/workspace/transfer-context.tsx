@@ -19,10 +19,7 @@ import {
   type UploadConflictChoice,
 } from "@/components/upload-conflict-dialog";
 import { randomClientId } from "@/lib/client-id";
-import {
-  computeFileSha256,
-  createFileSha256Hasher,
-} from "@/lib/transfers/file-checksum";
+import { hashFileInBackground } from "@/lib/transfers/background-checksum";
 import { pollArchiveStatus } from "@/lib/transfers/archive-poll";
 import {
   fetchWithRetry,
@@ -398,7 +395,7 @@ const uploadResumableChunk = async ({
   startByte,
   endByte,
   totalSizeBytes,
-  buffer,
+  body,
   signal,
   onProgress,
 }: {
@@ -406,7 +403,7 @@ const uploadResumableChunk = async ({
   startByte: number;
   endByte: number;
   totalSizeBytes: number;
-  buffer: ArrayBuffer;
+  body: Blob;
   signal: AbortSignal;
   onProgress?: (loaded: number, total: number) => void;
 }): Promise<{ receivedBytes: number }> => {
@@ -417,7 +414,7 @@ const uploadResumableChunk = async ({
       "Content-Type": "application/octet-stream",
       "Content-Range": `bytes ${startByte}-${endByte - 1}/${totalSizeBytes}`,
     },
-    body: buffer,
+    body,
     signal,
     onProgress,
     retries: 3,
@@ -946,7 +943,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
                 : f,
             ),
           );
-          const selectedChecksum = await computeFileSha256(file, signal);
+          const selectedChecksum = await hashFileInBackground(file, signal);
           if (selectedChecksum !== stored.expectedChecksum) {
             localStorage.removeItem(sessionStorageKey);
             localStorage.removeItem(legacySessionStorageKey);
@@ -1065,22 +1062,19 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
                 : f,
             ),
           );
-          await computeFileSha256(file, signal);
+          await hashFileInBackground(file, signal);
         }
         const sessionStartBytes = receivedBytes;
         const uploadStartTime = Date.now();
 
         while (receivedBytes < file.size) {
           const chunkEnd = Math.min(receivedBytes + CHUNK_SIZE, file.size);
-          const buffer = await file
-            .slice(receivedBytes, chunkEnd)
-            .arrayBuffer();
           const data = await uploadResumableChunk({
             sessionId,
             startByte: receivedBytes,
             endByte: chunkEnd,
             totalSizeBytes: file.size,
-            buffer,
+            body: file.slice(receivedBytes, chunkEnd),
             signal,
           });
           receivedBytes = data.receivedBytes;
@@ -1168,7 +1162,9 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     };
 
     try {
-      const hasher = await createFileSha256Hasher();
+      const checksum = hashFileInBackground(file, pipelineController.signal);
+      // Awaited after the last piece; this only keeps an early failure quiet.
+      checksum.catch(() => undefined);
       for (
         let startByte = 0, chunkIndex = 0;
         startByte < file.size;
@@ -1177,12 +1173,9 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         if (signal.aborted) {
           throw new DOMException("Upload cancelled", "AbortError");
         }
+        if (completedIndexes.has(chunkIndex)) continue;
         await taskPool.waitForSlot();
         const endByte = Math.min(startByte + chunkSizeBytes, file.size);
-        const buffer = await file.slice(startByte, endByte).arrayBuffer();
-        hasher.update(new Uint8Array(buffer));
-
-        if (completedIndexes.has(chunkIndex)) continue;
 
         taskPool.start(async () => {
           try {
@@ -1191,7 +1184,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
               startByte,
               endByte,
               totalSizeBytes: file.size,
-              buffer,
+              body: file.slice(startByte, endByte),
               signal: pipelineController.signal,
               onProgress: (loaded) => {
                 inFlightChunkBytes.set(chunkIndex, loaded);
@@ -1200,7 +1193,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
             });
 
             inFlightChunkBytes.delete(chunkIndex);
-            acknowledgedBytes += buffer.byteLength;
+            acknowledgedBytes += endByte - startByte;
             publishParallelProgress();
           } catch (error) {
             inFlightChunkBytes.delete(chunkIndex);
@@ -1215,11 +1208,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         speed: 0,
         statusLabel: "Preparing checksum…",
       });
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-      if (signal.aborted) {
-        throw new DOMException("Upload cancelled", "AbortError");
-      }
-      const expectedChecksum = hasher.digest("hex");
+      const expectedChecksum = await checksum;
 
       updateUploadingFile(clientKey, { statusLabel: "Verifying upload…" });
       const data = await completeResumableUploadSession({

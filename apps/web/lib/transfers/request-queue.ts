@@ -5,8 +5,17 @@
 // short-lived downloads, surfacing as "NetworkError when attempting to fetch
 // resource." This module gates upload requests through a Lane (concurrency:
 // UPLOAD_CONCURRENCY) so a handful of slots stay free for everything else.
+// HTTP/2 and 3 carry every request on one connection without that cap, so
+// uploads there send more at once.
 
-const UPLOAD_CONCURRENCY = 3;
+const multiplexed = /^h[23]$/.test(
+  (
+    performance.getEntriesByType("navigation")[0] as
+      | PerformanceNavigationTiming
+      | undefined
+  )?.nextHopProtocol ?? "",
+);
+const UPLOAD_CONCURRENCY = multiplexed ? 6 : 3;
 const POLL_CONCURRENCY = 4;
 
 class Lane {

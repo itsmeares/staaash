@@ -1,6 +1,6 @@
 import { appPath } from "@/lib/app-path";
 import { randomClientId } from "@/lib/client-id";
-import { createFileSha256Hasher } from "@/lib/transfers/file-checksum";
+import { hashFileInBackground } from "@/lib/transfers/background-checksum";
 import {
   queuedFetch,
   queuedXhrUpload,
@@ -116,11 +116,11 @@ const sendChunks = async (
   chunkSize: number,
   { file, signal, onProgress }: Send,
 ) => {
-  const hasher = await createFileSha256Hasher();
+  const checksum = hashFileInBackground(file, signal);
+  // Awaited after the last piece; this only keeps an early failure quiet.
+  checksum.catch(() => undefined);
   for (let start = 0; start < file.size; start += chunkSize) {
     const end = Math.min(start + chunkSize, file.size);
-    const buffer = await file.slice(start, end).arrayBuffer();
-    hasher.update(new Uint8Array(buffer));
     const result = await queuedXhrUpload({
       url: appPath(sessionPath),
       method: "PATCH",
@@ -128,7 +128,7 @@ const sendChunks = async (
         "Content-Type": "application/octet-stream",
         "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
       },
-      body: buffer,
+      body: file.slice(start, end),
       signal,
       onProgress: (loaded) => onProgress(start + loaded),
       retries: 3,
@@ -145,7 +145,7 @@ const sendChunks = async (
     }
   }
   onProgress(file.size);
-  return hasher.digest("hex");
+  return checksum;
 };
 
 export const sendLinkFile = async ({
