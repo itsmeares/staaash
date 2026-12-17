@@ -6323,6 +6323,8 @@ export const createFilesService = ({
             folderIds: new Set([folder.id, ...descendants.map(({ id }) => id)]),
             includeDeleted: false,
           });
+          // The tree may have moved into Locked since the check above.
+          [...descendants, ...files].forEach(assertStaysHidden);
           return { kind: "folder" as const, folder, descendants, files };
         }),
       );
@@ -6416,10 +6418,9 @@ export const createFilesService = ({
         const filesByFolder = new Map<string, StoredFile[]>();
         for (const file of plan.files) {
           const folderId = copyIdOf(file.folderId!);
-          filesByFolder.set(folderId, [
-            ...(filesByFolder.get(folderId) ?? []),
-            file,
-          ]);
+          const group = filesByFolder.get(folderId) ?? [];
+          group.push(file);
+          filesByFolder.set(folderId, group);
         }
         for (const [folderId, files] of filesByFolder) {
           await copyFilesInto(folderId, files);

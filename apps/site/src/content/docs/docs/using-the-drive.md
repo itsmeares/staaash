@@ -25,7 +25,7 @@ To make a folder, click **New**, then **New folder**. **New text file** and **Ne
 Click the **⋯** button on an item, or right-click it, to see what you can do:
 
 - **Open**, **Download**, **Rename**, **Move…** and **Move to trash**.
-- **Copy** and **Copy to…**. A copy keeps the content, name and modified date, but not older versions, share links, favorites or folder colors. If the name is taken, the copy gets a number, like `notes (1).txt`. Coming in v2.3.0.
+- **Copy** and **Copy to…**. A copy keeps the name, and a copied file keeps its content and modified date. It does not keep older versions, share links, favorites or folder colors. If the name is taken, the copy gets a number, like `notes (1).txt`. Coming in v2.3.0.
 - **Edit** for a text file. See [Edit text files](#edit-text-files).
 - **Download as zip** for a folder.
 - **Color** to give a folder a color.

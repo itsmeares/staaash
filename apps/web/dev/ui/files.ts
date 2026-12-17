@@ -158,6 +158,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
         locked: folder.locked,
         favorite: false,
         pinned: false,
+        clientModifiedAt: file.clientModifiedAt ?? file.updatedAt,
         createdAt: now,
         updatedAt: now,
       };

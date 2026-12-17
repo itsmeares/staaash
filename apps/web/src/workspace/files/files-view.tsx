@@ -69,6 +69,7 @@ import { useListSelection } from "@/components/file-list/use-list-selection";
 import { useViewMode } from "@/components/file-list/use-view-mode";
 import { useTime } from "@/components/time-provider";
 import { randomClientId } from "@/lib/client-id";
+import { copyText } from "@/lib/clipboard";
 import { formatDateTime, formatRelativeTime } from "@/lib/time";
 import { DashboardPageContextMenu } from "@/src/dashboard-context-menu";
 import { submitStorageMutationPost } from "@/src/storage-mutation-submit";
@@ -1459,6 +1460,8 @@ export function FilesView({
       toast.error(
         error instanceof Error ? error.message : "The copy could not be made.",
       );
+      // A folder copy that failed partway still saved what it made.
+      void refresh();
     } finally {
       toastManager.close(toastId);
     }
@@ -2115,9 +2118,9 @@ export function FilesView({
       cut: () => holdItems(targets, false),
       copy: () => {
         const held = holdItems(targets, true);
-        void navigator.clipboard
-          ?.writeText(held.map((entry) => entry.name).join("\n"))
-          .catch(() => undefined);
+        void copyText(held.map((entry) => entry.name).join("\n")).catch(
+          () => undefined,
+        );
       },
       move: () => void pickAndMove(targets),
       copyTo: () => void pickAndCopy(targets),
