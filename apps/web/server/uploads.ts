@@ -1,13 +1,17 @@
 import { resolveUploadMimeType } from "@staaash/config/media-types";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { createWriteStream } from "node:fs";
+import { constants, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { z } from "zod";
 
-import { syncDirectory, syncFile } from "@staaash/db/storage-mutation-executor";
+import {
+  hashFileWithStat,
+  syncDirectory,
+  syncFile,
+} from "@staaash/db/storage-mutation-executor";
 
 import { getSystemSettings } from "@/server/settings";
 import { uploadSizeLimitError } from "@/server/uploads/admission";
@@ -20,7 +24,7 @@ import {
 
 export type UploadConflictStrategy = "fail" | "safeRename" | "replace";
 
-export type UploadManifestItem = {
+type UploadManifestItem = {
   clientKey: string;
   originalName: string;
   expectedChecksum?: string;
@@ -43,24 +47,30 @@ export type UploadRequestItem = UploadManifestItem & {
    * makes a new file there.
    */
   replaceOnly?: boolean;
+  /** Stage by copying this stored file on the server instead of reading `file`. */
+  copyOf?: string;
 };
 
-export type StagedUploadFile = UploadManifestItem & {
+type StagedUploadFile = UploadManifestItem & {
   uploadId: string;
   tmpPath: string;
   mimeType: string;
   sizeBytes: number;
   actualChecksum: string;
+  /** Lets the save step skip reading the staged file again. */
+  fileStat?: string | null;
 };
 
 type UploadErrorCode =
   | "CHECKSUM_MISMATCH"
+  | "COPY_SOURCE_MISMATCH"
   | "INVALID_UPLOAD_MANIFEST"
   | "UPLOAD_FILE_COUNT_MISMATCH"
   | "UPLOAD_TIMEOUT_EXCEEDED";
 
 const uploadErrorStatuses: Record<UploadErrorCode, number> = {
   CHECKSUM_MISMATCH: 400,
+  COPY_SOURCE_MISMATCH: 409,
   INVALID_UPLOAD_MANIFEST: 400,
   UPLOAD_FILE_COUNT_MISMATCH: 400,
   UPLOAD_TIMEOUT_EXCEEDED: 408,
@@ -69,6 +79,8 @@ const uploadErrorStatuses: Record<UploadErrorCode, number> = {
 const uploadErrorMessages: Record<UploadErrorCode, string> = {
   CHECKSUM_MISMATCH:
     "The uploaded file checksum did not match the expected SHA-256 value.",
+  COPY_SOURCE_MISMATCH:
+    "The original file no longer matches its saved checksum, so it was not copied.",
   INVALID_UPLOAD_MANIFEST: "The upload manifest is invalid.",
   UPLOAD_FILE_COUNT_MISMATCH:
     "The upload manifest does not match the submitted file count.",
@@ -159,12 +171,30 @@ export const stageUpload = async (
     conflictStrategy,
     clientModifiedAt,
     file,
+    copyOf,
   }: UploadRequestItem,
   deadline?: Date | number | null,
 ): Promise<StagedUploadFile> => {
   normalizeFileName(originalName);
   const uploadId = randomUUID();
   const tmpPath = getTmpUploadPath(uploadId);
+  const staged = {
+    uploadId,
+    clientKey,
+    originalName,
+    expectedChecksum,
+    conflictStrategy,
+    clientModifiedAt,
+    tmpPath,
+    mimeType: resolveUploadMimeType(file.type, originalName),
+  };
+  if (copyOf) {
+    await ensureTmpRoot();
+    return {
+      ...staged,
+      ...(await stageCopy(copyOf, tmpPath, expectedChecksum)),
+    };
+  }
   const hash = createHash("sha256");
   let sizeBytes = 0;
   const settings = await getSystemSettings();
@@ -234,18 +264,36 @@ export const stageUpload = async (
     throw error;
   }
 
-  return {
-    uploadId,
-    clientKey,
-    originalName,
-    expectedChecksum,
-    conflictStrategy,
-    clientModifiedAt,
-    tmpPath,
-    mimeType: resolveUploadMimeType(file.type, originalName),
-    sizeBytes,
-    actualChecksum,
-  };
+  return { ...staged, sizeBytes, actualChecksum };
+};
+
+/**
+ * The stored file is already within the limits, so a copy skips the size and
+ * time budget. Disks that can clone (XFS, Btrfs) finish at once.
+ */
+const stageCopy = async (
+  sourcePath: string,
+  tmpPath: string,
+  expectedChecksum: string | undefined,
+) => {
+  try {
+    await copyFile(
+      sourcePath,
+      tmpPath,
+      constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
+    );
+    const { size } = await stat(tmpPath);
+    const { checksum, fileStat } = await hashFileWithStat(tmpPath);
+    if (expectedChecksum && checksum !== expectedChecksum) {
+      throw new UploadError("COPY_SOURCE_MISMATCH");
+    }
+    await syncFile(tmpPath);
+    await syncDirectory(path.dirname(tmpPath));
+    return { sizeBytes: size, actualChecksum: checksum, fileStat };
+  } catch (error) {
+    await cleanupStagedUpload(tmpPath);
+    throw error;
+  }
 };
 
 export const commitStagedUpload = async (

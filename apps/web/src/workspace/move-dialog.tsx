@@ -36,19 +36,21 @@ type Request = {
   items: MoveRequestItem[];
   /** Picks among Locked's folders instead of Files. */
   locked: boolean;
+  /** Copies instead: the folder the items are in is a fine target. */
+  copy: boolean;
   resolve: (destination: Destination | null) => void;
 };
 
 let show: ((request: Request) => void) | null = null;
 
-/** Asks where to move items. Resolves with the folder, or null on Cancel. */
+/** Asks where to move or copy items. Resolves with the folder, or null on Cancel. */
 export function chooseMoveDestination(
   items: MoveRequestItem[],
-  { locked = false }: { locked?: boolean } = {},
+  { locked = false, copy = false }: { locked?: boolean; copy?: boolean } = {},
 ): Promise<Destination | null> {
   return new Promise((resolve) => {
     if (!show || items.length === 0) return resolve(null);
-    show({ items, locked, resolve });
+    show({ items, locked, copy, resolve });
   });
 }
 
@@ -161,14 +163,17 @@ function useFolderTree(here: string | null, locked: boolean) {
 function MovePicker({
   items,
   locked,
+  copy,
   onDone,
 }: {
   items: MoveRequestItem[];
   locked: boolean;
+  copy: boolean;
   onDone: (destination: Destination | null) => void;
 }) {
   const parents = [...new Set(items.map((item) => item.parentId ?? null))];
-  const here = parents.length === 1 ? (parents[0] ?? null) : null;
+  const here = parents.length === 1 && !copy ? (parents[0] ?? null) : null;
+  const verb = copy ? "Copy" : "Move";
   const movingIds = new Set(
     items.filter((item) => item.kind === "folder").map((item) => item.id),
   );
@@ -202,7 +207,7 @@ function MovePicker({
       disabled={blocked(folder.id)}
       icon={<ItemIcon item={{ kind: "folder", color: folder.color }} />}
       label={label ?? folder.name}
-      note={noteFor(folder.id, here, movingIds)}
+      note={noteFor(folder.id, here, movingIds, copy)}
       open={expanded.has(folder.id)}
       picked={picked === folder.id}
       tabStop={tabStop}
@@ -305,7 +310,7 @@ function MovePicker({
             )
           }
           label={<span className="font-medium">{tree.instanceName}</span>}
-          note={noteFor(root.id, here, movingIds)}
+          note={noteFor(root.id, here, movingIds, copy)}
           picked={picked === root.id}
           tabStop={!pickedShown}
           onPick={() => setPicked(root.id)}
@@ -320,8 +325,8 @@ function MovePicker({
       <DialogHeader>
         <DialogTitle>
           {items.length === 1
-            ? `Move "${items[0]?.name}"`
-            : `Move ${items.length} items`}
+            ? `${verb} "${items[0]?.name}"`
+            : `${verb} ${items.length} items`}
         </DialogTitle>
       </DialogHeader>
       <div className="grid min-h-0 gap-2 px-6 max-sm:px-4">
@@ -357,7 +362,7 @@ function MovePicker({
           disabled={!valid}
           onClick={() => picked && onDone({ id: picked, name: nameOf(picked) })}
         >
-          {valid && picked ? `Move to ${nameOf(picked)}` : "Move here"}
+          {valid && picked ? `${verb} to ${nameOf(picked)}` : `${verb} here`}
         </Button>
       </DialogFooter>
     </>
@@ -390,6 +395,7 @@ export function MoveHost() {
           <MovePicker
             items={request.items}
             locked={request.locked}
+            copy={request.copy}
             onDone={close}
           />
         </DialogPopup>

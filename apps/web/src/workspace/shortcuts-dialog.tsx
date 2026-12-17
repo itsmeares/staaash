@@ -41,6 +41,7 @@ const SHORTCUT_GROUPS: Array<{ label: string; rows: ShortcutRow[] }> = [
     rows: [
       { action: "Rename", keys: ["F2"] },
       { action: "Cut", keys: ["⌘", "X"] },
+      { action: "Copy", keys: ["⌘", "C"] },
       { action: "Paste here", keys: ["⌘", "V"] },
       { action: "Move to trash", keys: ["⌫"] },
     ],

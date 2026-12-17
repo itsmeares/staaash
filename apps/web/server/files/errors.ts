@@ -19,6 +19,7 @@ type FilesErrorCode =
   | "FILE_VERSION_DAMAGED"
   | "FILE_VERSION_FILE_IN_TRASH"
   | "FOLDER_ALREADY_ACTIVE"
+  | "FOLDER_COPY_CYCLE"
   | "FOLDER_MOVE_CYCLE"
   | "FOLDER_MOVE_NOOP"
   | "FOLDER_NAME_CONFLICT"
@@ -33,6 +34,7 @@ type FilesErrorCode =
   | "LOCKED"
   | "LOCKED_ROOT_IMMUTABLE"
   | "LOCKED_NOT_ALLOWED"
+  | "LOCKED_COPY_OUT"
   | "LOCKED_NAME_TAKEN"
   | "STORAGE_PATH_TOO_LONG"
   | "USER_STORAGE_QUOTA_EXCEEDED";
@@ -64,6 +66,8 @@ const filesErrorMessages: Record<FilesErrorCode, string> = {
   FILE_VERSION_FILE_IN_TRASH:
     "This file is in the trash. Restore it from Trash first.",
   FOLDER_ALREADY_ACTIVE: "That folder is already active.",
+  FOLDER_COPY_CYCLE:
+    "A folder cannot be copied into itself or one of its descendants.",
   FOLDER_MOVE_CYCLE:
     "A folder cannot be moved into itself or one of its descendants.",
   FOLDER_MOVE_NOOP: "That folder is already in that location.",
@@ -85,6 +89,7 @@ const filesErrorMessages: Record<FilesErrorCode, string> = {
     "Locked itself cannot be renamed, moved, trashed, or shared.",
   LOCKED_NOT_ALLOWED:
     "Items in Locked can't be shared, favorited, or pinned. Move them out first.",
+  LOCKED_COPY_OUT: "Copies stay in Locked. Use Move out.",
   LOCKED_NAME_TAKEN:
     "Your Files has a folder named .staaash-locked. Rename it, then set up Locked.",
   STORAGE_PATH_TOO_LONG:
@@ -111,6 +116,7 @@ const filesErrorStatuses: Record<FilesErrorCode, number> = {
   FILE_VERSION_DAMAGED: 409,
   FILE_VERSION_FILE_IN_TRASH: 409,
   FOLDER_ALREADY_ACTIVE: 409,
+  FOLDER_COPY_CYCLE: 409,
   FOLDER_MOVE_CYCLE: 409,
   FOLDER_MOVE_NOOP: 409,
   FOLDER_NAME_CONFLICT: 409,
@@ -125,6 +131,7 @@ const filesErrorStatuses: Record<FilesErrorCode, number> = {
   LOCKED: 403,
   LOCKED_ROOT_IMMUTABLE: 409,
   LOCKED_NOT_ALLOWED: 409,
+  LOCKED_COPY_OUT: 409,
   LOCKED_NAME_TAKEN: 409,
   STORAGE_PATH_TOO_LONG: 400,
   USER_STORAGE_QUOTA_EXCEEDED: 413,

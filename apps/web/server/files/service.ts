@@ -3,6 +3,7 @@ import { getListWindow, type ListQuery } from "@/server/list-window";
 // Storage mutations deliberately mirror phase ordering across entity kinds.
 // fallow-ignore-file code-duplication
 import { createHash, randomUUID } from "node:crypto";
+import { openAsBlob } from "node:fs";
 import { lstat, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 
@@ -60,6 +61,7 @@ import {
   normalizeFolderName,
 } from "@/server/files/storage-layout";
 import type {
+  BatchMoveItem,
   FileMutationResult,
   FolderMutationResult,
   FolderRestoreLocation,
@@ -242,6 +244,15 @@ type UploadFilesInput = FilesActor &
     items: UploadRequestItem[];
   };
 
+type CopyItemsInput = FilesActor & {
+  items: BatchMoveItem[];
+  destinationFolderId: string;
+};
+
+type CopyItemsResult = {
+  copies: Array<BatchMoveItem & { name: string }>;
+};
+
 type EnsureFolderPathsInput = FilesActor &
   DurableRequest & {
     parentId: string;
@@ -256,6 +267,20 @@ type EnsureFolderPathsResult = {
 };
 
 const MAX_FOLDER_UPLOAD_PATHS = 10_000;
+
+/** Each folder's path below the folder they all sit in, like "Trip/Day 1". */
+const relativeFolderPaths = (descendants: FolderSummary[]) => {
+  const pathById = new Map<string, string>();
+  // Parents come before their children, so each path builds on its parent's.
+  for (const folder of descendants) {
+    const parentPath = pathById.get(folder.parentId!);
+    pathById.set(
+      folder.id,
+      parentPath ? `${parentPath}/${folder.name}` : folder.name,
+    );
+  }
+  return pathById;
+};
 const MAX_FOLDER_UPLOAD_PATH_DEPTH = 100;
 const MAX_FOLDER_UPLOAD_PATH_LENGTH = 4_096;
 
@@ -6241,6 +6266,179 @@ export const createFilesService = ({
       };
     },
 
+    /**
+     * Saves each stored file again as a new upload. A copy keeps the content,
+     * name, and modified date, and takes a "(1)" name next to a namesake.
+     * A failure part way keeps what was already copied.
+     */
+    async copyItems({
+      actorRole,
+      actorUserId,
+      lockedOpen,
+      items,
+      destinationFolderId,
+    }: CopyItemsInput): Promise<CopyItemsResult> {
+      const actor = { actorRole, actorUserId, lockedOpen };
+      const destination = await getActiveOwnedFolder({
+        ...actor,
+        folderId: destinationFolderId,
+      });
+      const ownerUserId = destination.ownerUserId;
+      // A copy out of Locked would leave the hidden file in plain sight.
+      const assertStaysHidden = (source: { locked: boolean }) => {
+        if (source.locked && !destination.locked) {
+          throw new FilesError("LOCKED_COPY_OUT");
+        }
+      };
+      const plans = await Promise.all(
+        items.map(async (item) => {
+          if (item.kind === "file") {
+            const file = await getActiveOwnedFile({
+              ...actor,
+              fileId: item.id,
+            });
+            assertStaysHidden(file);
+            return { kind: "file" as const, file };
+          }
+          const folder = await getActiveOwnedFolder({
+            ...actor,
+            folderId: item.id,
+          });
+          assertStaysHidden(folder);
+          if (folder.isFilesRoot) throw new FilesError("FOLDER_ROOT_IMMUTABLE");
+          if (folder.isLockedRoot)
+            throw new FilesError("LOCKED_ROOT_IMMUTABLE");
+          const descendants = await collectDescendants({
+            ownerUserId,
+            folderId: folder.id,
+            includeDeleted: false,
+          });
+          if (
+            [folder, ...descendants].some(({ id }) => id === destination.id)
+          ) {
+            throw new FilesError("FOLDER_COPY_CYCLE");
+          }
+          const files = await collectFilesInFolders({
+            ownerUserId,
+            folderIds: new Set([folder.id, ...descendants.map(({ id }) => id)]),
+            includeDeleted: false,
+          });
+          return { kind: "folder" as const, folder, descendants, files };
+        }),
+      );
+      const sources = plans.flatMap((plan) =>
+        plan.kind === "file" ? [plan.file] : plan.files,
+      );
+      if (sources.some((file) => file.storageStatus === "missing")) {
+        throw new FilesError(
+          "FILE_CONTENT_MISSING",
+          "A file's data is missing from storage, so it cannot be copied.",
+        );
+      }
+      await assertUserStorageQuotaAvailable(
+        ownerUserId,
+        sources.reduce((total, file) => total + BigInt(file.sizeBytes), 0n),
+      );
+
+      const copyFilesInto = async (folderId: string, files: StoredFile[]) =>
+        (
+          await this.uploadFiles({
+            ...actor,
+            folderId,
+            items: await Promise.all(
+              files.map(async (file) => {
+                const sourcePath = getStoragePath(file.storageKey);
+                return {
+                  clientKey: file.id,
+                  originalName: file.name,
+                  conflictStrategy: "safeRename" as const,
+                  expectedChecksum: file.contentChecksum ?? undefined,
+                  clientModifiedAt: file.clientModifiedAt ?? file.updatedAt,
+                  file: new File([await openAsBlob(sourcePath)], file.name, {
+                    type: file.mimeType,
+                  }),
+                  copyOf: sourcePath,
+                };
+              }),
+            ),
+          })
+        ).uploadedFiles;
+
+      const looseFiles = plans.flatMap((plan) =>
+        plan.kind === "file" ? [plan.file] : [],
+      );
+      const looseCopies =
+        looseFiles.length > 0
+          ? await copyFilesInto(destination.id, looseFiles)
+          : [];
+      const copyFolder = async (
+        plan: Extract<(typeof plans)[number], { kind: "folder" }>,
+      ) => {
+        const activeRepo = await resolveRepo();
+        const [siblingFolders, siblingFiles] = await Promise.all([
+          activeRepo.listChildFolders(ownerUserId, destination.id, {
+            includeDeleted: false,
+          }),
+          activeRepo.listChildFiles(ownerUserId, destination.id, {
+            includeDeleted: false,
+          }),
+        ]);
+        const { folder: top } = await this.createFolder({
+          ...actor,
+          parentId: destination.id,
+          name: buildSafeRenamedFileName(
+            plan.folder.name,
+            [...siblingFolders, ...siblingFiles].map(({ name }) => name),
+            { keepExtension: false },
+          ),
+        });
+        const pathById = relativeFolderPaths(plan.descendants);
+        const paths = [...pathById.values()];
+        const copyIdByPath = new Map<string, string>();
+        for (
+          let start = 0;
+          start < paths.length;
+          start += MAX_FOLDER_UPLOAD_PATHS
+        ) {
+          const { folders } = await this.ensureFolderPaths({
+            ...actor,
+            parentId: top.id,
+            paths: paths.slice(start, start + MAX_FOLDER_UPLOAD_PATHS),
+          });
+          for (const { path: folderPath, folderId } of folders) {
+            copyIdByPath.set(folderPath, folderId);
+          }
+        }
+        const copyIdOf = (folderId: string) =>
+          folderId === plan.folder.id
+            ? top.id
+            : copyIdByPath.get(pathById.get(folderId)!)!;
+        const filesByFolder = new Map<string, StoredFile[]>();
+        for (const file of plan.files) {
+          const folderId = copyIdOf(file.folderId!);
+          filesByFolder.set(folderId, [
+            ...(filesByFolder.get(folderId) ?? []),
+            file,
+          ]);
+        }
+        for (const [folderId, files] of filesByFolder) {
+          await copyFilesInto(folderId, files);
+        }
+        return { id: top.id, kind: "folder" as const, name: top.name };
+      };
+
+      const copies: CopyItemsResult["copies"] = [];
+      for (const plan of plans) {
+        if (plan.kind === "folder") {
+          copies.push(await copyFolder(plan));
+          continue;
+        }
+        const copy = looseCopies.shift()!;
+        copies.push({ id: copy.id, kind: "file", name: copy.name });
+      }
+      return { copies };
+    },
+
     // Upload staging, conflict handling, and durable promotion are one protocol.
     // fallow-ignore-next-line complexity
     async uploadFiles({
@@ -6462,6 +6660,7 @@ export const createFilesService = ({
               expectedNodeType: "file" as const,
               expectedSizeBytes: BigInt(stagedFile.sizeBytes),
               expectedChecksum: stagedFile.actualChecksum,
+              expectedFileStat: stagedFile.fileStat ?? null,
             })),
             entities: group.map(({ stagedFile, name, storageKey, fileId }) => ({
               entityType: "file" as const,

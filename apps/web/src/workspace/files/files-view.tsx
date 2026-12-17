@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  Copy,
   Download,
   FolderInput,
   FileText,
@@ -125,6 +126,7 @@ import {
   isBatchMoveOperationResponse,
   getStorageMutationItemIds,
   reconcileCutItems,
+  submitCopy,
 } from "./files-move";
 import { ShareDialog } from "./share-dialog";
 import { showMoveFailure } from "./move-notifications";
@@ -162,6 +164,7 @@ type ShareLinkSummary = Plain<ServerShareLinkSummary>;
 // ---------------------------------------------------------------------------
 
 const CUT_STATE_KEY = "staaash:cut-items";
+const COPY_MODE_KEY = "staaash:copy-mode";
 // Longer than the mouse spends on a folder it only passes over.
 const FOLDER_PRELOAD_DELAY_MS = 200;
 
@@ -205,7 +208,10 @@ const persistCutItems = (items: CutItem[]) => {
   sessionStorage.setItem(CUT_STATE_KEY, JSON.stringify(items));
 };
 
-const clearCutItems = () => sessionStorage.removeItem(CUT_STATE_KEY);
+const clearCutItems = () => {
+  sessionStorage.removeItem(CUT_STATE_KEY);
+  sessionStorage.removeItem(COPY_MODE_KEY);
+};
 
 // ---------------------------------------------------------------------------
 // Props
@@ -452,6 +458,8 @@ export function FilesView({
     cutItemsRef.current = items;
     setCutItems(items);
   };
+  // The held items are copies to make, not items to move.
+  const [copyMode, setCopyMode] = useState(false);
 
   // ---- Folder icons ----
   // Color and icon changes show at once; the refreshed listing confirms them.
@@ -702,6 +710,7 @@ export function FilesView({
   useEffect(() => {
     const saved = loadCutItems();
     if (saved.length > 0) updateCutItems(saved);
+    setCopyMode(sessionStorage.getItem(COPY_MODE_KEY) === "1");
   }, []);
 
   // ---------------------------------------------------------------------------
@@ -1427,9 +1436,56 @@ export function FilesView({
     listing.breadcrumbs.find((crumb) => crumb.id === id)?.name ??
     "the folder";
 
+  const copyItems = async (
+    items: BatchMoveItem[],
+    destination: { id: string; name: string },
+  ) => {
+    const count = items.length === 1 ? "1 item" : `${items.length} items`;
+    const toastId = toastManager.add({
+      title: `Copying ${count}`,
+      type: "loading",
+      timeout: 0,
+    });
+    try {
+      const copies = await submitCopy(items, destination.id);
+      if (destination.id !== listing.currentFolder.id) {
+        selection.clear();
+        toast.success(`Copied ${count} to ${destination.name}`);
+      }
+      await refresh();
+      setJustMovedIds(new Set(copies.map((copy) => copy.id)));
+      setTimeout(() => setJustMovedIds(new Set()), 800);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "The copy could not be made.",
+      );
+    } finally {
+      toastManager.close(toastId);
+    }
+  };
+
+  const pickAndCopy = async (items: BatchMoveItem[]) => {
+    const destination = await chooseMoveDestination(
+      items.map((item) => ({
+        ...item,
+        name: getItemName(item),
+        parentId: listing.currentFolder.id,
+      })),
+      { locked, copy: true },
+    );
+    if (destination) void copyItems(items, destination);
+  };
+
   const handlePaste = async () => {
     if (cutItems.length === 0) return;
     const dest = listing.currentFolder.id;
+    if (copyMode) {
+      await copyItems(cutItems, {
+        id: dest,
+        name: listing.currentFolder.name,
+      });
+      return;
+    }
     const attemptedItems = cutItems
       .filter((item) => !storageMutationItemIds.has(item.id))
       .map(({ id, kind }) => ({ id, kind }));
@@ -1546,6 +1602,33 @@ export function FilesView({
       void handlePaste();
     }
   });
+
+  // Copying items fills the computer's clipboard too, as a desktop does, so
+  // the next paste brings them and not a file copied earlier.
+  const handleClipboardCopy = useEffectEvent((event: ClipboardEvent) => {
+    if (
+      viewerId ||
+      selectedIds.size === 0 ||
+      !document.getSelection()?.isCollapsed ||
+      shouldIgnoreClipboardPaste(event)
+    )
+      return;
+    event.preventDefault();
+    const held = holdItems(
+      allItems.filter((item) => selectedIds.has(item.id)),
+      true,
+    );
+    event.clipboardData?.setData(
+      "text/plain",
+      held.map((item) => item.name).join("\n"),
+    );
+  });
+
+  useEffect(() => {
+    const onCopy = (event: ClipboardEvent) => handleClipboardCopy(event);
+    document.addEventListener("copy", onCopy);
+    return () => document.removeEventListener("copy", onCopy);
+  }, []);
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => handleClipboardPaste(event);
@@ -1780,18 +1863,11 @@ export function FilesView({
   const handleFolderInputChange = (e: React.ChangeEvent<HTMLInputElement>) =>
     handleUploadInputChange(e, folderInputRef);
 
-  const cutSelectedItems = () => {
-    const items = allItems.filter((item) => selectedIds.has(item.id));
-    const cut = items.map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      name: dataOf(item)?.name ?? "",
-    }));
-    updateCutItems(cut);
-    persistCutItems(cut);
-    // Cut items fade in place; the cut bar takes over from the selection.
-    selection.update(new Set());
-  };
+  const cutSelectedItems = () =>
+    holdItems(
+      allItems.filter((item) => selectedIds.has(item.id)),
+      false,
+    );
 
   const backgroundMenuGroups = [
     {
@@ -1878,7 +1954,7 @@ export function FilesView({
   // List items, columns and actions
   // ---------------------------------------------------------------------------
 
-  const cutIds = new Set(cutItems.map((item) => item.id));
+  const cutIds = new Set(copyMode ? [] : cutItems.map((item) => item.id));
   const shareFor = (kind: "folder" | "file", id: string) =>
     (kind === "folder"
       ? shareLookup.sharesByFolderId[id]
@@ -1959,17 +2035,21 @@ export function FilesView({
 
   const sortedItems = filterWorkspaceItems(listItems, filterType);
 
-  const cutItemsOf = (items: BatchMoveItem[]) => {
-    const cut = items.map((item) => ({
+  // Cut items fade in place; copied ones stay. The bar takes over from the selection.
+  function holdItems(items: BatchMoveItem[], copy: boolean) {
+    const held = items.map((item) => ({
       id: item.id,
       kind: item.kind,
       name: getItemName(item),
     }));
-    updateCutItems(cut);
-    persistCutItems(cut);
-    // Cut items fade in place; the cut bar takes over from the selection.
+    updateCutItems(held);
+    persistCutItems(held);
+    setCopyMode(copy);
+    if (copy) sessionStorage.setItem(COPY_MODE_KEY, "1");
+    else sessionStorage.removeItem(COPY_MODE_KEY);
     selection.update(new Set());
-  };
+    return held;
+  }
 
   // Locked has no sharing or favorites, and its moves go in or out of it.
   const modeActions = (
@@ -2032,8 +2112,15 @@ export function FilesView({
               run: (color) => void saveAppearance(item.id, { color }),
             }
           : undefined,
-      cut: () => cutItemsOf(targets),
+      cut: () => holdItems(targets, false),
+      copy: () => {
+        const held = holdItems(targets, true);
+        void navigator.clipboard
+          ?.writeText(held.map((entry) => entry.name).join("\n"))
+          .catch(() => undefined);
+      },
       move: () => void pickAndMove(targets),
+      copyTo: () => void pickAndCopy(targets),
       details: () => {
         selection.selectOnly(item.id);
         details.setOpen(true);
@@ -2459,24 +2546,27 @@ export function FilesView({
 
         {cutItems.length > 0 && selectedIds.size === 0 ? (
           <div
-            aria-label="Cut items"
+            aria-label={copyMode ? "Copied items" : "Cut items"}
             className={floatingBarClass}
             role="toolbar"
           >
-            <Scissors
-              aria-hidden
-              className="ms-2 size-4 text-muted-foreground"
-            />
+            {copyMode ? (
+              <Copy aria-hidden className="ms-2 size-4 text-muted-foreground" />
+            ) : (
+              <Scissors
+                aria-hidden
+                className="ms-2 size-4 text-muted-foreground"
+              />
+            )}
             <span className="px-1.5 text-body font-medium whitespace-nowrap tabular-nums">
-              {cutItems.length === 1
-                ? "1 item cut"
-                : `${cutItems.length} items cut`}
+              {cutItems.length === 1 ? "1 item" : `${cutItems.length} items`}{" "}
+              {copyMode ? "copied" : "cut"}
             </span>
             <Button size="sm" onClick={() => void handlePaste()}>
               Paste here
             </Button>
             <Button
-              aria-label="Forget cut items"
+              aria-label={copyMode ? "Forget copied items" : "Forget cut items"}
               size="icon-sm"
               variant="ghost-muted"
               onClick={() => {
@@ -2512,6 +2602,11 @@ export function FilesView({
               label: "Move",
               icon: FolderInput,
               onClick: () => void pickAndMove(selectedItems),
+            },
+            {
+              label: "Copy",
+              icon: Copy,
+              onClick: () => void pickAndCopy(selectedItems),
             },
             locked
               ? {

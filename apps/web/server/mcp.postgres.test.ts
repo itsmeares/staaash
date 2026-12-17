@@ -347,6 +347,29 @@ describe("MCP", () => {
     ).toBe("B");
   });
 
+  it("copies a file or folder into a folder", async () => {
+    const { id } = await drive();
+    const token = await key(id);
+
+    const copied = await tool(token, "copy", {
+      from: "/Trips/plan.md",
+      to: "/Trips",
+    });
+    expect(copied.error).toBeNull();
+    expect(json(copied.text).to).toBe("/Trips/plan (1).md");
+    const folder = json(
+      (await tool(token, "copy", { from: "/Trips", to: "/Work" })).text,
+    );
+    expect(folder.to).toBe("/Work/Trips");
+    expect(
+      (await tool(token, "read_file", { path: "/Work/Trips/plan (1).md" }))
+        .text,
+    ).toBe("Day 1: the coast");
+    expect((await tool(token, "copy", { from: "/", to: "/Work" })).error).toBe(
+      "The top folder can't be copied.",
+    );
+  });
+
   it("refuses a move it can't finish before changing anything", async () => {
     const { id } = await drive();
     const token = await key(id);
