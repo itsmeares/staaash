@@ -1,6 +1,6 @@
 ---
 title: API Keys and AI Apps
-description: Let Claude Code, Codex, OpenCode, Claude Desktop, Open WebUI or your own scripts use your drive with a key.
+description: Let Claude Code, Claude.ai, Codex, OpenCode, Claude Desktop, Open WebUI or your own scripts use your drive with a key.
 ---
 
 A key lets an app use your drive without your password. There are two kinds:
@@ -15,7 +15,7 @@ A key lets an app use your drive without your password. There are two kinds:
 3. Choose who will use it, whether it can only read or also change files, and when it ends.
 4. Press **Make key**, then copy the key. It is only shown once.
 
-For an AI app key, the next screen also shows the setup for each app below with your key filled in.
+For an AI app key, the next screen also shows the setup for each app below with your key filled in. Claude.ai on that screen is coming in v2.3.0. Until then, use the steps below.
 
 ## Connect an AI app
 
@@ -27,6 +27,16 @@ The MCP address is your drive's address with `/mcp` at the end, for example `htt
 read -rs STAAASH_KEY
 claude mcp add --transport http staaash https://drive.example.com/mcp --header "Authorization: Bearer $STAAASH_KEY"
 ```
+
+**Claude.ai.** Claude connects from Anthropic's servers, so your drive must be on the public internet over HTTPS, on the normal port 443.
+
+1. In Claude, open **Plugins**, press **Add**, then **Add custom connector**.
+2. Paste the MCP address as the **Server URL** and press **Continue**.
+3. Give it a name, such as "Staaash".
+4. Set **Sign-in method** to **API key** and paste the key.
+5. Set **Send as** to **Authorization: Bearer** and press **Add**.
+
+On a Claude Team or Enterprise plan, everyone who uses the connector uses your key, so they can reach the same files.
 
 **Codex.** Add this to `~/.codex/config.toml`:
 
@@ -78,7 +88,7 @@ If your drive's address starts with `http://`, add `"--allow-http"` after `"Auth
 
 **Open WebUI.** In **Admin Panel**, open **Settings**, then **External Tools**, and add a server. Pick **MCP (Streamable HTTP)**, paste the MCP address, choose **Bearer**, and paste the key. Open WebUI connects from its own server, so the address must work from there. If both run in Docker, the address your browser uses may not.
 
-The Claude and ChatGPT websites cannot connect. They need a sign-in flow that Staaash does not have.
+The ChatGPT website cannot connect. It needs a sign-in flow that Staaash does not have.
 
 ## What an AI app can do
 

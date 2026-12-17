@@ -58,6 +58,12 @@ const SETUPS = [
       `claude mcp add --transport http staaash ${url} --header "Authorization: Bearer ${token}"`,
   },
   {
+    id: "claude-ai",
+    label: "Claude.ai",
+    how: "In Claude, open Plugins, press Add, then Add custom connector. Paste this address and press Continue. Choose API key as the sign-in method, paste the key, and send it as Authorization: Bearer. Your drive must be on the internet over HTTPS.",
+    code: (url: string) => url,
+  },
+  {
     id: "codex",
     label: "Codex",
     how: "Add this to ~/.codex/config.toml.",
