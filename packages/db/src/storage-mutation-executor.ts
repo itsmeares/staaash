@@ -9,6 +9,7 @@ import {
   rename,
   rm,
   rmdir,
+  statfs,
   unlink,
   type FileHandle,
 } from "node:fs/promises";
@@ -176,9 +177,26 @@ export const computeFileSha256 = async (filePath: string) => {
 const fileStatKey = (info: BigIntStats) =>
   `f1:${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
 
-// Hashed right after its last piece arrived, a big upload first waits out the
-// settle time: that costs less than the journal reading it all again.
-const SETTLE_WAIT_MIN_BYTES = 512n * 1024n * 1024n;
+// Reading a file again costs about 4 ms per MiB, so waiting out the settle
+// time pays when the file is bigger than this many bytes per millisecond left.
+const SETTLE_WAIT_PAYS_BYTES_PER_MS = 256n * 1024n;
+
+// Linux stamps writes on these from its coarse clock, which ticks at least
+// every 10 ms. Other filesystems may round to as much as 2 s.
+const FINE_TIMESTAMP_FILESYSTEMS = new Set([
+  0xef53, // ext2, ext3, ext4
+  0x58465342, // XFS
+  0x9123683e, // Btrfs
+  0x2fc12fc1, // ZFS
+  0x01021994, // tmpfs
+]);
+const FINE_TIMESTAMP_SETTLE_MS = 50;
+
+const settleMsFor = async (filePath: string) =>
+  process.platform === "linux" &&
+  FINE_TIMESTAMP_FILESYSTEMS.has((await statfs(filePath)).type)
+    ? FINE_TIMESTAMP_SETTLE_MS
+    : TREE_STAT_SETTLE_MS;
 
 /**
  * Hashes a file and, when nothing wrote to it in the settle time before the
@@ -186,21 +204,36 @@ const SETTLE_WAIT_MIN_BYTES = 512n * 1024n * 1024n;
  * fingerprint. A rename step that carries it skips reading the file again on
  * its first attempt. A write afterwards moves its change time, which no
  * program can set back; recovery reads every byte regardless.
+ *
+ * A caller that already hashed every byte, and knows nothing writes to the
+ * file anymore, passes that checksum to skip the read.
  */
-export const hashFileWithStat = async (filePath: string) => {
+export const hashFileWithStat = async (
+  filePath: string,
+  hashedChecksum?: string,
+) => {
+  const settleMs = await settleMsFor(filePath);
   let before = await lstat(filePath, { bigint: true });
+  // Rounded up: a wait cut short by part of a millisecond leaves it unsettled.
   const lastWriteMs = Number(
-    (before.mtimeNs > before.ctimeNs ? before.mtimeNs : before.ctimeNs) /
+    ((before.mtimeNs > before.ctimeNs ? before.mtimeNs : before.ctimeNs) +
+      999_999n) /
       1_000_000n,
   );
-  const unsettledMs = lastWriteMs + TREE_STAT_SETTLE_MS - Date.now();
-  if (unsettledMs > 0 && before.size >= SETTLE_WAIT_MIN_BYTES) {
-    await new Promise((resolve) => setTimeout(resolve, unsettledMs));
+  const unsettledMs = lastWriteMs + settleMs - Date.now();
+  if (
+    unsettledMs > 0 &&
+    before.size >= BigInt(unsettledMs) * SETTLE_WAIT_PAYS_BYTES_PER_MS
+  ) {
+    // Timers can fire up to a millisecond early.
+    await new Promise((resolve) => setTimeout(resolve, unsettledMs + 1));
     before = await lstat(filePath, { bigint: true });
   }
-  const settledBeforeNs = BigInt(Date.now() - TREE_STAT_SETTLE_MS) * 1_000_000n;
-  const checksum = await computeFileSha256(filePath);
-  const after = await lstat(filePath, { bigint: true });
+  const settledBeforeNs = BigInt(Date.now() - settleMs) * 1_000_000n;
+  const checksum = hashedChecksum ?? (await computeFileSha256(filePath));
+  const after = hashedChecksum
+    ? before
+    : await lstat(filePath, { bigint: true });
   const settled =
     before.isFile() &&
     before.mtimeNs < settledBeforeNs &&
