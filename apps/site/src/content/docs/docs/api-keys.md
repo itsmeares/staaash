@@ -36,7 +36,7 @@ claude mcp add --transport http staaash https://drive.example.com/mcp --header "
 4. Set **Sign-in method** to **API key** and paste the key.
 5. Set **Send as** to **Authorization: Bearer** and press **Add**.
 
-On a Claude Team or Enterprise plan, everyone who uses the connector uses your key, so they can reach the same files.
+On a Claude Team or Enterprise plan, an owner adds the connector for the organization. Everyone who uses it uses the same key, so they can reach the same files.
 
 **Codex.** Add this to `~/.codex/config.toml`:
 

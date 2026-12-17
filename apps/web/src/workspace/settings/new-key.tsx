@@ -60,7 +60,7 @@ const SETUPS = [
   {
     id: "claude-ai",
     label: "Claude.ai",
-    how: "In Claude, open Plugins, press Add, then Add custom connector. Paste this address and press Continue. Choose API key as the sign-in method, paste the key, and send it as Authorization: Bearer. Your drive must be on the internet over HTTPS.",
+    how: "In Claude, open Plugins, press Add, then Add custom connector. Paste this address, which must be your drive's public HTTPS address, and press Continue. Choose API key as the sign-in method, paste the key, and send it as Authorization: Bearer.",
     code: (url: string) => url,
   },
   {
