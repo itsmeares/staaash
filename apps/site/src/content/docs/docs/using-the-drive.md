@@ -25,6 +25,7 @@ To make a folder, click **New**, then **New folder**. **New text file** and **Ne
 Click the **⋯** button on an item, or right-click it, to see what you can do:
 
 - **Open**, **Download**, **Rename**, **Move…** and **Move to trash**.
+- **Copy** and **Copy to…**. A copy keeps the name, and a copied file keeps its content and modified date. It does not keep older versions, share links, favorites or folder colors. If the name is taken, the copy gets a number, like `notes (1).txt`. Coming in v2.3.0.
 - **Edit** for a text file. See [Edit text files](#edit-text-files).
 - **Download as zip** for a folder.
 - **Color** to give a folder a color.
@@ -32,7 +33,7 @@ Click the **⋯** button on an item, or right-click it, to see what you can do:
 - **Share** to make a link. See [Sharing Files](/docs/sharing-files/).
 - **Details** to see the size, dates and where it lives.
 
-You can also drag items onto a folder to move them. Select several items with `Ctrl` or `Shift` and a click, or drag across empty space. Press `?` to see every keyboard shortcut.
+You can also drag items onto a folder to move them, or press `Ctrl+X` or `Ctrl+C`, open another folder, and press `Ctrl+V` to move or copy them there. Select several items with `Ctrl` or `Shift` and a click, or drag across empty space. Press `?` to see every keyboard shortcut.
 
 ## Find things
 
@@ -106,6 +107,7 @@ Locked is a PIN lock, not encryption. Its files stay normal files on the server'
 - The first time, pick a PIN of 6 or more digits.
 - To put things in, choose **Move to Locked** from the **⋯** menu or the selection bar, or drag them onto **Locked**. This needs no PIN. If a name is taken, the item gets a number, like `notes (1).txt`. Moving in deletes the item's share links and favorites.
 - To take things out, open Locked and choose **Move out of Locked…**.
+- You can copy things into Locked, but a copy of something in Locked stays in Locked. Coming in v2.3.0.
 - Locked has its own **Trash** tab. Items restore back into Locked, and **Empty trash** there empties only Locked's trash.
 - Locked closes after 15 minutes without a click or key press, or when you press **Lock**. Opening it in one browser doesn't open it anywhere else.
 - After 5 wrong PINs, you wait 1 minute, then 5, then 15, then an hour for each wrong try.

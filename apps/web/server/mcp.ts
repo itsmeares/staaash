@@ -156,6 +156,19 @@ const lookUp = async (root: FolderSummary, path: string): Promise<Found> => {
   return found;
 };
 
+/** The item at a path, refusing the root itself. */
+const lookUpBelowRoot = async (
+  root: FolderSummary,
+  path: string,
+  refusal: string,
+) => {
+  const found = await lookUp(root, path);
+  if (found.item.id === root.id) throw new ToolError(refusal);
+  return found;
+};
+
+const FromTo = z.object({ from: z.string().min(1), to: z.string().min(1) });
+
 const lookUpFolder = async (root: FolderSummary, segments: string[]) => {
   const found = await lookUp(root, pathFrom(segments));
   if (found.kind !== "folder") {
@@ -922,19 +935,50 @@ const registerChanges = (server: McpServer, session: Session) => {
   );
 
   server.registerTool(
+    "copy",
+    {
+      title: "Copy",
+      description:
+        'Copies a file or folder, with everything in it, into a folder. `to` is that folder\'s path. A name already taken there gets a number, like "notes (1).md".',
+      inputSchema: FromTo,
+      annotations: { destructiveHint: false, openWorldHint: false },
+    },
+    run(async ({ from, to }) => {
+      const root = await rootOf(session);
+      const found = await lookUpBelowRoot(
+        root,
+        from,
+        "The top folder can't be copied.",
+      );
+      const target = segmentsOf(to);
+      const destination = await lookUpFolder(root, target);
+      const {
+        copies: [copy],
+      } = await filesService.copyItems({
+        ...actor,
+        items: [{ id: found.item.id, kind: found.kind }],
+        destinationFolderId: destination.id,
+      });
+      return reply({ from, to: joinPath(pathFrom(target), copy!.name) });
+    }),
+  );
+
+  server.registerTool(
     "move",
     {
       title: "Move or rename",
       description:
         "Moves or renames a file or folder. `to` is the new full path; its folder must exist.",
-      inputSchema: z.object({ from: z.string().min(1), to: z.string().min(1) }),
+      inputSchema: FromTo,
       annotations: { destructiveHint: false, openWorldHint: false },
     },
     run(async ({ from, to }) => {
       const root = await rootOf(session);
-      const found = await lookUp(root, from);
-      if (found.item.id === root.id)
-        throw new ToolError("The top folder can't move.");
+      const found = await lookUpBelowRoot(
+        root,
+        from,
+        "The top folder can't move.",
+      );
       const target = segmentsOf(to);
       const name = target.pop();
       if (!name)
@@ -1012,9 +1056,11 @@ const registerChanges = (server: McpServer, session: Session) => {
     },
     run(async ({ path }) => {
       const root = await rootOf(session);
-      const found = await lookUp(root, path);
-      if (found.item.id === root.id)
-        throw new ToolError("The top folder can't go to the Trash.");
+      const found = await lookUpBelowRoot(
+        root,
+        path,
+        "The top folder can't go to the Trash.",
+      );
       let background: string | null = null;
       if (found.kind === "file") {
         await filesService.trashFile({

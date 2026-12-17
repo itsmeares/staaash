@@ -50,7 +50,10 @@ export const noteFor = (
   id: string,
   here: string | null,
   movingIds: ReadonlySet<string>,
+  copy = false,
 ) => {
-  if (movingIds.has(id)) return "this is what you're moving";
+  if (movingIds.has(id)) {
+    return copy ? "this is what you're copying" : "this is what you're moving";
+  }
   return id === here ? "already here" : undefined;
 };

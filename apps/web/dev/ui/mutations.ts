@@ -274,7 +274,7 @@ export type UploadConflict = {
   ifFileId?: string;
   ifRevision?: number;
 };
-const siblingsOf = (state: State, parentId: string) =>
+export const siblingsOf = (state: State, parentId: string) =>
   [
     ...state.files.filter((f) => f.folderId === parentId),
     ...state.folders.filter((f) => f.parentId === parentId),

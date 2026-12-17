@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono";
 import type { File, Folder, PreviewEnv } from "./state";
 import { needsPhotoPreview } from "@staaash/config/media-types";
+import { buildSafeRenamedFileName } from "@staaash/config/file-names";
 import { z } from "zod";
 import { jsonBody } from "./request";
 import {
@@ -19,9 +20,14 @@ import {
   nameSchema,
   changeItem,
   createFolder,
+  siblingsOf,
 } from "./mutations";
 import { byteResponse, sampleBytes } from "./media";
 import { assertLockedOpen } from "./locked";
+
+const selectedItems = z
+  .array(z.object({ id: z.string(), kind: z.enum(["file", "folder"]) }))
+  .min(1);
 
 export function mountFiles(app: Hono<PreviewEnv>) {
   app.post("/api/files/folders", async (c) => {
@@ -91,10 +97,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
   app.get("/api/files/move", (c) => c.json([...c.var.state.moves.values()]));
   app.post("/api/files/move", async (c) => {
     const body = await jsonBody(c.req.raw);
-    const items = z
-      .array(z.object({ id: z.string(), kind: z.enum(["file", "folder"]) }))
-      .min(1)
-      .parse(body.items);
+    const items = selectedItems.parse(body.items);
     const target = destination(
       c.var.state,
       z.string().parse(body.destinationFolderId ?? rootOf(c.var.state).id),
@@ -130,6 +133,97 @@ export function mountFiles(app: Hono<PreviewEnv>) {
     };
     c.var.state.moves.set(operation.operationId, operation);
     return c.json(operation);
+  });
+  app.post("/api/files/copy", async (c) => {
+    const body = await jsonBody(c.req.raw);
+    const state = c.var.state;
+    const items = selectedItems.parse(body.items);
+    const target = destination(
+      state,
+      z.string().parse(body.destinationFolderId),
+    );
+    const now = new Date().toISOString();
+    const freeName = (name: string, parentId: string, keepExtension = true) =>
+      buildSafeRenamedFileName(
+        name,
+        siblingsOf(state, parentId).map((item) => item.name),
+        { keepExtension },
+      );
+    const copyFile = (file: File, folder: Folder): File => {
+      const copy = {
+        ...file,
+        id: crypto.randomUUID(),
+        folderId: folder.id,
+        name: freeName(file.name, folder.id),
+        locked: folder.locked,
+        favorite: false,
+        pinned: false,
+        clientModifiedAt: file.clientModifiedAt ?? file.updatedAt,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.files.push(copy);
+      const bytes = state.blobs.get(file.id);
+      if (bytes) state.blobs.set(copy.id, bytes);
+      return copy;
+    };
+    const copyFolder = (folder: Folder, parent: Folder): Folder => {
+      const copy = {
+        ...folder,
+        id: crypto.randomUUID(),
+        parentId: parent.id,
+        name: freeName(folder.name, parent.id, false),
+        locked: parent.locked,
+        color: null,
+        icon: null,
+        favorite: false,
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const children = siblingsOf(state, folder.id);
+      state.folders.push(copy);
+      for (const child of children) {
+        if ("folderId" in child) copyFile(child, copy);
+        else copyFolder(child, copy);
+      }
+      return copy;
+    };
+    const sources = items.map((item) =>
+      owned(
+        state,
+        item.kind === "file"
+          ? fileOf(state, item.id)
+          : folderOf(state, item.id),
+      ),
+    );
+    for (const source of sources) {
+      if (source.locked && !target.locked)
+        throw new PreviewError(
+          409,
+          "Copies stay in Locked. Use Move out.",
+          "LOCKED_COPY_OUT",
+        );
+      for (
+        let at: Folder | undefined = target;
+        at;
+        at = state.folders.find((f) => f.id === at!.parentId)
+      )
+        if (at.id === source.id)
+          throw new PreviewError(
+            409,
+            "A folder cannot be copied into itself or one of its descendants.",
+            "FOLDER_COPY_CYCLE",
+          );
+    }
+    const copies = sources.map((source) =>
+      "folderId" in source
+        ? { ...copyFile(source, target), kind: "file" as const }
+        : { ...copyFolder(source, target), kind: "folder" as const },
+    );
+    return c.json({
+      copies: copies.map(({ id, kind, name }) => ({ id, kind, name })),
+    });
   });
   app.get("/api/files/move/:id", (c) => {
     const move = c.var.state.moves.get(c.req.param("id"));

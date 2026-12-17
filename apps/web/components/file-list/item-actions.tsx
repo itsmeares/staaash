@@ -1,7 +1,9 @@
 import {
   ClipboardCopy,
+  Copy,
   Download,
   ExternalLink,
+  Files,
   FilePen,
   FolderInput,
   Heart,
@@ -24,7 +26,7 @@ import type { DashboardContextMenuGroup } from "@/src/dashboard-context-menu";
 import { FOLDER_SWATCHES, folderColorStyle } from "@/lib/folder-color";
 import { copyText } from "@/lib/clipboard";
 
-export type ItemActionHandlers = {
+type ItemActionHandlers = {
   open?: () => void;
   /** Text files the editor can open. */
   edit?: () => void;
@@ -38,8 +40,11 @@ export type ItemActionHandlers = {
   /** Folders only: a color from the swatches, or null for the default. */
   color?: { current: string | null; run: (color: string | null) => void };
   cut?: () => void;
+  copy?: () => void;
   /** Opens the move picker. */
   move?: () => void;
+  /** Opens the same picker to copy. */
+  copyTo?: () => void;
   /** Moves into Locked, after a confirm. */
   lock?: () => void;
   /** Inside Locked: picks a folder in Files to move back to. */
@@ -154,11 +159,24 @@ export function buildItemActions({
           onSelect: handlers.cut,
         },
         {
+          hidden: !handlers.copy,
+          icon: <Copy className={icon} />,
+          label: bulk ? `Copy ${plural(count)}` : "Copy",
+          shortcut: "⌘C",
+          onSelect: handlers.copy,
+        },
+        {
           hidden: !handlers.move,
           icon: <FolderInput className={icon} />,
           label: bulk ? `Move ${plural(count)}…` : "Move…",
           quick: "Move",
           onSelect: handlers.move,
+        },
+        {
+          hidden: !handlers.copyTo,
+          icon: <Files className={icon} />,
+          label: bulk ? `Copy ${plural(count)} to…` : "Copy to…",
+          onSelect: handlers.copyTo,
         },
         {
           hidden: !handlers.lock,

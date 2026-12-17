@@ -271,6 +271,59 @@ test.describe("clipboard uploads", () => {
     );
   });
 
+  test("copies items with Ctrl+C, replacing a file left on the clipboard", async ({
+    page,
+  }) => {
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/files");
+    await page.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 8;
+      const image = await new Promise<Blob>((resolve) =>
+        canvas.toBlob((blob) => resolve(blob!)),
+      );
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": image }),
+      ]);
+    });
+    const coast = page.getByRole("row").filter({
+      has: page.getByRole("button", {
+        name: "Actions for Coast.jpg",
+        exact: true,
+      }),
+    });
+    await coast.click();
+    await page.keyboard.press("ControlOrMeta+c");
+    await expect(
+      page.getByRole("toolbar", { name: "Copied items" }),
+    ).toBeVisible();
+    await expect(coast).toBeVisible();
+
+    await page.goto("/files/f/owner-documents");
+    await page
+      .getByRole("grid", { name: "Documents files", exact: true })
+      .focus();
+    const copied = page.waitForResponse((response) =>
+      response.url().endsWith("/api/files/copy"),
+    );
+    await page.keyboard.press("ControlOrMeta+v");
+    expect((await copied).status()).toBe(200);
+    await expect(
+      page.getByRole("button", { name: "Actions for Coast.jpg", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Pasted image/ }),
+    ).toHaveCount(0);
+    // Copied items stay held, so they can be pasted again.
+    await expect(
+      page.getByRole("toolbar", { name: "Copied items" }),
+    ).toBeVisible();
+    await page.goto("/files");
+    await expect(coast).toBeVisible();
+  });
+
   test("does not move cut items when clipboard files cannot be read", async ({
     page,
   }) => {

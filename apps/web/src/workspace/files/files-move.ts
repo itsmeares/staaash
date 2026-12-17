@@ -176,3 +176,26 @@ export async function submitMove(
   }
   return { ...done.response, operationId: done.operationId };
 }
+
+/** Copies items into a folder; a refusal throws the server's message. */
+export const submitCopy = async (
+  items: BatchMoveItem[],
+  destinationFolderId: string,
+) => {
+  const response = await fetch("/api/files/copy", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      items: items.map(({ id, kind }) => ({ id, kind })),
+      destinationFolderId,
+    }),
+  });
+  const answer = (await response.json().catch(() => ({}))) as {
+    copies?: Array<{ id: string }>;
+    error?: string;
+  };
+  if (!response.ok || !answer.copies) {
+    throw new Error(answer.error ?? "The copy could not be made.");
+  }
+  return answer.copies;
+};

@@ -101,6 +101,7 @@ The ChatGPT website cannot connect. It needs a sign-in flow that Staaash does no
 | `create_folder` | Makes a folder.                                                                                                                                 |
 | `write_file`    | Saves text as a file. It replaces a file only when asked to. The old content stays as an older version.                                         |
 | `move`          | Moves or renames a file or folder.                                                                                                              |
+| `copy`          | Copies a file or folder into a folder. A name already taken there gets a number. Coming in v2.3.0.                                              |
 | `trash`         | Moves a file or folder to Trash.                                                                                                                |
 
 A read-only key gets only the first four. When `read_file` asks for a file Staaash has not read yet, Staaash reads it first and the app waits up to 30 seconds. A long scanned PDF can take longer; then the app is told to ask again in a minute. What an AI app trashes waits in Trash, and the old content of a file it replaces stays in that file's [older versions](/docs/using-the-drive/#older-versions). To undo a move or rename, move or rename it back. An AI app cannot delete files for good, make share links, change your account, or open admin pages.

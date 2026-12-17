@@ -565,6 +565,34 @@ const batchMove = createRoute({
   },
 });
 
+const copyItems = createRoute({
+  method: "post",
+  path: "/api/files/copy",
+  tags: ["Files"],
+  summary:
+    "Copy files and folders into a folder. A name already taken there gets a number. Copies of Locked items must stay in Locked.",
+  middleware: selection,
+  request: {
+    body: jsonBody(batchMoveRequestSchema.omit({ source: true })),
+  },
+  responses: {
+    200: json(
+      z.object({
+        copies: z.array(
+          z.object({
+            id: z.string(),
+            kind: z.enum(["file", "folder"]),
+            name: z.string(),
+          }),
+        ),
+      }),
+      "The new copies, in the order asked.",
+    ),
+    ...selectionTooLarge,
+    ...errorResponses,
+  },
+});
+
 const batchMoves = createRoute({
   method: "get",
   path: "/api/files/move",
@@ -1307,6 +1335,15 @@ export const filesRoutes = router()
       ? c.json(operation, 202)
       : c.json(operation, 200);
   })
+  .openapi(copyItems, async (c) =>
+    c.json(
+      await filesService.copyItems({
+        ...actorOf(c.var.session),
+        ...c.req.valid("json"),
+      }),
+      200,
+    ),
+  )
   .openapi(batchMoves, async (c) => {
     const mutations = await listRecentBatchMoveMutations({
       ownerUserId: c.var.session.user.id,
