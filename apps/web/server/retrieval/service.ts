@@ -292,23 +292,17 @@ export const createRetrievalService = ({
       });
     },
 
-    /** One read and one write for a whole upload group. */
+    /** One write for a whole upload group; Locked files get no history. */
     async recordFilesAccess({
       actorUserId,
-      actorRole,
       fileIds,
       action,
     }: FilesActor & { fileIds: string[]; action: RecentAction }) {
+      if (fileIds.length === 0) return;
       const activeRepo = await resolveRepo();
-      // Read now: a replayed upload may name a file moved into Locked since.
-      // Locked keeps no history, so Recent never names what is inside.
-      const visible = (await activeRepo.listFilesByIds(actorUserId, fileIds))
-        .filter((file) => !file.locked)
-        .map((file) => assertFileAccess({ actorUserId, actorRole }, file).id);
-      if (visible.length === 0) return;
       await activeRepo.upsertRecentFiles({
         userId: actorUserId,
-        fileIds: visible,
+        fileIds,
         lastInteractedAt: now(),
         lastAction: action,
       });

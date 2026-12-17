@@ -69,10 +69,6 @@ export type RecentRetrievalItem = RetrievalItem & {
 export type RetrievalRepository = {
   findFolderById(folderId: string): Promise<FolderSummary | null>;
   findFileById(fileId: string): Promise<FileSummary | null>;
-  listFilesByIds(
-    ownerUserId: string,
-    fileIds: string[],
-  ): Promise<FileSummary[]>;
   upsertFileFavorite(params: {
     userId: string;
     fileId: string;
@@ -104,6 +100,7 @@ export type RetrievalRepository = {
     lastInteractedAt: Date;
     lastAction: RecentAction;
   }): Promise<void>;
+  /** Skips files the user does not own, deleted files, and Locked files. */
   upsertRecentFiles(params: {
     userId: string;
     fileIds: string[];

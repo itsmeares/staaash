@@ -13,12 +13,14 @@ import {
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const flushed = vi.hoisted(() => [] as string[]);
+const opening = vi.hoisted(() => ({ hold: null as Promise<void> | null }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...original,
     open: async (...args: Parameters<typeof original.open>) => {
+      await opening.hold;
       const handle = await original.open(...args);
       if (args[1] !== "r" && args[1] !== "r+") return handle;
       return {
@@ -143,11 +145,30 @@ describe("directory flushes", () => {
     }
   });
 
+  it("shares a flush with a caller that arrives while the folder opens", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "staaash-flush-"));
+    let release = () => {};
+    opening.hold = new Promise((resolve) => {
+      release = resolve;
+    });
+    try {
+      const first = syncDirectory(directory);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const second = syncDirectory(directory);
+      release();
+      await Promise.all([first, second]);
+      expect(flushesOf(directory)).toBe(1);
+    } finally {
+      opening.hold = null;
+      await rm(directory, { recursive: true });
+    }
+  });
+
   it("flushes again for a caller that arrives after a flush started", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "staaash-flush-"));
     try {
       const first = syncDirectory(directory);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await vi.waitFor(() => expect(flushesOf(directory)).toBe(1));
       await Promise.all([first, syncDirectory(directory)]);
       await syncDirectory(directory);
       expect(flushesOf(directory)).toBe(3);

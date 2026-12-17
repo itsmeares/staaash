@@ -669,11 +669,14 @@ export const syncDirectory = (directoryPath: string) => {
   const waiting = (current.running ?? Promise.resolve())
     .catch(() => undefined)
     .then(async () => {
-      current.waiting = null;
-      const running = syncHandle(
-        await open(directoryPath, syncFlags),
-        "directory",
-      );
+      let handle: FileHandle;
+      try {
+        handle = await open(directoryPath, syncFlags);
+      } finally {
+        // Callers that arrived while it opened still precede the flush.
+        current.waiting = null;
+      }
+      const running = syncHandle(handle, "directory");
       current.running = running;
       try {
         await running;

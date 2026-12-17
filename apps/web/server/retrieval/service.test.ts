@@ -177,15 +177,6 @@ const createMemoryRepository = () => {
       return file ? cloneFile(file) : null;
     },
 
-    async listFilesByIds(ownerUserId, fileIds) {
-      return state.files
-        .filter(
-          (file) =>
-            file.ownerUserId === ownerUserId && fileIds.includes(file.id),
-        )
-        .map(cloneFile);
-    },
-
     async upsertFileFavorite({ userId, fileId, createdAt }) {
       const existing = state.favoriteFiles.find(
         (favorite) => favorite.userId === userId && favorite.fileId === fileId,
@@ -283,9 +274,16 @@ const createMemoryRepository = () => {
       });
     },
 
-    async upsertRecentFiles({ fileIds, ...rest }) {
-      for (const fileId of fileIds)
-        await this.upsertRecentFile({ ...rest, fileId });
+    async upsertRecentFiles({ userId, fileIds, ...rest }) {
+      const visible = state.files.filter(
+        (file) =>
+          file.ownerUserId === userId &&
+          !file.locked &&
+          fileIds.includes(file.id),
+      );
+      for (const file of visible) {
+        await this.upsertRecentFile({ ...rest, userId, fileId: file.id });
+      }
     },
 
     async upsertRecentFolder({
