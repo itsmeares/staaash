@@ -29,7 +29,7 @@ const runFfmpegProcess = async (
   if (code !== 0) throw new Error(`ffmpeg exited with code ${String(code)}.`);
 };
 
-export type FfmpegHealth = {
+type FfmpegHealth = {
   available: boolean;
   ffmpegVersion: string | null;
   ffprobeVersion: string | null;
@@ -98,7 +98,7 @@ type FfprobeFormat = {
   duration?: string;
 };
 
-export type FfprobeResult = {
+type FfprobeResult = {
   streams: FfprobeStream[];
   format: FfprobeFormat;
   stream_groups?: { index: number; type: string }[];
@@ -203,8 +203,10 @@ export const runFfmpegTranscode = (
       "libx264",
       "-threads",
       "1",
+      // Someone is often waiting to watch. Measured on a 15 s 1080p clip:
+      // 19 s instead of 48 s, with the same look and a slightly smaller file.
       "-preset",
-      "medium",
+      "veryfast",
       "-crf",
       String(crf),
       "-c:a",

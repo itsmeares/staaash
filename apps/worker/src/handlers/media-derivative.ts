@@ -207,6 +207,7 @@ export const handleMediaDerivativeGenerate = async (
   if (
     kind === DERIVATIVE_KIND_PREVIEW &&
     payload.reason !== "manual-regenerate" &&
+    payload.reason !== "unplayable" &&
     file.sizeBytes < settings.mediaPreviewThresholdBytes
   ) {
     return;

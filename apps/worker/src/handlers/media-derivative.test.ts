@@ -709,6 +709,53 @@ describe("media derivative handler", () => {
     expect(mocks.upsertDerivativeQueued).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["first-view", false],
+    ["unplayable", true],
+  ])("copies a small video for a %s request: %s", async (reason, copies) => {
+    mocks.getPrisma.mockReturnValue({
+      systemSettings: {
+        findUnique: vi.fn(async () => ({
+          mediaThumbnailsEnabled: true,
+          mediaPreviewEnabled: true,
+          mediaPreviewThresholdBytes: 367_001_600n,
+          mediaPreviewMaxHeight: 1080,
+          mediaPreviewCrf: 22,
+        })),
+      },
+      file: {
+        findUnique: vi.fn(async () => ({
+          id: "file-1",
+          ownerUserId: "owner-1",
+          mimeType: "video/quicktime",
+          sizeBytes: 9_000_000n,
+          storageKey: "files/owner-1/clip.mov",
+          deletedAt: null,
+        })),
+      },
+    });
+    // An earlier run already published, so a run that gets past the size
+    // rule stops there.
+    mocks.findStorageMutationByIdempotencyKey.mockResolvedValue({
+      id: "publication-1",
+      status: "succeeded",
+    });
+    const job = createJob();
+    job.payloadJson = { ...(job.payloadJson as object), reason };
+
+    await handleMediaDerivativeGenerate(job, {
+      filesRoot: "/unused",
+      tmpRoot: "/unused/tmp",
+      heartbeatPath: "/unused/tmp/worker-heartbeat.json",
+      pendingDeleteRoot: "/unused/tmp/pending-delete",
+      uploadStagingTtlMs: 1,
+    });
+
+    expect(mocks.findStorageMutationByIdempotencyKey.mock.calls.length).toBe(
+      copies ? 1 : 0,
+    );
+  });
+
   it("makes a music file's thumbnail from its album art", async () => {
     const { job, storagePaths, sourcePath } =
       await thumbnailSetup("audio/mpeg");

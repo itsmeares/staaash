@@ -74,6 +74,7 @@ import {
   FolderOperationSchema,
   json,
   jsonBody,
+  PreviewStatus,
 } from "@/server/http/schemas";
 import {
   createInlineContentResponse,
@@ -785,11 +786,6 @@ const preview = createRoute({
   middleware: user,
   request: { params: FileParams },
   responses: { 307: { description: "Go to the content." }, ...errorResponses },
-});
-
-const PreviewStatus = z.object({
-  status: z.string(),
-  generatedAt: z.date().nullable(),
 });
 
 const derivativeStatus = createRoute({

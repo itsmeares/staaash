@@ -10,7 +10,7 @@ import {
   router,
   waitResponse,
 } from "@/server/http/core";
-import { json, jsonBody, OkSchema } from "@/server/http/schemas";
+import { json, jsonBody, OkSchema, PreviewStatus } from "@/server/http/schemas";
 import {
   createMediaErrorResponse,
   MediaContentError,
@@ -27,6 +27,7 @@ import {
   createShareThumbnailResponse,
 } from "@/server/sharing/public-responses";
 import { sharingService } from "@/server/sharing/service";
+import { sharedVideoCopy } from "@/server/sharing/video-copy";
 import { StorageEntityUnavailableError } from "@/server/storage-read-guard";
 
 const TokenParams = z.object({ token: z.string() });
@@ -109,6 +110,39 @@ const rootThumbnail = bytes(
   TokenParams,
   "A shared file's ready JPEG thumbnail, used as its link card picture.",
 );
+const videoCopy = <const Path extends string, Params extends z.ZodObject>(
+  method: "get" | "post",
+  path: Path,
+  params: Params,
+) =>
+  createRoute({
+    method,
+    path,
+    tags: ["Public links"],
+    summary:
+      method === "get"
+        ? "Whether the shared video's playable copy is ready."
+        : "Make a playable copy of a shared video the browser cannot show. Does nothing when one exists, is being made, or failed.",
+    request: { params },
+    responses: {
+      200: json(PreviewStatus, "Status."),
+      ...errorResponses,
+    },
+  });
+
+const videoCopyStatus = videoCopy("get", "/s/{token}/video-copy", TokenParams);
+const nestedVideoCopyStatus = videoCopy(
+  "get",
+  "/s/{token}/files/{fileId}/video-copy",
+  FileParams,
+);
+const makeVideoCopy = videoCopy("post", "/s/{token}/video-copy", TokenParams);
+const nestedMakeVideoCopy = videoCopy(
+  "post",
+  "/s/{token}/files/{fileId}/video-copy",
+  FileParams,
+);
+
 const unlock = createRoute({
   method: "post",
   path: "/s/{token}/unlock",
@@ -264,6 +298,46 @@ const routes = router()
       307,
     );
   })
+  .openapi(videoCopyStatus, async (c) =>
+    c.json(
+      await sharedVideoCopy({
+        ...c.req.valid("param"),
+        shareAccessCookieValue: accessCookie(c),
+        make: false,
+      }),
+      200,
+    ),
+  )
+  .openapi(nestedVideoCopyStatus, async (c) =>
+    c.json(
+      await sharedVideoCopy({
+        ...c.req.valid("param"),
+        shareAccessCookieValue: accessCookie(c),
+        make: false,
+      }),
+      200,
+    ),
+  )
+  .openapi(makeVideoCopy, async (c) =>
+    c.json(
+      await sharedVideoCopy({
+        ...c.req.valid("param"),
+        shareAccessCookieValue: accessCookie(c),
+        make: true,
+      }),
+      200,
+    ),
+  )
+  .openapi(nestedMakeVideoCopy, async (c) =>
+    c.json(
+      await sharedVideoCopy({
+        ...c.req.valid("param"),
+        shareAccessCookieValue: accessCookie(c),
+        make: true,
+      }),
+      200,
+    ),
+  )
   .openapi(unlock, async (c) => {
     const { token } = c.req.valid("param");
     const result = await sharingService.unlockShare({
@@ -323,9 +397,10 @@ const routes = router()
   });
 
 // Visitors open these links in the browser, so errors are plain text. Unlock
-// is called from the page and answers JSON like the rest of the API.
+// and the video copy are called from the page and answer JSON like the rest
+// of the API.
 routes.onError((error, c) =>
-  c.req.path.endsWith("/unlock")
+  c.req.path.endsWith("/unlock") || c.req.path.endsWith("/video-copy")
     ? jsonError(error)
     : error instanceof MediaContentError
       ? createMediaErrorResponse(error)

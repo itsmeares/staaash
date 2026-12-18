@@ -10,6 +10,7 @@ import { EntryShell } from "@/components/public/entry-shell";
 
 import { TextFileViewer } from "@/src/text-file-viewer";
 import { AudioPlayer } from "@/components/file-list/audio-player";
+import { PlayableVideo } from "@/components/file-list/playable-video";
 import { Button } from "@staaash/ui/components/button";
 import { DayMonth } from "@/components/time-provider";
 
@@ -291,8 +292,8 @@ export function ShareFilePage({
             name={file.name}
           />
         </div>
-      ) : (file.viewerKind === "image" || file.viewerKind === "video") &&
-        safeNativeInline ? (
+      ) : (file.viewerKind === "image" && safeNativeInline) ||
+        file.viewerKind === "video" ? (
         <section className="relative flex min-h-64 items-center justify-center overflow-hidden rounded-xl bg-black">
           {file.viewerKind === "image" ? (
             <>
@@ -310,15 +311,18 @@ export function ShareFilePage({
               />
             </>
           ) : (
-            <video
-              controls
-              playsInline
-              preload="metadata"
-              src={contentHref}
+            <PlayableVideo
               className="block max-h-[72vh] max-w-full"
-            >
-              Your browser can't play this video.
-            </video>
+              downloadHref={share.downloadDisabled ? null : downloadHref}
+              key={contentHref}
+              originalAllowed={safeNativeInline}
+              src={contentHref}
+              // The copy's address sits beside /content, which may carry ?v=.
+              statusUrl={contentHref.replace(
+                /\/content(\?.*)?$/,
+                "/video-copy",
+              )}
+            />
           )}
         </section>
       ) : (

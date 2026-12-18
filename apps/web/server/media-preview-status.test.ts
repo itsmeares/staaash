@@ -9,6 +9,7 @@ import {
 
 import {
   generateMediaPreview,
+  previewStatusUrl,
   watchMediaPreviewStatus,
 } from "@/lib/media-preview-status";
 
@@ -22,7 +23,11 @@ const cleanups: Array<() => void> = [];
 const watch = () => {
   const onState = vi.fn();
   const onError = vi.fn();
-  const stop = watchMediaPreviewStatus("file-1", onState, onError);
+  const stop = watchMediaPreviewStatus(
+    previewStatusUrl("file-1"),
+    onState,
+    onError,
+  );
   cleanups.push(stop);
   return { onState, onError, stop };
 };
@@ -235,7 +240,9 @@ describe("Properties preview status tracking", () => {
   it("preserves the server's active state when generating and makes no status-only POST", async () => {
     fetchMock.mockResolvedValueOnce(response("processing"));
     const signal = new AbortController().signal;
-    await expect(generateMediaPreview("file-1", signal)).resolves.toEqual({
+    await expect(
+      generateMediaPreview(previewStatusUrl("file-1"), signal),
+    ).resolves.toEqual({
       status: "processing",
     });
     expect(fetchMock).toHaveBeenCalledWith(
@@ -249,7 +256,10 @@ describe("Properties preview status tracking", () => {
       Response.json({ error: "Media previews are disabled." }, { status: 409 }),
     );
     await expect(
-      generateMediaPreview("file-1", new AbortController().signal),
+      generateMediaPreview(
+        previewStatusUrl("file-1"),
+        new AbortController().signal,
+      ),
     ).rejects.toThrow("Media previews are disabled.");
   });
 });

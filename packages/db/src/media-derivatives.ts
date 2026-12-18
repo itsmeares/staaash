@@ -80,7 +80,9 @@ export type DerivativeGenerateReason =
   | "share-created"
   | "upload"
   | "first-view"
-  | "manual-regenerate";
+  | "manual-regenerate"
+  // The viewer's browser loaded the video with no picture or not at all.
+  | "unplayable";
 
 export type MediaDerivativeRecord = {
   id: string;
