@@ -432,12 +432,12 @@ describe("folder public link behavior", () => {
       }),
     );
 
-    expect(markup).toContain('<video controls="" playsInline=""');
+    expect(markup).toMatch(/<video[^>]* controls=""[^>]* playsInline=""/);
     expect(markup).toContain('src="/s/token/content?v=0"');
     expect(markup).toContain("Downloads are off");
   });
 
-  it("does not native-embed a non-allowlisted video without a ready preview", async () => {
+  it("asks for a copy instead of embedding a non-allowlisted video", async () => {
     const markup = await renderMarkup(
       shareElement({
         filePreview: null,
@@ -452,6 +452,7 @@ describe("folder public link behavior", () => {
     );
 
     expect(markup).not.toContain("<video");
+    expect(markup).toContain("Making a playable copy");
   });
 
   it("does not native-embed an unsafe ready preview over a safe original", async () => {
