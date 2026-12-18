@@ -350,7 +350,7 @@ export function MediaViewer({
         downloadHref={download}
         key={file.id}
         src={href}
-        statusUrl={previewStatusUrl(file.id)}
+        statusUrl={`/api/files/files/${file.id}/video-copy`}
       />
     ) : file.viewerKind === "audio" ? (
       <AudioPlayer

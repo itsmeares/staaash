@@ -1,12 +1,31 @@
-import { requestPlayableCopy } from "@/lib/media-preview-status";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  generateMediaPreview,
+  type MediaPreviewStatus,
+} from "@/lib/media-preview-status";
+import {
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
-import { usePreviewStatus, ViewerChip, ViewerNotice } from "./viewer-status";
+import {
+  isPreviewComing,
+  usePreviewStatus,
+  ViewerChip,
+  ViewerNotice,
+} from "./viewer-status";
 
 type Attempt = "original" | "copy";
+/** The attempt that went wrong: it would not load, or it is `dark`, sound with no picture. */
+type Trouble = { attempt: Attempt; dark: boolean };
+
+const isTimeout = (error: unknown) =>
+  error instanceof DOMException && error.name === "TimeoutError";
 
 /** The copy's status, and `ask` to request one. `askNow` asks on mount. */
-function usePlayableCopy(statusUrl: string, askNow: boolean) {
+function usePlayableCopy(url: string, askNow: boolean) {
   const [asking, setAsking] = useState(askNow);
   const [refused, setRefused] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -14,14 +33,19 @@ function usePlayableCopy(statusUrl: string, askNow: boolean) {
   const send = useCallback(() => {
     const controller = new AbortController();
     request.current = controller;
-    requestPlayableCopy(statusUrl, controller.signal)
-      .catch(() => {
-        if (!controller.signal.aborted) setRefused(true);
+    // Status checks pause while asking, so a hung request must not hold them.
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(15_000),
+    ]);
+    generateMediaPreview(url, signal)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted && !isTimeout(error)) setRefused(true);
       })
       .finally(() => {
         if (!controller.signal.aborted) setAsking(false);
       });
-  }, [statusUrl]);
+  }, [url]);
 
   useEffect(() => {
     if (askNow) send();
@@ -39,10 +63,24 @@ function usePlayableCopy(statusUrl: string, askNow: boolean) {
 
   // Watching restarts once the request is answered, so a queued copy is
   // followed until it is ready.
-  return { status: usePreviewStatus(statusUrl, !asking), refused, ask };
+  return { status: usePreviewStatus(url, !asking), refused, ask };
 }
 
-/** What shows while the copy is made, or when none can be. */
+/** Starts the copy where the original was, playing if it was. */
+function useCarryOver() {
+  const place = useRef({ time: 0, playing: false });
+  const remember = (event: SyntheticEvent<HTMLVideoElement>) => {
+    const video = event.currentTarget;
+    place.current = { time: video.currentTime, playing: !video.paused };
+  };
+  const resume = (video: HTMLVideoElement) => {
+    video.currentTime = place.current.time;
+    if (place.current.playing) video.play().catch(() => {});
+  };
+  return { remember, resume };
+}
+
+/** What shows instead of a video that will not load. */
 function NoPicture({
   coming,
   downloadHref,
@@ -62,10 +100,42 @@ function NoPicture({
   );
 }
 
+/** The line over a playing video. */
+function VideoChip({
+  coming,
+  dark,
+  status,
+}: {
+  coming: boolean;
+  dark: boolean;
+  status: MediaPreviewStatus | null;
+}) {
+  // The copy only plays once ready, so a copy still being made is of a video
+  // that plays already.
+  const shrinking = status === "queued" || status === "processing";
+  const chip = dark ? (
+    coming ? (
+      <ViewerChip>Making a playable copy</ViewerChip>
+    ) : (
+      <ViewerChip busy={false}>
+        This browser can't show a picture for this file
+      </ViewerChip>
+    )
+  ) : shrinking ? (
+    <ViewerChip>Making a smaller copy</ViewerChip>
+  ) : null;
+  return chip ? (
+    <span aria-live="polite" className="absolute top-2 z-10">
+      {chip}
+    </span>
+  ) : null;
+}
+
 /**
  * A video that asks the server for a playable copy when the browser cannot
  * show it. Only the browser knows: an HEVC phone video loads in Chromium on
- * Linux with sound and no picture. Give it a `key` per file.
+ * Linux with sound and no picture. The sound keeps playing until the copy
+ * takes over. Give it a `key` per file.
  */
 export function PlayableVideo({
   autoPlay = false,
@@ -87,38 +157,31 @@ export function PlayableVideo({
   /** Where the copy's status is read and the copy asked for. */
   statusUrl: string;
 }) {
-  const [broken, setBroken] = useState<Attempt | null>(
-    originalAllowed ? null : "original",
+  const [trouble, setTrouble] = useState<Trouble | null>(
+    originalAllowed ? null : { attempt: "original", dark: false },
   );
   const { status, refused, ask } = usePlayableCopy(statusUrl, !originalAllowed);
+  const { remember, resume } = useCarryOver();
   // The server answers with the copy once it is ready, at the same address.
-  const attempt: Attempt = broken && status === "ready" ? "copy" : "original";
-  const fail = () => {
-    setBroken(attempt);
+  const attempt: Attempt = trouble && status === "ready" ? "copy" : "original";
+  const current = trouble?.attempt === attempt ? trouble : null;
+  const coming = attempt === "original" && !refused && isPreviewComing(status);
+  const fail = (dark: boolean) => {
+    setTrouble({ attempt, dark });
     if (attempt === "original") ask();
   };
 
-  if (broken === attempt) {
-    return (
-      <NoPicture
-        coming={attempt === "original" && !refused && status !== "failed"}
-        downloadHref={downloadHref}
-      />
-    );
+  if (current && !current.dark) {
+    return <NoPicture coming={coming} downloadHref={downloadHref} />;
   }
 
-  const shrinking =
-    attempt === "original" && (status === "queued" || status === "processing");
+  const onOriginal = attempt === "original" ? remember : undefined;
   // Its own address keeps the browser from mixing cached parts of the
   // original into the copy.
   const copySrc = `${src}${src.includes("?") ? "&" : "?"}copy`;
   return (
     <>
-      {shrinking ? (
-        <span className="absolute top-2 z-10">
-          <ViewerChip>Making a smaller copy</ViewerChip>
-        </span>
-      ) : null}
+      <VideoChip coming={coming} dark={current !== null} status={status} />
       <video
         autoPlay={autoPlay}
         className={className}
@@ -127,12 +190,17 @@ export function PlayableVideo({
         playsInline
         preload="metadata"
         src={attempt === "copy" ? copySrc : src}
-        onError={fail}
-        // A picture the browser cannot decode loads with no error and a
-        // width of 0.
+        onError={() => fail(false)}
         onLoadedMetadata={(event) => {
-          if (event.currentTarget.videoWidth === 0) fail();
+          const video = event.currentTarget;
+          if (attempt === "copy") resume(video);
+          // A picture the browser cannot decode loads with no error and a
+          // width of 0. Its sound may still play, so the player stays.
+          if (video.videoWidth === 0) fail(true);
         }}
+        onPause={onOriginal}
+        onPlay={onOriginal}
+        onTimeUpdate={onOriginal}
       >
         Your browser can't play this video.
       </video>

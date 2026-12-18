@@ -17,7 +17,7 @@ export function usePreviewStatus(url: string, watching: boolean) {
   } | null>(null);
   useEffect(() => {
     if (!watching) return;
-    return watchMediaPreviewStatus(
+    const stop = watchMediaPreviewStatus(
       url,
       ({ status }) => setState({ url, status }),
       // Access changed, so checks wait for the window to get focus again.
@@ -25,6 +25,11 @@ export function usePreviewStatus(url: string, watching: boolean) {
         if (stopped) setState({ url, status: "failed" });
       },
     );
+    return () => {
+      stop();
+      // A status from before a pause is old news when watching resumes.
+      setState(null);
+    };
   }, [url, watching]);
   return watching && state?.url === url ? state.status : null;
 }

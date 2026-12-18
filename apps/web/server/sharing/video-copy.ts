@@ -1,16 +1,9 @@
-import { scheduleDerivativeGenerate } from "@staaash/db/media-derivatives";
-
-import { getPrivatePreviewStatus } from "@/server/files/derivative-status";
 import { httpError } from "@/server/http/core";
-import { getSystemSettings } from "@/server/settings";
+import { videoCopy } from "@/server/media/video-copy";
 
 import { sharingService } from "./service";
 
-/**
- * The playable copy of a shared video. A visitor whose browser shows no
- * picture asks for one; asking again while one exists or failed changes
- * nothing, so a visitor cannot make the server convert a file twice.
- */
+/** The playable copy of a shared video, read or asked for by a visitor. */
 export const sharedVideoCopy = async ({
   token,
   fileId,
@@ -35,19 +28,5 @@ export const sharedVideoCopy = async ({
   if (file.viewerKind !== "video") {
     throw httpError(404, "NOT_A_VIDEO", "This file is not a video.");
   }
-  const state = await getPrivatePreviewStatus(file.id);
-  if (!make || (state.status !== "none" && state.status !== "stale")) {
-    return state;
-  }
-  if (!(await getSystemSettings()).mediaPreviewEnabled) {
-    throw httpError(409, "PREVIEWS_DISABLED", "Smaller video copies are off.");
-  }
-  const { job } = await scheduleDerivativeGenerate({
-    fileId: file.id,
-    reason: "unplayable",
-  });
-  return {
-    status: job.status === "running" ? "processing" : "queued",
-    generatedAt: null,
-  };
+  return videoCopy(file.id, make);
 };

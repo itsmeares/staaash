@@ -81,6 +81,7 @@ import {
   createThumbnailResponse,
 } from "@/server/media/derivative-content-response";
 import { respondWithPrivateFile } from "@/server/media/private-file-route";
+import { videoCopy } from "@/server/media/video-copy";
 import {
   recordFileAccessBestEffort,
   recordFilesAccessBestEffort,
@@ -809,6 +810,22 @@ const queueDerivative = createRoute({
   responses: { 200: json(PreviewStatus, "Queued."), ...errorResponses },
 });
 
+const videoCopyRoute = (method: "get" | "post") =>
+  createRoute({
+    method,
+    path: "/api/files/files/{fileId}/video-copy",
+    tags: ["Files"],
+    summary:
+      method === "get"
+        ? "Whether the video's playable copy is ready."
+        : "Make a playable copy of a video the browser cannot show. Does nothing when one exists, is being made, or failed, or when copies on first play are off.",
+    middleware: user,
+    request: { params: FileParams },
+    responses: { 200: json(PreviewStatus, "Status."), ...errorResponses },
+  });
+const videoCopyStatus = videoCopyRoute("get");
+const makeVideoCopy = videoCopyRoute("post");
+
 const directUpload = createRoute({
   method: "post",
   path: "/api/files/files",
@@ -884,6 +901,15 @@ const safePreview = async <T>(message: string, work: () => Promise<T>) => {
     throw httpError(503, "PREVIEW_UNAVAILABLE", message);
   }
 };
+
+const ownVideoCopy = (actor: FilesActor, fileId: string, make: boolean) =>
+  safePreview("Preview status unavailable.", async () => {
+    const file = await findOwnFile(actor, fileId);
+    if (!file.mimeType.startsWith("video/")) {
+      throw httpError(404, "NOT_A_VIDEO", "This file is not a video.");
+    }
+    return videoCopy(fileId, make);
+  });
 
 /** Only visible files this user may read can be served or derived. */
 const findOwnFile = async (actor: FilesActor, fileId: string) => {
@@ -1545,6 +1571,26 @@ export const filesRoutes = router()
     );
     return c.json(status, 200);
   })
+  .openapi(videoCopyStatus, async (c) =>
+    c.json(
+      await ownVideoCopy(
+        actorOf(c.var.session),
+        c.req.valid("param").fileId,
+        false,
+      ),
+      200,
+    ),
+  )
+  .openapi(makeVideoCopy, async (c) =>
+    c.json(
+      await ownVideoCopy(
+        actorOf(c.var.session),
+        c.req.valid("param").fileId,
+        true,
+      ),
+      200,
+    ),
+  )
   .openapi(queueDerivative, async (c) => {
     const { fileId } = c.req.valid("param");
     const queue = <T>(work: () => Promise<T>) =>

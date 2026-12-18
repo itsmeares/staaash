@@ -154,6 +154,8 @@ with a reason that beats the one given.
     setting, and are queued after upload, when a single file is shared, or when
     a private list or a share page finds one missing. Smaller video copies
     follow their own setting and its upload, first-play and share triggers.
+    On first play, a video of any size gets a copy when the browser shows no
+    picture for it.
     Photo previews have no setting, since without one the photo cannot be
     opened. Thumbnails and photo previews stay until their file is purged, as
     do posters from older releases; only smaller video copies expire after the

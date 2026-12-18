@@ -77,18 +77,6 @@ export async function generateMediaPreview(url: string, signal: AbortSignal) {
   return readState(response);
 }
 
-/**
- * Asks for a copy the browser can play, unless one exists, is being made, or
- * failed. A failed copy would fail the same way again.
- */
-export async function requestPlayableCopy(url: string, signal: AbortSignal) {
-  const current = await readState(
-    await fetch(url, { cache: "no-store", signal }),
-  );
-  if (current.status !== "none" && current.status !== "stale") return current;
-  return generateMediaPreview(url, signal);
-}
-
 /** Tracks only this pane's selection. The returned cleanup stops reads, not the server job. */
 export function watchMediaPreviewStatus(
   url: string,

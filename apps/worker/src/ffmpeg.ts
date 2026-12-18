@@ -209,6 +209,10 @@ export const runFfmpegTranscode = (
       "veryfast",
       "-crf",
       String(crf),
+      // A 10-bit phone video would give a 10-bit copy, which Safari and most
+      // phones cannot play.
+      "-pix_fmt",
+      "yuv420p",
       "-c:a",
       "aac",
       "-b:a",

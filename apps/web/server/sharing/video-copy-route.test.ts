@@ -53,7 +53,10 @@ describe("shared video copy route", () => {
   beforeEach(() => {
     mocks.getSharedFileContent.mockResolvedValue(shared("video"));
     mocks.getSharedNestedFileContent.mockResolvedValue(shared("video"));
-    mocks.getSystemSettings.mockResolvedValue({ mediaPreviewEnabled: true });
+    mocks.getSystemSettings.mockResolvedValue({
+      mediaPreviewEnabled: true,
+      mediaPreviewGenerateOnFirstView: true,
+    });
     mocks.scheduleDerivativeGenerate.mockResolvedValue({
       job: { status: "queued" },
     });
@@ -112,17 +115,23 @@ describe("shared video copy route", () => {
     expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
   });
 
-  it("refuses when video copies are off", async () => {
+  it.each([
+    ["copies are off", { mediaPreviewEnabled: false }],
+    [
+      "copies on first play are off",
+      { mediaPreviewEnabled: true, mediaPreviewGenerateOnFirstView: false },
+    ],
+  ])("makes no copy when %s", async (_case, settings) => {
     mocks.getPrivatePreviewStatus.mockResolvedValue({
       status: "none",
       generatedAt: null,
     });
-    mocks.getSystemSettings.mockResolvedValue({ mediaPreviewEnabled: false });
+    mocks.getSystemSettings.mockResolvedValue(settings);
 
     const response = await ask("/s/tok/video-copy");
 
-    expect(response.status).toBe(409);
-    expect((await response.json()).code).toBe("PREVIEWS_DISABLED");
+    expect(response.status).toBe(200);
+    expect((await response.json()).status).toBe("none");
     expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
   });
 

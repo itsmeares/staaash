@@ -122,7 +122,7 @@ const videoCopy = <const Path extends string, Params extends z.ZodObject>(
     summary:
       method === "get"
         ? "Whether the shared video's playable copy is ready."
-        : "Make a playable copy of a shared video the browser cannot show. Does nothing when one exists, is being made, or failed.",
+        : "Make a playable copy of a shared video the browser cannot show. Does nothing when one exists, is being made, or failed, or when copies on first play are off.",
     request: { params },
     responses: {
       200: json(PreviewStatus, "Status."),
