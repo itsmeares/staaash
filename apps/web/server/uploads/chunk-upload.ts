@@ -9,6 +9,7 @@ import {
   StorageProtocolNotReadyError,
 } from "@/server/durable-storage-mutation";
 import { getUploadChunkIndex } from "@/server/uploads/chunk-protocol";
+import { hashRecordedChunk } from "@/server/uploads/rolling-checksum";
 import {
   type ResumableSession,
   updateSessionProgress,
@@ -207,6 +208,10 @@ const handleParallelChunkUpload = async ({
       chunkIndex,
       expectedLength,
     });
+    hashRecordedChunk(
+      { ...uploadSession, chunkSizeBytes: uploadSession.chunkSizeBytes! },
+      chunkIndex,
+    );
     return Response.json({ receivedBytes, chunkIndex });
   } catch (error) {
     const response = chunkConflictResponse(error, expectedLength);

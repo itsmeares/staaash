@@ -13,6 +13,7 @@ import { jsonError } from "@/server/http/core";
 import type { FilesActor } from "@/server/files/types";
 import { attachStorageMutationHeader } from "@/server/storage-idempotency";
 import { hasCompleteUploadChunkSet } from "@/server/uploads/chunk-protocol";
+import { takeRollingChecksum } from "@/server/uploads/rolling-checksum";
 import {
   UPLOAD_SESSION_STATUS_COMMITTING,
   UPLOAD_SESSION_STATUS_COMPLETED,
@@ -106,7 +107,15 @@ const verifyUploadedFile = async (
 
   let read: Awaited<ReturnType<typeof hashFileWithStat>>;
   try {
-    read = await hashFileWithStat(uploadSession.tmpPath);
+    const rolled = await takeRollingChecksum(
+      uploadSession.id,
+      uploadSession.totalSizeBytes,
+    );
+    // A mismatch reads the whole file before it throws the upload away.
+    read = await hashFileWithStat(
+      uploadSession.tmpPath,
+      rolled === expectedChecksum ? rolled : undefined,
+    );
   } catch (error) {
     try {
       await restoreResumableSessionAfterCommitRollback({

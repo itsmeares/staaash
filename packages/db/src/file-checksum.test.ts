@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, rm, statfs, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { computeFileSha256 } from "./storage-mutation-executor";
+import {
+  computeFileSha256,
+  hashFileWithStat,
+} from "./storage-mutation-executor";
 
 const directories: string[] = [];
 const temporaryFile = async (name = "payload.bin") => {
@@ -69,5 +72,42 @@ describe("file checksums", () => {
     ).rejects.toMatchObject({
       code: "ENOENT",
     });
+  });
+});
+
+describe("fingerprints for a file checked once", () => {
+  // ext4 and tmpfs: what CI and most Linux machines keep temporary files on.
+  const onFineTimestampDisk = async () =>
+    process.platform === "linux" &&
+    [0xef53, 0x01021994].includes((await statfs(os.tmpdir())).type);
+
+  it("fingerprints a big upload within moments of its last write", async ({
+    skip,
+  }) => {
+    if (!(await onFineTimestampDisk())) skip();
+    const bytes = Buffer.alloc(32 * 1024 * 1024, 0x5a);
+    const file = await temporaryFile();
+    await writeFile(file, bytes);
+
+    const startedAt = Date.now();
+    const read = await hashFileWithStat(file);
+
+    expect(read.checksum).toBe(digest(bytes));
+    expect(read.fileStat).not.toBeNull();
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it("uses a checksum worked out earlier instead of reading again", async ({
+    skip,
+  }) => {
+    if (!(await onFineTimestampDisk())) skip();
+    const file = await temporaryFile();
+    await writeFile(file, Buffer.alloc(32 * 1024 * 1024, 0x5a));
+    const earlier = "a".repeat(64);
+
+    const read = await hashFileWithStat(file, earlier);
+
+    expect(read.checksum).toBe(earlier);
+    expect(read.fileStat).not.toBeNull();
   });
 });

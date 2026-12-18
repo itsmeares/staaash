@@ -35,6 +35,7 @@ import {
   UPLOAD_SESSION_STATUS_RECEIVING,
   UPLOAD_SESSION_TTL_MS,
 } from "@/server/uploads/session-state";
+import { forgetRollingChecksum } from "@/server/uploads/rolling-checksum";
 
 const CURRENT_UPLOAD_PROTOCOL_VERSION = 2;
 // Each piece ends with a disk flush. Bigger pieces mean fewer flushes, which
@@ -921,5 +922,6 @@ export const cancelAndCleanupResumableSession = async ({
     ownerUserId,
     status: UPLOAD_SESSION_STATUS_CANCELLED,
   });
+  if (ended) forgetRollingChecksum(id);
   return ended && cleanupResumableSessionStaging({ id, tmpPath });
 };
