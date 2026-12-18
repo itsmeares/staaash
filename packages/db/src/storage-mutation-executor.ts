@@ -27,7 +27,7 @@ import {
   committedChangeFeedEntities,
   completeStorageMutation,
   findStorageMutation,
-  markStorageMutationStepApplied,
+  markStorageMutationStepsApplied,
   markStorageMutationStepFailed,
   renewStorageMutationLease,
   requireStorageMutationRecovery,
@@ -649,8 +649,47 @@ const isWindows = process.platform === "win32";
 // Windows flushes only handles opened for writing; Linux refuses to open a
 // directory for writing.
 const syncFlags = isWindows ? "r+" : "r";
-export const syncDirectory = async (directoryPath: string) =>
-  syncHandle(await open(directoryPath, syncFlags), "directory");
+
+const directorySyncs = new Map<
+  string,
+  { running: Promise<void> | null; waiting: Promise<void> | null }
+>();
+
+// A flush covers every change made before it starts, so callers that arrive
+// while one waits to start share it instead of flushing again.
+export const syncDirectory = (directoryPath: string) => {
+  let state = directorySyncs.get(directoryPath);
+  if (!state) {
+    state = { running: null, waiting: null };
+    directorySyncs.set(directoryPath, state);
+  }
+  if (state.waiting) return state.waiting;
+  const current = state;
+  // A then callback never runs at once, so `waiting` is set before it clears.
+  const waiting = (current.running ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(async () => {
+      let handle: FileHandle;
+      try {
+        handle = await open(directoryPath, syncFlags);
+      } finally {
+        // Callers that arrived while it opened still precede the flush.
+        current.waiting = null;
+      }
+      const running = syncHandle(handle, "directory");
+      current.running = running;
+      try {
+        await running;
+      } finally {
+        if (current.running === running) current.running = null;
+        if (!current.running && !current.waiting) {
+          directorySyncs.delete(directoryPath);
+        }
+      }
+    });
+  current.waiting = waiting;
+  return waiting;
+};
 export const syncFile = async (filePath: string) =>
   syncHandle(await open(filePath, syncFlags), "file");
 
@@ -1070,6 +1109,8 @@ const applyRename = async (
   );
   if (!sourceState.exists) {
     await validateExpectedNode(target, step, trustStats);
+    // The move may have landed just before a crash, ahead of its flush.
+    await syncDirectory(path.dirname(target));
     return;
   }
   try {
@@ -1506,6 +1547,10 @@ const applyFilesystemStep = async ({
   );
 };
 
+// An upload group moves separate staged files into one folder, so its moves
+// can run side by side and share their folder flushes.
+const UPLOAD_STEPS_AT_ONCE = 8;
+
 export const applyStorageMutationSteps = async ({
   mutation,
   filesRoot,
@@ -1534,30 +1579,91 @@ export const applyStorageMutationSteps = async ({
       leaseToken,
     });
   };
-  for (const step of mutation.steps) {
-    if (!shouldApplyStorageStep(step, phase)) continue;
+  const pending = mutation.steps.filter((step) =>
+    shouldApplyStorageStep(step, phase),
+  );
+  const atOnce =
+    mutation.kind === "upload_create" &&
+    phase === "forward" &&
+    pending.every((step) => step.action === "rename")
+      ? UPLOAD_STEPS_AT_ONCE
+      : 1;
+  for (let at = 0; at < pending.length; at += atOnce) {
+    const batch = pending.slice(at, at + atOnce);
     await assertLease();
-    try {
-      await applyFilesystemStep({ mutation, filesRoot, step, assertLease });
-    } catch (error) {
+    const outcomes = await Promise.allSettled(
+      batch.map((step) =>
+        applyFilesystemStep({ mutation, filesRoot, step, assertLease }),
+      ),
+    );
+    await recordStepBatch({
+      mutationId: mutation.id,
+      leaseOwner,
+      leaseToken,
+      batch,
+      outcomes,
+      afterFilesystemStep,
+    });
+  }
+};
+
+/** Records which steps of a batch landed and which failed, then throws the failure. */
+const recordStepBatch = async ({
+  mutationId,
+  leaseOwner,
+  leaseToken,
+  batch,
+  outcomes,
+  afterFilesystemStep,
+}: {
+  mutationId: string;
+  leaseOwner: string;
+  leaseToken: bigint;
+  batch: StorageMutationStep[];
+  outcomes: PromiseSettledResult<void>[];
+  afterFilesystemStep?: (step: StorageMutationStep) => Promise<void>;
+}) => {
+  const applied = batch.filter(
+    (_step, index) => outcomes[index]!.status === "fulfilled",
+  );
+  const failures = outcomes.flatMap((outcome, index) =>
+    outcome.status === "rejected"
+      ? [{ step: batch[index]!, error: outcome.reason as unknown }]
+      : [],
+  );
+  // An outcome in doubt outranks one that a retry can fix, even when
+  // recording the rest of the batch fails.
+  const inDoubt = failures.find(
+    ({ error }) =>
+      error instanceof StorageMutationAmbiguityError ||
+      error instanceof StorageMutationIntentError ||
+      error instanceof StorageMutationFenceError,
+  );
+  try {
+    for (const step of applied) await afterFilesystemStep?.(step);
+    if (applied.length > 0) {
+      await markStorageMutationStepsApplied({
+        mutationId,
+        stepIds: applied.map((step) => step.id),
+        leaseOwner,
+        leaseToken,
+      });
+      for (const step of applied) step.status = "applied";
+    }
+    for (const { step, error } of failures) {
       await markStorageMutationStepFailed({
-        mutationId: mutation.id,
+        mutationId,
         stepId: step.id,
         leaseOwner,
         leaseToken,
         error: messageOf(error),
       });
-      throw error;
     }
-    await afterFilesystemStep?.(step);
-    await markStorageMutationStepApplied({
-      mutationId: mutation.id,
-      stepId: step.id,
-      leaseOwner,
-      leaseToken,
-    });
-    step.status = "applied";
+  } catch (bookkeepingError) {
+    throw inDoubt?.error ?? bookkeepingError;
   }
+  const failure = inDoubt ?? failures[0];
+  if (failure) throw failure.error;
 };
 
 const messageOf = (error: unknown) =>

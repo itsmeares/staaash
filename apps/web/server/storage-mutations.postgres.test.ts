@@ -19,7 +19,7 @@ import {
   applyStorageMutationIntentMetadata,
   buildStorageMutationChildRequestHashPayload,
   claimStorageMutation,
-  markStorageMutationStepApplied,
+  markStorageMutationStepsApplied,
   prepareStorageMutation,
   prepareStorageMutationParent,
   recordStorageMutationParentChild,
@@ -1500,9 +1500,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       }),
     ).rejects.toBeInstanceOf(StorageMutationFenceError);
     await expect(
-      markStorageMutationStepApplied({
+      markStorageMutationStepsApplied({
         mutationId: stepMutation.mutation.id,
-        stepId: stepMutation.mutation.steps[0]!.id,
+        stepIds: [stepMutation.mutation.steps[0]!.id],
         leaseOwner: "step-a",
         leaseToken: firstStep!.leaseToken,
       }),
@@ -3132,6 +3132,177 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         where: { id: prepared.mutation.id },
       }),
     ).resolves.toMatchObject({ status: "succeeded" });
+  });
+
+  describe("an upload group", () => {
+    const FILES = 12;
+    const bytesOf = (index: number) => Buffer.from(`group file ${index}`);
+    const checksumOf = (bytes: Buffer) =>
+      createHash("sha256").update(bytes).digest("hex");
+    const stageGroup = async (storageId: string) => {
+      const group = Array.from({ length: FILES }, (_, index) => ({
+        sourceKey: `tmp/uploads/${randomUUID()}`,
+        targetKey: `files/${storageId}/group/${index}.bin`,
+        bytes: bytesOf(index),
+      }));
+      await mkdir(path.join(storageRoot(), "tmp", "uploads"), {
+        recursive: true,
+      });
+      await mkdir(path.join(storageRoot(), "files", storageId, "group"), {
+        recursive: true,
+      });
+      for (const { sourceKey, bytes } of group) {
+        await writeFile(
+          path.join(storageRoot(), ...sourceKey.split("/")),
+          bytes,
+        );
+      }
+      return group;
+    };
+    const prepareGroup = (
+      ownerUserId: string,
+      group: Awaited<ReturnType<typeof stageGroup>>,
+    ) =>
+      prepareStorageMutation({
+        kind: "upload_create",
+        ownerUserId,
+        idempotencyKey: randomUUID(),
+        requestHash: randomUUID(),
+        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        steps: group.map(({ sourceKey, targetKey, bytes }) => ({
+          action: "rename" as const,
+          sourceKey,
+          targetKey,
+          expectedNodeType: "file" as const,
+          expectedSizeBytes: BigInt(bytes.length),
+          expectedChecksum: checksumOf(bytes),
+        })),
+      });
+    const stepStatuses = async (mutationId: string) =>
+      (
+        await db.storageMutationStep.findMany({
+          where: { mutationId },
+          select: { status: true },
+        })
+      ).map(({ status }) => status);
+
+    it("saves every file after the process dies between its moves and their record", async () => {
+      const user = await createUser();
+      const group = await stageGroup(user.storageId);
+      const prepared = await prepareGroup(user.id, group);
+      const child = spawn(
+        process.execPath,
+        [
+          "--input-type=module",
+          "--eval",
+          `
+            import { claimAndExecuteStorageMutation } from "@staaash/db/storage-mutation-executor";
+            const [mutationId, filesRoot] = process.argv.slice(1);
+            await claimAndExecuteStorageMutation({
+              mutationId,
+              filesRoot,
+              leaseOwner: \`kill-fixture:\${process.pid}\`,
+              commitMetadata: async () => null,
+              executionHook: async (boundary) => {
+                if (boundary === "filesystem_step_applied") {
+                  process.kill(process.pid, "SIGKILL");
+                }
+              },
+            });
+          `,
+          prepared.mutation.id,
+          storageRoot(),
+        ],
+        { env: process.env, stdio: "ignore" },
+      );
+      await once(child, "exit");
+
+      // Moves landed on disk, but the journal recorded none of them.
+      await expectStorageBytes(group[0]!.targetKey, group[0]!.bytes);
+      expect(await stepStatuses(prepared.mutation.id)).not.toContain("applied");
+
+      await forceMutationRecoveryNow(prepared.mutation.id);
+      await recoverStorageMutations({
+        storagePaths: storagePaths(),
+        leaseOwner: "group-kill-recovery",
+      });
+
+      await expect(
+        db.storageMutation.findUniqueOrThrow({
+          where: { id: prepared.mutation.id },
+          select: { status: true },
+        }),
+      ).resolves.toEqual({ status: "succeeded" });
+      for (const { sourceKey, targetKey, bytes } of group) {
+        await expectStorageMissing(sourceKey);
+        await expectStorageBytes(targetKey, bytes);
+      }
+    });
+
+    it("moves every file back when its last attempt fails before the record", async () => {
+      const user = await createUser();
+      const group = await stageGroup(user.storageId);
+      const prepared = await prepareGroup(user.id, group);
+      await db.storageMutation.update({
+        where: { id: prepared.mutation.id },
+        data: { attemptCount: STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1 },
+      });
+
+      await expect(
+        claimAndExecuteStorageMutation({
+          mutationId: prepared.mutation.id,
+          filesRoot: storageRoot(),
+          leaseOwner: `test:${randomUUID()}`,
+          commitMetadata: async () => null,
+          executionHook: async (boundary) => {
+            if (boundary === "filesystem_step_applied") {
+              throw new Error("The step could not be recorded.");
+            }
+          },
+        }),
+      ).rejects.toMatchObject({ code: "STORAGE_MUTATION_ABORTED" });
+
+      for (const { sourceKey, targetKey, bytes } of group) {
+        await expectStorageBytes(sourceKey, bytes);
+        await expectStorageMissing(targetKey);
+      }
+    });
+
+    it("keeps the files that moved and stops when one staged file is wrong", async () => {
+      const user = await createUser();
+      const group = await stageGroup(user.storageId);
+      const broken = group[3]!;
+      await writeFile(
+        path.join(storageRoot(), ...broken.sourceKey.split("/")),
+        "changed after staging",
+      );
+      const prepared = await prepareGroup(user.id, group);
+
+      await expect(execute(prepared.mutation)).rejects.toBeDefined();
+
+      await expectStorageBytes(
+        broken.sourceKey,
+        Buffer.from("changed after staging"),
+      );
+      await expectStorageMissing(broken.targetKey);
+      const steps = await db.storageMutationStep.findMany({
+        where: { mutationId: prepared.mutation.id },
+        select: { targetKey: true, status: true, lastError: true },
+      });
+      for (const { targetKey, status, lastError } of steps) {
+        const file = group.find((entry) => entry.targetKey === targetKey)!;
+        if (status === "applied") {
+          await expectStorageBytes(file.targetKey, file.bytes);
+        } else if (file === broken) {
+          expect(lastError).not.toBeNull();
+        } else {
+          await expectStorageBytes(file.sourceKey, file.bytes);
+        }
+      }
+      expect(steps.filter(({ status }) => status === "applied")).not.toEqual(
+        [],
+      );
+    });
   });
 
   it("preserves a preexisting wrong target when the rename source is missing", async () => {

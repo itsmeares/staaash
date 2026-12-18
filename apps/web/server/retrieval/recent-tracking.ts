@@ -37,6 +37,22 @@ export const recordFileAccessBestEffort = async ({
   }
 };
 
+export const recordFilesAccessBestEffort = async (
+  input: FilesActor & { fileIds: string[]; action: RecentAction },
+): Promise<void> => {
+  try {
+    await retrievalService.recordFilesAccess(input);
+  } catch (error) {
+    console.error("recent-tracking: failed to record file access", {
+      action: input.action,
+      targetKind: "file",
+      fileCount: input.fileIds.length,
+      actorUserId: input.actorUserId,
+      error,
+    });
+  }
+};
+
 export const recordFolderAccessBestEffort = async ({
   actorUserId,
   actorRole,

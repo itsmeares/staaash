@@ -12,16 +12,22 @@ import {
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+const flushed = vi.hoisted(() => [] as string[]);
+const opening = vi.hoisted(() => ({ hold: null as Promise<void> | null }));
+
 vi.mock("node:fs/promises", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...original,
     open: async (...args: Parameters<typeof original.open>) => {
+      await opening.hold;
       const handle = await original.open(...args);
       if (args[1] !== "r" && args[1] !== "r+") return handle;
       return {
         close: () => handle.close(),
-        sync: async () => undefined,
+        sync: async () => {
+          flushed.push(String(args[0]));
+        },
       };
     },
   };
@@ -31,6 +37,7 @@ import {
   assertStorageFilesystemSupported,
   calculateCapturedTreeManifestDigest,
   StorageFilesystemUnsupportedError,
+  syncDirectory,
 } from "./storage-mutation-executor";
 
 describe("storage tree manifests", () => {
@@ -118,4 +125,55 @@ describe("storage filesystem capability cache", () => {
       await rm(filesRoot, { recursive: true, force: true });
     },
   );
+});
+
+describe("directory flushes", () => {
+  const flushesOf = (directory: string) =>
+    flushed.filter((entry) => entry === directory).length;
+
+  it("shares one flush among callers that arrive before it starts", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "staaash-flush-"));
+    try {
+      await Promise.all([
+        syncDirectory(directory),
+        syncDirectory(directory),
+        syncDirectory(directory),
+      ]);
+      expect(flushesOf(directory)).toBe(1);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  });
+
+  it("shares a flush with a caller that arrives while the folder opens", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "staaash-flush-"));
+    let release = () => {};
+    opening.hold = new Promise((resolve) => {
+      release = resolve;
+    });
+    try {
+      const first = syncDirectory(directory);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const second = syncDirectory(directory);
+      release();
+      await Promise.all([first, second]);
+      expect(flushesOf(directory)).toBe(1);
+    } finally {
+      opening.hold = null;
+      await rm(directory, { recursive: true });
+    }
+  });
+
+  it("flushes again for a caller that arrives after a flush started", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "staaash-flush-"));
+    try {
+      const first = syncDirectory(directory);
+      await vi.waitFor(() => expect(flushesOf(directory)).toBe(1));
+      await Promise.all([first, syncDirectory(directory)]);
+      await syncDirectory(directory);
+      expect(flushesOf(directory)).toBe(3);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  });
 });

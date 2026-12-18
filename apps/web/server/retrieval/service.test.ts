@@ -274,6 +274,18 @@ const createMemoryRepository = () => {
       });
     },
 
+    async upsertRecentFiles({ userId, fileIds, ...rest }) {
+      const visible = state.files.filter(
+        (file) =>
+          file.ownerUserId === userId &&
+          !file.locked &&
+          fileIds.includes(file.id),
+      );
+      for (const file of visible) {
+        await this.upsertRecentFile({ ...rest, userId, fileId: file.id });
+      }
+    },
+
     async upsertRecentFolder({
       userId,
       folderId,
@@ -309,6 +321,36 @@ const createMemoryRepository = () => {
 };
 
 describe("retrieval service", () => {
+  it("records an upload group in Recent, except files now in Locked", async () => {
+    const { repo, ensureFilesRootRecord, addFile, state } =
+      createMemoryRepository();
+    const root = ensureFilesRootRecord("alice");
+    const shown = addFile({
+      ownerUserId: "alice",
+      folderId: root.id,
+      name: "a",
+    });
+    const hidden = addFile({
+      ownerUserId: "alice",
+      folderId: root.id,
+      name: "b",
+    });
+    // Moved into Locked after its upload; a replay still names it.
+    hidden.locked = true;
+    const service = createRetrievalService({ repo });
+
+    await service.recordFilesAccess({
+      actorUserId: "alice",
+      actorRole: "member",
+      fileIds: [shown.id, hidden.id],
+      action: "uploaded",
+    });
+
+    expect(state.recentFiles.map((recent) => recent.fileId)).toEqual([
+      shown.id,
+    ]);
+  });
+
   it("adds and removes favorites for files and folders idempotently", async () => {
     const { repo, ensureFilesRootRecord, addFolder, addFile, state } =
       createMemoryRepository();

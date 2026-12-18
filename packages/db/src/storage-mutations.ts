@@ -768,27 +768,9 @@ type MetadataOperationHandler = (
 ) => Promise<void>;
 
 const metadataOperationHandlers: Record<
-  NonUpdateMetadataOperation["action"],
+  Exclude<NonUpdateMetadataOperation["action"], "create_file">,
   MetadataOperationHandler
 > = {
-  create_file: async (tx, raw) => {
-    const operation = raw as Extract<
-      NonUpdateMetadataOperation,
-      { action: "create_file" }
-    >;
-    await tx.file.create({
-      data: {
-        ...operation.data,
-        sizeBytes: BigInt(operation.data.sizeBytes),
-        clientModifiedAt: operation.data.clientModifiedAt
-          ? new Date(operation.data.clientModifiedAt)
-          : null,
-        storageStatus: "available",
-        storageCheckedAt: new Date(),
-        storageRevision: 0,
-      },
-    });
-  },
   create_file_version: async (tx, raw) => {
     const operation = raw as Extract<
       NonUpdateMetadataOperation,
@@ -943,6 +925,28 @@ export const applyStorageMutationIntentMetadata = async (
   intentJson: unknown,
 ) => applyMetadataOperations(tx, committedOperationsOf(intentJson));
 
+type FileCreateOperation = Extract<
+  NonUpdateMetadataOperation,
+  { action: "create_file" }
+>;
+
+const takeFileCreateBatch = (
+  operations: StorageMetadataOperation[],
+  operationIndex: number,
+) => {
+  const batch: FileCreateOperation[] = [];
+  for (const operation of operations.slice(operationIndex)) {
+    if (
+      operation.action !== "create_file" ||
+      batch.length === STORAGE_MUTATION_CHUNK_SIZE
+    ) {
+      break;
+    }
+    batch.push(operation);
+  }
+  return batch;
+};
+
 const applyMetadataOperations = async (
   tx: Prisma.TransactionClient,
   operations: StorageMetadataOperation[],
@@ -958,6 +962,23 @@ const applyMetadataOperations = async (
     if (operation.action === "delete") {
       const batch = takeMetadataDeleteBatch(operations, operationIndex);
       await applyBulkMetadataDeletes(tx, batch);
+      operationIndex += batch.length;
+      continue;
+    }
+    if (operation.action === "create_file") {
+      const batch = takeFileCreateBatch(operations, operationIndex);
+      await tx.file.createMany({
+        data: batch.map(({ data }) => ({
+          ...data,
+          sizeBytes: BigInt(data.sizeBytes),
+          clientModifiedAt: data.clientModifiedAt
+            ? new Date(data.clientModifiedAt)
+            : null,
+          storageStatus: "available",
+          storageCheckedAt: new Date(),
+          storageRevision: 0,
+        })),
+      });
       operationIndex += batch.length;
       continue;
     }
@@ -2396,27 +2417,33 @@ export const renewStorageMutationLease = async ({
   }
 };
 
-export const markStorageMutationStepApplied = async ({
+export const markStorageMutationStepsApplied = async ({
   mutationId,
-  stepId,
+  stepIds,
   leaseOwner,
   leaseToken,
 }: {
   mutationId: string;
-  stepId: string;
+  stepIds: string[];
   leaseOwner: string;
   leaseToken: bigint;
 }) =>
-  runFencedStorageTransaction({ mutationId, leaseOwner, leaseToken }, (tx) =>
-    tx.storageMutationStep.update({
-      where: { id: stepId, mutationId },
-      data: {
-        status: "applied",
-        appliedAt: new Date(),
-        attemptCount: { increment: 1 },
-        lastError: null,
-      },
-    }),
+  runFencedStorageTransaction(
+    { mutationId, leaseOwner, leaseToken },
+    async (tx) => {
+      const result = await tx.storageMutationStep.updateMany({
+        where: { id: { in: stepIds }, mutationId },
+        data: {
+          status: "applied",
+          appliedAt: new Date(),
+          attemptCount: { increment: 1 },
+          lastError: null,
+        },
+      });
+      if (result.count !== stepIds.length) {
+        throw new Error("Applied storage step is missing from its mutation.");
+      }
+    },
   );
 
 export const markStorageMutationStepFailed = async ({

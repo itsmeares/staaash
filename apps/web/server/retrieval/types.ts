@@ -100,6 +100,13 @@ export type RetrievalRepository = {
     lastInteractedAt: Date;
     lastAction: RecentAction;
   }): Promise<void>;
+  /** Skips files the user does not own, deleted files, and Locked files. */
+  upsertRecentFiles(params: {
+    userId: string;
+    fileIds: string[];
+    lastInteractedAt: Date;
+    lastAction: RecentAction;
+  }): Promise<void>;
   upsertRecentFolder(params: {
     userId: string;
     folderId: string;

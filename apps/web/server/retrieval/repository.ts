@@ -9,7 +9,11 @@ import type { RetrievalRepository } from "./types";
 
 type RetrievalPrismaClient = Pick<
   ReturnType<typeof getPrisma>,
-  "favoriteFile" | "favoriteFolder" | "recentFile" | "recentFolder"
+  | "favoriteFile"
+  | "favoriteFolder"
+  | "recentFile"
+  | "recentFolder"
+  | "$executeRaw"
 >;
 
 type CreatePrismaRetrievalRepositoryOptions = {
@@ -157,6 +161,23 @@ const createPrismaRetrievalRepository = ({
           lastAction,
         },
       });
+    },
+
+    async upsertRecentFiles({ userId, fileIds, lastInteractedAt, lastAction }) {
+      // One statement reads each file's current state as it writes: a file
+      // deleted or moved into Locked since its upload gets no row.
+      await getClient().$executeRaw`
+        INSERT INTO "RecentFile" ("id", "userId", "fileId", "lastInteractedAt", "lastAction")
+        SELECT gen_random_uuid()::text, ${userId}, f."id", ${lastInteractedAt}, ${lastAction}::"RecentAction"
+        FROM "File" f
+        LEFT JOIN "Folder" d ON d."id" = f."folderId"
+        WHERE f."id" = ANY(${fileIds}::text[])
+          AND f."ownerUserId" = ${userId}
+          AND NOT COALESCE(d."locked", false)
+        ON CONFLICT ("userId", "fileId") DO UPDATE
+        SET "lastInteractedAt" = EXCLUDED."lastInteractedAt",
+            "lastAction" = EXCLUDED."lastAction"
+      `;
     },
 
     async upsertRecentFolder({

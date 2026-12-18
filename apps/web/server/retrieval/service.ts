@@ -292,6 +292,22 @@ export const createRetrievalService = ({
       });
     },
 
+    /** One write for a whole upload group; Locked files get no history. */
+    async recordFilesAccess({
+      actorUserId,
+      fileIds,
+      action,
+    }: FilesActor & { fileIds: string[]; action: RecentAction }) {
+      if (fileIds.length === 0) return;
+      const activeRepo = await resolveRepo();
+      await activeRepo.upsertRecentFiles({
+        userId: actorUserId,
+        fileIds,
+        lastInteractedAt: now(),
+        lastAction: action,
+      });
+    },
+
     async recordFolderAccess({
       actorUserId,
       actorRole,

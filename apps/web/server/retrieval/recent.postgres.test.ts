@@ -85,3 +85,71 @@ it("keeps what was last done with each item, trashed items included", async () =
   ]);
   expect(owner.preferences?.showPinsInSidebar).toBe(false);
 });
+
+it("records an upload group in one write, without Locked or missing files", async () => {
+  const db = getPrisma();
+  const owner = await db.user.create({
+    data: {
+      email: `${randomUUID()}@recent.test`,
+      storageId: randomUUID(),
+      passwordHash: "test-only",
+      preferences: { create: {} },
+    },
+  });
+  const root = await db.folder.create({
+    data: { ownerUserId: owner.id, name: "Files", isFilesRoot: true },
+  });
+  const locked = await db.folder.create({
+    data: {
+      ownerUserId: owner.id,
+      parentId: root.id,
+      name: "Locked",
+      isLockedRoot: true,
+      locked: true,
+    },
+  });
+  const createFile = (name: string, folderId: string) =>
+    db.file.create({
+      data: {
+        ownerUserId: owner.id,
+        folderId,
+        originalName: name,
+        storageKey: `files/${owner.id}/${name}`,
+        mimeType: "text/plain",
+        sizeBytes: 1,
+      },
+    });
+  const fresh = await createFile("fresh.txt", root.id);
+  const replaced = await createFile("replaced.txt", root.id);
+  const hidden = await createFile("hidden.txt", locked.id);
+  await db.recentFile.create({
+    data: {
+      userId: owner.id,
+      fileId: replaced.id,
+      lastInteractedAt: new Date("2026-01-01T00:00:00Z"),
+      lastAction: "opened",
+    },
+  });
+
+  const clock = new Date("2026-02-01T10:00:00Z");
+  await createRetrievalService({ now: () => clock }).recordFilesAccess({
+    actorUserId: owner.id,
+    actorRole: "member",
+    // A file purged since its upload no longer exists.
+    fileIds: [fresh.id, replaced.id, hidden.id, randomUUID()],
+    action: "uploaded",
+  });
+
+  const rows = await db.recentFile.findMany({
+    where: { userId: owner.id },
+    select: { fileId: true, lastAction: true, lastInteractedAt: true },
+    orderBy: { fileId: "asc" },
+  });
+  expect(rows).toEqual(
+    [fresh.id, replaced.id].sort().map((fileId) => ({
+      fileId,
+      lastAction: "uploaded",
+      lastInteractedAt: clock,
+    })),
+  );
+});
