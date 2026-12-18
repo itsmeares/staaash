@@ -105,7 +105,12 @@ describe("ffmpeg helpers", () => {
     const { isStreamCopyCompatible } = await import("./ffmpeg.js");
     const probe = (height?: number) => ({
       streams: [
-        { codec_type: "video", codec_name: "h264", height },
+        {
+          codec_type: "video",
+          codec_name: "h264",
+          pix_fmt: "yuv420p",
+          height,
+        },
         { codec_type: "audio", codec_name: "aac" },
       ],
       format: {},
@@ -115,6 +120,29 @@ describe("ffmpeg helpers", () => {
     expect(isStreamCopyCompatible(probe(720), 720)).toBe(true);
     expect(isStreamCopyCompatible(probe(720), 360)).toBe(false);
     expect(isStreamCopyCompatible(probe(undefined), 1080)).toBe(false);
+  });
+
+  it.each([
+    ["yuv420p", true],
+    ["yuvj420p", true],
+    ["yuv420p10le", false],
+    ["yuv444p", false],
+    [undefined, false],
+  ])("stream copies %s pixels: %s", async (pixFmt, copies) => {
+    const { isStreamCopyCompatible } = await import("./ffmpeg.js");
+    const probe = {
+      streams: [
+        {
+          codec_type: "video",
+          codec_name: "h264",
+          pix_fmt: pixFmt,
+          height: 720,
+        },
+      ],
+      format: {},
+    };
+
+    expect(isStreamCopyCompatible(probe, 1080)).toBe(copies);
   });
 
   it.each([90, -90, 270, -270])(
@@ -130,6 +158,7 @@ describe("ffmpeg helpers", () => {
             {
               codec_type: "video",
               codec_name: "h264",
+              pix_fmt: "yuv420p",
               width,
               height,
               ...metadata,
@@ -155,6 +184,7 @@ describe("ffmpeg helpers", () => {
           {
             codec_type: "video",
             codec_name: "h264",
+            pix_fmt: "yuv420p",
             width: 1920,
             height: 720,
             tags: { rotate: "90" },

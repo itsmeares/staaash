@@ -78,7 +78,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
       .parse(body.icon ?? null);
     return c.json({ color: folder.color, icon: folder.icon });
   });
-  app.post("/api/files/files/:id/derivative", (c) => {
+  app.post("/api/files/files/:id/:action{(?:derivative|video-copy)}", (c) => {
     const file = owned(c.var.state, fileOf(c.var.state, c.req.param("id")));
     c.var.state.previewStates.set(file.id, "ready");
     return c.json({ status: "ready" });
@@ -279,7 +279,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
       throw new PreviewError(404, "File is in Trash.");
     assertLockedOpen(state, file);
     const action = c.req.param("action");
-    if (action === "derivative")
+    if (action === "derivative" || action === "video-copy")
       return c.json({ status: previewStatus(state, file.id) });
     if (!["content", "download", "thumbnail", "preview"].includes(action))
       throw new PreviewError(404, "Unknown sample file request.");

@@ -12,6 +12,7 @@ import {
   DERIVATIVE_PROFILE_OF,
   DERIVATIVE_STATUS_FAILED,
   DERIVATIVE_STATUS_PROCESSING,
+  DERIVATIVE_STATUS_READY,
   DERIVATIVE_STATUS_STALE,
   buildDerivativeStorageKey,
   canHaveThumbnail,
@@ -207,7 +208,22 @@ export const handleMediaDerivativeGenerate = async (
   if (
     kind === DERIVATIVE_KIND_PREVIEW &&
     payload.reason !== "manual-regenerate" &&
+    payload.reason !== "unplayable" &&
     file.sizeBytes < settings.mediaPreviewThresholdBytes
+  ) {
+    return;
+  }
+
+  // A viewer asked because no copy was ready. Another job may have made one
+  // since, and starting over would hide it until this one finishes.
+  if (
+    payload.reason === "unplayable" &&
+    (
+      await prisma.mediaDerivative.findUnique({
+        where: { fileId_kind_profile: { fileId: file.id, kind, profile } },
+        select: { status: true },
+      })
+    )?.status === DERIVATIVE_STATUS_READY
   ) {
     return;
   }

@@ -395,6 +395,18 @@ export function mountShares(app: Hono<PreviewEnv>) {
       "Sample files.zip",
     );
   });
+  for (const path of ["/s/:token/video-copy", "/s/:token/files/:id/video-copy"])
+    app.on(["GET", "POST"], path, (c) => {
+      const state = c.var.state;
+      const share = shared(state, c.req.param("token")!);
+      const file = nestedFile(
+        state,
+        share,
+        c.req.param("id") ?? share.targetId,
+      );
+      if (c.req.method === "POST") state.previewStates.set(file.id, "ready");
+      return c.json({ status: previewStatus(state, file.id) });
+    });
   for (const path of [
     "/s/:token/:action{(?:content|download|preview|thumbnail|poster)}",
     "/s/:token/files/:id/:action{(?:content|download|preview|thumbnail|poster)}",

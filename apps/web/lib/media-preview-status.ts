@@ -37,14 +37,18 @@ async function readState(response: Response): Promise<MediaPreviewState> {
   return { status: status as MediaPreviewStatus };
 }
 
-async function fetchState(fileId: string, controller: AbortController) {
+/** The owner's preview status address. Share links have their own. */
+export const previewStatusUrl = (fileId: string) =>
+  `/api/files/files/${fileId}/derivative`;
+
+async function fetchState(url: string, controller: AbortController) {
   const timeout = window.setTimeout(
     () => controller.abort(new Error("Preview status check timed out.")),
     15_000,
   );
   try {
     return await readState(
-      await fetch(`/api/files/files/${fileId}/derivative`, {
+      await fetch(url, {
         cache: "no-store",
         signal: controller.signal,
       }),
@@ -57,11 +61,8 @@ async function fetchState(fileId: string, controller: AbortController) {
   }
 }
 
-export async function generateMediaPreview(
-  fileId: string,
-  signal: AbortSignal,
-) {
-  const response = await fetch(`/api/files/files/${fileId}/derivative`, {
+export async function generateMediaPreview(url: string, signal: AbortSignal) {
+  const response = await fetch(url, {
     method: "POST",
     signal,
   });
@@ -78,7 +79,7 @@ export async function generateMediaPreview(
 
 /** Tracks only this pane's selection. The returned cleanup stops reads, not the server job. */
 export function watchMediaPreviewStatus(
-  fileId: string,
+  url: string,
   onState: (state: MediaPreviewState) => void,
   /** `stopped` when access changed: checks wait for the window's focus. */
   onError: (message: string | null, stopped: boolean) => void,
@@ -130,7 +131,7 @@ export function watchMediaPreviewStatus(
     request = controller;
     let delay: number | undefined;
     try {
-      delay = publish(await fetchState(fileId, controller), controller);
+      delay = publish(await fetchState(url, controller), controller);
     } catch (error) {
       delay = failedCheck(error);
     } finally {

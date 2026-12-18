@@ -348,4 +348,79 @@ describe("private media derivative routes", () => {
     });
     expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
   });
+
+  describe("playable copy", () => {
+    const videoCopy = (method = "POST") =>
+      app.request(
+        new Request("http://localhost:3000/api/files/files/file-1/video-copy", {
+          method,
+          headers: { host: "localhost:3000", origin: "http://localhost:3000" },
+        }),
+      );
+
+    beforeEach(() => {
+      mocks.getSystemSettings.mockResolvedValue({
+        mediaPreviewEnabled: true,
+        mediaPreviewGenerateOnFirstView: true,
+      });
+      mocks.scheduleDerivativeGenerate.mockResolvedValue({
+        created: true,
+        job: { id: "job-1", status: "queued" },
+      });
+    });
+
+    it("asks for a copy when the owner's browser can't play the video", async () => {
+      setSession("member-1", "member");
+      setFile("member-1", "video/quicktime", "clip.mov");
+
+      const response = await videoCopy();
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({
+        status: "queued",
+        generatedAt: null,
+      });
+      expect(mocks.scheduleDerivativeGenerate).toHaveBeenCalledWith({
+        fileId: "file-1",
+        reason: "unplayable",
+      });
+    });
+
+    it("leaves it to Generate when copies on first play are off", async () => {
+      setSession("member-1", "member");
+      setFile("member-1");
+      mocks.getSystemSettings.mockResolvedValue({
+        mediaPreviewEnabled: true,
+        mediaPreviewGenerateOnFirstView: false,
+      });
+
+      const response = await videoCopy();
+
+      await expect(response.json()).resolves.toMatchObject({ status: "none" });
+      expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
+    });
+
+    it("only reads the status on GET", async () => {
+      setSession("member-1", "member");
+      setFile("member-1");
+
+      const response = await videoCopy("GET");
+
+      await expect(response.json()).resolves.toMatchObject({ status: "none" });
+      expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["another member's video", "owner-1", "member-1", "video/mp4"],
+      ["a file that is not a video", "member-1", "member-1", "image/png"],
+    ])("refuses %s", async (_case, actor, fileOwner, mimeType) => {
+      setSession(actor, actor === "owner-1" ? "owner" : "member");
+      setFile(fileOwner, mimeType);
+
+      const response = await videoCopy();
+
+      expect(response.status).toBe(404);
+      expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
+    });
+  });
 });

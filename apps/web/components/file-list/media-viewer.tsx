@@ -1,4 +1,5 @@
 import { appPath } from "@/lib/app-path";
+import { previewStatusUrl } from "@/lib/media-preview-status";
 import {
   ChevronLeft,
   ChevronRight,
@@ -29,6 +30,7 @@ import { Button } from "@staaash/ui/components/button";
 import { cn } from "@staaash/ui/utils";
 
 import { AudioPlayer } from "./audio-player";
+import { PlayableVideo } from "./playable-video";
 import { ViewerFilmstrip } from "./viewer-filmstrip";
 import { MiddleName } from "./middle-name";
 import { useViewerGestures } from "./use-viewer-gestures";
@@ -36,7 +38,6 @@ import {
   isPreviewComing,
   PreparingPhoto,
   usePreviewStatus,
-  ViewerChip,
   ViewerNotice,
 } from "./viewer-status";
 
@@ -208,7 +209,6 @@ export function MediaViewer({
   // queues it when it is missing, so its status is watched once that first
   // try fails, and the photo loads again when it is ready.
   const fileId = file?.id ?? "";
-  const isVideo = file?.viewerKind === "video";
   const needsPreview = file?.viewerKind === "image" && needsPhotoPreview(file);
   const [failed, setFailed] = useState<string | null>(null);
   // Coming back to a file tries it again, in case the failure was the network.
@@ -220,13 +220,12 @@ export function MediaViewer({
   }
   const firstTryFailed = failed === `${fileId}:first`;
   const status = usePreviewStatus(
-    fileId,
-    isVideo || (needsPreview && failed?.startsWith(`${fileId}:`) === true),
+    previewStatusUrl(fileId),
+    needsPreview && failed?.startsWith(`${fileId}:`) === true,
   );
   const attempt = needsPreview && status === "ready" ? "ready" : "first";
-  const loadFailed = failed === `${fileId}:${isVideo ? "video" : attempt}`;
-  const fail = () => setFailed(`${fileId}:${isVideo ? "video" : attempt}`);
-  const [noPicture, setNoPicture] = useState<string | null>(null);
+  const loadFailed = failed === `${fileId}:${attempt}`;
+  const fail = () => setFailed(`${fileId}:${attempt}`);
   // The viewer lives in <body>, which a page link renders without at first.
   const inBrowser = useSyncExternalStore(
     noSubscription,
@@ -345,43 +344,14 @@ export function MediaViewer({
         />
       )
     ) : file.viewerKind === "video" ? (
-      loadFailed ? (
-        <ViewerNotice
-          downloadHref={download}
-          title="Your browser can't play this video"
-        />
-      ) : (
-        <>
-          {status === "queued" || status === "processing" ? (
-            <span className="absolute top-2 z-10">
-              <ViewerChip>Making a smaller copy</ViewerChip>
-            </span>
-          ) : noPicture === fileId ? (
-            <span className="absolute top-2 z-10">
-              <ViewerChip busy={false}>
-                This browser can't show a picture for this file
-              </ViewerChip>
-            </span>
-          ) : null}
-          <video
-            autoPlay
-            className="max-h-full max-w-full"
-            controls
-            key={file.id}
-            playsInline
-            preload="metadata"
-            src={href}
-            onError={fail}
-            // A video track the browser cannot decode, or none at all, loads
-            // with no picture. Its sound may still play, so the player stays.
-            onLoadedMetadata={(event) => {
-              if (event.currentTarget.videoWidth === 0) setNoPicture(fileId);
-            }}
-          >
-            Your browser can't play this video.
-          </video>
-        </>
-      )
+      <PlayableVideo
+        autoPlay
+        className="max-h-full max-w-full"
+        downloadHref={download}
+        key={file.id}
+        src={href}
+        statusUrl={`/api/files/files/${file.id}/video-copy`}
+      />
     ) : file.viewerKind === "audio" ? (
       <AudioPlayer
         coverUrl={file.thumbnailUrl}

@@ -4,6 +4,11 @@ import type { AuthSession, AuthUser } from "@/server/auth/types";
 
 export const OkSchema = z.object({ ok: z.literal(true) });
 
+export const PreviewStatus = z.object({
+  status: z.string(),
+  generatedAt: z.date().nullable(),
+});
+
 export const PreferencesSchema = z
   .object({
     theme: z.string(),

@@ -404,7 +404,7 @@ export function SettingsForm({
           {row(
             "mediaPreviewThresholdBytes",
             "Only for videos over",
-            "Smaller videos play as they are",
+            "Smaller ones get a copy only when the browser can't play them",
             unit("mediaPreviewThresholdBytes", BYTES),
           )}
           {row(

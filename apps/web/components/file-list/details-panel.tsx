@@ -25,6 +25,7 @@ import {
 } from "@staaash/ui/components/drawer";
 import {
   generateMediaPreview,
+  previewStatusUrl,
   MEDIA_PREVIEW_LABELS,
   watchMediaPreviewStatus,
   type MediaPreviewState,
@@ -142,7 +143,11 @@ export function MediaPreviewSection({ fileId }: { fileId: string }) {
 
   useEffect(() => {
     if (queuing) return;
-    return watchMediaPreviewStatus(fileId, setState, setStatusError);
+    return watchMediaPreviewStatus(
+      previewStatusUrl(fileId),
+      setState,
+      setStatusError,
+    );
   }, [fileId, queuing]);
 
   const handleGenerate = async () => {
@@ -152,7 +157,10 @@ export function MediaPreviewSection({ fileId }: { fileId: string }) {
     setQueuing(true);
     setError(null);
     try {
-      const data = await generateMediaPreview(fileId, controller.signal);
+      const data = await generateMediaPreview(
+        previewStatusUrl(fileId),
+        controller.signal,
+      );
       controller.signal.throwIfAborted();
       setState(data);
     } catch (caught) {

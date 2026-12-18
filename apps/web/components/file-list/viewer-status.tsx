@@ -9,24 +9,29 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@staaash/ui/components/button";
 import { Spinner } from "@staaash/ui/components/spinner";
 
-/** The status of the file's preview while `watching`, else null. */
-export function usePreviewStatus(fileId: string, watching: boolean) {
+/** The status at `url` while `watching`, else null. */
+export function usePreviewStatus(url: string, watching: boolean) {
   const [state, setState] = useState<{
-    fileId: string;
+    url: string;
     status: MediaPreviewStatus;
   } | null>(null);
   useEffect(() => {
     if (!watching) return;
-    return watchMediaPreviewStatus(
-      fileId,
-      ({ status }) => setState({ fileId, status }),
+    const stop = watchMediaPreviewStatus(
+      url,
+      ({ status }) => setState({ url, status }),
       // Access changed, so checks wait for the window to get focus again.
       (_message, stopped) => {
-        if (stopped) setState({ fileId, status: "failed" });
+        if (stopped) setState({ url, status: "failed" });
       },
     );
-  }, [fileId, watching]);
-  return watching && state?.fileId === fileId ? state.status : null;
+    return () => {
+      stop();
+      // A status from before a pause is old news when watching resumes.
+      setState(null);
+    };
+  }, [url, watching]);
+  return watching && state?.url === url ? state.status : null;
 }
 
 export const isPreviewComing = (status: MediaPreviewStatus | null) =>
