@@ -1395,6 +1395,12 @@ describe("database-free sample drive", () => {
     expect(await client.read("/api/files/files/owner-film/derivative")).toEqual(
       { status: "ready" },
     );
+    expect(
+      (await client.post("/api/files/files/owner-film/video-copy")).status,
+    ).toBe(200);
+    expect(await client.read("/api/files/files/owner-film/video-copy")).toEqual(
+      { status: "ready" },
+    );
     await client.scenario("owner");
     expect(
       (
