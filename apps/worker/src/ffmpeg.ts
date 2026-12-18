@@ -90,6 +90,7 @@ type FfprobeStream = {
   codec_name: string;
   width?: number;
   height?: number;
+  pix_fmt?: string;
   tags?: { rotate?: string };
   side_data_list?: { rotation?: number }[];
 };
@@ -150,6 +151,8 @@ export const isStreamCopyCompatible = (
   const video = probe.streams.find((s) => s.codec_type === "video");
   const audio = probe.streams.find((s) => s.codec_type === "audio");
   if (!video || video.codec_name !== "h264") return false;
+  // A 10-bit or 4:4:4 H.264 stream plays in few browsers, so it is converted.
+  if (video.pix_fmt !== "yuv420p" && video.pix_fmt !== "yuvj420p") return false;
   if (audio && audio.codec_name !== "aac") return false;
   // Copying preserves rotation, so compare the displayed height with the cap.
   const height = getDisplayedHeight(video);
@@ -198,7 +201,8 @@ export const runFfmpegTranscode = (
       "-map",
       "0:a:0?",
       "-vf",
-      `scale=-2:min(ih\\,${maxHeight}):force_original_aspect_ratio=decrease`,
+      // 4:2:0 output needs an even height, and an odd one fails the copy.
+      `scale=-2:min(ih\\,${maxHeight}):force_original_aspect_ratio=decrease:force_divisible_by=2`,
       "-c:v",
       "libx264",
       "-threads",

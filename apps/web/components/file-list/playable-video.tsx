@@ -66,16 +66,25 @@ function usePlayableCopy(url: string, askNow: boolean) {
   return { status: usePreviewStatus(url, !asking), refused, ask };
 }
 
-/** Starts the copy where the original was, playing if it was. */
+type Place = Pick<
+  HTMLVideoElement,
+  "currentTime" | "paused" | "muted" | "volume"
+>;
+
+/** Starts the copy where the original was, as loud and playing or not. */
 function useCarryOver() {
-  const place = useRef({ time: 0, playing: false });
+  const place = useRef<Place | null>(null);
   const remember = (event: SyntheticEvent<HTMLVideoElement>) => {
-    const video = event.currentTarget;
-    place.current = { time: video.currentTime, playing: !video.paused };
+    const { currentTime, paused, muted, volume } = event.currentTarget;
+    place.current = { currentTime, paused, muted, volume };
   };
+  // An original that never loaded leaves the copy to its own autoplay.
   const resume = (video: HTMLVideoElement) => {
-    video.currentTime = place.current.time;
-    if (place.current.playing) video.play().catch(() => {});
+    if (!place.current) return;
+    const { paused, ...rest } = place.current;
+    Object.assign(video, rest);
+    if (paused) video.pause();
+    else video.play().catch(() => {});
   };
   return { remember, resume };
 }
@@ -201,6 +210,7 @@ export function PlayableVideo({
         onPause={onOriginal}
         onPlay={onOriginal}
         onTimeUpdate={onOriginal}
+        onVolumeChange={onOriginal}
       >
         Your browser can't play this video.
       </video>
