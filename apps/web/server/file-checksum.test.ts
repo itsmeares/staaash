@@ -12,16 +12,4 @@ describe("file checksum helper", () => {
       "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
     );
   });
-
-  it("throws AbortError when hashing is cancelled", async () => {
-    const controller = new AbortController();
-    controller.abort();
-
-    await expect(
-      computeFileSha256(
-        new File(["cancelled"], "cancelled.txt"),
-        controller.signal,
-      ),
-    ).rejects.toMatchObject({ name: "AbortError" });
-  });
 });

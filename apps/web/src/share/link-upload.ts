@@ -1,6 +1,6 @@
 import { appPath } from "@/lib/app-path";
 import { randomClientId } from "@/lib/client-id";
-import { createFileSha256Hasher } from "@/lib/transfers/file-checksum";
+import { hashFileInBackground } from "@/lib/transfers/background-checksum";
 import {
   queuedFetch,
   queuedXhrUpload,
@@ -116,36 +116,45 @@ const sendChunks = async (
   chunkSize: number,
   { file, signal, onProgress }: Send,
 ) => {
-  const hasher = await createFileSha256Hasher();
-  for (let start = 0; start < file.size; start += chunkSize) {
-    const end = Math.min(start + chunkSize, file.size);
-    const buffer = await file.slice(start, end).arrayBuffer();
-    hasher.update(new Uint8Array(buffer));
-    const result = await queuedXhrUpload({
-      url: appPath(sessionPath),
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
-      },
-      body: buffer,
-      signal,
-      onProgress: (loaded) => onProgress(start + loaded),
-      retries: 3,
-      backoffMs: 500,
-    });
-    if (result.status < 200 || result.status >= 300) {
-      let message = "The upload stopped. Try again.";
-      try {
-        message = JSON.parse(result.responseText)?.error ?? message;
-      } catch {
-        // Not JSON: keep the plain message.
+  // A failed piece stops the check too, so a retry never runs two.
+  const hashing = new AbortController();
+  const stopHashing = () => hashing.abort();
+  signal.addEventListener("abort", stopHashing, { once: true });
+  const checksum = hashFileInBackground(file, hashing.signal);
+  // Awaited after the last piece; this only keeps an early failure quiet.
+  checksum.catch(() => undefined);
+  try {
+    for (let start = 0; start < file.size; start += chunkSize) {
+      const end = Math.min(start + chunkSize, file.size);
+      const result = await queuedXhrUpload({
+        url: appPath(sessionPath),
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
+        },
+        body: file.slice(start, end),
+        signal,
+        onProgress: (loaded) => onProgress(start + loaded),
+        retries: 3,
+        backoffMs: 500,
+      });
+      if (result.status < 200 || result.status >= 300) {
+        let message = "The upload stopped. Try again.";
+        try {
+          message = JSON.parse(result.responseText)?.error ?? message;
+        } catch {
+          // Not JSON: keep the plain message.
+        }
+        throw new Error(message);
       }
-      throw new Error(message);
     }
+    onProgress(file.size);
+    return await checksum;
+  } finally {
+    signal.removeEventListener("abort", stopHashing);
+    hashing.abort();
   }
-  onProgress(file.size);
-  return hasher.digest("hex");
 };
 
 export const sendLinkFile = async ({
