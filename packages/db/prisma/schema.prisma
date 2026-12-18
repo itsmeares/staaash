@@ -2,6 +2,9 @@ generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
   previewFeatures = ["partialIndexes"]
+  // The default build costs 8 MB more in every process and was no faster:
+  // PostgreSQL, not the query compiler, is what Staaash waits on.
+  compilerBuild   = "small"
 }
 
 datasource db {
