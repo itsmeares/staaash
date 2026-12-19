@@ -493,9 +493,9 @@ function useEditorSaves({
     opened: false,
     saving: false,
     again: false,
-    // What the next bytes from the editor are for. Others are File >
-    // Download as.
-    awaiting: null as null | { use: "save" } | { use: "copy"; ext: string },
+    // What the next bytes from the editor in this format are for. Others
+    // are File > Download as.
+    awaiting: null as null | { use: "save" | "copy"; ext: string },
   });
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<((ok: boolean) => void)[]>([]);
@@ -510,7 +510,7 @@ function useEditorSaves({
       return;
     }
     s.saving = true;
-    s.awaiting = { use: "save" };
+    s.awaiting = { use: "save", ext };
     setStatus({ kind: "saving" });
     toFrame({ staaash: "save", ext });
   }, [readOnly, ext, toFrame, setStatus]);
@@ -564,10 +564,13 @@ function useEditorSaves({
 
   const onBytes = (bytes: ArrayBuffer, fileName: string) => {
     const awaiting = state.current.awaiting;
+    // A Download as in another format can finish while a save waits; its
+    // bytes must never land in the file.
+    if (!awaiting || !fileName.toLowerCase().endsWith(`.${awaiting.ext}`))
+      return downloadBytes(bytes, fileName);
     state.current.awaiting = null;
-    if (awaiting?.use === "save") void finishSave(bytes);
-    else if (awaiting?.use === "copy") void finishCopy(bytes, awaiting.ext);
-    else downloadBytes(bytes, fileName);
+    if (awaiting.use === "save") void finishSave(bytes);
+    else void finishCopy(bytes, awaiting.ext);
   };
 
   const onEdited = (dirty: boolean) => {
