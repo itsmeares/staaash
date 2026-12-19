@@ -85,6 +85,7 @@ describe("database notifications", () => {
       "LISTEN staaash_update_state_changed",
       "LISTEN storage_changes",
       "LISTEN staaash_file_text_changed",
+      "LISTEN staaash_storage_mutation_ready",
     ]);
     expect(first.onListening).toHaveBeenCalledOnce();
     expect(second.onListening).toHaveBeenCalledOnce();
@@ -157,7 +158,7 @@ describe("database notifications", () => {
     const waiting = subscriber();
     const stop = listen(waiting);
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(client.query).toHaveBeenCalledTimes(4);
+    expect(client.query).toHaveBeenCalledTimes(5);
     expect(waiting.onListening).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledOnce();
     stop();
