@@ -24,6 +24,14 @@ RUN pnpm run db:generate && pnpm build && \
     pnpm --filter worker deploy --prod --legacy /deploy/worker && \
     cp -r apps/worker/dist /deploy/worker/dist
 
+# ── Office editor ─────────────────────────────────────────────────────────────
+# The browser office editor: one pinned commit's editor files with Staaash's
+# patches. Its own stage, so other code changes reuse it.
+FROM install AS office-editor
+RUN apk add --no-cache git
+COPY scripts/office-editor ./scripts/office-editor
+RUN node scripts/office-editor/prepare.mjs /office-editor
+
 # ── OCR languages ─────────────────────────────────────────────────────────────
 # Tesseract's fast models for the languages in packages/config/src/ocr.ts,
 # pinned to one commit and checked against scripts/tessdata.sha256.
@@ -54,6 +62,7 @@ RUN npm install -g "prisma@$(node -e "process.stdout.write(JSON.parse(require('f
 
 # Web server and the built app it serves (self-contained via pnpm deploy)
 COPY --from=build /deploy/web ./
+COPY --link --from=office-editor /office-editor/ ./dist/office-editor/
 
 # Prisma schema + migrations + config
 COPY --from=build /app/packages/db/prisma ./prisma

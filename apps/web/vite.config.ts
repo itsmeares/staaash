@@ -50,6 +50,7 @@ export default defineConfig(async ({ command, mode }) => {
         "/api": { target: `http://localhost:${API_PORT}`, ws: true },
         "/auth/device-callback": { target: `http://localhost:${API_PORT}` },
         "/mcp": { target: `http://localhost:${API_PORT}` },
+        "/office-editor/": { target: `http://localhost:${API_PORT}` },
         "/s/": {
           target: `http://localhost:${API_PORT}`,
           bypass: (request) =>

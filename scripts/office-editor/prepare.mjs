@@ -1,0 +1,264 @@
+// Builds the browser office editor that Staaash serves at /office-editor/:
+// the editor files of one pinned commit of staaash-app/document, an
+// unchanged copy of ranuts/document, plus Staaash's patches and frame script.
+//
+//   node scripts/office-editor/prepare.mjs [output directory]
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+
+import { build } from "vite-plus";
+
+const REPOSITORY = "https://github.com/staaash-app/document.git";
+const COMMIT = "9cc553603ab26b72f9800b97fc960d2cdedfb9f6";
+
+const here = import.meta.dirname;
+const root = path.resolve(here, "../..");
+const out = path.resolve(
+  process.argv[2] ?? path.join(root, "apps/web/office-editor"),
+);
+const source = path.join(root, "node_modules/.cache/office-editor", COMMIT);
+
+// The build id names this exact output, so browsers can cache every file
+// for good: a new commit, patch or bundled ranuts serves under a new path.
+const buildId = createHash("sha256")
+  .update(COMMIT)
+  .update(
+    JSON.parse(
+      fs.readFileSync(
+        path.join(root, "node_modules/ranuts/package.json"),
+        "utf8",
+      ),
+    ).version,
+  )
+  .update(
+    ["prepare.mjs", "frame.js", "stubs.cjs"]
+      .map((name) => fs.readFileSync(path.join(here, name)))
+      .join("\0"),
+  )
+  .digest("hex")
+  .slice(0, 12);
+const base = `/office-editor/${buildId}/`;
+
+const fetchSource = () => {
+  if (fs.existsSync(path.join(source, ".complete"))) return;
+  const partial = `${source}.partial`;
+  fs.rmSync(partial, { recursive: true, force: true });
+  fs.mkdirSync(partial, { recursive: true });
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: partial, stdio: "inherit" });
+  git("init", "-q");
+  git("remote", "add", "origin", REPOSITORY);
+  git(
+    "sparse-checkout",
+    "set",
+    "--no-cone",
+    "/public/sdkjs/",
+    "/public/web-apps/",
+    "/public/fonts/",
+    "/lib/",
+    "/packages/converter/src/",
+    "/LICENSE",
+    "/NOTICE",
+  );
+  git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", COMMIT);
+  git("checkout", "-q", "FETCH_HEAD");
+  fs.writeFileSync(path.join(partial, ".complete"), COMMIT);
+  fs.rmSync(source, { recursive: true, force: true });
+  fs.renameSync(partial, source);
+};
+
+const APPS = [
+  "documenteditor",
+  "spreadsheeteditor",
+  "presentationeditor",
+  "pdfeditor",
+];
+const appFiles = (file) =>
+  APPS.map((app) => `web-apps/apps/${app}/main/${file}`);
+// Each patch names the exact text it replaces. If a new commit moves it, the
+// build stops instead of shipping an editor that breaks in a quiet way.
+const PATCHES = [
+  {
+    why: "Paste reads a helper frame back, which a locked page may not do.",
+    files: ["word", "cell", "slide"].map((app) => `sdkjs/${app}/sdk-all.js`),
+    find: /var (\w)=a\.frames\[this\.CommonIframeId\];/,
+    to: "var $1=window.__stPaste();",
+  },
+  {
+    why: "Print loads the PDF into a hidden frame, which a locked page may not do.",
+    files: appFiles("app.js"),
+    find: "document.body.appendChild(this.iframePrint),this.iframePrint.onload=",
+    to: "this.iframePrint.onload=",
+  },
+  {
+    why: "The Staaash page prints the PDF instead.",
+    files: appFiles("app.js"),
+    find: "t&&(this.iframePrint.src=t)",
+    to: "t&&window.__stPrint(t)",
+  },
+  {
+    why: "ranuts hides the ONLYOFFICE logo and name in About; show them again.",
+    files: appFiles("index.html"),
+    find: "#header-logo, .brand-logo, .asc-about-office, #id-about-company-logo { display: none !important; }",
+    to: "#header-logo, .brand-logo { display: none !important; }",
+  },
+  {
+    why: "The same, for the version line under the logo.",
+    files: appFiles("index.html"),
+    find: "#id-about-licensor-logo .asc-about-version:not(#id-about-licensor-version-name) { display: none !important; }",
+    to: "",
+  },
+];
+// Patches to ranuts's frame code, applied while bundling it.
+const SOURCE_PATCHES = [
+  {
+    why: "ranuts serves the editor at the site root; Staaash serves it under its build path.",
+    file: "lib/onlyoffice/guards/x2t-worker.ts",
+    find: "const WORKER_URL = '/sdkjs/common/wasm/x2t/x2t.worker.js';",
+    to: "const WORKER_URL = location.pathname.replace(/^(\\/office-editor\\/[^/]+\\/).*$/, '$1') + 'sdkjs/common/wasm/x2t/x2t.worker.js';",
+  },
+  {
+    // The editor never fetches the template, and the locked frame couldn't.
+    why: "A Word file made from a template links to that .dotx on the author's disk.",
+    file: "packages/converter/src/docx-admission.ts",
+    find: "if (/\\/relationships\\/hyperlink$/i.test(relType)) continue;",
+    to: "if (/\\/relationships\\/(hyperlink|attachedTemplate)$/i.test(relType)) continue;",
+  },
+];
+
+const replaceOnce = (text, find, to, where) => {
+  const hits =
+    typeof find === "string"
+      ? text.split(find).length - 1
+      : (text.match(new RegExp(find, "g")) ?? []).length;
+  if (hits !== 1)
+    throw new Error(`Patch target found ${hits} times in ${where}.`);
+  return text.replace(find, to);
+};
+
+const COMPRESS = new Set([".js", ".css", ".html", ".json", ".svg", ".txt"]);
+
+const walk = (dir) =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? walk(full) : [full];
+  });
+
+const copyEditorFiles = (files) => {
+  for (const dir of ["sdkjs", "web-apps", "fonts"])
+    fs.cpSync(path.join(source, "public", dir), path.join(files, dir), {
+      recursive: true,
+      // Only the source editor uses Monaco, and Staaash never opens it.
+      filter: (from) => !from.includes(`${path.sep}vendor${path.sep}monaco`),
+    });
+  for (const name of ["LICENSE", "NOTICE"])
+    fs.copyFileSync(path.join(source, name), path.join(files, name));
+};
+
+const applyPatches = (files) => {
+  for (const patch of PATCHES)
+    for (const file of patch.files) {
+      const full = path.join(files, file);
+      fs.writeFileSync(
+        full,
+        replaceOnce(fs.readFileSync(full, "utf8"), patch.find, patch.to, file),
+      );
+    }
+};
+
+// Chrome decodes Brotli only over HTTPS, and many drives run on plain HTTP.
+// The server sends this file as gzip.
+const regzipConverter = (files) => {
+  const wasm = path.join(files, "sdkjs/common/wasm/x2t/x2t.wasm.br");
+  const module = zlib.brotliDecompressSync(fs.readFileSync(wasm));
+  if (!module.subarray(0, 4).equals(Buffer.from([0, 97, 115, 109])))
+    throw new Error("The converter is not a WebAssembly module.");
+  fs.writeFileSync(wasm, zlib.gzipSync(module, { level: 9 }));
+};
+
+const addFrameScript = (files) => {
+  for (const file of walk(files).filter((name) => name.endsWith(".html"))) {
+    const html = fs.readFileSync(file, "utf8");
+    if (!/<head[^>]*>/i.test(html))
+      throw new Error(`No <head> in ${path.relative(files, file)}.`);
+    fs.writeFileSync(
+      file,
+      html.replace(
+        /<head[^>]*>/i,
+        (head) => `${head}<script src="${base}staaash-frame.js"></script>`,
+      ),
+    );
+  }
+};
+
+const bundleFrame = async (files) => {
+  const stubs = path.join(here, "stubs.cjs");
+  const applied = new Set();
+  await build({
+    configFile: false,
+    logLevel: "warn",
+    resolve: {
+      alias: [
+        { find: /^@g\//, replacement: `${source}/lib/onlyoffice/` },
+        { find: /^@conv\//, replacement: `${source}/packages/converter/src/` },
+        { find: /^@ranuts\/(shared|converter)(\/.*)?$/, replacement: stubs },
+        { find: /^(ranui|pdf-lib)(\/.*)?$/, replacement: stubs },
+      ],
+    },
+    plugins: [
+      {
+        name: "staaash-source-patches",
+        enforce: "pre",
+        transform(code, id) {
+          const patch = SOURCE_PATCHES.find((item) => id.endsWith(item.file));
+          if (!patch) return undefined;
+          applied.add(patch);
+          return replaceOnce(code, patch.find, patch.to, patch.file);
+        },
+      },
+    ],
+    build: {
+      outDir: files,
+      emptyOutDir: false,
+      target: "es2020",
+      lib: {
+        entry: path.join(here, "frame.js"),
+        formats: ["iife"],
+        name: "staaashFrame",
+        fileName: () => "staaash-frame.js",
+      },
+    },
+  });
+  for (const patch of SOURCE_PATCHES)
+    if (!applied.has(patch))
+      throw new Error(`The frame no longer includes ${patch.file}.`);
+};
+
+const compress = (files) => {
+  for (const file of walk(files))
+    if (COMPRESS.has(path.extname(file)))
+      fs.writeFileSync(
+        `${file}.gz`,
+        zlib.gzipSync(fs.readFileSync(file), { level: 9 }),
+      );
+};
+
+const stamp = path.join(out, "BUILD");
+if (!fs.existsSync(stamp) || fs.readFileSync(stamp, "utf8") !== buildId) {
+  fetchSource();
+  const files = `${out}.partial`;
+  fs.rmSync(files, { recursive: true, force: true });
+  copyEditorFiles(files);
+  applyPatches(files);
+  regzipConverter(files);
+  addFrameScript(files);
+  await bundleFrame(files);
+  compress(files);
+  fs.writeFileSync(path.join(files, "BUILD"), buildId);
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.renameSync(files, out);
+}
+console.log(`Office editor ${buildId} is ready in ${out}.`);

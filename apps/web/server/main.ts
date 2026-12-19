@@ -12,6 +12,7 @@ import { fillDatabaseUrl } from "@staaash/db/database-url";
 import { env } from "@/lib/env";
 import { app, sockets } from "@/server/http/app";
 import { pageContentSecurityPolicy } from "@/server/http/page-policy";
+import { mountOfficeEditor } from "@/server/office-editor";
 import { getShareBaseUrl } from "@/server/request";
 import { SHARE_ACCESS_COOKIE_NAME } from "@/server/sharing/access-cookie";
 import { getSharePageMetadata, toMetaTags } from "@/server/sharing/metadata";
@@ -104,6 +105,7 @@ const failed = await startup().then(
     return true;
   },
 );
+if (!failed) mountOfficeEditor(app);
 if (serveClient && !failed) await withClient();
 
 const port = Number(process.env.PORT ?? (serveClient ? 2113 : 3001));

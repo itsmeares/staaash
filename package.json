@@ -29,11 +29,13 @@
     "app:reset-local-data": "node scripts/reset-local-data.mjs",
     "quality:fallow": "fallow audit --base origin/main --gate new-only --production-dead-code --production-health --production-dupes --no-css --max-crap 60",
     "build:deps": "vp run --filter \"./packages/*\" build",
-    "web:ui": "pnpm --filter web ui"
+    "web:ui": "pnpm --filter web ui",
+    "office:prepare": "node scripts/office-editor/prepare.mjs"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "5.1.2",
     "fallow": "3.56.0",
+    "ranuts": "0.5.8",
     "typescript": "^7.0.2",
     "vite-plus": "catalog:"
   }
