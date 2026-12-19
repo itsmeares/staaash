@@ -128,3 +128,11 @@ const server = serve({ fetch, port, hostname }, () => {
 });
 // A server that failed its checks answers every request with that error.
 if (!failed) sockets.injectWebSocket(server);
+
+// Started as the container's first process, Node ignores SIGTERM unless it
+// has a handler, so Docker would wait 10 s and then kill it. Requests still
+// open after a short grace end as a crash would, which storage survives.
+process.once("SIGTERM", () => {
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5_000).unref();
+});

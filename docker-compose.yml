@@ -40,9 +40,11 @@ services:
     volumes:
       - ${UPLOAD_LOCATION:-./library}:/data/files
 
+    # The server and the worker wait for the database themselves. Docker
+    # skips depends_on after a reboot, and checking every few seconds costs
+    # CPU all day.
     depends_on:
-      db:
-        condition: service_healthy
+      - db
 
     ports:
       - "${STAAASH_PORT:-2113}:2113"
@@ -86,8 +88,7 @@ services:
       - ${UPLOAD_LOCATION:-./library}:/data/files
 
     depends_on:
-      db:
-        condition: service_healthy
+      - db
 
     restart: always
     logging: *logging
@@ -104,17 +105,6 @@ services:
     volumes:
       # Do not edit the next line. To change where files are stored, edit DB_DATA_LOCATION in the .env file
       - ${DB_DATA_LOCATION:-./postgres}:/var/lib/postgresql
-
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_DATABASE_NAME:-staaash}",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
 
     restart: always
     logging: *logging
