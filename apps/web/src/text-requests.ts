@@ -60,7 +60,11 @@ export type SaveResult =
   | { kind: "failed"; message: string; lost?: boolean };
 
 /** One save as sent. The same key and text sent again get the same answer. */
-export type SaveAttempt = { key: string; revision: number; text: string };
+export type SaveAttempt = {
+  key: string;
+  revision: number;
+  text: string | Blob;
+};
 
 /**
  * Replaces the file's content, only if it is still at `revision`. Its old
@@ -69,11 +73,15 @@ export type SaveAttempt = { key: string; revision: number; text: string };
 export async function saveText(
   fileId: string,
   { key, revision, text }: SaveAttempt,
+  /** The office editor's sitting: its later saves keep no more versions. */
+  editSession?: string,
 ): Promise<SaveResult> {
+  const query = new URLSearchParams({ ifRevision: String(revision) });
+  if (editSession) query.set("editSession", editSession);
   let response: Response;
   try {
     response = await fetch(
-      `/api/files/files/${encodeURIComponent(fileId)}/content?ifRevision=${revision}`,
+      `/api/files/files/${encodeURIComponent(fileId)}/content?${query}`,
       {
         method: "POST",
         headers: {
@@ -81,7 +89,7 @@ export async function saveText(
           "Content-Type": "application/octet-stream",
           "Idempotency-Key": key,
         },
-        body: new TextEncoder().encode(text),
+        body: typeof text === "string" ? new TextEncoder().encode(text) : text,
       },
     );
   } catch {
@@ -129,7 +137,7 @@ export async function uploadText({
 }: {
   folderId: string | null;
   name: string;
-  text: string;
+  text: string | Blob;
   mimeType?: string;
   conflict: "fail" | "safeRename";
 }): Promise<SavedFile> {

@@ -185,7 +185,55 @@ const printFile = (
   }),
 });
 
+const word =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
 export const demoFiles: DemoFile[] = [
+  file(
+    "lease-renewal",
+    "Lease renewal.docx",
+    "documents",
+    2,
+    "lease-renewal.docx",
+    word,
+    "office",
+  ),
+  file(
+    "household-budget",
+    "Household budget 2027.xlsx",
+    "documents",
+    4,
+    "household-budget-2027.xlsx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "office",
+  ),
+  file(
+    "family-plan",
+    "Family plan 2027.pptx",
+    "documents",
+    6,
+    "family-plan-2027.pptx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "office",
+  ),
+  file(
+    "lease-2019",
+    "Lease renewal 2019.doc",
+    "documents",
+    400,
+    "lease-renewal.doc",
+    "application/msword",
+    "office",
+  ),
+  file(
+    "lease-odt",
+    "Lease renewal from LibreOffice.odt",
+    "documents",
+    30,
+    "lease-renewal.odt",
+    "application/vnd.oasis.opendocument.text",
+    "office",
+  ),
   printFile(
     "print-pot",
     "Ribbed plant pot.3mf",
@@ -495,8 +543,8 @@ export const demoFiles: DemoFile[] = [
     "work",
     6,
     "proposal-fietsdepot.docx",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    null,
+    word,
+    "office",
   ),
   file(
     "hours",

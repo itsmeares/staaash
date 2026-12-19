@@ -8,6 +8,7 @@ import { needsPhotoPreview } from "@staaash/config/media-types";
 
 import { EntryShell } from "@/components/public/entry-shell";
 
+import { SharedOfficeFile } from "@/src/office-viewer";
 import { TextFileViewer } from "@/src/text-file-viewer";
 import { AudioPlayer } from "@/components/file-list/audio-player";
 import { PlayableVideo } from "@/components/file-list/playable-video";
@@ -283,6 +284,13 @@ export function ShareFilePage({
           src={contentHref}
           type="application/pdf"
           className="h-[75vh] w-full rounded-xl border border-border"
+        />
+      ) : file.viewerKind === "office" && !share.downloadDisabled ? (
+        // The editor reads the whole file, which a link with downloads on
+        // hands out anyway.
+        <SharedOfficeFile
+          downloadHref={downloadHref}
+          file={{ ...file, viewerKind: "office", contentUrl: contentHref }}
         />
       ) : canViewTextSource ? (
         <div className="flex max-h-[75vh] flex-col overflow-hidden rounded-xl border border-border bg-card">
