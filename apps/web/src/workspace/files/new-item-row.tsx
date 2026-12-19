@@ -70,7 +70,9 @@ const newFileContent = async (kind: NewItemKind, name: string) => {
   const response = await fetch(
     appPath(`/office-templates/new.${entry.office}`),
   );
-  if (!response.ok) throw new Error(`${entry.title} could not be made.`);
+  // A missing template comes back as the app page with a 200.
+  if (!response.ok || response.headers.get("content-type")?.includes("html"))
+    throw new Error(`${entry.title} could not be made.`);
   return {
     name: name.toLowerCase().endsWith(`.${entry.office}`)
       ? name

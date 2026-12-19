@@ -154,7 +154,23 @@ const EXTENSION_MIME_TYPES = new Map([
   ["3mf", "model/3mf"],
   ["obj", "model/obj"],
   ["glb", "model/gltf-binary"],
+  [
+    "docx",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ],
+  ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  [
+    "pptx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ],
+  ["odt", "application/vnd.oasis.opendocument.text"],
+  ["ods", "application/vnd.oasis.opendocument.spreadsheet"],
+  ["odp", "application/vnd.oasis.opendocument.presentation"],
+  ["doc", "application/msword"],
+  ["xls", "application/vnd.ms-excel"],
+  ["ppt", "application/vnd.ms-powerpoint"],
   ["csv", "text/csv"],
+  ["tsv", "text/tab-separated-values"],
   ["gcode", "text/x-gcode"],
   ["log", "text/plain"],
   ["md", "text/markdown"],
@@ -180,7 +196,7 @@ const gcodeNamePattern = new RegExp(GCODE_NAME_PATTERN, "i");
 // Plain-text files that browsers label application/* or send with no type.
 // Known by name, so files uploaded before this list open too.
 export const TEXT_NAME_PATTERN =
-  "[.](cfg|conf|csv|env|ini|json|log|md|properties|toml|txt|xml|yaml|yml)$";
+  "[.](cfg|conf|csv|env|ini|json|log|md|properties|toml|tsv|txt|xml|yaml|yml)$";
 const textNamePattern = new RegExp(TEXT_NAME_PATTERN, "i");
 
 /** G-code opens on the picture the slicer saved in it, which is also its card picture. */

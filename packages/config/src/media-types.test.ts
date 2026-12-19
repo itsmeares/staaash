@@ -14,6 +14,12 @@ describe("upload type from the file name", () => {
     ["song.mp3", "application/octet-stream", "audio/mpeg"],
     ["scan.pdf", "application/octet-stream", "application/pdf"],
     ["notes.txt", "application/octet-stream", "text/plain"],
+    [
+      "Budget.xlsx",
+      "",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ],
+    ["export.tsv", "application/octet-stream", "text/tab-separated-values"],
     ["clip.mp4", "video/webm", "video/webm"],
     ["page.html", "application/octet-stream", "application/octet-stream"],
     ["logo.svg", "application/octet-stream", "application/octet-stream"],
@@ -157,6 +163,9 @@ describe("3D print files", () => {
     );
     expect(resolveViewerKind("application/msword", "lease.doc")).toBe("office");
     expect(resolveViewerKind("text/csv", "accounts.csv")).toBe("text");
+    expect(resolveViewerKind("application/octet-stream", "export.tsv")).toBe(
+      "text",
+    );
     expect(resolveViewerKind("image/jpeg", "photo.docx")).toBe("image");
   });
 });
