@@ -13,6 +13,8 @@ import { AppLink } from "@/components/app-link";
 import { PageHeader } from "@/components/page-header";
 import { SettingsCard } from "@/components/settings-layout";
 import { formatBytes } from "@/lib/format-bytes";
+import { helpLinks } from "@/lib/help-links";
+import { useLiveStatus } from "@/lib/live-events";
 import { getUpdateStatusLabel } from "@/lib/update-status";
 import { adminOverviewQuery } from "@/src/queries";
 import {
@@ -316,6 +318,44 @@ const healthRows = ({ health }: Summary) =>
     ],
   ] as const;
 
+const LIVE_ROWS = {
+  connected: { tone: "ok", detail: "Connected" },
+  connecting: { tone: "idle", detail: "Connecting…" },
+  // The help link names the likely cause; a proxy is a guess from here.
+  off: { tone: "warning", detail: "Can't connect" },
+} as const;
+
+/** Read from this browser's own socket: the server can't see a proxy drop it. */
+function LiveUpdatesRow() {
+  const status = useLiveStatus();
+  if (!status) return null;
+  const { tone, detail } = LIVE_ROWS[status];
+  return (
+    <AdminRow
+      action={
+        status === "off" ? (
+          <Button
+            render={
+              <a
+                href={`${helpLinks.guides}reverse-proxy/#rules-for-any-proxy`}
+                rel="noopener noreferrer"
+                target="_blank"
+              />
+            }
+            size="sm"
+            variant="outline"
+          >
+            How to fix
+          </Button>
+        ) : null
+      }
+      detail={detail}
+      label="Live updates"
+      tone={tone}
+    />
+  );
+}
+
 export function AdminOverviewPage() {
   const { summary, disk } = useSuspenseQuery(adminOverviewQuery).data;
   const { users, updates, storage } = summary;
@@ -380,6 +420,7 @@ export function AdminOverviewPage() {
                 tone={toneFor(status)}
               />
             ))}
+            <LiveUpdatesRow />
             <AdminRow
               action={<CheckUpdatesButton />}
               detail={`${formatVersionLabel(updates.currentVersion)} · ${getUpdateStatusLabel(updates)}`}

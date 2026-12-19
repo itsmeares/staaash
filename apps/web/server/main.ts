@@ -10,7 +10,7 @@ import { getCookie } from "hono/cookie";
 import { fillDatabaseUrl } from "@staaash/db/database-url";
 
 import { env } from "@/lib/env";
-import { app } from "@/server/http/app";
+import { app, sockets } from "@/server/http/app";
 import { pageContentSecurityPolicy } from "@/server/http/page-policy";
 import { getShareBaseUrl } from "@/server/request";
 import { SHARE_ACCESS_COOKIE_NAME } from "@/server/sharing/access-cookie";
@@ -118,7 +118,7 @@ const fetch = failed
         { status: 500 },
       )
   : app.fetch;
-serve({ fetch, port, hostname }, () => {
+const server = serve({ fetch, port, hostname }, () => {
   console.log(`Staaash is listening on http://${hostname}:${port}`);
   if (env.oidc) {
     console.log(
@@ -126,3 +126,5 @@ serve({ fetch, port, hostname }, () => {
     );
   }
 });
+// A server that failed its checks answers every request with that error.
+if (!failed) sockets.injectWebSocket(server);

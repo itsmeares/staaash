@@ -37,6 +37,7 @@ export const privateViewerFiles = (files: ViewableFile[]): ViewerFile[] =>
             mimeType: file.mimeType,
             viewerKind: file.viewerKind,
             contentUrl: privateFileUrl(file, "content"),
+            storageRevision: file.storageRevision ?? 0,
             folderId: file.folderId,
             locked: file.locked,
             thumbnailUrl: canHaveThumbnail(file.mimeType, file.name)

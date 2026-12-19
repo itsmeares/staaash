@@ -24,12 +24,16 @@ import {
   type ViewerKind,
 } from "@staaash/config/media-types";
 
+import { useFileChanged } from "@/lib/use-file-changed";
+import { useRefresh } from "@/lib/use-refresh";
 import { TextFileViewer } from "@/src/text-file-viewer";
 import type { SavedFile } from "@/src/text-requests";
+import { holdLiveRefresh } from "@/src/workspace/live-refresh";
 import { Button } from "@staaash/ui/components/button";
 import { cn } from "@staaash/ui/utils";
 
 import { AudioPlayer } from "./audio-player";
+import { FileChangedNotice } from "./file-changed-notice";
 import { PlayableVideo } from "./playable-video";
 import { ViewerFilmstrip } from "./viewer-filmstrip";
 import { MiddleName } from "./middle-name";
@@ -114,6 +118,8 @@ export type ViewerFile = {
   mimeType: string;
   viewerKind: ViewerKind;
   contentUrl: string;
+  /** The person's own files only: what the open file is checked against. */
+  storageRevision?: number;
   thumbnailUrl?: string | null;
   /** The person's own files only, for editing. */
   folderId?: string | null;
@@ -232,6 +238,20 @@ export function MediaViewer({
     () => true,
     () => false,
   );
+
+  // The page behind keeps its rows until the viewer closes; see holdLiveRefresh.
+  useEffect(() => holdLiveRefresh(), []);
+  const refresh = useRefresh();
+  // Text files check themselves, against the text on screen.
+  const changed = useFileChanged({
+    fileId,
+    revision: file?.storageRevision ?? null,
+    enabled:
+      Boolean(edit) &&
+      file !== undefined &&
+      file.viewerKind !== "text" &&
+      !isGcodeFile(file.name),
+  });
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -472,6 +492,14 @@ export function MediaViewer({
         }}
       >
         {content}
+        {changed ? (
+          // On the dark viewer in both themes, solid over a photo.
+          <div className="dark absolute inset-x-4 top-0 z-20 flex justify-center">
+            <div className="rounded-xl bg-popover shadow-lg">
+              <FileChangedNotice onAction={() => void refresh()} />
+            </div>
+          </div>
+        ) : null}
         {position > 0 ? (
           <Button
             aria-label="Previous"

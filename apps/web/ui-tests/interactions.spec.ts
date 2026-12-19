@@ -283,7 +283,7 @@ test("opens a job's runs and fixes its failed run in Details", async ({
   page.on("pageerror", (error) => errors.push(error.message));
   await page.request.post("/__ui/scenario", { form: { scenario: "error" } });
   // Without live pushes, the failed count must come from the refresh.
-  await page.route("**/api/admin/live**", (route) => route.abort());
+  await page.routeWebSocket("**/api/live", (socket) => socket.close());
   await page.goto("/admin/jobs");
   await page
     .getByRole("button", { name: "Details", exact: true })
@@ -342,7 +342,7 @@ test("keeps the newest runs when an older refresh's body lands late", async ({
 }) => {
   await page.request.post("/__ui/scenario", { form: { scenario: "error" } });
   // No live pushes, so only the two list reads below can change the card.
-  await page.route("**/api/admin/live**", (route) => route.abort());
+  await page.routeWebSocket("**/api/live", (socket) => socket.close());
   // The first run-list reply holds an extra old run, and its body waits for
   // `releaseLate`. Taking it would show that run next to the new one.
   await page.addInitScript(() => {
@@ -533,6 +533,36 @@ test("accepts an upload through the real file picker", async ({ page }) => {
       exact: true,
     }),
   ).toBeVisible();
+});
+
+test("tells an open file it changed somewhere else", async ({ page }) => {
+  await page.goto("/files/view/owner-notes");
+  await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
+  await page.route("**/api/sync/changes**", (route) =>
+    route.fulfill({
+      json: {
+        changes: [
+          {
+            seq: "999",
+            itemType: "file",
+            itemId: "owner-notes",
+            storageRevision: 2,
+            kind: "updated",
+          },
+        ],
+        cursor: "999",
+        hasMore: false,
+      },
+    }),
+  );
+  // Any change in the preview tells open pages over the live socket.
+  await page.request.post("/api/files/files/owner-notes/opened", {
+    headers: { Origin: new URL(page.url()).origin },
+  });
+  const notice = page.getByRole("status").filter({
+    hasText: "This file changed",
+  });
+  await expect(notice.getByRole("button", { name: "Reload" })).toBeVisible();
 });
 
 for (const [id, element] of [

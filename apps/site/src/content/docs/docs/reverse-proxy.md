@@ -90,6 +90,8 @@ Keep these rules, or sign-in and uploads fail on purpose:
 - **Pass on the original `Host`.** Staaash checks that the browser's address matches the address it was called with.
 - **Say the visit was HTTPS.** When the proxy talks to Staaash over plain HTTP, it must send `X-Forwarded-Proto: https`. Caddy does this by itself.
 
+Open pages update by themselves over a WebSocket at `/api/live`. Caddy and Traefik pass WebSockets on by themselves. In Nginx Proxy Manager, turn on **Websockets support**. A hand-written Nginx needs `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";`. Without them, pages show changes only after a reload, and admin **Overview** shows **Live updates** as **Can't connect**. Coming in v2.3.0.
+
 When the proxy runs on the same computer, set `STAAASH_PORT=127.0.0.1:2113` in `.env`, so nobody can skip the proxy.
 
 ## Fast uploads at home
