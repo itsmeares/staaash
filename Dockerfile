@@ -67,4 +67,5 @@ COPY --from=build /deploy/worker /worker
 RUN ln -sf "$(npm root -g)/prisma" /app/node_modules/prisma
 
 EXPOSE 2113
-CMD ["sh", "-c", "prisma migrate deploy && node dist/server/main.mjs"]
+# exec hands the server Docker's stop signal; sh would swallow it.
+CMD ["sh", "-c", "node dist/server/wait-for-database.mjs && prisma migrate deploy && exec node dist/server/main.mjs"]
