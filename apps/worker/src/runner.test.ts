@@ -17,7 +17,8 @@ const mocks = vi.hoisted(() => ({
   claim: vi.fn(),
   heartbeat: vi.fn(),
   close: vi.fn(),
-  recover: vi.fn().mockResolvedValue(undefined),
+  recover: vi.fn().mockResolvedValue(0),
+  due: vi.fn().mockResolvedValue(null),
   schedule: vi.fn().mockResolvedValue(undefined),
   renew: vi.fn().mockResolvedValue(undefined),
   subscribers: [] as NotificationSubscriber[],
@@ -67,6 +68,10 @@ vi.mock("./job-registry.js", () => ({
 vi.mock("./handlers/storage-mutation-recovery.js", () => ({
   recoverStorageMutations: mocks.recover,
 }));
+vi.mock("@staaash/db/storage-mutations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@staaash/db/storage-mutations")>()),
+  nextStorageMutationDueAt: mocks.due,
+}));
 vi.mock("@staaash/db/notifications", () => ({
   listenForNotifications: (subscriber: NotificationSubscriber) => {
     mocks.wake = () =>
@@ -91,6 +96,10 @@ const makeRunner = (lane: BackgroundJobLane = "general") =>
       uploadStagingTtlMs: 1000,
     },
   });
+const movePolls = () =>
+  mocks.recover.mock.calls.filter(
+    ([options]) => (options as { kinds: string[] }).kinds[0] === "batch_move",
+  ).length;
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
@@ -104,6 +113,7 @@ describe("worker idle wake-up", () => {
     mocks.run.mockReset();
     mocks.find.mockResolvedValue({ status: "running" });
     mocks.claim.mockReset().mockResolvedValue(null);
+    mocks.due.mockReset().mockResolvedValue(null);
     mocks.heartbeat.mockResolvedValue(undefined);
   });
   afterEach(() => {
@@ -226,6 +236,32 @@ describe("worker idle wake-up", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await Promise.all([running, stopped]);
     expect(mocks.claim).toHaveBeenCalledTimes(before);
+  });
+
+  it("slows empty move polls and runs a handed-off move at once", async () => {
+    const runner = makeRunner();
+    const running = runner.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    // 1 s, then 2, 4, 8 and 16 s, then every 30 s.
+    expect(movePolls()).toBe(6);
+    mocks.subscribers[0].onNotification("staaash_storage_mutation_ready", "");
+    await flush();
+    expect(movePolls()).toBe(7);
+    const stopped = runner.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.all([running, stopped]);
+  });
+
+  it("polls again when a move retry falls due", async () => {
+    mocks.due.mockImplementation(async () => new Date(Date.now() + 3_000));
+    const runner = makeRunner();
+    const running = runner.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    // Without the retry this would be 6 polls.
+    expect(movePolls()).toBe(21);
+    const stopped = runner.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.all([running, stopped]);
   });
 
   it("runs small archives while a general job is blocked, with one job per lane", async () => {
