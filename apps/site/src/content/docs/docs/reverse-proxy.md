@@ -92,6 +92,8 @@ Keep these rules, or sign-in and uploads fail on purpose:
 
 Open pages update by themselves over a WebSocket at `/api/live`. Caddy and Traefik pass WebSockets on by themselves. In Nginx Proxy Manager, turn on **Websockets support**. A hand-written Nginx needs `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";`. Without them, pages show changes only after a reload, and admin **Overview** shows **Live updates** as **Can't connect**. Coming in v2.3.0.
 
+If the proxy asks for its own login before Staaash, as Authelia or Cloudflare Access can, let `/office-editor/` through without it. Those are the office editor's own files, the same for every drive, and the editor loads them without your cookies. Without the rule, office files never finish opening. Coming in v2.3.0.
+
 When the proxy runs on the same computer, set `STAAASH_PORT=127.0.0.1:2113` in `.env`, so nobody can skip the proxy.
 
 ## Fast uploads at home

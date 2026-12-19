@@ -84,13 +84,14 @@ Coming in v2.3.0.
 Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`) files open full screen in an office editor that runs in your browser. Your server needs nothing extra for it.
 
 - Your edits save on their own a few seconds after you stop typing. The top bar shows **Edited**, **Saving…** and **Saved**.
-- **Back** waits for the last save. If a save fails, click **Try again**. Back asks before leaving with unsaved edits, and so does closing the tab.
-- Each time you open a file and edit it, Staaash keeps one [older version](#older-versions), not one per save.
+- **Back** waits for the last save. If a save fails, the top bar says why, and Staaash tries again by itself. **Try again** tries right away.
+- While edits aren't saved, **Download** gives you the file as it is on screen. Back asks before leaving with unsaved edits and offers **Download my edits**. Closing the tab asks too.
+- Each time you open a file and edit it, Staaash keeps one [older version](#older-versions), plus one more for each half hour you keep editing, not one per save.
 - If the file changed somewhere else while you were editing, your edits go into a copy next to it, like `report (1).docx`, and you keep editing the copy.
 - OpenDocument files (`.odt`, `.ods`, `.odp`) and old Office files (`.doc`, `.xls`, `.ppt`) open read-only. **Edit as .docx**, **.xlsx** or **.pptx** makes a copy in the newer format and opens it. The original stays as it is.
 - A PDF has **Edit** in the PDF viewer, which opens it in the same editor. **Back** returns to the PDF.
-- Files in Locked open read-only.
-- If the editor can't open a file, you get **Open on this computer** and **Download** instead.
+- Files in Locked open read-only, and so do files over 128 MB.
+- If the editor can't open a file, you get **Open on this computer** and **Download** instead. That happens to Word files with a linked picture, and to Word files with ruby text (furigana) or tables nested very deep, which the editor would change when saving.
 
 ## Get things back
 
