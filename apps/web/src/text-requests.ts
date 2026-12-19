@@ -56,8 +56,11 @@ export type SaveResult =
   | { kind: "saved"; file: SavedFile }
   | { kind: "changed"; folderId: string | null }
   | { kind: "gone" }
-  /** lost: the answer never came, so the save may have happened. */
-  | { kind: "failed"; message: string; lost?: boolean };
+  /**
+   * lost: the answer never came, so the save may have happened. retry: the
+   * server is busy or restarting, so the same save can go again soon.
+   */
+  | { kind: "failed"; message: string; lost?: boolean; retry?: boolean };
 
 /** One save as sent. The same key and text sent again get the same answer. */
 export type SaveAttempt = {
@@ -78,6 +81,7 @@ export async function saveText(
 ): Promise<SaveResult> {
   const query = new URLSearchParams({ ifRevision: String(revision) });
   if (editSession) query.set("editSession", editSession);
+  const size = typeof text === "string" ? text.length : text.size;
   let response: Response;
   try {
     response = await fetch(
@@ -90,6 +94,9 @@ export async function saveText(
           "Idempotency-Key": key,
         },
         body: typeof text === "string" ? new TextEncoder().encode(text) : text,
+        // A save that never answers is lost, like a dropped connection: two
+        // minutes, plus the upload at 10 KB/s.
+        signal: AbortSignal.timeout(120_000 + size / 10),
       },
     );
   } catch {
@@ -118,9 +125,13 @@ export async function saveText(
     return { kind: "changed", folderId: details?.parentId ?? null };
   }
   if (response.status === 404) return { kind: "gone" };
+  // A proxy in front answered for a server that didn't: it may have saved.
+  const gateway = response.status === 502 || response.status === 504;
   return {
     kind: "failed",
     message: failure.error ?? "The file couldn't be saved. Try again.",
+    ...(gateway && { lost: true }),
+    ...((gateway || response.status === 503) && { retry: true }),
   };
 }
 

@@ -7,6 +7,7 @@ import {
   Check,
   CircleAlert,
   Download,
+  Eye,
   FilePen,
   FileX,
   LoaderCircle,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   type Dispatch,
+  type ReactNode,
   type RefObject,
   type SetStateAction,
   useCallback,
@@ -31,6 +33,7 @@ import { MiddleName } from "@/components/file-list/middle-name";
 import { appPath } from "@/lib/app-path";
 import { randomClientId } from "@/lib/client-id";
 import { privateFileUrl } from "@/lib/private-viewer";
+import { DIRECT_UPLOAD_MAX_REQUEST_BYTES } from "@/lib/upload-limits";
 import { Button } from "@staaash/ui/components/button";
 import {
   Empty,
@@ -50,6 +53,7 @@ import {
   UploadTextError,
   type SaveAttempt,
   type SavedFile,
+  type SaveResult,
 } from "./text-requests";
 
 const EDITOR = "/office-editor/";
@@ -265,37 +269,55 @@ async function uploadCopy(
   }
 }
 
+// Lost saves kept to replay. Each holds the whole file.
+const LOST_KEPT = 8;
+
+/** Why a save failed, and whether trying again later may work. */
+type SaveFailure = { message: string; retry: boolean };
+
 /**
- * Saves the editor's bytes over the file. A save whose answer never came is
- * sent again with its key first, so it can't come back as a change made
- * elsewhere; a real change elsewhere, or a file gone, gets the bytes as a copy.
+ * Saves the editor's bytes over the file. When the file changed, the saves
+ * whose answers never came are sent again with their keys first, so one of
+ * them can't come back as a change made elsewhere; a real change elsewhere,
+ * or a file gone, gets the bytes as a copy.
  */
 function useSaver(file: ViewerFile, edit: OfficeEdit | undefined) {
   // The file saves go to: a conflict makes it the copy.
   const [current, setCurrent] = useState({ id: file.id, name: file.name });
   const sitting = useRef(randomClientId());
   const target = useRef<Target | null>(null);
-  const lost = useRef<SaveAttempt | null>(null);
+  const lost = useRef<SaveAttempt[]>([]);
 
-  const send = async (fileId: string, attempt: SaveAttempt) => {
+  const send = async (
+    fileId: string,
+    attempt: SaveAttempt,
+  ): Promise<SaveResult> => {
     const result = await saveText(fileId, attempt, sitting.current);
-    const earlier = lost.current;
-    if (result.kind === "changed" && earlier?.revision === attempt.revision) {
-      lost.current = null;
-      const replay = await saveText(fileId, earlier, sitting.current);
-      if (replay.kind === "saved")
-        return saveText(
-          fileId,
-          {
-            ...attempt,
-            key: randomClientId(),
-            revision: replay.file.storageRevision ?? attempt.revision + 1,
-          },
-          sitting.current,
-        );
+    const earlier = lost.current.filter(
+      (save) => save.revision === attempt.revision,
+    );
+    if (result.kind === "failed" && result.lost)
+      // shortcut: keeps the newest 8, so an older lost save that landed still
+      // makes a copy; keep more if retries ever outlast that.
+      lost.current = [...earlier, attempt].slice(-LOST_KEPT);
+    if (result.kind !== "changed") {
+      if (result.kind === "saved") lost.current = [];
+      return result;
     }
-    if (result.kind === "saved") lost.current = null;
-    if (result.kind === "failed" && result.lost) lost.current = attempt;
+    for (const save of earlier) {
+      const replay = await saveText(fileId, save, sitting.current);
+      // Unknown yet: the next try asks again.
+      if (replay.kind === "failed") return replay;
+      if (replay.kind === "saved") {
+        lost.current = [];
+        return send(fileId, {
+          ...attempt,
+          key: randomClientId(),
+          revision: replay.file.storageRevision ?? attempt.revision + 1,
+        });
+      }
+    }
+    lost.current = [];
     return result;
   };
 
@@ -322,10 +344,11 @@ function useSaver(file: ViewerFile, edit: OfficeEdit | undefined) {
     );
   };
 
-  /** True once the bytes are stored, in the file or in a copy. */
-  const save = async (bytes: Blob): Promise<string | null> => {
+  /** Null once the bytes are stored, in the file or in a copy. */
+  const save = async (bytes: Blob): Promise<SaveFailure | null> => {
     const current = target.current;
-    if (!edit || !current) return "The file isn't ready to save yet.";
+    if (!edit || !current)
+      return { message: "The file isn't ready to save yet.", retry: false };
     const result = await send(current.fileId, {
       key: randomClientId(),
       revision: current.revision,
@@ -336,7 +359,11 @@ function useSaver(file: ViewerFile, edit: OfficeEdit | undefined) {
       edit.onSaved(result.file);
       return null;
     }
-    if (result.kind === "failed") return result.message;
+    if (result.kind === "failed")
+      return {
+        message: result.message,
+        retry: Boolean(result.lost || result.retry),
+      };
     // A file moved elsewhere gets its copy where it is now, never in a folder
     // it left, which may be shared.
     if (result.kind === "changed") current.folderId = result.folderId;
@@ -344,9 +371,13 @@ function useSaver(file: ViewerFile, edit: OfficeEdit | undefined) {
       await keepAsCopy(bytes);
       return null;
     } catch (error) {
-      return error instanceof Error
-        ? error.message
-        : "The copy couldn't be saved.";
+      return {
+        message:
+          error instanceof Error
+            ? error.message
+            : "The copy couldn't be saved.",
+        retry: false,
+      };
     }
   };
 
@@ -385,7 +416,7 @@ async function openFile(contentUrl: string) {
     if (!/^[0-9a-f]{12}$/.test((await editor.text()).trim())) return null;
     return {
       bytes: await response.arrayBuffer(),
-      revision: revisionOf(response.headers.get("etag")) ?? 0,
+      revision: revisionOf(response.headers.get("etag")),
     };
   } catch {
     // The connection dropped while reading.
@@ -399,6 +430,7 @@ type FrameMessage =
   | { kind: "relay"; id: number; url: string }
   | { kind: "save-request" | "refused" | "save-failed" }
   | { kind: "committed"; clean: boolean }
+  | { kind: "cell"; open: boolean; committed: boolean }
   | { kind: "print"; bytes: ArrayBuffer }
   | { kind: "bytes"; bytes: ArrayBuffer; fileName?: string };
 
@@ -437,6 +469,12 @@ function frameMessageOf(data: Record<string, unknown>): FrameMessage | null {
     return { kind: "print", bytes: data.bytes };
   if (data.staaash === "committed")
     return { kind: "committed", clean: data.clean === true };
+  if (data.staaash === "cell")
+    return {
+      kind: "cell",
+      open: data.open === true,
+      committed: data.committed === true,
+    };
   return data.staaash === "save-request" ||
     data.staaash === "refused" ||
     data.staaash === "save-failed"
@@ -469,9 +507,17 @@ function useFrameMessages(
   }, [frame]);
 }
 
+// After a save fails for a reason that passes, the next try waits this long;
+// the last wait repeats.
+const RETRY_MS = [5_000, 15_000, 30_000, 60_000];
+// How long the frame gets to close an open spreadsheet cell.
+const COMMIT_WAIT_MS = 2_000;
+
 /**
- * Saves the editor's edits: after a pause, one at a time, and once more when
- * edits came in during a save. The frame hands back the bytes it was asked for.
+ * Saves the editor's edits: after a pause, one at a time, and again after a
+ * pause when edits came in during a save. Saves that failed for a reason that
+ * passes try again on their own. The frame hands back the bytes it was asked
+ * for.
  */
 function useEditorSaves({
   readOnly,
@@ -492,37 +538,86 @@ function useEditorSaves({
     dirty: false,
     opened: false,
     saving: false,
-    again: false,
+    // Text typed in a spreadsheet cell isn't in the document until it closes.
+    cellOpen: false,
+    // Failed saves in a row that try again on their own.
+    failures: 0,
+    retrying: false,
     // What the next bytes from the editor in this format are for. Others
     // are File > Download as.
-    awaiting: null as null | { use: "save" | "copy"; ext: string },
+    awaiting: null as null | {
+      use: "save" | "copy" | "download";
+      ext: string;
+    },
+    // The person asked for their edits: the next bytes in this format, from a
+    // save or not, download too.
+    download: false,
   });
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<((ok: boolean) => void)[]>([]);
+  const committing = useRef<((closed: boolean) => void)[]>([]);
   const copied = useRef<((file: SavedFile | null) => void) | null>(null);
 
-  const requestSave = useCallback(() => {
+  const exportBytes = (use: "save" | "copy" | "download", as: string) => {
+    state.current.awaiting = { use, ext: as };
+    toFrame({ staaash: "save", ext: as });
+  };
+
+  const requestSave = () => {
     const s = state.current;
     if (readOnly || !s.opened) return;
     window.clearTimeout(timer.current);
-    if (s.saving || s.awaiting) {
-      s.again = true;
-      return;
-    }
+    // The frame says when edits came in during this one; see onCommitted.
+    if (s.saving || s.awaiting) return;
     s.saving = true;
-    s.awaiting = { use: "save", ext };
     setStatus({ kind: "saving" });
-    toFrame({ staaash: "save", ext });
-  }, [readOnly, ext, toFrame, setStatus]);
+    exportBytes("save", ext);
+  };
+
+  const schedule = (ms: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(requestSave, ms);
+  };
 
   const settle = (ok: boolean) => {
     for (const done of pending.current.splice(0)) done(ok);
   };
 
-  const fail = (message: string) => {
-    state.current.saving = false;
+  const fail = ({ message, retry }: SaveFailure) => {
+    const s = state.current;
+    s.saving = false;
+    s.retrying = retry;
     setStatus({ kind: "failed", message });
     settle(false);
+    if (!retry) return;
+    schedule(RETRY_MS[Math.min(s.failures, RETRY_MS.length - 1)]);
+    s.failures += 1;
+  };
+
+  /** Closes an open spreadsheet cell; false when it stays open. */
+  const commitCell = async () => {
+    if (!state.current.cellOpen) return true;
+    const answer = new Promise<boolean>((resolve) =>
+      committing.current.push(resolve),
+    );
+    toFrame({ staaash: "commit" });
+    return Promise.race([
+      answer,
+      new Promise<boolean>((resolve) =>
+        window.setTimeout(
+          () => resolve(!state.current.cellOpen),
+          COMMIT_WAIT_MS,
+        ),
+      ),
+    ]);
+  };
+
+  const onCell = (open: boolean, committed: boolean) => {
+    const s = state.current;
+    // What the cell held is in the document now, edited or not.
+    if (committed && s.cellOpen && !open) s.dirty = true;
+    s.cellOpen = open;
+    if (committed) for (const done of committing.current.splice(0)) done(!open);
   };
 
   // Stored: the frame then says whether edits came in after its export.
@@ -535,20 +630,29 @@ function useEditorSaves({
   const onCommitted = (clean: boolean) => {
     const s = state.current;
     s.saving = false;
-    s.again = false;
+    s.failures = 0;
+    s.retrying = false;
     if (clean) {
       s.dirty = false;
       setStatus({ kind: "saved" });
       settle(true);
-    } else {
-      requestSave();
+      return;
     }
+    setStatus({ kind: "edited" });
+    // Typing on would otherwise upload the whole file over and over.
+    if (pending.current.length > 0) requestSave();
+    else schedule(IDLE_SAVE_MS);
   };
 
   const onSaveFailed = (message: string) => {
-    const awaiting = state.current.awaiting;
-    state.current.awaiting = null;
-    if (awaiting?.use === "save") fail(message);
+    const s = state.current;
+    const awaiting = s.awaiting;
+    s.awaiting = null;
+    if (awaiting?.use !== "copy" && s.download) {
+      s.download = false;
+      toast.error("Your edits couldn't be downloaded.");
+    }
+    if (awaiting?.use === "save") fail({ message, retry: false });
     if (awaiting?.use === "copy") {
       toast.error("The copy couldn't be made.");
       copied.current?.(null);
@@ -563,14 +667,21 @@ function useEditorSaves({
   };
 
   const onBytes = (bytes: ArrayBuffer, fileName: string) => {
-    const awaiting = state.current.awaiting;
+    const s = state.current;
+    const awaiting = s.awaiting;
     // A Download as in another format can finish while a save waits; its
     // bytes must never land in the file.
     if (!awaiting || !fileName.toLowerCase().endsWith(`.${awaiting.ext}`))
       return downloadBytes(bytes, fileName);
-    state.current.awaiting = null;
+    s.awaiting = null;
+    if (awaiting.use !== "copy" && s.download) {
+      s.download = false;
+      downloadBytes(bytes, saver.current.name);
+    }
     if (awaiting.use === "save") void finishSave(bytes);
-    else void finishCopy(bytes, awaiting.ext);
+    else if (awaiting.use === "copy") void finishCopy(bytes, awaiting.ext);
+    // A save asked for meanwhile waited for these bytes.
+    else if (s.dirty || pending.current.length > 0) requestSave();
   };
 
   const onEdited = (dirty: boolean) => {
@@ -579,20 +690,59 @@ function useEditorSaves({
     setStatus((current) =>
       current.kind === "saving" ? current : { kind: "edited" },
     );
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(requestSave, IDLE_SAVE_MS);
+    schedule(IDLE_SAVE_MS);
   };
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  /** Saves now, with an open cell's text, as the editor's Save button does. */
+  const saveNow = async () => {
+    await commitCell();
+    requestSave();
+  };
+
+  /** The editor's latest bytes as a download, saved or not. */
+  const downloadEdits = async () => {
+    const s = state.current;
+    if (!s.opened) return;
+    await commitCell();
+    s.download = true;
+    // Bytes already on their way go to the person too.
+    if (!s.awaiting) exportBytes("download", ext);
+  };
+
+  // The latest handlers, for listeners that live as long as the editor.
+  const latest = useRef({ requestSave, commitCell });
+  latest.current = { requestSave, commitCell };
+  useEffect(() => {
+    // A phone can drop a page soon after its tab hides.
+    const onHidden = () => {
+      if (document.visibilityState !== "hidden") return;
+      void latest.current.commitCell().then(() => {
+        if (state.current.dirty) latest.current.requestSave();
+      });
+    };
+    const onOnline = () => {
+      if (state.current.retrying) latest.current.requestSave();
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("online", onOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("online", onOnline);
+      window.clearTimeout(timer.current);
+    };
+  }, []);
 
   /** Saves what is unsaved; true when nothing is left unsaved. */
-  const flush = () =>
-    new Promise<boolean>((resolve) => {
+  const flush = async () => {
+    if (readOnly) return true;
+    if (!(await commitCell())) return false;
+    return new Promise<boolean>((resolve) => {
       const s = state.current;
-      if (readOnly || (!s.dirty && !s.saving)) return resolve(true);
+      if (!s.dirty && !s.saving) return resolve(true);
       pending.current.push(resolve);
       if (!s.saving) requestSave();
     });
+  };
 
   /** The file in its modern format, as a new file beside it. */
   const makeEditableCopy = editAs
@@ -601,34 +751,50 @@ function useEditorSaves({
           const s = state.current;
           if (!s.opened || s.awaiting) return resolve(null);
           copied.current = resolve;
-          s.awaiting = { use: "copy", ext: editAs };
-          toFrame({ staaash: "save", ext: editAs });
+          exportBytes("copy", editAs);
         })
     : undefined;
 
   return {
     state,
-    requestSave,
+    saveNow,
     onBytes,
+    onCell,
     onEdited,
     onCommitted,
     onSaveFailed,
-    unsaved: () => state.current.dirty || state.current.saving,
+    unsaved: () => {
+      const s = state.current;
+      return s.dirty || s.saving || s.cellOpen;
+    },
     flush,
+    downloadEdits,
     makeEditableCopy,
   };
+}
+
+/** Why the person's own file can't take a save from here, if it can't. */
+function viewOnlyReason(read: { bytes: ArrayBuffer; revision: number | null }) {
+  if (read.revision === null)
+    return "Staaash couldn't tell which version this is, so edits can't be saved.";
+  if (read.bytes.byteLength > DIRECT_UPLOAD_MAX_REQUEST_BYTES)
+    return "Files over 128 MB can't be saved from the browser.";
 }
 
 /** Talks to the locked editor frame: opens the file's bytes, saves edits back. */
 function useOfficeEditor(file: ViewerFile, edit: OfficeEdit | undefined) {
   const frame = useRef<HTMLIFrameElement>(null);
   const { editAs } = formatOf(file.name);
-  const readOnly = !edit || Boolean(editAs);
-  const [setup] = useState(() => editorSetup(file.name, readOnly));
   // Opened once: later saves change the address, not what is on screen.
   const [contentUrl] = useState(file.contentUrl);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
-  const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
+  const [opened, setOpened] = useState<{
+    bytes: ArrayBuffer;
+    setup: ReturnType<typeof editorSetup>;
+    /** Why the person's own file opens read-only. */
+    viewOnly?: string;
+  } | null>(null);
+  const readOnly = !edit || Boolean(editAs) || Boolean(opened?.viewOnly);
   const saver = useSaver(file, edit);
   const toFrame = useCallback(
     (message: unknown, transfer: Transferable[] = []) =>
@@ -639,7 +805,7 @@ function useOfficeEditor(file: ViewerFile, edit: OfficeEdit | undefined) {
   );
   const saves = useEditorSaves({
     readOnly,
-    ext: setup.ext,
+    ext: extensionOf(file.name),
     editAs,
     toFrame,
     saver,
@@ -648,15 +814,20 @@ function useOfficeEditor(file: ViewerFile, edit: OfficeEdit | undefined) {
 
   useEffect(() => {
     let cancelled = false;
-    void openFile(contentUrl).then((opened) => {
+    void openFile(contentUrl).then((read) => {
       if (cancelled) return;
-      if (!opened) return setStatus({ kind: "refused" });
+      if (!read) return setStatus({ kind: "refused" });
+      const viewOnly = edit ? viewOnlyReason(read) : undefined;
       saver.target.current = {
         fileId: file.id,
         folderId: file.folderId ?? null,
-        revision: opened.revision,
+        revision: read.revision ?? 0,
       };
-      setBytes(opened.bytes);
+      setOpened({
+        bytes: read.bytes,
+        setup: editorSetup(file.name, !edit || Boolean(editAs || viewOnly)),
+        viewOnly,
+      });
     });
     return () => {
       cancelled = true;
@@ -665,9 +836,13 @@ function useOfficeEditor(file: ViewerFile, edit: OfficeEdit | undefined) {
   }, [contentUrl]);
 
   const openDocument = () => {
-    if (!bytes) return;
+    if (!opened) return;
+    const { bytes, setup } = opened;
     const doc = bytes.slice(0);
-    toFrame({ staaash: "doc", name: file.name, bytes: doc }, [doc]);
+    toFrame(
+      { staaash: "doc", name: file.name, bytes: doc, editing: !readOnly },
+      [doc],
+    );
     toFrame(
       JSON.stringify({ command: "init", data: { config: setup.editorConfig } }),
     );
@@ -683,6 +858,8 @@ function useOfficeEditor(file: ViewerFile, edit: OfficeEdit | undefined) {
     }
   };
 
+  // One case per message the frame sends.
+  // fallow-ignore-next-line complexity
   useFrameMessages(frame, (message) => {
     switch (message.kind) {
       case "onAppReady":
@@ -697,9 +874,11 @@ function useOfficeEditor(file: ViewerFile, edit: OfficeEdit | undefined) {
           toFrame({ staaash: "relay", id: message.id, ...reply }, [reply.buf]),
         );
       case "save-request":
-        return saves.requestSave();
+        return void saves.saveNow();
       case "committed":
         return saves.onCommitted(message.clean);
+      case "cell":
+        return saves.onCell(message.open, message.committed);
       case "save-failed":
         return saves.onSaveFailed("The editor couldn't export the file.");
       case "print":
@@ -718,13 +897,15 @@ function useOfficeEditor(file: ViewerFile, edit: OfficeEdit | undefined) {
   return {
     frame,
     status,
-    src: bytes ? setup.src : null,
+    src: opened?.setup.src ?? null,
     current: saver.current,
     readOnly,
+    viewOnly: opened?.viewOnly,
     editAs,
     flush: saves.flush,
     unsaved: saves.unsaved,
-    saveNow: saves.requestSave,
+    saveNow: saves.saveNow,
+    downloadEdits: saves.downloadEdits,
     makeEditableCopy: saves.makeEditableCopy,
   };
 }
@@ -752,20 +933,31 @@ function statusView(status: Status) {
   }
 }
 
-function StatusText({ status }: { status: Status }) {
-  const view = statusView(status);
-  if (!view) return null;
+function StatusLine({
+  icon,
+  text,
+  reason,
+  alert,
+}: {
+  icon: ReactNode;
+  text: string;
+  reason?: string;
+  alert?: boolean;
+}) {
   return (
     <span
       aria-live="polite"
       className={cn(
-        "flex items-center gap-1.5 text-label whitespace-nowrap text-muted-foreground [&_svg]:size-3.5",
-        status.kind === "failed" && "text-destructive-foreground",
+        "flex min-w-0 items-center gap-1.5 text-label whitespace-nowrap text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0",
+        alert && "text-destructive-foreground",
       )}
-      title={status.kind === "failed" ? status.message : undefined}
+      title={reason}
     >
-      {view.icon}
-      {view.text}
+      {icon}
+      {text}
+      {reason ? (
+        <span className="truncate max-lg:hidden">· {reason}</span>
+      ) : null}
     </span>
   );
 }
@@ -815,16 +1007,58 @@ function EditAsButton({
 }
 
 function SaveState({ editor }: { editor: ReturnType<typeof useOfficeEditor> }) {
+  if (editor.viewOnly)
+    return (
+      <StatusLine icon={<Eye />} reason={editor.viewOnly} text="View only" />
+    );
   if (editor.readOnly) return null;
+  const { status } = editor;
+  const view = statusView(status);
+  const failed = status.kind === "failed";
   return (
     <>
-      <StatusText status={editor.status} />
-      {editor.status.kind === "failed" ? (
-        <Button size="sm" variant="outline" onClick={editor.saveNow}>
+      {view ? (
+        <StatusLine
+          {...view}
+          alert={failed}
+          reason={failed ? status.message : undefined}
+        />
+      ) : null}
+      {failed ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void editor.saveNow()}
+        >
           Try again
         </Button>
       ) : null}
     </>
+  );
+}
+
+/** The stored file, or what is on screen while edits wait to be saved. */
+function DownloadButton({
+  editor,
+  href,
+}: {
+  editor: ReturnType<typeof useOfficeEditor>;
+  href: string;
+}) {
+  const unsaved =
+    !editor.readOnly &&
+    ["edited", "saving", "failed"].includes(editor.status.kind);
+  return (
+    <Button
+      {...(unsaved
+        ? { onClick: () => void editor.downloadEdits() }
+        : { render: <a href={appPath(href)} /> })}
+      size="sm"
+      variant="ghost"
+    >
+      <Download aria-hidden />
+      <span className="max-sm:hidden">Download</span>
+    </Button>
   );
 }
 
@@ -951,6 +1185,10 @@ export function OfficeViewer({
       description: "Your latest edits aren't saved.",
       confirmLabel: "Leave",
       destructive: true,
+      extra: {
+        label: "Download my edits",
+        onClick: () => void editor.downloadEdits(),
+      },
     });
     return left.current;
   };
@@ -1018,16 +1256,7 @@ export function OfficeViewer({
             Open on this computer
           </Button>
         ) : null}
-        {download ? (
-          <Button
-            render={<a href={appPath(download)} />}
-            size="sm"
-            variant="ghost"
-          >
-            <Download aria-hidden />
-            <span className="max-sm:hidden">Download</span>
-          </Button>
-        ) : null}
+        {download ? <DownloadButton editor={editor} href={download} /> : null}
       </header>
       <EditorFrame
         className="min-h-0 flex-1"
