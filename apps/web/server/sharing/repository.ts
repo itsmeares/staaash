@@ -101,9 +101,7 @@ export type SharingRepository = {
   findShareById(shareId: string): Promise<StoredShareLink | null>;
   findShareByFileId(fileId: string): Promise<StoredShareLink | null>;
   findShareByFolderId(folderId: string): Promise<StoredShareLink | null>;
-  findShareByTokenLookupKey(
-    tokenLookupKey: string,
-  ): Promise<StoredShareLink | null>;
+  findShareByTokenHash(tokenHash: string): Promise<StoredShareLink | null>;
   listSharesByCreator(
     createdByUserId: string,
     targets?: ShareTargetIds,
@@ -158,11 +156,11 @@ const createPrismaSharingRepository = (
       return shareLink ? toStoredShareLink(shareLink) : null;
     },
 
-    async findShareByTokenLookupKey(tokenLookupKey) {
+    async findShareByTokenHash(tokenHash) {
       const client = getClient();
       // A turned-off person's links answer like missing ones, until turned on.
       const shareLink = await client.shareLink.findFirst({
-        where: { tokenLookupKey, createdBy: { disabledAt: null } },
+        where: { tokenHash, createdBy: { disabledAt: null } },
         select: shareLinkSelect,
       });
 

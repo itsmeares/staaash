@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const derivativeMocks = vi.hoisted(() => ({
@@ -51,6 +52,8 @@ vi.mock("@/server/storage-read-guard", async (importOriginal) => {
   };
 });
 
+import { authCrypto } from "@/server/auth/crypto";
+import { getAuthSecret } from "@/server/settings";
 import { buildShareAccessCookie } from "@/server/sharing/access-cookie";
 import { StorageEntityUnavailableError } from "@/server/storage-read-guard";
 import { createSharingService } from "@/server/sharing/service";
@@ -193,10 +196,8 @@ const createFakeSharingRepository = () => {
     async findShareByFolderId(folderId) {
       return state.find((share) => share.folderId === folderId) ?? null;
     },
-    async findShareByTokenLookupKey(tokenLookupKey) {
-      return (
-        state.find((share) => share.tokenLookupKey === tokenLookupKey) ?? null
-      );
+    async findShareByTokenHash(tokenHash) {
+      return state.find((share) => share.tokenHash === tokenHash) ?? null;
     },
     async listSharesByCreator(createdByUserId, targets) {
       return state.filter(
@@ -476,6 +477,51 @@ describe("sharing service", () => {
     expect(reissued.share.id).toBe(created.share.id);
     expect(reissued.share.tokenLookupKey).not.toBe(originalTokenLookupKey);
     expect(reissued.shareUrl).not.toBe(originalShareUrl);
+  });
+
+  it("makes 16-letter links and still opens links made before them", async () => {
+    const sharingRepo = createFakeSharingRepository();
+    const service = createSharingService({
+      repo: sharingRepo.repo,
+      filesRepo: fakeFilesRepo,
+      now: () => fixedNow,
+    });
+    const created = await service.createOrReissueShare({
+      actorUserId: "user-1",
+      actorRole: "member",
+      targetType: "file",
+      fileId: childFile.id,
+    });
+
+    expect(created.token).toMatch(/^[0-9A-Za-z]{16}$/);
+    expect(created.shareUrl.endsWith(`/s/${created.token}`)).toBe(true);
+    await expect(
+      service.resolvePublicShare({ token: created.token }),
+    ).resolves.toMatchObject({ kind: "file" });
+    const wrongLetter = created.token[0] === "a" ? "b" : "a";
+    await expect(
+      service.resolvePublicShare({
+        token: wrongLetter + created.token.slice(1),
+      }),
+    ).rejects.toThrow();
+
+    const legacyKey = "q3Zr8m1Vb0LxY7cKp2NwTd5Hs9AeUo4F";
+    const legacyToken = `${legacyKey}.${createHash("sha256")
+      .update(await getAuthSecret())
+      .update(":share-token:")
+      .update(legacyKey)
+      .digest("base64url")}`;
+    sharingRepo.state[0].tokenLookupKey = legacyKey;
+    sharingRepo.state[0].tokenHash = authCrypto.hashOpaqueToken(legacyToken);
+
+    const listed = await service.listOwnedShares({
+      actorUserId: "user-1",
+      actorRole: "member",
+    });
+    expect(listed.active[0].shareUrl.endsWith(`/s/${legacyToken}`)).toBe(true);
+    await expect(
+      service.resolvePublicShare({ token: legacyToken }),
+    ).resolves.toMatchObject({ kind: "file" });
   });
 
   it("resolves a single-file share without reading unrelated files", async () => {
@@ -1169,7 +1215,7 @@ describe("sharing service", () => {
       expiresAt: addDays(5),
       downloadDisabled: true,
     });
-    const resolveSpy = vi.spyOn(sharingRepo.repo, "findShareByTokenLookupKey");
+    const resolveSpy = vi.spyOn(sharingRepo.repo, "findShareByTokenHash");
 
     const result = await service.getSharedFileContent({
       token: created.token,
@@ -1198,7 +1244,7 @@ describe("sharing service", () => {
       expiresAt: addDays(5),
       downloadDisabled: true,
     });
-    const resolveSpy = vi.spyOn(sharingRepo.repo, "findShareByTokenLookupKey");
+    const resolveSpy = vi.spyOn(sharingRepo.repo, "findShareByTokenHash");
 
     const result = await service.getSharedNestedFileContent({
       token: created.token,
