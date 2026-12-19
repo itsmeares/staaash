@@ -282,19 +282,19 @@ function capturePoint() {
     items: Array.isArray(head?.Items) ? [...head.Items] : null,
   };
 }
+/** False when edits came in after the saved export, so they still need a save. */
 function commitPoint() {
   const history = w.AscCommon?.History;
   const api = w.Asc?.editor;
   const saved = point;
   point = null;
+  // Without a history to compare, keep the editor's own state and trust the save.
+  if (!saved || !history || !api) return true;
   if (
-    !saved ||
-    !history ||
-    !api ||
     history.Index !== saved.index ||
     history.Points?.[saved.index] !== saved.head
   )
-    return;
+    return false;
   const items = saved.head?.Items;
   if (
     saved.items &&
@@ -302,9 +302,10 @@ function commitPoint() {
       items.length !== saved.items.length ||
       items.some((item, index) => item !== saved.items[index]))
   )
-    return;
+    return false;
   history.Reset_SavedIndex?.(true);
   api.CheckChangedDocument?.();
+  return true;
 }
 function save(ext) {
   const api = w.Asc?.editor;
@@ -317,7 +318,12 @@ function save(ext) {
     return;
   }
   point = capturePoint();
-  api.asc_DownloadAs(new w.Asc.asc_CDownloadOptions(FORMAT[ext]));
+  try {
+    api.asc_DownloadAs(new w.Asc.asc_CDownloadOptions(FORMAT[ext]));
+  } catch (error) {
+    point = null;
+    post({ staaash: "save-failed", message: String(error).slice(0, 300) });
+  }
 }
 function patchSaveButton() {
   const api = w.Asc?.editor;
@@ -351,7 +357,7 @@ addEventListener("message", (event) => {
   } else if (data.staaash === "save") {
     save(data.ext);
   } else if (data.staaash === "saved") {
-    commitPoint();
+    post({ staaash: "committed", clean: commitPoint() });
   }
 });
 addEventListener("error", (event) => report(event.message));
