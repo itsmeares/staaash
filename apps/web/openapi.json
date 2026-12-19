@@ -603,6 +603,10 @@
             "format": "date-time",
             "description": "When it becomes old enough for the daily cleanup to delete it for good. The cleanup also deletes a file's oldest versions past its newest 100, which can be sooner."
           },
+          "keptUntilDeleted": {
+            "type": "boolean",
+            "description": "True for the content from before the browser editor first saved the file. The daily cleanup and the 100 cap skip it, so `expiresAt` does not apply; deleting it or the file removes it."
+          },
           "available": {
             "type": "boolean",
             "description": "False when its bytes are missing or a different size on disk. Such a version can only be deleted."
@@ -615,6 +619,7 @@
           "savedAt",
           "replacedAt",
           "expiresAt",
+          "keptUntilDeleted",
           "available"
         ]
       },
@@ -6751,6 +6756,18 @@
             "required": true,
             "description": "The storageRevision of the content that was edited.",
             "name": "ifRevision",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "A random id for one editing sitting. The first save of a sitting keeps the old content as a version; later saves with the same id replace the content without another version. The content from before the first such save of a file is kept until deleted."
+            },
+            "required": false,
+            "description": "A random id for one editing sitting. The first save of a sitting keeps the old content as a version; later saves with the same id replace the content without another version. The content from before the first such save of a file is kept until deleted.",
+            "name": "editSession",
             "in": "query"
           }
         ],

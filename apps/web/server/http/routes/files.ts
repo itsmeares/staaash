@@ -762,6 +762,10 @@ const saveContent = createRoute({
           minimum: 0,
           param: { required: true },
         }),
+      editSession: z.string().min(1).max(100).optional().openapi({
+        description:
+          "A random id for one editing sitting. The first save of a sitting keeps the old content as a version; later saves with the same id replace the content without another version. The content from before the first such save of a file is kept until deleted.",
+      }),
     }),
     body: {
       required: true,
@@ -1514,6 +1518,7 @@ export const filesRoutes = router()
           conflictStrategy: "replace",
           ifFileId: fileId,
           ifRevision: c.req.valid("query").ifRevision,
+          editSession: c.req.valid("query").editSession,
           replaceOnly: true,
           clientModifiedAt: new Date(),
           file: new File([await c.req.raw.arrayBuffer()], file.originalName, {

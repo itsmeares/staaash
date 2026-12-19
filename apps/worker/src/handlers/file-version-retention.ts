@@ -47,8 +47,9 @@ const findVersionsOverCap = async () =>
           PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
         ) AS newest
         FROM "FileVersion"
-        WHERE "fileId" IN (
+        WHERE NOT "keptUntilDeleted" AND "fileId" IN (
           SELECT "fileId" FROM "FileVersion"
+          WHERE NOT "keptUntilDeleted"
           GROUP BY "fileId"
           HAVING count(*) > ${MAX_FILE_VERSIONS_PER_FILE}
         )
@@ -70,7 +71,7 @@ const stillOverCap = async (ids: string[]) =>
             PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
           ) AS newest
           FROM "FileVersion"
-          WHERE "fileId" IN (
+          WHERE NOT "keptUntilDeleted" AND "fileId" IN (
             SELECT "fileId" FROM "FileVersion" WHERE id = ANY(${ids}::text[])
           )
         ) ranked
@@ -89,6 +90,7 @@ const findExpiredVersionIds = async (
     await getPrisma().$queryRaw<Array<{ id: string }>>`
       SELECT id FROM "FileVersion"
       WHERE ("createdAt" <= ${cutoff} OR id = ANY(${overCap}::text[]))
+        AND NOT "keptUntilDeleted"
         AND id > ${after}
       ORDER BY id
       LIMIT ${PAGE_SIZE}`
@@ -97,7 +99,7 @@ const findExpiredVersionIds = async (
 /**
  * Deletes older versions that newer content replaced more than the admin's
  * retention days before this run, and the oldest past the per-file cap, one
- * journal entry per owner and page.
+ * journal entry per owner and page. A kept original is never due.
  */
 export const handleFileVersionRetention = async (
   job: BackgroundJobRecord,

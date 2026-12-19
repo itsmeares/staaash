@@ -29,11 +29,16 @@ export function mountVersions(app: Hono<PreviewEnv>) {
     return c.json({
       retentionDays,
       versions: (state.versions.get(file.id) ?? []).map((version) => ({
-        ...version,
-        available: version.available ?? true,
+        id: version.id,
+        mimeType: version.mimeType,
+        sizeBytes: version.sizeBytes,
+        savedAt: version.savedAt,
+        replacedAt: version.replacedAt,
         expiresAt: new Date(
           Date.parse(version.replacedAt) + retentionDays * DAY_MS,
         ).toISOString(),
+        keptUntilDeleted: version.keptUntilDeleted ?? false,
+        available: version.available ?? true,
       })),
     });
   });

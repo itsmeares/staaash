@@ -331,7 +331,9 @@ export const FileVersionScalarFieldEnum = {
   clientModifiedAt: 'clientModifiedAt',
   savedAt: 'savedAt',
   storageRevision: 'storageRevision',
-  createdAt: 'createdAt'
+  createdAt: 'createdAt',
+  editSessionId: 'editSessionId',
+  keptUntilDeleted: 'keptUntilDeleted'
 } as const
 
 export type FileVersionScalarFieldEnum = (typeof FileVersionScalarFieldEnum)[keyof typeof FileVersionScalarFieldEnum]
