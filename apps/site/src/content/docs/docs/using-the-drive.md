@@ -18,7 +18,7 @@ The sidebar has **Home**, **Files**, **Recent**, **Favorites**, **Shared** and *
 
 Uploads show their progress while they run. Staaash checks every file after it arrives, so a broken upload never shows up as a file.
 
-To make a folder, click **New**, then **New folder**. **New text file** and **New Markdown file** make an empty file and open it for editing.
+To make a folder, click **New**, then **New folder**. **New text file** and **New Markdown file** make an empty file and open it for editing. **New document**, **New spreadsheet** and **New presentation** make a blank Word, Excel or PowerPoint file and open it in the [office editor](#edit-office-files). Coming in v2.3.0.
 
 ## Work with files and folders
 
@@ -52,7 +52,7 @@ New uploads are usually searchable within a minute. When the server is busy read
 
 ## Look at files
 
-Click a file to open it. Photos, videos, music, PDFs, text files and 3D print files open right in the browser. Use the arrow keys to go to the next file in the folder.
+Click a file to open it. Photos, videos, music, PDFs, text files and 3D print files open right in the browser. Word, Excel, PowerPoint and OpenDocument files open in the [office editor](#edit-office-files), coming in v2.3.0. Use the arrow keys to go to the next file in the folder.
 
 ### 3D print files
 
@@ -77,6 +77,21 @@ Text, Markdown and CSV files up to 16 MB can be edited in the browser. Open the 
 - If the file was deleted while you were editing, your text stays on screen. **Save as a copy** saves it as a new file, at the top of **Files** if its folder is gone too.
 - A file that isn't UTF-8 text, or that mixes Windows and Unix line breaks, can only be read. Saving it could change parts you never touched.
 
+### Edit office files
+
+Coming in v2.3.0.
+
+Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`) files open full screen in an office editor that runs in your browser. Your server needs nothing extra for it.
+
+- Your edits save on their own a few seconds after you stop typing. The top bar shows **Edited**, **Saving…** and **Saved**.
+- **Back** waits for the last save. If a save fails, click **Try again**. Back asks before leaving with unsaved edits, and so does closing the tab.
+- Each time you open a file and edit it, Staaash keeps one [older version](#older-versions), not one per save.
+- If the file changed somewhere else while you were editing, your edits go into a copy next to it, like `report (1).docx`, and you keep editing the copy.
+- OpenDocument files (`.odt`, `.ods`, `.odp`) and old Office files (`.doc`, `.xls`, `.ppt`) open read-only. **Edit as .docx**, **.xlsx** or **.pptx** makes a copy in the newer format and opens it. The original stays as it is.
+- A PDF has **Edit** in the PDF viewer, which opens it in the same editor. **Back** returns to the PDF.
+- Files in Locked open read-only.
+- If the editor can't open a file, you get **Open on this computer** and **Download** instead.
+
 ## Get things back
 
 **Move to trash** does not delete a file. It waits in **Trash**, which shows how many days are left before it goes for good. That is 30 days unless your owner changed it.
@@ -93,6 +108,7 @@ When you replace or edit a file, or the desktop app, a script or an AI app does,
 
 - **Restore** makes that version the file's content again. The content it replaces becomes a version too, so nothing is lost.
 - The **⋯** menu next to a version can **Download** it or **Delete** it for good.
+- The [office editor](#edit-office-files) keeps the content from before your first edit in it. That version is marked **Kept** and stays until you delete it, however old it gets. Coming in v2.3.0.
 
 Each version stays 30 days after it is replaced, unless your owner changed that. A file keeps at most its 100 newest versions, so a file saved very often loses its oldest versions sooner. Versions count toward your storage until they go. **Settings → Storage** shows how much they use and can delete them all at once. Moving a file to the trash keeps its versions, and deleting it for good deletes them too.
 
