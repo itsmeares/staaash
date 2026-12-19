@@ -1,4 +1,11 @@
-export type ViewerKind = "image" | "video" | "audio" | "pdf" | "text" | "model";
+export type ViewerKind =
+  | "image"
+  | "video"
+  | "audio"
+  | "pdf"
+  | "text"
+  | "model"
+  | "office";
 
 export const VIEWER_MIME_PREFIXES: Array<[prefix: string, kind: ViewerKind]> = [
   ["image/", "image"],
@@ -180,6 +187,11 @@ const textNamePattern = new RegExp(TEXT_NAME_PATTERN, "i");
 export const isGcodeFile = (fileName: string) =>
   gcodeNamePattern.test(fileName);
 
+const officeNamePattern = /\.(docx|xlsx|pptx|odt|ods|odp|doc|xls|ppt)$/i;
+/** Word, Excel and PowerPoint files and their OpenDocument and old forms. */
+export const isOfficeFile = (fileName: string) =>
+  officeNamePattern.test(fileName);
+
 export const resolveViewerKind = (
   mimeType: string,
   fileName?: string,
@@ -190,6 +202,7 @@ export const resolveViewerKind = (
   if (fileName && modelNamePattern.test(fileName)) return "model";
   // Older uploads stored G-code without a type.
   if (fileName && isGcodeFile(fileName)) return "text";
+  if (fileName && isOfficeFile(fileName)) return "office";
   const normalized = normalizeMimeType(mimeType);
 
   for (const [prefix, kind] of VIEWER_MIME_PREFIXES) {

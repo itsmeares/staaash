@@ -118,7 +118,7 @@ export const FileSchema = z
     mimeType: z.string(),
     sizeBytes: z.number().int(),
     viewerKind: z
-      .enum(["image", "video", "audio", "pdf", "text", "model"])
+      .enum(["image", "video", "audio", "pdf", "text", "model", "office"])
       .nullable(),
     storageRevision: z.number().int().optional(),
     trashEntryId: z.string().nullable().optional(),

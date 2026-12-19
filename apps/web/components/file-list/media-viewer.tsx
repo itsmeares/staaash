@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   MonitorUp,
+  Pencil,
   X,
 } from "lucide-react";
 import {
@@ -26,6 +27,7 @@ import {
 
 import { useFileChanged } from "@/lib/use-file-changed";
 import { useRefresh } from "@/lib/use-refresh";
+import { OfficeViewer } from "@/src/office-viewer";
 import { TextFileViewer } from "@/src/text-file-viewer";
 import type { SavedFile } from "@/src/text-requests";
 import { holdLiveRefresh } from "@/src/workspace/live-refresh";
@@ -196,6 +198,9 @@ export function MediaViewer({
 
   // A tap on the photo hides the controls, another brings them back.
   const [chrome, setChrome] = useState(true);
+  // A PDF opened in the office editor from Edit, and a copy "Edit as" made.
+  const [editingPdf, setEditingPdf] = useState<string | null>(null);
+  const [officeCopy, setOfficeCopy] = useState<ViewerFile | null>(null);
   const gestures = useViewerGestures({
     onNext: () => canNext && navigate(position + 1),
     onPrevious: () => position > 0 && navigate(position - 1),
@@ -419,6 +424,24 @@ export function MediaViewer({
     );
 
   if (!inBrowser) return null;
+  const office =
+    officeCopy ??
+    (file.viewerKind === "office" || editingPdf === file.id ? file : null);
+  if (office) {
+    const own = edit && !office.locked;
+    return createPortal(
+      <OfficeViewer
+        key={office.id}
+        downloadHref={downloadHref ?? undefined}
+        edit={own ? { onSaved: edit.onSaved } : undefined}
+        file={office}
+        openInApp={officeCopy ? undefined : openInApp}
+        onClose={editingPdf === office.id ? () => setEditingPdf(null) : onClose}
+        onOpenCopy={setOfficeCopy}
+      />,
+      document.body,
+    );
+  }
   return createPortal(
     <div
       aria-label={file.name}
@@ -450,6 +473,16 @@ export function MediaViewer({
             </span>
           ) : null}
         </div>
+        {file.viewerKind === "pdf" && edit && !file.locked ? (
+          <Button
+            size="sm"
+            variant="media"
+            onClick={() => setEditingPdf(file.id)}
+          >
+            <Pencil aria-hidden />
+            Edit
+          </Button>
+        ) : null}
         {file.viewerKind === "pdf" ? (
           <Button
             render={<a href={appPath(href)} rel="noreferrer" target="_blank" />}

@@ -574,6 +574,19 @@ function seedDrive(state: State, user: User) {
     favorite: false,
     pinned: false,
   });
+  // The same office files as the demo drive, to open in the office editor.
+  for (const sample of demoFiles.filter((file) => file.viewerKind === "office"))
+    state.files.push({
+      ...document,
+      id: `${user.id}-${sample.key}`,
+      name: sample.name,
+      mimeType: sample.mimeType,
+      viewerKind: "office",
+      asset: sample.asset,
+      folderId: `${user.id}-documents`,
+      favorite: false,
+      pinned: false,
+    });
   seedPhotos(state, user);
   state.files.push({
     ...state.files.find((f) => f.id === `${user.id}-notes`)!,
