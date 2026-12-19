@@ -56,6 +56,8 @@ const EDITOR = "/office-editor/";
 const FRAME_ID = "staaash";
 // Each sitting keeps one version, so saving after a pause loses nothing.
 const IDLE_SAVE_MS = 3000;
+// How long Back waits for a save before asking.
+const LEAVE_WAIT_MS = 60_000;
 
 type Kind = "word" | "cell" | "slide" | "pdf";
 const APPS: Record<Kind, string> = {
@@ -929,20 +931,36 @@ export function OfficeViewer({
   // Once the person chose to drop their edits, the navigation that follows
   // passes.
   const left = useRef(false);
-  /** Saves the latest edits; true when nothing unsaved is lost by leaving. */
-  const leave = async () => {
-    if (left.current || !editor.unsaved()) return true;
+  const leaving = useRef(false);
+  const decide = async () => {
     setClosing(true);
-    const saved = await editor.flush();
+    // An editor that stops answering mid-export must not trap the person.
+    const saved = await Promise.race([
+      editor.flush(),
+      new Promise<boolean>((resolve) =>
+        window.setTimeout(() => resolve(false), LEAVE_WAIT_MS),
+      ),
+    ]);
     setClosing(false);
     if (saved) return true;
     left.current = await confirmAction({
       title: "Leave without saving?",
-      description: "Your latest edits couldn't be saved.",
+      description: "Your latest edits aren't saved.",
       confirmLabel: "Leave",
       destructive: true,
     });
     return left.current;
+  };
+  /** Saves the latest edits; true when nothing unsaved is lost by leaving. */
+  const leave = () => {
+    if (left.current || !editor.unsaved()) return Promise.resolve(true);
+    // One Back at a time: a second press while the first waits stays put, so
+    // the page never goes back twice.
+    if (leaving.current) return Promise.resolve(false);
+    leaving.current = true;
+    return decide().finally(() => {
+      leaving.current = false;
+    });
   };
   const close = async () => {
     if (await leave()) onClose();
