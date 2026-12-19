@@ -70,7 +70,7 @@ export const listTypeFilter = (filter: ListQuery["filter"]) =>
     WHEN mime LIKE 'video/%' THEN 'video'
     WHEN mime LIKE 'audio/%' THEN 'audio'
     WHEN mime LIKE '%pdf%' THEN 'pdf'
-    WHEN mime LIKE 'text/%' OR mime LIKE '%typescript%' OR mime LIKE '%json%' OR mime LIKE '%document%' THEN 'text'
+    WHEN mime LIKE 'text/%' OR mime LIKE '%typescript%' OR mime LIKE '%json%' OR mime LIKE '%document%' OR lower(name) ~ ${OFFICE_NAME_PATTERN} THEN 'text'
     WHEN mime LIKE '%zip%' OR mime LIKE '%archive%' OR mime LIKE '%tar%' OR mime LIKE '%gzip%' THEN 'archive'
     ELSE 'all' END = ${filter}`;
 
