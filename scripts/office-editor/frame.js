@@ -493,6 +493,7 @@ const later = [
   releaseWasmBinary,
   patchSaveButton,
 ];
+let openedAt = 0;
 const timer = setInterval(() => {
   for (const guard of later) {
     try {
@@ -501,5 +502,8 @@ const timer = setInterval(() => {
       // The editor part this guard patches has not loaded yet.
     }
   }
+  // A slow link can take minutes to load the editor, so the grace period starts once the document is open and Save is routed.
+  if (!w.__staaashSave || !w.Asc?.editor?.isDocumentLoadComplete) return;
+  openedAt ||= Date.now();
+  if (Date.now() - openedAt > 30_000) clearInterval(timer);
 }, 100);
-setTimeout(() => clearInterval(timer), 30_000);
