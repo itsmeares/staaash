@@ -12,6 +12,10 @@ describe("file type presentation", () => {
     ["notes.txt", "application/octet-stream", "text"],
     ["app.cfg", "", "text"],
     ["setup.exe", "application/octet-stream", "file"],
+    ["Budget.XLSX", "application/octet-stream", "spreadsheet"],
+    ["accounts.csv", "text/csv", "spreadsheet"],
+    ["plan.pptx", "", "presentation"],
+    ["lease.doc", "application/msword", "document"],
   ] as const)(
     "uses the same icon and filter for %s",
     (name, mimeType, kind) => {
@@ -22,6 +26,8 @@ describe("file type presentation", () => {
       );
       if (kind === "pdf" || kind === "text")
         expect(filterWorkspaceItems([item], kind)).toEqual([item]);
+      if (["document", "spreadsheet", "presentation"].includes(kind))
+        expect(filterWorkspaceItems([item], "text")).toEqual([item]);
     },
   );
 

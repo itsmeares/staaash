@@ -2,10 +2,12 @@ import {
   Archive,
   Box,
   File,
+  FileSpreadsheet,
   FileText,
   Folder,
   Image,
   Music,
+  Presentation,
   Video,
   type LucideIcon,
 } from "lucide-react";
@@ -16,11 +18,14 @@ import type { ItemVisual, ItemVisualKind } from "./item-visuals";
 const itemVisualIconMap: Record<ItemVisualKind, LucideIcon> = {
   archive: Archive,
   audio: Music,
+  document: FileText,
   file: File,
   folder: Folder,
   image: Image,
   model: Box,
   pdf: FileText,
+  presentation: Presentation,
+  spreadsheet: FileSpreadsheet,
   text: FileText,
   video: Video,
 };
