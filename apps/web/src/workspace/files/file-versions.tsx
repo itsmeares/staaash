@@ -23,10 +23,21 @@ type FileVersion = {
   id: string;
   sizeBytes: number;
   savedAt: string;
+  keptUntilDeleted: boolean;
   available: boolean;
 };
 
 type VersionList = { versions: FileVersion[]; retentionDays: number };
+
+/** How long older versions stay, under the list. */
+const keepingNote = ({ versions, retentionDays }: VersionList) => {
+  if (versions.length === 0)
+    return `When this file is replaced, the old content stays here for ${retentionDays} days.`;
+  const kept = versions.some((version) => version.keptUntilDeleted)
+    ? " Kept ones stay until you delete them."
+    : "";
+  return `Each version stays ${retentionDays} days after it's replaced.${kept}`;
+};
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : undefined;
@@ -179,9 +190,11 @@ export function FileVersionsSection({
                     : "text-destructive-foreground"
                 }
               >
-                {version.available
-                  ? formatWorkspaceFileSize(version.sizeBytes)
-                  : "Damaged. Only Delete works."}
+                {!version.available
+                  ? "Damaged. Only Delete works."
+                  : version.keptUntilDeleted
+                    ? `${formatWorkspaceFileSize(version.sizeBytes)} · Kept`
+                    : formatWorkspaceFileSize(version.sizeBytes)}
               </span>
             </span>
             <Button
@@ -227,9 +240,7 @@ export function FileVersionsSection({
         </p>
       ) : list ? (
         <p className="m-0 text-label text-muted-foreground">
-          {versions.length === 0
-            ? `When this file is replaced, the old content stays here for ${list.retentionDays} days.`
-            : `Each version stays ${list.retentionDays} days after it's replaced.`}
+          {keepingNote(list)}
         </p>
       ) : null}
     </DetailsSection>

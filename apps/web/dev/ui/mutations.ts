@@ -273,6 +273,7 @@ export type UploadConflict = {
   conflictStrategy?: "fail" | "safeRename" | "replace";
   ifFileId?: string;
   ifRevision?: number;
+  editSession?: string;
 };
 export const siblingsOf = (state: State, parentId: string) =>
   [
@@ -312,16 +313,24 @@ function replaceFile(
       { parentId: existing.folderId ?? null },
     );
   const now = changedAt(state);
-  state.versions.set(existing.id, [
-    {
-      id: crypto.randomUUID(),
-      mimeType: existing.mimeType,
-      sizeBytes: existing.sizeBytes,
-      savedAt: existing.clientModifiedAt ?? existing.updatedAt,
-      replacedAt: now,
-    },
-    ...(state.versions.get(existing.id) ?? []),
-  ]);
+  const versions = state.versions.get(existing.id) ?? [];
+  // Like the server: one version per editor sitting, and the first kept.
+  const { editSession } = conflict;
+  if (!editSession || versions[0]?.editSessionId !== editSession)
+    state.versions.set(existing.id, [
+      {
+        id: crypto.randomUUID(),
+        mimeType: existing.mimeType,
+        sizeBytes: existing.sizeBytes,
+        savedAt: existing.clientModifiedAt ?? existing.updatedAt,
+        replacedAt: now,
+        ...(editSession && {
+          editSessionId: editSession,
+          keptUntilDeleted: !versions.some((item) => item.keptUntilDeleted),
+        }),
+      },
+      ...versions,
+    ]);
   existing.mimeType = mimeType;
   existing.viewerKind = resolveViewerKind(mimeType, existing.name);
   existing.sizeBytes = bytes.byteLength;
@@ -337,6 +346,7 @@ export function saveContent(
   file: File,
   bytes: Uint8Array<ArrayBuffer>,
   ifRevision: number,
+  editSession?: string,
 ) {
   if (isDeleted(state, file)) throw new PreviewError(404, "File is in Trash.");
   assertLockedOpen(state, file);
@@ -344,6 +354,7 @@ export function saveContent(
   return replaceFile(state, file, file.mimeType, bytes, {
     ifFileId: file.id,
     ifRevision,
+    editSession,
   });
 }
 export function addFile(

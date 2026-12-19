@@ -65,6 +65,8 @@ export type FileVersionSummary = {
   replacedAt: Date;
   /** When it is old enough for the daily cleanup; the 100-per-file cap can remove it sooner. */
   expiresAt: Date;
+  /** The content from before the browser editor first saved; cleanup skips it. */
+  keptUntilDeleted: boolean;
   /** False when its bytes are missing or a different size on disk. */
   available: boolean;
 };

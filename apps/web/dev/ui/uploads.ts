@@ -154,7 +154,15 @@ export function mountUploads(app: Hono<PreviewEnv>) {
       .parse(c.req.query("ifRevision"));
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     const reply = {
-      file: publicFile(saveContent(state, file, bytes, ifRevision)),
+      file: publicFile(
+        saveContent(
+          state,
+          file,
+          bytes,
+          ifRevision,
+          c.req.query("editSession") || undefined,
+        ),
+      ),
     };
     if (key) replies.set(key, reply);
     return c.json(reply);

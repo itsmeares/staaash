@@ -361,6 +361,12 @@ model FileVersion {
   storageRevision  Int       @default(0)
   /// When newer content replaced it; retention counts from here.
   createdAt        DateTime  @default(now())
+  /// The browser editor sitting whose first save kept this version. Later
+  /// saves from that sitting replace the content without another version.
+  editSessionId    String?
+  /// The content from before the browser editor first saved the file. The
+  /// daily cleanup never deletes it; deleting it or the file does.
+  keptUntilDeleted Boolean   @default(false)
   file             File      @relation(fields: [fileId], references: [id], onDelete: Restrict)
   owner            User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
 
