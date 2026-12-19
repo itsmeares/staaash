@@ -163,6 +163,10 @@ export const FileVersionSchema = z
       description:
         "When it becomes old enough for the daily cleanup to delete it for good. The cleanup also deletes a file's oldest versions past its newest 100, which can be sooner.",
     }),
+    keptUntilDeleted: z.boolean().openapi({
+      description:
+        "True for the content from before the browser editor first saved the file. The daily cleanup and the 100 cap skip it, so `expiresAt` does not apply; deleting it or the file removes it.",
+    }),
     available: z.boolean().openapi({
       description:
         "False when its bytes are missing or a different size on disk. Such a version can only be deleted.",

@@ -218,6 +218,8 @@ export type StorageMetadataOperation =
         clientModifiedAt: string | null;
         /** ISO time this content was saved, before it was replaced. */
         savedAt: string;
+        editSessionId?: string | null;
+        keptUntilDeleted?: boolean;
       };
     }
   | {

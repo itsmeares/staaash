@@ -51,6 +51,8 @@ export type FileVersionMinAggregateOutputType = {
   savedAt: Date | null
   storageRevision: number | null
   createdAt: Date | null
+  editSessionId: string | null
+  keptUntilDeleted: boolean | null
 }
 
 export type FileVersionMaxAggregateOutputType = {
@@ -65,6 +67,8 @@ export type FileVersionMaxAggregateOutputType = {
   savedAt: Date | null
   storageRevision: number | null
   createdAt: Date | null
+  editSessionId: string | null
+  keptUntilDeleted: boolean | null
 }
 
 export type FileVersionCountAggregateOutputType = {
@@ -79,6 +83,8 @@ export type FileVersionCountAggregateOutputType = {
   savedAt: number
   storageRevision: number
   createdAt: number
+  editSessionId: number
+  keptUntilDeleted: number
   _all: number
 }
 
@@ -105,6 +111,8 @@ export type FileVersionMinAggregateInputType = {
   savedAt?: true
   storageRevision?: true
   createdAt?: true
+  editSessionId?: true
+  keptUntilDeleted?: true
 }
 
 export type FileVersionMaxAggregateInputType = {
@@ -119,6 +127,8 @@ export type FileVersionMaxAggregateInputType = {
   savedAt?: true
   storageRevision?: true
   createdAt?: true
+  editSessionId?: true
+  keptUntilDeleted?: true
 }
 
 export type FileVersionCountAggregateInputType = {
@@ -133,6 +143,8 @@ export type FileVersionCountAggregateInputType = {
   savedAt?: true
   storageRevision?: true
   createdAt?: true
+  editSessionId?: true
+  keptUntilDeleted?: true
   _all?: true
 }
 
@@ -234,6 +246,8 @@ export type FileVersionGroupByOutputType = {
   savedAt: Date
   storageRevision: number
   createdAt: Date
+  editSessionId: string | null
+  keptUntilDeleted: boolean
   _count: FileVersionCountAggregateOutputType | null
   _avg: FileVersionAvgAggregateOutputType | null
   _sum: FileVersionSumAggregateOutputType | null
@@ -271,6 +285,8 @@ export type FileVersionWhereInput = {
   savedAt?: Prisma.DateTimeFilter<"FileVersion"> | Date | string
   storageRevision?: Prisma.IntFilter<"FileVersion"> | number
   createdAt?: Prisma.DateTimeFilter<"FileVersion"> | Date | string
+  editSessionId?: Prisma.StringNullableFilter<"FileVersion"> | string | null
+  keptUntilDeleted?: Prisma.BoolFilter<"FileVersion"> | boolean
   file?: Prisma.XOR<Prisma.FileScalarRelationFilter, Prisma.FileWhereInput>
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
 }
@@ -287,6 +303,8 @@ export type FileVersionOrderByWithRelationInput = {
   savedAt?: Prisma.SortOrder
   storageRevision?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  editSessionId?: Prisma.SortOrderInput | Prisma.SortOrder
+  keptUntilDeleted?: Prisma.SortOrder
   file?: Prisma.FileOrderByWithRelationInput
   owner?: Prisma.UserOrderByWithRelationInput
 }
@@ -306,6 +324,8 @@ export type FileVersionWhereUniqueInput = Prisma.AtLeast<{
   savedAt?: Prisma.DateTimeFilter<"FileVersion"> | Date | string
   storageRevision?: Prisma.IntFilter<"FileVersion"> | number
   createdAt?: Prisma.DateTimeFilter<"FileVersion"> | Date | string
+  editSessionId?: Prisma.StringNullableFilter<"FileVersion"> | string | null
+  keptUntilDeleted?: Prisma.BoolFilter<"FileVersion"> | boolean
   file?: Prisma.XOR<Prisma.FileScalarRelationFilter, Prisma.FileWhereInput>
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
 }, "id" | "storageKey">
@@ -322,6 +342,8 @@ export type FileVersionOrderByWithAggregationInput = {
   savedAt?: Prisma.SortOrder
   storageRevision?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  editSessionId?: Prisma.SortOrderInput | Prisma.SortOrder
+  keptUntilDeleted?: Prisma.SortOrder
   _count?: Prisma.FileVersionCountOrderByAggregateInput
   _avg?: Prisma.FileVersionAvgOrderByAggregateInput
   _max?: Prisma.FileVersionMaxOrderByAggregateInput
@@ -344,6 +366,8 @@ export type FileVersionScalarWhereWithAggregatesInput = {
   savedAt?: Prisma.DateTimeWithAggregatesFilter<"FileVersion"> | Date | string
   storageRevision?: Prisma.IntWithAggregatesFilter<"FileVersion"> | number
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"FileVersion"> | Date | string
+  editSessionId?: Prisma.StringNullableWithAggregatesFilter<"FileVersion"> | string | null
+  keptUntilDeleted?: Prisma.BoolWithAggregatesFilter<"FileVersion"> | boolean
 }
 
 export type FileVersionCreateInput = {
@@ -356,6 +380,8 @@ export type FileVersionCreateInput = {
   savedAt: Date | string
   storageRevision?: number
   createdAt?: Date | string
+  editSessionId?: string | null
+  keptUntilDeleted?: boolean
   file: Prisma.FileCreateNestedOneWithoutVersionsInput
   owner: Prisma.UserCreateNestedOneWithoutFileVersionsInput
 }
@@ -372,6 +398,8 @@ export type FileVersionUncheckedCreateInput = {
   savedAt: Date | string
   storageRevision?: number
   createdAt?: Date | string
+  editSessionId?: string | null
+  keptUntilDeleted?: boolean
 }
 
 export type FileVersionUpdateInput = {
@@ -384,6 +412,8 @@ export type FileVersionUpdateInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
   file?: Prisma.FileUpdateOneRequiredWithoutVersionsNestedInput
   owner?: Prisma.UserUpdateOneRequiredWithoutFileVersionsNestedInput
 }
@@ -400,6 +430,8 @@ export type FileVersionUncheckedUpdateInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
 }
 
 export type FileVersionCreateManyInput = {
@@ -414,6 +446,8 @@ export type FileVersionCreateManyInput = {
   savedAt: Date | string
   storageRevision?: number
   createdAt?: Date | string
+  editSessionId?: string | null
+  keptUntilDeleted?: boolean
 }
 
 export type FileVersionUpdateManyMutationInput = {
@@ -426,6 +460,8 @@ export type FileVersionUpdateManyMutationInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
 }
 
 export type FileVersionUncheckedUpdateManyInput = {
@@ -440,6 +476,8 @@ export type FileVersionUncheckedUpdateManyInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
 }
 
 export type FileVersionListRelationFilter = {
@@ -464,6 +502,8 @@ export type FileVersionCountOrderByAggregateInput = {
   savedAt?: Prisma.SortOrder
   storageRevision?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  editSessionId?: Prisma.SortOrder
+  keptUntilDeleted?: Prisma.SortOrder
 }
 
 export type FileVersionAvgOrderByAggregateInput = {
@@ -483,6 +523,8 @@ export type FileVersionMaxOrderByAggregateInput = {
   savedAt?: Prisma.SortOrder
   storageRevision?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  editSessionId?: Prisma.SortOrder
+  keptUntilDeleted?: Prisma.SortOrder
 }
 
 export type FileVersionMinOrderByAggregateInput = {
@@ -497,6 +539,8 @@ export type FileVersionMinOrderByAggregateInput = {
   savedAt?: Prisma.SortOrder
   storageRevision?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+  editSessionId?: Prisma.SortOrder
+  keptUntilDeleted?: Prisma.SortOrder
 }
 
 export type FileVersionSumOrderByAggregateInput = {
@@ -598,6 +642,8 @@ export type FileVersionCreateWithoutOwnerInput = {
   savedAt: Date | string
   storageRevision?: number
   createdAt?: Date | string
+  editSessionId?: string | null
+  keptUntilDeleted?: boolean
   file: Prisma.FileCreateNestedOneWithoutVersionsInput
 }
 
@@ -612,6 +658,8 @@ export type FileVersionUncheckedCreateWithoutOwnerInput = {
   savedAt: Date | string
   storageRevision?: number
   createdAt?: Date | string
+  editSessionId?: string | null
+  keptUntilDeleted?: boolean
 }
 
 export type FileVersionCreateOrConnectWithoutOwnerInput = {
@@ -655,6 +703,8 @@ export type FileVersionScalarWhereInput = {
   savedAt?: Prisma.DateTimeFilter<"FileVersion"> | Date | string
   storageRevision?: Prisma.IntFilter<"FileVersion"> | number
   createdAt?: Prisma.DateTimeFilter<"FileVersion"> | Date | string
+  editSessionId?: Prisma.StringNullableFilter<"FileVersion"> | string | null
+  keptUntilDeleted?: Prisma.BoolFilter<"FileVersion"> | boolean
 }
 
 export type FileVersionCreateWithoutFileInput = {
@@ -667,6 +717,8 @@ export type FileVersionCreateWithoutFileInput = {
   savedAt: Date | string
   storageRevision?: number
   createdAt?: Date | string
+  editSessionId?: string | null
+  keptUntilDeleted?: boolean
   owner: Prisma.UserCreateNestedOneWithoutFileVersionsInput
 }
 
@@ -681,6 +733,8 @@ export type FileVersionUncheckedCreateWithoutFileInput = {
   savedAt: Date | string
   storageRevision?: number
   createdAt?: Date | string
+  editSessionId?: string | null
+  keptUntilDeleted?: boolean
 }
 
 export type FileVersionCreateOrConnectWithoutFileInput = {
@@ -720,6 +774,8 @@ export type FileVersionCreateManyOwnerInput = {
   savedAt: Date | string
   storageRevision?: number
   createdAt?: Date | string
+  editSessionId?: string | null
+  keptUntilDeleted?: boolean
 }
 
 export type FileVersionUpdateWithoutOwnerInput = {
@@ -732,6 +788,8 @@ export type FileVersionUpdateWithoutOwnerInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
   file?: Prisma.FileUpdateOneRequiredWithoutVersionsNestedInput
 }
 
@@ -746,6 +804,8 @@ export type FileVersionUncheckedUpdateWithoutOwnerInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
 }
 
 export type FileVersionUncheckedUpdateManyWithoutOwnerInput = {
@@ -759,6 +819,8 @@ export type FileVersionUncheckedUpdateManyWithoutOwnerInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
 }
 
 export type FileVersionCreateManyFileInput = {
@@ -772,6 +834,8 @@ export type FileVersionCreateManyFileInput = {
   savedAt: Date | string
   storageRevision?: number
   createdAt?: Date | string
+  editSessionId?: string | null
+  keptUntilDeleted?: boolean
 }
 
 export type FileVersionUpdateWithoutFileInput = {
@@ -784,6 +848,8 @@ export type FileVersionUpdateWithoutFileInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
   owner?: Prisma.UserUpdateOneRequiredWithoutFileVersionsNestedInput
 }
 
@@ -798,6 +864,8 @@ export type FileVersionUncheckedUpdateWithoutFileInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
 }
 
 export type FileVersionUncheckedUpdateManyWithoutFileInput = {
@@ -811,6 +879,8 @@ export type FileVersionUncheckedUpdateManyWithoutFileInput = {
   savedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  editSessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  keptUntilDeleted?: Prisma.BoolFieldUpdateOperationsInput | boolean
 }
 
 
@@ -827,6 +897,8 @@ export type FileVersionSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   savedAt?: boolean
   storageRevision?: boolean
   createdAt?: boolean
+  editSessionId?: boolean
+  keptUntilDeleted?: boolean
   file?: boolean | Prisma.FileDefaultArgs<ExtArgs>
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["fileVersion"]>
@@ -843,6 +915,8 @@ export type FileVersionSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   savedAt?: boolean
   storageRevision?: boolean
   createdAt?: boolean
+  editSessionId?: boolean
+  keptUntilDeleted?: boolean
   file?: boolean | Prisma.FileDefaultArgs<ExtArgs>
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["fileVersion"]>
@@ -859,6 +933,8 @@ export type FileVersionSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   savedAt?: boolean
   storageRevision?: boolean
   createdAt?: boolean
+  editSessionId?: boolean
+  keptUntilDeleted?: boolean
   file?: boolean | Prisma.FileDefaultArgs<ExtArgs>
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["fileVersion"]>
@@ -875,9 +951,11 @@ export type FileVersionSelectScalar = {
   savedAt?: boolean
   storageRevision?: boolean
   createdAt?: boolean
+  editSessionId?: boolean
+  keptUntilDeleted?: boolean
 }
 
-export type FileVersionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "fileId" | "ownerUserId" | "storageKey" | "mimeType" | "sizeBytes" | "contentChecksum" | "clientModifiedAt" | "savedAt" | "storageRevision" | "createdAt", ExtArgs["result"]["fileVersion"]>
+export type FileVersionOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "fileId" | "ownerUserId" | "storageKey" | "mimeType" | "sizeBytes" | "contentChecksum" | "clientModifiedAt" | "savedAt" | "storageRevision" | "createdAt" | "editSessionId" | "keptUntilDeleted", ExtArgs["result"]["fileVersion"]>
 export type FileVersionInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   file?: boolean | Prisma.FileDefaultArgs<ExtArgs>
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -915,6 +993,16 @@ export type $FileVersionPayload<ExtArgs extends runtime.Types.Extensions.Interna
      * When newer content replaced it; retention counts from here.
      */
     createdAt: Date
+    /**
+     * The browser editor sitting whose first save kept this version. Later
+     * saves from that sitting replace the content without another version.
+     */
+    editSessionId: string | null
+    /**
+     * The content from before the browser editor first saved the file. The
+     * daily cleanup never deletes it; deleting it or the file does.
+     */
+    keptUntilDeleted: boolean
   }, ExtArgs["result"]["fileVersion"]>
   composites: {}
 }
@@ -1351,6 +1439,8 @@ export interface FileVersionFieldRefs {
   readonly savedAt: Prisma.FieldRef<"FileVersion", 'DateTime'>
   readonly storageRevision: Prisma.FieldRef<"FileVersion", 'Int'>
   readonly createdAt: Prisma.FieldRef<"FileVersion", 'DateTime'>
+  readonly editSessionId: Prisma.FieldRef<"FileVersion", 'String'>
+  readonly keptUntilDeleted: Prisma.FieldRef<"FileVersion", 'Boolean'>
 }
     
 

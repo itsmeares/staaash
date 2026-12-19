@@ -422,6 +422,64 @@ it("keeps only the newest versions of a file past the cap", async () => {
   await expect(verifyCommittedStorageUsage()).resolves.toBeUndefined();
 });
 
+it("never lets the cleanup take the content from before the first editor save", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "plan.txt", "v0");
+  await service.uploadFiles({
+    ...owner.actor,
+    folderId: owner.root.id,
+    idempotencyKey: `edit-${randomUUID()}`,
+    items: [
+      {
+        clientKey: "save",
+        originalName: "plan.txt",
+        conflictStrategy: "replace",
+        ifFileId: file.id,
+        ifRevision: file.storageRevision,
+        replaceOnly: true,
+        editSession: "sitting",
+        file: new File(["v1"], "plan.txt"),
+      },
+    ],
+  });
+  const [kept] = await db.fileVersion.findMany({ where: { fileId: file.id } });
+  expect(kept).toMatchObject({ keptUntilDeleted: true });
+  const monthAgo = Date.now() - 60 * 24 * 60 * 60 * 1000;
+  await db.fileVersion.update({
+    where: { id: kept!.id },
+    data: { createdAt: new Date(monthAgo) },
+  });
+  // A cap's worth of newer edits, so neither the days nor the cap spare it.
+  const hourAgo = Date.now() - 60 * 60 * 1000;
+  for (let index = 0; index < MAX_FILE_VERSIONS_PER_FILE; index += 1) {
+    const storageKey = `versions/${owner.id}/copy-${index}.txt`;
+    await writeFile(getStoragePath(storageKey), "v0");
+    const { id: _id, createdAt: _createdAt, ...copy } = kept!;
+    await db.fileVersion.create({
+      data: {
+        ...copy,
+        storageKey,
+        editSessionId: null,
+        keptUntilDeleted: false,
+        createdAt: new Date(hourAgo + index * 1000),
+      },
+    });
+  }
+
+  await runRetention();
+
+  const left = await db.fileVersion.findMany({ where: { fileId: file.id } });
+  expect(left).toHaveLength(MAX_FILE_VERSIONS_PER_FILE + 1);
+  expect(await exists(kept!.storageKey)).toBe(true);
+  await expect(
+    service.listFileVersions({ ...owner.actor, fileId: file.id }),
+  ).resolves.toMatchObject({
+    versions: expect.arrayContaining([
+      expect.objectContaining({ id: kept!.id, keptUntilDeleted: true }),
+    ]),
+  });
+});
+
 it("deletes every older version the person keeps at once", async () => {
   const owner = await createOwner();
   const other = await createOwner();
