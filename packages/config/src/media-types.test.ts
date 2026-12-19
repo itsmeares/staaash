@@ -157,5 +157,6 @@ describe("3D print files", () => {
     );
     expect(resolveViewerKind("application/msword", "lease.doc")).toBe("office");
     expect(resolveViewerKind("text/csv", "accounts.csv")).toBe("text");
+    expect(resolveViewerKind("image/jpeg", "photo.docx")).toBe("image");
   });
 });
