@@ -65,7 +65,7 @@ export default defineConfig(async ({ command, mode }) => {
     // require. Installing @prisma/client would also pull in the Prisma CLI and
     // its tools as optional peers.
     pack: {
-      entry: ["server/main.ts"],
+      entry: ["server/main.ts", "server/wait-for-database.ts"],
       noExternal: (id) => !/^pg(\/|$)/.test(id),
       outDir: "dist/server",
       format: "esm",
