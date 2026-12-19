@@ -17,7 +17,7 @@ Staaash is a drive: your files on your own disk, open in any browser, shared wit
 
 | You need                                                        | A better fit          | Why                                                                                                                    |
 | --------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Calendars, contacts, office documents, chat or an app store     | Nextcloud             | Staaash is only a drive and will not grow into a suite.                                                                |
+| Calendars, contacts, live co-editing, chat or an app store      | Nextcloud             | Staaash is only a drive and will not grow into a suite.                                                                |
 | Your phone's photos backed up by themselves                     | Immich                | Staaash has no phone app yet. You upload from the phone's browser.                                                     |
 | Folders kept the same on several computers, with no server      | Syncthing             | Syncthing syncs devices directly. Staaash keeps one copy on a server, with a desktop app that syncs to it.             |
 | A drive letter or mounted folder on every computer in the house | A network share (SMB) | Staaash opens in a browser and syncs chosen folders. It does not mount as a disk.                                      |
