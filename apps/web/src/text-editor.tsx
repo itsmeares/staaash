@@ -1069,11 +1069,14 @@ function useChangedElsewhere({
     paused: saving,
     enabled: !comparing,
   });
+  const compare = () =>
+    openConflict(() => view.current?.text() ?? "", folderId);
   const showLatest = async () => {
-    if (edits.session.current.dirty)
-      return openConflict(() => view.current?.text() ?? "", folderId);
+    if (edits.session.current.dirty) return compare();
     try {
       const read = await readTextToEdit(contentHref);
+      // Typed while the read was on its way: keep it and compare instead.
+      if (edits.session.current.dirty) return compare();
       if ("text" in read) edits.showSaved(read.text, read.revision);
       else
         toast.error(

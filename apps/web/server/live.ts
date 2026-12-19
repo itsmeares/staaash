@@ -155,8 +155,11 @@ export function liveSocket({
       // Signing out, or the session being revoked, ends a socket already open.
       const signedIn = async () => {
         if (closed) return false;
-        if (await getRequestSession(token)) return true;
-        ws.close(SIGNED_OUT_CLOSE, "Signed out");
+        // A failed lookup is not a sign-out: close so the page reconnects.
+        const session = await getRequestSession(token).catch(() => undefined);
+        if (session) return true;
+        if (session === undefined) ws.close(1011, "Try again");
+        else ws.close(SIGNED_OUT_CLOSE, "Signed out");
         cleanup();
         return false;
       };

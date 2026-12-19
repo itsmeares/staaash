@@ -565,6 +565,56 @@ test("tells an open file it changed somewhere else", async ({ page }) => {
   await expect(notice.getByRole("button", { name: "Reload" })).toBeVisible();
 });
 
+test("keeps typing that lands while the editor reloads a changed file", async ({
+  page,
+}) => {
+  await page.goto("/files/view/owner-notes");
+  await page.getByRole("button", { name: "Edit" }).click();
+  const editor = page.locator(".cm-content").first();
+  await expect(editor).toBeVisible();
+  await page.route("**/api/sync/changes**", (route) =>
+    route.fulfill({
+      json: {
+        changes: [
+          {
+            seq: "999",
+            itemType: "file",
+            itemId: "owner-notes",
+            storageRevision: 2,
+            kind: "updated",
+          },
+        ],
+        cursor: "999",
+        hasMore: false,
+      },
+    }),
+  );
+  await page.request.post("/api/files/files/owner-notes/opened", {
+    headers: { Origin: new URL(page.url()).origin },
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    "**/api/files/files/owner-notes/content**",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  await page
+    .getByRole("status")
+    .filter({ hasText: "This file changed" })
+    .getByRole("button", { name: "Reload" })
+    .click();
+  await editor.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" typed during reload");
+  release();
+  await expect(
+    page.getByRole("textbox", { name: "Your version" }),
+  ).toContainText("typed during reload");
+});
+
 for (const [id, element] of [
   ["film", "video"],
   ["audio", "audio"],
