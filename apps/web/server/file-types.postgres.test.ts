@@ -192,6 +192,60 @@ it("finds 3D files and G-code by name for the type filter and the viewer", async
   );
 });
 
+it("opens office files by name in the viewer, whatever type they arrived with", async () => {
+  const db = getPrisma();
+  const user = await db.user.create({
+    data: {
+      email: `${randomUUID()}@types.test`,
+      storageId: randomUUID(),
+      passwordHash: "fake",
+    },
+  });
+  const folder = await db.folder.create({
+    data: { ownerUserId: user.id, name: "Files", isFilesRoot: true },
+  });
+  const entries = [
+    ["Budget.XLSX", "application/octet-stream"],
+    ["lease.doc", "application/msword"],
+    [
+      "plan.pptx",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ],
+    ["letter.odt", "application/zip"],
+    ["photo.docx", "image/jpeg"],
+    ["notes.bin", "application/octet-stream"],
+  ] as const;
+  const ids = new Map<string, string>();
+  for (const [name, mimeType] of entries) {
+    const file = await db.file.create({
+      data: {
+        ownerUserId: user.id,
+        folderId: folder.id,
+        originalName: name,
+        mimeType,
+        storageKey: `${user.storageId}/${name}`,
+        sizeBytes: 10n,
+      },
+    });
+    ids.set(name, file.id);
+  }
+  const viewerList = (
+    await getListWindow({
+      userId: user.id,
+      scope: "folder",
+      folderId: folder.id,
+      query: { sort: "name", limit: 100, filesOnly: true, viewerOnly: true },
+    })
+  ).items
+    .map((item) => entries.find(([name]) => ids.get(name) === item.id)![0])
+    .sort();
+  const viewable = entries
+    .filter(([name, mimeType]) => resolveViewerKind(mimeType, name))
+    .map(([name]) => name);
+  expect(viewerList).toEqual([...viewable].sort());
+  expect(viewerList).not.toContain("notes.bin");
+});
+
 it("finds config and data files by name for the type filter and the viewer", async () => {
   const db = getPrisma();
   const user = await db.user.create({

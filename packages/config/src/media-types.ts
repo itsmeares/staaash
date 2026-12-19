@@ -187,7 +187,9 @@ const textNamePattern = new RegExp(TEXT_NAME_PATTERN, "i");
 export const isGcodeFile = (fileName: string) =>
   gcodeNamePattern.test(fileName);
 
-const officeNamePattern = /\.(docx|xlsx|pptx|odt|ods|odp|doc|xls|ppt)$/i;
+export const OFFICE_NAME_PATTERN =
+  "[.](docx|xlsx|pptx|odt|ods|odp|doc|xls|ppt)$";
+const officeNamePattern = new RegExp(OFFICE_NAME_PATTERN, "i");
 /** Word, Excel and PowerPoint files and their OpenDocument and old forms. */
 export const isOfficeFile = (fileName: string) =>
   officeNamePattern.test(fileName);
@@ -202,8 +204,15 @@ export const resolveViewerKind = (
   if (fileName && modelNamePattern.test(fileName)) return "model";
   // Older uploads stored G-code without a type.
   if (fileName && isGcodeFile(fileName)) return "text";
-  if (fileName && isOfficeFile(fileName)) return "office";
   const normalized = normalizeMimeType(mimeType);
+  // Office files often arrive as a generic or zip type. A photo, video, sound
+  // or PDF with an office name still opens as what it is.
+  if (
+    fileName &&
+    isOfficeFile(fileName) &&
+    !/^(image|video|audio)\/|^application\/pdf/.test(normalized)
+  )
+    return "office";
 
   for (const [prefix, kind] of VIEWER_MIME_PREFIXES) {
     if (normalized === prefix || normalized.startsWith(prefix)) {
