@@ -111,6 +111,13 @@ const PATCHES = [
     find: "#id-about-licensor-logo .asc-about-version:not(#id-about-licensor-version-name) { display: none !important; }",
     to: "",
   },
+  {
+    // A failed or dropped download already rejects at once.
+    why: "ranuts gives the 10 MB converter a minute to load, which runs out below about 170 KB/s.",
+    files: ["sdkjs/common/wasm/x2t/x2t_helper.js"],
+    find: "this.INIT_TIMEOUT = 60000;",
+    to: "this.INIT_TIMEOUT = 600000;",
+  },
 ];
 // Patches to ranuts's frame code, applied while bundling it.
 const SOURCE_PATCHES = [
