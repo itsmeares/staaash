@@ -293,32 +293,34 @@ function useSaver(file: ViewerFile, edit: OfficeEdit | undefined) {
     attempt: SaveAttempt,
   ): Promise<SaveResult> => {
     const result = await saveText(fileId, attempt, sitting.current);
-    const earlier = lost.current.filter(
-      (save) => save.revision === attempt.revision,
-    );
     if (result.kind === "failed" && result.lost)
       // shortcut: keeps the newest 8, so an older lost save that landed still
       // makes a copy; keep more if retries ever outlast that.
-      lost.current = [...earlier, attempt].slice(-LOST_KEPT);
+      lost.current = [...lost.current, attempt].slice(-LOST_KEPT);
     if (result.kind !== "changed") {
       if (result.kind === "saved") lost.current = [];
       return result;
     }
-    for (const save of earlier) {
+    // A lost save resent after a replay carries a newer revision than the
+    // target, so every one is asked, and the newest stored one wins.
+    let stored: number | null = null;
+    for (const save of lost.current) {
       const replay = await saveText(fileId, save, sitting.current);
       // Unknown yet: the next try asks again.
       if (replay.kind === "failed") return replay;
-      if (replay.kind === "saved") {
-        lost.current = [];
-        return send(fileId, {
-          ...attempt,
-          key: randomClientId(),
-          revision: replay.file.storageRevision ?? attempt.revision + 1,
-        });
-      }
+      if (replay.kind === "saved")
+        stored = Math.max(
+          stored ?? 0,
+          replay.file.storageRevision ?? save.revision + 1,
+        );
     }
     lost.current = [];
-    return result;
+    if (stored === null) return result;
+    return send(fileId, {
+      ...attempt,
+      key: randomClientId(),
+      revision: stored,
+    });
   };
 
   const keepAsCopy = async (bytes: Blob) => {
@@ -589,6 +591,7 @@ function useEditorSaves({
     s.retrying = retry;
     setStatus({ kind: "failed", message });
     settle(false);
+    releaseDownload();
     if (!retry) return;
     schedule(RETRY_MS[Math.min(s.failures, RETRY_MS.length - 1)]);
     s.failures += 1;
@@ -627,6 +630,13 @@ function useEditorSaves({
     else fail(failure);
   };
 
+  // A download asked for during an upload waits for it: its export would
+  // move the frame's save point past what the upload stores.
+  const releaseDownload = () => {
+    const s = state.current;
+    if (s.download && !s.awaiting) exportBytes("download", ext);
+  };
+
   const onCommitted = (clean: boolean) => {
     const s = state.current;
     s.saving = false;
@@ -636,12 +646,13 @@ function useEditorSaves({
       s.dirty = false;
       setStatus({ kind: "saved" });
       settle(true);
-      return;
+    } else {
+      setStatus({ kind: "edited" });
+      // Typing on would otherwise upload the whole file over and over.
+      if (pending.current.length > 0) requestSave();
+      else schedule(IDLE_SAVE_MS);
     }
-    setStatus({ kind: "edited" });
-    // Typing on would otherwise upload the whole file over and over.
-    if (pending.current.length > 0) requestSave();
-    else schedule(IDLE_SAVE_MS);
+    releaseDownload();
   };
 
   const onSaveFailed = (message: string) => {
@@ -706,7 +717,7 @@ function useEditorSaves({
     await commitCell();
     s.download = true;
     // Bytes already on their way go to the person too.
-    if (!s.awaiting) exportBytes("download", ext);
+    if (!s.saving) releaseDownload();
   };
 
   // The latest handlers, for listeners that live as long as the editor.
@@ -733,15 +744,17 @@ function useEditorSaves({
   }, []);
 
   /** Saves what is unsaved; true when nothing is left unsaved. */
-  const flush = async () => {
+  const flush = async (): Promise<boolean> => {
     if (readOnly) return true;
     if (!(await commitCell())) return false;
-    return new Promise<boolean>((resolve) => {
+    const saved = await new Promise<boolean>((resolve) => {
       const s = state.current;
       if (!s.dirty && !s.saving) return resolve(true);
       pending.current.push(resolve);
       if (!s.saving) requestSave();
     });
+    // A cell opened while the save ran.
+    return saved && state.current.cellOpen ? flush() : saved;
   };
 
   /** The file in its modern format, as a new file beside it. */
@@ -1227,6 +1240,8 @@ export function OfficeViewer({
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-2">
         <Button
           aria-label="Back"
+          // Keyboard focus starts in the editor's window, not the list behind.
+          autoFocus
           size="icon"
           variant="ghost"
           onClick={() => void close()}
