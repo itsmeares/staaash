@@ -2,14 +2,17 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ChevronLeft,
   FilePlus,
+  FileSpreadsheet,
   FileText,
   FolderPlus,
   FolderUp,
   Plus,
+  Presentation,
   Upload,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import type { NewItemKind } from "@/src/workspace/files/new-item-row";
 import { Button } from "@staaash/ui/components/button";
 import {
   Menu,
@@ -49,7 +52,7 @@ function useNewActions() {
       if (inFolder) window.dispatchEvent(new Event("staaash:new-folder"));
       else void navigate({ href: `${top}?new=folder` });
     },
-    newFile: (kind: "text" | "markdown") => {
+    newFile: (kind: Exclude<NewItemKind, "folder">) => {
       if (inFolder)
         window.dispatchEvent(
           new CustomEvent("staaash:new-file", { detail: kind }),
@@ -128,6 +131,19 @@ export function NewMenu({ rail = false }: { rail?: boolean }) {
           New Markdown file
         </MenuItem>
         <MenuSeparator />
+        <MenuItem onClick={() => actions.newFile("document")}>
+          <FileText aria-hidden className="text-info-foreground" />
+          New document
+        </MenuItem>
+        <MenuItem onClick={() => actions.newFile("spreadsheet")}>
+          <FileSpreadsheet aria-hidden className="text-success-foreground" />
+          New spreadsheet
+        </MenuItem>
+        <MenuItem onClick={() => actions.newFile("presentation")}>
+          <Presentation aria-hidden className="text-warning-foreground" />
+          New presentation
+        </MenuItem>
+        <MenuSeparator />
         <MenuItem onClick={actions.uploadFiles}>
           <Upload aria-hidden />
           Upload files
@@ -168,6 +184,21 @@ export function NewTiles({ className }: { className?: string }) {
           label: "Markdown file",
           icon: FileText,
           run: run(() => actions.newFile("markdown")),
+        },
+        {
+          label: "Document",
+          icon: FileText,
+          run: run(() => actions.newFile("document")),
+        },
+        {
+          label: "Spreadsheet",
+          icon: FileSpreadsheet,
+          run: run(() => actions.newFile("spreadsheet")),
+        },
+        {
+          label: "Presentation",
+          icon: Presentation,
+          run: run(() => actions.newFile("presentation")),
         },
       ]
     : [
