@@ -120,7 +120,7 @@ class HttpError extends Error {
 export const httpError = (status: number, code: string, message: string) =>
   new HttpError(status, code, message);
 
-const isSameOrigin = (request: Request) => {
+export const isSameOrigin = (request: Request) => {
   const origin = request.headers.get("origin");
   if (!origin) return true;
   // Compare against Host, not the URL the server sees: behind a proxy the
@@ -228,9 +228,12 @@ export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
+/** The owner, signed in through the browser rather than a device. */
+export const isOwnerSession = ({ user, deviceName }: Session) =>
+  !deviceName && canAccessAdminSurface(user.role) && user.isOwner;
+
 export const requireOwner = createMiddleware<AppEnv>(async (c, next) => {
-  const { user, deviceName } = c.var.session;
-  if (deviceName || !canAccessAdminSurface(user.role) || !user.isOwner) {
+  if (!isOwnerSession(c.var.session)) {
     throw httpError(403, "OWNER_REQUIRED", "Owner access required.");
   }
   await next();

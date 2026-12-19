@@ -3,7 +3,6 @@ import type { Hono } from "hono";
 import type { PreviewEnv } from "./state";
 import { z } from "zod";
 import { jsonBody } from "./request";
-import { streamSSE } from "hono/streaming";
 import {
   type State,
   PreviewError,
@@ -290,28 +289,6 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
       status: job.status,
     });
   });
-  // One reply per request, and the browser asks again after `retry`. A stream
-  // held open keeps the demo's service worker busy, so a new build could never
-  // take over.
-  app.get("/api/admin/live", (c) =>
-    streamSSE(c, async (stream) => {
-      await stream.writeSSE({
-        event: "update",
-        data: JSON.stringify(updateView(c.var.state)),
-        retry: 1000,
-      });
-      if (c.req.query("jobs") !== "1") return;
-      const data = jobsView(c.var.state);
-      await stream.writeSSE({
-        event: "state",
-        data: JSON.stringify({
-          lastRuns: data.initialLastRuns,
-          problems: data.initialProblems,
-          summary: data.initialSummary,
-        }),
-      });
-    }),
-  );
   app.get("/api/admin/updates", (c) => c.json(updateView(c.var.state)));
   app.post("/api/admin/updates/check", (c) =>
     c.json({

@@ -15,6 +15,7 @@ import { shellQuery } from "@/src/queries";
 import { ToastProvider } from "@staaash/ui/components/toast";
 
 import { AppRail, AppSidebar } from "./app-sidebar";
+import { useLiveRefresh } from "./live-refresh";
 import { useLockedWatch } from "./locked/locked-client";
 import { MoveHost } from "./move-dialog";
 import { RecoveredNotice } from "./recovered-notice";
@@ -29,6 +30,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const { data } = useSuspenseQuery(shellQuery);
   const { info, updateState, person, nodeVersion, installKind } = data;
   useLockedWatch();
+  useLiveRefresh();
 
   return (
     <TimeProvider clock={person.clock} timeZone={person.timeZone}>

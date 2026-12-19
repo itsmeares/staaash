@@ -47,7 +47,7 @@ export default defineConfig(async ({ command, mode }) => {
     server: {
       port: 3000,
       proxy: {
-        "/api": { target: `http://localhost:${API_PORT}` },
+        "/api": { target: `http://localhost:${API_PORT}`, ws: true },
         "/auth/device-callback": { target: `http://localhost:${API_PORT}` },
         "/mcp": { target: `http://localhost:${API_PORT}` },
         "/s/": {

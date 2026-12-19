@@ -16,14 +16,17 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 
 import { Button } from "@staaash/ui/components/button";
 import { Tabs, TabsList, TabsTab } from "@staaash/ui/components/tabs";
 import { toast } from "@staaash/ui/components/toast";
+import { FileChangedNotice } from "@/components/file-list/file-changed-notice";
 import { copyText } from "@/lib/clipboard";
 import { formatBytes } from "@/lib/format-bytes";
+import { useFileChanged } from "@/lib/use-file-changed";
 import type { CodeViewHandle } from "./code-view";
 import { dropDraft, readDraft } from "./text-drafts";
 import {
@@ -31,6 +34,7 @@ import {
   FORMATTED_MAX_BYTES,
   isCsvName,
   isMarkdown,
+  revisionOf,
 } from "./text-editing";
 import { FindField, useFindShortcut } from "./text-find";
 import {
@@ -268,6 +272,12 @@ function TextFile({
   const [first, retry] = useFirstPart(contentHref);
   // Back from the editor, the view reads the file again.
   const session = useEditStart(contentHref, edit, retry);
+  // Only the person's own files: a share link visitor has no live updates.
+  const changed = useFileChanged({
+    fileId: edit?.fileId ?? "",
+    revision: first && first !== "failed" ? revisionOf(first.version) : null,
+    enabled: Boolean(edit) && !session.editing,
+  });
   if (edit && session.editing)
     return (
       <Suspense fallback={<Note>Loading…</Note>}>
@@ -310,6 +320,11 @@ function TextFile({
         first={first}
         mimeType={mimeType}
         name={name}
+        notice={
+          changed ? (
+            <FileChangedNotice className="m-3 mb-0 w-auto" onAction={retry} />
+          ) : null
+        }
       />
     </Suspense>
   );
@@ -441,6 +456,7 @@ const STATUS_NOTES: Record<LoadStatus, string | null> = {
 /** How much of the file is loaded, under text that is not all there. */
 function StatusBar({ parts }: { parts: ReturnType<typeof useParts> }) {
   const { range, size, status, full } = parts;
+  if (parts.whole) return null;
   const fromStart = range.start === 0;
   const note =
     STATUS_NOTES[status] ??
@@ -650,12 +666,14 @@ function LoadedText({
   first,
   mimeType,
   name,
+  notice,
 }: {
   contentHref: string;
   editing: EditButton | null;
   first: Part;
   mimeType: string;
   name: string;
+  notice: ReactNode;
 }) {
   const [mode, setMode] = useState<Mode>(
     hasFormatted(name, mimeType, first.size) ? "formatted" : "source",
@@ -700,6 +718,7 @@ function LoadedText({
         onMode={setMode}
         onWrap={() => setWrap((value) => !value)}
       />
+      {notice}
       <div className="flex min-h-0 flex-1 flex-col">
         {source ? (
           <CodeView
@@ -713,7 +732,7 @@ function LoadedText({
           <Formatted name={name} partial={!parts.whole} text={first.text} />
         )}
       </div>
-      {parts.whole ? null : <StatusBar parts={parts} />}
+      <StatusBar parts={parts} />
     </div>
   );
 }

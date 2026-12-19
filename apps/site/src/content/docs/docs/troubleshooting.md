@@ -74,13 +74,14 @@ Unfinished uploads wait in a holding area and are cleaned up after a few hours. 
 
 ## The admin Overview shows a problem
 
-| Line          | What to do                                                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Database      | Check `docker compose logs db`.                                                                                                                        |
-| Files volume  | The files folder is not writable. Check that the disk is mounted and has space.                                                                        |
-| Worker        | Check `docker compose logs worker`, then `docker compose up -d`.                                                                                       |
-| Disk space    | Free some space.                                                                                                                                       |
-| Restore check | Files on disk do not match the database. Run it again from **Jobs** after a restore. If it still complains, keep everything as it is and ask for help. |
+| Line          | What to do                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database      | Check `docker compose logs db`.                                                                                                                                           |
+| Files volume  | The files folder is not writable. Check that the disk is mounted and has space.                                                                                           |
+| Worker        | Check `docker compose logs worker`, then `docker compose up -d`.                                                                                                          |
+| Disk space    | Free some space.                                                                                                                                                          |
+| Restore check | Files on disk do not match the database. Run it again from **Jobs** after a restore. If it still complains, keep everything as it is and ask for help.                    |
+| Live updates  | Your proxy does not pass WebSockets on, so pages show changes only after a reload. See [Rules for any proxy](/docs/reverse-proxy/#rules-for-any-proxy). Coming in v2.3.0. |
 
 ## A file says "Needs a storage check"
 

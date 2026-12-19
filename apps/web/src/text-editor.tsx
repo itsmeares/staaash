@@ -18,6 +18,8 @@ import { Tabs, TabsList, TabsTab } from "@staaash/ui/components/tabs";
 import { toast } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 import { confirmAction } from "@/components/confirm-dialog";
+import { FileChangedNotice } from "@/components/file-list/file-changed-notice";
+import { useFileChanged } from "@/lib/use-file-changed";
 
 import { randomClientId } from "@/lib/client-id";
 
@@ -433,6 +435,7 @@ function useSave({
   const [conflict, setConflict] = useState(initialConflict);
   // A save whose answer never came: it may have landed.
   const lost = useRef<SaveAttempt | null>(null);
+  const conflictOpening = useRef(false);
 
   /**
    * Saves `text` over `revision`. When the file changed, a lost save may be
@@ -463,17 +466,24 @@ function useSave({
    * a failed read leaves the screen as it was.
    */
   const openConflict = async (mine: () => string, target: string | null) => {
+    // A second click would read the text after the editor gave way to the
+    // compare view, and open it with an empty "Your version".
+    if (conflictOpening.current) return;
+    conflictOpening.current = true;
     try {
       const read = await readTextToEdit(contentHref);
+      const typed = mine();
       setConflict((last) => ({
         key: (last?.key ?? 0) + 1,
-        mine: mine(),
+        mine: typed,
         theirs: "text" in read ? read : null,
         gone: "gone" in read,
         folderId: target,
       }));
     } catch {
       toast.error("The saved file couldn't be read. Try again.");
+    } finally {
+      conflictOpening.current = false;
     }
   };
 
@@ -515,6 +525,17 @@ function useSave({
     onSaved(result.file);
   };
 
+  const changedNotice = useChangedElsewhere({
+    fileId,
+    folderId,
+    contentHref,
+    view,
+    edits,
+    saving,
+    comparing: conflict !== null,
+    openConflict,
+  });
+
   return {
     saving,
     setSaving,
@@ -525,6 +546,7 @@ function useSave({
     openConflict,
     save,
     send,
+    changedNotice,
   };
 }
 
@@ -747,6 +769,7 @@ function LayoutTabs({
 
 function EditToolbar({
   find,
+  notice,
   tabs,
   status,
   editorShown,
@@ -760,6 +783,8 @@ function EditToolbar({
 }: {
   /** The find field while finding; it takes the toolbar's start. */
   find: ReactNode;
+  /** Shown under the toolbar, as when the file changed somewhere else. */
+  notice: ReactNode;
   tabs: ReactNode;
   status: string;
   editorShown: boolean;
@@ -772,49 +797,52 @@ function EditToolbar({
   onSave: () => void;
 }) {
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-3 text-label text-muted-foreground">
-      {find ?? (
-        <>
-          {tabs}
-          <span className="flex-1" />
-          <span aria-live="polite" className="truncate px-1 max-sm:hidden">
-            {status}
-          </span>
-          {editorShown ? (
-            <Button
-              aria-label="Find"
-              size="sm"
-              variant="ghost-muted"
-              onClick={onFind}
-            >
-              <Search aria-hidden />
-              <span className="max-sm:hidden">Find</span>
-            </Button>
-          ) : null}
-        </>
-      )}
-      {editorShown ? (
-        <Button
-          aria-label="Wrap"
-          aria-pressed={wrap}
-          // Phones always wrap: the toolbar has no room for it.
-          className="max-sm:hidden"
-          size="sm"
-          variant="ghost-muted"
-          onClick={onWrap}
-        >
-          <WrapText aria-hidden />
-          <span className="max-sm:hidden">Wrap</span>
+    <>
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-3 text-label text-muted-foreground">
+        {find ?? (
+          <>
+            {tabs}
+            <span className="flex-1" />
+            <span aria-live="polite" className="truncate px-1 max-sm:hidden">
+              {status}
+            </span>
+            {editorShown ? (
+              <Button
+                aria-label="Find"
+                size="sm"
+                variant="ghost-muted"
+                onClick={onFind}
+              >
+                <Search aria-hidden />
+                <span className="max-sm:hidden">Find</span>
+              </Button>
+            ) : null}
+          </>
+        )}
+        {editorShown ? (
+          <Button
+            aria-label="Wrap"
+            aria-pressed={wrap}
+            // Phones always wrap: the toolbar has no room for it.
+            className="max-sm:hidden"
+            size="sm"
+            variant="ghost-muted"
+            onClick={onWrap}
+          >
+            <WrapText aria-hidden />
+            <span className="max-sm:hidden">Wrap</span>
+          </Button>
+        ) : null}
+        <Button size="sm" variant="ghost-muted" onClick={onDone}>
+          Done
         </Button>
-      ) : null}
-      <Button size="sm" variant="ghost-muted" onClick={onDone}>
-        Done
-      </Button>
-      <Button disabled={!canSave} loading={saving} size="sm" onClick={onSave}>
-        <Save aria-hidden />
-        Save
-      </Button>
-    </div>
+        <Button disabled={!canSave} loading={saving} size="sm" onClick={onSave}>
+          <Save aria-hidden />
+          Save
+        </Button>
+      </div>
+      {notice}
+    </>
   );
 }
 
@@ -1019,6 +1047,63 @@ export default function TextEditor(props: EditorProps) {
   return <EditSession {...props} opening={opening ?? { kind: "saved" }} />;
 }
 
+/**
+ * A notice once the file gets new content somewhere else. Without unsaved
+ * edits it shows the new text; with them it opens the compare. The save's own
+ * change is checked once it is back, against the revision it saved.
+ */
+function useChangedElsewhere({
+  fileId,
+  folderId,
+  contentHref,
+  view,
+  edits,
+  saving,
+  comparing,
+  openConflict,
+}: {
+  fileId: string;
+  folderId: string | null;
+  contentHref: string;
+  view: RefObject<CodeViewHandle | null>;
+  edits: EditSessionState;
+  saving: boolean;
+  comparing: boolean;
+  openConflict: (mine: () => string, target: string | null) => Promise<void>;
+}) {
+  const changed = useFileChanged({
+    fileId,
+    revision: edits.session.current.revision,
+    paused: saving,
+    enabled: !comparing,
+  });
+  const compare = () =>
+    openConflict(() => view.current?.text() ?? "", folderId);
+  const showLatest = async () => {
+    if (edits.session.current.dirty) return compare();
+    try {
+      const read = await readTextToEdit(contentHref);
+      // Typed while the read was on its way: keep it and compare instead.
+      if (edits.session.current.dirty) return compare();
+      if ("text" in read) edits.showSaved(read.text, read.revision);
+      else
+        toast.error(
+          "gone" in read ? "This file is no longer here." : read.reason,
+        );
+    } catch {
+      toast.error("The saved file couldn't be read. Try again.");
+    }
+  };
+  if (!changed || comparing) return null;
+  return (
+    <FileChangedNotice
+      className="m-3 mb-0 w-auto"
+      unsaved={edits.dirty}
+      onAction={() => void showLatest()}
+    />
+  );
+}
+
 function EditSession({
   contentHref,
   edit,
@@ -1114,6 +1199,7 @@ function EditSession({
           canSave={edits.dirty}
           editorShown={editorShown}
           find={findField}
+          notice={saver.changedNotice}
           saving={saving}
           status={statusOf(saving, edits.dirty, saver.justSaved)}
           tabs={tabs}

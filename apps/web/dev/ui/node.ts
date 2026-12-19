@@ -1,8 +1,11 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { createNodeWebSocket } from "@hono/node-ws";
 import { getCookie, setCookie } from "hono/cookie";
+import type { WSContext } from "hono/ws";
+import { updateView } from "./admin";
 import { createPreviewApp, seedState } from "./app";
 import type { Assets } from "./media";
-import type { State } from "./state";
+import { requireUser, type State } from "./state";
 
 const dir = new URL("./assets/", import.meta.url);
 const files = new Map(
@@ -16,10 +19,16 @@ const assets: Assets = {
   bytes: async (name) => files.get(name)!,
 };
 
-/** The dev preview: one sample drive per browser cookie, kept in memory. */
+/**
+ * The dev preview: one sample drive per browser cookie, kept in memory. Its
+ * live socket tells every open page after any change, so a second tab shows
+ * it; the sample drive keeps no change log, so open files never say changed.
+ */
 export function createNodePreviewApp() {
   const sessions = new Map<string, { state: State; lastSeen: number }>();
-  return createPreviewApp(async (c, next) => {
+  const sockets = new Set<WSContext>();
+  let seq = 0;
+  const { app } = createPreviewApp(async (c, next) => {
     for (const [id, session] of sessions)
       if (Date.now() - session.lastSeen > 2 * 60 * 60 * 1000)
         sessions.delete(id);
@@ -40,5 +49,32 @@ export function createNodePreviewApp() {
     c.set("assets", assets);
     c.set("site", new URL(c.req.url).origin);
     await next();
+    if (c.req.method !== "GET" && c.req.path.startsWith("/api/") && c.res.ok) {
+      seq++;
+      for (const socket of sockets)
+        socket.send(JSON.stringify({ type: "changes", data: String(seq) }));
+    }
   });
+  const live = createNodeWebSocket({ app });
+  app.get(
+    "/api/live",
+    live.upgradeWebSocket((c) => {
+      const owner = requireUser(c.var.state).role === "owner";
+      const update = owner ? updateView(c.var.state) : null;
+      return {
+        onOpen(_event, ws) {
+          sockets.add(ws);
+          ws.send(JSON.stringify({ type: "changes", data: String(seq) }));
+          if (update) ws.send(JSON.stringify({ type: "update", data: update }));
+        },
+        onClose(_event, ws) {
+          sockets.delete(ws);
+        },
+      };
+    }),
+  );
+  app.get("/api/sync/changes", (c) =>
+    c.json({ changes: [], cursor: String(seq), hasMore: false }),
+  );
+  return { app, live };
 }

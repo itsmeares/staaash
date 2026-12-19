@@ -21,7 +21,6 @@ import {
   retryAdminJob,
   toJsonAdminJobSummary,
 } from "@/server/admin/jobs";
-import { createAdminLiveStream } from "@/server/admin/live";
 import { saveSystemSettings } from "@/server/admin/settings";
 import {
   getAdminStorageSummary,
@@ -255,9 +254,6 @@ export const adminRoutes = admin
       })),
     });
   })
-  .get("/live", (c) =>
-    createAdminLiveStream(c.req.raw, c.req.query("jobs") === "1"),
-  )
   .get("/updates", async (c) => c.json(await getUpdateState()))
   .get("/updates/check", async (c) => {
     const jobId = c.req.query("jobId")?.trim();

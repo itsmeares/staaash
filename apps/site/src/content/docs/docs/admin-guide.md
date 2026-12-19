@@ -19,7 +19,7 @@ This is your daily check. It shows:
 - **Needs attention.** Anything to act on, such as a storage change to review, jobs that gave up, or someone close to their storage limit.
 - **Counts.** People, files, folders and open share links.
 - **Space.** How full the disk is, and how much each person uses.
-- **Health.** Is the database reachable? Is the files folder writable? Is the worker running? Does the disk have space? Do the files on disk match what the database remembers (the restore check)? The last line is the version you run. Press **Check now** to look for a new one.
+- **Health.** Is the database reachable? Is the files folder writable? Is the worker running? Does the disk have space? Do the files on disk match what the database remembers (the restore check)? Do open pages get live updates through your proxy? The last line is the version you run. Press **Check now** to look for a new one.
 
 If a health line shows a problem, read [Troubleshooting](/docs/troubleshooting/).
 

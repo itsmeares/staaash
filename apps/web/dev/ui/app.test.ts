@@ -1421,14 +1421,6 @@ describe("database-free sample drive", () => {
       ).status,
     ).toBe(200);
   });
-  it("answers live job state once and has the browser ask again", async () => {
-    const response = await browser().request("/api/admin/live?jobs=1");
-    expect(response.headers.get("content-type")).toContain("text/event-stream");
-    const body = await response.text();
-    expect(body).toContain("event: update");
-    expect(body).toContain("retry: 1000");
-    expect(body).toContain("event: state");
-  });
   it("provides a sample archive for an anonymous folder share", async () => {
     const client = browser();
     await client.scenario("signed-out");
