@@ -1,7 +1,10 @@
 import { storageReadPredicate } from "./storage-read-guard";
 import { z } from "zod";
 import { Prisma, getPrisma } from "@staaash/db/client";
-import { MODEL_NAME_PATTERN } from "@staaash/config/media-types";
+import {
+  MODEL_NAME_PATTERN,
+  OFFICE_NAME_PATTERN,
+} from "@staaash/config/media-types";
 import { fileMimeTypeSql } from "./file-types";
 
 const LIST_BATCH_SIZE = 100;
@@ -173,7 +176,7 @@ export function buildListSource(
       AND (NOT ${recent} OR recent_at IS NOT NULL)
       AND (NOT ${q.pinnedOnly} OR pinned_at IS NOT NULL)
       AND (NOT ${q.filesOnly} OR kind = 'file')
-      AND (NOT ${q.viewerOnly} OR (kind = 'file' AND (mime ~ '^(image/|video/|audio/|text/|application/pdf)' OR lower(name) ~ ${MODEL_NAME_PATTERN})))
+      AND (NOT ${q.viewerOnly} OR (kind = 'file' AND (mime ~ '^(image/|video/|audio/|text/|application/pdf)' OR lower(name) ~ ${MODEL_NAME_PATTERN} OR lower(name) ~ ${OFFICE_NAME_PATTERN})))
       AND (${q.find} = '' OR position(staaash_list_search_text(${q.find}) in staaash_list_search_text(name)) > 0)
       AND (NOT ${q.usableOnly} OR (${storageReadPredicate(userId, Prisma.sql`items.id`, Prisma.sql`items.kind`)}))
       AND (NOT ${trash} OR (deleted IS NOT NULL AND CASE WHEN kind = 'folder' THEN NOT EXISTS (

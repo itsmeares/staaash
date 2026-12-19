@@ -150,4 +150,13 @@ describe("3D print files", () => {
     expect(canHaveThumbnail("", "benchy.GCODE")).toBe(true);
     expect(resolveViewerKind("model/gltf+json", "scene.gltf")).toBeNull();
   });
+
+  it("opens office documents in the office viewer, and keeps CSV as text", () => {
+    expect(resolveViewerKind("application/octet-stream", "Budget.XLSX")).toBe(
+      "office",
+    );
+    expect(resolveViewerKind("application/msword", "lease.doc")).toBe("office");
+    expect(resolveViewerKind("text/csv", "accounts.csv")).toBe("text");
+    expect(resolveViewerKind("image/jpeg", "photo.docx")).toBe("image");
+  });
 });
