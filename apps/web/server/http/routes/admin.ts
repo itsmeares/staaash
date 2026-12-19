@@ -1,5 +1,8 @@
 import { ALL_SUPPORTED_JOB_KINDS } from "@staaash/db/jobs";
-import { retryStorageMutationNow } from "@staaash/db/storage-mutations";
+import {
+  notifyStorageMutationReady,
+  retryStorageMutationNow,
+} from "@staaash/db/storage-mutations";
 import { z } from "zod";
 
 import {
@@ -147,7 +150,9 @@ export const adminRoutes = admin
     c.json(toJsonAdminStorageSummary(await getAdminStorageSummary())),
   )
   .post("/storage/mutations/:mutationId/retry", async (c) => {
-    await retryStorageMutationNow(c.req.param("mutationId"));
+    if (await retryStorageMutationNow(c.req.param("mutationId"))) {
+      await notifyStorageMutationReady();
+    }
     return c.json({ ok: true as const });
   })
   .post(

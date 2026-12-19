@@ -4,12 +4,14 @@ import { FILE_TEXT_CHANGED_CHANNEL } from "./file-text";
 import { UPDATE_STATE_CHANGED_CHANNEL } from "./instance";
 import { BACKGROUND_JOB_STATE_CHANGED_CHANNEL } from "./jobs";
 import { STORAGE_CHANGES_CHANNEL } from "./storage-changes";
+import { STORAGE_MUTATION_READY_CHANNEL } from "./storage-mutations";
 
 const CHANNELS = [
   BACKGROUND_JOB_STATE_CHANGED_CHANNEL,
   UPDATE_STATE_CHANGED_CHANNEL,
   STORAGE_CHANGES_CHANNEL,
   FILE_TEXT_CHANGED_CHANNEL,
+  STORAGE_MUTATION_READY_CHANNEL,
 ];
 // A PostgreSQL restart refuses connections for a second or two; a waiting
 // worker or open stream should hear again as soon as it is back.

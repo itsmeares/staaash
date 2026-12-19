@@ -35,7 +35,8 @@ vi.mock("@staaash/db/client", () => ({
   }),
 }));
 
-vi.mock("@staaash/db/storage-mutations", () => ({
+vi.mock("@staaash/db/storage-mutations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@staaash/db/storage-mutations")>()),
   listRecentBatchMoveMutations: mocks.listRecent,
 }));
 

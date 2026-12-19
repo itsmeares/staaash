@@ -26,6 +26,8 @@ import {
 } from "./storage-transactions";
 
 const STORAGE_MUTATION_LEASE_MS = 30_000;
+/** Wakes the worker when a move or Empty trash is handed to it. */
+export const STORAGE_MUTATION_READY_CHANNEL = "staaash_storage_mutation_ready";
 export const STORAGE_MUTATION_RENEW_MS = 10_000;
 // Journal rows one storage transaction writes at most, so a folder with tens
 // of thousands of items stays inside the five-second transaction limit.
@@ -1719,7 +1721,15 @@ const finishStorageMutationPreparation = async (
     where: { id: mutationId },
     data: { status: "prepared" },
   });
+  // Delivered on commit, so the worker wakes once the hand-off is visible.
+  if (input.handOffToWorker) await notifyStorageMutationReady(tx);
   await input.onPrepared?.(tx, mutationId);
+};
+
+export const notifyStorageMutationReady = async (
+  client: Pick<Prisma.TransactionClient, "$executeRaw"> = getPrisma(),
+) => {
+  await client.$executeRaw`SELECT pg_notify(${STORAGE_MUTATION_READY_CHANNEL}, '')`;
 };
 
 const linkPreparedUploadSession = async (
@@ -3192,6 +3202,38 @@ export const listRecoverableStorageMutations = async ({
     take,
     include: mutationInclude,
   });
+
+/**
+ * When the next mutation of these kinds becomes recoverable without anyone
+ * waking the worker: a retry falls due, a lease runs out, or a hand-off goes
+ * stale. Null when nothing is waiting.
+ */
+export const nextStorageMutationDueAt = async (kinds: string[]) => {
+  const [row] = await getPrisma().$queryRaw<
+    Array<{
+      retryAt: Date | null;
+      preparedAt: Date | null;
+      leaseEndsAt: Date | null;
+      cleanup: boolean | null;
+    }>
+  >`
+    SELECT
+      min("nextAttemptAt") FILTER (WHERE status IN ('prepared', 'retrying')) AS "retryAt",
+      min("updatedAt") FILTER (WHERE status = 'prepared') AS "preparedAt",
+      min("leaseExpiresAt") FILTER (WHERE status = 'running') AS "leaseEndsAt",
+      bool_or(status IN ('metadata_committed', 'finalizing')) AS cleanup
+    FROM "StorageMutation"
+    WHERE kind = ANY(${kinds})
+  `;
+  if (!row) return null;
+  if (row.cleanup) return new Date();
+  const due = [
+    row.retryAt?.getTime(),
+    row.preparedAt && row.preparedAt.getTime() + STORAGE_MUTATION_LEASE_MS,
+    row.leaseEndsAt?.getTime(),
+  ].filter((time) => typeof time === "number");
+  return due.length ? new Date(Math.min(...due)) : null;
+};
 
 export const listRecentBatchMoveMutations = async ({
   ownerUserId,

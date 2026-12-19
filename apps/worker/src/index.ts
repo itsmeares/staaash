@@ -59,7 +59,7 @@ const runMaintenance = async () => {
   await reviewStoppedStorageMutations({ filesRoot: storagePaths.filesRoot });
   await recoverStorageMutations({
     storagePaths,
-    // The runner's storage lanes poll these every second.
+    // The runner's storage lanes run these as soon as they are handed off.
     excludeKinds: ["batch_move", "clear_trash"],
   });
   await pruneSucceededStorageMutationResults(
