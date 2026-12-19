@@ -74,7 +74,7 @@ w.OO_FILE_STREAM_ONLY = true;
 const isDoc = (url) => /^\/office-editor\/[^/]+\/__doc\//.test(url.pathname);
 let doc = new Promise(() => {});
 
-async function prepare(name, bytes) {
+async function prepare(name, bytes, editing) {
   const ext = name.split(".").pop().toLowerCase();
   let raw = new Uint8Array(bytes);
   if (ext === "xls") return canonicalizeOleStreamNames(raw).buffer;
@@ -86,7 +86,12 @@ async function prepare(name, bytes) {
   }
   if (ext === "docx") {
     await validateDocxAdmission(raw);
-    return (await preprocessDocx(raw)).buffer;
+    const ready = await preprocessDocx(raw);
+    // The repair drops furigana and flattens deep tables; saving would write
+    // that loss into the file.
+    if (editing && ready !== raw)
+      throw new Error("The editor would drop parts of this file.");
+    return ready.buffer;
   }
   return bytes;
 }
@@ -325,6 +330,24 @@ function save(ext) {
     post({ staaash: "save-failed", message: String(error).slice(0, 300) });
   }
 }
+// Text typed in a spreadsheet cell is not in the document until the cell
+// closes, so the page hears about an open cell and asks to commit it before
+// leaving or saving.
+let cellOpen = false;
+const isCellOpen = () => !!w.Asc?.editor?.wb?.getCellEditMode?.();
+setInterval(() => {
+  const open = isCellOpen();
+  if (open === cellOpen) return;
+  cellOpen = open;
+  post({ staaash: "cell", open });
+}, 250);
+function commitCell() {
+  const api = w.Asc?.editor;
+  // A half-typed formula refuses to close and stays open.
+  if (isCellOpen()) api.asc_closeCellEditor?.(false);
+  cellOpen = isCellOpen();
+  post({ staaash: "cell", open: cellOpen, committed: true });
+}
 function patchSaveButton() {
   const api = w.Asc?.editor;
   if (!api || typeof api.asc_Save !== "function" || w.__staaashSave) return;
@@ -350,7 +373,7 @@ addEventListener("message", (event) => {
     waiting.delete(data.id);
     done?.({ buf: data.buf, status: data.status, type: data.type });
   } else if (data.staaash === "doc") {
-    doc = prepare(data.name, data.bytes);
+    doc = prepare(data.name, data.bytes, data.editing === true);
     doc.catch((error) =>
       post({ staaash: "refused", message: String(error?.message ?? error) }),
     );
@@ -358,12 +381,21 @@ addEventListener("message", (event) => {
     save(data.ext);
   } else if (data.staaash === "saved") {
     post({ staaash: "committed", clean: commitPoint() });
+  } else if (data.staaash === "commit") {
+    commitCell();
   }
 });
 addEventListener("error", (event) => report(event.message));
-addEventListener("securitypolicyviolation", (event) =>
-  report(`blocked ${event.violatedDirective} ${event.blockedURI}`),
-);
+addEventListener("securitypolicyviolation", (event) => {
+  report(`blocked ${event.violatedDirective} ${event.blockedURI}`);
+  // An editor script or style sent elsewhere, as a login proxy in front of
+  // the drive does, means the editor will never open.
+  if (
+    !w.Asc?.editor?.isDocumentLoadComplete &&
+    /^(script|style)-src/.test(event.effectiveDirective)
+  )
+    post({ staaash: "refused", message: "The editor's files were blocked." });
+});
 
 // The editor leaves a failed open on its loading box forever, so tell the
 // Staaash page the file could not be opened.
