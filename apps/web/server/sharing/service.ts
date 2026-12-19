@@ -1,6 +1,6 @@
 // Share resolution variants intentionally enforce the same download policy.
 // fallow-ignore-file code-duplication
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
 import { needsPhotoPreview } from "@staaash/config/media-types";
 import type { ShareAccess, ShareTargetType } from "@staaash/db/client";
@@ -73,21 +73,33 @@ type CreateSharingServiceOptions = {
 
 const shareTryKey = (shareId: string) => `share:${shareId}`;
 
-const getShareLookupKey = (token: string) => {
-  const separatorIndex = token.indexOf(".");
+const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const SHARE_TOKEN_LENGTH = 16;
+// Links made before 16-letter tokens use a 32-character key; they must keep working.
+const LEGACY_LOOKUP_KEY_LENGTH = 32;
 
-  return separatorIndex > 0 ? token.slice(0, separatorIndex) : null;
+// The link is derived from a stored key and the server secret, so the share
+// list can show it again while a database copy alone cannot open any share.
+const buildShareToken = (secret: string, tokenLookupKey: string) => {
+  if (tokenLookupKey.length === LEGACY_LOOKUP_KEY_LENGTH) {
+    const signature = createHash("sha256")
+      .update(secret)
+      .update(":share-token:")
+      .update(tokenLookupKey)
+      .digest("base64url");
+    return `${tokenLookupKey}.${signature}`;
+  }
+
+  let value = BigInt(
+    `0x${createHmac("sha256", secret).update(`share-token:${tokenLookupKey}`).digest("hex")}`,
+  );
+  let token = "";
+  for (let index = 0; index < SHARE_TOKEN_LENGTH; index += 1) {
+    token += BASE62[Number(value % 62n)];
+    value /= 62n;
+  }
+  return token;
 };
-
-const signShareLookupKey = (secret: string, tokenLookupKey: string) =>
-  createHash("sha256")
-    .update(secret)
-    .update(":share-token:")
-    .update(tokenLookupKey)
-    .digest("base64url");
-
-const buildShareToken = (secret: string, tokenLookupKey: string) =>
-  `${tokenLookupKey}.${signShareLookupKey(secret, tokenLookupKey)}`;
 
 const buildShareUrl = (
   secret: string,
@@ -453,7 +465,7 @@ export const createSharingService = ({
 
   const issueTokenPair = async (base: string) => {
     const secret = await getAuthSecret();
-    const tokenLookupKey = randomBytes(24).toString("base64url");
+    const tokenLookupKey = randomBytes(16).toString("base64url");
     const token = buildShareToken(secret, tokenLookupKey);
 
     return {
@@ -642,23 +654,14 @@ export const createSharingService = ({
   };
 
   const getValidatedPublicShare = async (token: string) => {
-    const tokenLookupKey = getShareLookupKey(token);
-
-    if (!tokenLookupKey) {
-      throw new ShareError("SHARE_INVALID");
-    }
-
+    // hashOpaqueToken reads the secret synchronously, so load it first.
+    await getAuthSecret();
     const share = await (
       await resolveRepo()
-    ).findShareByTokenLookupKey(tokenLookupKey);
+    ).findShareByTokenHash(crypto.hashOpaqueToken(token));
 
     if (!share) {
       throw new ShareError("SHARE_NOT_FOUND");
-    }
-
-    await getAuthSecret();
-    if (crypto.hashOpaqueToken(token) !== share.tokenHash) {
-      throw new ShareError("SHARE_INVALID");
     }
 
     if (share.revokedAt) {
