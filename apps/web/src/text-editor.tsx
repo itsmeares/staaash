@@ -435,6 +435,7 @@ function useSave({
   const [conflict, setConflict] = useState(initialConflict);
   // A save whose answer never came: it may have landed.
   const lost = useRef<SaveAttempt | null>(null);
+  const conflictOpening = useRef(false);
 
   /**
    * Saves `text` over `revision`. When the file changed, a lost save may be
@@ -465,17 +466,24 @@ function useSave({
    * a failed read leaves the screen as it was.
    */
   const openConflict = async (mine: () => string, target: string | null) => {
+    // A second click would read the text after the editor gave way to the
+    // compare view, and open it with an empty "Your version".
+    if (conflictOpening.current) return;
+    conflictOpening.current = true;
     try {
       const read = await readTextToEdit(contentHref);
+      const typed = mine();
       setConflict((last) => ({
         key: (last?.key ?? 0) + 1,
-        mine: mine(),
+        mine: typed,
         theirs: "text" in read ? read : null,
         gone: "gone" in read,
         folderId: target,
       }));
     } catch {
       toast.error("The saved file couldn't be read. Try again.");
+    } finally {
+      conflictOpening.current = false;
     }
   };
 
