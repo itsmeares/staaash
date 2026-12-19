@@ -212,6 +212,43 @@ it("keeps one version per editor sitting, and the first until deleted", async ()
   await expect(verifyCommittedStorageUsage()).resolves.toBeUndefined();
 });
 
+it("adds a version every half hour of a long editor sitting", async () => {
+  const owner = await drive();
+  const file = await owner.place("notes.txt", "first\n");
+  let revision = await owner.edit(
+    file.id,
+    file.storageRevision,
+    "morning\n",
+    "all-day",
+  );
+  revision = await owner.edit(file.id, revision, "noon\n", "all-day");
+  expect(await db.fileVersion.count({ where: { fileId: file.id } })).toBe(1);
+
+  // The sitting's version is from more than half an hour ago.
+  await db.fileVersion.updateMany({
+    where: { fileId: file.id },
+    data: { createdAt: new Date(Date.now() - 31 * 60_000) },
+  });
+  revision = await owner.edit(file.id, revision, "evening\n", "all-day");
+  await owner.edit(file.id, revision, "night\n", "all-day");
+
+  const versions = await db.fileVersion.findMany({
+    where: { fileId: file.id },
+    orderBy: { createdAt: "desc" },
+  });
+  expect(
+    await Promise.all(
+      versions.map(async (version) => [
+        await readFile(getStoragePath(version.storageKey), "utf8"),
+        version.keptUntilDeleted,
+      ]),
+    ),
+  ).toEqual([
+    ["noon\n", false],
+    ["first\n", true],
+  ]);
+});
+
 it("refuses a save over a revision that is no longer current", async () => {
   const owner = await drive();
   const file = await owner.place("notes.txt", "first\n");

@@ -603,6 +603,8 @@ const UPLOAD_CREATE_GROUP_LIMIT = 100;
 // Each staged file waits on its own disk flushes; staging several at once
 // lets those flushes overlap.
 const STAGE_AT_ONCE = 8;
+// How long one browser editor sitting saves over a single version.
+const EDITOR_CHECKPOINT_MS = 30 * 60_000;
 const FOLDER_CREATE_GROUP_LIMIT = 100;
 
 /**
@@ -1409,6 +1411,8 @@ export const createFilesService = ({
   /**
    * A browser editor save keeps the content from before its sitting as one
    * version, and the first such version of a file until someone deletes it.
+   * A long sitting adds a version every half hour, so a late mistake in a tab
+   * left open all day can still be undone past the morning.
    */
   const findEditorSitting = async (
     fileId: string,
@@ -1419,7 +1423,7 @@ export const createFilesService = ({
       getPrisma().fileVersion.findFirst({
         where: { fileId },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { editSessionId: true },
+        select: { editSessionId: true, createdAt: true },
       }),
       getPrisma().fileVersion.findFirst({
         where: { fileId, keptUntilDeleted: true },
@@ -1430,7 +1434,9 @@ export const createFilesService = ({
       id: editSession,
       // The save passed its revision check, so the current content is this
       // sitting's own last save and the newest version holds what came before.
-      repeat: newest?.editSessionId === editSession,
+      repeat:
+        newest?.editSessionId === editSession &&
+        Date.now() - newest.createdAt.getTime() < EDITOR_CHECKPOINT_MS,
       keepOriginal: !kept,
     };
   };

@@ -292,6 +292,15 @@ export function nameConflicts(state: State, folderId: string, names: string[]) {
     ];
   });
 }
+/** Like the server: one editor sitting saves over one version per half hour. */
+const sittingCovers = (
+  editSession: string | undefined,
+  newest: { editSessionId?: string; replacedAt: string } | undefined,
+  now: string,
+) => {
+  if (!editSession || newest?.editSessionId !== editSession) return false;
+  return Date.parse(now) - Date.parse(newest.replacedAt) < 30 * 60_000;
+};
 /** Like the server: the replaced content becomes an older version. */
 function replaceFile(
   state: State,
@@ -314,9 +323,9 @@ function replaceFile(
     );
   const now = changedAt(state);
   const versions = state.versions.get(existing.id) ?? [];
-  // Like the server: one version per editor sitting, and the first kept.
+  // Like the server: the first version of a sitting is kept.
   const { editSession } = conflict;
-  if (!editSession || versions[0]?.editSessionId !== editSession)
+  if (!sittingCovers(editSession, versions[0], now))
     state.versions.set(existing.id, [
       {
         id: crypto.randomUUID(),
