@@ -1,3 +1,6 @@
+import { readdir, stat } from "node:fs/promises";
+import path from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { StorageTransactionUnavailableError } from "@staaash/db/storage-transactions";
 
@@ -136,6 +139,9 @@ describe("direct upload route", () => {
 
     expect(response.status).toBe(201);
     expect(request.bodyUsed).toBe(true);
+    expect(pairUploadRequestItems).toHaveBeenCalledWith(expect.anything(), [
+      expect.objectContaining({ name: "notes.txt", size: 5 }),
+    ]);
     expect(uploadFiles).toHaveBeenCalledWith({
       actorUserId: "user-1",
       actorRole: "member",
@@ -199,5 +205,115 @@ describe("direct upload route", () => {
       code: "INVALID_MULTIPART_BODY",
     });
     expect(uploadFiles).not.toHaveBeenCalled();
+  });
+
+  it("refuses a chunked request once it passes the size limit", async () => {
+    getRequestSession.mockResolvedValueOnce({
+      user: { id: "user-1", role: "member" },
+    });
+    const { DIRECT_UPLOAD_MAX_REQUEST_BYTES } =
+      await import("@/lib/upload-limits");
+    const chunk = new Uint8Array(1024 * 1024);
+    let sent = 0;
+    const { app } = await import("@/server/http/app");
+
+    const response = await app.request(
+      new Request("http://localhost:3000/api/files/files", {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          host: "localhost:3000",
+          origin: "http://localhost:3000",
+          "content-type": "multipart/form-data; boundary=never-sent",
+          "transfer-encoding": "chunked",
+        },
+        body: new ReadableStream({
+          pull(controller) {
+            sent += chunk.length;
+            controller.enqueue(chunk);
+          },
+        }),
+        duplex: "half",
+      } as RequestInit),
+    );
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "UPLOAD_REQUEST_TOO_LARGE",
+    });
+    expect(sent).toBeLessThan(
+      DIRECT_UPLOAD_MAX_REQUEST_BYTES + 8 * chunk.length,
+    );
+    expect(uploadFiles).not.toHaveBeenCalled();
+  });
+
+  it("writes a chunked request to staging while it is still arriving", async () => {
+    getRequestSession.mockResolvedValueOnce({
+      user: { id: "user-1", role: "member" },
+    });
+    uploadFiles.mockRejectedValueOnce(new Error("not needed"));
+    const { getStorageRoot } = await import("@/server/storage");
+    const tmp = path.join(getStorageRoot(), "tmp");
+    const before = new Set(await readdir(tmp).catch(() => []));
+    const onDisk = async () => {
+      for (const name of await readdir(tmp).catch(() => [])) {
+        if (before.has(name) || !name.endsWith(".upload")) continue;
+        if ((await stat(path.join(tmp, name))).size > 0) return true;
+      }
+      return false;
+    };
+    const encoder = new TextEncoder();
+    const parts = [
+      '--b\r\nContent-Disposition: form-data; name="files"; filename="a.bin"\r\n\r\n',
+      "x".repeat(64 * 1024),
+    ];
+    let seenWhileArriving = false;
+    const { app } = await import("@/server/http/app");
+
+    await app.request(
+      new Request("http://localhost:3000/api/files/files", {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          host: "localhost:3000",
+          origin: "http://localhost:3000",
+          "content-type": "multipart/form-data; boundary=b",
+          "transfer-encoding": "chunked",
+        },
+        body: new ReadableStream({
+          async pull(controller) {
+            const next = parts.shift();
+            if (next) return controller.enqueue(encoder.encode(next));
+            for (let tries = 0; tries < 100 && !seenWhileArriving; tries++) {
+              seenWhileArriving = await onDisk();
+              await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+            controller.enqueue(encoder.encode("\r\n--b--\r\n"));
+            controller.close();
+          },
+        }),
+        duplex: "half",
+      } as RequestInit),
+    );
+
+    expect(seenWhileArriving).toBe(true);
+  });
+
+  it("removes the files it wrote when the upload fails", async () => {
+    getRequestSession.mockResolvedValueOnce({
+      user: { id: "user-1", role: "member" },
+    });
+    uploadFiles.mockRejectedValueOnce(new Error("save failed"));
+    const { getStorageRoot } = await import("@/server/storage");
+    const staging = () =>
+      readdir(path.join(getStorageRoot(), "tmp")).catch(() => []);
+    const before = new Set(await staging());
+    const { app } = await import("@/server/http/app");
+
+    const response = await app.request(multipartRequest("application/json"));
+
+    expect(response.status).toBe(500);
+    expect(pairUploadRequestItems).toHaveBeenCalledOnce();
+    expect((await staging()).filter((entry) => !before.has(entry))).toEqual([]);
   });
 });
