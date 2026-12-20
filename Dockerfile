@@ -55,9 +55,12 @@ ENV NODE_ENV=production
 # each after a burst of uploads, with no measurable cost to upload speed.
 ENV NODE_OPTIONS=--max-semi-space-size=2
 
-# Prisma CLI for running migrations on startup — version derived from db package
+# Prisma CLI for running migrations on startup — version derived from db package.
+# npm keeps a copy of every download (about 300 MB) that nothing reads after
+# the install, so the same step deletes it.
 COPY --from=install /app/packages/db/package.json /tmp/db-pkg.json
 RUN npm install -g "prisma@$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('/tmp/db-pkg.json','utf8')).devDependencies.prisma)")" --no-fund --no-audit \
+    && npm cache clean --force \
     && rm /tmp/db-pkg.json
 
 # Web server and the built app it serves (self-contained via pnpm deploy)
