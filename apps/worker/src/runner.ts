@@ -16,6 +16,10 @@ import {
 } from "@staaash/db/jobs";
 import { listenForNotifications } from "@staaash/db/notifications";
 import {
+  STORAGE_MUTATION_READY_CHANNEL,
+  nextStorageMutationDueAt,
+} from "@staaash/db/storage-mutations";
+import {
   failRestoreReconciliationRun,
   markRestoreReconciliationRunQueued,
 } from "@staaash/db/reconciliation";
@@ -33,7 +37,6 @@ import { recoverStorageMutations } from "./handlers/storage-mutation-recovery.js
 const MIN_IDLE_DELAY_MS = 1_000;
 const MAX_IDLE_DELAY_MS = 30_000;
 const SCHEDULER_TICK_MS = 60_000;
-const STORAGE_MUTATION_POLL_MS = 1_000;
 // Each lane waits for its batch before polling again, so a long Empty trash
 // gets its own lane instead of holding up moves.
 const STORAGE_MUTATION_LANES = [
@@ -55,6 +58,7 @@ export class WorkerRunner {
   private schedulerTimer: NodeJS.Timeout | null = null;
   private idleWait = new AbortController();
   private stopListening = () => {};
+  private storageWaits = new Set<AbortController>();
 
   constructor(
     private readonly options: {
@@ -85,9 +89,13 @@ export class WorkerRunner {
           if (channel === BACKGROUND_JOB_STATE_CHANGED_CHANNEL) {
             this.idleWait.abort();
           }
+          if (channel === STORAGE_MUTATION_READY_CHANNEL) this.wakeStorage();
         },
-        // Jobs queued while the connection was down woke nobody.
-        onListening: () => this.idleWait.abort(),
+        // Work queued while the connection was down woke nobody.
+        onListening: () => {
+          this.idleWait.abort();
+          this.wakeStorage();
+        },
       });
     }
 
@@ -125,6 +133,7 @@ export class WorkerRunner {
   async stop(timeoutMs = 25_000) {
     this.stopping = true;
     this.idleWait.abort();
+    this.wakeStorage();
     this.stopListening();
     if (this.schedulerTimer) clearInterval(this.schedulerTimer);
     this.activeJobController?.abort();
@@ -140,28 +149,57 @@ export class WorkerRunner {
     ]);
   }
 
+  private wakeStorage() {
+    for (const wait of this.storageWaits) wait.abort();
+  }
+
   private async runStorageMutationLoop({
     kind,
     leaseOwner,
     concurrency,
   }: (typeof STORAGE_MUTATION_LANES)[number]) {
+    let idleDelayMs = MIN_IDLE_DELAY_MS;
     while (!this.stopping) {
+      // Armed before polling so a hand-off during the poll is not missed.
+      const wait = new AbortController();
+      this.storageWaits.add(wait);
+      let waitMs: number;
       try {
-        await recoverStorageMutations({
+        const recovered = await recoverStorageMutations({
           storagePaths: this.options.storagePaths,
           leaseOwner: `${leaseOwner}:${this.options.workerId}`,
           kinds: [kind],
           take: concurrency,
           concurrency,
         });
+        idleDelayMs = recovered
+          ? MIN_IDLE_DELAY_MS
+          : Math.min(idleDelayMs * 2, MAX_IDLE_DELAY_MS);
+        const dueAt = recovered ? null : await nextStorageMutationDueAt([kind]);
+        // A retry or an expired lease wakes nobody, so never sleep past it.
+        waitMs = dueAt
+          ? Math.max(
+              MIN_IDLE_DELAY_MS,
+              Math.min(idleDelayMs, dueAt.getTime() - Date.now()),
+            )
+          : idleDelayMs;
       } catch (error) {
         console.warn("[worker] Storage operation poll failed.", {
           kind,
           error: getErrorMessage(error),
         });
+        idleDelayMs = Math.min(idleDelayMs * 2, MAX_IDLE_DELAY_MS);
+        waitMs = idleDelayMs;
       }
 
-      if (!this.stopping) await delay(STORAGE_MUTATION_POLL_MS);
+      if (!this.stopping) {
+        await delay(waitMs, undefined, { signal: wait.signal }).catch(
+          (error: unknown) => {
+            if (!isAbortError(error)) throw error;
+          },
+        );
+      }
+      this.storageWaits.delete(wait);
     }
   }
 

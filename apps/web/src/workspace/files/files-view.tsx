@@ -1198,6 +1198,8 @@ export function FilesView({
 
     let cancelled = false;
     let timeoutId: number | undefined;
+    // Most moves finish well under a second, so look early before slowing down.
+    let waitMs = 250;
     const poll = async () => {
       await Promise.all(
         activeOperations.map(async (operation) => {
@@ -1235,7 +1237,9 @@ export function FilesView({
           }
         }),
       );
-      if (!cancelled) timeoutId = window.setTimeout(poll, 2_000);
+      if (cancelled) return;
+      timeoutId = window.setTimeout(poll, waitMs);
+      waitMs = Math.min(waitMs * 2, 2_000);
     };
     void poll();
     return () => {

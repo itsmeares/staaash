@@ -20,10 +20,13 @@ import {
   buildStorageMutationChildRequestHashPayload,
   claimStorageMutation,
   markStorageMutationStepsApplied,
+  nextStorageMutationDueAt,
   prepareStorageMutation,
   prepareStorageMutationParent,
   recordStorageMutationParentChild,
   renewStorageMutationLease,
+  retryStorageMutation,
+  STORAGE_MUTATION_READY_CHANNEL,
   StorageMutationConflictError,
   StorageMutationFenceError,
   StorageMutationRejectedError,
@@ -43,6 +46,7 @@ import {
   STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS,
   type StorageMutationExecutionBoundary,
 } from "@staaash/db/storage-mutation-executor";
+import { Client } from "pg";
 import {
   afterAll,
   beforeAll,
@@ -1339,6 +1343,74 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         leaseToken: first!.leaseToken,
       }),
     ).rejects.toBeInstanceOf(StorageMutationFenceError);
+  });
+
+  it("wakes the worker once a handed-off move is committed", async () => {
+    const user = await createUser();
+    const listener = new Client({
+      connectionString: inject("postgresDatabaseUrl"),
+    });
+    await listener.connect();
+    try {
+      await listener.query(`LISTEN ${STORAGE_MUTATION_READY_CHANNEL}`);
+      const heard = new Promise<void>((resolve) =>
+        listener.once("notification", () => resolve()),
+      );
+      await prepareStorageMutationParent({
+        kind: "batch_move",
+        ownerUserId: user.id,
+        idempotencyKey: randomUUID(),
+        requestHash: randomUUID(),
+        intentJson: { version: 1, metadataOperations: [], items: [] },
+        handOffToWorker: true,
+      });
+      await heard;
+    } finally {
+      await listener.end();
+    }
+  });
+
+  it("names when a waiting mutation can run again", async () => {
+    const user = await createUser();
+    await expect(nextStorageMutationDueAt(["file_rename"])).resolves.toBeNull();
+    const prepared = await prepareStorageMutation({
+      kind: "file_rename",
+      ownerUserId: user.id,
+      idempotencyKey: randomUUID(),
+      requestHash: randomUUID(),
+      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      steps: [],
+    });
+    const id = prepared.mutation.id;
+    const { updatedAt } = await db.storageMutation.findUniqueOrThrow({
+      where: { id },
+    });
+    // Left to the request that prepared it until a lease would run out.
+    await expect(nextStorageMutationDueAt(["file_rename"])).resolves.toEqual(
+      new Date(updatedAt.getTime() + 30_000),
+    );
+    await expect(nextStorageMutationDueAt(["file_move"])).resolves.toBeNull();
+
+    const claimed = await claimStorageMutation({
+      id,
+      leaseOwner: "executor",
+      leaseMs: 5_000,
+    });
+    await expect(nextStorageMutationDueAt(["file_rename"])).resolves.toEqual(
+      (await db.storageMutation.findUniqueOrThrow({ where: { id } }))
+        .leaseExpiresAt,
+    );
+
+    await retryStorageMutation({
+      mutationId: id,
+      leaseOwner: "executor",
+      leaseToken: claimed!.leaseToken,
+      error: "busy",
+    });
+    await expect(nextStorageMutationDueAt(["file_rename"])).resolves.toEqual(
+      (await db.storageMutation.findUniqueOrThrow({ where: { id } }))
+        .nextAttemptAt,
+    );
   });
 
   it("claims disjoint same-owner moves while serializing overlapping moves", async () => {

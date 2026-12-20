@@ -135,7 +135,9 @@ async function waitForMove(operationId: string | null, first: unknown) {
     if (!operationId || polls >= MAX_POLLS) {
       throw new Error("The move is taking long. Refresh to see where it is.");
     }
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    // Most moves finish well under a second, so look early before slowing down.
+    const waitMs = Math.min(POLL_MS, 250 * 2 ** polls);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
     const poll = await fetch(
       `/api/files/move/${encodeURIComponent(operationId)}`,
       { headers: { Accept: "application/json" } },
