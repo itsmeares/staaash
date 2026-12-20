@@ -110,11 +110,14 @@ export function filterWorkspaceItems<T extends WorkspaceTypeItem>(
   filterType: WorkspaceItemFilterType,
 ): T[] {
   if (filterType === "all") return items;
-  return items.filter(
-    (item) =>
-      getItemVisual(item.kind, item.mimeType, item.name).kind === filterType,
-  );
+  return items.filter((item) => {
+    const kind = getItemVisual(item.kind, item.mimeType, item.name).kind;
+    return kind === filterType || (filterType === "text" && OFFICE.has(kind));
+  });
 }
+
+// Office files have their own icons but stay under Docs.
+const OFFICE = new Set(["document", "spreadsheet", "presentation"]);
 
 export function formatWorkspaceFileSize(bytes?: number): string {
   return bytes == null ? "-" : formatBytes(bytes);

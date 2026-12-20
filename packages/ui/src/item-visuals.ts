@@ -6,11 +6,14 @@ import {
 export type ItemVisualKind =
   | "archive"
   | "audio"
+  | "document"
   | "file"
   | "folder"
   | "image"
   | "model"
   | "pdf"
+  | "presentation"
+  | "spreadsheet"
   | "text"
   | "video";
 
@@ -28,7 +31,17 @@ const defaultFileVisual: ItemVisual = {
   background: "color-mix(in oklab, var(--file-doc) 12%, transparent)",
 };
 
+const tinted = (kind: ItemVisualKind, label: string, token: string) => ({
+  kind,
+  label,
+  color: `var(${token})`,
+  background: `color-mix(in oklab, var(${token}) 12%, transparent)`,
+});
+
 const fileVisuals: Record<Exclude<ItemVisualKind, "folder">, ItemVisual> = {
+  document: tinted("document", "Document", "--info"),
+  spreadsheet: tinted("spreadsheet", "Spreadsheet", "--success"),
+  presentation: tinted("presentation", "Presentation", "--warning"),
   archive: {
     kind: "archive",
     label: "Archive",
@@ -95,9 +108,22 @@ export function getItemVisual(
   const viewerKind = resolveViewerKind(mime, fileName);
   if (viewerKind === "image") return fileVisuals.image;
   if (viewerKind === "model") return fileVisuals.model;
+  if (viewerKind === "office") {
+    const name = fileName?.toLowerCase() ?? "";
+    if (/[.](xlsx|xls|ods)$/.test(name)) return fileVisuals.spreadsheet;
+    if (/[.](pptx|ppt|odp)$/.test(name)) return fileVisuals.presentation;
+    return fileVisuals.document;
+  }
   if (mime.startsWith("video/")) return fileVisuals.video;
   if (mime.startsWith("audio/")) return fileVisuals.audio;
   if (mime.includes("pdf")) return fileVisuals.pdf;
+  // Tables in plain text: they open in the text editor but read as a sheet.
+  if (
+    mime === "text/csv" ||
+    mime === "text/tab-separated-values" ||
+    /[.](csv|tsv)$/i.test(fileName ?? "")
+  )
+    return fileVisuals.spreadsheet;
   if (
     viewerKind === "text" ||
     mime.startsWith("text/") ||

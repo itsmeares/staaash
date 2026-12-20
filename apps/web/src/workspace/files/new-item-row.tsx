@@ -11,13 +11,22 @@ import {
   DrawerTitle,
 } from "@staaash/ui/components/drawer";
 import { Input } from "@staaash/ui/components/input";
+import { appPath } from "@/lib/app-path";
 import { NameField } from "@/components/file-list/name-field";
 
-export type NewItemKind = "folder" | "text" | "markdown";
+export type NewItemKind =
+  | "folder"
+  | "text"
+  | "markdown"
+  | "document"
+  | "spreadsheet"
+  | "presentation";
 
 /** A kind from a link or an event, or null when it names none. */
 export const asNewItemKind = (value: unknown): NewItemKind | null =>
-  value === "folder" || value === "text" || value === "markdown" ? value : null;
+  typeof value === "string" && Object.hasOwn(KINDS, value)
+    ? (value as NewItemKind)
+    : null;
 
 const KINDS = {
   folder: { name: "Untitled folder", title: "New folder", label: "Folder" },
@@ -27,7 +36,50 @@ const KINDS = {
     title: "New Markdown file",
     label: "File",
   },
-} satisfies Record<NewItemKind, { name: string; title: string; label: string }>;
+  document: {
+    name: "Untitled.docx",
+    title: "New document",
+    label: "File",
+    office: "docx",
+  },
+  spreadsheet: {
+    name: "Untitled.xlsx",
+    title: "New spreadsheet",
+    label: "File",
+    office: "xlsx",
+  },
+  presentation: {
+    name: "Untitled.pptx",
+    title: "New presentation",
+    label: "File",
+    office: "pptx",
+  },
+} satisfies Record<
+  NewItemKind,
+  { name: string; title: string; label: string; office?: string }
+>;
+
+/**
+ * The name and first bytes of a new file. Office files start from the
+ * editor's English blank templates and always keep their extension, since
+ * the name decides how a file opens.
+ */
+const newFileContent = async (kind: NewItemKind, name: string) => {
+  const entry: { title: string; office?: string } = KINDS[kind];
+  if (!entry.office) return { name, text: "" };
+  const response = await fetch(
+    appPath(`/office-templates/new.${entry.office}`),
+  );
+  // A missing template comes back as the app page with a 200.
+  if (!response.ok || response.headers.get("content-type")?.includes("html"))
+    throw new Error(`${entry.title} could not be made.`);
+  return {
+    name: name.toLowerCase().endsWith(`.${entry.office}`)
+      ? name
+      : `${name}.${entry.office}`,
+    text: await response.blob(),
+  };
+};
 
 /** What was made: a new file opens in the editor. */
 export type NewItemResult = { kind: "folder" } | { kind: "file"; id: string };
@@ -55,14 +107,15 @@ function useCreateItem({ kind, parentId, onDone }: NewItemProps) {
         });
         onDone({ kind: "folder" });
       } else {
+        const content = await newFileContent(kind, trimmed);
         const file = await uploadText({
           folderId: parentId,
-          name: trimmed,
-          text: "",
+          ...content,
           // The name's extension decides; one without, like README, still
           // opens as the kind of file chosen.
           mimeType:
-            resolveUploadMimeType("", trimmed) === "application/octet-stream"
+            resolveUploadMimeType("", content.name) ===
+            "application/octet-stream"
               ? kind === "markdown"
                 ? "text/markdown"
                 : "text/plain"

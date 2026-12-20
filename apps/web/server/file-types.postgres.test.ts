@@ -244,6 +244,20 @@ it("opens office files by name in the viewer, whatever type they arrived with", 
     .map(([name]) => name);
   expect(viewerList).toEqual([...viewable].sort());
   expect(viewerList).not.toContain("notes.bin");
+  // Docs lists every office file, the same as the icons say.
+  const docs = (
+    await getListWindow({
+      userId: user.id,
+      scope: "folder",
+      folderId: folder.id,
+      query: { sort: "name", limit: 100, filter: "text" },
+    })
+  ).items.map(
+    (item) => entries.find(([name]) => ids.get(name) === item.id)![0],
+  );
+  expect(docs.sort()).toEqual(
+    ["Budget.XLSX", "lease.doc", "letter.odt", "plan.pptx"].sort(),
+  );
 });
 
 it("finds config and data files by name for the type filter and the viewer", async () => {
