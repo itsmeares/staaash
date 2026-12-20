@@ -357,10 +357,12 @@ export const readUploadBody = async (
   request: Request,
   file: { name: string; type: string },
 ): Promise<WrittenUpload> => {
+  const deadline = await createUploadDeadline();
+  // Created after the await: an error before writeIncoming listens would crash.
   const source = request.body
     ? Readable.fromWeb(request.body as never)
     : Readable.from([]);
-  const { written } = writeIncoming(source, file, await createUploadDeadline());
+  const { written } = writeIncoming(source, file, deadline);
   try {
     return await written;
   } catch (error) {

@@ -8,6 +8,7 @@ import {
   createUploadDeadline,
   InvalidMultipartBodyError,
   parseUploadManifest,
+  readUploadBody,
   readUploadForm,
   releaseUnadoptedUploads,
   stageUpload,
@@ -219,6 +220,29 @@ const arrivingForm = async (parts: [string, string | File][], cut = 0) => {
   } as RequestInit);
   return { request, state };
 };
+
+describe("streamed upload bodies", () => {
+  it("refuses a body that fails while the settings load", async () => {
+    const defaults = await settings.getSystemSettings();
+    vi.spyOn(settings, "getSystemSettings").mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(defaults), 50)),
+    );
+    const before = await stagingEntries();
+    const request = new Request("http://localhost/content", {
+      method: "POST",
+      body: new ReadableStream({
+        start(controller) {
+          setTimeout(() => controller.error(new Error("client left")), 10);
+        },
+      }),
+      duplex: "half",
+    } as RequestInit);
+    await expect(
+      readUploadBody(request, { name: "a.txt", type: "text/plain" }),
+    ).rejects.toThrow("client left");
+    expect(await newStagingEntries(before)).toEqual([]);
+  });
+});
 
 describe("streamed upload forms", () => {
   it("writes each file to staging as it arrives, and staging keeps that copy", async () => {
