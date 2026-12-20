@@ -130,6 +130,22 @@ test("files rows move focus with keyboard and open selected item", async ({
   await page.waitForURL(`**/files/view/${fileId}`, { timeout: 10_000 });
 });
 
+test("Ctrl+A selects files when focus is outside the list", async ({
+  page,
+}) => {
+  await signIn(page, getOwnerCredentials());
+  const rows = page.getByRole("grid").locator("[data-list-item]");
+  await expect(rows.first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Files", exact: true }).first().focus();
+  await page.keyboard.press("ControlOrMeta+A");
+
+  await expect(rows.and(page.locator("[aria-selected='false']"))).toHaveCount(
+    0,
+  );
+  expect(await page.evaluate(() => String(window.getSelection()))).toBe("");
+});
+
 test("share dialog traps focus and returns focus on Escape", async ({
   page,
 }) => {

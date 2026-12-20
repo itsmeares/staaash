@@ -140,6 +140,39 @@ export function useListSelection({
     }
   };
 
+  const selectAllRef = useRef(selectAll);
+  selectAllRef.current = selectAll;
+
+  // Like Drive, Ctrl+A picks files even when focus is outside the list,
+  // such as after opening a folder or clicking a sidebar link.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const list = listRef.current;
+      const pane = list?.closest("main");
+      const target = event.target as HTMLElement;
+      if (
+        event.defaultPrevented ||
+        !(event.ctrlKey || event.metaKey) ||
+        event.key.toLowerCase() !== "a" ||
+        !list ||
+        !pane ||
+        isTyping(target) ||
+        target.closest(
+          "[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']",
+        ) ||
+        document.querySelector("[aria-modal='true']") ||
+        // A page with several lists (Shared) has no single owner for the keys.
+        pane.querySelectorAll("[data-file-list]").length !== 1
+      ) {
+        return;
+      }
+      event.preventDefault();
+      void selectAllRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   const selectedIds = ids.filter((id) => state.selected.has(id));
 
   // ---- Rubber band, desktop only ----
