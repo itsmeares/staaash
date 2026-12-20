@@ -84,7 +84,7 @@ Coming in v2.3.0.
 Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`) files open full screen in an office editor that runs in your browser. Your server needs nothing extra for it.
 
 - Your edits save on their own a few seconds after you stop typing. The top bar shows **Edited**, **Saving…** and **Saved**.
-- **Back** waits for the last save. If a save fails, the top bar says why, and Staaash tries again by itself. **Try again** tries right away.
+- **Back** waits for the last save. If a save fails, the top bar says why. Staaash tries again by itself when the connection or the server failed. Press **Try again** to retry right away, or after you fix another cause, like a full quota.
 - While edits aren't saved, **Download** gives you the file as it is on screen. Back asks before leaving with unsaved edits and offers **Download my edits**. Closing the tab asks too.
 - Each time you open a file and edit it, Staaash keeps one [older version](#older-versions), plus one more for each half hour you keep editing, not one per save.
 - If the file changed somewhere else while you were editing, your edits go into a copy next to it, like `report (1).docx`, and you keep editing the copy.
