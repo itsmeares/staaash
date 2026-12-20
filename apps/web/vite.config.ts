@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
+import { latestMigrationDefine } from "../../packages/db/latest-migration";
 import { demoBuild } from "./dev/ui/demo-build";
 
 const API_PORT = Number(process.env.STAAASH_API_PORT ?? 3001);
@@ -66,12 +67,14 @@ export default defineConfig(async ({ command, mode }) => {
     // require. Installing @prisma/client would also pull in the Prisma CLI and
     // its tools as optional peers.
     pack: {
-      entry: ["server/main.ts", "server/wait-for-database.ts"],
+      entry: ["server/main.ts", "server/prepare-database.ts"],
       noExternal: (id) => !/^pg(\/|$)/.test(id),
       outDir: "dist/server",
       format: "esm",
       platform: "node",
       clean: true,
+      // The server compiles @staaash/db from source (tsconfig paths).
+      define: latestMigrationDefine,
     },
     run: {
       tasks: {
