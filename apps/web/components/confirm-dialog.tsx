@@ -16,6 +16,8 @@ type ConfirmOptions = {
   confirmLabel: string;
   /** Red confirm button, for things that can't be undone. */
   destructive?: boolean;
+  /** A third choice that acts and leaves the question open. */
+  extra?: { label: string; onClick: () => void };
 };
 
 type Request = ConfirmOptions & { resolve: (ok: boolean) => void };
@@ -63,6 +65,15 @@ export function ConfirmHost() {
             ) : null}
           </DialogHeader>
           <DialogFooter>
+            {request.extra ? (
+              <Button
+                className="sm:me-auto"
+                variant="outline"
+                onClick={request.extra.onClick}
+              >
+                {request.extra.label}
+              </Button>
+            ) : null}
             <Button variant="ghost" onClick={() => close(false)}>
               Cancel
             </Button>
