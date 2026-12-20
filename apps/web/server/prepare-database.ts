@@ -1,8 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Client } from "pg";
 
 import { fillDatabaseUrl } from "@staaash/db/database-url";
+import { areMigrationsApplied } from "@staaash/db/health";
 
 // After a reboot Docker starts every container at once, so the database may
 // still be starting when the server does. Waits until PostgreSQL itself
@@ -32,4 +34,14 @@ while (connectionString) {
     reason = message;
     await delay(1_000);
   }
+}
+
+// The Prisma CLI takes about 2 s to start even with nothing to apply. Skip it
+// when the database already has this build's migrations, by the same check
+// the worker waits on. Anything else, including an error, runs it.
+if (!(await areMigrationsApplied().catch(() => false))) {
+  const { status } = spawnSync("prisma", ["migrate", "deploy"], {
+    stdio: "inherit",
+  });
+  process.exitCode = status ?? 1;
 }
