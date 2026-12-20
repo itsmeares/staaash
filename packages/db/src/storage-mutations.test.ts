@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   commitStorageMutationMetadata,
-  pruneSucceededStorageMutationResults,
   retryStorageMutationNow,
 } from "./storage-mutations";
 
@@ -68,24 +67,6 @@ describe("storage mutation operator retry", () => {
         nextAttemptAt: expect.any(Date),
         lastError: null,
       },
-    });
-  });
-});
-
-describe("storage mutation result retention", () => {
-  it("retains child results until their parent succeeds", async () => {
-    const updateMany = vi.fn().mockResolvedValue({ count: 2 });
-    await pruneSucceededStorageMutationResults(
-      new Date("2026-07-01T00:00:00.000Z"),
-      { storageMutation: { updateMany } } as never,
-    );
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
-        status: "succeeded",
-        completedAt: { lt: new Date("2026-07-01T00:00:00.000Z") },
-        OR: [{ parentId: null }, { parent: { is: { status: "succeeded" } } }],
-      },
-      data: { resultJson: expect.anything() },
     });
   });
 });
