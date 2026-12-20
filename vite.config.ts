@@ -2,7 +2,8 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig({
   staged: {
-    "*.{js,jsx,ts,tsx,mjs,cjs,json,md,yml,yaml,css}": "vp fmt",
+    "*.{js,jsx,ts,tsx,mjs,cjs,json,md,yml,yaml,css}":
+      "vp fmt --no-error-on-unmatched-pattern",
   },
   lint: {
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
