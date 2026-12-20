@@ -6,6 +6,7 @@ import { updateView } from "./admin";
 import { createPreviewApp, seedState } from "./app";
 import type { Assets } from "./media";
 import { requireUser, type State } from "./state";
+import { announcesChange } from "./live-changes";
 
 const dir = new URL("./assets/", import.meta.url);
 const files = new Map(
@@ -49,7 +50,7 @@ export function createNodePreviewApp() {
     c.set("assets", assets);
     c.set("site", new URL(c.req.url).origin);
     await next();
-    if (c.req.method !== "GET" && c.req.path.startsWith("/api/") && c.res.ok) {
+    if (announcesChange(c.req.method, c.req.path, c.res.ok)) {
       seq++;
       for (const socket of sockets)
         socket.send(JSON.stringify({ type: "changes", data: String(seq) }));
