@@ -77,6 +77,21 @@ const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const SHARE_TOKEN_LENGTH = 16;
 // Links made before 16-letter tokens use a 32-character key; they must keep working.
 const LEGACY_LOOKUP_KEY_LENGTH = 32;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The admin setting is a ceiling too, not only the default end date. */
+function assertWithinShareLimit(
+  expiresAt: Date,
+  shareMaxAgeDays: number,
+  at: Date,
+) {
+  if (expiresAt.getTime() > at.getTime() + shareMaxAgeDays * DAY_MS) {
+    throw new ShareError(
+      "SHARE_INVALID",
+      `Share expiry must be within ${shareMaxAgeDays} days.`,
+    );
+  }
+}
 
 // The link is derived from a stored key and the server secret, so the share
 // list can show it again while a database copy alone cannot open any share.
@@ -1062,6 +1077,11 @@ export const createSharingService = ({
           "Share expiry must be in the future.",
         );
       }
+      assertWithinShareLimit(
+        effectiveExpiresAt,
+        settings.shareMaxAgeDays,
+        now(),
+      );
 
       const filesState = await resolveFilesState(actorUserId);
       const { folderMap } = filesState;
@@ -1207,6 +1227,8 @@ export const createSharingService = ({
         },
         shareId,
       });
+      const settings = await getSystemSettings();
+      assertWithinShareLimit(expiresAt, settings.shareMaxAgeDays, now());
 
       return (await resolveRepo()).updateShare({
         id: share.id,

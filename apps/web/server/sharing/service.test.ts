@@ -479,6 +479,44 @@ describe("sharing service", () => {
     expect(reissued.shareUrl).not.toBe(originalShareUrl);
   });
 
+  it("refuses a link past the admin's maximum age on create and update", async () => {
+    const sharingRepo = createFakeSharingRepository();
+    const service = createSharingService({
+      repo: sharingRepo.repo,
+      filesRepo: fakeFilesRepo,
+      now: () => fixedNow,
+    });
+    const actor = { actorUserId: "user-1", actorRole: "member" } as const;
+
+    await expect(
+      service.createOrReissueShare({
+        ...actor,
+        targetType: "file",
+        fileId: sharedFile.id,
+        expiresAt: addDays(15),
+      }),
+    ).rejects.toMatchObject({ code: "SHARE_INVALID" });
+    expect(sharingRepo.state).toHaveLength(0);
+
+    // The limit itself is still allowed: it is also the default end date.
+    const created = await service.createOrReissueShare({
+      ...actor,
+      targetType: "file",
+      fileId: sharedFile.id,
+      expiresAt: addDays(14),
+    });
+
+    await expect(
+      service.updateShare({
+        ...actor,
+        shareId: created.share.id,
+        expiresAt: addDays(15),
+        downloadDisabled: false,
+      }),
+    ).rejects.toMatchObject({ code: "SHARE_INVALID" });
+    expect(sharingRepo.state[0]!.expiresAt).toEqual(addDays(14));
+  });
+
   it("makes 16-letter links and still opens links made before them", async () => {
     const sharingRepo = createFakeSharingRepository();
     const service = createSharingService({
