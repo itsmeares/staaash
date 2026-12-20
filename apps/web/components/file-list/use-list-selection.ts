@@ -158,7 +158,7 @@ export function useListSelection({
         !pane ||
         isTyping(target) ||
         target.closest(
-          "[role='dialog'], [role='alertdialog'], [role='menu']",
+          "[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']",
         ) ||
         document.querySelector("[aria-modal='true']") ||
         // A page with several lists (Shared) has no single owner for the keys.
