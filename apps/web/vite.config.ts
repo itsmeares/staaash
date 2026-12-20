@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
-import { latestMigrationDefine } from "../../packages/db/latest-migration";
+import { shippedMigrationsDefine } from "../../packages/db/shipped-migrations";
 import { demoBuild } from "./dev/ui/demo-build";
 
 const API_PORT = Number(process.env.STAAASH_API_PORT ?? 3001);
@@ -74,7 +74,7 @@ export default defineConfig(async ({ command, mode }) => {
       platform: "node",
       clean: true,
       // The server compiles @staaash/db from source (tsconfig paths).
-      define: latestMigrationDefine,
+      define: shippedMigrationsDefine,
     },
     run: {
       tasks: {

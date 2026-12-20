@@ -1,7 +1,7 @@
 import { sourceCoverage } from "../../test-coverage";
 import { defineConfig } from "vite-plus";
 
-import { latestMigrationDefine as define } from "./latest-migration";
+import { shippedMigrationsDefine as define } from "./shipped-migrations";
 
 export default defineConfig({
   define,

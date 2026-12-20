@@ -70,13 +70,13 @@ export const probeDatabaseReachability = async (
   }
 };
 
-// The newest folder in prisma/migrations, set at build time (vite.config.ts).
-declare const __STAAASH_LATEST_MIGRATION__: string;
+// Every folder in prisma/migrations, set at build time (shipped-migrations.ts).
+declare const __STAAASH_MIGRATIONS__: string[];
 
 /**
- * Whether the database has every migration this build ships: the newest one
- * finished and none left half applied. Throws while the database cannot be
- * reached or has never been migrated.
+ * Whether the database has every migration this build ships, each finished,
+ * and none left half applied. Throws while the database cannot be reached or
+ * has never been migrated.
  */
 export const areMigrationsApplied = async (
   databaseUrl = process.env.DATABASE_URL,
@@ -84,15 +84,18 @@ export const areMigrationsApplied = async (
   if (!databaseUrl) throw new Error("DATABASE_URL is not configured.");
   return withClient(databaseUrl, async (client) => {
     const result = await client.query<{ ready: boolean }>(
-      `SELECT EXISTS (
-         SELECT 1 FROM "_prisma_migrations"
-         WHERE migration_name = $1
-           AND finished_at IS NOT NULL AND rolled_back_at IS NULL
+      `SELECT NOT EXISTS (
+         SELECT 1 FROM unnest($1::text[]) AS shipped(name)
+         WHERE NOT EXISTS (
+           SELECT 1 FROM "_prisma_migrations"
+           WHERE migration_name = shipped.name
+             AND finished_at IS NOT NULL AND rolled_back_at IS NULL
+         )
        ) AND NOT EXISTS (
          SELECT 1 FROM "_prisma_migrations"
          WHERE finished_at IS NULL AND rolled_back_at IS NULL
        ) AS ready`,
-      [__STAAASH_LATEST_MIGRATION__],
+      [__STAAASH_MIGRATIONS__],
     );
     return result.rows[0]?.ready === true;
   });
