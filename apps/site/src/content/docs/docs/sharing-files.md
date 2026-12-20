@@ -53,7 +53,7 @@ Open the share window, from the file's **Share** or from **Manage link** in **Sh
 
 ## What visitors see
 
-A visitor sees a simple page with the file or folder. In a folder, photos and videos show as a gallery, and other files as a list below it. If a link expired or was turned off, the visitor sees a message saying so.
+A visitor sees a simple page with the file or folder. In a folder, photos and videos show as a gallery, and other files as a list below it. Word, Excel, PowerPoint and OpenDocument files open read-only in the office editor, unless downloads are turned off. Coming in v2.3.0. If a link expired or was turned off, the visitor sees a message saying so.
 
 ## Links that use your domain name
 
