@@ -1,11 +1,15 @@
-import { readdir, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   createUploadDeadline,
+  InvalidMultipartBodyError,
   parseUploadManifest,
+  readUploadForm,
+  releaseUnadoptedUploads,
   stageUpload,
 } from "@/server/uploads";
 import { getStorageRoot } from "@/server/storage";
@@ -181,5 +185,111 @@ describe("upload guardrails", () => {
         },
       )
       .toEqual([]);
+  });
+});
+
+const stagingEntries = async () =>
+  new Set(await readdir(path.join(getStorageRoot(), "tmp")).catch(() => []));
+const newStagingEntries = async (before: Set<string>) =>
+  [...(await stagingEntries())].filter((entry) => !before.has(entry));
+
+/** A multipart body that arrives in small pieces and notes when it was read to the end. */
+const arrivingForm = async (parts: [string, string | File][], cut = 0) => {
+  const form = new FormData();
+  for (const [name, value] of parts) form.append(name, value);
+  const encoded = new Response(form);
+  const bytes = new Uint8Array(await encoded.arrayBuffer());
+  const body = bytes.subarray(0, bytes.length - cut);
+  const state = { readToEnd: false };
+  let at = 0;
+  const request = new Request("http://localhost/api/files/files", {
+    method: "POST",
+    headers: { "content-type": encoded.headers.get("content-type")! },
+    body: new ReadableStream({
+      pull(controller) {
+        if (at >= body.length) {
+          state.readToEnd = true;
+          controller.close();
+          return;
+        }
+        controller.enqueue(body.slice(at, (at += 3)));
+      },
+    }),
+    duplex: "half",
+  } as RequestInit);
+  return { request, state };
+};
+
+describe("streamed upload forms", () => {
+  it("writes each file to staging as it arrives, and staging keeps that copy", async () => {
+    const before = await stagingEntries();
+    const { request } = await arrivingForm([
+      ["files", new File(["first"], "a.txt", { type: "text/plain" })],
+      ["manifest", "kept"],
+      ["manifest", "ignored"],
+      ["files", new File(["second!"], "b.bin")],
+    ]);
+    const form = await readUploadForm(request, Date.now() + 60_000);
+    expect(form.fields.get("manifest")).toBe("kept");
+    expect(form.files.map(({ name, size }) => [name, size])).toEqual([
+      ["a.txt", 5],
+      ["b.bin", 7],
+    ]);
+    expect(await readFile(form.files[0]!.tmpPath, "utf8")).toBe("first");
+
+    const staged = await stageUpload({
+      clientKey: "a",
+      originalName: "a.txt",
+      conflictStrategy: "fail",
+      expectedChecksum: createHash("sha256").update("first").digest("hex"),
+      file: form.files[0]!,
+    });
+    expect(staged).toMatchObject({
+      tmpPath: form.files[0]!.tmpPath,
+      sizeBytes: 5,
+      mimeType: "text/plain",
+    });
+
+    await releaseUnadoptedUploads(form.files);
+    expect(await newStagingEntries(before)).toEqual([
+      path.basename(staged.tmpPath),
+    ]);
+    await rm(staged.tmpPath);
+  });
+
+  it("reads the whole request when a file is over the limit, then leaves nothing staged", async () => {
+    const defaults = await settings.getSystemSettings();
+    vi.spyOn(settings, "getSystemSettings").mockResolvedValue({
+      ...defaults,
+      maxUploadBytes: 4n,
+    });
+    const before = await stagingEntries();
+    const { request, state } = await arrivingForm([
+      ["manifest", "[]"],
+      ["files", new File(["ok"], "small.txt")],
+      ["files", new File(["far too long"], "large.txt")],
+      ["files", new File(["ok"], "after.txt")],
+    ]);
+    await expect(
+      readUploadForm(request, Date.now() + 60_000),
+    ).rejects.toMatchObject({ code: "UPLOAD_SIZE_LIMIT_EXCEEDED" });
+    expect(state.readToEnd).toBe(true);
+    expect(await newStagingEntries(before)).toEqual([]);
+  });
+
+  it("refuses a request cut off in the middle of a file and leaves nothing staged", async () => {
+    const before = await stagingEntries();
+    const { request } = await arrivingForm(
+      [
+        ["manifest", "[]"],
+        ["files", new File(["complete"], "first.txt")],
+        ["files", new File(["cut off here"], "second.txt")],
+      ],
+      30,
+    );
+    await expect(
+      readUploadForm(request, Date.now() + 60_000),
+    ).rejects.toBeInstanceOf(InvalidMultipartBodyError);
+    expect(await newStagingEntries(before)).toEqual([]);
   });
 });

@@ -1,3 +1,6 @@
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { StorageTransactionUnavailableError } from "@staaash/db/storage-transactions";
 
@@ -136,6 +139,9 @@ describe("direct upload route", () => {
 
     expect(response.status).toBe(201);
     expect(request.bodyUsed).toBe(true);
+    expect(pairUploadRequestItems).toHaveBeenCalledWith(expect.anything(), [
+      expect.objectContaining({ name: "notes.txt", size: 5 }),
+    ]);
     expect(uploadFiles).toHaveBeenCalledWith({
       actorUserId: "user-1",
       actorRole: "member",
@@ -199,5 +205,23 @@ describe("direct upload route", () => {
       code: "INVALID_MULTIPART_BODY",
     });
     expect(uploadFiles).not.toHaveBeenCalled();
+  });
+
+  it("removes the files it wrote when the upload fails", async () => {
+    getRequestSession.mockResolvedValueOnce({
+      user: { id: "user-1", role: "member" },
+    });
+    uploadFiles.mockRejectedValueOnce(new Error("save failed"));
+    const { getStorageRoot } = await import("@/server/storage");
+    const staging = () =>
+      readdir(path.join(getStorageRoot(), "tmp")).catch(() => []);
+    const before = new Set(await staging());
+    const { app } = await import("@/server/http/app");
+
+    const response = await app.request(multipartRequest("application/json"));
+
+    expect(response.status).toBe(500);
+    expect(pairUploadRequestItems).toHaveBeenCalledOnce();
+    expect((await staging()).filter((entry) => !before.has(entry))).toEqual([]);
   });
 });

@@ -3,8 +3,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { copyFile, mkdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { constants, createWriteStream } from "node:fs";
-import { pipeline } from "node:stream/promises";
-import { Readable } from "node:stream";
+import { finished, pipeline } from "node:stream/promises";
+import { PassThrough, Readable } from "node:stream";
+import Busboy from "@fastify/busboy";
 import { z } from "zod";
 
 import {
@@ -39,8 +40,22 @@ type UploadManifestItem = {
   idempotencyKey?: string;
 };
 
+/**
+ * A file part the request wrote to staging as it arrived. Staging takes it
+ * over and marks it `adopted`; whoever read the request removes the rest.
+ */
+type WrittenUpload = {
+  name: string;
+  type: string;
+  size: number;
+  uploadId: string;
+  tmpPath: string;
+  actualChecksum: string;
+  adopted: boolean;
+};
+
 export type UploadRequestItem = UploadManifestItem & {
-  file: File;
+  file: File | WrittenUpload;
   /**
    * With `replace` and `ifFileId`: change that file or nothing. Without it a
    * file renamed or moved away meanwhile leaves its name free, and the upload
@@ -143,7 +158,7 @@ export const parseUploadManifest = (
 
 export const pairUploadRequestItems = (
   manifest: UploadManifestItem[],
-  files: File[],
+  files: UploadRequestItem["file"][],
 ): UploadRequestItem[] => {
   if (manifest.length !== files.length) {
     throw new UploadError("UPLOAD_FILE_COUNT_MISMATCH");
@@ -151,7 +166,7 @@ export const pairUploadRequestItems = (
 
   return manifest.map((entry, index) => ({
     ...entry,
-    file: files[index] as File,
+    file: files[index]!,
   }));
 };
 
@@ -165,38 +180,16 @@ export const cleanupStagedUpload = async (tmpPath: string) => {
   });
 };
 
-export const stageUpload = async (
-  {
-    clientKey,
-    originalName,
-    expectedChecksum,
-    conflictStrategy,
-    clientModifiedAt,
-    file,
-    copyOf,
-  }: UploadRequestItem,
+/**
+ * Writes one upload into staging while hashing it, within the size limit and
+ * the time left. Removes the partial file when it fails.
+ */
+const writeStagedUpload = async (
+  open: () => Readable,
   deadline?: Date | number | null,
-): Promise<StagedUploadFile> => {
-  normalizeFileName(originalName);
+) => {
   const uploadId = randomUUID();
   const tmpPath = getTmpUploadPath(uploadId);
-  const staged = {
-    uploadId,
-    clientKey,
-    originalName,
-    expectedChecksum,
-    conflictStrategy,
-    clientModifiedAt,
-    tmpPath,
-    mimeType: resolveUploadMimeType(file.type, originalName),
-  };
-  if (copyOf) {
-    await ensureTmpRoot();
-    return {
-      ...staged,
-      ...(await stageCopy(copyOf, tmpPath, expectedChecksum)),
-    };
-  }
   const hash = createHash("sha256");
   let sizeBytes = 0;
   const settings = await getSystemSettings();
@@ -215,7 +208,8 @@ export const stageUpload = async (
     throw new UploadError("UPLOAD_TIMEOUT_EXCEEDED");
   }
 
-  const input = Readable.fromWeb(file.stream() as never);
+  // Opened after the settings read, so the limit at the start applies.
+  const input = open();
   const output = createWriteStream(tmpPath, {
     flags: "wx",
   });
@@ -249,24 +243,209 @@ export const stageUpload = async (
     clearTimeout(timeoutHandle);
   }
 
-  const actualChecksum = hash.digest("hex");
+  return { uploadId, tmpPath, sizeBytes, actualChecksum: hash.digest("hex") };
+};
 
-  if (expectedChecksum && actualChecksum !== expectedChecksum) {
-    await cleanupStagedUpload(tmpPath);
-    throw new UploadError("CHECKSUM_MISMATCH");
-  }
-
-  // The journal treats a missing staged file as ambiguous, so it must be on
-  // disk, entry included, before a mutation can name it.
+// The journal treats a missing staged file as ambiguous, so it must be on
+// disk, entry included, before a mutation can name it.
+const keepStagedUpload = async <T extends { tmpPath: string }>(
+  written: T & { actualChecksum: string },
+  expectedChecksum: string | undefined,
+) => {
   try {
-    await syncFile(tmpPath);
-    await syncDirectory(path.dirname(tmpPath));
+    if (expectedChecksum && written.actualChecksum !== expectedChecksum) {
+      throw new UploadError("CHECKSUM_MISMATCH");
+    }
+    await syncFile(written.tmpPath);
+    await syncDirectory(path.dirname(written.tmpPath));
   } catch (error) {
-    await cleanupStagedUpload(tmpPath);
+    await cleanupStagedUpload(written.tmpPath);
     throw error;
   }
+  return written;
+};
 
-  return { ...staged, sizeBytes, actualChecksum };
+export const stageUpload = async (
+  {
+    clientKey,
+    originalName,
+    expectedChecksum,
+    conflictStrategy,
+    clientModifiedAt,
+    file,
+    copyOf,
+  }: UploadRequestItem,
+  deadline?: Date | number | null,
+): Promise<StagedUploadFile> => {
+  normalizeFileName(originalName);
+  const staged = {
+    clientKey,
+    originalName,
+    expectedChecksum,
+    conflictStrategy,
+    clientModifiedAt,
+    mimeType: resolveUploadMimeType(file.type, originalName),
+  };
+  if ("tmpPath" in file) {
+    file.adopted = true;
+    const { uploadId, tmpPath, size, actualChecksum } = file;
+    return {
+      ...staged,
+      ...(await keepStagedUpload(
+        { uploadId, tmpPath, sizeBytes: size, actualChecksum },
+        expectedChecksum,
+      )),
+    };
+  }
+  if (copyOf) {
+    await ensureTmpRoot();
+    const uploadId = randomUUID();
+    const tmpPath = getTmpUploadPath(uploadId);
+    return {
+      ...staged,
+      uploadId,
+      tmpPath,
+      ...(await stageCopy(copyOf, tmpPath, expectedChecksum)),
+    };
+  }
+  return {
+    ...staged,
+    ...(await keepStagedUpload(
+      await writeStagedUpload(
+        () => Readable.fromWeb(file.stream() as never),
+        deadline,
+      ),
+      expectedChecksum,
+    )),
+  };
+};
+
+/**
+ * Writes an incoming stream to staging. When the write fails, the rest of the
+ * stream is still read and dropped, so the client gets the error instead of a
+ * broken connection, and a multipart parser keeps going.
+ */
+const writeIncoming = (
+  source: Readable,
+  { name, type }: { name: string; type: string },
+  deadline: number,
+) => {
+  const input = new PassThrough();
+  // The writer attaches after an await and sees a stored error then.
+  input.on("error", () => {});
+  source.on("error", (error) => input.destroy(error));
+  source.pipe(input);
+  const written = writeStagedUpload(() => input, deadline).then(
+    ({ sizeBytes, ...rest }): WrittenUpload => ({
+      ...rest,
+      name,
+      type,
+      size: sizeBytes,
+      adopted: false,
+    }),
+    (error: unknown) => {
+      source.unpipe(input);
+      source.resume();
+      throw error;
+    },
+  );
+  return { input, written };
+};
+
+/** Writes a raw request body, one file, to staging as it arrives. */
+export const readUploadBody = async (
+  request: Request,
+  file: { name: string; type: string },
+): Promise<WrittenUpload> => {
+  const source = request.body
+    ? Readable.fromWeb(request.body as never)
+    : Readable.from([]);
+  const { written } = writeIncoming(source, file, await createUploadDeadline());
+  try {
+    return await written;
+  } catch (error) {
+    await finished(source).catch(() => {});
+    throw error;
+  }
+};
+
+/** Removes the written files staging did not take over. */
+export const releaseUnadoptedUploads = (files: WrittenUpload[]) =>
+  Promise.all(
+    files
+      .filter((file) => !file.adopted)
+      .map((file) => cleanupStagedUpload(file.tmpPath)),
+  );
+
+export class InvalidMultipartBodyError extends Error {}
+
+/**
+ * Reads a multipart upload and writes each `files` part to staging as it
+ * arrives, so a request never sits in memory. Text fields keep their first
+ * value. Reads the whole body even after a file fails, so the client gets
+ * the error instead of a broken connection.
+ */
+export const readUploadForm = async (
+  request: Request,
+  deadline: number,
+): Promise<{ fields: Map<string, string>; files: WrittenUpload[] }> => {
+  const contentType = request.headers.get("content-type");
+  if (!request.body || !contentType) throw new InvalidMultipartBodyError();
+  const fields = new Map<string, string>();
+  const writes: Promise<{ file?: WrittenUpload; error?: unknown }>[] = [];
+  const inputs = new Set<PassThrough>();
+  let failed = false;
+  let parser: ReturnType<typeof Busboy>;
+  try {
+    parser = Busboy({
+      headers: { "content-type": contentType },
+      // The manifest grows with the file count; the request limit bounds it.
+      limits: { fieldSize: Number.MAX_SAFE_INTEGER },
+    });
+  } catch {
+    throw new InvalidMultipartBodyError();
+  }
+  parser.on("field", (name, value) => {
+    if (!fields.has(name)) fields.set(name, value);
+  });
+  parser.on("file", (name, part, filename, _encoding, mimeType) => {
+    if (name !== "files" || failed) {
+      part.resume();
+      return;
+    }
+    const { input, written } = writeIncoming(
+      part,
+      { name: filename, type: mimeType },
+      deadline,
+    );
+    inputs.add(input);
+    writes.push(
+      written.then(
+        (file) => ({ file }),
+        (error: unknown) => {
+          failed = true;
+          return { error };
+        },
+      ),
+    );
+  });
+  let parsed = true;
+  try {
+    await pipeline(Readable.fromWeb(request.body as never), parser);
+  } catch {
+    parsed = false;
+    for (const input of inputs) {
+      if (!input.readableEnded) input.destroy(new InvalidMultipartBodyError());
+    }
+  }
+  const results = await Promise.all(writes);
+  const files = results.flatMap(({ file }) => (file ? [file] : []));
+  const failure = results.find((result) => "error" in result);
+  if (!parsed || failure) {
+    await releaseUnadoptedUploads(files);
+    throw parsed ? failure!.error : new InvalidMultipartBodyError();
+  }
+  return { fields, files };
 };
 
 /**
