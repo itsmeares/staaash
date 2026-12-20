@@ -24,9 +24,13 @@ let productionDatabase:
 // jit_above_cost, so PostgreSQL spends most of each run compiling code for
 // work that takes a few milliseconds (Trash: 738 ms with JIT, 30 ms without).
 // Staaash runs no query large enough to gain from JIT.
+// An idle app still queries every few seconds through the worker's timers.
+// With pg's 10 s idle timeout the pools opened about 10 new connections a
+// minute, each one a new PostgreSQL process. At 60 s it is about one.
 const connectionOptions = (connectionString: string | undefined) => ({
   connectionString,
   options: "-c jit=off",
+  idleTimeoutMillis: 60_000,
 });
 
 function createDatabase() {
