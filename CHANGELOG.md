@@ -2,6 +2,12 @@
 
 See linked GitHub release notes for full details.
 
+## [2.2.3](https://github.com/itsmeares/staaash/releases/tag/v2.2.3) - 2026-12-20
+
+### 🐛 Bug fixes
+
+- _(worker)_ Clear old storage change results only once (#823) by @itsmeares
+
 ## [2.2.2](https://github.com/itsmeares/staaash/releases/tag/v2.2.2) - 2026-12-16
 
 ### ⚠️ Upgrade notes
