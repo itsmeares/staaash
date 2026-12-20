@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import type { NewItemKind } from "@/src/workspace/files/new-item-row";
+import { currentShortcutText } from "@/lib/platform";
 import { Button } from "@staaash/ui/components/button";
 import {
   Menu,
@@ -120,7 +121,7 @@ export function NewMenu({ rail = false }: { rail?: boolean }) {
         <MenuItem onClick={actions.newFolder}>
           <FolderPlus aria-hidden />
           New folder
-          <MenuShortcut>⌘⇧N</MenuShortcut>
+          <MenuShortcut>{currentShortcutText("⌘⇧N")}</MenuShortcut>
         </MenuItem>
         <MenuItem onClick={() => actions.newFile("text")}>
           <FileText aria-hidden />

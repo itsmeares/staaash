@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { currentShortcutText } from "@/lib/platform";
 import { useRefresh } from "@/lib/use-refresh";
 import {
   cloneElement,
@@ -96,7 +97,9 @@ function DashboardContextMenuItems({ groups }: DashboardContextMenuItemsProps) {
                   {action.icon}
                   {action.label}
                   {action.shortcut ? (
-                    <ContextMenuShortcut>{action.shortcut}</ContextMenuShortcut>
+                    <ContextMenuShortcut>
+                      {currentShortcutText(action.shortcut)}
+                    </ContextMenuShortcut>
                   ) : null}
                 </ContextMenuItem>
               )}
@@ -142,7 +145,9 @@ export function DashboardMenuItems({ groups }: DashboardContextMenuItemsProps) {
                 {action.icon}
                 {action.label}
                 {action.shortcut ? (
-                  <MenuShortcut>{action.shortcut}</MenuShortcut>
+                  <MenuShortcut>
+                    {currentShortcutText(action.shortcut)}
+                  </MenuShortcut>
                 ) : null}
               </MenuItem>
             ),
