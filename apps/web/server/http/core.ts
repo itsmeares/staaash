@@ -107,7 +107,7 @@ const isPageLoad = (request: Request) =>
   request.method === "GET" &&
   (request.headers.get("accept") ?? "").includes("text/html");
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,

@@ -410,6 +410,8 @@ export const readUploadForm = async (
   });
   parser.on("file", (name, part, filename, _encoding, mimeType) => {
     if (name !== "files" || failed) {
+      // The parser reports a cut-off body itself; unheard, this would crash.
+      part.on("error", () => {});
       part.resume();
       return;
     }
@@ -429,11 +431,11 @@ export const readUploadForm = async (
       ),
     );
   });
-  let parsed = true;
+  let parseError: unknown;
   try {
     await pipeline(Readable.fromWeb(request.body as never), parser);
-  } catch {
-    parsed = false;
+  } catch (error) {
+    parseError = error;
     for (const input of inputs) {
       if (!input.readableEnded) input.destroy(new InvalidMultipartBodyError());
     }
@@ -441,9 +443,12 @@ export const readUploadForm = async (
   const results = await Promise.all(writes);
   const files = results.flatMap(({ file }) => (file ? [file] : []));
   const failure = results.find((result) => "error" in result);
-  if (!parsed || failure) {
+  if (parseError || failure) {
     await releaseUnadoptedUploads(files);
-    throw parsed ? failure!.error : new InvalidMultipartBodyError();
+    // The cause keeps a reason the body stopped, such as a size limit.
+    throw parseError
+      ? new InvalidMultipartBodyError(undefined, { cause: parseError })
+      : failure!.error;
   }
   return { fields, files };
 };

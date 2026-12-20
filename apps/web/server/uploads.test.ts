@@ -292,4 +292,19 @@ describe("streamed upload forms", () => {
     ).rejects.toBeInstanceOf(InvalidMultipartBodyError);
     expect(await newStagingEntries(before)).toEqual([]);
   });
+
+  it("refuses a request cut off in the middle of a file it skips", async () => {
+    const before = await stagingEntries();
+    const { request } = await arrivingForm(
+      [
+        ["files", new File(["complete"], "first.txt")],
+        ["other", new File(["cut off here"], "other.txt")],
+      ],
+      30,
+    );
+    await expect(
+      readUploadForm(request, Date.now() + 60_000),
+    ).rejects.toBeInstanceOf(InvalidMultipartBodyError);
+    expect(await newStagingEntries(before)).toEqual([]);
+  });
 });

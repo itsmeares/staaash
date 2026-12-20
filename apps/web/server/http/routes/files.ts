@@ -2,6 +2,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { getPrisma } from "@staaash/db/client";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { createMiddleware } from "hono/factory";
 import { needsPhotoPreview } from "@staaash/config/media-types";
 import {
   DERIVATIVE_KIND_PHOTO,
@@ -56,6 +57,7 @@ import {
   actorOf,
   type AppEnv,
   errorResponses,
+  HttpError,
   httpError,
   isLockedOpen,
   requireUser,
@@ -122,6 +124,46 @@ const selectionTooLarge = {
   413: { description: "Too many items in one request." },
 };
 const mutation = [requireUser, storageMutation()];
+
+const uploadRequestTooLarge = () =>
+  httpError(
+    413,
+    "UPLOAD_REQUEST_TOO_LARGE",
+    DIRECT_UPLOAD_REQUEST_TOO_LARGE_MESSAGE,
+  );
+
+// Hono's bodyLimit reads a body without a length into memory to count it.
+// This counts the bytes as they stream past, so a chunked upload goes to disk
+// like any other and still cannot get past the limit.
+const uploadRequestLimit = createMiddleware<AppEnv>(async (c, next) => {
+  const request = c.req.raw;
+  if (!request.body) return next();
+  const length = request.headers.get("content-length");
+  // Node never reads past a declared length.
+  if (length !== null && !request.headers.has("transfer-encoding")) {
+    if (Number(length) > DIRECT_UPLOAD_MAX_REQUEST_BYTES) {
+      throw uploadRequestTooLarge();
+    }
+    return next();
+  }
+  let size = 0;
+  c.req.raw = new Request(request, {
+    body: request.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          size += chunk.byteLength;
+          if (size > DIRECT_UPLOAD_MAX_REQUEST_BYTES) {
+            controller.error(uploadRequestTooLarge());
+          } else {
+            controller.enqueue(chunk);
+          }
+        },
+      }),
+    ),
+    duplex: "half",
+  } as RequestInit);
+  return next();
+});
 
 const FileParams = z.object({ fileId: z.string() });
 const FolderParams = z.object({ folderId: z.string() });
@@ -743,16 +785,7 @@ const saveContent = createRoute({
     "Replace a file's content with the request body, as after editing it. The file keeps its id, name and place, and its old content stays as an older version. If the file changed, moved or was renamed since `ifRevision`, nothing is saved: 409 REVISION_MISMATCH with its current state in `details`. Send an Idempotency-Key.",
   middleware: [
     requireUser,
-    bodyLimit({
-      maxSize: DIRECT_UPLOAD_MAX_REQUEST_BYTES,
-      onError: () => {
-        throw httpError(
-          413,
-          "UPLOAD_REQUEST_TOO_LARGE",
-          DIRECT_UPLOAD_REQUEST_TOO_LARGE_MESSAGE,
-        );
-      },
-    }),
+    uploadRequestLimit,
     storageMutation((key) => `${key}:0`),
   ],
   request: {
@@ -846,18 +879,7 @@ const directUpload = createRoute({
     "Upload small files in one multipart request: `folderId`, a JSON `manifest`, and `files`. Large files use upload sessions.",
   middleware: [
     requireUser,
-    // Counts the bytes that arrive, so a chunked body without a length
-    // cannot get past the limit either.
-    bodyLimit({
-      maxSize: DIRECT_UPLOAD_MAX_REQUEST_BYTES,
-      onError: () => {
-        throw httpError(
-          413,
-          "UPLOAD_REQUEST_TOO_LARGE",
-          DIRECT_UPLOAD_REQUEST_TOO_LARGE_MESSAGE,
-        );
-      },
-    }),
+    uploadRequestLimit,
     storageMutation((key) => `${key}:0`),
   ],
   request: {
@@ -1645,6 +1667,7 @@ export const filesRoutes = router()
       form = await readUploadForm(c.req.raw, await createUploadDeadline());
     } catch (error) {
       if (!(error instanceof InvalidMultipartBodyError)) throw error;
+      if (error.cause instanceof HttpError) throw error.cause;
       throw httpError(
         400,
         "INVALID_MULTIPART_BODY",
