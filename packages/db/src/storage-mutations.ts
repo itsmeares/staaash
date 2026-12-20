@@ -3564,8 +3564,11 @@ export const pruneSucceededStorageMutationResults = async (
       status: "succeeded",
       completedAt: { lt: before },
       OR: [{ parentId: null }, { parent: { is: { status: "succeeded" } } }],
+      // PostgreSQL writes a new row copy even when the value is unchanged, and
+      // older releases cleared results to a JSON null.
+      resultJson: { not: Prisma.AnyNull },
     },
-    data: { resultJson: Prisma.JsonNull },
+    data: { resultJson: Prisma.DbNull },
   });
   return result.count;
 };
