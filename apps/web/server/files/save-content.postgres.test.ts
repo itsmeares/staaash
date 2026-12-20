@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 import { getPrisma } from "@staaash/db/client";
+import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import { beforeAll, expect, it } from "vite-plus/test";
 
 import { authService } from "../auth/service";
@@ -89,6 +90,22 @@ const drive = async () => {
       "application/octet-stream",
       key,
     );
+  /** A browser editor save; returns the new revision. */
+  const edit = async (
+    fileId: string,
+    revision: number,
+    text: string,
+    sitting: string,
+  ) => {
+    const response = await call(
+      `/api/files/files/${fileId}/content?ifRevision=${revision}&editSession=${sitting}`,
+      new TextEncoder().encode(text),
+      "application/octet-stream",
+    );
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { file: { storageRevision: number } })
+      .file.storageRevision;
+  };
   const post = (pathname: string, json: unknown = {}) =>
     call(pathname, JSON.stringify(json), "application/json");
   return {
@@ -96,6 +113,7 @@ const drive = async () => {
     root,
     place,
     save,
+    edit,
     post,
     actor: { actorUserId: id, actorRole: "member" as const },
   };
@@ -154,6 +172,81 @@ it("saves over the read revision and keeps the old text as a version", async () 
       select: { lastAction: true },
     }),
   ).toEqual({ lastAction: "edited" });
+});
+
+it("keeps one version per editor sitting, and the first until deleted", async () => {
+  const owner = await drive();
+  const file = await owner.place("notes.txt", "first\n");
+  const versionsOf = async () => {
+    const versions = await db.fileVersion.findMany({
+      where: { fileId: file.id },
+      orderBy: { createdAt: "desc" },
+    });
+    return Promise.all(
+      versions.map(async (version) => ({
+        text: await readFile(getStoragePath(version.storageKey), "utf8"),
+        kept: version.keptUntilDeleted,
+      })),
+    );
+  };
+
+  let revision = file.storageRevision;
+  for (const text of ["a1\n", "a2\n", "a3\n"]) {
+    revision = await owner.edit(file.id, revision, text, "sitting-a");
+  }
+  expect(await onDisk(file.id)).toBe("a3\n");
+  expect(await versionsOf()).toEqual([{ text: "first\n", kept: true }]);
+
+  for (const text of ["b1\n", "b2\n"]) {
+    revision = await owner.edit(file.id, revision, text, "sitting-b");
+  }
+  expect(await owner.save(file.id, revision, "plain\n")).toHaveProperty(
+    "status",
+    200,
+  );
+  expect(await versionsOf()).toEqual([
+    { text: "b2\n", kept: false },
+    { text: "a3\n", kept: false },
+    { text: "first\n", kept: true },
+  ]);
+  await expect(verifyCommittedStorageUsage()).resolves.toBeUndefined();
+});
+
+it("adds a version every half hour of a long editor sitting", async () => {
+  const owner = await drive();
+  const file = await owner.place("notes.txt", "first\n");
+  let revision = await owner.edit(
+    file.id,
+    file.storageRevision,
+    "morning\n",
+    "all-day",
+  );
+  revision = await owner.edit(file.id, revision, "noon\n", "all-day");
+  expect(await db.fileVersion.count({ where: { fileId: file.id } })).toBe(1);
+
+  // The sitting's version is from more than half an hour ago.
+  await db.fileVersion.updateMany({
+    where: { fileId: file.id },
+    data: { createdAt: new Date(Date.now() - 31 * 60_000) },
+  });
+  revision = await owner.edit(file.id, revision, "evening\n", "all-day");
+  await owner.edit(file.id, revision, "night\n", "all-day");
+
+  const versions = await db.fileVersion.findMany({
+    where: { fileId: file.id },
+    orderBy: { createdAt: "desc" },
+  });
+  expect(
+    await Promise.all(
+      versions.map(async (version) => [
+        await readFile(getStoragePath(version.storageKey), "utf8"),
+        version.keptUntilDeleted,
+      ]),
+    ),
+  ).toEqual([
+    ["noon\n", false],
+    ["first\n", true],
+  ]);
 });
 
 it("refuses a save over a revision that is no longer current", async () => {

@@ -49,6 +49,8 @@ export type UploadRequestItem = UploadManifestItem & {
   replaceOnly?: boolean;
   /** Stage by copying this stored file on the server instead of reading `file`. */
   copyOf?: string;
+  /** With `replaceOnly`: the browser editor sitting this save comes from. */
+  editSession?: string;
 };
 
 type StagedUploadFile = UploadManifestItem & {

@@ -157,6 +157,15 @@ import {
   LOCKED_LABEL,
 } from "./path-labels";
 
+/** The browser editor sitting a save comes from. */
+type EditorSitting = {
+  id: string;
+  /** This sitting already saved, so its earlier content is a version already. */
+  repeat: boolean;
+  /** The file has no kept original yet. */
+  keepOriginal: boolean;
+};
+
 type CreateFilesServiceOptions = {
   repo?: FilesRepository;
   now?: () => Date;
@@ -586,6 +595,7 @@ const uploadRequestHash = (
   // Only when set, so requests without them hash as before.
   ...(item.ifRevision !== undefined && { ifRevision: item.ifRevision }),
   ...(item.ifFileId !== undefined && { ifFileId: item.ifFileId }),
+  ...(item.editSession !== undefined && { editSession: item.editSession }),
 });
 
 /** At most this many new files commit as one upload_create mutation. */
@@ -593,6 +603,8 @@ const UPLOAD_CREATE_GROUP_LIMIT = 100;
 // Each staged file waits on its own disk flushes; staging several at once
 // lets those flushes overlap.
 const STAGE_AT_ONCE = 8;
+// How long one browser editor sitting saves over a single version.
+const EDITOR_CHECKPOINT_MS = 30 * 60_000;
 const FOLDER_CREATE_GROUP_LIMIT = 100;
 
 /**
@@ -1354,10 +1366,12 @@ export const createFilesService = ({
     file,
     checksum,
     operationId,
+    sitting,
   }: {
     file: StoredFile;
     checksum: string | null | undefined;
     operationId: string;
+    sitting?: EditorSitting;
   }) => {
     // The executor moves and later deletes these bytes only against a
     // checksum, so a version without one could never be purged.
@@ -1385,28 +1399,68 @@ export const createFilesService = ({
         clientModifiedAt: file.clientModifiedAt?.toISOString() ?? null,
         // The date the file list showed as Modified for this content.
         savedAt: (file.clientModifiedAt ?? file.updatedAt).toISOString(),
+        ...(sitting && {
+          editSessionId: sitting.id,
+          keptUntilDeleted: sitting.keepOriginal,
+        }),
       },
     };
     return { id, storageKey, operation };
   };
 
   /**
+   * A browser editor save keeps the content from before its sitting as one
+   * version, and the first such version of a file until someone deletes it.
+   * A long sitting adds a version every half hour, so a late mistake in a tab
+   * left open all day can still be undone past the morning.
+   */
+  const findEditorSitting = async (
+    fileId: string,
+    editSession: string | undefined,
+  ): Promise<EditorSitting | undefined> => {
+    if (!editSession) return undefined;
+    const [newest, kept] = await Promise.all([
+      getPrisma().fileVersion.findFirst({
+        where: { fileId },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { editSessionId: true, createdAt: true },
+      }),
+      getPrisma().fileVersion.findFirst({
+        where: { fileId, keptUntilDeleted: true },
+        select: { id: true },
+      }),
+    ]);
+    return {
+      id: editSession,
+      // The save passed its revision check, so the current content is this
+      // sitting's own last save and the newest version holds what came before.
+      repeat:
+        newest?.editSessionId === editSession &&
+        Date.now() - newest.createdAt.getTime() < EDITOR_CHECKPOINT_MS,
+      keepOriginal: !kept,
+    };
+  };
+
+  /**
    * Where a replace moves the content it takes off a file. New bytes leave the
-   * old ones as a version; identical bytes need no version, so the old copy
-   * goes through a backup that is deleted after the swap.
+   * old ones as a version; identical bytes, or a later save of the same editor
+   * sitting, need no version, so the old copy goes through a backup that is
+   * deleted after the swap.
    */
   const planReplacedContent = ({
     file,
     oldChecksum,
     newChecksum,
     operationId,
+    sitting,
   }: {
     file: StoredFile;
     oldChecksum: string | null | undefined;
     newChecksum: string | null | undefined;
     operationId: string;
+    sitting?: EditorSitting;
   }) => {
-    if (oldChecksum && oldChecksum === newChecksum) {
+    if (oldChecksum && (oldChecksum === newChecksum || sitting?.repeat)) {
       const targetKey = path.posix.join(
         "tmp",
         "backup",
@@ -1432,6 +1486,7 @@ export const createFilesService = ({
       file,
       checksum: oldChecksum,
       operationId,
+      sitting,
     });
     return {
       targetKey: version.storageKey,
@@ -5581,6 +5636,7 @@ export const createFilesService = ({
             savedAt: true,
             createdAt: true,
             storageKey: true,
+            keptUntilDeleted: true,
           },
         }),
         getSystemSettings(),
@@ -5599,6 +5655,7 @@ export const createFilesService = ({
           savedAt: version.savedAt,
           replacedAt: version.createdAt,
           expiresAt: new Date(version.createdAt.getTime() + keepMs),
+          keptUntilDeleted: version.keptUntilDeleted,
           available: present[index]!,
         })),
       };
@@ -6862,6 +6919,9 @@ export const createFilesService = ({
                       oldChecksum,
                       newChecksum: stagedFile.actualChecksum,
                       operationId,
+                      sitting: item.replaceOnly
+                        ? await findEditorSitting(existing.id, item.editSession)
+                        : undefined,
                     });
                     // Kept old bytes still count, so only a same-content
                     // replace frees what the new bytes take.

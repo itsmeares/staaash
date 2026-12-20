@@ -137,6 +137,8 @@ type SampleVersion = {
   replacedAt: string;
   /** False when its bytes are gone from disk, like the server's check. */
   available?: boolean;
+  editSessionId?: string;
+  keptUntilDeleted?: boolean;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -168,6 +170,13 @@ const seedVersions = (state: State) => {
         replacedAt: before(5),
         sizeBytes: 604,
         available: false,
+      },
+      {
+        id: "notes-v0",
+        savedAt: before(20),
+        replacedAt: before(13),
+        sizeBytes: 412,
+        keptUntilDeleted: true,
       },
     ].map((version) => ({ ...version, mimeType: file.mimeType })),
   );

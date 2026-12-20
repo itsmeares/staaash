@@ -273,6 +273,7 @@ export type UploadConflict = {
   conflictStrategy?: "fail" | "safeRename" | "replace";
   ifFileId?: string;
   ifRevision?: number;
+  editSession?: string;
 };
 export const siblingsOf = (state: State, parentId: string) =>
   [
@@ -291,6 +292,15 @@ export function nameConflicts(state: State, folderId: string, names: string[]) {
     ];
   });
 }
+/** Like the server: one editor sitting saves over one version per half hour. */
+const sittingCovers = (
+  editSession: string | undefined,
+  newest: { editSessionId?: string; replacedAt: string } | undefined,
+  now: string,
+) => {
+  if (!editSession || newest?.editSessionId !== editSession) return false;
+  return Date.parse(now) - Date.parse(newest.replacedAt) < 30 * 60_000;
+};
 /** Like the server: the replaced content becomes an older version. */
 function replaceFile(
   state: State,
@@ -312,16 +322,24 @@ function replaceFile(
       { parentId: existing.folderId ?? null },
     );
   const now = changedAt(state);
-  state.versions.set(existing.id, [
-    {
-      id: crypto.randomUUID(),
-      mimeType: existing.mimeType,
-      sizeBytes: existing.sizeBytes,
-      savedAt: existing.clientModifiedAt ?? existing.updatedAt,
-      replacedAt: now,
-    },
-    ...(state.versions.get(existing.id) ?? []),
-  ]);
+  const versions = state.versions.get(existing.id) ?? [];
+  // Like the server: the first version of a sitting is kept.
+  const { editSession } = conflict;
+  if (!sittingCovers(editSession, versions[0], now))
+    state.versions.set(existing.id, [
+      {
+        id: crypto.randomUUID(),
+        mimeType: existing.mimeType,
+        sizeBytes: existing.sizeBytes,
+        savedAt: existing.clientModifiedAt ?? existing.updatedAt,
+        replacedAt: now,
+        ...(editSession && {
+          editSessionId: editSession,
+          keptUntilDeleted: !versions.some((item) => item.keptUntilDeleted),
+        }),
+      },
+      ...versions,
+    ]);
   existing.mimeType = mimeType;
   existing.viewerKind = resolveViewerKind(mimeType, existing.name);
   existing.sizeBytes = bytes.byteLength;
@@ -337,6 +355,7 @@ export function saveContent(
   file: File,
   bytes: Uint8Array<ArrayBuffer>,
   ifRevision: number,
+  editSession?: string,
 ) {
   if (isDeleted(state, file)) throw new PreviewError(404, "File is in Trash.");
   assertLockedOpen(state, file);
@@ -344,6 +363,7 @@ export function saveContent(
   return replaceFile(state, file, file.mimeType, bytes, {
     ifFileId: file.id,
     ifRevision,
+    editSession,
   });
 }
 export function addFile(
