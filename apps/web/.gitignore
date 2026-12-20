@@ -1,2 +1,4 @@
 .vitest/
 .tmp/
+# Built by `pnpm office:prepare`
+office-editor/

@@ -26,6 +26,8 @@
     // The Linux installer workflow runs this with the packaged executable.
     "apps/desktop/scripts/check-linux.cjs",
     ".agents/skills/verify-staaash/drive-folder.mjs",
+    // The image build and `pnpm office:prepare` run this by path.
+    "scripts/office-editor/prepare.mjs",
   ],
   "dynamicallyLoaded": [
     "apps/web/vitest.postgres.global.ts",
@@ -37,7 +39,13 @@
     "apps/web/system/**",
     "apps/web/brand/**",
     "!.agents/**",
+    // Bundled by prepare.mjs against the pinned editor source, where its
+    // imports resolve.
+    "scripts/office-editor/frame.js",
+    "scripts/office-editor/stubs.cjs",
   ],
+  // The office editor frame imports it; see the ignore above.
+  "ignoreDependencies": ["ranuts"],
   // zsyncmake comes with the Linux installer workflow; gdbus with Linux desktops.
   "ignoreBinaries": ["zsyncmake", "gdbus"],
   // packages/ui components are a vendored component kit: its full API is kept even when
