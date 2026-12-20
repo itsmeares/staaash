@@ -1058,14 +1058,15 @@ function DownloadButton({
   editor: ReturnType<typeof useOfficeEditor>;
   href: string;
 }) {
-  const unsaved =
-    !editor.readOnly &&
-    ["edited", "saving", "failed"].includes(editor.status.kind);
   return (
     <Button
-      {...(unsaved
-        ? { onClick: () => void editor.downloadEdits() }
-        : { render: <a href={appPath(href)} /> })}
+      render={<a href={appPath(href)} />}
+      onClick={(event) => {
+        // Decided at the click: an open spreadsheet cell changes no status.
+        if (!editor.unsaved()) return;
+        event.preventDefault();
+        void editor.downloadEdits();
+      }}
       size="sm"
       variant="ghost"
     >
