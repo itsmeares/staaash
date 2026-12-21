@@ -25,7 +25,7 @@ export class StorageMutationConflictError extends Error {
           ? "The durable storage mutation is being recovered."
           : code === "STORAGE_RECOVERY_REQUIRED"
             ? "The durable storage mutation requires operator recovery."
-            : "Idempotency key was reused with a different request.",
+            : "Idempotency key was already used by an earlier request.",
     );
     this.name = "StorageMutationConflictError";
     this.code = code;

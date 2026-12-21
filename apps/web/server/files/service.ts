@@ -123,6 +123,7 @@ import type {
   StorageMutationStepInput,
 } from "@staaash/db/storage-mutations";
 import {
+  assertStorageKeysUnused,
   buildStorageMutationChildRequestHashPayload,
   findStorageMutation,
   recordStorageMutationParentChild,
@@ -1226,6 +1227,7 @@ export const createFilesService = ({
   /**
    * Finds earlier attempts of these uploads: a replacement or a single
    * upload by its key, a file of a group by the file id its key names.
+   * Refuses an upload that finished so long ago that its record is deleted.
    */
   const findUploadReplays = async (
     ownerUserId: string,
@@ -1257,12 +1259,18 @@ export const createFilesService = ({
         select: { entityId: true, mutation: { select: priorSelect } },
       }),
     ]);
-    return (idempotencyKey: string) =>
+    const findPrior = (idempotencyKey: string) =>
       byKey.find((prior) => prior.idempotencyKey === idempotencyKey) ??
       byFile.find(
         (entity) =>
           entity.entityId === uploadCreateFileId(ownerUserId, idempotencyKey),
       )?.mutation;
+    await assertStorageKeysUnused(
+      idempotencyKeys
+        .filter((key) => !findPrior(key))
+        .flatMap((key) => [key, uploadCreateFileId(ownerUserId, key)]),
+    );
+    return findPrior;
   };
 
   // What an earlier attempt answered for this file: its entry in a group's

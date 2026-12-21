@@ -1,9 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vite-plus/test";
+import { mkdir, readdir } from "node:fs/promises";
+import { beforeAll, expect, it } from "vite-plus/test";
 import { getPrisma, Prisma } from "@staaash/db/client";
-import { pruneSucceededStorageMutationResults } from "@staaash/db/storage-mutations";
+import {
+  prepareStorageMutation,
+  pruneFinishedStorageMutations,
+  pruneSucceededStorageMutationResults,
+} from "@staaash/db/storage-mutations";
+import { pruneOldRecords } from "../../worker/src/handlers/staging-cleanup.js";
+import { clearTrash } from "./files/clear-trash";
+import { createFilesService } from "./files/service";
+import { getStoragePath } from "./storage";
 
 const db = getPrisma();
+const service = createFilesService();
 const cutoff = new Date("2020-01-01T00:00:00.000Z");
 const longAgo = new Date("2019-06-01T00:00:00.000Z");
 
@@ -60,4 +70,222 @@ it("clears each old result once and leaves results that are still needed", async
 
   expect(await pruneSucceededStorageMutationResults(cutoff)).toBe(0);
   expect(await rowState(old.id)).toEqual(oldState);
+});
+
+beforeAll(async () => {
+  await db.instance.upsert({
+    where: { id: "singleton" },
+    create: {
+      id: "singleton",
+      name: "Test drive",
+      authSecret: "test-only",
+      storageProtocolVersion: 2,
+    },
+    update: { storageProtocolVersion: 2 },
+  });
+});
+
+const drive = async () => {
+  const id = randomUUID();
+  await db.user.create({
+    data: { id, email: `${id}@retention.test`, storageId: id },
+  });
+  const root = await db.folder.create({
+    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
+  });
+  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
+  const actor = { actorUserId: id, actorRole: "member" as const };
+  return {
+    id,
+    actor,
+    upload: (
+      files: Record<string, string>,
+      conflictStrategy: "fail" | "replace" = "fail",
+      text = "first",
+    ) =>
+      service.uploadFiles({
+        ...actor,
+        folderId: root.id,
+        items: Object.entries(files).map(([name, idempotencyKey]) => ({
+          clientKey: name,
+          originalName: name,
+          conflictStrategy,
+          idempotencyKey,
+          file: new File([text], name, { type: "text/plain" }),
+        })),
+      }),
+  };
+};
+
+/** Everything a person could see change: the rows, the disk, and the journal. */
+const everything = async (ownerUserId: string) => ({
+  files: await db.file.findMany({
+    where: { ownerUserId },
+    orderBy: { id: "asc" },
+  }),
+  versions: await db.fileVersion.count({ where: { ownerUserId } }),
+  journal: await db.storageMutation.count({ where: { ownerUserId } }),
+  disk: (
+    await readdir(getStoragePath(`files/${ownerUserId}`), { recursive: true })
+  ).sort(),
+  staged: (await readdir(getStoragePath("tmp"), { recursive: true })).sort(),
+});
+
+const deleteRecords = async (ownerUserId: string) => {
+  await db.storageMutation.updateMany({
+    where: { ownerUserId },
+    data: { completedAt: longAgo },
+  });
+  await pruneFinishedStorageMutations();
+  expect(await db.storageMutation.count({ where: { ownerUserId } })).toBe(0);
+};
+
+const alreadyUsed = { code: "STORAGE_IDEMPOTENCY_KEY_REUSED", status: 409 };
+
+it("refuses a late repeat of Empty trash instead of deleting newer trash", async () => {
+  const { id, actor, upload } = await drive();
+  const { uploadedFiles } = await upload({
+    "old.txt": randomUUID(),
+    "new.txt": randomUUID(),
+  });
+  const key = randomUUID();
+  await service.trashFile({ ...actor, fileId: uploadedFiles[0]!.id });
+  await clearTrash(actor, key);
+  await service.trashFile({ ...actor, fileId: uploadedFiles[1]!.id });
+  await deleteRecords(id);
+
+  const before = await everything(id);
+  expect(before.files.map((file) => file.originalName)).toEqual(["new.txt"]);
+  await expect(clearTrash(actor, key)).rejects.toMatchObject(alreadyUsed);
+  expect(await everything(id)).toEqual(before);
+});
+
+it("refuses a late repeat of a rename", async () => {
+  const { id, actor, upload } = await drive();
+  const { uploadedFiles } = await upload({ "a.txt": randomUUID() });
+  const rename = (name: string, idempotencyKey: string) =>
+    service.renameFile({
+      ...actor,
+      fileId: uploadedFiles[0]!.id,
+      name,
+      idempotencyKey,
+    });
+  const key = randomUUID();
+  await rename("b.txt", key);
+  await rename("c.txt", randomUUID());
+  await deleteRecords(id);
+
+  const before = await everything(id);
+  await expect(rename("b.txt", key)).rejects.toMatchObject(alreadyUsed);
+  expect(await everything(id)).toEqual(before);
+});
+
+it("refuses a late repeat of any file from a group upload", async () => {
+  const { id, actor, upload } = await drive();
+  const keys = { "a.txt": randomUUID(), "b.txt": randomUUID() };
+  const { uploadedFiles } = await upload(keys);
+  // Both files share one record, under the first file's key.
+  expect(await db.storageMutation.count({ where: { ownerUserId: id } })).toBe(
+    1,
+  );
+  await upload({ "b.txt": randomUUID() }, "replace", "newer");
+  await deleteRecords(id);
+
+  const before = await everything(id);
+  const second = { "b.txt": keys["b.txt"] };
+  await expect(upload(second, "replace")).rejects.toMatchObject(alreadyUsed);
+  await expect(
+    upload({ "c.txt": randomUUID(), ...keys }),
+  ).rejects.toMatchObject(alreadyUsed);
+  expect(await everything(id)).toEqual(before);
+
+  const fileId = uploadedFiles[1]!.id;
+  await service.trashFile({ ...actor, fileId });
+  await service.deleteFile({ ...actor, fileId });
+  await expect(upload(second)).rejects.toMatchObject(alreadyUsed);
+  expect(await db.file.count({ where: { id: fileId } })).toBe(0);
+});
+
+it("keeps every record something may still read, and lets an old job run again", async () => {
+  const { id: ownerUserId } = await drive();
+  const old = async (
+    name: string,
+    data: Partial<Prisma.StorageMutationUncheckedCreateInput> = {},
+  ) =>
+    createMutation(ownerUserId, {
+      id: `${name}:${ownerUserId}`,
+      idempotencyKey: `${name}:${ownerUserId}`,
+      kind: "file_move",
+      createdAt: longAgo,
+      ...data,
+    });
+  const open = { status: "recovery_required", completedAt: null };
+  const childOf = (name: string) => ({ parentId: `${name}:${ownerUserId}` });
+
+  await old("finished");
+  await old("undone", { status: "aborted", idempotencyKey: null });
+  await old("batch", { kind: "batch_move" });
+  await old("batch-child", childOf("batch"));
+  await old("job", { kind: "trash_retention" });
+  await old("purge-before-run", {
+    kind: "file_purge",
+    completedAt: new Date("2018-01-01"),
+  });
+
+  await old("recent", { completedAt: new Date() });
+  await old("stopped", open);
+  await old("reviewed", { reviewedAt: longAgo });
+  await old("review-notes", { reviewJson: {} });
+  await old("review-keep", { kind: "storage_review_keep" });
+  await old("user-storage-provision");
+  await old("open-batch", { kind: "batch_move", ...open });
+  await old("open-batch-child", childOf("open-batch"));
+  await old("open-trash-run", { kind: "clear_trash", ...open });
+  await old("purge-since-run", { kind: "file_purge" });
+  await old("linked");
+  await db.uploadSession.create({
+    data: {
+      ownerUserId,
+      originalName: "a.txt",
+      mimeType: "text/plain",
+      totalSizeBytes: 5n,
+      tmpPath: `tmp/${ownerUserId}`,
+      conflictStrategy: "fail",
+      status: "committing",
+      expiresAt: longAgo,
+      storageMutationId: `linked:${ownerUserId}`,
+    },
+  });
+
+  await pruneOldRecords();
+
+  const left = await db.storageMutation.findMany({ where: { ownerUserId } });
+  expect(left.map((row) => row.id.split(":")[0]).sort()).toEqual([
+    "linked",
+    "open-batch",
+    "open-batch-child",
+    "open-trash-run",
+    "purge-since-run",
+    "recent",
+    "review-keep",
+    "review-notes",
+    "reviewed",
+    "stopped",
+    "user-storage-provision",
+  ]);
+
+  const again = (name: string, kind: "file_move" | "trash_retention") =>
+    prepareStorageMutation({
+      id: randomUUID(),
+      kind,
+      ownerUserId,
+      idempotencyKey: `${name}:${ownerUserId}`,
+      intentJson: {},
+      steps: [],
+      resourceKeys: [],
+    });
+  await expect(again("finished", "file_move")).rejects.toMatchObject(
+    alreadyUsed,
+  );
+  expect((await again("job", "trash_retention")).replayed).toBe(false);
 });
