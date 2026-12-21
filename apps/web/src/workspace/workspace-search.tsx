@@ -12,6 +12,7 @@ import {
 import { Button } from "@staaash/ui/components/button";
 import { Kbd } from "@staaash/ui/components/kbd";
 import { cn } from "@staaash/ui/utils";
+import { currentKeyLabel, currentShortcutText } from "@/lib/platform";
 
 type Result = {
   id: string;
@@ -460,7 +461,7 @@ export function WorkspaceSearch() {
               </ul>
               <div className="flex items-center gap-3 border-t border-border px-3 py-2 text-label text-muted-foreground">
                 <span className="flex items-center gap-1.5 max-sm:hidden">
-                  <Kbd>↵</Kbd> Open
+                  <Kbd>{currentKeyLabel("↵")}</Kbd> Open
                 </span>
                 <span className="flex items-center gap-1.5 max-sm:hidden">
                   <Kbd>↑↓</Kbd> Move
@@ -472,7 +473,9 @@ export function WorkspaceSearch() {
                   onClick={seeAll}
                 >
                   See all {total} result{total === 1 ? "" : "s"}
-                  <Kbd className="max-sm:hidden">⇧↵</Kbd>
+                  <Kbd className="max-sm:hidden">
+                    {currentShortcutText("⇧↵")}
+                  </Kbd>
                 </button>
               </div>
             </>

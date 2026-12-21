@@ -9,6 +9,8 @@ import {
 } from "@staaash/ui/components/dialog";
 import { Kbd } from "@staaash/ui/components/kbd";
 
+import { currentKeyLabel } from "@/lib/platform";
+
 /** Opens the shortcuts dialog from anywhere, such as the profile menu. */
 export const openShortcuts = () =>
   window.dispatchEvent(new Event("staaash:shortcuts"));
@@ -104,7 +106,7 @@ export function ShortcutsDialog() {
                   <span className="text-body">{row.action}</span>
                   <span className="flex items-center gap-1">
                     {row.keys.map((key) => (
-                      <Kbd key={key}>{key}</Kbd>
+                      <Kbd key={key}>{currentKeyLabel(key)}</Kbd>
                     ))}
                     {row.hint ? (
                       <span className="text-label text-muted-foreground">
