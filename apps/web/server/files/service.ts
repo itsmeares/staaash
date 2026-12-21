@@ -1181,7 +1181,9 @@ export const createFilesService = ({
         typeof file.deletedAt === "string" ? new Date(file.deletedAt) : null,
       createdAt: new Date(String(file.createdAt)),
       updatedAt: new Date(String(file.updatedAt)),
-      modifiedAt: new Date(String(file.modifiedAt ?? file.updatedAt)),
+      modifiedAt: new Date(
+        String(file.modifiedAt ?? file.clientModifiedAt ?? file.updatedAt),
+      ),
       storageMutation: null,
     };
   };

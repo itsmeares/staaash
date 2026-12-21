@@ -541,6 +541,7 @@ function seedDrive(state: State, user: User) {
   if (state.scenario === "recovered" && user.id === "member") {
     state.folders.push({
       ...folder("recovered", "Photos (recovered, 2026-11-25 14-09)", root.id),
+      updatedAt: "2026-11-25T14:20:00.000Z",
       modifiedAt: "2026-11-25T14:20:00.000Z",
     });
   }

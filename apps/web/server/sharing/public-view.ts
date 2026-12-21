@@ -34,6 +34,8 @@ export const toPublicFile = ({
   // Already public as the content ETag; it keeps a replaced file's address new.
   storageRevision,
   modifiedAt,
+  // A share page left open from before the update still reads this name.
+  updatedAt: modifiedAt,
 });
 
 /** The owner's title, or the folder's name. Never the owner's own name. */
@@ -78,6 +80,7 @@ export const toPublicShareView = (resolution: PublicShareResolution) => {
         id,
         name,
         modifiedAt,
+        updatedAt: modifiedAt,
       })),
       files: listing.files.map(toPublicFile),
     },

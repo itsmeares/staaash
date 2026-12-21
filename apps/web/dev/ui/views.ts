@@ -185,7 +185,7 @@ export function filesView(
   );
   const items = [...folders, ...files];
   const page = windowItems(
-    items.map((item) => recentItem(state, item)),
+    items.map((item) => ({ ...recentItem(state, item), at: item.modifiedAt })),
     query,
     all,
     true,

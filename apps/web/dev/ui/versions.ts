@@ -66,7 +66,9 @@ export function mountVersions(app: Hono<PreviewEnv>) {
       ),
     ]);
     file.sizeBytes = version.sizeBytes;
+    file.updatedAt = now;
     file.clientModifiedAt = now;
+    file.modifiedAt = now;
     file.storageRevision = (file.storageRevision ?? 0) + 1;
     return c.json({ file });
   });
