@@ -41,7 +41,6 @@ import {
 const defaults = {
   instanceName: "Sample Drive",
   sessionMaxAgeDays: 30,
-  shareMaxAgeDays: 30,
   maxUploadBytes: 10737418240n,
   uploadTimeoutMinutes: 60,
   uploadStagingRetentionHours: 2,
@@ -77,7 +76,6 @@ const form = () => {
 };
 const integerFields = [
   "sessionMaxAgeDays",
-  "shareMaxAgeDays",
   "uploadTimeoutMinutes",
   "uploadStagingRetentionHours",
   "workerHeartbeatMaxAgeSeconds",

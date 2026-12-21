@@ -66,7 +66,6 @@ model Instance {
 model SystemSettings {
   id                                 String   @id @default("singleton")
   sessionMaxAgeDays                  Int      @default(30)
-  shareMaxAgeDays                    Int      @default(30)
   maxUploadBytes                     BigInt   @default(10737418240)
   uploadTimeoutMinutes               Int      @default(60)
   uploadStagingRetentionHours        Int      @default(2)

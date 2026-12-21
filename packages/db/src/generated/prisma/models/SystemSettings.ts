@@ -28,7 +28,6 @@ export type AggregateSystemSettings = {
 
 export type SystemSettingsAvgAggregateOutputType = {
   sessionMaxAgeDays: number | null
-  shareMaxAgeDays: number | null
   maxUploadBytes: number | null
   uploadTimeoutMinutes: number | null
   uploadStagingRetentionHours: number | null
@@ -46,7 +45,6 @@ export type SystemSettingsAvgAggregateOutputType = {
 
 export type SystemSettingsSumAggregateOutputType = {
   sessionMaxAgeDays: number | null
-  shareMaxAgeDays: number | null
   maxUploadBytes: bigint | null
   uploadTimeoutMinutes: number | null
   uploadStagingRetentionHours: number | null
@@ -65,7 +63,6 @@ export type SystemSettingsSumAggregateOutputType = {
 export type SystemSettingsMinAggregateOutputType = {
   id: string | null
   sessionMaxAgeDays: number | null
-  shareMaxAgeDays: number | null
   maxUploadBytes: bigint | null
   uploadTimeoutMinutes: number | null
   uploadStagingRetentionHours: number | null
@@ -97,7 +94,6 @@ export type SystemSettingsMinAggregateOutputType = {
 export type SystemSettingsMaxAggregateOutputType = {
   id: string | null
   sessionMaxAgeDays: number | null
-  shareMaxAgeDays: number | null
   maxUploadBytes: bigint | null
   uploadTimeoutMinutes: number | null
   uploadStagingRetentionHours: number | null
@@ -129,7 +125,6 @@ export type SystemSettingsMaxAggregateOutputType = {
 export type SystemSettingsCountAggregateOutputType = {
   id: number
   sessionMaxAgeDays: number
-  shareMaxAgeDays: number
   maxUploadBytes: number
   uploadTimeoutMinutes: number
   uploadStagingRetentionHours: number
@@ -163,7 +158,6 @@ export type SystemSettingsCountAggregateOutputType = {
 
 export type SystemSettingsAvgAggregateInputType = {
   sessionMaxAgeDays?: true
-  shareMaxAgeDays?: true
   maxUploadBytes?: true
   uploadTimeoutMinutes?: true
   uploadStagingRetentionHours?: true
@@ -181,7 +175,6 @@ export type SystemSettingsAvgAggregateInputType = {
 
 export type SystemSettingsSumAggregateInputType = {
   sessionMaxAgeDays?: true
-  shareMaxAgeDays?: true
   maxUploadBytes?: true
   uploadTimeoutMinutes?: true
   uploadStagingRetentionHours?: true
@@ -200,7 +193,6 @@ export type SystemSettingsSumAggregateInputType = {
 export type SystemSettingsMinAggregateInputType = {
   id?: true
   sessionMaxAgeDays?: true
-  shareMaxAgeDays?: true
   maxUploadBytes?: true
   uploadTimeoutMinutes?: true
   uploadStagingRetentionHours?: true
@@ -232,7 +224,6 @@ export type SystemSettingsMinAggregateInputType = {
 export type SystemSettingsMaxAggregateInputType = {
   id?: true
   sessionMaxAgeDays?: true
-  shareMaxAgeDays?: true
   maxUploadBytes?: true
   uploadTimeoutMinutes?: true
   uploadStagingRetentionHours?: true
@@ -264,7 +255,6 @@ export type SystemSettingsMaxAggregateInputType = {
 export type SystemSettingsCountAggregateInputType = {
   id?: true
   sessionMaxAgeDays?: true
-  shareMaxAgeDays?: true
   maxUploadBytes?: true
   uploadTimeoutMinutes?: true
   uploadStagingRetentionHours?: true
@@ -384,7 +374,6 @@ export type SystemSettingsGroupByArgs<ExtArgs extends runtime.Types.Extensions.I
 export type SystemSettingsGroupByOutputType = {
   id: string
   sessionMaxAgeDays: number
-  shareMaxAgeDays: number
   maxUploadBytes: bigint
   uploadTimeoutMinutes: number
   uploadStagingRetentionHours: number
@@ -440,7 +429,6 @@ export type SystemSettingsWhereInput = {
   NOT?: Prisma.SystemSettingsWhereInput | Prisma.SystemSettingsWhereInput[]
   id?: Prisma.StringFilter<"SystemSettings"> | string
   sessionMaxAgeDays?: Prisma.IntFilter<"SystemSettings"> | number
-  shareMaxAgeDays?: Prisma.IntFilter<"SystemSettings"> | number
   maxUploadBytes?: Prisma.BigIntFilter<"SystemSettings"> | bigint | number
   uploadTimeoutMinutes?: Prisma.IntFilter<"SystemSettings"> | number
   uploadStagingRetentionHours?: Prisma.IntFilter<"SystemSettings"> | number
@@ -473,7 +461,6 @@ export type SystemSettingsWhereInput = {
 export type SystemSettingsOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   sessionMaxAgeDays?: Prisma.SortOrder
-  shareMaxAgeDays?: Prisma.SortOrder
   maxUploadBytes?: Prisma.SortOrder
   uploadTimeoutMinutes?: Prisma.SortOrder
   uploadStagingRetentionHours?: Prisma.SortOrder
@@ -509,7 +496,6 @@ export type SystemSettingsWhereUniqueInput = Prisma.AtLeast<{
   OR?: Prisma.SystemSettingsWhereInput[]
   NOT?: Prisma.SystemSettingsWhereInput | Prisma.SystemSettingsWhereInput[]
   sessionMaxAgeDays?: Prisma.IntFilter<"SystemSettings"> | number
-  shareMaxAgeDays?: Prisma.IntFilter<"SystemSettings"> | number
   maxUploadBytes?: Prisma.BigIntFilter<"SystemSettings"> | bigint | number
   uploadTimeoutMinutes?: Prisma.IntFilter<"SystemSettings"> | number
   uploadStagingRetentionHours?: Prisma.IntFilter<"SystemSettings"> | number
@@ -542,7 +528,6 @@ export type SystemSettingsWhereUniqueInput = Prisma.AtLeast<{
 export type SystemSettingsOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   sessionMaxAgeDays?: Prisma.SortOrder
-  shareMaxAgeDays?: Prisma.SortOrder
   maxUploadBytes?: Prisma.SortOrder
   uploadTimeoutMinutes?: Prisma.SortOrder
   uploadStagingRetentionHours?: Prisma.SortOrder
@@ -583,7 +568,6 @@ export type SystemSettingsScalarWhereWithAggregatesInput = {
   NOT?: Prisma.SystemSettingsScalarWhereWithAggregatesInput | Prisma.SystemSettingsScalarWhereWithAggregatesInput[]
   id?: Prisma.StringWithAggregatesFilter<"SystemSettings"> | string
   sessionMaxAgeDays?: Prisma.IntWithAggregatesFilter<"SystemSettings"> | number
-  shareMaxAgeDays?: Prisma.IntWithAggregatesFilter<"SystemSettings"> | number
   maxUploadBytes?: Prisma.BigIntWithAggregatesFilter<"SystemSettings"> | bigint | number
   uploadTimeoutMinutes?: Prisma.IntWithAggregatesFilter<"SystemSettings"> | number
   uploadStagingRetentionHours?: Prisma.IntWithAggregatesFilter<"SystemSettings"> | number
@@ -616,7 +600,6 @@ export type SystemSettingsScalarWhereWithAggregatesInput = {
 export type SystemSettingsCreateInput = {
   id?: string
   sessionMaxAgeDays?: number
-  shareMaxAgeDays?: number
   maxUploadBytes?: bigint | number
   uploadTimeoutMinutes?: number
   uploadStagingRetentionHours?: number
@@ -649,7 +632,6 @@ export type SystemSettingsCreateInput = {
 export type SystemSettingsUncheckedCreateInput = {
   id?: string
   sessionMaxAgeDays?: number
-  shareMaxAgeDays?: number
   maxUploadBytes?: bigint | number
   uploadTimeoutMinutes?: number
   uploadStagingRetentionHours?: number
@@ -682,7 +664,6 @@ export type SystemSettingsUncheckedCreateInput = {
 export type SystemSettingsUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sessionMaxAgeDays?: Prisma.IntFieldUpdateOperationsInput | number
-  shareMaxAgeDays?: Prisma.IntFieldUpdateOperationsInput | number
   maxUploadBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   uploadTimeoutMinutes?: Prisma.IntFieldUpdateOperationsInput | number
   uploadStagingRetentionHours?: Prisma.IntFieldUpdateOperationsInput | number
@@ -715,7 +696,6 @@ export type SystemSettingsUpdateInput = {
 export type SystemSettingsUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sessionMaxAgeDays?: Prisma.IntFieldUpdateOperationsInput | number
-  shareMaxAgeDays?: Prisma.IntFieldUpdateOperationsInput | number
   maxUploadBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   uploadTimeoutMinutes?: Prisma.IntFieldUpdateOperationsInput | number
   uploadStagingRetentionHours?: Prisma.IntFieldUpdateOperationsInput | number
@@ -748,7 +728,6 @@ export type SystemSettingsUncheckedUpdateInput = {
 export type SystemSettingsCreateManyInput = {
   id?: string
   sessionMaxAgeDays?: number
-  shareMaxAgeDays?: number
   maxUploadBytes?: bigint | number
   uploadTimeoutMinutes?: number
   uploadStagingRetentionHours?: number
@@ -781,7 +760,6 @@ export type SystemSettingsCreateManyInput = {
 export type SystemSettingsUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sessionMaxAgeDays?: Prisma.IntFieldUpdateOperationsInput | number
-  shareMaxAgeDays?: Prisma.IntFieldUpdateOperationsInput | number
   maxUploadBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   uploadTimeoutMinutes?: Prisma.IntFieldUpdateOperationsInput | number
   uploadStagingRetentionHours?: Prisma.IntFieldUpdateOperationsInput | number
@@ -814,7 +792,6 @@ export type SystemSettingsUpdateManyMutationInput = {
 export type SystemSettingsUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sessionMaxAgeDays?: Prisma.IntFieldUpdateOperationsInput | number
-  shareMaxAgeDays?: Prisma.IntFieldUpdateOperationsInput | number
   maxUploadBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   uploadTimeoutMinutes?: Prisma.IntFieldUpdateOperationsInput | number
   uploadStagingRetentionHours?: Prisma.IntFieldUpdateOperationsInput | number
@@ -855,7 +832,6 @@ export type StringNullableListFilter<$PrismaModel = never> = {
 export type SystemSettingsCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   sessionMaxAgeDays?: Prisma.SortOrder
-  shareMaxAgeDays?: Prisma.SortOrder
   maxUploadBytes?: Prisma.SortOrder
   uploadTimeoutMinutes?: Prisma.SortOrder
   uploadStagingRetentionHours?: Prisma.SortOrder
@@ -887,7 +863,6 @@ export type SystemSettingsCountOrderByAggregateInput = {
 
 export type SystemSettingsAvgOrderByAggregateInput = {
   sessionMaxAgeDays?: Prisma.SortOrder
-  shareMaxAgeDays?: Prisma.SortOrder
   maxUploadBytes?: Prisma.SortOrder
   uploadTimeoutMinutes?: Prisma.SortOrder
   uploadStagingRetentionHours?: Prisma.SortOrder
@@ -906,7 +881,6 @@ export type SystemSettingsAvgOrderByAggregateInput = {
 export type SystemSettingsMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   sessionMaxAgeDays?: Prisma.SortOrder
-  shareMaxAgeDays?: Prisma.SortOrder
   maxUploadBytes?: Prisma.SortOrder
   uploadTimeoutMinutes?: Prisma.SortOrder
   uploadStagingRetentionHours?: Prisma.SortOrder
@@ -938,7 +912,6 @@ export type SystemSettingsMaxOrderByAggregateInput = {
 export type SystemSettingsMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   sessionMaxAgeDays?: Prisma.SortOrder
-  shareMaxAgeDays?: Prisma.SortOrder
   maxUploadBytes?: Prisma.SortOrder
   uploadTimeoutMinutes?: Prisma.SortOrder
   uploadStagingRetentionHours?: Prisma.SortOrder
@@ -969,7 +942,6 @@ export type SystemSettingsMinOrderByAggregateInput = {
 
 export type SystemSettingsSumOrderByAggregateInput = {
   sessionMaxAgeDays?: Prisma.SortOrder
-  shareMaxAgeDays?: Prisma.SortOrder
   maxUploadBytes?: Prisma.SortOrder
   uploadTimeoutMinutes?: Prisma.SortOrder
   uploadStagingRetentionHours?: Prisma.SortOrder
@@ -1011,7 +983,6 @@ export type SystemSettingsUpdateocrLanguagesInput = {
 export type SystemSettingsSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   sessionMaxAgeDays?: boolean
-  shareMaxAgeDays?: boolean
   maxUploadBytes?: boolean
   uploadTimeoutMinutes?: boolean
   uploadStagingRetentionHours?: boolean
@@ -1044,7 +1015,6 @@ export type SystemSettingsSelect<ExtArgs extends runtime.Types.Extensions.Intern
 export type SystemSettingsSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   sessionMaxAgeDays?: boolean
-  shareMaxAgeDays?: boolean
   maxUploadBytes?: boolean
   uploadTimeoutMinutes?: boolean
   uploadStagingRetentionHours?: boolean
@@ -1077,7 +1047,6 @@ export type SystemSettingsSelectCreateManyAndReturn<ExtArgs extends runtime.Type
 export type SystemSettingsSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   sessionMaxAgeDays?: boolean
-  shareMaxAgeDays?: boolean
   maxUploadBytes?: boolean
   uploadTimeoutMinutes?: boolean
   uploadStagingRetentionHours?: boolean
@@ -1110,7 +1079,6 @@ export type SystemSettingsSelectUpdateManyAndReturn<ExtArgs extends runtime.Type
 export type SystemSettingsSelectScalar = {
   id?: boolean
   sessionMaxAgeDays?: boolean
-  shareMaxAgeDays?: boolean
   maxUploadBytes?: boolean
   uploadTimeoutMinutes?: boolean
   uploadStagingRetentionHours?: boolean
@@ -1140,7 +1108,7 @@ export type SystemSettingsSelectScalar = {
   updatedAt?: boolean
 }
 
-export type SystemSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sessionMaxAgeDays" | "shareMaxAgeDays" | "maxUploadBytes" | "uploadTimeoutMinutes" | "uploadStagingRetentionHours" | "resumableMaxReservedBytesPerUser" | "resumableMaxReservedBytesInstance" | "workerHeartbeatMaxAgeSeconds" | "updateCheckEnabled" | "updateChannel" | "updateCheckRepository" | "timeZone" | "maintenanceRunTime" | "mediaThumbnailsEnabled" | "mediaPreviewEnabled" | "mediaPreviewGenerateOnUpload" | "mediaPreviewGenerateOnFirstView" | "mediaPreviewGenerateOnShare" | "mediaPreviewThresholdBytes" | "mediaPreviewRetentionDays" | "mediaPreviewMaxHeight" | "zipArchiveRetentionDays" | "mediaPreviewCrf" | "ocrMode" | "ocrLanguages" | "fileVersionRetentionDays" | "trashRetentionDays" | "createdAt" | "updatedAt", ExtArgs["result"]["systemSettings"]>
+export type SystemSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sessionMaxAgeDays" | "maxUploadBytes" | "uploadTimeoutMinutes" | "uploadStagingRetentionHours" | "resumableMaxReservedBytesPerUser" | "resumableMaxReservedBytesInstance" | "workerHeartbeatMaxAgeSeconds" | "updateCheckEnabled" | "updateChannel" | "updateCheckRepository" | "timeZone" | "maintenanceRunTime" | "mediaThumbnailsEnabled" | "mediaPreviewEnabled" | "mediaPreviewGenerateOnUpload" | "mediaPreviewGenerateOnFirstView" | "mediaPreviewGenerateOnShare" | "mediaPreviewThresholdBytes" | "mediaPreviewRetentionDays" | "mediaPreviewMaxHeight" | "zipArchiveRetentionDays" | "mediaPreviewCrf" | "ocrMode" | "ocrLanguages" | "fileVersionRetentionDays" | "trashRetentionDays" | "createdAt" | "updatedAt", ExtArgs["result"]["systemSettings"]>
 
 export type $SystemSettingsPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "SystemSettings"
@@ -1148,7 +1116,6 @@ export type $SystemSettingsPayload<ExtArgs extends runtime.Types.Extensions.Inte
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
     sessionMaxAgeDays: number
-    shareMaxAgeDays: number
     maxUploadBytes: bigint
     uploadTimeoutMinutes: number
     uploadStagingRetentionHours: number
@@ -1619,7 +1586,6 @@ export interface Prisma__SystemSettingsClient<T, Null = never, ExtArgs extends r
 export interface SystemSettingsFieldRefs {
   readonly id: Prisma.FieldRef<"SystemSettings", 'String'>
   readonly sessionMaxAgeDays: Prisma.FieldRef<"SystemSettings", 'Int'>
-  readonly shareMaxAgeDays: Prisma.FieldRef<"SystemSettings", 'Int'>
   readonly maxUploadBytes: Prisma.FieldRef<"SystemSettings", 'BigInt'>
   readonly uploadTimeoutMinutes: Prisma.FieldRef<"SystemSettings", 'Int'>
   readonly uploadStagingRetentionHours: Prisma.FieldRef<"SystemSettings", 'Int'>

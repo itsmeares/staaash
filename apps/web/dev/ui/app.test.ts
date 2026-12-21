@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { InferResponseType } from "hono/client";
 import type { api } from "../../lib/api";
 import { createNodePreviewApp } from "./node";
-import { SETTINGS_DEFAULTS } from "../../server/admin/settings-schema";
 import { demoAccount, demoShareToken } from "../../lib/demo";
 import { demoPeople } from "./demo";
 
@@ -68,19 +67,6 @@ describe("preview follow-up regressions", () => {
       const now = Date.parse("2026-11-01T12:00:00.000Z");
       vi.spyOn(Date, "now").mockReturnValue(now);
       const client = browser();
-      expect(
-        (
-          await client.request("/api/admin/settings", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...SETTINGS_DEFAULTS,
-              instanceName: "Sample Drive",
-              shareMaxAgeDays: "14",
-            }),
-          })
-        ).status,
-      ).toBe(200);
       const created = await client.post("/api/shares", {
         targetType,
         [targetType === "file" ? "fileId" : "folderId"]: targetId,
@@ -105,7 +91,7 @@ describe("preview follow-up regressions", () => {
         hasPassword: true,
         downloadDisabled: true,
         revokedAt: null,
-        expiresAt: new Date(now + 14 * 24 * 60 * 60 * 1000).toISOString(),
+        expiresAt: new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString(),
       });
       expect(renewed.shareUrl).not.toBe(share.shareUrl);
       const newPath = new URL(renewed.shareUrl!).pathname;

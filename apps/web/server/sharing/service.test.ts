@@ -431,7 +431,6 @@ describe("sharing service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     settingsMocks.getSystemSettings.mockResolvedValue({
-      shareMaxAgeDays: 14,
       mediaThumbnailsEnabled: true,
       mediaPreviewEnabled: true,
       mediaPreviewGenerateOnShare: true,
@@ -477,6 +476,21 @@ describe("sharing service", () => {
     expect(reissued.share.id).toBe(created.share.id);
     expect(reissued.share.tokenLookupKey).not.toBe(originalTokenLookupKey);
     expect(reissued.shareUrl).not.toBe(originalShareUrl);
+  });
+
+  it("ends a new link in 30 days when no end date is picked", async () => {
+    const created = await createSharingService({
+      repo: createFakeSharingRepository().repo,
+      filesRepo: fakeFilesRepo,
+      now: () => fixedNow,
+    }).createOrReissueShare({
+      actorUserId: "user-1",
+      actorRole: "member",
+      targetType: "file",
+      fileId: sharedFile.id,
+    });
+
+    expect(created.share.expiresAt).toEqual(addDays(30));
   });
 
   it("makes 16-letter links and still opens links made before them", async () => {
@@ -762,7 +776,7 @@ describe("sharing service", () => {
       });
 
       expect(reissued.share.id).toBe(created.share.id);
-      expect(reissued.share.expiresAt).toEqual(addDays(renewalDay + 14));
+      expect(reissued.share.expiresAt).toEqual(addDays(renewalDay + 30));
       expect(reissued.share.passwordHash).toBe(originalPasswordHash);
       expect(reissued.share.downloadDisabled).toBe(true);
       expect(reissued.share.revokedAt).toBeNull();
@@ -1395,7 +1409,6 @@ describe("sharing service", () => {
 
   it("keeps the link picture when shared video copies are off", async () => {
     settingsMocks.getSystemSettings.mockResolvedValueOnce({
-      shareMaxAgeDays: 14,
       mediaThumbnailsEnabled: true,
       mediaPreviewEnabled: false,
       mediaPreviewGenerateOnShare: false,
@@ -1419,7 +1432,6 @@ describe("sharing service", () => {
 
   it("makes only the video copy when thumbnails are off", async () => {
     settingsMocks.getSystemSettings.mockResolvedValueOnce({
-      shareMaxAgeDays: 14,
       mediaThumbnailsEnabled: false,
       mediaPreviewEnabled: true,
       mediaPreviewGenerateOnShare: true,
@@ -1440,7 +1452,6 @@ describe("sharing service", () => {
 
   it("queues a shared RAW photo's JPEG even when thumbnails are off", async () => {
     settingsMocks.getSystemSettings.mockResolvedValueOnce({
-      shareMaxAgeDays: 14,
       mediaThumbnailsEnabled: false,
       mediaPreviewEnabled: false,
       mediaPreviewGenerateOnShare: false,
@@ -1488,7 +1499,6 @@ describe("sharing service", () => {
 
   it("queues no thumbnails for a shared folder's files", async () => {
     settingsMocks.getSystemSettings.mockResolvedValueOnce({
-      shareMaxAgeDays: 14,
       mediaThumbnailsEnabled: true,
       mediaPreviewEnabled: true,
       mediaPreviewGenerateOnShare: true,

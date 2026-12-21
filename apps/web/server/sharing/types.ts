@@ -6,6 +6,9 @@ import type {
 
 import type { FileSummary, FolderSummary } from "@/server/files/types";
 
+// A new or renewed link ends after this unless its owner picks another date.
+export const SHARE_DEFAULT_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+
 export type ShareLinkStatus =
   | "active"
   | "expired"

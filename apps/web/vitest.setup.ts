@@ -13,7 +13,6 @@ process.env.UPLOAD_LOCATION = path.resolve(
 const defaultSystemSettings = {
   id: "singleton",
   sessionMaxAgeDays: 30,
-  shareMaxAgeDays: 30,
   maxUploadBytes: BigInt(10737418240),
   uploadTimeoutMinutes: 60,
   uploadStagingRetentionHours: 2,

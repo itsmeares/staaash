@@ -57,7 +57,6 @@ export const settingsSchema = z
     // Lives on Instance, not SystemSettings; saveSystemSettings writes both.
     instanceName: instanceNameSchema,
     sessionMaxAgeDays: integerSetting(),
-    shareMaxAgeDays: integerSetting(),
     maxUploadBytes: byteSetting,
     uploadTimeoutMinutes: integerSetting(),
     uploadStagingRetentionHours: integerSetting(),
@@ -166,7 +165,6 @@ export function toSettingsValues(
 /** What Reset to defaults puts back: the column defaults in schema.prisma. */
 export const SETTINGS_DEFAULTS: Omit<SettingsValues, "instanceName"> = {
   sessionMaxAgeDays: "30",
-  shareMaxAgeDays: "30",
   maxUploadBytes: "10737418240",
   uploadTimeoutMinutes: "60",
   uploadStagingRetentionHours: "2",
