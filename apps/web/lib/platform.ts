@@ -12,6 +12,7 @@ function keyLabel(key: string, platform: string): string {
   if (key === "⌘") return "Ctrl";
   if (key === "⇧") return "Shift";
   if (key === "↵") return "Enter";
+  if (key === "⌫") return "Delete";
   return key;
 }
 
