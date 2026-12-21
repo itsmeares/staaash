@@ -27,9 +27,12 @@ let productionDatabase:
 // An idle app still queries every few seconds through the worker's timers.
 // With pg's 10 s idle timeout the pools opened about 10 new connections a
 // minute, each one a new PostgreSQL process. At 60 s it is about one.
+// timestamp(3) columns store UTC. The Docker image's PostgreSQL runs in UTC,
+// but a Windows install's initdb takes the computer's zone; a session set to UTC
+// keeps NOW() and CURRENT_TIMESTAMP right whatever the server's zone.
 const connectionOptions = (connectionString: string | undefined) => ({
   connectionString,
-  options: "-c jit=off",
+  options: "-c jit=off -c TimeZone=UTC",
   idleTimeoutMillis: 60_000,
 });
 
