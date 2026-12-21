@@ -59,6 +59,11 @@ export type Settings = {
   setupSkipped: boolean;
   /** The same choices as the server's update channel. */
   updateChannel: UpdateChannel;
+  /**
+   * The version the app last installed by itself, so one that fails is not
+   * tried again, and whether to start hidden after it.
+   */
+  updateTried: { version: string; hidden: boolean } | null;
   /** Ask before stopping one file from syncing. */
   confirmStopSync: boolean;
   /** Skipped links when the person hid their bar on Activity; more brings it back. */

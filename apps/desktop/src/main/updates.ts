@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { app, shell } from "electron";
 import electronUpdater from "electron-updater";
 
@@ -23,7 +24,9 @@ export const startUpdates = (
   if (!app.isPackaged)
     return {
       install: async () => {},
+      installAlone: null,
       check: async (): Promise<UpdateCheck> => "current",
+      firstCheck: Promise.resolve(),
       setReleaseCandidates: (_on: boolean) => {},
     };
   const manual = process.platform === "darwin";
@@ -71,7 +74,9 @@ export const startUpdates = (
     setInterval(check, CHECK_MS);
     return {
       install: openReleasePage,
+      installAlone: null,
       check,
+      firstCheck: Promise.resolve(),
       setReleaseCandidates: (on: boolean) => {
         includeCandidates = on;
         if (!on) dropCandidate();
@@ -81,9 +86,13 @@ export const startUpdates = (
   }
 
   const { autoUpdater } = electronUpdater;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Windows ends the installer when it shuts down right after a quit, and that
+  // can leave no app behind. There the update installs at the next start.
+  const installOnQuit = process.platform !== "win32";
+  autoUpdater.autoInstallOnAppQuit = installOnQuit;
   // What quitting installs, which can differ from the version on offer.
   let downloaded: string | null = null;
+  let downloadedFile = "";
   // A candidate found before the channel changed can still finish later.
   const unwanted = (version: string) =>
     version.includes("-") && !includeCandidates;
@@ -94,16 +103,20 @@ export const startUpdates = (
   });
   autoUpdater.on("update-downloaded", (info) => {
     downloaded = info.version;
+    downloadedFile = info.downloadedFile;
     // Decided here, not when the check started, since the channel may change.
-    autoUpdater.autoInstallOnAppQuit = !unwanted(info.version);
+    autoUpdater.autoInstallOnAppQuit = installOnQuit && !unwanted(info.version);
     if (unwanted(info.version)) return;
     latest = info.version;
     onChange({ version: info.version, ready: true, manual });
   });
   autoUpdater.on("appimage-filename-updated", onAppImageMoved);
+  let failed = false;
   autoUpdater.on("error", () => {
     // Offline or no release for this platform yet; the next check retries.
+    failed = true;
   });
+  let downloading: Promise<unknown> | undefined;
   const check = async (): Promise<UpdateCheck> => {
     try {
       // With prereleases on, electron-updater only accepts releases tagged
@@ -113,12 +126,13 @@ export const startUpdates = (
       autoUpdater.allowPrerelease =
         includeCandidates && Boolean((await newestOnGitHub())?.includes("-"));
       const result = await autoUpdater.checkForUpdates();
+      downloading = result?.downloadPromise?.catch(() => {});
       return result?.isUpdateAvailable ? "found" : "current";
     } catch {
       return "failed";
     }
   };
-  void check();
+  const firstCheck = check().then(() => downloading);
   setInterval(check, CHECK_MS);
   return {
     // Before a download is ready there is nothing to install, so the page
@@ -127,7 +141,39 @@ export const startUpdates = (
       downloaded && !unwanted(downloaded)
         ? autoUpdater.quitAndInstall()
         : openReleasePage(),
+    /**
+     * Installs the downloaded update and starts the app again, with no click.
+     * False when it could not. DEB and RPM ask for a password, which must not
+     * appear out of nowhere, so they have none.
+     */
+    installAlone:
+      process.platform === "win32" || process.env.APPIMAGE
+        ? async (silent: boolean) => {
+            // Antivirus may have taken it. The AppImage updater would delete
+            // the running app before it noticed.
+            if (!existsSync(downloadedFile)) return false;
+            failed = false;
+            // An install the updater refuses ends without asking to quit.
+            let quits = false;
+            // Windows reports an installer that cannot start only after this
+            // call, just before the updater quits the app all the same.
+            const stayOpen = (event: Electron.Event) => {
+              quits = true;
+              if (failed) event.preventDefault();
+            };
+            app.on("before-quit", stayOpen);
+            autoUpdater.quitAndInstall(silent, true);
+            await new Promise((resolve) => setImmediate(resolve));
+            app.off("before-quit", stayOpen);
+            // It still counts the failed install as running. Asking again
+            // starts nothing and clears that, so the next one can start.
+            if (quits && failed) autoUpdater.quitAndInstall(silent, true);
+            return quits && !failed;
+          }
+        : null,
     check,
+    /** Settles once the check at start is done, with anything it downloads. */
+    firstCheck,
     setReleaseCandidates: (on: boolean) => {
       includeCandidates = on;
       if (!on) dropCandidate();

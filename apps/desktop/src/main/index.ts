@@ -68,6 +68,7 @@ import { createTray } from "./tray";
 import { startUpdates, type UpdateState } from "./updates";
 import {
   addZoomShortcut,
+  anyWindowOpen,
   browserDownloads,
   localWindows,
   openAppWindow,
@@ -98,6 +99,12 @@ let update: UpdateState | null = null;
 let engine: UtilityProcess | null = null;
 let quitting = false;
 let resumeTimer: NodeJS.Timeout | null = null;
+let lastUsed = Date.now();
+const markUsed = () => {
+  lastUsed = Date.now();
+};
+/** Files opening from a drive link, which needs no window. */
+let opening = 0;
 
 const dataDir = () => path.join(app.getPath("userData"), "sync");
 const openFilesRoot = () =>
@@ -284,6 +291,8 @@ const startEngine = () => {
     switch (event.type) {
       case "status":
         status = event.status;
+        // A pass runs every minute; only one that moves files is use.
+        if (status.state === "syncing" && status.pendingFiles) markUsed();
         publish();
         return;
       case "notify":
@@ -466,7 +475,13 @@ const openFromDrive = async (link: string) => {
 /** A staaash://open link from the browser, the drive window or the OS. */
 const openLink = (link: string) => {
   if (earlyLinks) earlyLinks.push(link);
-  else void openFromDrive(link);
+  else {
+    opening += 1;
+    void openFromDrive(link).finally(() => {
+      opening -= 1;
+      markUsed();
+    });
+  }
 };
 
 /**
@@ -500,7 +515,7 @@ let queue: Promise<unknown> = Promise.resolve();
  */
 const serial = <T>(work: () => Promise<T>) => {
   const run = queue.then(work);
-  queue = run.catch(() => {});
+  queue = run.catch(() => {}).then(markUsed);
   return run;
 };
 
@@ -1192,6 +1207,78 @@ const registerIpc = () => {
   handle("quit", () => app.quit());
 };
 
+/** How long a start waits for an update before the app opens without it. */
+const START_WAIT_MS = 5000;
+/** How long nobody must use the app before an update restarts it. */
+const UNUSED_MS = 5 * 60_000;
+
+const unused = () => {
+  if (opening || browserDownloads.activeCount) return false;
+  // Sync is off until the update, so there is nothing to wait for.
+  if (versionProblem?.side === "app") return true;
+  if (anyWindowOpen()) markUsed();
+  return status?.state !== "syncing" && Date.now() - lastUsed >= UNUSED_MS;
+};
+
+const canInstallAlone = () =>
+  Boolean(updates?.installAlone && update?.ready) &&
+  settings.updateTried?.version !== update?.version;
+
+/** Restarts into the downloaded update. False when the app has to go on as it is. */
+const installAlone = async (hidden: () => boolean) => {
+  const version = update?.version;
+  const install = updates?.installAlone;
+  if (!version || !install) return false;
+  const running = Boolean(engine);
+  await stopEngine();
+  // A link may have come in while the engine stopped; its file goes first.
+  if (!opening && !earlyLinks?.length) {
+    const before = settings.updateTried;
+    const tried = { version, hidden: hidden() };
+    try {
+      // On disk first, so an install that fails never repeats at every start.
+      await updateSettings({ updateTried: tried });
+      if (await install(tried.hidden)) return true;
+      await updateSettings({ updateTried: { version, hidden: false } }).catch(
+        () => {},
+      );
+    } catch (error) {
+      settings = { ...settings, updateTried: before };
+      mainLog("installing an update", error);
+    }
+  }
+  if (running) {
+    startEngine();
+    configureEngine();
+  }
+  return false;
+};
+
+const installWhenUnused = () => {
+  if (!canInstallAlone() || !unused()) return;
+  void serial(async () => {
+    if (canInstallAlone() && unused())
+      await installAlone(() => !anyWindowOpen());
+  });
+};
+
+/** Installs an update before the app opens. True when it is restarting. */
+const installAtStart = async (hidden: boolean) => {
+  if (!updates?.installAlone || earlyLinks?.length) return false;
+  const opened = await Promise.race([
+    updates.firstCheck.then(() => false),
+    new Promise<false>((resolve) =>
+      setTimeout(() => resolve(false), START_WAIT_MS),
+    ),
+    new Promise<true>((resolve) =>
+      app.once("browser-window-created", () => resolve(true)),
+    ),
+  ]);
+  // A restart would lose a link that came in while waiting.
+  if (opened || earlyLinks?.length || !canInstallAlone()) return false;
+  return installAlone(() => hidden);
+};
+
 // Windows and Linux start a second copy with the link; it hands it over here.
 app.on("second-instance", (_event, argv) => {
   const link = argv.find(isOpenLink);
@@ -1204,6 +1291,7 @@ app.on("open-url", (event, link) => {
 });
 // A tray app keeps running with every window closed.
 app.on("window-all-closed", () => {});
+app.on("browser-window-created", markUsed);
 app.on("before-quit", (event) => {
   if (browserDownloads.activeCount) {
     event.preventDefault();
@@ -1240,13 +1328,6 @@ void app.whenReady().then(async () => {
   token = loadToken();
   registerIpc();
   browserDownloads.register();
-  await recoverSignOut().catch((error: unknown) =>
-    mainLog("taking back the records of a stopped sign-out", error),
-  );
-  startEngine();
-  void serial(finishOpenFilesMove).catch((error: unknown) =>
-    mainLog("finishing the move of open files", error),
-  );
   tray = createTray({
     openWindow: () => openMainWindow(),
     customPause: () => openMainWindow("custom-pause"),
@@ -1267,9 +1348,34 @@ void app.whenReady().then(async () => {
     wantsCandidates(settings.updateChannel, app.getVersion(), serverVersion),
     pointLinuxEntriesAt,
   );
-  powerMonitor.on("resume", () => send({ type: "sync-now" }));
+  const atLogin =
+    process.argv.includes("--hidden") ||
+    app.getLoginItemSettings().wasOpenedAtLogin;
+  const isSetUp = () =>
+    Boolean(token) && (settings.pairs.length > 0 || settings.setupSkipped);
+  if (await installAtStart(atLogin && isSetUp())) return;
+  setInterval(installWhenUnused, 10_000);
+  await recoverSignOut().catch((error: unknown) =>
+    mainLog("taking back the records of a stopped sign-out", error),
+  );
+  startEngine();
+  void serial(finishOpenFilesMove).catch((error: unknown) =>
+    mainLog("finishing the move of open files", error),
+  );
+  powerMonitor.on("resume", () => {
+    // Time asleep is not time unused; someone just opened the lid.
+    markUsed();
+    send({ type: "sync-now" });
+  });
   if (token && settings.serverUrl) await checkVersions(settings.serverUrl);
-  await updateSettings({});
+  const tried = settings.updateTried;
+  // The updater starts the app without --hidden, so its own marks say so.
+  const updatedHidden =
+    Boolean(tried?.hidden) &&
+    tried?.version === app.getVersion() &&
+    (process.argv.includes("--updated") ||
+      process.env.APPIMAGE_SILENT_INSTALL === "true");
+  await updateSettings({ updateTried: tried && { ...tried, hidden: false } });
   await setStartAtLogin(settings.startAtLogin);
   await installLinuxMenuEntry().catch(() => {});
   // The installer that moved the app is still exiting and holds its own file.
@@ -1277,12 +1383,6 @@ void app.whenReady().then(async () => {
   const links = earlyLinks ?? [];
   earlyLinks = null;
   for (const link of links) openLink(link);
-  const hidden =
-    process.argv.includes("--hidden") ||
-    links.length > 0 ||
-    app.getLoginItemSettings().wasOpenedAtLogin;
-  const needsSetup = settings.pairs.length === 0 && !settings.setupSkipped;
-  if (!token || needsSetup || versionProblem || !hidden) {
-    openMainWindow();
-  }
+  const hidden = updatedHidden || ((atLogin || links.length > 0) && isSetUp());
+  if (versionProblem || !hidden) openMainWindow();
 });

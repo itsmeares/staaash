@@ -259,6 +259,12 @@ export const resetAppWindow = () => {
   appWindow?.destroy();
 };
 
+/** A drive window closed mid-download only hides, so hidden ones don't count. */
+export const anyWindowOpen = () =>
+  BrowserWindow.getAllWindows().some(
+    (window) => window.isVisible() || window.isMinimized(),
+  );
+
 /** The window that shows the app's own pages, for state updates. */
 export const localWindows = () =>
   mainWindow && !mainWindow.isDestroyed() ? [mainWindow] : [];

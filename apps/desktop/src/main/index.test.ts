@@ -1,8 +1,9 @@
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import type { AppState, Settings } from "../shared/types";
+import type { startUpdates, UpdateState } from "./updates";
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -18,6 +19,11 @@ const mocks = vi.hoisted(() => ({
   openPath: vi.fn(async () => ""),
   exists: vi.fn((_path: string) => false),
   ready: Promise.resolve(),
+  updates: null as ReturnType<typeof startUpdates> | null,
+  onUpdate: null as ((update: UpdateState | null) => void) | null,
+  minClientVersion: "2.0.0",
+  settings: {} as Partial<Settings>,
+  windowOpen: vi.fn(() => false),
   /** What the engine answers to a question, by its type. */
   answers: {} as Record<string, unknown>,
 }));
@@ -41,6 +47,9 @@ vi.mock("electron", () => ({
   app: {
     requestSingleInstanceLock: () => true,
     on: mocks.on,
+    once: mocks.on,
+    isPackaged: true,
+    setAsDefaultProtocolClient: vi.fn(),
     whenReady: () => mocks.ready,
     getPath: () => "/unused-test-data",
     getVersion: () => "2.0.0",
@@ -66,7 +75,10 @@ vi.mock("electron", () => ({
 vi.mock("../engine/api", () => ({
   ApiError: class extends Error {},
   createApi: mocks.createApi,
-  fetchVersion: async () => ({ version: "2.0.0", minClientVersion: "2.0.0" }),
+  fetchVersion: async () => ({
+    version: "2.0.0",
+    minClientVersion: mocks.minClientVersion,
+  }),
 }));
 vi.mock("../engine/transfer", () => ({ freeBytes: vi.fn() }));
 vi.mock("./auth", () => ({
@@ -88,6 +100,7 @@ vi.mock("./settings", () => ({
     startAtLogin: false,
     setupSkipped: true,
     updateChannel: "auto",
+    updateTried: null,
     confirmStopSync: true,
     hiddenLinks: 0,
     filesAtOnce: 4,
@@ -95,6 +108,7 @@ vi.mock("./settings", () => ({
     openFilesPath: null,
     openFilesMove: null,
     filesRootId: null,
+    ...mocks.settings,
   }),
   loadToken: () => "first-token",
   saveSettings: mocks.saveSettings,
@@ -105,13 +119,20 @@ vi.mock("./system", () => ({
   setStartAtLogin: vi.fn(),
   installLinuxMenuEntry: async () => {},
   pointLinuxEntriesAt: () => {},
+  removeOldUpdateCache: async () => {},
 }));
 vi.mock("./tray", () => ({
   createTray: () => ({ update: vi.fn(), rebuild: vi.fn() }),
 }));
-vi.mock("./updates", () => ({ startUpdates: vi.fn() }));
+vi.mock("./updates", () => ({
+  startUpdates: (onChange: (update: UpdateState | null) => void) => {
+    mocks.onUpdate = onChange;
+    return mocks.updates;
+  },
+}));
 vi.mock("./windows", () => ({
   addZoomShortcut: vi.fn(),
+  anyWindowOpen: mocks.windowOpen,
   browserDownloads: { activeCount: 0, register: vi.fn(), reset: vi.fn() },
   resetAppWindow: vi.fn(),
   openMainWindow: vi.fn(),
@@ -146,6 +167,10 @@ beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
   mocks.handlers.clear();
+  mocks.updates = null;
+  mocks.minClientVersion = "2.0.0";
+  mocks.settings = {};
+  mocks.windowOpen.mockReturnValue(false);
   mocks.session
     .mockReset()
     .mockResolvedValue({ user: { avatarUrl: "photo-a" } });
@@ -702,4 +727,220 @@ it("refuses to move opened files it can't list", async () => {
     await invoke<Promise<{ error: string | null }>>("move-open-files");
   expect(result.error).toMatch(/Couldn't read/);
   expect(vi.mocked(fs.rename)).not.toHaveBeenCalled();
+});
+
+const READY = { version: "2.1.0", ready: true, manual: false };
+
+/** Starts the app again with an updater that can install by itself. */
+const restart = async ({
+  update = null,
+  firstCheck = Promise.resolve(),
+  settings = {},
+  argv = [],
+}: {
+  update?: UpdateState | null;
+  firstCheck?: Promise<unknown>;
+  settings?: Partial<Settings>;
+  argv?: string[];
+} = {}) => {
+  const { openMainWindow } = await import("./windows");
+  vi.resetModules();
+  vi.mocked(openMainWindow).mockClear();
+  mocks.fork.mockClear();
+  mocks.on.mockClear();
+  mocks.saveSettings.mockClear();
+  mocks.settings = settings;
+  const installAlone = vi.fn(async (_silent: boolean) => true);
+  mocks.updates = {
+    install: vi.fn(),
+    installAlone,
+    check: vi.fn(),
+    // Read once the app listens, like a real check.
+    get firstCheck() {
+      return firstCheck.then(() => {
+        if (update) mocks.onUpdate?.(update);
+      });
+    },
+    setReleaseCandidates: vi.fn(),
+  };
+  const saved = process.argv;
+  process.argv = [...saved, ...argv];
+  vi.useFakeTimers({ now: Date.now() });
+  await import("./index");
+  await vi.advanceTimersByTimeAsync(0);
+  process.argv = saved;
+  return { installAlone, windows: await import("./windows") };
+};
+const MINUTE = 60_000;
+const emit = (event: string) => {
+  for (const [name, run] of mocks.on.mock.calls)
+    if (name === event) (run as () => void)();
+};
+const engineSays = (status: object) =>
+  mocks.fork.mock.results
+    .at(-1)!
+    .value.emit("message", { type: "status", status });
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it("installs a waiting update before sync or a window starts, and stays hidden", async () => {
+  const { installAlone, windows } = await restart({
+    update: READY,
+    argv: ["--hidden"],
+  });
+
+  expect(installAlone).toHaveBeenCalledExactlyOnceWith(true);
+  expect(mocks.saveSettings).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      updateTried: { version: "2.1.0", hidden: true },
+    }),
+  );
+  expect(mocks.fork).not.toHaveBeenCalled();
+  expect(windows.openMainWindow).not.toHaveBeenCalled();
+});
+
+it("starts hidden after an update it installed while hidden, only that once", async () => {
+  const updateTried = { version: "2.0.0", hidden: true };
+  const updated = await restart({
+    settings: { updateTried },
+    argv: ["--updated"],
+  });
+  expect(updated.windows.openMainWindow).not.toHaveBeenCalled();
+  expect(mocks.saveSettings).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      updateTried: { version: "2.0.0", hidden: false },
+    }),
+  );
+
+  // Opened by hand because the updater never started it.
+  vi.useRealTimers();
+  const byHand = await restart({ settings: { updateTried } });
+  expect(byHand.windows.openMainWindow).toHaveBeenCalledOnce();
+});
+
+it("tries each version by itself once, then opens as usual", async () => {
+  const { installAlone, windows } = await restart({
+    update: READY,
+    settings: { updateTried: { version: "2.1.0", hidden: true } },
+  });
+  await vi.advanceTimersByTimeAsync(10 * MINUTE);
+
+  expect(installAlone).not.toHaveBeenCalled();
+  expect(windows.openMainWindow).toHaveBeenCalledOnce();
+});
+
+it("opens after 5 seconds when the download is not done", async () => {
+  const { installAlone, windows } = await restart({
+    firstCheck: new Promise(() => {}),
+  });
+  await vi.advanceTimersByTimeAsync(4900);
+  expect(windows.openMainWindow).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(windows.openMainWindow).toHaveBeenCalledOnce();
+  expect(installAlone).not.toHaveBeenCalled();
+});
+
+it("opens at once when someone opens a window during the wait", async () => {
+  const { installAlone } = await restart({ firstCheck: new Promise(() => {}) });
+  emit("browser-window-created");
+  mocks.onUpdate!(READY);
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(mocks.fork).toHaveBeenCalledOnce();
+  expect(installAlone).not.toHaveBeenCalled();
+});
+
+it("opens a clicked file instead of updating first", async () => {
+  mocks.createApi.mockReturnValue({
+    session: mocks.session,
+    openFile: async () => ({ file: { id: "f1", name: "report.docx" } }),
+    folders: async () => ({ folders: [{ id: "root", isFilesRoot: true }] }),
+  });
+  mocks.answers.open = { path: "/copies/report.docx" };
+  const { installAlone } = await restart({
+    update: READY,
+    argv: ["staaash://open?server=https%3A%2F%2Fdrive.example.test&ticket=t"],
+  });
+
+  expect(mocks.openPath).toHaveBeenCalledWith("/copies/report.docx");
+  expect(installAlone).not.toHaveBeenCalled();
+});
+
+it("installs only after 5 minutes with no window and no files moving", async () => {
+  const { installAlone } = await restart();
+  mocks.onUpdate!(READY);
+  mocks.windowOpen.mockReturnValue(true);
+  await vi.advanceTimersByTimeAsync(20 * MINUTE);
+  expect(installAlone).not.toHaveBeenCalled();
+
+  mocks.windowOpen.mockReturnValue(false);
+  await vi.advanceTimersByTimeAsync(4 * MINUTE);
+  engineSays({ state: "syncing", pendingFiles: 2 });
+  await vi.advanceTimersByTimeAsync(20 * MINUTE);
+  expect(installAlone).not.toHaveBeenCalled();
+
+  engineSays({ state: "syncing", pendingFiles: 1 });
+  engineSays({ state: "idle", pendingFiles: 0 });
+  await vi.advanceTimersByTimeAsync(4 * MINUTE);
+  // The check every minute moves nothing, so it does not start the wait over.
+  engineSays({ state: "syncing", pendingFiles: 0 });
+  engineSays({ state: "idle", pendingFiles: 0 });
+  expect(installAlone).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1.5 * MINUTE);
+  expect(installAlone).toHaveBeenCalledExactlyOnceWith(true);
+  expect(mocks.stop).toHaveBeenCalled();
+});
+
+it("installs at once, window open or not, when the server needs a newer app", async () => {
+  mocks.minClientVersion = "2.1.0";
+  const { installAlone } = await restart();
+  mocks.windowOpen.mockReturnValue(true);
+  mocks.onUpdate!(READY);
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  expect(installAlone).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+it("syncs again when the install fails", async () => {
+  const { installAlone } = await restart();
+  installAlone.mockResolvedValue(false);
+  mocks.onUpdate!(READY);
+  await vi.advanceTimersByTimeAsync(20 * MINUTE);
+
+  expect(installAlone).toHaveBeenCalledOnce();
+  expect(mocks.fork).toHaveBeenCalledTimes(2);
+  expect(mocks.postMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ type: "configure" }),
+  );
+});
+
+it("opens a file clicked while sync stops for the install, then updates later", async () => {
+  mocks.answers.open = { path: "/copies/report.docx" };
+  const { installAlone } = await restart();
+  let stopped: (() => void) | undefined;
+  mocks.stop.mockImplementationOnce((finish: () => void) => (stopped = finish));
+  mocks.onUpdate!(READY);
+  while (!stopped) await vi.advanceTimersByTimeAsync(1000);
+  openFromLink("report.docx");
+  stopped();
+  await vi.advanceTimersByTimeAsync(1000);
+
+  expect(mocks.openPath).toHaveBeenCalledWith("/copies/report.docx");
+  expect(installAlone).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(6 * MINUTE);
+  expect(installAlone).toHaveBeenCalledOnce();
+});
+
+it("tries again later when the attempt could not be saved", async () => {
+  const { installAlone } = await restart();
+  mocks.saveSettings.mockRejectedValueOnce(new Error("disk full"));
+  mocks.onUpdate!(READY);
+  await vi.advanceTimersByTimeAsync(6 * MINUTE);
+  expect(installAlone).not.toHaveBeenCalled();
+  expect(mocks.fork).toHaveBeenCalledTimes(2);
+
+  await vi.advanceTimersByTimeAsync(6 * MINUTE);
+  expect(installAlone).toHaveBeenCalledOnce();
 });

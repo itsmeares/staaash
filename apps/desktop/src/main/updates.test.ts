@@ -1,21 +1,32 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const updater = vi.hoisted(() => {
-  let listeners: Record<string, (info: { version: string } | string) => void> =
-    {};
+  let listeners: Record<
+    string,
+    (info: { version: string; downloadedFile?: string } | string) => void
+  > = {};
   return {
     autoInstallOnAppQuit: false,
     allowPrerelease: false,
-    checkForUpdates: vi.fn(async () => null),
+    checkForUpdates: vi.fn(
+      async (): Promise<{
+        isUpdateAvailable: boolean;
+        downloadPromise: Promise<unknown>;
+      } | null> => null,
+    ),
     quitAndInstall: vi.fn(),
     on: (
       event: string,
-      listener: (info: { version: string } | string) => void,
+      listener: (
+        info: { version: string; downloadedFile?: string } | string,
+      ) => void,
     ) => {
       listeners[event] = listener;
     },
-    emit: (event: string, info: { version: string } | string) =>
-      listeners[event]?.(info),
+    emit: (
+      event: string,
+      info: { version: string; downloadedFile?: string } | string,
+    ) => listeners[event]?.(info),
     reset: () => {
       listeners = {};
     },
@@ -23,8 +34,16 @@ const updater = vi.hoisted(() => {
 });
 
 const openExternal = vi.hoisted(() => vi.fn());
+const beforeQuit = vi.hoisted(
+  () => new Set<(event: { preventDefault: () => void }) => void>(),
+);
 vi.mock("electron", () => ({
-  app: { isPackaged: true, getVersion: () => "2.0.0-rc.8" },
+  app: {
+    isPackaged: true,
+    getVersion: () => "2.0.0-rc.8",
+    on: (_event: string, listener: () => void) => beforeQuit.add(listener),
+    off: (_event: string, listener: () => void) => beforeQuit.delete(listener),
+  },
   shell: { openExternal },
 }));
 vi.mock("electron-updater", () => ({ default: { autoUpdater: updater } }));
@@ -226,4 +245,85 @@ it("before an update is downloaded, the button opens its release page", async ()
   updater.emit("update-downloaded", { version: "2.2.0" });
   await updates.install();
   expect(updater.quitAndInstall).toHaveBeenCalledOnce();
+});
+
+// Any file that exists.
+const SAVED = { version: "2.1.0", downloadedFile: process.execPath };
+
+it("on Windows, quitting never starts the installer a shutdown could kill", async () => {
+  setPlatform("win32");
+  const updates = startUpdates(vi.fn(), false);
+  updater.emit("update-downloaded", SAVED);
+
+  expect(updater.autoInstallOnAppQuit).toBe(false);
+  vi.useRealTimers();
+  // Refused: the updater neither fails nor asks to quit.
+  await expect(updates.installAlone?.(true)).resolves.toBe(false);
+  updater.quitAndInstall.mockImplementationOnce(() => {
+    setImmediate(() => {
+      for (const listener of beforeQuit) listener({ preventDefault: vi.fn() });
+    });
+  });
+  await expect(updates.installAlone?.(true)).resolves.toBe(true);
+  expect(updater.quitAndInstall).toHaveBeenLastCalledWith(true, true);
+});
+
+it("stays open when the installer cannot start", async () => {
+  setPlatform("win32");
+  const updates = startUpdates(vi.fn(), false);
+  updater.emit("update-downloaded", SAVED);
+  vi.useRealTimers();
+  const preventDefault = vi.fn();
+  // The order the updater works in: the error comes late, then it quits.
+  updater.quitAndInstall.mockImplementationOnce(() => {
+    void Promise.reject(new Error("blocked")).catch(() =>
+      updater.emit("error", "blocked"),
+    );
+    setImmediate(() => {
+      for (const listener of beforeQuit) listener({ preventDefault });
+    });
+  });
+
+  updater.quitAndInstall.mockClear();
+  await expect(updates.installAlone?.(true)).resolves.toBe(false);
+  expect(preventDefault).toHaveBeenCalledOnce();
+  expect(beforeQuit.size).toBe(0);
+  // The second call only clears what the updater kept from the first.
+  expect(updater.quitAndInstall).toHaveBeenCalledTimes(2);
+});
+
+it("never starts an install whose download is gone", async () => {
+  setPlatform("win32");
+  updater.quitAndInstall.mockClear();
+  const updates = startUpdates(vi.fn(), false);
+  updater.emit("update-downloaded", { ...SAVED, downloadedFile: "/gone" });
+
+  await expect(updates.installAlone?.(true)).resolves.toBe(false);
+  expect(updater.quitAndInstall).not.toHaveBeenCalled();
+});
+
+it("only the AppImage installs by itself on Linux", () => {
+  setPlatform("linux");
+  vi.stubEnv("APPIMAGE", "");
+  expect(startUpdates(vi.fn(), false).installAlone).toBeNull();
+  vi.stubEnv("APPIMAGE", "/apps/Staaash.AppImage");
+  expect(startUpdates(vi.fn(), false).installAlone).not.toBeNull();
+  vi.unstubAllEnvs();
+});
+
+it("the first check lasts until its download is done, even a failed one", async () => {
+  setPlatform("win32");
+  let fail!: (error: Error) => void;
+  updater.checkForUpdates.mockResolvedValueOnce({
+    isUpdateAvailable: true,
+    downloadPromise: new Promise((_, reject) => (fail = reject)),
+  });
+  const settled = vi.fn();
+  const { firstCheck } = startUpdates(vi.fn(), false);
+  void firstCheck.then(settled);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(settled).not.toHaveBeenCalled();
+
+  fail(new Error("offline"));
+  await firstCheck;
 });

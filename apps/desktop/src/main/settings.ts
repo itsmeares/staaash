@@ -23,6 +23,7 @@ const defaults = (): Settings => ({
   startAtLogin: true,
   setupSkipped: false,
   updateChannel: "auto",
+  updateTried: null,
   confirmStopSync: true,
   hiddenLinks: 0,
   theme: "system",
