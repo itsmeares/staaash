@@ -64,10 +64,6 @@ const SECONDS: Unit[] = [
   { label: "sec", factor: 1 },
   { label: "min", factor: 60 },
 ];
-const DAYS_OR_YEARS: Unit[] = [
-  { label: "days", factor: 1 },
-  { label: "years", factor: 365 },
-];
 const fixed = (label: string): Unit[] => [{ label, factor: 1 }];
 
 const CHANNELS = [
@@ -169,7 +165,7 @@ const SECTIONS: Record<string, SettingsField[]> = {
   ],
   versions: ["fileVersionRetentionDays"],
   trash: ["trashRetentionDays"],
-  sessions: ["sessionMaxAgeDays", "shareMaxAgeDays"],
+  sessions: ["sessionMaxAgeDays"],
   downloads: ["zipArchiveRetentionDays"],
   search: ["ocrMode", "ocrLanguages"],
   updates: ["updateCheckEnabled", "updateChannel", "updateCheckRepository"],
@@ -469,12 +465,6 @@ export function SettingsForm({
             "Stay signed in for",
             "Then people sign in again",
             unit("sessionMaxAgeDays", fixed("days")),
-          )}
-          {row(
-            "shareMaxAgeDays",
-            "Share links last at most",
-            "The longest expiry anyone can pick",
-            unit("shareMaxAgeDays", DAYS_OR_YEARS),
           )}
         </SettingsCard>
       ),

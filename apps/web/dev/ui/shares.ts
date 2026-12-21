@@ -4,6 +4,7 @@ import {
   isPublicShareFileNativeViewSafe,
   applyPublicShareContentPolicy,
 } from "../../server/media/public-share-content-policy";
+import { SHARE_DEFAULT_LIFETIME_MS } from "../../server/sharing/types";
 import { unavailableHtml } from "../../server/sharing/unavailable-page";
 import type { Hono } from "hono";
 import { z } from "zod";
@@ -203,7 +204,7 @@ export function mountShares(app: Hono<PreviewEnv>) {
       const issuedAt = Date.now();
       if (Date.parse(share.expiresAt) <= issuedAt) {
         share.expiresAt = new Date(
-          issuedAt + state.settings.shareMaxAgeDays * 24 * 60 * 60 * 1000,
+          issuedAt + SHARE_DEFAULT_LIFETIME_MS,
         ).toISOString();
       }
       share.token = crypto.randomUUID();

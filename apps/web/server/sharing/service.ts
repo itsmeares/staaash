@@ -62,6 +62,7 @@ import type {
   StoredShareLink,
   UploadLinkSettings,
 } from "./types";
+import { SHARE_DEFAULT_LIFETIME_MS } from "./types";
 
 type CreateSharingServiceOptions = {
   repo?: SharingRepository;
@@ -1051,10 +1052,7 @@ export const createSharingService = ({
       const actor = { actorUserId, actorRole };
       const settings = await getSystemSettings();
       const effectiveExpiresAt =
-        expiresAt ??
-        new Date(
-          now().getTime() + settings.shareMaxAgeDays * 24 * 60 * 60 * 1000,
-        );
+        expiresAt ?? new Date(now().getTime() + SHARE_DEFAULT_LIFETIME_MS);
 
       if (effectiveExpiresAt.getTime() <= now().getTime()) {
         throw new ShareError(
@@ -1282,14 +1280,7 @@ export const createSharingService = ({
       const issuedAt = now();
       const expiresAt =
         share.expiresAt.getTime() <= issuedAt.getTime()
-          ? new Date(
-              issuedAt.getTime() +
-                (await getSystemSettings()).shareMaxAgeDays *
-                  24 *
-                  60 *
-                  60 *
-                  1000,
-            )
+          ? new Date(issuedAt.getTime() + SHARE_DEFAULT_LIFETIME_MS)
           : undefined;
       const reissuedShare = await (
         await resolveRepo()

@@ -119,7 +119,6 @@ export type InstanceScalarFieldEnum = (typeof InstanceScalarFieldEnum)[keyof typ
 export const SystemSettingsScalarFieldEnum = {
   id: 'id',
   sessionMaxAgeDays: 'sessionMaxAgeDays',
-  shareMaxAgeDays: 'shareMaxAgeDays',
   maxUploadBytes: 'maxUploadBytes',
   uploadTimeoutMinutes: 'uploadTimeoutMinutes',
   uploadStagingRetentionHours: 'uploadStagingRetentionHours',
