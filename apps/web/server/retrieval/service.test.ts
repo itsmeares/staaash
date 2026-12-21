@@ -100,6 +100,7 @@ const createMemoryRepository = () => {
       deletedAt,
       createdAt: timestamp,
       updatedAt: updatedAt ?? timestamp,
+      modifiedAt: updatedAt ?? timestamp,
     };
 
     state.folders.push(folder);
@@ -141,6 +142,7 @@ const createMemoryRepository = () => {
       deletedAt,
       createdAt: timestamp,
       updatedAt: updatedAt ?? timestamp,
+      modifiedAt: updatedAt ?? timestamp,
     };
 
     state.files.push(file);

@@ -24,7 +24,7 @@ const makeFile = (
   quickAccessPinnedAt: null,
   sizeBytes: 2400000,
   storageRevision: 0,
-  updatedAt: new Date("2026-05-19T10:00:00.000Z"),
+  modifiedAt: new Date("2026-05-19T10:00:00.000Z"),
   deletedAt: null,
   ...overrides,
 });
@@ -41,7 +41,7 @@ const makeFolder = (
   parentId: "root",
   pathLabel: "Files / Design",
   quickAccessPinnedAt: null,
-  updatedAt: new Date("2026-05-19T09:00:00.000Z"),
+  modifiedAt: new Date("2026-05-19T09:00:00.000Z"),
   deletedAt: null,
   ...overrides,
 });

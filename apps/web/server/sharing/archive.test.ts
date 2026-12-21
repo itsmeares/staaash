@@ -44,6 +44,7 @@ const folder: FolderSummary = {
   deletedAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),
+  modifiedAt: new Date(),
 };
 const storedFile = (name: string): StoredFile => ({
   id: name,
@@ -59,6 +60,7 @@ const storedFile = (name: string): StoredFile => ({
   deletedAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),
+  modifiedAt: new Date(),
   storageStatus: "available",
   storageCheckedAt: null,
   storageMissingAt: null,

@@ -48,7 +48,7 @@ it("gives generic uploads their type from the name and keeps folder dates", asyn
   const folderDate = new Date("2026-01-01T00:00:00Z");
   await db.folder.updateMany({
     where: { id: folder.id },
-    data: { updatedAt: folderDate },
+    data: { modifiedAt: folderDate },
   });
 
   const client = new Client({
@@ -73,6 +73,7 @@ it("gives generic uploads their type from the name and keeps folder dates", asyn
     Object.fromEntries(entries.map(([name, , after]) => [name, after])),
   );
   expect(
-    (await db.folder.findUniqueOrThrow({ where: { id: folder.id } })).updatedAt,
+    (await db.folder.findUniqueOrThrow({ where: { id: folder.id } }))
+      .modifiedAt,
   ).toEqual(folderDate);
 });

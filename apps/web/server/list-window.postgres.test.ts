@@ -172,14 +172,14 @@ it("keeps search matching and rank order across page boundaries", async () => {
       kind: "folder",
       name: folder.name,
       pathLabel: `Files / ${folder.name}`,
-      updatedAt: folder.updatedAt,
+      modifiedAt: folder.modifiedAt,
     },
     ...files.map((file) => ({
       id: file.id,
       kind: "file",
       name: file.originalName,
       pathLabel: `Files / ${folder.name} / ${file.originalName}`,
-      updatedAt: file.updatedAt,
+      modifiedAt: file.modifiedAt,
     })),
   ];
   for (const query of [

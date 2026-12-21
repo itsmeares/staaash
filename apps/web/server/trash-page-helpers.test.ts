@@ -39,6 +39,7 @@ const folderSummary = (
   ownerStorageId: "ares",
   parentId: "root",
   updatedAt: new Date("2026-05-19T10:00:00.000Z"),
+  modifiedAt: new Date("2026-05-19T10:00:00.000Z"),
   ...overrides,
 });
 
@@ -54,6 +55,7 @@ const fileSummary = (overrides: Partial<FileSummary> = {}): FileSummary => ({
   ownerStorageId: "ares",
   sizeBytes: 2400000,
   updatedAt: new Date("2026-05-18T10:00:00.000Z"),
+  modifiedAt: new Date("2026-05-18T10:00:00.000Z"),
   viewerKind: null,
   ...overrides,
 });

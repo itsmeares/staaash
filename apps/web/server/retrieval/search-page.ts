@@ -72,7 +72,7 @@ export async function getSearchPage(
       SELECT id FROM "File" WHERE "ownerUserId" = ${userId} AND "deletedAt" IS NULL AND "storageStatus" = 'available'
       AND "folderId" IN (SELECT id FROM path_matches)
     ), text_hits AS MATERIALIZED (
-      SELECT t."fileId" AS id, row_number() OVER (ORDER BY f."updatedAt" DESC, f.id) AS recency
+      SELECT t."fileId" AS id, row_number() OVER (ORDER BY f."modifiedAt" DESC, f.id) AS recency
       FROM "FileText" t JOIN "File" f ON f.id = t."fileId"
       WHERE ${kind !== "folder"} AND ${textQuery} IS NOT NULL
       AND t."ownerUserId" = ${userId} AND t.words @@ ${textQuery}
@@ -91,12 +91,12 @@ export async function getSearchPage(
     )`
         : Prisma.empty
     }, candidates AS (
-      SELECT f.id, 'folder'::text AS kind, f.name, COALESCE(p.path, 'Files / ' || f.name) AS path, f."updatedAt" AS updated, f."parentId" AS parent, NULL::real AS score
+      SELECT f.id, 'folder'::text AS kind, f.name, COALESCE(p.path, 'Files / ' || f.name) AS path, f."modifiedAt" AS updated, f."parentId" AS parent, NULL::real AS score
       FROM "Folder" f LEFT JOIN paths p ON p.id = f.id
       WHERE ${kind !== "file"} AND f."ownerUserId" = ${userId} AND NOT f."isFilesRoot" AND f."deletedAt" IS NULL
         AND NOT f."isLockedRoot" AND f.locked = ${locked}
       UNION ALL
-      SELECT f.id, 'file', f."originalName", COALESCE(p.path, 'Files') || ' / ' || f."originalName", f."updatedAt", f."folderId", t.score
+      SELECT f.id, 'file', f."originalName", COALESCE(p.path, 'Files') || ' / ' || f."originalName", f."modifiedAt", f."folderId", t.score
       FROM (SELECT id FROM file_ids UNION SELECT id FROM text_ids) selected JOIN "File" f ON f.id = selected.id
       LEFT JOIN text_ids t ON t.id = f.id LEFT JOIN paths p ON p.id = f."folderId"
       LEFT JOIN "Folder" parent ON parent.id = f."folderId"

@@ -202,6 +202,7 @@ export function mountViews(app: Hono<PreviewEnv>) {
       ...items.filter((match) => match.snippet),
     ].map(({ item, snippet }) => ({
       ...recentItem(state, item),
+      at: item.modifiedAt,
       ...(snippet ? { snippet } : {}),
     }));
   };

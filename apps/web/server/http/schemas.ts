@@ -105,6 +105,9 @@ const FolderSchema = z
     storageMutation: StorageMutationStateSchema.nullable().optional(),
     createdAt: z.date(),
     updatedAt: z.date(),
+    modifiedAt: z.date().openapi({
+      description: "When the folder or something inside it last changed.",
+    }),
   })
   .openapi("Folder");
 
@@ -128,7 +131,13 @@ export const FileSchema = z
     }),
     deletedAt: z.date().nullable(),
     createdAt: z.date(),
-    updatedAt: z.date(),
+    updatedAt: z
+      .date()
+      .openapi({ description: "When this content was last saved here." }),
+    modifiedAt: z.date().openapi({
+      description:
+        "The Modified date to show: clientModifiedAt, or updatedAt when no time was sent.",
+    }),
   })
   .openapi("File");
 

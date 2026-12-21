@@ -58,7 +58,7 @@ export function mountVersions(app: Hono<PreviewEnv>) {
         id: crypto.randomUUID(),
         mimeType: file.mimeType,
         sizeBytes: file.sizeBytes,
-        savedAt: file.clientModifiedAt ?? file.updatedAt,
+        savedAt: file.modifiedAt,
         replacedAt: now,
       },
       ...(state.versions.get(file.id) ?? []).filter(

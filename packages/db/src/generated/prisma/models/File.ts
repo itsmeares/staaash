@@ -55,6 +55,7 @@ export type FileMinAggregateOutputType = {
   trashEntryId: string | null
   createdAt: Date | null
   updatedAt: Date | null
+  modifiedAt: Date | null
 }
 
 export type FileMaxAggregateOutputType = {
@@ -76,6 +77,7 @@ export type FileMaxAggregateOutputType = {
   trashEntryId: string | null
   createdAt: Date | null
   updatedAt: Date | null
+  modifiedAt: Date | null
 }
 
 export type FileCountAggregateOutputType = {
@@ -97,6 +99,7 @@ export type FileCountAggregateOutputType = {
   trashEntryId: number
   createdAt: number
   updatedAt: number
+  modifiedAt: number
   _all: number
 }
 
@@ -130,6 +133,7 @@ export type FileMinAggregateInputType = {
   trashEntryId?: true
   createdAt?: true
   updatedAt?: true
+  modifiedAt?: true
 }
 
 export type FileMaxAggregateInputType = {
@@ -151,6 +155,7 @@ export type FileMaxAggregateInputType = {
   trashEntryId?: true
   createdAt?: true
   updatedAt?: true
+  modifiedAt?: true
 }
 
 export type FileCountAggregateInputType = {
@@ -172,6 +177,7 @@ export type FileCountAggregateInputType = {
   trashEntryId?: true
   createdAt?: true
   updatedAt?: true
+  modifiedAt?: true
   _all?: true
 }
 
@@ -280,6 +286,7 @@ export type FileGroupByOutputType = {
   trashEntryId: string | null
   createdAt: Date
   updatedAt: Date
+  modifiedAt: Date
   _count: FileCountAggregateOutputType | null
   _avg: FileAvgAggregateOutputType | null
   _sum: FileSumAggregateOutputType | null
@@ -324,6 +331,7 @@ export type FileWhereInput = {
   trashEntryId?: Prisma.StringNullableFilter<"File"> | string | null
   createdAt?: Prisma.DateTimeFilter<"File"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"File"> | Date | string
+  modifiedAt?: Prisma.DateTimeFilter<"File"> | Date | string
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   folder?: Prisma.XOR<Prisma.FolderNullableScalarRelationFilter, Prisma.FolderWhereInput> | null
   favorites?: Prisma.FavoriteFileListRelationFilter
@@ -355,6 +363,7 @@ export type FileOrderByWithRelationInput = {
   trashEntryId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
   owner?: Prisma.UserOrderByWithRelationInput
   folder?: Prisma.FolderOrderByWithRelationInput
   favorites?: Prisma.FavoriteFileOrderByRelationAggregateInput
@@ -389,6 +398,7 @@ export type FileWhereUniqueInput = Prisma.AtLeast<{
   trashEntryId?: Prisma.StringNullableFilter<"File"> | string | null
   createdAt?: Prisma.DateTimeFilter<"File"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"File"> | Date | string
+  modifiedAt?: Prisma.DateTimeFilter<"File"> | Date | string
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   folder?: Prisma.XOR<Prisma.FolderNullableScalarRelationFilter, Prisma.FolderWhereInput> | null
   favorites?: Prisma.FavoriteFileListRelationFilter
@@ -420,6 +430,7 @@ export type FileOrderByWithAggregationInput = {
   trashEntryId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
   _count?: Prisma.FileCountOrderByAggregateInput
   _avg?: Prisma.FileAvgOrderByAggregateInput
   _max?: Prisma.FileMaxOrderByAggregateInput
@@ -449,6 +460,7 @@ export type FileScalarWhereWithAggregatesInput = {
   trashEntryId?: Prisma.StringNullableWithAggregatesFilter<"File"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"File"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"File"> | Date | string
+  modifiedAt?: Prisma.DateTimeWithAggregatesFilter<"File"> | Date | string
 }
 
 export type FileCreateInput = {
@@ -467,6 +479,7 @@ export type FileCreateInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
@@ -498,6 +511,7 @@ export type FileUncheckedCreateInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
@@ -523,6 +537,7 @@ export type FileUpdateInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
@@ -554,6 +569,7 @@ export type FileUncheckedUpdateInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
@@ -582,6 +598,7 @@ export type FileCreateManyInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
 }
 
 export type FileUpdateManyMutationInput = {
@@ -600,6 +617,7 @@ export type FileUpdateManyMutationInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type FileUncheckedUpdateManyInput = {
@@ -621,6 +639,7 @@ export type FileUncheckedUpdateManyInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type FileListRelationFilter = {
@@ -652,6 +671,7 @@ export type FileCountOrderByAggregateInput = {
   trashEntryId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
 }
 
 export type FileAvgOrderByAggregateInput = {
@@ -678,6 +698,7 @@ export type FileMaxOrderByAggregateInput = {
   trashEntryId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
 }
 
 export type FileMinOrderByAggregateInput = {
@@ -699,6 +720,7 @@ export type FileMinOrderByAggregateInput = {
   trashEntryId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
 }
 
 export type FileSumOrderByAggregateInput = {
@@ -964,6 +986,7 @@ export type FileCreateWithoutOwnerInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
@@ -993,6 +1016,7 @@ export type FileUncheckedCreateWithoutOwnerInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
@@ -1050,6 +1074,7 @@ export type FileScalarWhereInput = {
   trashEntryId?: Prisma.StringNullableFilter<"File"> | string | null
   createdAt?: Prisma.DateTimeFilter<"File"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"File"> | Date | string
+  modifiedAt?: Prisma.DateTimeFilter<"File"> | Date | string
 }
 
 export type FileCreateWithoutFolderInput = {
@@ -1068,6 +1093,7 @@ export type FileCreateWithoutFolderInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
@@ -1097,6 +1123,7 @@ export type FileUncheckedCreateWithoutFolderInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
@@ -1148,6 +1175,7 @@ export type FileCreateWithoutVersionsInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
@@ -1178,6 +1206,7 @@ export type FileUncheckedCreateWithoutVersionsInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
@@ -1218,6 +1247,7 @@ export type FileUpdateWithoutVersionsInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
@@ -1248,6 +1278,7 @@ export type FileUncheckedUpdateWithoutVersionsInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
@@ -1272,6 +1303,7 @@ export type FileCreateWithoutFavoritesInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
@@ -1302,6 +1334,7 @@ export type FileUncheckedCreateWithoutFavoritesInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
@@ -1342,6 +1375,7 @@ export type FileUpdateWithoutFavoritesInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
@@ -1372,6 +1406,7 @@ export type FileUncheckedUpdateWithoutFavoritesInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
@@ -1396,6 +1431,7 @@ export type FileCreateWithoutRecentsInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
@@ -1426,6 +1462,7 @@ export type FileUncheckedCreateWithoutRecentsInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
@@ -1466,6 +1503,7 @@ export type FileUpdateWithoutRecentsInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
@@ -1496,6 +1534,7 @@ export type FileUncheckedUpdateWithoutRecentsInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
@@ -1520,6 +1559,7 @@ export type FileCreateWithoutShareLinkInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
@@ -1550,6 +1590,7 @@ export type FileUncheckedCreateWithoutShareLinkInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
@@ -1590,6 +1631,7 @@ export type FileUpdateWithoutShareLinkInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
@@ -1620,6 +1662,7 @@ export type FileUncheckedUpdateWithoutShareLinkInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
@@ -1644,6 +1687,7 @@ export type FileCreateWithoutTextInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
@@ -1674,6 +1718,7 @@ export type FileUncheckedCreateWithoutTextInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
@@ -1714,6 +1759,7 @@ export type FileUpdateWithoutTextInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
@@ -1744,6 +1790,7 @@ export type FileUncheckedUpdateWithoutTextInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
@@ -1768,6 +1815,7 @@ export type FileCreateWithoutDerivativesInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
@@ -1798,6 +1846,7 @@ export type FileUncheckedCreateWithoutDerivativesInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
@@ -1838,6 +1887,7 @@ export type FileUpdateWithoutDerivativesInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
@@ -1868,6 +1918,7 @@ export type FileUncheckedUpdateWithoutDerivativesInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
@@ -1892,6 +1943,7 @@ export type FileCreateWithoutCommittedUploadSessionsInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
@@ -1922,6 +1974,7 @@ export type FileUncheckedCreateWithoutCommittedUploadSessionsInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
@@ -1962,6 +2015,7 @@ export type FileUpdateWithoutCommittedUploadSessionsInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
@@ -1992,6 +2046,7 @@ export type FileUncheckedUpdateWithoutCommittedUploadSessionsInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
@@ -2016,6 +2071,7 @@ export type FileCreateWithoutTrashEntryInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
@@ -2045,6 +2101,7 @@ export type FileUncheckedCreateWithoutTrashEntryInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
   shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
@@ -2098,6 +2155,7 @@ export type FileCreateManyOwnerInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
 }
 
 export type FileUpdateWithoutOwnerInput = {
@@ -2116,6 +2174,7 @@ export type FileUpdateWithoutOwnerInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
@@ -2145,6 +2204,7 @@ export type FileUncheckedUpdateWithoutOwnerInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
@@ -2172,6 +2232,7 @@ export type FileUncheckedUpdateManyWithoutOwnerInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type FileCreateManyFolderInput = {
@@ -2192,6 +2253,7 @@ export type FileCreateManyFolderInput = {
   trashEntryId?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
 }
 
 export type FileUpdateWithoutFolderInput = {
@@ -2210,6 +2272,7 @@ export type FileUpdateWithoutFolderInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
@@ -2239,6 +2302,7 @@ export type FileUncheckedUpdateWithoutFolderInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
@@ -2266,6 +2330,7 @@ export type FileUncheckedUpdateManyWithoutFolderInput = {
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type FileCreateManyTrashEntryInput = {
@@ -2286,6 +2351,7 @@ export type FileCreateManyTrashEntryInput = {
   storageRevision?: number
   createdAt?: Date | string
   updatedAt?: Date | string
+  modifiedAt?: Date | string
 }
 
 export type FileUpdateWithoutTrashEntryInput = {
@@ -2304,6 +2370,7 @@ export type FileUpdateWithoutTrashEntryInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
@@ -2333,6 +2400,7 @@ export type FileUncheckedUpdateWithoutTrashEntryInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
   shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
@@ -2360,6 +2428,7 @@ export type FileUncheckedUpdateManyWithoutTrashEntryInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 
@@ -2448,6 +2517,7 @@ export type FileSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   trashEntryId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  modifiedAt?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   folder?: boolean | Prisma.File$folderArgs<ExtArgs>
   favorites?: boolean | Prisma.File$favoritesArgs<ExtArgs>
@@ -2480,6 +2550,7 @@ export type FileSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   trashEntryId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  modifiedAt?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   folder?: boolean | Prisma.File$folderArgs<ExtArgs>
   trashEntry?: boolean | Prisma.File$trashEntryArgs<ExtArgs>
@@ -2504,6 +2575,7 @@ export type FileSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   trashEntryId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  modifiedAt?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   folder?: boolean | Prisma.File$folderArgs<ExtArgs>
   trashEntry?: boolean | Prisma.File$trashEntryArgs<ExtArgs>
@@ -2528,9 +2600,10 @@ export type FileSelectScalar = {
   trashEntryId?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  modifiedAt?: boolean
 }
 
-export type FileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "folderId" | "originalName" | "searchName" | "storageKey" | "storageStatus" | "storageCheckedAt" | "storageMissingAt" | "mimeType" | "sizeBytes" | "contentChecksum" | "clientModifiedAt" | "deletedAt" | "storageRevision" | "trashEntryId" | "createdAt" | "updatedAt", ExtArgs["result"]["file"]>
+export type FileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "folderId" | "originalName" | "searchName" | "storageKey" | "storageStatus" | "storageCheckedAt" | "storageMissingAt" | "mimeType" | "sizeBytes" | "contentChecksum" | "clientModifiedAt" | "deletedAt" | "storageRevision" | "trashEntryId" | "createdAt" | "updatedAt" | "modifiedAt", ExtArgs["result"]["file"]>
 export type FileInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   folder?: boolean | Prisma.File$folderArgs<ExtArgs>
@@ -2590,7 +2663,16 @@ export type $FilePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     storageRevision: number
     trashEntryId: string | null
     createdAt: Date
+    /**
+     * When Staaash last saved this content. Never automatic: status and
+     * background writes are not edits.
+     */
     updatedAt: Date
+    /**
+     * The Modified date people see: clientModifiedAt, or updatedAt when no
+     * time was sent. PostgreSQL computes it.
+     */
+    modifiedAt: Date
   }, ExtArgs["result"]["file"]>
   composites: {}
 }
@@ -3042,6 +3124,7 @@ export interface FileFieldRefs {
   readonly trashEntryId: Prisma.FieldRef<"File", 'String'>
   readonly createdAt: Prisma.FieldRef<"File", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"File", 'DateTime'>
+  readonly modifiedAt: Prisma.FieldRef<"File", 'DateTime'>
 }
     
 

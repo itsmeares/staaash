@@ -9,7 +9,7 @@ export type RetrievalItem =
       name: string;
       pathLabel: string;
       href: string;
-      updatedAt: Date;
+      modifiedAt: Date;
       deletedAt: Date | null;
       isFavorite: boolean;
       matchKind?: SearchMatchKind;
@@ -23,7 +23,7 @@ export type RetrievalItem =
       name: string;
       pathLabel: string;
       href: string;
-      updatedAt: Date;
+      modifiedAt: Date;
       deletedAt: Date | null;
       isFavorite: boolean;
       matchKind?: SearchMatchKind;

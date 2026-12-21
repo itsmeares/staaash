@@ -68,15 +68,15 @@ const drive = async () => {
   const ids = { root: root.id, a: a.id, b: b.id, c: c.id };
   // Moves every date back, then reports which folders moved forward.
   const age = () =>
-    db.$executeRaw`UPDATE "Folder" SET "updatedAt" = ${OLD} WHERE "ownerUserId" = ${id}`;
+    db.$executeRaw`UPDATE "Folder" SET "modifiedAt" = ${OLD} WHERE "ownerUserId" = ${id}`;
   const fresh = async () => {
     const rows = await db.folder.findMany({
       where: { id: { in: Object.values(ids) } },
-      select: { id: true, updatedAt: true },
+      select: { id: true, modifiedAt: true },
     });
     return Object.entries(ids)
       .filter(([, folderId]) =>
-        rows.some((row) => row.id === folderId && row.updatedAt > OLD),
+        rows.some((row) => row.id === folderId && row.modifiedAt > OLD),
       )
       .map(([name]) => name)
       .sort();
@@ -240,8 +240,8 @@ it("writes UTC dates when the database session uses another time zone", async ()
       },
     });
   });
-  const { updatedAt } = await db.folder.findUniqueOrThrow({
+  const { modifiedAt } = await db.folder.findUniqueOrThrow({
     where: { id: ids.b },
   });
-  expect(Math.abs(updatedAt.getTime() - before)).toBeLessThan(60_000);
+  expect(Math.abs(modifiedAt.getTime() - before)).toBeLessThan(60_000);
 });

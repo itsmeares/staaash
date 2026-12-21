@@ -60,7 +60,7 @@ export function toTrashClientItem(
 ): TrashClientItem {
   if ("folder" in item) {
     return {
-      deletedAt: getDeletedAt(item.folder.deletedAt, item.folder.updatedAt),
+      deletedAt: getDeletedAt(item.folder.deletedAt, item.folder.modifiedAt),
       id: item.folder.id,
       kind: "folder",
       name: item.folder.name,
@@ -72,7 +72,7 @@ export function toTrashClientItem(
   }
 
   return {
-    deletedAt: getDeletedAt(item.file.deletedAt, item.file.updatedAt),
+    deletedAt: getDeletedAt(item.file.deletedAt, item.file.modifiedAt),
     id: item.file.id,
     kind: "file",
     mimeType: item.file.mimeType,

@@ -26,6 +26,7 @@ const filesRoot: FolderSummary = {
   deletedAt: null,
   createdAt: new Date("2026-03-31T12:00:00.000Z"),
   updatedAt: new Date("2026-03-31T12:00:00.000Z"),
+  modifiedAt: new Date("2026-03-31T12:00:00.000Z"),
 };
 
 const photosFolder: FolderSummary = {
@@ -40,6 +41,7 @@ const photosFolder: FolderSummary = {
   deletedAt: null,
   createdAt: new Date("2026-03-31T12:00:00.000Z"),
   updatedAt: new Date("2026-03-31T12:00:00.000Z"),
+  modifiedAt: new Date("2026-03-31T12:00:00.000Z"),
 };
 
 const tripsFolder: FolderSummary = {
@@ -54,6 +56,7 @@ const tripsFolder: FolderSummary = {
   deletedAt: null,
   createdAt: new Date("2026-03-31T12:00:00.000Z"),
   updatedAt: new Date("2026-03-31T12:00:00.000Z"),
+  modifiedAt: new Date("2026-03-31T12:00:00.000Z"),
 };
 
 const folderMap = new Map([

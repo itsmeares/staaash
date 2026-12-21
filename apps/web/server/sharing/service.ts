@@ -200,6 +200,7 @@ const toFileSummary = (file: StoredFile): FileSummary => ({
   deletedAt: file.deletedAt,
   createdAt: file.createdAt,
   updatedAt: file.updatedAt,
+  modifiedAt: file.modifiedAt,
 });
 
 const trimmedOrNull = (value: string | null | undefined) =>

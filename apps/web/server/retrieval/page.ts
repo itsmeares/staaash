@@ -233,7 +233,7 @@ function retrievalBase(
     id: item.id,
     name: item.name,
     deletedAt: item.deletedAt,
-    updatedAt: createdDate ? item.createdAt : item.updatedAt,
+    modifiedAt: createdDate ? item.createdAt : item.modifiedAt,
     isFavorite: Boolean(favorite),
     favoritedAt: favoriteDates.createdAt,
     quickAccessPinnedAt: favoriteDates.quickAccessPinnedAt,

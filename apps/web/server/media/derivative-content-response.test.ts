@@ -90,6 +90,7 @@ const makeVideoFile = (overrides: Partial<StoredFile> = {}): StoredFile => ({
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
   storageKey: "original",
   storageStatus: "available",
   storageCheckedAt: null,

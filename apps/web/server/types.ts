@@ -11,7 +11,7 @@ export type SearchResultItem = {
   id: string;
   name: string;
   path: string;
-  updatedAt: Date;
+  modifiedAt: Date;
   matchKind: SearchMatchKind;
 };
 

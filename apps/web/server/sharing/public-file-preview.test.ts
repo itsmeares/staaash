@@ -47,6 +47,7 @@ const videoFile: FileSummary = {
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
 };
 
 const makeDerivative = (

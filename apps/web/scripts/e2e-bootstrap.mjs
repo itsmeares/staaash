@@ -131,7 +131,7 @@ const seedE2EData = async ({ filesRoot, authSecret, databaseUrl }) => {
         [`${user.id}-preferences`, user.id, user.onboarded ? new Date() : null],
       );
       await client.query(
-        `INSERT INTO "Folder" ("id", "ownerUserId", "parentId", "name", "isFilesRoot", "deletedAt", "createdAt", "updatedAt")
+        `INSERT INTO "Folder" ("id", "ownerUserId", "parentId", "name", "isFilesRoot", "deletedAt", "createdAt", "modifiedAt")
          VALUES ($1, $2, NULL, 'Files', TRUE, NULL, NOW(), NOW())`,
         [`${user.id}-root`, user.id],
       );
