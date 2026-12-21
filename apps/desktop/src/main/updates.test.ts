@@ -6,7 +6,12 @@ const updater = vi.hoisted(() => {
   return {
     autoInstallOnAppQuit: false,
     allowPrerelease: false,
-    checkForUpdates: vi.fn(async () => null),
+    checkForUpdates: vi.fn(
+      async (): Promise<{
+        isUpdateAvailable: boolean;
+        downloadPromise: Promise<unknown>;
+      } | null> => null,
+    ),
     quitAndInstall: vi.fn(),
     on: (
       event: string,
@@ -226,4 +231,50 @@ it("before an update is downloaded, the button opens its release page", async ()
   updater.emit("update-downloaded", { version: "2.2.0" });
   await updates.install();
   expect(updater.quitAndInstall).toHaveBeenCalledOnce();
+});
+
+it("on Windows, quitting never starts the installer a shutdown could kill", () => {
+  setPlatform("win32");
+  const updates = startUpdates(vi.fn(), false);
+  updater.emit("update-downloaded", { version: "2.1.0" });
+
+  expect(updater.autoInstallOnAppQuit).toBe(false);
+  expect(updates.installAlone?.(true)).toBe(true);
+  expect(updater.quitAndInstall).toHaveBeenLastCalledWith(true, true);
+});
+
+it("says so when an install by itself fails", () => {
+  setPlatform("win32");
+  const updates = startUpdates(vi.fn(), false);
+  updater.quitAndInstall.mockImplementationOnce(() =>
+    updater.emit("error", "read-only folder"),
+  );
+
+  expect(updates.installAlone?.(true)).toBe(false);
+});
+
+it("only the AppImage installs by itself on Linux", () => {
+  setPlatform("linux");
+  vi.stubEnv("APPIMAGE", "");
+  expect(startUpdates(vi.fn(), false).installAlone).toBeNull();
+  vi.stubEnv("APPIMAGE", "/apps/Staaash.AppImage");
+  expect(startUpdates(vi.fn(), false).installAlone).not.toBeNull();
+  vi.unstubAllEnvs();
+});
+
+it("the first check lasts until its download is done, even a failed one", async () => {
+  setPlatform("win32");
+  let fail!: (error: Error) => void;
+  updater.checkForUpdates.mockResolvedValueOnce({
+    isUpdateAvailable: true,
+    downloadPromise: new Promise((_, reject) => (fail = reject)),
+  });
+  const settled = vi.fn();
+  const { firstCheck } = startUpdates(vi.fn(), false);
+  void firstCheck.then(settled);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(settled).not.toHaveBeenCalled();
+
+  fail(new Error("offline"));
+  await firstCheck;
 });

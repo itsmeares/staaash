@@ -67,6 +67,7 @@ export async function showDesktop(page: Page) {
           startAtLogin: true,
           setupSkipped: false,
           updateChannel: "auto",
+          updateTried: null,
           confirmStopSync: true,
           hiddenLinks: 0,
           filesAtOnce: 4,

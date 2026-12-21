@@ -23,7 +23,9 @@ export const startUpdates = (
   if (!app.isPackaged)
     return {
       install: async () => {},
+      installAlone: null,
       check: async (): Promise<UpdateCheck> => "current",
+      firstCheck: Promise.resolve(),
       setReleaseCandidates: (_on: boolean) => {},
     };
   const manual = process.platform === "darwin";
@@ -71,7 +73,9 @@ export const startUpdates = (
     setInterval(check, CHECK_MS);
     return {
       install: openReleasePage,
+      installAlone: null,
       check,
+      firstCheck: Promise.resolve(),
       setReleaseCandidates: (on: boolean) => {
         includeCandidates = on;
         if (!on) dropCandidate();
@@ -81,7 +85,10 @@ export const startUpdates = (
   }
 
   const { autoUpdater } = electronUpdater;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Windows ends the installer when it shuts down right after a quit, and that
+  // can leave no app behind. There the update installs at the next start.
+  const installOnQuit = process.platform !== "win32";
+  autoUpdater.autoInstallOnAppQuit = installOnQuit;
   // What quitting installs, which can differ from the version on offer.
   let downloaded: string | null = null;
   // A candidate found before the channel changed can still finish later.
@@ -95,15 +102,18 @@ export const startUpdates = (
   autoUpdater.on("update-downloaded", (info) => {
     downloaded = info.version;
     // Decided here, not when the check started, since the channel may change.
-    autoUpdater.autoInstallOnAppQuit = !unwanted(info.version);
+    autoUpdater.autoInstallOnAppQuit = installOnQuit && !unwanted(info.version);
     if (unwanted(info.version)) return;
     latest = info.version;
     onChange({ version: info.version, ready: true, manual });
   });
   autoUpdater.on("appimage-filename-updated", onAppImageMoved);
+  let failed = false;
   autoUpdater.on("error", () => {
     // Offline or no release for this platform yet; the next check retries.
+    failed = true;
   });
+  let downloading: Promise<unknown> | undefined;
   const check = async (): Promise<UpdateCheck> => {
     try {
       // With prereleases on, electron-updater only accepts releases tagged
@@ -113,12 +123,13 @@ export const startUpdates = (
       autoUpdater.allowPrerelease =
         includeCandidates && Boolean((await newestOnGitHub())?.includes("-"));
       const result = await autoUpdater.checkForUpdates();
+      downloading = result?.downloadPromise?.catch(() => {});
       return result?.isUpdateAvailable ? "found" : "current";
     } catch {
       return "failed";
     }
   };
-  void check();
+  const firstCheck = check().then(() => downloading);
   setInterval(check, CHECK_MS);
   return {
     // Before a download is ready there is nothing to install, so the page
@@ -127,7 +138,22 @@ export const startUpdates = (
       downloaded && !unwanted(downloaded)
         ? autoUpdater.quitAndInstall()
         : openReleasePage(),
+    /**
+     * Installs the downloaded update and starts the app again, with no click.
+     * False when it could not. DEB and RPM ask for a password, which must not
+     * appear out of nowhere, so they have none.
+     */
+    installAlone:
+      process.platform === "win32" || process.env.APPIMAGE
+        ? (silent: boolean) => {
+            failed = false;
+            autoUpdater.quitAndInstall(silent, true);
+            return !failed;
+          }
+        : null,
     check,
+    /** Settles once the check at start is done, with anything it downloads. */
+    firstCheck,
     setReleaseCandidates: (on: boolean) => {
       includeCandidates = on;
       if (!on) dropCandidate();
