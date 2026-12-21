@@ -11,6 +11,7 @@ function keyLabel(key: string, platform: string): string {
   if (isApplePlatform(platform)) return key;
   if (key === "⌘") return "Ctrl";
   if (key === "⇧") return "Shift";
+  if (key === "↵") return "Enter";
   return key;
 }
 

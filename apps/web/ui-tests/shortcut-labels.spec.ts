@@ -9,6 +9,8 @@ const platforms = [
     cut: "Ctrl+X",
     copy: "Ctrl+C",
     newFolder: "Ctrl+Shift+N",
+    openKey: "Enter",
+    seeAll: "Shift+Enter",
   },
   {
     name: "Linux",
@@ -18,6 +20,8 @@ const platforms = [
     cut: "Ctrl+X",
     copy: "Ctrl+C",
     newFolder: "Ctrl+Shift+N",
+    openKey: "Enter",
+    seeAll: "Shift+Enter",
   },
   {
     name: "macOS",
@@ -27,6 +31,8 @@ const platforms = [
     cut: "⌘X",
     copy: "⌘C",
     newFolder: "⌘⇧N",
+    openKey: "↵",
+    seeAll: "⇧↵",
   },
 ];
 
@@ -76,5 +82,18 @@ for (const expected of platforms)
     const otherModifier = expected.modifier === "Ctrl" ? "⌘" : "Ctrl";
     await expect(dialog.getByText(otherModifier, { exact: true })).toHaveCount(
       0,
+    );
+
+    await page.keyboard.press("Escape");
+    const search = page.getByRole("combobox", {
+      name: "Search files and folders",
+    });
+    await search.fill("Coast");
+    const footer = page.getByRole("search");
+    await expect(
+      footer.getByText(expected.openKey, { exact: true }).first(),
+    ).toBeVisible();
+    await expect(footer.getByRole("button", { name: /See all/ })).toContainText(
+      expected.seeAll,
     );
   });
