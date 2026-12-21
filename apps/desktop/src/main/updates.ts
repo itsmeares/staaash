@@ -153,16 +153,22 @@ export const startUpdates = (
             // the running app before it noticed.
             if (!existsSync(downloadedFile)) return false;
             failed = false;
+            // An install the updater refuses ends without asking to quit.
+            let quits = false;
             // Windows reports an installer that cannot start only after this
             // call, just before the updater quits the app all the same.
             const stayOpen = (event: Electron.Event) => {
+              quits = true;
               if (failed) event.preventDefault();
             };
             app.on("before-quit", stayOpen);
             autoUpdater.quitAndInstall(silent, true);
             await new Promise((resolve) => setImmediate(resolve));
             app.off("before-quit", stayOpen);
-            return !failed;
+            // It still counts the failed install as running. Asking again
+            // starts nothing and clears that, so the next one can start.
+            if (quits && failed) autoUpdater.quitAndInstall(silent, true);
+            return quits && !failed;
           }
         : null,
     check,

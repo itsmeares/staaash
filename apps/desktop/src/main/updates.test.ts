@@ -257,6 +257,13 @@ it("on Windows, quitting never starts the installer a shutdown could kill", asyn
 
   expect(updater.autoInstallOnAppQuit).toBe(false);
   vi.useRealTimers();
+  // Refused: the updater neither fails nor asks to quit.
+  await expect(updates.installAlone?.(true)).resolves.toBe(false);
+  updater.quitAndInstall.mockImplementationOnce(() => {
+    setImmediate(() => {
+      for (const listener of beforeQuit) listener({ preventDefault: vi.fn() });
+    });
+  });
   await expect(updates.installAlone?.(true)).resolves.toBe(true);
   expect(updater.quitAndInstall).toHaveBeenLastCalledWith(true, true);
 });
@@ -277,9 +284,12 @@ it("stays open when the installer cannot start", async () => {
     });
   });
 
+  updater.quitAndInstall.mockClear();
   await expect(updates.installAlone?.(true)).resolves.toBe(false);
   expect(preventDefault).toHaveBeenCalledOnce();
   expect(beforeQuit.size).toBe(0);
+  // The second call only clears what the updater kept from the first.
+  expect(updater.quitAndInstall).toHaveBeenCalledTimes(2);
 });
 
 it("never starts an install whose download is gone", async () => {
