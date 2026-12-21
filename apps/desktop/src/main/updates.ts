@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { app, shell } from "electron";
 import electronUpdater from "electron-updater";
 
@@ -91,6 +92,7 @@ export const startUpdates = (
   autoUpdater.autoInstallOnAppQuit = installOnQuit;
   // What quitting installs, which can differ from the version on offer.
   let downloaded: string | null = null;
+  let downloadedFile = "";
   // A candidate found before the channel changed can still finish later.
   const unwanted = (version: string) =>
     version.includes("-") && !includeCandidates;
@@ -101,6 +103,7 @@ export const startUpdates = (
   });
   autoUpdater.on("update-downloaded", (info) => {
     downloaded = info.version;
+    downloadedFile = info.downloadedFile;
     // Decided here, not when the check started, since the channel may change.
     autoUpdater.autoInstallOnAppQuit = installOnQuit && !unwanted(info.version);
     if (unwanted(info.version)) return;
@@ -145,9 +148,20 @@ export const startUpdates = (
      */
     installAlone:
       process.platform === "win32" || process.env.APPIMAGE
-        ? (silent: boolean) => {
+        ? async (silent: boolean) => {
+            // Antivirus may have taken it. The AppImage updater would delete
+            // the running app before it noticed.
+            if (!existsSync(downloadedFile)) return false;
             failed = false;
+            // Windows reports an installer that cannot start only after this
+            // call, just before the updater quits the app all the same.
+            const stayOpen = (event: Electron.Event) => {
+              if (failed) event.preventDefault();
+            };
+            app.on("before-quit", stayOpen);
             autoUpdater.quitAndInstall(silent, true);
+            await new Promise((resolve) => setImmediate(resolve));
+            app.off("before-quit", stayOpen);
             return !failed;
           }
         : null,

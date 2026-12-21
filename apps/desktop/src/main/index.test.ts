@@ -750,7 +750,7 @@ const restart = async ({
   mocks.on.mockClear();
   mocks.saveSettings.mockClear();
   mocks.settings = settings;
-  const installAlone = vi.fn((_silent: boolean) => true);
+  const installAlone = vi.fn(async (_silent: boolean) => true);
   mocks.updates = {
     install: vi.fn(),
     installAlone,
@@ -905,7 +905,7 @@ it("installs at once, window open or not, when the server needs a newer app", as
 
 it("syncs again when the install fails", async () => {
   const { installAlone } = await restart();
-  installAlone.mockReturnValue(false);
+  installAlone.mockResolvedValue(false);
   mocks.onUpdate!(READY);
   await vi.advanceTimersByTimeAsync(20 * MINUTE);
 
@@ -914,4 +914,33 @@ it("syncs again when the install fails", async () => {
   expect(mocks.postMessage).toHaveBeenLastCalledWith(
     expect.objectContaining({ type: "configure" }),
   );
+});
+
+it("opens a file clicked while sync stops for the install, then updates later", async () => {
+  mocks.answers.open = { path: "/copies/report.docx" };
+  const { installAlone } = await restart();
+  let stopped: (() => void) | undefined;
+  mocks.stop.mockImplementationOnce((finish: () => void) => (stopped = finish));
+  mocks.onUpdate!(READY);
+  while (!stopped) await vi.advanceTimersByTimeAsync(1000);
+  openFromLink("report.docx");
+  stopped();
+  await vi.advanceTimersByTimeAsync(1000);
+
+  expect(mocks.openPath).toHaveBeenCalledWith("/copies/report.docx");
+  expect(installAlone).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(6 * MINUTE);
+  expect(installAlone).toHaveBeenCalledOnce();
+});
+
+it("tries again later when the attempt could not be saved", async () => {
+  const { installAlone } = await restart();
+  mocks.saveSettings.mockRejectedValueOnce(new Error("disk full"));
+  mocks.onUpdate!(READY);
+  await vi.advanceTimersByTimeAsync(6 * MINUTE);
+  expect(installAlone).not.toHaveBeenCalled();
+  expect(mocks.fork).toHaveBeenCalledTimes(2);
+
+  await vi.advanceTimersByTimeAsync(6 * MINUTE);
+  expect(installAlone).toHaveBeenCalledOnce();
 });

@@ -80,9 +80,9 @@ Under **Opened from the drive** in Settings, **Show** opens the folder, and **Ch
 
 ## Updates
 
-On Windows and Linux, the app downloads new versions by itself. It installs one when you quit the app, or right away when you press **Restart to update**.
+On Windows and Linux, the app downloads new versions by itself. **Restart to update** installs one right away. On Linux, and on Windows before v2.3.0, quitting the app installs it too.
 
-On Windows and with the AppImage, the app also installs a downloaded version by itself. It does this when it starts, or after 5 minutes with no Staaash window open and no files syncing. If your server needs a newer app, it installs as soon as the download is done. On Windows it no longer installs when you quit. DEB and RPM ask for your password to install, so they wait for you to quit or press the button. Coming in v2.3.0.
+On Windows and with the AppImage, the app also installs a downloaded version by itself. It does this when it starts, or after 5 minutes with no Staaash window open and no files syncing. If your server needs a newer app, it installs as soon as the download is done. DEB and RPM ask for your password to install, so they wait for you to quit or press the button. Coming in v2.3.0.
 
 On macOS, the app tells you a new version exists, and **Download** opens its release page.
 

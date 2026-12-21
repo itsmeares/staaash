@@ -1231,14 +1231,21 @@ const installAlone = async (hidden: () => boolean) => {
   if (!version || !install) return false;
   const running = Boolean(engine);
   await stopEngine();
-  try {
+  // A link may have come in while the engine stopped; its file goes first.
+  if (!opening && !earlyLinks?.length) {
+    const before = settings.updateTried;
     const tried = { version, hidden: hidden() };
-    // On disk first, so an install that fails never repeats at every start.
-    await updateSettings({ updateTried: tried });
-    if (install(tried.hidden)) return true;
-    await updateSettings({ updateTried: { version, hidden: false } });
-  } catch (error) {
-    mainLog("installing an update", error);
+    try {
+      // On disk first, so an install that fails never repeats at every start.
+      await updateSettings({ updateTried: tried });
+      if (await install(tried.hidden)) return true;
+      await updateSettings({ updateTried: { version, hidden: false } }).catch(
+        () => {},
+      );
+    } catch (error) {
+      settings = { ...settings, updateTried: before };
+      mainLog("installing an update", error);
+    }
   }
   if (running) {
     startEngine();
