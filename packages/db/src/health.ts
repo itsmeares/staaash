@@ -27,6 +27,8 @@ const withClient = async <T>(
   // readiness route, or the worker's migration wait and its heartbeat.
   const client = new Client({
     connectionString: databaseUrl,
+    // timestamp(3) columns store UTC; NOW() must be read in UTC on Windows too.
+    options: "-c TimeZone=UTC",
     connectionTimeoutMillis: 5_000,
     query_timeout: 10_000,
   });
