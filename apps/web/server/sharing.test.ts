@@ -104,6 +104,7 @@ const lockedFileResolution: Extract<PublicShareResolution, { kind: "file" }> = {
     deletedAt: null,
     createdAt: fixedNow,
     updatedAt: fixedNow,
+    modifiedAt: fixedNow,
   },
 };
 
@@ -160,6 +161,7 @@ const lockedFolderResolution: PublicShareResolution = {
       deletedAt: null,
       createdAt: fixedNow,
       updatedAt: fixedNow,
+      modifiedAt: fixedNow,
     },
     currentFolder: {
       id: "folder-2",
@@ -173,6 +175,7 @@ const lockedFolderResolution: PublicShareResolution = {
       deletedAt: null,
       createdAt: fixedNow,
       updatedAt: fixedNow,
+      modifiedAt: fixedNow,
     },
     breadcrumbs: [
       { id: "folder-1", name: "Projects", href: "/s/token" },

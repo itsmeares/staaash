@@ -284,7 +284,9 @@ model Folder {
   treeSizeBytes BigInt            @default(0)
   trashEntryId String?
   createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  /// Moves only when the folder or something inside it really changes.
+  /// Triggers keep it, so nothing else writes it.
+  modifiedAt  DateTime         @default(now())
   owner       User             @relation("FolderOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   parent      Folder?          @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
   children    Folder[]         @relation("FolderHierarchy")
@@ -299,7 +301,7 @@ model Folder {
   @@index([ownerUserId, isFilesRoot])
   @@index([ownerUserId, parentId, deletedAt])
   @@index([parentId, deletedAt])
-  @@index([ownerUserId, deletedAt, updatedAt])
+  @@index([ownerUserId, deletedAt, modifiedAt])
   @@index([trashEntryId])
 }
 
@@ -322,7 +324,12 @@ model File {
   storageRevision         Int               @default(0)
   trashEntryId            String?
   createdAt               DateTime          @default(now())
-  updatedAt               DateTime          @updatedAt
+  /// When Staaash last saved this content. Never automatic: status and
+  /// background writes are not edits.
+  updatedAt               DateTime          @default(now())
+  /// The Modified date people see: clientModifiedAt, or updatedAt when no
+  /// time was sent. PostgreSQL computes it.
+  modifiedAt              DateTime          @default(dbgenerated())
   owner                   User              @relation("FileOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   folder                  Folder?           @relation(fields: [folderId], references: [id], onDelete: SetNull)
   favorites               FavoriteFile[]

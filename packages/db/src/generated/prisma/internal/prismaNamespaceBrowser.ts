@@ -289,7 +289,7 @@ export const FolderScalarFieldEnum = {
   treeSizeBytes: 'treeSizeBytes',
   trashEntryId: 'trashEntryId',
   createdAt: 'createdAt',
-  updatedAt: 'updatedAt'
+  modifiedAt: 'modifiedAt'
 } as const
 
 export type FolderScalarFieldEnum = (typeof FolderScalarFieldEnum)[keyof typeof FolderScalarFieldEnum]
@@ -313,7 +313,8 @@ export const FileScalarFieldEnum = {
   storageRevision: 'storageRevision',
   trashEntryId: 'trashEntryId',
   createdAt: 'createdAt',
-  updatedAt: 'updatedAt'
+  updatedAt: 'updatedAt',
+  modifiedAt: 'modifiedAt'
 } as const
 
 export type FileScalarFieldEnum = (typeof FileScalarFieldEnum)[keyof typeof FileScalarFieldEnum]

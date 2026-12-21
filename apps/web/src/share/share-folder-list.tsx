@@ -26,7 +26,7 @@ export type ShareListEntry = {
   sizeBytes?: number;
   storageRevision?: number;
   hasViewer?: boolean;
-  updatedAt: string;
+  modifiedAt: string;
 };
 
 type ShareListItem = FileListItem & { data: ShareListEntry };
@@ -93,8 +93,8 @@ export function ShareFolderList({
     thumbnailUrl: thumbnailOf(entry),
     sub:
       entry.kind === "file"
-        ? `${formatWorkspaceFileSize(entry.sizeBytes)} · ${formatRelativeTime(entry.updatedAt, now, timeZone)}`
-        : formatRelativeTime(entry.updatedAt, now, timeZone),
+        ? `${formatWorkspaceFileSize(entry.sizeBytes)} · ${formatRelativeTime(entry.modifiedAt, now, timeZone)}`
+        : formatRelativeTime(entry.modifiedAt, now, timeZone),
     data: entry,
   }));
 
@@ -114,7 +114,7 @@ export function ShareFolderList({
       label: "Modified",
       width: "7rem",
       align: "end",
-      render: (item) => formatRelativeTime(item.data.updatedAt, now, timeZone),
+      render: (item) => formatRelativeTime(item.data.modifiedAt, now, timeZone),
     },
   ];
 

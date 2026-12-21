@@ -31,6 +31,7 @@ export type FolderSummary = {
   storageMutation?: StorageMutationState | null;
   createdAt: Date;
   updatedAt: Date;
+  modifiedAt: Date;
 };
 
 export type FileSummary = {
@@ -52,6 +53,8 @@ export type FileSummary = {
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  /** The Modified date people see. */
+  modifiedAt: Date;
 };
 
 /** Older content of a file, kept after newer content replaced it. */

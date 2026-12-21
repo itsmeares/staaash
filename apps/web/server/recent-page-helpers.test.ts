@@ -21,7 +21,7 @@ const makeFile = (
   pathLabel: "Files / Design / hero.png",
   sizeBytes: 2400000,
   storageRevision: 0,
-  updatedAt: new Date("2026-05-19T10:00:00.000Z"),
+  modifiedAt: new Date("2026-05-19T10:00:00.000Z"),
   deletedAt: null,
   ...overrides,
 });
@@ -36,7 +36,7 @@ const makeFolder = (
   name: "Design",
   parentId: "root",
   pathLabel: "Files / Design",
-  updatedAt: new Date("2026-05-19T09:00:00.000Z"),
+  modifiedAt: new Date("2026-05-19T09:00:00.000Z"),
   deletedAt: null,
   ...overrides,
 });

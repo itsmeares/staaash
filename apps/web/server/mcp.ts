@@ -273,16 +273,14 @@ const describe = (
     ? {
         path,
         kind: "folder",
-        modified: found.item.updatedAt.toISOString(),
+        modified: found.item.modifiedAt.toISOString(),
       }
     : {
         path,
         kind: "file",
         type: found.item.mimeType,
         bytes: found.item.sizeBytes,
-        modified: (
-          found.item.clientModifiedAt ?? found.item.updatedAt
-        ).toISOString(),
+        modified: found.item.modifiedAt.toISOString(),
       };
 
 /** Reads through the download route's checks, so a file mid-change is refused. */

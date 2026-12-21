@@ -24,7 +24,7 @@ export const toPublicFile = ({
   sizeBytes,
   viewerKind,
   storageRevision = 0,
-  updatedAt,
+  modifiedAt,
 }: FileSummary) => ({
   id,
   name,
@@ -33,7 +33,9 @@ export const toPublicFile = ({
   viewerKind,
   // Already public as the content ETag; it keeps a replaced file's address new.
   storageRevision,
-  updatedAt,
+  modifiedAt,
+  // A share page left open from before the update still reads this name.
+  updatedAt: modifiedAt,
 });
 
 /** The owner's title, or the folder's name. Never the owner's own name. */
@@ -74,10 +76,11 @@ export const toPublicShareView = (resolution: PublicShareResolution) => {
         name: listing.currentFolder.name,
       },
       breadcrumbs: listing.breadcrumbs,
-      childFolders: listing.childFolders.map(({ id, name, updatedAt }) => ({
+      childFolders: listing.childFolders.map(({ id, name, modifiedAt }) => ({
         id,
         name,
-        updatedAt,
+        modifiedAt,
+        updatedAt: modifiedAt,
       })),
       files: listing.files.map(toPublicFile),
     },

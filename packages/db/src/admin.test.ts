@@ -24,7 +24,7 @@ type MemoryFolder = {
   id: string;
   ownerUserId: string;
   isFilesRoot: boolean;
-  updatedAt: Date;
+  modifiedAt: Date;
 };
 
 type MemoryJob = {
@@ -106,7 +106,7 @@ const createClient = ({
           {
             ownerUserId: string;
             _count: { id: number };
-            _max: { updatedAt: Date | null };
+            _max: { modifiedAt: Date | null };
           }
         >();
 
@@ -114,13 +114,14 @@ const createClient = ({
           const current = groups.get(folder.ownerUserId) ?? {
             ownerUserId: folder.ownerUserId,
             _count: { id: 0 },
-            _max: { updatedAt: null },
+            _max: { modifiedAt: null },
           };
           current._count.id += 1;
-          current._max.updatedAt =
-            current._max.updatedAt && current._max.updatedAt > folder.updatedAt
-              ? current._max.updatedAt
-              : folder.updatedAt;
+          current._max.modifiedAt =
+            current._max.modifiedAt &&
+            current._max.modifiedAt > folder.modifiedAt
+              ? current._max.modifiedAt
+              : folder.modifiedAt;
           groups.set(folder.ownerUserId, current);
         }
 
@@ -269,13 +270,13 @@ describe("admin db helpers", () => {
             id: "root-1",
             ownerUserId: "member-1",
             isFilesRoot: true,
-            updatedAt: new Date("2026-04-01T08:00:00.000Z"),
+            modifiedAt: new Date("2026-04-01T08:00:00.000Z"),
           },
           {
             id: "folder-1",
             ownerUserId: "member-1",
             isFilesRoot: false,
-            updatedAt: new Date("2026-04-04T08:00:00.000Z"),
+            modifiedAt: new Date("2026-04-04T08:00:00.000Z"),
           },
         ],
         jobs: [],

@@ -69,7 +69,7 @@ const matchRank: Record<SearchMatchKind, number> = {
 
 type SearchSortCandidate = Pick<
   SearchResultItem,
-  "id" | "updatedAt" | "matchKind"
+  "id" | "modifiedAt" | "matchKind"
 > &
   Pick<
     ReturnType<typeof prepareSearchCandidate>,
@@ -86,10 +86,11 @@ export const compareSearchResults = (
     return rankDelta;
   }
 
-  const updatedAtDelta = right.updatedAt.getTime() - left.updatedAt.getTime();
+  const modifiedAtDelta =
+    right.modifiedAt.getTime() - left.modifiedAt.getTime();
 
-  if (updatedAtDelta !== 0) {
-    return updatedAtDelta;
+  if (modifiedAtDelta !== 0) {
+    return modifiedAtDelta;
   }
 
   const pathDelta = left.normalizedPath.localeCompare(right.normalizedPath);

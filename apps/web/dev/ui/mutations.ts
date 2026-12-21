@@ -92,6 +92,7 @@ export function createFolder(state: State, parentId: string, name: string) {
     deletedAt: null,
     createdAt: changedAt(state),
     updatedAt: changedAt(state),
+    modifiedAt: changedAt(state),
     storageRevision: 1,
     favorite: false,
     pinned: false,
@@ -263,6 +264,8 @@ export function changeItem(
   if (!apply) throw new PreviewError(404, "Unknown sample action.");
   const result = apply(state, item, body);
   item.updatedAt = changedAt(state);
+  if (kind === "folders" && ["rename", "move"].includes(action))
+    item.modifiedAt = item.updatedAt;
   item.storageRevision = (item.storageRevision ?? 1) + 1;
   if (result) return result;
   return "mimeType" in item
@@ -331,7 +334,7 @@ function replaceFile(
         id: crypto.randomUUID(),
         mimeType: existing.mimeType,
         sizeBytes: existing.sizeBytes,
-        savedAt: existing.clientModifiedAt ?? existing.updatedAt,
+        savedAt: existing.modifiedAt,
         replacedAt: now,
         ...(editSession && {
           editSessionId: editSession,
@@ -345,6 +348,7 @@ function replaceFile(
   existing.sizeBytes = bytes.byteLength;
   existing.updatedAt = now;
   existing.clientModifiedAt = now;
+  existing.modifiedAt = now;
   existing.storageRevision = (existing.storageRevision ?? 0) + 1;
   state.blobs.set(existing.id, bytes);
   return existing;
@@ -413,6 +417,7 @@ export function addFile(
     deletedAt: null,
     createdAt: changedAt(state),
     updatedAt: changedAt(state),
+    modifiedAt: changedAt(state),
     storageRevision: 1,
   };
   state.files.push(file);

@@ -73,6 +73,7 @@ const makeFile = (
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
   storageKey: "fixture",
   storageStatus: "available",
   storageCheckedAt: null,

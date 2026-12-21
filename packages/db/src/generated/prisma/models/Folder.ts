@@ -51,7 +51,7 @@ export type FolderMinAggregateOutputType = {
   treeSizeBytes: bigint | null
   trashEntryId: string | null
   createdAt: Date | null
-  updatedAt: Date | null
+  modifiedAt: Date | null
 }
 
 export type FolderMaxAggregateOutputType = {
@@ -69,7 +69,7 @@ export type FolderMaxAggregateOutputType = {
   treeSizeBytes: bigint | null
   trashEntryId: string | null
   createdAt: Date | null
-  updatedAt: Date | null
+  modifiedAt: Date | null
 }
 
 export type FolderCountAggregateOutputType = {
@@ -87,7 +87,7 @@ export type FolderCountAggregateOutputType = {
   treeSizeBytes: number
   trashEntryId: number
   createdAt: number
-  updatedAt: number
+  modifiedAt: number
   _all: number
 }
 
@@ -117,7 +117,7 @@ export type FolderMinAggregateInputType = {
   treeSizeBytes?: true
   trashEntryId?: true
   createdAt?: true
-  updatedAt?: true
+  modifiedAt?: true
 }
 
 export type FolderMaxAggregateInputType = {
@@ -135,7 +135,7 @@ export type FolderMaxAggregateInputType = {
   treeSizeBytes?: true
   trashEntryId?: true
   createdAt?: true
-  updatedAt?: true
+  modifiedAt?: true
 }
 
 export type FolderCountAggregateInputType = {
@@ -153,7 +153,7 @@ export type FolderCountAggregateInputType = {
   treeSizeBytes?: true
   trashEntryId?: true
   createdAt?: true
-  updatedAt?: true
+  modifiedAt?: true
   _all?: true
 }
 
@@ -258,7 +258,7 @@ export type FolderGroupByOutputType = {
   treeSizeBytes: bigint
   trashEntryId: string | null
   createdAt: Date
-  updatedAt: Date
+  modifiedAt: Date
   _count: FolderCountAggregateOutputType | null
   _avg: FolderAvgAggregateOutputType | null
   _sum: FolderSumAggregateOutputType | null
@@ -299,7 +299,7 @@ export type FolderWhereInput = {
   treeSizeBytes?: Prisma.BigIntFilter<"Folder"> | bigint | number
   trashEntryId?: Prisma.StringNullableFilter<"Folder"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Folder"> | Date | string
-  updatedAt?: Prisma.DateTimeFilter<"Folder"> | Date | string
+  modifiedAt?: Prisma.DateTimeFilter<"Folder"> | Date | string
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   parent?: Prisma.XOR<Prisma.FolderNullableScalarRelationFilter, Prisma.FolderWhereInput> | null
   children?: Prisma.FolderListRelationFilter
@@ -325,7 +325,7 @@ export type FolderOrderByWithRelationInput = {
   treeSizeBytes?: Prisma.SortOrder
   trashEntryId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
-  updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
   owner?: Prisma.UserOrderByWithRelationInput
   parent?: Prisma.FolderOrderByWithRelationInput
   children?: Prisma.FolderOrderByRelationAggregateInput
@@ -355,7 +355,7 @@ export type FolderWhereUniqueInput = Prisma.AtLeast<{
   treeSizeBytes?: Prisma.BigIntFilter<"Folder"> | bigint | number
   trashEntryId?: Prisma.StringNullableFilter<"Folder"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Folder"> | Date | string
-  updatedAt?: Prisma.DateTimeFilter<"Folder"> | Date | string
+  modifiedAt?: Prisma.DateTimeFilter<"Folder"> | Date | string
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   parent?: Prisma.XOR<Prisma.FolderNullableScalarRelationFilter, Prisma.FolderWhereInput> | null
   children?: Prisma.FolderListRelationFilter
@@ -381,7 +381,7 @@ export type FolderOrderByWithAggregationInput = {
   treeSizeBytes?: Prisma.SortOrder
   trashEntryId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
-  updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
   _count?: Prisma.FolderCountOrderByAggregateInput
   _avg?: Prisma.FolderAvgOrderByAggregateInput
   _max?: Prisma.FolderMaxOrderByAggregateInput
@@ -407,7 +407,7 @@ export type FolderScalarWhereWithAggregatesInput = {
   treeSizeBytes?: Prisma.BigIntWithAggregatesFilter<"Folder"> | bigint | number
   trashEntryId?: Prisma.StringNullableWithAggregatesFilter<"Folder"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Folder"> | Date | string
-  updatedAt?: Prisma.DateTimeWithAggregatesFilter<"Folder"> | Date | string
+  modifiedAt?: Prisma.DateTimeWithAggregatesFilter<"Folder"> | Date | string
 }
 
 export type FolderCreateInput = {
@@ -422,7 +422,7 @@ export type FolderCreateInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFoldersInput
   parent?: Prisma.FolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
@@ -448,7 +448,7 @@ export type FolderUncheckedCreateInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
@@ -468,7 +468,7 @@ export type FolderUpdateInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFoldersNestedInput
   parent?: Prisma.FolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
@@ -494,7 +494,7 @@ export type FolderUncheckedUpdateInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
@@ -517,7 +517,7 @@ export type FolderCreateManyInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
 }
 
 export type FolderUpdateManyMutationInput = {
@@ -532,7 +532,7 @@ export type FolderUpdateManyMutationInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type FolderUncheckedUpdateManyInput = {
@@ -550,7 +550,7 @@ export type FolderUncheckedUpdateManyInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type FolderListRelationFilter = {
@@ -589,7 +589,7 @@ export type FolderCountOrderByAggregateInput = {
   treeSizeBytes?: Prisma.SortOrder
   trashEntryId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
-  updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
 }
 
 export type FolderAvgOrderByAggregateInput = {
@@ -612,7 +612,7 @@ export type FolderMaxOrderByAggregateInput = {
   treeSizeBytes?: Prisma.SortOrder
   trashEntryId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
-  updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
 }
 
 export type FolderMinOrderByAggregateInput = {
@@ -630,7 +630,7 @@ export type FolderMinOrderByAggregateInput = {
   treeSizeBytes?: Prisma.SortOrder
   trashEntryId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
-  updatedAt?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
 }
 
 export type FolderSumOrderByAggregateInput = {
@@ -857,7 +857,7 @@ export type FolderCreateWithoutOwnerInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   parent?: Prisma.FolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
@@ -881,7 +881,7 @@ export type FolderUncheckedCreateWithoutOwnerInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
@@ -933,7 +933,7 @@ export type FolderScalarWhereInput = {
   treeSizeBytes?: Prisma.BigIntFilter<"Folder"> | bigint | number
   trashEntryId?: Prisma.StringNullableFilter<"Folder"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Folder"> | Date | string
-  updatedAt?: Prisma.DateTimeFilter<"Folder"> | Date | string
+  modifiedAt?: Prisma.DateTimeFilter<"Folder"> | Date | string
 }
 
 export type FolderCreateWithoutChildrenInput = {
@@ -948,7 +948,7 @@ export type FolderCreateWithoutChildrenInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFoldersInput
   parent?: Prisma.FolderCreateNestedOneWithoutChildrenInput
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
@@ -973,7 +973,7 @@ export type FolderUncheckedCreateWithoutChildrenInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
@@ -997,7 +997,7 @@ export type FolderCreateWithoutParentInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFoldersInput
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
@@ -1021,7 +1021,7 @@ export type FolderUncheckedCreateWithoutParentInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
@@ -1062,7 +1062,7 @@ export type FolderUpdateWithoutChildrenInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFoldersNestedInput
   parent?: Prisma.FolderUpdateOneWithoutChildrenNestedInput
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
@@ -1087,7 +1087,7 @@ export type FolderUncheckedUpdateWithoutChildrenInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
@@ -1122,7 +1122,7 @@ export type FolderCreateWithoutFilesInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFoldersInput
   parent?: Prisma.FolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
@@ -1147,7 +1147,7 @@ export type FolderUncheckedCreateWithoutFilesInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
@@ -1182,7 +1182,7 @@ export type FolderUpdateWithoutFilesInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFoldersNestedInput
   parent?: Prisma.FolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
@@ -1207,7 +1207,7 @@ export type FolderUncheckedUpdateWithoutFilesInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
@@ -1226,7 +1226,7 @@ export type FolderCreateWithoutFavoritesInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFoldersInput
   parent?: Prisma.FolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
@@ -1251,7 +1251,7 @@ export type FolderUncheckedCreateWithoutFavoritesInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
@@ -1286,7 +1286,7 @@ export type FolderUpdateWithoutFavoritesInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFoldersNestedInput
   parent?: Prisma.FolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
@@ -1311,7 +1311,7 @@ export type FolderUncheckedUpdateWithoutFavoritesInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
@@ -1330,7 +1330,7 @@ export type FolderCreateWithoutRecentsInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFoldersInput
   parent?: Prisma.FolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
@@ -1355,7 +1355,7 @@ export type FolderUncheckedCreateWithoutRecentsInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
@@ -1390,7 +1390,7 @@ export type FolderUpdateWithoutRecentsInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFoldersNestedInput
   parent?: Prisma.FolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
@@ -1415,7 +1415,7 @@ export type FolderUncheckedUpdateWithoutRecentsInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
@@ -1434,7 +1434,7 @@ export type FolderCreateWithoutShareLinkInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFoldersInput
   parent?: Prisma.FolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
@@ -1459,7 +1459,7 @@ export type FolderUncheckedCreateWithoutShareLinkInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
@@ -1494,7 +1494,7 @@ export type FolderUpdateWithoutShareLinkInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFoldersNestedInput
   parent?: Prisma.FolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
@@ -1519,7 +1519,7 @@ export type FolderUncheckedUpdateWithoutShareLinkInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
@@ -1538,7 +1538,7 @@ export type FolderCreateWithoutTrashEntryInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   owner: Prisma.UserCreateNestedOneWithoutFoldersInput
   parent?: Prisma.FolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
@@ -1562,7 +1562,7 @@ export type FolderUncheckedCreateWithoutTrashEntryInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
@@ -1610,7 +1610,7 @@ export type FolderCreateManyOwnerInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
 }
 
 export type FolderUpdateWithoutOwnerInput = {
@@ -1625,7 +1625,7 @@ export type FolderUpdateWithoutOwnerInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   parent?: Prisma.FolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
@@ -1649,7 +1649,7 @@ export type FolderUncheckedUpdateWithoutOwnerInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
@@ -1671,7 +1671,7 @@ export type FolderUncheckedUpdateManyWithoutOwnerInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type FolderCreateManyParentInput = {
@@ -1688,7 +1688,7 @@ export type FolderCreateManyParentInput = {
   treeSizeBytes?: bigint | number
   trashEntryId?: string | null
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
 }
 
 export type FolderUpdateWithoutParentInput = {
@@ -1703,7 +1703,7 @@ export type FolderUpdateWithoutParentInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFoldersNestedInput
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
@@ -1727,7 +1727,7 @@ export type FolderUncheckedUpdateWithoutParentInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
@@ -1749,7 +1749,7 @@ export type FolderUncheckedUpdateManyWithoutParentInput = {
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   trashEntryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type FolderCreateManyTrashEntryInput = {
@@ -1766,7 +1766,7 @@ export type FolderCreateManyTrashEntryInput = {
   storageRevision?: number
   treeSizeBytes?: bigint | number
   createdAt?: Date | string
-  updatedAt?: Date | string
+  modifiedAt?: Date | string
 }
 
 export type FolderUpdateWithoutTrashEntryInput = {
@@ -1781,7 +1781,7 @@ export type FolderUpdateWithoutTrashEntryInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   owner?: Prisma.UserUpdateOneRequiredWithoutFoldersNestedInput
   parent?: Prisma.FolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
@@ -1805,7 +1805,7 @@ export type FolderUncheckedUpdateWithoutTrashEntryInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
@@ -1827,7 +1827,7 @@ export type FolderUncheckedUpdateManyWithoutTrashEntryInput = {
   storageRevision?: Prisma.IntFieldUpdateOperationsInput | number
   treeSizeBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 
@@ -1903,7 +1903,7 @@ export type FolderSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   treeSizeBytes?: boolean
   trashEntryId?: boolean
   createdAt?: boolean
-  updatedAt?: boolean
+  modifiedAt?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Folder$parentArgs<ExtArgs>
   children?: boolean | Prisma.Folder$childrenArgs<ExtArgs>
@@ -1930,7 +1930,7 @@ export type FolderSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extens
   treeSizeBytes?: boolean
   trashEntryId?: boolean
   createdAt?: boolean
-  updatedAt?: boolean
+  modifiedAt?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Folder$parentArgs<ExtArgs>
   trashEntry?: boolean | Prisma.Folder$trashEntryArgs<ExtArgs>
@@ -1951,7 +1951,7 @@ export type FolderSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extens
   treeSizeBytes?: boolean
   trashEntryId?: boolean
   createdAt?: boolean
-  updatedAt?: boolean
+  modifiedAt?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Folder$parentArgs<ExtArgs>
   trashEntry?: boolean | Prisma.Folder$trashEntryArgs<ExtArgs>
@@ -1972,10 +1972,10 @@ export type FolderSelectScalar = {
   treeSizeBytes?: boolean
   trashEntryId?: boolean
   createdAt?: boolean
-  updatedAt?: boolean
+  modifiedAt?: boolean
 }
 
-export type FolderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "parentId" | "name" | "isFilesRoot" | "isLockedRoot" | "locked" | "color" | "icon" | "deletedAt" | "storageRevision" | "treeSizeBytes" | "trashEntryId" | "createdAt" | "updatedAt", ExtArgs["result"]["folder"]>
+export type FolderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "ownerUserId" | "parentId" | "name" | "isFilesRoot" | "isLockedRoot" | "locked" | "color" | "icon" | "deletedAt" | "storageRevision" | "treeSizeBytes" | "trashEntryId" | "createdAt" | "modifiedAt", ExtArgs["result"]["folder"]>
 export type FolderInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Folder$parentArgs<ExtArgs>
@@ -2038,7 +2038,11 @@ export type $FolderPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
     treeSizeBytes: bigint
     trashEntryId: string | null
     createdAt: Date
-    updatedAt: Date
+    /**
+     * Moves only when the folder or something inside it really changes.
+     * Triggers keep it, so nothing else writes it.
+     */
+    modifiedAt: Date
   }, ExtArgs["result"]["folder"]>
   composites: {}
 }
@@ -2484,7 +2488,7 @@ export interface FolderFieldRefs {
   readonly treeSizeBytes: Prisma.FieldRef<"Folder", 'BigInt'>
   readonly trashEntryId: Prisma.FieldRef<"Folder", 'String'>
   readonly createdAt: Prisma.FieldRef<"Folder", 'DateTime'>
-  readonly updatedAt: Prisma.FieldRef<"Folder", 'DateTime'>
+  readonly modifiedAt: Prisma.FieldRef<"Folder", 'DateTime'>
 }
     
 

@@ -495,7 +495,7 @@ export const readStorageSnapshotPage = async (
     ), items AS (
       SELECT 'folder' AS type, f.id, f."parentId", f.name, tree.path,
         NULL::bigint AS "sizeBytes", NULL::text AS "contentChecksum",
-        f."storageRevision", NULL::timestamp AS "clientModifiedAt", f."updatedAt"
+        f."storageRevision", NULL::timestamp AS "clientModifiedAt", f."modifiedAt" AS "updatedAt"
       FROM tree JOIN "Folder" f ON f.id = tree.id WHERE tree.depth > 0
       UNION ALL
       SELECT 'file', f.id, f."folderId", f."originalName",

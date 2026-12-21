@@ -650,6 +650,7 @@ const toFileSummary = (
     | "deletedAt"
     | "createdAt"
     | "updatedAt"
+    | "modifiedAt"
   >,
 ): FileSummary => ({
   id: file.id,
@@ -667,6 +668,7 @@ const toFileSummary = (
   deletedAt: file.deletedAt,
   createdAt: file.createdAt,
   updatedAt: file.updatedAt,
+  modifiedAt: file.modifiedAt,
 });
 
 const assertFolderAccess = (
@@ -1074,6 +1076,7 @@ export const createFilesService = ({
           deletedAt: result.folder.deletedAt?.toISOString() ?? null,
           createdAt: result.folder.createdAt.toISOString(),
           updatedAt: result.folder.updatedAt.toISOString(),
+          modifiedAt: result.folder.modifiedAt.toISOString(),
           storageMutation: null,
         },
         restoredTo: result.restoredTo ?? null,
@@ -1085,6 +1088,7 @@ export const createFilesService = ({
     deletedAt: file.deletedAt?.toISOString() ?? null,
     createdAt: file.createdAt.toISOString(),
     updatedAt: file.updatedAt.toISOString(),
+    modifiedAt: file.modifiedAt.toISOString(),
     storageMutation: null,
   });
 
@@ -1148,6 +1152,8 @@ export const createFilesService = ({
           : null,
       createdAt: new Date(String(folder.createdAt)),
       updatedAt: new Date(String(folder.updatedAt)),
+      // A reply stored by an older version has no modifiedAt.
+      modifiedAt: new Date(String(folder.modifiedAt ?? folder.updatedAt)),
       storageMutation: null,
     };
   };
@@ -1175,6 +1181,9 @@ export const createFilesService = ({
         typeof file.deletedAt === "string" ? new Date(file.deletedAt) : null,
       createdAt: new Date(String(file.createdAt)),
       updatedAt: new Date(String(file.updatedAt)),
+      modifiedAt: new Date(
+        String(file.modifiedAt ?? file.clientModifiedAt ?? file.updatedAt),
+      ),
       storageMutation: null,
     };
   };
@@ -1398,7 +1407,7 @@ export const createFilesService = ({
         contentChecksum: checksum,
         clientModifiedAt: file.clientModifiedAt?.toISOString() ?? null,
         // The date the file list showed as Modified for this content.
-        savedAt: (file.clientModifiedAt ?? file.updatedAt).toISOString(),
+        savedAt: file.modifiedAt.toISOString(),
         ...(sitting && {
           editSessionId: sitting.id,
           keptUntilDeleted: sitting.keepOriginal,
@@ -2188,6 +2197,7 @@ export const createFilesService = ({
           deletedAt: null,
           createdAt: now(),
           updatedAt: now(),
+          modifiedAt: now(),
         };
         missing.add(folder.id);
         folderMap.set(folder.id, folder);
@@ -3372,6 +3382,7 @@ export const createFilesService = ({
         deletedAt: null,
         createdAt: now(),
         updatedAt: now(),
+        modifiedAt: now(),
       };
       await runDurableStorageMutation({
         kind: "folder_create",
@@ -3800,6 +3811,7 @@ export const createFilesService = ({
         deletedAt: null,
         createdAt: now(),
         updatedAt: now(),
+        modifiedAt: now(),
       };
       const folderStorageKey = buildFolderStorageKey({
         folder: virtualFolder,
@@ -4120,6 +4132,7 @@ export const createFilesService = ({
               name: normalizedName,
               storageRevision: (folder.storageRevision ?? 0) + 1,
               updatedAt: now(),
+              modifiedAt: now(),
             },
           }),
           rootFolder: folder,
@@ -4460,6 +4473,7 @@ export const createFilesService = ({
               parentId: destinationFolder.id,
               storageRevision: (folder.storageRevision ?? 0) + 1,
               updatedAt: now(),
+              modifiedAt: now(),
             },
           }),
           rootFolder: folder,
@@ -4668,7 +4682,6 @@ export const createFilesService = ({
               deletedAt,
               trashEntryId,
               storageRevision: (folder.storageRevision ?? 0) + 1,
-              updatedAt: now(),
             },
           }),
           rootFolder: folder,
@@ -4975,7 +4988,6 @@ export const createFilesService = ({
               deletedAt: null,
               trashEntryId: null,
               storageRevision: (folder.storageRevision ?? 0) + 1,
-              updatedAt: now(),
             },
             restoredTo: restoreLocation,
           }),
@@ -5141,7 +5153,6 @@ export const createFilesService = ({
           file: toFileSummary({
             ...file,
             name: normalizedName,
-            updatedAt: now(),
           }),
         }),
         file,
@@ -5270,7 +5281,6 @@ export const createFilesService = ({
           file: toFileSummary({
             ...file,
             folderId: destinationFolder.id,
-            updatedAt: now(),
           }),
         }),
         file,
@@ -5374,7 +5384,6 @@ export const createFilesService = ({
           file: toFileSummary({
             ...file,
             deletedAt,
-            updatedAt: now(),
           }),
         }),
         file,
@@ -6072,7 +6081,6 @@ export const createFilesService = ({
             ...file,
             folderId: restoreLocation.folderId,
             deletedAt: null,
-            updatedAt: now(),
           }),
           restoredTo: restoreLocation,
         }),
@@ -6415,7 +6423,7 @@ export const createFilesService = ({
                   originalName: file.name,
                   conflictStrategy: "safeRename" as const,
                   expectedChecksum: file.contentChecksum ?? undefined,
-                  clientModifiedAt: file.clientModifiedAt ?? file.updatedAt,
+                  clientModifiedAt: file.modifiedAt,
                   file: new File([await openAsBlob(sourcePath)], file.name, {
                     type: file.mimeType,
                   }),
@@ -6770,9 +6778,11 @@ export const createFilesService = ({
                   sizeBytes: stagedFile.sizeBytes,
                   viewerKind: null,
                   locked: targetFolder.locked,
+                  clientModifiedAt: stagedFile.clientModifiedAt,
                   deletedAt: null,
                   createdAt: now(),
                   updatedAt: now(),
+                  modifiedAt: stagedFile.clientModifiedAt ?? now(),
                 })),
               ),
             ),
@@ -7026,7 +7036,9 @@ export const createFilesService = ({
                           ...existing,
                           mimeType: stagedFile.mimeType,
                           sizeBytes: stagedFile.sizeBytes,
+                          clientModifiedAt: stagedFile.clientModifiedAt,
                           updatedAt: now(),
+                          modifiedAt: stagedFile.clientModifiedAt ?? now(),
                         }),
                       }),
                     });

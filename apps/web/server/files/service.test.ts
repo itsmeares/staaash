@@ -69,6 +69,7 @@ const createMemoryRepository = () => {
     deletedAt: folder.deletedAt,
     createdAt: folder.createdAt,
     updatedAt: folder.updatedAt,
+    modifiedAt: folder.updatedAt,
   });
 
   const cloneFile = (file: StoredFile): StoredFile => ({
@@ -76,6 +77,7 @@ const createMemoryRepository = () => {
     deletedAt: file.deletedAt,
     createdAt: file.createdAt,
     updatedAt: file.updatedAt,
+    modifiedAt: file.updatedAt,
   });
 
   const sortFolders = (folders: MemoryFolderRecord[]) =>
@@ -120,6 +122,7 @@ const createMemoryRepository = () => {
       deletedAt,
       createdAt: now,
       updatedAt: now,
+      modifiedAt: now,
     };
 
     state.folders.push(folder);
@@ -172,6 +175,7 @@ const createMemoryRepository = () => {
       deletedAt,
       createdAt: now,
       updatedAt: now,
+      modifiedAt: now,
     };
 
     state.files.push(file);
@@ -380,6 +384,7 @@ const createMemoryRepository = () => {
         deletedAt: null,
         createdAt: now,
         updatedAt: now,
+        modifiedAt: now,
       };
 
       state.files.push(file);

@@ -148,7 +148,7 @@ const seedVersions = (state: State) => {
   const file = state.files.find((item) => item.id === "owner-notes");
   if (!file) return;
   const before = (days: number) =>
-    new Date(Date.parse(file.updatedAt) - days * DAY_MS).toISOString();
+    new Date(Date.parse(file.modifiedAt) - days * DAY_MS).toISOString();
   state.versions.set(
     file.id,
     [
@@ -393,6 +393,7 @@ function seedDemoDrive(state: State, user: User) {
     color: null,
     createdAt: daysAgo(180),
     updatedAt: daysAgo(180),
+    modifiedAt: daysAgo(180),
   };
   const inSlice = (folder: DemoFolderKey | null) =>
     !slice || (folder !== null && slice.includes(folder));
@@ -412,6 +413,7 @@ function seedDemoDrive(state: State, user: User) {
         pinned: "pinned" in folder,
         createdAt: daysAgo(180),
         updatedAt: daysAgo(folder.daysAgo),
+        modifiedAt: daysAgo(folder.daysAgo),
       })),
   );
   state.files.push(
@@ -431,6 +433,7 @@ function seedDemoDrive(state: State, user: User) {
         favorite: ["kitchen-idea", "taxes"].includes(file.key),
         createdAt: daysAgo(file.daysAgo),
         updatedAt: daysAgo(file.daysAgo),
+        modifiedAt: daysAgo(file.daysAgo),
       })),
   );
   if (person.backup)
@@ -446,6 +449,7 @@ function seedDemoDrive(state: State, user: User) {
       shownSizeBytes: person.backup.sizeBytes,
       createdAt: daysAgo(person.backup.daysAgo),
       updatedAt: daysAgo(person.backup.daysAgo),
+      modifiedAt: daysAgo(person.backup.daysAgo),
     });
   if (!slice) seedDemoExtras(state, user.id, id);
 }
@@ -519,6 +523,7 @@ function seedDrive(state: State, user: User) {
     deletedAt: null,
     createdAt: timestamp,
     updatedAt: timestamp,
+    modifiedAt: timestamp,
     favorite: suffix === "photos",
     pinned: suffix === "photos",
     storageRevision: 1,
@@ -537,6 +542,7 @@ function seedDrive(state: State, user: User) {
     state.folders.push({
       ...folder("recovered", "Photos (recovered, 2026-11-25 14-09)", root.id),
       updatedAt: "2026-11-25T14:20:00.000Z",
+      modifiedAt: "2026-11-25T14:20:00.000Z",
     });
   }
   sampleFiles.forEach((sample, index) => {
@@ -558,6 +564,7 @@ function seedDrive(state: State, user: User) {
       deletedAt: null,
       createdAt: updatedAt,
       updatedAt,
+      modifiedAt: updatedAt,
       storageRevision: 1,
       favorite: sample.key === "coast",
       pinned: sample.key === "coast",
@@ -630,6 +637,7 @@ function seedPhotos(state: State, user: User) {
       pinned: false,
       createdAt: updatedAt,
       updatedAt,
+      modifiedAt: updatedAt,
     });
   }
 }

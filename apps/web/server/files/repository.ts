@@ -55,7 +55,7 @@ const folderSelect = {
   storageRevision: true,
   trashEntryId: true,
   createdAt: true,
-  updatedAt: true,
+  modifiedAt: true,
 } satisfies Prisma.FolderSelect;
 
 const fileSelect = {
@@ -83,6 +83,7 @@ const fileSelect = {
   trashEntryId: true,
   createdAt: true,
   updatedAt: true,
+  modifiedAt: true,
 } satisfies Prisma.FileSelect;
 
 type FolderRecord = Prisma.FolderGetPayload<{
@@ -216,7 +217,7 @@ const toFolderSummary = (
     | "storageRevision"
     | "trashEntryId"
     | "createdAt"
-    | "updatedAt"
+    | "modifiedAt"
   >,
 ): FolderSummary => ({
   id: folder.id,
@@ -234,7 +235,8 @@ const toFolderSummary = (
   storageRevision: folder.storageRevision,
   trashEntryId: folder.trashEntryId,
   createdAt: folder.createdAt,
-  updatedAt: folder.updatedAt,
+  updatedAt: folder.modifiedAt,
+  modifiedAt: folder.modifiedAt,
 });
 
 const toStoredFile = (file: FileRecord): StoredFile => ({
@@ -258,6 +260,7 @@ const toStoredFile = (file: FileRecord): StoredFile => ({
   trashEntryId: file.trashEntryId,
   createdAt: file.createdAt,
   updatedAt: file.updatedAt,
+  modifiedAt: file.modifiedAt,
 });
 
 const sortLegacyRoots = (folders: FolderRecord[]) =>

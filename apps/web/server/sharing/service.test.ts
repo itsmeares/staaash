@@ -79,6 +79,7 @@ const filesRoot: FolderSummary = {
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
 };
 
 const sharedFolder: FolderSummary = {
@@ -93,6 +94,7 @@ const sharedFolder: FolderSummary = {
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
 };
 
 const childFolder: FolderSummary = {
@@ -107,6 +109,7 @@ const childFolder: FolderSummary = {
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
 };
 
 const siblingFolder: FolderSummary = {
@@ -121,6 +124,7 @@ const siblingFolder: FolderSummary = {
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
 };
 
 const sharedFile: StoredFile = {
@@ -141,6 +145,7 @@ const sharedFile: StoredFile = {
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
 };
 
 const childFile: StoredFile = {
@@ -161,6 +166,7 @@ const childFile: StoredFile = {
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
 };
 
 const smallVideoFile: StoredFile = {
@@ -181,6 +187,7 @@ const smallVideoFile: StoredFile = {
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
 };
 
 const createFakeSharingRepository = () => {

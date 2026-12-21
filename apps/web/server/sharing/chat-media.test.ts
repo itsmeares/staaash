@@ -35,6 +35,7 @@ const file: FileSummary = {
   deletedAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),
+  modifiedAt: new Date(),
 };
 const image = {
   storageKey: "thumb.jpg",

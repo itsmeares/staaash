@@ -264,14 +264,8 @@ const nameInListing = (
         (folder) => folder.id === id,
       )?.name;
 
-/** A file keeps the time it was last changed on the uploader's computer. */
 const sameKeys = (a: string[], b: string[]) =>
   a.length === b.length && a.every((key, index) => key === b[index]);
-
-const modifiedAt = (item: {
-  updatedAt: string;
-  clientModifiedAt?: string | null;
-}) => item.clientModifiedAt ?? item.updatedAt;
 
 // The Files page wires list, selection, moves, uploads, and the viewer; the logic lives in hooks and helpers.
 // fallow-ignore-next-line complexity
@@ -1996,7 +1990,7 @@ export function FilesView({
       blocked: movingIds.has(folder.id) ? "Moving…" : mutationLabel(folder),
       dimmed: cutIds.has(folder.id),
       flags: movingIds.has(folder.id) ? movingMark : flags("folder", folder.id),
-      sub: () => formatRelativeTime(folder.updatedAt, now, timeZone),
+      sub: () => formatRelativeTime(folder.modifiedAt, now, timeZone),
       data: folder,
       sizeBytes: null,
     })),
@@ -2010,7 +2004,7 @@ export function FilesView({
       dimmed: cutIds.has(file.id),
       flags: movingIds.has(file.id) ? movingMark : flags("file", file.id),
       sub: () =>
-        `${formatWorkspaceFileSize(file.sizeBytes)} · ${formatRelativeTime(modifiedAt(file), now, timeZone)}`,
+        `${formatWorkspaceFileSize(file.sizeBytes)} · ${formatRelativeTime(file.modifiedAt, now, timeZone)}`,
       data: file,
       sizeBytes: file.sizeBytes,
     })),
@@ -2034,7 +2028,7 @@ export function FilesView({
       align: "end",
       render: (item) => (
         <span suppressHydrationWarning>
-          {formatRelativeTime(modifiedAt(item.data), now, timeZone)}
+          {formatRelativeTime(item.data.modifiedAt, now, timeZone)}
         </span>
       ),
     },
@@ -2182,7 +2176,7 @@ export function FilesView({
           .filter(Boolean)
           .join(", ") || "Empty",
       ],
-      ["Modified", when(currentFolder.updatedAt)],
+      ["Modified", when(currentFolder.modifiedAt)],
       ["Created", when(currentFolder.createdAt)],
     ],
     sections: locked ? null : (
@@ -2252,7 +2246,7 @@ export function FilesView({
                   ],
                 ]),
             ["Location", locationLabel],
-            ["Modified", when(modifiedAt(data))],
+            ["Modified", when(data.modifiedAt)],
             ["Created", when(data.createdAt)],
           ],
           sections: (
@@ -2280,7 +2274,7 @@ export function FilesView({
                     id: detailsItem.id,
                     sizeBytes: data.sizeBytes,
                     storageRevision: data.storageRevision,
-                    modifiedAt: modifiedAt(data),
+                    modifiedAt: data.modifiedAt,
                   }}
                   key={`versions:${detailsItem.id}`}
                   onChanged={() => startTransition(() => void refresh())}

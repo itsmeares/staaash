@@ -21,6 +21,7 @@ const makeFolder = (overrides: Partial<FolderSummary> = {}): FolderSummary => ({
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
   ...overrides,
 });
 
@@ -37,6 +38,7 @@ const makeFile = (overrides: Partial<FileSummary> = {}): FileSummary => ({
   deletedAt: null,
   createdAt: fixedNow,
   updatedAt: fixedNow,
+  modifiedAt: fixedNow,
   ...overrides,
 });
 

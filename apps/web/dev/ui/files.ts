@@ -158,7 +158,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
         locked: folder.locked,
         favorite: false,
         pinned: false,
-        clientModifiedAt: file.clientModifiedAt ?? file.updatedAt,
+        clientModifiedAt: file.modifiedAt,
         createdAt: now,
         updatedAt: now,
       };
@@ -180,6 +180,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
         pinned: false,
         createdAt: now,
         updatedAt: now,
+        modifiedAt: now,
       };
       const children = siblingsOf(state, folder.id);
       state.folders.push(copy);

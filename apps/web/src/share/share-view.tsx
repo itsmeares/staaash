@@ -424,7 +424,7 @@ export function ShareView({
             id: folder.id,
             kind: "folder" as const,
             name: folder.name,
-            updatedAt: folder.updatedAt,
+            modifiedAt: folder.modifiedAt,
           })),
           ...resolution.listing.files.map((file) => ({
             id: file.id,
@@ -433,7 +433,7 @@ export function ShareView({
             mimeType: file.mimeType,
             sizeBytes: file.sizeBytes,
             hasViewer: Boolean(file.viewerKind),
-            updatedAt: file.updatedAt,
+            modifiedAt: file.modifiedAt,
           })),
         ]}
         token={token}

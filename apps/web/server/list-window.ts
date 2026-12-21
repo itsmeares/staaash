@@ -143,7 +143,7 @@ export function buildListSource(
       AND (NOT ${favorites} OR child."deletedAt" IS NULL)
   ), items AS (
     SELECT f.id, 'folder'::text AS kind, f.name, ''::text AS mime, -1::bigint AS size,
-      f."createdAt" AS created, f."updatedAt" AS modified, f."deletedAt" AS deleted,
+      f."createdAt" AS created, f."modifiedAt" AS modified, f."deletedAt" AS deleted,
       fav."createdAt" AS favorite_at, fav."quickAccessPinnedAt" AS pinned_at,
       r."lastInteractedAt" AS recent_at, f."parentId" AS parent_id, r."lastAction" AS action,
       COALESCE(p.path, 'Files') AS path, f."trashEntryId" AS trash_entry, TRUE AS available,
@@ -155,7 +155,7 @@ export function buildListSource(
     LEFT JOIN "TrashEntry" te ON te.id = f."trashEntryId"
     WHERE f."ownerUserId" = ${userId} AND NOT f."isFilesRoot" AND NOT f."isLockedRoot"
     UNION ALL
-    SELECT f.id, 'file', f."originalName", ${fileMimeTypeSql(Prisma.sql`f."mimeType"`, Prisma.sql`f."originalName"`)}, f."sizeBytes", f."createdAt", COALESCE(f."clientModifiedAt", f."updatedAt"), f."deletedAt",
+    SELECT f.id, 'file', f."originalName", ${fileMimeTypeSql(Prisma.sql`f."mimeType"`, Prisma.sql`f."originalName"`)}, f."sizeBytes", f."createdAt", f."modifiedAt", f."deletedAt",
       fav."createdAt", fav."quickAccessPinnedAt", r."lastInteractedAt", f."folderId", r."lastAction",
       COALESCE(p.path, 'Files'), f."trashEntryId", f."storageStatus" = 'available',
       COALESCE(parent.locked, FALSE) OR COALESCE(te.locked, FALSE)

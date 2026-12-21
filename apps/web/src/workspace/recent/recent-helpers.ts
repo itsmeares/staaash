@@ -47,7 +47,7 @@ export function toRecentClientItem(item: RetrievalItem): RecentClientItem {
     ...toWorkspaceListFields(item),
     deletedAt: item.deletedAt?.toISOString() ?? null,
     isFavorite: item.isFavorite,
-    at: item.updatedAt.toISOString(),
+    at: item.modifiedAt.toISOString(),
     ...(item.kind === "file" && item.snippet ? { snippet: item.snippet } : {}),
   };
 }

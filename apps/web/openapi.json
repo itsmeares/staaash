@@ -560,7 +560,13 @@
           },
           "updatedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When this content was last saved here."
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The Modified date to show: clientModifiedAt, or updatedAt when no time was sent."
           }
         },
         "required": [
@@ -574,7 +580,8 @@
           "viewerKind",
           "deletedAt",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "modifiedAt"
         ]
       },
       "FileVersion": {
@@ -744,6 +751,11 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the folder or something inside it last changed."
           }
         },
         "required": [
@@ -755,7 +767,8 @@
           "isFilesRoot",
           "deletedAt",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "modifiedAt"
         ]
       },
       "FolderOperation": {
