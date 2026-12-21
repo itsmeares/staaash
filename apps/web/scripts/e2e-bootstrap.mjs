@@ -107,6 +107,15 @@ const seedE2EData = async ({ filesRoot, authSecret, databaseUrl }) => {
   }
 
   try {
+    // The upgrade test also runs this on the last release, where the folder
+    // date is still called updatedAt.
+    const {
+      rows: [folderDate],
+    } = await client.query(
+      `SELECT "column_name" AS "column" FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = 'Folder'
+         AND column_name IN ('modifiedAt', 'updatedAt')`,
+    );
     await client.query(
       `INSERT INTO "Instance" ("id", "name", "setupCompletedAt", "createdAt", "updatedAt")
        VALUES ($1, $2, NOW(), NOW(), NOW())`,
@@ -131,7 +140,7 @@ const seedE2EData = async ({ filesRoot, authSecret, databaseUrl }) => {
         [`${user.id}-preferences`, user.id, user.onboarded ? new Date() : null],
       );
       await client.query(
-        `INSERT INTO "Folder" ("id", "ownerUserId", "parentId", "name", "isFilesRoot", "deletedAt", "createdAt", "modifiedAt")
+        `INSERT INTO "Folder" ("id", "ownerUserId", "parentId", "name", "isFilesRoot", "deletedAt", "createdAt", "${folderDate.column}")
          VALUES ($1, $2, NULL, 'Files', TRUE, NULL, NOW(), NOW())`,
         [`${user.id}-root`, user.id],
       );

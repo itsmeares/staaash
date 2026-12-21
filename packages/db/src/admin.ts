@@ -30,7 +30,7 @@ type FolderUsageGroup = {
     id: number;
   };
   _max: {
-    updatedAt: Date | null;
+    modifiedAt: Date | null;
   };
 };
 
@@ -169,7 +169,7 @@ export const getAdminStorageUsageSummary = async (
         id: true,
       },
       _max: {
-        updatedAt: true,
+        modifiedAt: true,
       },
     }),
   ]);
@@ -198,7 +198,7 @@ export const getAdminStorageUsageSummary = async (
       retainedBytes: fileUsage?._sum.sizeBytes ?? 0n,
       lastContentActivityAt: buildStorageActivityTimestamp(
         fileUsage?._max.updatedAt ?? null,
-        folderUsage?._max.updatedAt ?? null,
+        folderUsage?._max.modifiedAt ?? null,
       ),
     } satisfies AdminUserStorageRow;
   });
