@@ -94,7 +94,7 @@ export const listFilesToRead = ({
     WHERE ${liveFile("f")} AND NOT f.id = ANY(${skip}::text[])
       AND (t."fileId" IS NULL OR t.status = 'pending' OR (${fileTextIsCurrent("t", "f")}) IS NOT TRUE
         OR (${pdfReader} AND t.error = 'no-pdf-reader'))
-    ORDER BY t."wantedAt" DESC NULLS LAST, f."modifiedAt" DESC, f.id
+    ORDER BY t."wantedAt" DESC NULLS LAST, f."updatedAt" DESC, f.id
     LIMIT ${limit}`;
 
 export type FileToScan = {
@@ -134,7 +134,7 @@ export const findFileToScan = async ({
     WHERE t.status = 'ready' AND cardinality(t."ocrPages") > 0 AND t.source = ANY(${sources}::text[])
       AND (t."ocrDone" < cardinality(t."ocrPages") OR COALESCE(t."ocrLanguages", '{}') <> ${languages}::text[])
       AND ${fileTextIsCurrent("t", "f")} AND ${liveFile("f")} AND NOT f.id = ANY(${skip}::text[])
-    ORDER BY t."wantedAt" DESC NULLS LAST, f."modifiedAt" DESC, f.id
+    ORDER BY t."wantedAt" DESC NULLS LAST, f."updatedAt" DESC, f.id
     LIMIT 1`;
   return row ?? null;
 };
