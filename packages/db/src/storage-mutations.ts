@@ -125,6 +125,18 @@ export const USER_STORAGE_MUTATION_KINDS: ReadonlySet<string> = new Set([
   "file_keep_mine",
   "file_version_restore",
 ] satisfies StorageMutationKind[]);
+/**
+ * Started by the worker, never by a request. An old job may run again under
+ * its own key, so these keys are not remembered as used.
+ */
+const WORKER_STORAGE_MUTATION_KINDS = [
+  "trash_retention",
+  "derivative_publish",
+  "derivative_purge",
+  "archive_publish",
+  "archive_purge",
+  "account_delete",
+] satisfies StorageMutationKind[];
 export type StorageMutationStatus =
   | "preparing"
   | "prepared"
@@ -1475,6 +1487,20 @@ const assertMatchingStorageMutationReplay = (
   return { mutation: existing, replayed: true };
 };
 
+/**
+ * Refuses a request whose record was already deleted. Call it after looking
+ * for that record: the cleanup deletes it and adds its key in one step.
+ */
+export const assertStorageKeysUnused = async (keys: string[]) => {
+  const used = await getPrisma().$queryRaw<unknown[]>`
+    SELECT 1 FROM "StorageUsedKey"
+     WHERE key IN (SELECT md5(k)::uuid FROM unnest(${keys}::text[]) AS k)
+     LIMIT 1`;
+  if (used.length > 0) {
+    throw new StorageMutationConflictError("STORAGE_IDEMPOTENCY_KEY_REUSED");
+  }
+};
+
 const findPreparedMutationReplay = async (
   input: PrepareStorageMutationInput,
 ): Promise<PrepareStorageMutationResult | null> => {
@@ -1483,7 +1509,10 @@ const findPreparedMutationReplay = async (
     where: { idempotencyKey: input.idempotencyKey },
     include: mutationInclude,
   });
-  if (!existing) return null;
+  if (!existing) {
+    await assertStorageKeysUnused([input.idempotencyKey]);
+    return null;
+  }
   const replay = assertMatchingStorageMutationReplay(existing, input);
   if (existing.status !== "preparing") return replay;
   // A retry after the request that prepared it stopped starts over.
@@ -3642,4 +3671,77 @@ export const pruneSucceededStorageMutationResults = async (
     data: { resultJson: Prisma.DbNull },
   });
   return result.count;
+};
+
+const FINISHED_MUTATION_RETENTION_DAYS = 30;
+const MUTATION_PRUNE_BATCH = 1_000;
+// shortcut: one run deletes at most 100,000 records to stay inside the cleanup
+// job's time limit; raise it if an install finishes more than that in 15 minutes.
+const MUTATION_PRUNE_MAX_BATCHES = 100;
+
+/**
+ * Deletes finished storage changes after 30 days and remembers their keys.
+ * It keeps every record something may still read: a change that was reviewed or
+ * is linked to an upload, a parent until its children are gone, a child until
+ * its parent finished, and the record that an account's folders were made.
+ */
+export const pruneFinishedStorageMutations = async (
+  db: Pick<Prisma.TransactionClient, "$executeRaw"> = getPrisma(),
+  now = new Date(),
+) => {
+  const before = new Date(
+    now.getTime() - FINISHED_MUTATION_RETENTION_DAYS * 86_400_000,
+  );
+  let total = 0;
+  // Each batch commits alone, so uploads go on beside it and a restart keeps
+  // what is done. Parents go in the batch after their last child.
+  for (let batch = 0; batch < MUTATION_PRUNE_MAX_BATCHES; batch += 1) {
+    // An unfinished trash run looks for earlier permanent deletes of its items,
+    // so those records wait until every run has finished.
+    const count = await db.$executeRaw`
+      WITH doomed AS (
+        SELECT m.id, m.kind, m.status, m."parentId", m."idempotencyKey"
+          FROM "StorageMutation" m
+          LEFT JOIN "StorageMutation" p ON p.id = m."parentId"
+         WHERE m.status IN ('succeeded', 'aborted')
+           AND m."completedAt" < ${before}
+           AND m."reviewJson" IS NULL
+           AND m."reviewedAt" IS NULL
+           AND m.kind <> 'storage_review_keep'
+           AND m."idempotencyKey" IS DISTINCT FROM
+             'user-storage-provision:' || m."ownerUserId"
+           AND (p.id IS NULL OR p.status IN ('succeeded', 'aborted'))
+           AND NOT EXISTS (
+             SELECT 1 FROM "StorageMutation" c WHERE c."parentId" = m.id)
+           AND NOT EXISTS (
+             SELECT 1 FROM "UploadSession" u WHERE u."storageMutationId" = m.id)
+           AND (m.kind NOT IN ('file_purge', 'folder_purge')
+             OR NOT EXISTS (
+               SELECT 1 FROM "StorageMutation" run
+                WHERE run.kind IN ('clear_trash', 'trash_retention')
+                  AND run.status NOT IN ('succeeded', 'aborted')))
+         LIMIT ${MUTATION_PRUNE_BATCH}
+           FOR UPDATE OF m SKIP LOCKED
+      ), used AS (
+        INSERT INTO "StorageUsedKey" (key)
+        SELECT md5("idempotencyKey")::uuid FROM doomed
+         WHERE "idempotencyKey" IS NOT NULL
+           AND "parentId" IS NULL
+           AND NOT (kind = ANY(${WORKER_STORAGE_MUTATION_KINDS}::text[]))
+        UNION
+        -- Files uploaded together share the first file's record. The id of each
+        -- file comes from its own key, so it stands for that key here.
+        SELECT md5(entity."entityId")::uuid
+          FROM doomed
+          JOIN "StorageMutationEntity" entity ON entity."mutationId" = doomed.id
+         WHERE doomed.kind = 'upload_create'
+           AND doomed.status = 'succeeded'
+           AND entity."entityType" = 'file'
+        ON CONFLICT DO NOTHING
+      )
+      DELETE FROM "StorageMutation" WHERE id IN (SELECT id FROM doomed)`;
+    if (count === 0) break;
+    total += count;
+  }
+  return total;
 };

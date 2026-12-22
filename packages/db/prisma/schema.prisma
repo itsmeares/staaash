@@ -759,6 +759,12 @@ model StorageMutation {
   @@index([reviewedAt])
 }
 
+/// Requests whose finished StorageMutation was deleted: the MD5 of the
+/// idempotency key, and of each file id an upload made.
+model StorageUsedKey {
+  key String @id @db.Uuid
+}
+
 model StorageMutationStep {
   id                 String          @id @default(cuid())
   mutationId         String

@@ -175,6 +175,12 @@ export type UploadSession = Prisma.UploadSessionModel
  */
 export type StorageMutation = Prisma.StorageMutationModel
 /**
+ * Model StorageUsedKey
+ * Requests whose finished StorageMutation was deleted: the MD5 of the
+ * idempotency key, and of each file id an upload made.
+ */
+export type StorageUsedKey = Prisma.StorageUsedKeyModel
+/**
  * Model StorageMutationStep
  * 
  */

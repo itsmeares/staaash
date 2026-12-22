@@ -76,6 +76,7 @@ export const ModelName = {
   ZipArchive: 'ZipArchive',
   UploadSession: 'UploadSession',
   StorageMutation: 'StorageMutation',
+  StorageUsedKey: 'StorageUsedKey',
   StorageMutationStep: 'StorageMutationStep',
   StorageMutationEntity: 'StorageMutationEntity',
   StorageMutationOperation: 'StorageMutationOperation',
@@ -620,6 +621,13 @@ export const StorageMutationScalarFieldEnum = {
 } as const
 
 export type StorageMutationScalarFieldEnum = (typeof StorageMutationScalarFieldEnum)[keyof typeof StorageMutationScalarFieldEnum]
+
+
+export const StorageUsedKeyScalarFieldEnum = {
+  key: 'key'
+} as const
+
+export type StorageUsedKeyScalarFieldEnum = (typeof StorageUsedKeyScalarFieldEnum)[keyof typeof StorageUsedKeyScalarFieldEnum]
 
 
 export const StorageMutationStepScalarFieldEnum = {

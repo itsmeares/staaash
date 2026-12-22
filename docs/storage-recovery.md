@@ -218,6 +218,23 @@ Completed mutation path and fingerprint detail is redacted. Replay results stay
 available for seven days; `recovery_required` records and their artifacts remain
 until the worker or the instance owner resolves them.
 
+The worker deletes `succeeded` and `aborted` records 30 days after they end, in
+batches of 1,000 that each commit alone. These stay:
+
+- a record that was reviewed, and every `storage_review_keep`;
+- a child whose parent is unfinished, and a parent that still has children;
+- a record an upload session links to;
+- permanent deletes while any trash run is unfinished, because that run reads
+  them to see what is already gone;
+- the record that an account's folders were made.
+
+`StorageUsedKey` keeps an MD5 of the idempotency key of each deleted request for
+good, and of each file id an upload made, because files uploaded together share
+one record. A late repeat finds its key there and is refused with
+`STORAGE_IDEMPOTENCY_KEY_REUSED`. Without the list, a late repeat of Empty trash
+would delete newer trash. Keys the worker makes for its own jobs are not kept, so
+an old job can still run again.
+
 Run restore reconciliation only after journal recovery. It classifies current
 originals, older versions, derivatives, archives, mutation-owned transition
 paths, unexplained orphans, missing originals, damaged versions, and

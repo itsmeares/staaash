@@ -422,6 +422,7 @@ export const ModelName = {
   ZipArchive: 'ZipArchive',
   UploadSession: 'UploadSession',
   StorageMutation: 'StorageMutation',
+  StorageUsedKey: 'StorageUsedKey',
   StorageMutationStep: 'StorageMutationStep',
   StorageMutationEntity: 'StorageMutationEntity',
   StorageMutationOperation: 'StorageMutationOperation',
@@ -443,7 +444,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "instance" | "systemSettings" | "passwordTry" | "user" | "userPreference" | "session" | "deviceAuthCode" | "storageChange" | "folder" | "file" | "fileVersion" | "favoriteFile" | "favoriteFolder" | "recentFile" | "recentFolder" | "shareLink" | "backgroundJob" | "workerInstance" | "backgroundJobEvent" | "restoreReconciliationRun" | "fileText" | "mediaDerivative" | "zipArchive" | "uploadSession" | "storageMutation" | "storageMutationStep" | "storageMutationEntity" | "storageMutationOperation" | "storageMutationResource" | "trashEntry" | "uploadChunk"
+    modelProps: "instance" | "systemSettings" | "passwordTry" | "user" | "userPreference" | "session" | "deviceAuthCode" | "storageChange" | "folder" | "file" | "fileVersion" | "favoriteFile" | "favoriteFolder" | "recentFile" | "recentFolder" | "shareLink" | "backgroundJob" | "workerInstance" | "backgroundJobEvent" | "restoreReconciliationRun" | "fileText" | "mediaDerivative" | "zipArchive" | "uploadSession" | "storageMutation" | "storageUsedKey" | "storageMutationStep" | "storageMutationEntity" | "storageMutationOperation" | "storageMutationResource" | "trashEntry" | "uploadChunk"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2297,6 +2298,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    StorageUsedKey: {
+      payload: Prisma.$StorageUsedKeyPayload<ExtArgs>
+      fields: Prisma.StorageUsedKeyFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.StorageUsedKeyFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.StorageUsedKeyFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload>
+        }
+        findFirst: {
+          args: Prisma.StorageUsedKeyFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.StorageUsedKeyFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload>
+        }
+        findMany: {
+          args: Prisma.StorageUsedKeyFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload>[]
+        }
+        create: {
+          args: Prisma.StorageUsedKeyCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload>
+        }
+        createMany: {
+          args: Prisma.StorageUsedKeyCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.StorageUsedKeyCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload>[]
+        }
+        delete: {
+          args: Prisma.StorageUsedKeyDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload>
+        }
+        update: {
+          args: Prisma.StorageUsedKeyUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload>
+        }
+        deleteMany: {
+          args: Prisma.StorageUsedKeyDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.StorageUsedKeyUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.StorageUsedKeyUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload>[]
+        }
+        upsert: {
+          args: Prisma.StorageUsedKeyUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StorageUsedKeyPayload>
+        }
+        aggregate: {
+          args: Prisma.StorageUsedKeyAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateStorageUsedKey>
+        }
+        groupBy: {
+          args: Prisma.StorageUsedKeyGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.StorageUsedKeyGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.StorageUsedKeyCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.StorageUsedKeyCountAggregateOutputType> | number
+        }
+      }
+    }
     StorageMutationStep: {
       payload: Prisma.$StorageMutationStepPayload<ExtArgs>
       fields: Prisma.StorageMutationStepFieldRefs
@@ -3302,6 +3377,13 @@ export const StorageMutationScalarFieldEnum = {
 export type StorageMutationScalarFieldEnum = (typeof StorageMutationScalarFieldEnum)[keyof typeof StorageMutationScalarFieldEnum]
 
 
+export const StorageUsedKeyScalarFieldEnum = {
+  key: 'key'
+} as const
+
+export type StorageUsedKeyScalarFieldEnum = (typeof StorageUsedKeyScalarFieldEnum)[keyof typeof StorageUsedKeyScalarFieldEnum]
+
+
 export const StorageMutationStepScalarFieldEnum = {
   id: 'id',
   mutationId: 'mutationId',
@@ -3823,6 +3905,7 @@ export type GlobalOmitConfig = {
   zipArchive?: Prisma.ZipArchiveOmit
   uploadSession?: Prisma.UploadSessionOmit
   storageMutation?: Prisma.StorageMutationOmit
+  storageUsedKey?: Prisma.StorageUsedKeyOmit
   storageMutationStep?: Prisma.StorageMutationStepOmit
   storageMutationEntity?: Prisma.StorageMutationEntityOmit
   storageMutationOperation?: Prisma.StorageMutationOperationOmit
