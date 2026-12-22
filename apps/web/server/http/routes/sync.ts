@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { getPrisma, type Prisma } from "@staaash/db/client";
+import { type Db, getDb } from "@staaash/db/client";
 import { listenForNotifications } from "@staaash/db/notifications";
 import {
   currentStorageChangeCursor,
@@ -230,9 +230,8 @@ const keepMine = createRoute({
 });
 
 /** One consistent read: the rows and the cursor come from the same moment. */
-const repeatableRead = <T>(
-  callback: (tx: Prisma.TransactionClient) => Promise<T>,
-) => getPrisma().$transaction(callback, { isolationLevel: "RepeatableRead" });
+const repeatableRead = <T>(callback: (tx: Db) => Promise<T>) =>
+  getDb().transaction().setIsolationLevel("repeatable read").execute(callback);
 
 const toNumber = (value: bigint | null) =>
   value === null ? null : Number(value);
@@ -319,22 +318,33 @@ export const syncRoutes = router()
     const ownerUserId = c.var.session.user.id;
     const { ids } = c.req.valid("json");
     const [files, folders] = await Promise.all([
-      getPrisma().file.findMany({
-        where: {
-          id: { in: ids },
-          ownerUserId,
-          OR: [{ folder: { locked: true } }, { trashEntry: { locked: true } }],
-        },
-        select: { id: true },
-      }),
-      getPrisma().folder.findMany({
-        where: {
-          id: { in: ids },
-          ownerUserId,
-          OR: [{ locked: true }, { trashEntry: { locked: true } }],
-        },
-        select: { id: true },
-      }),
+      getDb()
+        .selectFrom("File")
+        .leftJoin("Folder", "Folder.id", "File.folderId")
+        .leftJoin("TrashEntry", "TrashEntry.id", "File.trashEntryId")
+        .select("File.id")
+        .where("File.id", "in", ids)
+        .where("File.ownerUserId", "=", ownerUserId)
+        .where((eb) =>
+          eb.or([
+            eb("Folder.locked", "=", true),
+            eb("TrashEntry.locked", "=", true),
+          ]),
+        )
+        .execute(),
+      getDb()
+        .selectFrom("Folder")
+        .leftJoin("TrashEntry", "TrashEntry.id", "Folder.trashEntryId")
+        .select("Folder.id")
+        .where("Folder.id", "in", ids)
+        .where("Folder.ownerUserId", "=", ownerUserId)
+        .where((eb) =>
+          eb.or([
+            eb("Folder.locked", "=", true),
+            eb("TrashEntry.locked", "=", true),
+          ]),
+        )
+        .execute(),
     ]);
     return c.json({ ids: [...files, ...folders].map((item) => item.id) }, 200);
   })
@@ -378,7 +388,7 @@ export const syncRoutes = router()
         // comes back, since changes made while it was down sent no notice.
         // Without a cursor the client could stay behind, so it reconnects.
         onListening: () =>
-          void currentStorageChangeCursor(getPrisma())
+          void currentStorageChangeCursor(getDb())
             .then((latestSeq) => send(String(latestSeq)))
             .catch(() => stream.close()),
       });

@@ -1,11 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 
+import type { Updateable } from "kysely";
+
 import { LOCKED_FOLDER_NAME } from "@staaash/config/file-names";
 import { resolveUploadMimeType } from "@staaash/config/media-types";
 import { normalizeTimeZone } from "@staaash/config/time-zone";
 
-import { Prisma, getPrisma } from "./client";
+import { inChunks } from "./chunks";
+import { type Db, getDb, type JsonValue, sql, toJson } from "./client";
+import type { DB } from "./generated/database";
 import {
   assertStorageFilesystemSupported,
   captureStorageNode,
@@ -257,14 +261,16 @@ export const recoveredCopyName = (
 
 const copyStamp = async (ownerUserId: string, at: Date) => {
   const [preference, settings] = await Promise.all([
-    getPrisma().userPreference.findUnique({
-      where: { userId: ownerUserId },
-      select: { timeZone: true },
-    }),
-    getPrisma().systemSettings.findUnique({
-      where: { id: "singleton" },
-      select: { timeZone: true },
-    }),
+    getDb()
+      .selectFrom("UserPreference")
+      .select("timeZone")
+      .where("userId", "=", ownerUserId)
+      .executeTakeFirst(),
+    getDb()
+      .selectFrom("SystemSettings")
+      .select("timeZone")
+      .where("id", "=", "singleton")
+      .executeTakeFirst(),
   ]);
   const preferred = preference?.timeZone ?? "";
   const timeZone =
@@ -298,20 +304,27 @@ const findDriveFolder = async (
   if (folderKey !== rootKey && !folderKey.startsWith(`${rootKey}/`)) {
     return null;
   }
-  let folder = await getPrisma().folder.findFirst({
-    where: { ownerUserId, isFilesRoot: true, deletedAt: null },
-    select: { id: true, storageRevision: true },
-  });
+  let folder = await getDb()
+    .selectFrom("Folder")
+    .select(["id", "storageRevision"])
+    .where("ownerUserId", "=", ownerUserId)
+    .where("isFilesRoot", "=", true)
+    .where("deletedAt", "is", null)
+    .executeTakeFirst();
   const names =
     folderKey === rootKey ? [] : folderKey.slice(rootKey.length + 1).split("/");
   for (const name of names) {
     if (!folder) return null;
-    folder = await getPrisma().folder.findFirst({
-      where: { ownerUserId, parentId: folder.id, name, deletedAt: null },
-      select: { id: true, storageRevision: true },
-    });
+    folder = await getDb()
+      .selectFrom("Folder")
+      .select(["id", "storageRevision"])
+      .where("ownerUserId", "=", ownerUserId)
+      .where("parentId", "=", folder.id)
+      .where("name", "=", name)
+      .where("deletedAt", "is", null)
+      .executeTakeFirst();
   }
-  return folder;
+  return folder ?? null;
 };
 
 const nameTakenInFolder = async (
@@ -319,18 +332,27 @@ const nameTakenInFolder = async (
   name: string,
   ignoresCase: boolean,
 ) => {
-  const match = ignoresCase
-    ? { equals: name, mode: "insensitive" as const }
-    : name;
+  const isTaken = (column: "originalName" | "name") =>
+    ignoresCase
+      ? sql<boolean>`lower(upper(${sql.ref(column)})) = lower(upper(${name}))`
+      : sql<boolean>`${sql.ref(column)} = ${name}`;
   const [file, folder] = await Promise.all([
-    getPrisma().file.findFirst({
-      where: { folderId, originalName: match, deletedAt: null },
-      select: { id: true },
-    }),
-    getPrisma().folder.findFirst({
-      where: { parentId: folderId, name: match, deletedAt: null },
-      select: { id: true },
-    }),
+    getDb()
+      .selectFrom("File")
+      .select("id")
+      .where("folderId", "=", folderId)
+      .where(isTaken("originalName"))
+      .where("deletedAt", "is", null)
+      .limit(1)
+      .executeTakeFirst(),
+    getDb()
+      .selectFrom("Folder")
+      .select("id")
+      .where("parentId", "=", folderId)
+      .where(isTaken("name"))
+      .where("deletedAt", "is", null)
+      .limit(1)
+      .executeTakeFirst(),
   ]);
   return Boolean(file || folder);
 };
@@ -1082,10 +1104,13 @@ const inspectLegacyResidue = async (context: ReviewContext) => {
 };
 
 const inspectParent = async (context: ReviewContext) => {
-  const child = await getPrisma().storageMutation.findFirst({
-    where: { parentId: context.mutation.id, status: "recovery_required" },
-    select: { id: true },
-  });
+  const child = await getDb()
+    .selectFrom("StorageMutation")
+    .select("id")
+    .where("parentId", "=", context.mutation.id)
+    .where("status", "=", "recovery_required")
+    .limit(1)
+    .executeTakeFirst();
   const base = { stepId: null, itemName: null, isFolder: false, places: [] };
   if (!child) return clearInspection(context, base);
   return finishInspection(
@@ -1175,10 +1200,11 @@ const createContext = async (
   filesRoot: string,
 ): Promise<ReviewContext> => {
   const [owner, traits] = await Promise.all([
-    getPrisma().user.findUniqueOrThrow({
-      where: { id: mutation.ownerUserId },
-      select: { storageId: true },
-    }),
+    getDb()
+      .selectFrom("User")
+      .select("storageId")
+      .where("id", "=", mutation.ownerUserId)
+      .executeTakeFirstOrThrow(),
     assertStorageFilesystemSupported(filesRoot),
   ]);
   return {
@@ -1265,10 +1291,12 @@ const saveInspection = (
   inspection: StorageReviewInspection,
 ) =>
   runStorageTransaction(async (tx) => {
-    const [row] = await tx.$queryRaw<Array<{ reviewJson: Prisma.JsonValue }>>`
+    const [row] = (
+      await sql<{ reviewJson: JsonValue }>`
       SELECT "reviewJson" FROM "StorageMutation"
       WHERE id = ${mutationId} AND status = 'recovery_required'
-      FOR UPDATE`;
+      FOR UPDATE`.execute(tx)
+    ).rows;
     if (!row) return inspection;
     const record = readStorageReviewRecord(row.reviewJson);
     const prior = record.inspection;
@@ -1278,15 +1306,14 @@ const saveInspection = (
         ...(inspection.tooBigChoices ?? []),
       ]),
     ]);
-    await tx.storageMutation.update({
-      where: { id: mutationId },
-      data: {
-        reviewJson: {
-          ...record,
-          inspection: saved,
-        } as unknown as Prisma.InputJsonValue,
-      },
-    });
+    await tx
+      .updateTable("StorageMutation")
+      .set({
+        reviewJson: toJson({ ...record, inspection: saved }),
+      })
+      .where("id", "=", mutationId)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     return saved;
   });
 
@@ -1317,18 +1344,17 @@ export const storageReviewInspectionIsCurrent = (mutation: {
   );
 };
 
-const unfinishedKeepOf = (
-  mutationId: string,
-  client: Pick<Prisma.TransactionClient, "storageMutation"> = getPrisma(),
-) =>
-  client.storageMutation.findFirst({
-    where: {
-      kind: KEEP_KIND,
-      idempotencyKey: { startsWith: keepKeyPrefix(mutationId) },
-      status: { notIn: ["succeeded", "aborted"] },
-    },
-    select: { id: true, status: true },
-  });
+const unfinishedKeepOf = (mutationId: string, client: Db = getDb()) =>
+  client
+    .selectFrom("StorageMutation")
+    .select(["id", "status"])
+    .where("kind", "=", KEEP_KIND)
+    .where(
+      sql<boolean>`starts_with("idempotencyKey", ${keepKeyPrefix(mutationId)})`,
+    )
+    .where("status", "not in", ["succeeded", "aborted"])
+    .limit(1)
+    .executeTakeFirst();
 
 type KeepPlan = {
   input: Parameters<typeof prepareStorageMutation>[0];
@@ -1483,7 +1509,7 @@ const buildKeepPlan = async (
       ownerUserId: mutation.ownerUserId,
       idempotencyKey: `${keepKeyPrefix(mutation.id)}${sequence}`,
       requestHash: hashStorageMutationRequest({ steps, operations }),
-      intentJson: intentJson as unknown as Prisma.InputJsonValue,
+      intentJson: intentJson as unknown as JsonValue,
       resourceKeys,
       steps,
       entities,
@@ -1551,7 +1577,7 @@ const runKeepPlan = async (
 };
 
 type RefreshResult = {
-  stepPatch: Prisma.StorageMutationStepUpdateManyMutationInput;
+  stepPatch: Updateable<DB["StorageMutationStep"]>;
   operations: StorageMetadataOperation[];
   entities: StorageMutationEntityInput[];
 };
@@ -1561,13 +1587,13 @@ type RefreshResult = {
 const bulkUpdateCounts = async (mutationId: string) =>
   new Map(
     (
-      await getPrisma().$queryRaw<Array<{ entityId: string; count: number }>>`
+      await sql<{ entityId: string; count: number }>`
         SELECT operation->>'entityId' AS "entityId", count(*)::integer AS count
         FROM "StorageMutationOperation"
         WHERE "mutationId" = ${mutationId} AND operation->>'action' = 'update'
         GROUP BY 1
-      `
-    ).map((row) => [row.entityId, row.count]),
+      `.execute(getDb())
+    ).rows.map((row) => [row.entityId, row.count]),
   );
 
 const revisionAfterOperations = (
@@ -1596,18 +1622,21 @@ const lateItemEntities = async (
 ): Promise<LateEntity[]> => {
   const listed = new Set(mutation.entities.map((entity) => entity.entityId));
   const folders = await folderTree(rootId);
-  const files = await getPrisma().file.findMany({
-    where: {
-      folderId: { in: folders.map((folder) => folder.id) },
-      deletedAt: null,
-      storageKey: { startsWith: `${sourceKey}/` },
-    },
-    select: { id: true, storageRevision: true, storageKey: true },
-  });
+  const files = await getDb()
+    .selectFrom("File")
+    .select(["id", "storageRevision", "storageKey"])
+    .where(
+      "folderId",
+      "in",
+      folders.map((folder) => folder.id),
+    )
+    .where("deletedAt", "is", null)
+    .where(sql<boolean>`starts_with("storageKey", ${`${sourceKey}/`})`)
+    .execute();
   const entity = (
     entityType: "file" | "folder",
     row: { id: string; storageRevision: number },
-    beforeJson: Prisma.InputJsonValue,
+    beforeJson: JsonValue,
   ): LateEntity[] =>
     listed.has(row.id)
       ? []
@@ -1742,10 +1771,15 @@ const refreshItem = async (
   });
   const rows = new Map(
     (
-      await getPrisma().file.findMany({
-        where: { id: { in: files.map((entity) => entity.entityId) } },
-        select: { id: true, sizeBytes: true, contentChecksum: true },
-      })
+      await getDb()
+        .selectFrom("File")
+        .select(["id", "sizeBytes", "contentChecksum"])
+        .where(
+          "id",
+          "in",
+          files.map((entity) => entity.entityId),
+        )
+        .execute()
     ).map((row) => [row.id, row]),
   );
   const fileByRelative = new Map(
@@ -1901,7 +1935,7 @@ type TreeFolder = {
 };
 
 const folderTree = (rootId: string) =>
-  getPrisma().$queryRaw<TreeFolder[]>`
+  sql<TreeFolder>`
     WITH RECURSIVE tree AS (
       SELECT id, "parentId", name, "deletedAt", "storageRevision", "trashEntryId", 0 AS depth
         FROM "Folder" WHERE id = ${rootId}
@@ -1909,13 +1943,21 @@ const folderTree = (rootId: string) =>
       SELECT f.id, f."parentId", f.name, f."deletedAt", f."storageRevision", f."trashEntryId", tree.depth + 1
         FROM "Folder" f JOIN tree ON f."parentId" = tree.id
     )
-    SELECT * FROM tree`;
+    SELECT * FROM tree`
+    .execute(getDb())
+    .then((result) => result.rows);
 
 const keepsVersions = async (fileIds: string[]) =>
   fileIds.length > 0 &&
-  (await getPrisma().fileVersion.count({
-    where: { fileId: { in: fileIds } },
-  })) > 0;
+  Number(
+    (
+      await getDb()
+        .selectFrom("FileVersion")
+        .select((eb) => eb.fn.countAll().as("count"))
+        .where("fileId", "in", fileIds)
+        .executeTakeFirstOrThrow()
+    ).count,
+  ) > 0;
 
 /**
  * The rows of an item that is in neither place: the file, or the folder with
@@ -1929,10 +1971,12 @@ const removeItemOperations = async (
 ): Promise<Pick<StepRewrite, "operations" | "entities"> | null> => {
   const root = itemEntityOf(mutation, step);
   if (!root) return null;
-  const trashEntry = await getPrisma().trashEntry.findFirst({
-    where: { rootEntityId: root.entityId },
-    select: { id: true },
-  });
+  const trashEntry = await getDb()
+    .selectFrom("TrashEntry")
+    .select("id")
+    .where("rootEntityId", "=", root.entityId)
+    .limit(1)
+    .executeTakeFirst();
   const dropTrashEntry: StorageMetadataOperation[] = trashEntry
     ? [{ action: "delete_trash_entry", entityId: trashEntry.id }]
     : [];
@@ -1948,10 +1992,15 @@ const removeItemOperations = async (
   }
   const folders = await folderTree(root.entityId);
   const rootTrash = folders[0]?.trashEntryId ?? null;
-  const files = await getPrisma().file.findMany({
-    where: { folderId: { in: folders.map((folder) => folder.id) } },
-    select: { id: true, storageRevision: true, storageKey: true },
-  });
+  const files = await getDb()
+    .selectFrom("File")
+    .select(["id", "storageRevision", "storageKey"])
+    .where(
+      "folderId",
+      "in",
+      folders.map((folder) => folder.id),
+    )
+    .execute();
   const inItem = (key: string) =>
     [step.sourceKey, step.targetKey].some(
       (base) => base && key.startsWith(`${base}/`),
@@ -2016,7 +2065,7 @@ type StepRewrite = {
   appliedStepIds: string[];
   patch?: {
     stepId: string;
-    data: Prisma.StorageMutationStepUpdateManyMutationInput;
+    data: Updateable<DB["StorageMutationStep"]>;
   };
   newSteps: StorageMutationStepInput[];
   operations: StorageMetadataOperation[];
@@ -2235,23 +2284,27 @@ const rewrittenIntent = (mutation: Mutation, rewrite: StepRewrite) => {
 // fix another request recorded meanwhile stays. A fix with the same id (the
 // keep's early write) is replaced.
 const recordFix = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   mutationId: string,
   fix: StorageReviewFix,
   inspection?: StorageReviewInspection,
 ) => {
-  const [row] = await tx.$queryRaw<Array<{ reviewJson: Prisma.JsonValue }>>`
+  const [row] = (
+    await sql<{ reviewJson: JsonValue }>`
     SELECT "reviewJson" FROM "StorageMutation" WHERE id = ${mutationId}
-    FOR UPDATE`;
+    FOR UPDATE`.execute(tx)
+  ).rows;
   const { fixes } = readStorageReviewRecord(row?.reviewJson ?? null);
   const record: StorageReviewRecord = {
     ...(inspection ? { inspection } : {}),
     fixes: [...fixes.filter((known) => known.id !== fix.id), fix],
   };
-  await tx.storageMutation.update({
-    where: { id: mutationId },
-    data: { reviewJson: record as unknown as Prisma.InputJsonValue },
-  });
+  await tx
+    .updateTable("StorageMutation")
+    .set({ reviewJson: toJson(record) })
+    .where("id", "=", mutationId)
+    .returning("id")
+    .executeTakeFirstOrThrow();
 };
 
 const applyStepRewrite = async ({
@@ -2268,22 +2321,21 @@ const applyStepRewrite = async ({
   runStorageTransaction(async (tx) => {
     const now = new Date();
     const nextIntent = rewrittenIntent(mutation, rewrite);
-    const updated = await tx.storageMutation.updateMany({
-      where: {
-        id: mutation.id,
-        status: "recovery_required",
-        recoveryRequiredAt: mutation.recoveryRequiredAt,
-      },
-      data: {
+    const updated = await tx
+      .updateTable("StorageMutation")
+      .set({
         status: mutation.metadataCommittedAt ? "finalizing" : "retrying",
-        intentJson: nextIntent as unknown as Prisma.InputJsonValue,
+        intentJson: toJson(nextIntent),
         reviewedAt: now,
         reviewNoticeSeenAt: null,
         nextAttemptAt: now,
         lastError: null,
-      },
-    });
-    if (updated.count !== 1) throw new StorageReviewChangedError();
+      })
+      .where("id", "=", mutation.id)
+      .where("status", "=", "recovery_required")
+      .where("recoveryRequiredAt", "=", mutation.recoveryRequiredAt)
+      .executeTakeFirst();
+    if (updated.numUpdatedRows !== 1n) throw new StorageReviewChangedError();
     // Read after the row lock: a keep written first borrows this change's
     // locks, so it must finish before this change runs again.
     if (await unfinishedKeepOf(mutation.id, tx)) {
@@ -2291,67 +2343,81 @@ const applyStepRewrite = async ({
     }
     await recordFix(tx, mutation.id, fix, inspection);
     if (rewrite.deleteStepIds.length) {
-      await tx.storageMutationStep.deleteMany({
-        where: { mutationId: mutation.id, id: { in: rewrite.deleteStepIds } },
-      });
+      await tx
+        .deleteFrom("StorageMutationStep")
+        .where("mutationId", "=", mutation.id)
+        .where("id", "in", rewrite.deleteStepIds)
+        .execute();
     }
     if (rewrite.pendingStepIds.length) {
-      await tx.storageMutationStep.updateMany({
-        where: { mutationId: mutation.id, id: { in: rewrite.pendingStepIds } },
-        data: { status: "pending", appliedAt: null },
-      });
+      await tx
+        .updateTable("StorageMutationStep")
+        .set({ status: "pending", appliedAt: null })
+        .where("mutationId", "=", mutation.id)
+        .where("id", "in", rewrite.pendingStepIds)
+        .execute();
     }
     if (rewrite.appliedStepIds.length) {
-      await tx.storageMutationStep.updateMany({
-        where: { mutationId: mutation.id, id: { in: rewrite.appliedStepIds } },
-        data: { status: "applied", appliedAt: now, lastError: null },
-      });
+      await tx
+        .updateTable("StorageMutationStep")
+        .set({ status: "applied", appliedAt: now, lastError: null })
+        .where("mutationId", "=", mutation.id)
+        .where("id", "in", rewrite.appliedStepIds)
+        .execute();
     }
     if (rewrite.patch) {
-      await tx.storageMutationStep.updateMany({
-        where: { mutationId: mutation.id, id: rewrite.patch.stepId },
-        data: { ...rewrite.patch.data, lastError: null },
-      });
+      await tx
+        .updateTable("StorageMutationStep")
+        .set({ ...rewrite.patch.data, lastError: null })
+        .where("mutationId", "=", mutation.id)
+        .where("id", "=", rewrite.patch.stepId)
+        .execute();
     }
-    if (rewrite.newSteps.length) {
-      const last = Math.max(-1, ...mutation.steps.map((step) => step.ordinal));
-      await tx.storageMutationStep.createMany({
-        data: rewrite.newSteps.map((step, index) => ({
-          mutationId: mutation.id,
-          ordinal: last + 1 + index,
-          action: step.action,
-          sourceKey: step.sourceKey ?? null,
-          targetKey: step.targetKey ?? null,
-          expectedNodeType: step.expectedNodeType ?? null,
-          expectedSizeBytes: step.expectedSizeBytes ?? null,
-          expectedChecksum: step.expectedChecksum ?? null,
-          treeManifestDigest: step.treeManifestDigest ?? null,
-        })),
-      });
+    let ordinal = Math.max(-1, ...mutation.steps.map((step) => step.ordinal));
+    for (const steps of inChunks(rewrite.newSteps)) {
+      await tx
+        .insertInto("StorageMutationStep")
+        .values(
+          steps.map((step) => ({
+            mutationId: mutation.id,
+            ordinal: ++ordinal,
+            action: step.action,
+            sourceKey: step.sourceKey ?? null,
+            targetKey: step.targetKey ?? null,
+            expectedNodeType: step.expectedNodeType ?? null,
+            expectedSizeBytes: step.expectedSizeBytes ?? null,
+            expectedChecksum: step.expectedChecksum ?? null,
+            treeManifestDigest: step.treeManifestDigest ?? null,
+          })),
+        )
+        .execute();
     }
-    if (rewrite.entities.length) {
-      // A refresh run again lists rows an earlier one already saved.
-      await tx.storageMutationEntity.createMany({
-        skipDuplicates: true,
-        data: rewrite.entities.map((entity) => ({
-          mutationId: mutation.id,
-          entityType: entity.entityType,
-          entityId: entity.entityId,
-          preRevision: entity.preRevision,
-          postRevision: entity.postRevision,
-          beforeJson: (entity.beforeJson ??
-            Prisma.JsonNull) as Prisma.InputJsonValue,
-          afterJson: (entity.afterJson ??
-            Prisma.JsonNull) as Prisma.InputJsonValue,
-        })),
-      });
+    // A refresh run again lists rows an earlier one already saved.
+    for (const entities of inChunks(rewrite.entities)) {
+      await tx
+        .insertInto("StorageMutationEntity")
+        .values(
+          entities.map((entity) => ({
+            mutationId: mutation.id,
+            entityType: entity.entityType,
+            entityId: entity.entityId,
+            preRevision: entity.preRevision,
+            postRevision: entity.postRevision,
+            beforeJson: toJson(entity.beforeJson ?? null),
+            afterJson: toJson(entity.afterJson ?? null),
+          })),
+        )
+        .onConflict((conflict) => conflict.doNothing())
+        .execute();
     }
     // A batch or trash parent stopped because this child did; it can go on.
     if (mutation.parentId) {
-      await tx.storageMutation.updateMany({
-        where: { id: mutation.parentId, status: "recovery_required" },
-        data: { status: "retrying", nextAttemptAt: now, lastError: null },
-      });
+      await tx
+        .updateTable("StorageMutation")
+        .set({ status: "retrying", nextAttemptAt: now, lastError: null })
+        .where("id", "=", mutation.parentId)
+        .where("status", "=", "recovery_required")
+        .execute();
     }
   });
 
@@ -2487,7 +2553,7 @@ const triedBefore = (record: StorageReviewRecord) =>
 type StoppedCandidate = {
   id: string;
   recoveryRequiredAt: Date | null;
-  reviewJson: Prisma.JsonValue;
+  reviewJson: JsonValue;
 };
 
 // The stopped changes the worker has something to do for: no check since it
@@ -2497,7 +2563,7 @@ type StoppedCandidate = {
 // and `unfinishedKeepOf`, in SQL. Least recently touched first: a change the
 // worker could not move goes to the back, so it never blocks a newer one.
 const workerCandidates = (take: number) =>
-  getPrisma().$queryRaw<StoppedCandidate[]>`
+  sql<StoppedCandidate>`
     SELECT m.id, m."recoveryRequiredAt", m."reviewJson"
     FROM "StorageMutation" m
     CROSS JOIN LATERAL (SELECT m."reviewJson"->'inspection' AS i) seen
@@ -2526,13 +2592,17 @@ const workerCandidates = (take: number) =>
         )
       )
     ORDER BY m."updatedAt" ASC
-    LIMIT ${take}`;
+    LIMIT ${take}`
+    .execute(getDb())
+    .then((result) => result.rows);
 
 const touch = (mutationId: string) =>
-  getPrisma().storageMutation.updateMany({
-    where: { id: mutationId, status: "recovery_required" },
-    data: { updatedAt: new Date() },
-  });
+  getDb()
+    .updateTable("StorageMutation")
+    .set({ updatedAt: new Date() })
+    .where("id", "=", mutationId)
+    .where("status", "=", "recovery_required")
+    .execute();
 
 const fixAutomatically = async (
   candidate: StoppedCandidate,
@@ -2599,17 +2669,16 @@ export type RecoveredNoticeItem = {
 };
 
 const noticeMutations = (ownerUserId: string) =>
-  getPrisma().storageMutation.findMany({
-    where: {
-      ownerUserId,
-      reviewedAt: { not: null },
-      reviewNoticeSeenAt: null,
-      status: { in: ["succeeded", "aborted"] },
-    },
-    select: { id: true, reviewJson: true },
-    orderBy: { reviewedAt: "asc" },
-    take: 50,
-  });
+  getDb()
+    .selectFrom("StorageMutation")
+    .select(["id", "reviewJson"])
+    .where("ownerUserId", "=", ownerUserId)
+    .where("reviewedAt", "is not", null)
+    .where("reviewNoticeSeenAt", "is", null)
+    .where("status", "in", ["succeeded", "aborted"])
+    .orderBy("reviewedAt")
+    .limit(50)
+    .execute();
 
 /**
  * Copies Staaash kept in this person's drive that they have not been told
@@ -2627,38 +2696,41 @@ export const readRecoveredNotice = async (ownerUserId: string) => {
   );
   if (kept.length === 0) return { ids, items: [] };
   const [files, folders] = await Promise.all([
-    getPrisma().file.findMany({
-      where: {
-        id: {
-          in: kept
-            .filter((item) => item.kind === "file")
-            .map((item) => item.itemId),
-        },
-        deletedAt: null,
-        // The notice shows outside Locked, so it leaves Locked's copies out.
-        NOT: { folder: { locked: true } },
-      },
-      select: { id: true, originalName: true, folderId: true },
-    }),
-    getPrisma().folder.findMany({
-      where: {
-        id: {
-          in: kept
-            .filter((item) => item.kind === "folder")
-            .map((item) => item.itemId),
-        },
-        deletedAt: null,
-        locked: false,
-      },
-      select: { id: true, name: true, parentId: true },
-    }),
+    getDb()
+      .selectFrom("File")
+      .leftJoin("Folder", "Folder.id", "File.folderId")
+      .select(["File.id", "File.originalName", "File.folderId"])
+      .where(
+        "File.id",
+        "in",
+        kept.filter((item) => item.kind === "file").map((item) => item.itemId),
+      )
+      .where("File.deletedAt", "is", null)
+      // The notice shows outside Locked, so it leaves Locked's copies out.
+      .where("Folder.locked", "is distinct from", true)
+      .execute(),
+    getDb()
+      .selectFrom("Folder")
+      .select(["id", "name", "parentId"])
+      .where(
+        "id",
+        "in",
+        kept
+          .filter((item) => item.kind === "folder")
+          .map((item) => item.itemId),
+      )
+      .where("deletedAt", "is", null)
+      .where("locked", "=", false)
+      .execute(),
   ]);
   const roots = new Set(
     (
-      await getPrisma().folder.findMany({
-        where: { ownerUserId, isFilesRoot: true },
-        select: { id: true },
-      })
+      await getDb()
+        .selectFrom("Folder")
+        .select("id")
+        .where("ownerUserId", "=", ownerUserId)
+        .where("isFilesRoot", "=", true)
+        .execute()
     ).map((folder) => folder.id),
   );
   const folderOf = (id: string | null) => (id && !roots.has(id) ? id : null);
@@ -2680,27 +2752,32 @@ export const readRecoveredNotice = async (ownerUserId: string) => {
 };
 
 export const markRecoveredNoticeSeen = (ownerUserId: string, ids: string[]) =>
-  getPrisma().storageMutation.updateMany({
-    where: { id: { in: ids }, ownerUserId, reviewNoticeSeenAt: null },
-    data: { reviewNoticeSeenAt: new Date() },
-  });
+  getDb()
+    .updateTable("StorageMutation")
+    .set({ reviewNoticeSeenAt: new Date() })
+    .where("id", "in", ids)
+    .where("ownerUserId", "=", ownerUserId)
+    .where("reviewNoticeSeenAt", "is", null)
+    .execute();
 
 /** Recent changes a review resumed, newest first, for the admin Storage page. */
 export const listReviewedStorageMutations = async (take = 10) =>
   (
-    await getPrisma().storageMutation.findMany({
-      where: { reviewedAt: { not: null }, kind: { not: KEEP_KIND } },
-      orderBy: { reviewedAt: "desc" },
-      take,
-      select: {
-        id: true,
-        kind: true,
-        status: true,
-        ownerUserId: true,
-        reviewedAt: true,
-        reviewJson: true,
-      },
-    })
+    await getDb()
+      .selectFrom("StorageMutation")
+      .select([
+        "id",
+        "kind",
+        "status",
+        "ownerUserId",
+        "reviewedAt",
+        "reviewJson",
+      ])
+      .where("reviewedAt", "is not", null)
+      .where("kind", "!=", KEEP_KIND)
+      .orderBy("reviewedAt", "desc")
+      .limit(take)
+      .execute()
   ).map((mutation) => {
     const last = readStorageReviewRecord(mutation.reviewJson).fixes.at(-1);
     return {
@@ -2722,18 +2799,19 @@ const LOCKED_KEY = `/${LOCKED_FOLDER_NAME.replace(".", "\\.")}(/|$)`;
 /** The changes that touch Locked. Owners see no names from inside it. */
 const findLockedMutationIds = async (mutationIds: string[]) => {
   if (mutationIds.length === 0) return new Set<string>();
-  const ids = Prisma.join(mutationIds);
-  const rows = await getPrisma().$queryRaw<{ id: string }[]>(Prisma.sql`
+  const { rows } = await sql<{ id: string }>`
     SELECT e."mutationId" AS id FROM "StorageMutationEntity" e
     LEFT JOIN "Folder" fo ON e."entityType" = 'folder' AND fo.id = e."entityId"
     LEFT JOIN "File" fi ON e."entityType" = 'file' AND fi.id = e."entityId"
     LEFT JOIN "Folder" parent ON parent.id = fi."folderId"
     LEFT JOIN "TrashEntry" te ON te.id = COALESCE(fi."trashEntryId", fo."trashEntryId")
-    WHERE e."mutationId" IN (${ids}) AND (fo.locked OR parent.locked OR te.locked)
+    WHERE e."mutationId" = ANY(${mutationIds}) AND (fo.locked OR parent.locked OR te.locked)
     UNION
     SELECT s."mutationId" FROM "StorageMutationStep" s
-    WHERE s."mutationId" IN (${ids})
-      AND (s."sourceKey" ~ ${LOCKED_KEY} OR s."targetKey" ~ ${LOCKED_KEY})`);
+    WHERE s."mutationId" = ANY(${mutationIds})
+      AND (s."sourceKey" ~ ${LOCKED_KEY} OR s."targetKey" ~ ${LOCKED_KEY})`.execute(
+    getDb(),
+  );
   return new Set(rows.map((row) => row.id));
 };
 
@@ -2761,21 +2839,22 @@ const hideLockedNames = (record: StorageReviewRecord): StorageReviewRecord => ({
 
 /** One change with its review, for the fix page. */
 export const readStorageReview = async (mutationId: string) => {
-  const mutation = await getPrisma().storageMutation.findUnique({
-    where: { id: mutationId },
-    select: {
-      id: true,
-      kind: true,
-      status: true,
-      ownerUserId: true,
-      createdAt: true,
-      recoveryRequiredAt: true,
-      reviewedAt: true,
-      lastError: true,
-      reviewJson: true,
-      parentId: true,
-    },
-  });
+  const mutation = await getDb()
+    .selectFrom("StorageMutation")
+    .select([
+      "id",
+      "kind",
+      "status",
+      "ownerUserId",
+      "createdAt",
+      "recoveryRequiredAt",
+      "reviewedAt",
+      "lastError",
+      "reviewJson",
+      "parentId",
+    ])
+    .where("id", "=", mutationId)
+    .executeTakeFirst();
   if (!mutation) return null;
   const review = readStorageReviewRecord(mutation.reviewJson);
   const locked = (await findLockedMutationIds([mutation.id])).has(mutation.id);
@@ -2788,10 +2867,11 @@ export const readStorageReview = async (mutationId: string) => {
 
 export const readStorageReviewSummaries = async (mutationIds: string[]) => {
   const rows = mutationIds.length
-    ? await getPrisma().storageMutation.findMany({
-        where: { id: { in: mutationIds } },
-        select: { id: true, reviewJson: true },
-      })
+    ? await getDb()
+        .selectFrom("StorageMutation")
+        .select(["id", "reviewJson"])
+        .where("id", "in", mutationIds)
+        .execute()
     : [];
   const locked = await findLockedMutationIds(rows.map((row) => row.id));
   return new Map(

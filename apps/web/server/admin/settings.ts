@@ -1,6 +1,11 @@
 import type { z } from "zod";
 
-import { getPrisma } from "@staaash/db/client";
+import {
+  type Database,
+  type Db,
+  getDb,
+  type Updateable,
+} from "@staaash/db/client";
 import { scheduleFileTextRead } from "@staaash/db/file-text";
 import { notifyUpdateStateChanged } from "@staaash/db/instance";
 
@@ -14,6 +19,16 @@ import {
 import { enqueueAdminUpdateCheck } from "@/server/admin/updates";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const saveSettings = (
+  db: Db,
+  settings: Updateable<Database["SystemSettings"]>,
+) =>
+  db
+    .insertInto("SystemSettings")
+    .values({ ...settings, id: "singleton" })
+    .onConflict((conflict) => conflict.column("id").doUpdateSet(settings))
+    .execute();
 
 // Validation, save and the follow-up jobs each setting change needs.
 // fallow-ignore-next-line complexity
@@ -32,10 +47,12 @@ export async function saveSystemSettings(
   }
 
   const { instanceName, ...settings } = parsed.data;
-  const db = getPrisma();
-  const previous = await db.systemSettings.findUnique({
-    where: { id: "singleton" },
-  });
+  const db = getDb();
+  const previous = await db
+    .selectFrom("SystemSettings")
+    .selectAll()
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
 
   // Fewer trash days delete older trash for good at the next cleanup.
   if (
@@ -44,27 +61,27 @@ export async function saveSystemSettings(
     raw.confirmTrashCleanup !== "yes"
   ) {
     const cutoff = (days: number) => new Date(Date.now() - days * DAY_MS);
-    const expiring = await db.file.count({
-      where: {
-        deletedAt: {
-          lte: cutoff(settings.trashRetentionDays),
-          gt: cutoff(previous.trashRetentionDays),
-        },
-      },
-    });
+    const expiring = Number(
+      (
+        await db
+          .selectFrom("File")
+          .select((eb) => eb.fn.countAll().as("count"))
+          .where("deletedAt", "<=", cutoff(settings.trashRetentionDays))
+          .where("deletedAt", ">", cutoff(previous.trashRetentionDays))
+          .executeTakeFirstOrThrow()
+      ).count,
+    );
     if (expiring > 0) return { confirmTrashCleanup: expiring };
   }
-  await db.$transaction([
-    db.systemSettings.upsert({
-      where: { id: "singleton" },
-      create: { id: "singleton", ...settings },
-      update: settings,
-    }),
-    db.instance.update({
-      where: { id: "singleton" },
-      data: { name: instanceName },
-    }),
-  ]);
+  await db.transaction().execute(async (tx) => {
+    await saveSettings(tx, settings);
+    await tx
+      .updateTable("Instance")
+      .set({ name: instanceName })
+      .where("id", "=", "singleton")
+      .returning("id")
+      .executeTakeFirstOrThrow();
+  });
 
   // A new channel or repository, or checks switched back on: check right away.
   if (
@@ -80,7 +97,7 @@ export async function saveSystemSettings(
   // New scan choices start scanning now instead of at the next run.
   if (
     previous?.ocrMode !== settings.ocrMode ||
-    previous?.ocrLanguages.join() !== settings.ocrLanguages.join()
+    previous?.ocrLanguages?.join() !== settings.ocrLanguages.join()
   ) {
     await scheduleFileTextRead();
   }
@@ -92,9 +109,5 @@ export async function saveOwnerOnboardingSettings(
   input: z.input<typeof ownerOnboardingSettingsSchema>,
 ) {
   const data = ownerOnboardingSettingsSchema.parse(input);
-  await getPrisma().systemSettings.upsert({
-    where: { id: "singleton" },
-    create: { id: "singleton", ...data },
-    update: data,
-  });
+  await saveSettings(getDb(), data);
 }

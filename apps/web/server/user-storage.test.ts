@@ -4,12 +4,20 @@ const mocks = vi.hoisted(() => ({
   uploadAggregate: vi.fn(),
   mutationAggregate: vi.fn(),
   findUnique: vi.fn(),
-  getPrisma: vi.fn(),
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: mocks.getPrisma,
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@/server/fake-pool.test-helper");
+  const db = original.createDb(
+    fakePool({
+      User: mocks.findUnique,
+      UploadSession: mocks.uploadAggregate,
+      StorageMutation: mocks.mutationAggregate,
+    }),
+  );
+  return { ...original, getDb: () => db };
+});
 
 import { FilesError } from "@/server/files/errors";
 import {
@@ -20,23 +28,14 @@ import {
 describe("user storage usage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.mutationAggregate.mockResolvedValue({
-      _sum: { reservedBytes: null },
-    });
-    mocks.getPrisma.mockReturnValue({
-      uploadSession: { aggregate: mocks.uploadAggregate },
-      storageMutation: { aggregate: mocks.mutationAggregate },
-      user: { findUnique: mocks.findUnique },
-    });
+    mocks.mutationAggregate.mockResolvedValue({ bytes: null });
   });
 
   it("returns a user's stored usage and preserves bigint precision", async () => {
     mocks.findUnique.mockResolvedValue({
       committedStorageBytes: 9_007_199_254_740_993n,
     });
-    mocks.uploadAggregate.mockResolvedValue({
-      _sum: { totalSizeBytes: 7n },
-    });
+    mocks.uploadAggregate.mockResolvedValue({ bytes: 7n });
 
     await expect(getUserStorageUsed("user-1")).resolves.toEqual({
       committedBytes: 9_007_199_254_740_993n,
@@ -47,29 +46,19 @@ describe("user storage usage", () => {
 
   it("counts in-flight direct upload reservations as reserved", async () => {
     mocks.findUnique.mockResolvedValue({ committedStorageBytes: 10n });
-    mocks.uploadAggregate.mockResolvedValue({
-      _sum: { totalSizeBytes: 7n },
-    });
-    mocks.mutationAggregate.mockResolvedValue({
-      _sum: { reservedBytes: 5n },
-    });
+    mocks.uploadAggregate.mockResolvedValue({ bytes: 7n });
+    mocks.mutationAggregate.mockResolvedValue({ bytes: 5n });
 
     await expect(getUserStorageUsed("user-1")).resolves.toEqual({
       committedBytes: 10n,
       reservedBytes: 12n,
       usedBytes: 22n,
     });
-    expect(mocks.mutationAggregate).toHaveBeenCalledWith({
-      where: { ownerUserId: "user-1", reservedBytes: { not: null } },
-      _sum: { reservedBytes: true },
-    });
   });
 
   it("uses zero when the user and reservations are absent", async () => {
     mocks.findUnique.mockResolvedValue(null);
-    mocks.uploadAggregate.mockResolvedValue({
-      _sum: { totalSizeBytes: null },
-    });
+    mocks.uploadAggregate.mockResolvedValue({ bytes: null });
 
     await expect(getUserStorageUsed("user-1")).resolves.toEqual({
       committedBytes: 0n,
@@ -83,9 +72,7 @@ describe("user storage usage", () => {
       storageLimitBytes: 100n,
       committedStorageBytes: 99n,
     });
-    mocks.uploadAggregate.mockResolvedValue({
-      _sum: { totalSizeBytes: 0n },
-    });
+    mocks.uploadAggregate.mockResolvedValue({ bytes: 0n });
 
     await expect(
       assertUserStorageQuotaAvailable("user-1", 2n),

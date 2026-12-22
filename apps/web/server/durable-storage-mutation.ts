@@ -1,9 +1,8 @@
 // Web and worker executors intentionally enforce the same journal protocol.
-// fallow-ignore-file code-duplication
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 
-import { getPrisma, type Prisma } from "@staaash/db/client";
+import { getDb, type JsonValue } from "@staaash/db/client";
 import {
   applyStorageMutationIntentMetadata,
   findStorageMutation,
@@ -55,10 +54,11 @@ export class StorageProtocolNotReadyError extends Error {
 }
 
 export const assertStorageProtocolReady = async () => {
-  const instance = await getPrisma().instance.findUnique({
-    where: { id: "singleton" },
-    select: { storageProtocolVersion: true },
-  });
+  const instance = await getDb()
+    .selectFrom("Instance")
+    .select("storageProtocolVersion")
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
   if (instance?.storageProtocolVersion !== STORAGE_PROTOCOL_VERSION) {
     throw new StorageProtocolNotReadyError();
   }
@@ -72,7 +72,7 @@ const assertStorageMutationMayStart = async () => {
 export const hashDurableStorageRequest = (value: unknown) =>
   hashStorageMutationRequest(value);
 
-export type DurableStorageMutationInput = {
+type DurableStorageMutationInput = {
   signal?: AbortSignal;
   kind: StorageMutationKind;
   ownerUserId: string;
@@ -89,7 +89,7 @@ export type DurableStorageMutationInput = {
   mutationId?: string;
   onPrepared?: (mutationId: string) => void;
   requestHashPayload?: unknown;
-  resultJson?: Prisma.InputJsonValue;
+  resultJson?: JsonValue;
   parentId?: string | null;
   /** Quota bytes held from prepare until metadata commit or abort. */
   reservedBytes?: bigint | null;
@@ -237,7 +237,7 @@ const executePreparedMutation = async ({
   resultJson,
 }: {
   mutation: Awaited<ReturnType<typeof prepareStorageMutation>>["mutation"];
-  resultJson?: Prisma.InputJsonValue;
+  resultJson?: JsonValue;
 }) => {
   try {
     await claimAndExecuteStorageMutation({
@@ -274,7 +274,7 @@ const prepareDurableStorageMutation = async (
         ownerUserId: input.ownerUserId,
         idempotencyKey: input.idempotencyKey,
         requestHash,
-        intentJson: intent as unknown as Prisma.InputJsonValue,
+        intentJson: intent as unknown as JsonValue,
         initialResultJson: input.resultJson,
         // Without explicit keys, the journal locks the step paths.
         resourceKeys: input.resourceKeys ?? (input.parentId ? [] : undefined),

@@ -181,6 +181,33 @@ it("signs a person out everywhere and leaves the others alone", async () => {
   expect(await revoked(ended.id)).toContain("2026-01-01");
 });
 
+it("ends the other sign-ins when a temporary password is replaced", async () => {
+  await sql(`UPDATE "User" SET "passwordChangeRequiredAt" = now(),
+    "temporaryPasswordIssuedAt" = now(), "temporaryPasswordIssuedByUserId" = id`);
+  const session = () =>
+    insert("Session", {
+      userId: owner.id,
+      tokenHash: randomUUID(),
+      expiresAt: new Date(Date.now() + DAY_MS),
+    });
+  const mine = await session();
+  const other = await session();
+  const password = "a-new-password-1";
+  await authService.changeRequiredPassword(owner.id, mine.id, {
+    password,
+    confirmPassword: password,
+  });
+  const saved = await row("User", owner.id);
+  expect(saved).toMatchObject({
+    passwordChangeRequiredAt: null,
+    temporaryPasswordIssuedAt: null,
+    temporaryPasswordIssuedByUserId: null,
+  });
+  expect(saved!.passwordHash).not.toBe("test-only");
+  expect((await row("Session", mine.id))!.revokedAt).toBeNull();
+  expect((await row("Session", other.id))!.revokedAt).toBeTruthy();
+});
+
 it("asks before fewer trash days delete files, then saves every setting", async () => {
   const onboarding = {
     mediaPreviewEnabled: true,
@@ -248,6 +275,14 @@ it("asks before fewer trash days delete files, then saves every setting", async 
     mediaThumbnailsEnabled: false,
     ocrMode: null,
     ocrLanguages: ["eng", "tur"],
+  });
+  // All or nothing: without a drive to rename, no setting changes either.
+  await sql(`DELETE FROM "Instance"`);
+  await expect(
+    saveSystemSettings({ ...values, mediaPreviewCrf: "30" }),
+  ).rejects.toThrow();
+  expect(await row("SystemSettings", "singleton")).toMatchObject({
+    mediaPreviewCrf: 20,
   });
   // The new channel and the new languages both start their job right away.
   expect(

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { lstat, readdir, rm } from "node:fs/promises";
 
-import { getPrisma, type Prisma } from "@staaash/db/client";
+import { type Db, getDb, getPrisma, sql } from "@staaash/db/client";
 import {
   assertStorageFilesystemSupported,
   EMPTY_TREE_MANIFEST_DIGEST,
@@ -28,12 +28,12 @@ type ProvisioningRoot = {
   id: string;
   ownerUserId: string;
   storageRevision: number;
-  owner: { storageId: string };
+  storageId: string;
 };
 
 const provisioningRootKeys = (root: ProvisioningRoot) => [
-  path.posix.join("files", root.owner.storageId),
-  path.posix.join(".trash", root.owner.storageId),
+  path.posix.join("files", root.storageId),
+  path.posix.join(".trash", root.storageId),
 ];
 
 const buildProvisioningSteps = async (
@@ -86,7 +86,7 @@ const recoverProvisioningRoot = async ({
     requestHashPayload: {
       kind: "user_storage_provision",
       userId: root.ownerUserId,
-      storageId: root.owner.storageId,
+      storageId: root.storageId,
     },
     metadataOperations: [],
     steps,
@@ -111,26 +111,29 @@ export const recoverUnjournaledUserStorageProvisioning = async ({
 }: {
   storagePaths: WorkerStoragePaths;
 }) => {
-  const prisma = getPrisma();
-  const roots = await prisma.folder.findMany({
-    where: { isFilesRoot: true },
-    select: {
-      id: true,
-      ownerUserId: true,
-      storageRevision: true,
-      owner: { select: { storageId: true } },
-    },
-  });
+  const db = getDb();
+  const roots = await db
+    .selectFrom("Folder")
+    .innerJoin("User", "User.id", "Folder.ownerUserId")
+    .select([
+      "Folder.id",
+      "Folder.ownerUserId",
+      "Folder.storageRevision",
+      "User.storageId",
+    ])
+    .where("Folder.isFilesRoot", "=", true)
+    .execute();
   if (roots.length === 0) return 0;
   const keys = roots.map(
     (root) => `user-storage-provision:${root.ownerUserId}`,
   );
   const existing = new Set(
     (
-      await prisma.storageMutation.findMany({
-        where: { idempotencyKey: { in: keys } },
-        select: { idempotencyKey: true },
-      })
+      await db
+        .selectFrom("StorageMutation")
+        .select("idempotencyKey")
+        .where("idempotencyKey", "in", keys)
+        .execute()
     ).flatMap((mutation) => mutation.idempotencyKey ?? []),
   );
   let prepared = 0;
@@ -281,39 +284,33 @@ const recordUnknownResidue = async ({
 };
 
 const classifyLegacyResidue = async (storagePaths: WorkerStoragePaths) => {
-  const prisma = getPrisma();
+  const db = getDb();
   const [allKeys, activeSteps, activeSessions] = await Promise.all([
     walkFiles(storagePaths.filesRoot),
-    prisma.storageMutationStep.findMany({
-      where: {
-        mutation: {
-          status: {
-            in: [
-              "preparing",
-              "prepared",
-              "running",
-              "retrying",
-              "metadata_committed",
-              "finalizing",
-              "recovery_required",
-            ],
-          },
-        },
-      },
-      select: {
-        action: true,
-        expectedNodeType: true,
-        sourceKey: true,
-        targetKey: true,
-      },
-    }),
-    prisma.uploadSession.findMany({
-      where: {
-        stagingReleasedAt: null,
-        status: { in: ["receiving", "committing"] },
-      },
-      select: { tmpPath: true },
-    }),
+    db
+      .selectFrom("StorageMutationStep")
+      .innerJoin(
+        "StorageMutation",
+        "StorageMutation.id",
+        "StorageMutationStep.mutationId",
+      )
+      .select(["action", "expectedNodeType", "sourceKey", "targetKey"])
+      .where("StorageMutation.status", "in", [
+        "preparing",
+        "prepared",
+        "running",
+        "retrying",
+        "metadata_committed",
+        "finalizing",
+        "recovery_required",
+      ])
+      .execute(),
+    db
+      .selectFrom("UploadSession")
+      .select("tmpPath")
+      .where("stagingReleasedAt", "is", null)
+      .where("status", "in", ["receiving", "committing"])
+      .execute(),
   ]);
   const suspicious = findSuspiciousResidue({
     allKeys,
@@ -322,9 +319,10 @@ const classifyLegacyResidue = async (storagePaths: WorkerStoragePaths) => {
     filesRoot: storagePaths.filesRoot,
   });
   if (suspicious.length === 0) return true;
-  const owners = await prisma.user.findMany({
-    select: { id: true, storageId: true },
-  });
+  const owners = await db
+    .selectFrom("User")
+    .select(["id", "storageId"])
+    .execute();
   const { residueByOwner, unknown } = groupResidueByOwner(
     suspicious,
     new Map(owners.map((owner) => [owner.storageId, owner.id])),
@@ -341,7 +339,7 @@ type FolderRow = {
   isFilesRoot: boolean;
   deletedAt: Date | null;
   trashEntryId: string | null;
-  owner: { storageId: string };
+  storageId: string;
 };
 
 const legacyFolderStorageRoot = (
@@ -356,7 +354,7 @@ const legacyFolderStorageRoot = (
     names.unshift(current.name);
     current = current.parentId ? folders.get(current.parentId) : undefined;
   }
-  return path.posix.join(".trash", folder.owner.storageId, ...names);
+  return path.posix.join(".trash", folder.storageId, ...names);
 };
 
 const isDeletedFolderRoot = (
@@ -391,69 +389,86 @@ const collectLegacyTrashFolderIds = (root: FolderRow, folders: FolderRow[]) => {
 };
 
 const backfillLegacyFolderTrash = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   root: FolderRow,
   folders: FolderRow[],
   folderMap: Map<string, FolderRow>,
 ) => {
-  const trashEntry = await tx.trashEntry.create({
-    data: {
+  const trashEntry = await tx
+    .insertInto("TrashEntry")
+    .values({
       ownerUserId: root.ownerUserId,
       rootKind: "folder",
       rootEntityId: root.id,
       deletedAt: root.deletedAt!,
       storageRootKey: legacyFolderStorageRoot(root, folderMap),
       layoutVersion: "legacy",
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const memberIds = collectLegacyTrashFolderIds(root, folders);
-  await tx.folder.updateMany({
-    where: { id: { in: memberIds }, trashEntryId: null },
-    data: { trashEntryId: trashEntry.id },
-  });
-  await tx.file.updateMany({
-    where: {
-      folderId: { in: memberIds },
-      deletedAt: root.deletedAt,
-      trashEntryId: null,
-    },
-    data: { trashEntryId: trashEntry.id },
-  });
+  await tx
+    .updateTable("Folder")
+    .set({ trashEntryId: trashEntry.id })
+    .where("id", "in", memberIds)
+    .where("trashEntryId", "is", null)
+    .execute();
+  await tx
+    .updateTable("File")
+    .set({ trashEntryId: trashEntry.id })
+    .where("folderId", "in", memberIds)
+    .where("deletedAt", "=", root.deletedAt)
+    .where("trashEntryId", "is", null)
+    .execute();
 };
 
-const backfillLegacyStandaloneFiles = async (tx: Prisma.TransactionClient) => {
-  const standaloneFiles = await tx.file.findMany({
-    where: { deletedAt: { not: null }, trashEntryId: null },
-    select: {
-      id: true,
-      ownerUserId: true,
-      deletedAt: true,
-      storageKey: true,
-    },
-  });
+const backfillLegacyStandaloneFiles = async (tx: Db) => {
+  const standaloneFiles = await tx
+    .selectFrom("File")
+    .select(["id", "ownerUserId", "deletedAt", "storageKey"])
+    .where("deletedAt", "is not", null)
+    .where("trashEntryId", "is", null)
+    .execute();
   for (const file of standaloneFiles) {
-    const entry = await tx.trashEntry.create({
-      data: {
+    const entry = await tx
+      .insertInto("TrashEntry")
+      .values({
         ownerUserId: file.ownerUserId,
         rootKind: "file",
         rootEntityId: file.id,
         deletedAt: file.deletedAt!,
         storageRootKey: file.storageKey,
         layoutVersion: "legacy",
-      },
-    });
-    await tx.file.update({
-      where: { id: file.id },
-      data: { trashEntryId: entry.id },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await tx
+      .updateTable("File")
+      .set({ trashEntryId: entry.id })
+      .where("id", "=", file.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
   }
 };
 
-const backfillLegacyTrash = async (tx: Prisma.TransactionClient) => {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('staaash:storage-protocol-cutover'))`;
-  const folders = (await tx.folder.findMany({
-    include: { owner: { select: { storageId: true } } },
-  })) as FolderRow[];
+const backfillLegacyTrash = async (tx: Db) => {
+  await sql`SELECT pg_advisory_xact_lock(hashtext('staaash:storage-protocol-cutover'))`.execute(
+    tx,
+  );
+  const folders = await tx
+    .selectFrom("Folder")
+    .innerJoin("User", "User.id", "Folder.ownerUserId")
+    .select([
+      "Folder.id",
+      "Folder.ownerUserId",
+      "Folder.parentId",
+      "Folder.name",
+      "Folder.isFilesRoot",
+      "Folder.deletedAt",
+      "Folder.trashEntryId",
+      "User.storageId",
+    ])
+    .execute();
   const folderMap = new Map(folders.map((folder) => [folder.id, folder]));
   for (const root of folders.filter((folder) =>
     isDeletedFolderRoot(folder, folderMap),
@@ -468,11 +483,12 @@ export const initializeStorageProtocol = async ({
 }: {
   storagePaths: WorkerStoragePaths;
 }) => {
-  const prisma = getPrisma();
-  const instance = await prisma.instance.findUnique({
-    where: { id: "singleton" },
-    select: { storageProtocolVersion: true },
-  });
+  const db = getDb();
+  const instance = await db
+    .selectFrom("Instance")
+    .select("storageProtocolVersion")
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
   if (!instance) {
     console.info(
       "[worker] Storage protocol cutover waiting for instance setup.",
@@ -485,10 +501,7 @@ export const initializeStorageProtocol = async ({
 
   await assertStorageFilesystemSupported(storagePaths.filesRoot);
 
-  await prisma.$transaction(backfillLegacyTrash, {
-    maxWait: 60_000,
-    timeout: 60 * 60 * 1_000,
-  });
+  await db.transaction().execute(backfillLegacyTrash);
 
   // Old runtimes are stopped by upgrade procedure before worker v2 starts.
   // Legacy lock files have no durable owner and are obsolete under protocol v2.
@@ -506,31 +519,34 @@ export const finalizeStorageProtocol = async ({
 }: {
   storagePaths: WorkerStoragePaths;
 }) => {
-  const prisma = getPrisma();
-  const instance = await prisma.instance.findUnique({
-    where: { id: "singleton" },
-    select: { storageProtocolVersion: true },
-  });
+  const db = getDb();
+  const instance = await db
+    .selectFrom("Instance")
+    .select("storageProtocolVersion")
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
   if (
     !instance ||
     instance.storageProtocolVersion === STORAGE_PROTOCOL_VERSION
   ) {
     return;
   }
-  const unfinished = await prisma.storageMutation.count({
-    where: {
-      status: {
-        in: [
+  const unfinished = Number(
+    (
+      await db
+        .selectFrom("StorageMutation")
+        .select((eb) => eb.fn.countAll().as("count"))
+        .where("status", "in", [
           "preparing",
           "prepared",
           "running",
           "metadata_committed",
           "finalizing",
           "retrying",
-        ],
-      },
-    },
-  });
+        ])
+        .executeTakeFirstOrThrow()
+    ).count,
+  );
   if (unfinished > 0) {
     console.info("[worker] Storage protocol cutover waiting for recovery.", {
       unfinished,
@@ -546,35 +562,37 @@ export const finalizeStorageProtocol = async ({
       payloadJson: {},
     } as never,
     storagePaths,
-    prisma as never,
+    getPrisma() as never,
   );
   const [files, derivatives, archives, steps] = await Promise.all([
-    prisma.file.findMany({ select: { id: true, storageKey: true } }),
-    prisma.mediaDerivative.findMany({
-      where: { storageKey: { not: null } },
-      select: { storageKey: true },
-    }),
-    prisma.zipArchive.findMany({
-      where: { storageKey: { not: null } },
-      select: { storageKey: true },
-    }),
-    prisma.storageMutationStep.findMany({
-      where: {
-        mutation: {
-          status: {
-            in: [
-              "prepared",
-              "running",
-              "retrying",
-              "metadata_committed",
-              "finalizing",
-              "recovery_required",
-            ],
-          },
-        },
-      },
-      select: { sourceKey: true, targetKey: true },
-    }),
+    db.selectFrom("File").select(["id", "storageKey"]).execute(),
+    db
+      .selectFrom("MediaDerivative")
+      .select("storageKey")
+      .where("storageKey", "is not", null)
+      .execute(),
+    db
+      .selectFrom("ZipArchive")
+      .select("storageKey")
+      .where("storageKey", "is not", null)
+      .execute(),
+    db
+      .selectFrom("StorageMutationStep")
+      .innerJoin(
+        "StorageMutation",
+        "StorageMutation.id",
+        "StorageMutationStep.mutationId",
+      )
+      .select(["sourceKey", "targetKey"])
+      .where("StorageMutation.status", "in", [
+        "prepared",
+        "running",
+        "retrying",
+        "metadata_committed",
+        "finalizing",
+        "recovery_required",
+      ])
+      .execute(),
   ]);
   const cutoverIssues = await collectRestoreReconciliationIssues({
     filesRoot: storagePaths.filesRoot,
@@ -598,16 +616,19 @@ export const finalizeStorageProtocol = async ({
       unexplainedOrphans: cutoverIssues.orphanedStorageKeys.length,
     });
   }
-  await prisma.instance.update({
-    where: { id: "singleton" },
-    data: { storageProtocolVersion: STORAGE_PROTOCOL_VERSION },
-  });
+  await db
+    .updateTable("Instance")
+    .set({ storageProtocolVersion: STORAGE_PROTOCOL_VERSION })
+    .where("id", "=", "singleton")
+    .returning("id")
+    .executeTakeFirstOrThrow();
 };
 
 export const isStorageProtocolReady = async () =>
   (
-    await getPrisma().instance.findUnique({
-      where: { id: "singleton" },
-      select: { storageProtocolVersion: true },
-    })
+    await getDb()
+      .selectFrom("Instance")
+      .select("storageProtocolVersion")
+      .where("id", "=", "singleton")
+      .executeTakeFirst()
   )?.storageProtocolVersion === STORAGE_PROTOCOL_VERSION;

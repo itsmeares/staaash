@@ -106,7 +106,8 @@ it("serializes concurrent quota writes without overshooting", async () => {
       withUserQuotaWrite({
         ownerUserId: owner.id,
         additionalBytes: 30n,
-        callback: (tx) => tx.file.create({ data: file(owner.id, 30n) }),
+        callback: (tx) =>
+          tx.insertInto("File").values(file(owner.id, 30n)).execute(),
       }),
     ),
   );
@@ -140,7 +141,8 @@ it("quarantines a mismatched counter and blocks both admission and file growth",
     withUserQuotaWrite({
       ownerUserId: owner.id,
       additionalBytes: 1n,
-      callback: (tx) => tx.file.create({ data: file(owner.id, 1n) }),
+      callback: (tx) =>
+        tx.insertInto("File").values(file(owner.id, 1n)).execute(),
     }),
   ).rejects.toMatchObject({ code: "UPLOAD_STORAGE_CAPACITY_UNAVAILABLE" });
   const id = randomUUID();

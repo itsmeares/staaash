@@ -379,7 +379,6 @@ const runCleanup = (
   } = {},
 ) =>
   cleanupUploadSessionLifecycle({
-    client: db as never,
     storagePaths,
     ...options,
   });
@@ -673,8 +672,9 @@ describe("UPL-01 PostgreSQL admission control", () => {
         ownerUserId: user.id,
         additionalBytes: 60n,
         callback: (tx) =>
-          tx.file.create({
-            data: {
+          tx
+            .insertInto("File")
+            .values({
               id: fileId,
               ownerUserId: user.id,
               folderId: null,
@@ -682,8 +682,8 @@ describe("UPL-01 PostgreSQL admission control", () => {
               storageKey: `files/${user.storageId}/ordinary.bin`,
               mimeType: "application/octet-stream",
               sizeBytes: 60n,
-            },
-          }),
+            })
+            .execute(),
       }),
     ]);
     const rejected = results.find((result) => result.status === "rejected");
@@ -1420,8 +1420,9 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       committedFileId: fileId,
       now: fixedNow,
       callback: (tx) =>
-        tx.file.create({
-          data: {
+        tx
+          .insertInto("File")
+          .values({
             id: fileId,
             ownerUserId: user.id,
             folderId: null,
@@ -1429,8 +1430,8 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
             storageKey: `files/${fileId}.bin`,
             mimeType: "application/octet-stream",
             sizeBytes: 10n,
-          },
-        }),
+          })
+          .execute(),
     });
 
     expect(
@@ -1927,8 +1928,9 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       committedFileId: fileId,
       now: fixedNow,
       callback: (tx) =>
-        tx.file.create({
-          data: {
+        tx
+          .insertInto("File")
+          .values({
             id: fileId,
             ownerUserId: user.id,
             folderId: null,
@@ -1936,8 +1938,8 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
             storageKey: `files/${fileId}.bin`,
             mimeType: "application/octet-stream",
             sizeBytes: 80n,
-          },
-        }),
+          })
+          .execute(),
     });
     expect(await getUserStorageUsed(user.id)).toMatchObject({
       committedBytes: 80n,

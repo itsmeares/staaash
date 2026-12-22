@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getPrisma, Prisma } from "@staaash/db/client";
+import { getDb, getPrisma, sql } from "@staaash/db/client";
 import { resolveViewerKind } from "@staaash/config/media-types";
 import { fileMimeTypeSql } from "./file-types";
 import { getListWindow } from "./list-window";
@@ -45,9 +45,9 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
   ] as const;
   const created = [];
   for (const [name, mimeType] of entries) {
-    const result = await db.$queryRaw<Array<{ mime: string }>>`
-      SELECT ${fileMimeTypeSql(Prisma.sql`${mimeType}`, Prisma.sql`${name}`)} AS mime
-    `;
+    const { rows: result } = await sql<{ mime: string }>`
+      SELECT ${fileMimeTypeSql(sql`${mimeType}`, sql`${name}`)} AS mime
+    `.execute(getDb());
     expect(result[0]!.mime.startsWith("image/")).toBe(
       resolveViewerKind(mimeType, name) === "image",
     );

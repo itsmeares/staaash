@@ -1,41 +1,16 @@
 import {
-  Prisma,
-  getPrisma,
+  type Database,
+  getDb,
+  type Selectable,
   type ShareAccess,
   type ShareSenderName,
+  sql,
 } from "@staaash/db/client";
 
 import { ShareError } from "./errors";
 import type { StoredShareLink } from "./types";
 
-const shareLinkSelect = {
-  id: true,
-  createdByUserId: true,
-  targetType: true,
-  fileId: true,
-  folderId: true,
-  tokenLookupKey: true,
-  tokenHash: true,
-  passwordHash: true,
-  downloadDisabled: true,
-  access: true,
-  label: true,
-  uploadTitle: true,
-  uploadNote: true,
-  senderName: true,
-  uploadLimitBytes: true,
-  receivedFiles: true,
-  receivedBytes: true,
-  lastReceivedAt: true,
-  expiresAt: true,
-  revokedAt: true,
-  createdAt: true,
-  updatedAt: true,
-} satisfies Prisma.ShareLinkSelect;
-
-type ShareLinkRecord = Prisma.ShareLinkGetPayload<{
-  select: typeof shareLinkSelect;
-}>;
+type ShareLinkRecord = Selectable<Database["ShareLink"]>;
 
 type UploadLinkColumns = {
   uploadTitle: string | null;
@@ -75,11 +50,6 @@ type UpdateShareParams = Partial<UploadLinkColumns> & {
   expiresAt?: Date;
   revokedAt?: Date | null;
 };
-
-type SharingPrismaClient = Pick<
-  ReturnType<typeof getPrisma>,
-  "shareLink" | "$transaction" | "$queryRaw"
->;
 
 const toStoredShareLink = (shareLink: ShareLinkRecord): StoredShareLink => ({
   id: shareLink.id,
@@ -122,57 +92,52 @@ export type SharingRepository = {
   deleteShare(shareId: string): Promise<void>;
 };
 
-const createPrismaSharingRepository = (
-  client?: SharingPrismaClient,
-): SharingRepository => {
-  const getClient = () =>
-    client ?? (getPrisma() as unknown as SharingPrismaClient);
-
+const createPrismaSharingRepository = (): SharingRepository => {
   return {
     async findShareById(shareId) {
-      const client = getClient();
-      const shareLink = await client.shareLink.findUnique({
-        where: {
-          id: shareId,
-        },
-        select: shareLinkSelect,
-      });
+      const shareLink = await getDb()
+        .selectFrom("ShareLink")
+        .selectAll()
+        .where("id", "=", shareId)
+        .executeTakeFirst();
 
       return shareLink ? toStoredShareLink(shareLink) : null;
     },
 
     async findShareByTokenHash(tokenHash) {
-      const client = getClient();
       // A turned-off person's links answer like missing ones, until turned on.
-      const shareLink = await client.shareLink.findFirst({
-        where: { tokenHash, createdBy: { disabledAt: null } },
-        select: shareLinkSelect,
-      });
+      const shareLink = await getDb()
+        .selectFrom("ShareLink")
+        .innerJoin("User as creator", "creator.id", "ShareLink.createdByUserId")
+        .selectAll("ShareLink")
+        .where("ShareLink.tokenHash", "=", tokenHash)
+        .where("creator.disabledAt", "is", null)
+        .executeTakeFirst();
 
       return shareLink ? toStoredShareLink(shareLink) : null;
     },
 
     async listSharesByCreator(createdByUserId, targets) {
-      const client = getClient();
-      // Array parameters keep large folders below the bind-parameter limit.
-      const shareLinks = await client.$queryRaw<ShareLinkRecord[]>(Prisma.sql`
-        SELECT * FROM "ShareLink"
-        WHERE "createdByUserId" = ${createdByUserId}
-        ${
-          targets
-            ? Prisma.sql`AND ("fileId" = ANY(${targets.fileIds}::text[])
-                              OR "folderId" = ANY(${targets.folderIds}::text[]))`
-            : Prisma.empty
-        }
-        ORDER BY "revokedAt" ASC, "updatedAt" DESC
-      `);
+      let links = getDb()
+        .selectFrom("ShareLink")
+        .selectAll()
+        .where("createdByUserId", "=", createdByUserId);
+      if (targets)
+        links = links.where((eb) =>
+          eb.or([
+            eb("fileId", "in", targets.fileIds),
+            eb("folderId", "in", targets.folderIds),
+          ]),
+        );
+      const shareLinks = await links
+        .orderBy("revokedAt")
+        .orderBy("updatedAt", "desc")
+        .execute();
 
       return shareLinks.map(toStoredShareLink);
     },
 
     async saveShareForTarget(params) {
-      const client = getClient();
-
       const settings = {
         tokenLookupKey: params.tokenLookupKey,
         tokenHash: params.tokenHash,
@@ -189,68 +154,78 @@ const createPrismaSharingRepository = (
       };
 
       const { createdByUserId, targetType } = params;
-      const target =
+      const [targetColumn, targetId] =
         targetType === "file"
-          ? { createdByUserId, targetType, fileId: params.fileId }
-          : { createdByUserId, targetType, folderId: params.folderId };
+          ? (["fileId", params.fileId] as const)
+          : (["folderId", params.folderId] as const);
 
-      return client.$transaction(async (tx) => {
-        // Two requests at once must not both find no link to replace.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`share-link:${target.fileId ?? target.folderId}`}, 0))`;
-        const existing = params.replaceNewest
-          ? await tx.shareLink.findFirst({
-              where: target,
-              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-              select: { id: true },
-            })
-          : null;
+      return getDb()
+        .transaction()
+        .execute(async (tx) => {
+          // Two requests at once must not both find no link to replace.
+          await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`share-link:${targetId}`}, 0))`.execute(
+            tx,
+          );
+          const existing = params.replaceNewest
+            ? await tx
+                .selectFrom("ShareLink")
+                .select("id")
+                .where("createdByUserId", "=", createdByUserId)
+                .where("targetType", "=", targetType)
+                .where(targetColumn, "=", targetId ?? null)
+                .orderBy("createdAt", "desc")
+                .orderBy("id", "desc")
+                .limit(1)
+                .executeTakeFirst()
+            : undefined;
 
-        const shareLink = existing
-          ? await tx.shareLink.update({
-              where: {
-                id: existing.id,
-              },
-              // A new link counts what it receives from zero.
-              data: {
-                ...settings,
-                receivedFiles: 0,
-                receivedBytes: 0,
-                lastReceivedAt: null,
-              },
-              select: shareLinkSelect,
-            })
-          : await tx.shareLink.create({
-              data: {
-                ...target,
-                ...settings,
-              },
-              select: shareLinkSelect,
-            });
+          const shareLink = existing
+            ? await tx
+                .updateTable("ShareLink")
+                // A new link counts what it receives from zero.
+                .set({
+                  ...settings,
+                  receivedFiles: 0,
+                  receivedBytes: 0n,
+                  lastReceivedAt: null,
+                })
+                .where("id", "=", existing.id)
+                .returningAll()
+                .executeTakeFirstOrThrow()
+            : await tx
+                .insertInto("ShareLink")
+                .values({
+                  createdByUserId,
+                  targetType,
+                  [targetColumn]: targetId,
+                  ...settings,
+                })
+                .returningAll()
+                .executeTakeFirstOrThrow();
 
-        return toStoredShareLink(shareLink);
-      });
+          return toStoredShareLink(shareLink);
+        });
     },
 
     async updateShare({ id, whileAccess, ...data }) {
       // A field left out, or undefined, stays as it is.
-      const [shareLink] = await getClient().shareLink.updateManyAndReturn({
-        where: { id, access: whileAccess },
-        data,
-        select: shareLinkSelect,
-      });
+      let link = getDb()
+        .updateTable("ShareLink")
+        .set({ updatedAt: new Date(), ...data })
+        .where("id", "=", id);
+      if (whileAccess) link = link.where("access", "=", whileAccess);
+      const shareLink = await link.returningAll().executeTakeFirst();
       if (!shareLink) throw new ShareError("SHARE_CHANGED");
 
       return toStoredShareLink(shareLink);
     },
 
     async deleteShare(shareId) {
-      const client = getClient();
-
-      await client.shareLink.delete({
-        where: {
-          id: shareId,
-        },
-      });
+      await getDb()
+        .deleteFrom("ShareLink")
+        .where("id", "=", shareId)
+        .returning("id")
+        .executeTakeFirstOrThrow();
     },
   };
 };

@@ -1,6 +1,6 @@
 import { statfs } from "node:fs/promises";
 
-import { getPrisma, Prisma } from "@staaash/db/client";
+import { type Db, getDb, sql } from "@staaash/db/client";
 import { fileMimeTypeSql } from "./file-types";
 
 import { FilesError } from "@/server/files/errors";
@@ -12,7 +12,7 @@ import {
   UploadAdmissionError,
 } from "@/server/uploads/admission";
 
-export type UserStorageUsage = {
+type UserStorageUsage = {
   committedBytes: bigint;
   reservedBytes: bigint;
   usedBytes: bigint;
@@ -21,38 +21,40 @@ export type UserStorageUsage = {
 export const getUserStorageUsed = async (
   userId: string,
 ): Promise<UserStorageUsage> => {
-  const client = getPrisma();
+  const client = getDb();
   const [committed, reserved, mutationReserved] = await Promise.all([
-    client.user.findUnique({
-      where: { id: userId },
-      select: { committedStorageBytes: true },
-    }),
-    client.uploadSession.aggregate({
-      where: {
-        ownerUserId: userId,
-        OR: [
-          {
-            status: { in: ["allocating", "created", "receiving"] },
-            expiresAt: { gt: new Date() },
-          },
-          { status: "committing" },
-        ],
-      },
-      _sum: { totalSizeBytes: true },
-    }),
-    client.storageMutation.aggregate({
-      where: { ownerUserId: userId, reservedBytes: { not: null } },
-      _sum: { reservedBytes: true },
-    }),
+    client
+      .selectFrom("User")
+      .select("committedStorageBytes")
+      .where("id", "=", userId)
+      .executeTakeFirst(),
+    client
+      .selectFrom("UploadSession")
+      .select(sql<bigint | null>`sum("totalSizeBytes")::bigint`.as("bytes"))
+      .where("ownerUserId", "=", userId)
+      .where((eb) =>
+        eb.or([
+          eb.and([
+            eb("status", "in", ["allocating", "created", "receiving"]),
+            eb("expiresAt", ">", new Date()),
+          ]),
+          eb("status", "=", "committing"),
+        ]),
+      )
+      .executeTakeFirstOrThrow(),
+    client
+      .selectFrom("StorageMutation")
+      .select(sql<bigint | null>`sum("reservedBytes")::bigint`.as("bytes"))
+      .where("ownerUserId", "=", userId)
+      .where("reservedBytes", "is not", null)
+      .executeTakeFirstOrThrow(),
   ]);
   if (committed?.committedStorageBytes === null) {
     throw new UploadAdmissionError("UPLOAD_STORAGE_CAPACITY_UNAVAILABLE");
   }
   const usage = {
     committedBytes: committed?.committedStorageBytes ?? 0n,
-    reservedBytes:
-      (reserved._sum.totalSizeBytes ?? 0n) +
-      (mutationReserved._sum.reservedBytes ?? 0n),
+    reservedBytes: (reserved.bytes ?? 0n) + (mutationReserved.bytes ?? 0n),
   };
   return {
     ...usage,
@@ -64,11 +66,12 @@ export const assertUserStorageQuotaAvailable = async (
   userId: string,
   additionalBytes: bigint,
 ) => {
-  const client = getPrisma();
-  const user = await client.user.findUnique({
-    where: { id: userId },
-    select: { storageLimitBytes: true },
-  });
+  const client = getDb();
+  const user = await client
+    .selectFrom("User")
+    .select("storageLimitBytes")
+    .where("id", "=", userId)
+    .executeTakeFirst();
 
   if (!user?.storageLimitBytes || user.storageLimitBytes <= 0n) return;
 
@@ -85,7 +88,7 @@ export const withUserQuotaWrite = async <T>({
 }: {
   ownerUserId: string;
   additionalBytes: bigint;
-  callback: (tx: Prisma.TransactionClient) => Promise<T>;
+  callback: (tx: Db) => Promise<T>;
 }) =>
   runUploadTransaction(async (tx) => {
     const user = await lockUserQuotaRow(tx, ownerUserId);
@@ -101,7 +104,7 @@ export const withUserQuotaWrite = async <T>({
     return callback(tx);
   });
 
-export type DiskInfo = {
+type DiskInfo = {
   capacityBytes: bigint;
   usedBytes: bigint;
 };
@@ -133,20 +136,23 @@ export type StorageBreakdown = {
   passwordShares: number;
 };
 
+const totalBytes = sql<bigint>`COALESCE(sum("sizeBytes"), 0)::bigint`.as(
+  "bytes",
+);
+
 /** What one person stores, split the way Settings → Storage shows it. */
 export const getStorageBreakdown = async (
   userId: string,
 ): Promise<StorageBreakdown> => {
-  const client = getPrisma();
-  const now = new Date();
-  const [usage, user, kinds, trash, versions, shares, passwordShares] =
-    await Promise.all([
-      getUserStorageUsed(userId),
-      client.user.findUnique({
-        where: { id: userId },
-        select: { storageLimitBytes: true },
-      }),
-      client.$queryRaw<Array<{ kind: string; bytes: bigint }>>`
+  const client = getDb();
+  const [usage, user, kinds, trash, versions, shares] = await Promise.all([
+    getUserStorageUsed(userId),
+    client
+      .selectFrom("User")
+      .select("storageLimitBytes")
+      .where("id", "=", userId)
+      .executeTakeFirst(),
+    sql<{ kind: string; bytes: bigint }>`
       SELECT CASE
           WHEN mime LIKE 'image/%' THEN 'photos'
           WHEN mime LIKE 'video/%' THEN 'videos'
@@ -155,48 +161,46 @@ export const getStorageBreakdown = async (
         END AS kind,
         COALESCE(SUM("sizeBytes"), 0)::bigint AS bytes
       FROM (
-        SELECT "sizeBytes", ${fileMimeTypeSql(Prisma.sql`"mimeType"`, Prisma.sql`"originalName"`)} AS mime
+        SELECT "sizeBytes", ${fileMimeTypeSql(sql`"mimeType"`, sql`"originalName"`)} AS mime
         FROM "File" WHERE "ownerUserId" = ${userId} AND "deletedAt" IS NULL
       ) files
-      GROUP BY 1`,
-      client.file.aggregate({
-        where: { ownerUserId: userId, deletedAt: { not: null } },
-        _sum: { sizeBytes: true },
-        _count: true,
-      }),
-      client.fileVersion.aggregate({
-        where: { ownerUserId: userId },
-        _sum: { sizeBytes: true },
-        _count: true,
-      }),
-      client.shareLink.count({
-        where: {
-          createdByUserId: userId,
-          revokedAt: null,
-          expiresAt: { gt: now },
-        },
-      }),
-      client.shareLink.count({
-        where: {
-          createdByUserId: userId,
-          revokedAt: null,
-          expiresAt: { gt: now },
-          passwordHash: { not: null },
-        },
-      }),
-    ]);
+      GROUP BY 1`
+      .execute(client)
+      .then((result) => result.rows),
+    client
+      .selectFrom("File")
+      .select((eb) => [totalBytes, eb.fn.countAll().as("count")])
+      .where("ownerUserId", "=", userId)
+      .where("deletedAt", "is not", null)
+      .executeTakeFirstOrThrow(),
+    client
+      .selectFrom("FileVersion")
+      .select((eb) => [totalBytes, eb.fn.countAll().as("count")])
+      .where("ownerUserId", "=", userId)
+      .executeTakeFirstOrThrow(),
+    client
+      .selectFrom("ShareLink")
+      .select((eb) => [
+        eb.fn.countAll().as("active"),
+        eb.fn.count("passwordHash").as("withPassword"),
+      ])
+      .where("createdByUserId", "=", userId)
+      .where("revokedAt", "is", null)
+      .where("expiresAt", ">", new Date())
+      .executeTakeFirstOrThrow(),
+  ]);
   const byKind = {
     photos: 0,
     videos: 0,
     audio: 0,
     documents: 0,
     trash: 0,
-    versions: Number(versions._sum.sizeBytes ?? 0n),
+    versions: Number(versions.bytes),
   };
   for (const row of kinds) {
     byKind[row.kind as keyof typeof byKind] = Number(row.bytes);
   }
-  byKind.trash = Number(trash._sum.sizeBytes ?? 0n);
+  byKind.trash = Number(trash.bytes);
   return {
     usedBytes: Number(usage.usedBytes),
     limitBytes:
@@ -204,9 +208,9 @@ export const getStorageBreakdown = async (
         ? Number(user.storageLimitBytes)
         : null,
     byKind,
-    trashItems: trash._count,
-    versionCount: versions._count,
-    activeShares: shares,
-    passwordShares,
+    trashItems: Number(trash.count),
+    versionCount: Number(versions.count),
+    activeShares: Number(shares.active),
+    passwordShares: Number(shares.withPassword),
   };
 };

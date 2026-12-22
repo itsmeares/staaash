@@ -1,4 +1,12 @@
-import { Prisma, getPrisma } from "@staaash/db/client";
+import {
+  type Database,
+  type Db,
+  getDb,
+  type InferResult,
+  type Insertable,
+  sql,
+  type Updateable,
+} from "@staaash/db/client";
 import { resolveViewerKind } from "@staaash/config/media-types";
 import {
   readFolderAncestorIds,
@@ -10,89 +18,88 @@ import type { FolderSummary, StoredFile } from "@/server/files/types";
 import { getStorageRoot } from "@/server/storage";
 
 export const findArchiveSelectionItems = async (ids: string[]) => {
-  const client = getPrisma();
-  const select = { id: true, ownerUserId: true, deletedAt: true } as const;
   const [files, folders] = await Promise.all([
-    client.file.findMany({
-      where: { id: { in: ids }, storageStatus: "available" },
-      select: {
-        ...select,
-        sizeBytes: true,
-        folder: { select: { locked: true } },
-      },
-    }),
-    client.folder.findMany({
-      where: { id: { in: ids } },
-      select: { ...select, locked: true, isLockedRoot: true },
-    }),
+    getDb()
+      .selectFrom("File")
+      .leftJoin("Folder", "Folder.id", "File.folderId")
+      .select([
+        "File.id",
+        "File.ownerUserId",
+        "File.deletedAt",
+        "File.sizeBytes",
+        "Folder.locked",
+      ])
+      .where("File.id", "in", ids)
+      .where("File.storageStatus", "=", "available")
+      .execute(),
+    getDb()
+      .selectFrom("Folder")
+      .select(["id", "ownerUserId", "deletedAt", "locked", "isLockedRoot"])
+      .where("id", "in", ids)
+      .execute(),
   ]);
   return {
-    files: files.map(({ folder, ...file }) => ({
-      ...file,
-      locked: folder?.locked ?? false,
-    })),
+    files: files.map((file) => ({ ...file, locked: file.locked ?? false })),
     folders,
   };
 };
 
-const folderSelect = {
-  id: true,
-  ownerUserId: true,
-  owner: {
-    select: {
-      storageId: true,
-    },
-  },
-  parentId: true,
-  name: true,
-  isFilesRoot: true,
-  isLockedRoot: true,
-  locked: true,
-  trashEntry: { select: { locked: true } },
-  color: true,
-  icon: true,
-  deletedAt: true,
-  storageRevision: true,
-  trashEntryId: true,
-  createdAt: true,
-  modifiedAt: true,
-} satisfies Prisma.FolderSelect;
+const selectFolders = (db: Db) =>
+  db
+    .selectFrom("Folder")
+    .innerJoin("User as owner", "owner.id", "Folder.ownerUserId")
+    .leftJoin("TrashEntry as trash", "trash.id", "Folder.trashEntryId")
+    .select([
+      "Folder.id",
+      "Folder.ownerUserId",
+      "owner.storageId as ownerStorageId",
+      "Folder.parentId",
+      "Folder.name",
+      "Folder.isFilesRoot",
+      "Folder.isLockedRoot",
+      "Folder.locked",
+      "trash.locked as trashedFromLocked",
+      "Folder.color",
+      "Folder.icon",
+      "Folder.deletedAt",
+      "Folder.storageRevision",
+      "Folder.trashEntryId",
+      "Folder.createdAt",
+      "Folder.modifiedAt",
+    ]);
 
-const fileSelect = {
-  id: true,
-  ownerUserId: true,
-  owner: {
-    select: {
-      storageId: true,
-    },
-  },
-  folderId: true,
-  folder: { select: { locked: true } },
-  trashEntry: { select: { locked: true } },
-  originalName: true,
-  storageKey: true,
-  storageStatus: true,
-  storageCheckedAt: true,
-  storageMissingAt: true,
-  mimeType: true,
-  sizeBytes: true,
-  contentChecksum: true,
-  clientModifiedAt: true,
-  deletedAt: true,
-  storageRevision: true,
-  trashEntryId: true,
-  createdAt: true,
-  updatedAt: true,
-  modifiedAt: true,
-} satisfies Prisma.FileSelect;
+const selectFiles = (db: Db) =>
+  db
+    .selectFrom("File")
+    .innerJoin("User as owner", "owner.id", "File.ownerUserId")
+    .leftJoin("Folder as parent", "parent.id", "File.folderId")
+    .leftJoin("TrashEntry as trash", "trash.id", "File.trashEntryId")
+    .select([
+      "File.id",
+      "File.ownerUserId",
+      "owner.storageId as ownerStorageId",
+      "File.folderId",
+      "parent.locked as inLocked",
+      "trash.locked as trashedFromLocked",
+      "File.originalName",
+      "File.storageKey",
+      "File.storageStatus",
+      "File.storageCheckedAt",
+      "File.storageMissingAt",
+      "File.mimeType",
+      "File.sizeBytes",
+      "File.contentChecksum",
+      "File.clientModifiedAt",
+      "File.deletedAt",
+      "File.storageRevision",
+      "File.trashEntryId",
+      "File.createdAt",
+      "File.updatedAt",
+      "File.modifiedAt",
+    ]);
 
-type FolderRecord = Prisma.FolderGetPayload<{
-  select: typeof folderSelect;
-}>;
-
-type FileRecord = Prisma.FileGetPayload<{
-  select: typeof fileSelect;
-}>;
+type FolderRecord = InferResult<ReturnType<typeof selectFolders>>[number];
+type FileRecord = InferResult<ReturnType<typeof selectFiles>>[number];
 
 type ListFoldersOptions = {
   includeDeleted?: boolean;
@@ -162,105 +169,28 @@ type UpdateFilesParams = {
   deletedAt: Date | null;
 };
 
-type FolderDelegate = {
-  count(args: { where: Prisma.FolderWhereInput }): Promise<number>;
-  findFirst(args: Prisma.FolderFindFirstArgs): Promise<FolderRecord | null>;
-  findUnique(args: Prisma.FolderFindUniqueArgs): Promise<FolderRecord | null>;
-  findMany(args: Prisma.FolderFindManyArgs): Promise<FolderRecord[]>;
-  create(args: Prisma.FolderCreateArgs): Promise<FolderRecord>;
-  update(args: Prisma.FolderUpdateArgs): Promise<FolderRecord>;
-  updateMany(args: Prisma.FolderUpdateManyArgs): Promise<unknown>;
-  deleteMany(args: Prisma.FolderDeleteManyArgs): Promise<unknown>;
-};
-
-type FileDelegate = {
-  count(args: { where: Prisma.FileWhereInput }): Promise<number>;
-  findUnique(args: Prisma.FileFindUniqueArgs): Promise<FileRecord | null>;
-  findFirst(args: Prisma.FileFindFirstArgs): Promise<FileRecord | null>;
-  findMany(args: Prisma.FileFindManyArgs): Promise<FileRecord[]>;
-  create(args: Prisma.FileCreateArgs): Promise<FileRecord>;
-  update(args: Prisma.FileUpdateArgs): Promise<FileRecord>;
-  updateMany(args: Prisma.FileUpdateManyArgs): Promise<unknown>;
-  delete(args: Prisma.FileDeleteArgs): Promise<unknown>;
-  deleteMany(args: Prisma.FileDeleteManyArgs): Promise<unknown>;
-};
-
-type DeleteManyResult = {
-  count: number;
-};
-
-export type FilesTransactionClient = {
-  folder: FolderDelegate;
-  file: FileDelegate;
-};
-
-type FilesPrismaClient = FilesTransactionClient & {
-  $queryRaw: Prisma.TransactionClient["$queryRaw"];
-  $transaction<T>(fn: (tx: FilesTransactionClient) => Promise<T>): Promise<T>;
-};
-
-const toFolderSummary = (
-  folder: Pick<
-    FolderRecord,
-    | "id"
-    | "ownerUserId"
-    | "owner"
-    | "parentId"
-    | "name"
-    | "isFilesRoot"
-    | "isLockedRoot"
-    | "locked"
-    | "trashEntry"
-    | "color"
-    | "icon"
-    | "deletedAt"
-    | "storageRevision"
-    | "trashEntryId"
-    | "createdAt"
-    | "modifiedAt"
-  >,
-): FolderSummary => ({
-  id: folder.id,
-  ownerUserId: folder.ownerUserId,
-  ownerStorageId: folder.owner.storageId,
-  parentId: folder.parentId,
-  name: folder.name,
-  isFilesRoot: folder.isFilesRoot,
-  isLockedRoot: folder.isLockedRoot,
+const toFolderSummary = ({
+  trashedFromLocked,
+  ...folder
+}: FolderRecord): FolderSummary => ({
+  ...folder,
   // Trashed from Locked counts too, even once the folder it was in is gone.
-  locked: folder.locked || (folder.trashEntry?.locked ?? false),
-  color: folder.color,
-  icon: folder.icon,
-  deletedAt: folder.deletedAt,
-  storageRevision: folder.storageRevision,
-  trashEntryId: folder.trashEntryId,
-  createdAt: folder.createdAt,
+  locked: folder.locked || (trashedFromLocked ?? false),
   updatedAt: folder.modifiedAt,
-  modifiedAt: folder.modifiedAt,
 });
 
-const toStoredFile = (file: FileRecord): StoredFile => ({
-  id: file.id,
-  ownerUserId: file.ownerUserId,
-  ownerStorageId: file.owner.storageId,
-  folderId: file.folderId,
-  name: file.originalName,
-  storageKey: file.storageKey,
-  storageStatus: file.storageStatus,
-  storageCheckedAt: file.storageCheckedAt,
-  storageMissingAt: file.storageMissingAt,
-  mimeType: file.mimeType,
-  sizeBytes: Number(file.sizeBytes),
-  contentChecksum: file.contentChecksum,
-  clientModifiedAt: file.clientModifiedAt,
-  viewerKind: resolveViewerKind(file.mimeType, file.originalName),
-  locked: (file.folder?.locked ?? false) || (file.trashEntry?.locked ?? false),
-  deletedAt: file.deletedAt,
-  storageRevision: file.storageRevision,
-  trashEntryId: file.trashEntryId,
-  createdAt: file.createdAt,
-  updatedAt: file.updatedAt,
-  modifiedAt: file.modifiedAt,
+const toStoredFile = ({
+  inLocked,
+  trashedFromLocked,
+  originalName,
+  sizeBytes,
+  ...file
+}: FileRecord): StoredFile => ({
+  ...file,
+  name: originalName,
+  sizeBytes: Number(sizeBytes),
+  viewerKind: resolveViewerKind(file.mimeType, originalName),
+  locked: (inLocked ?? false) || (trashedFromLocked ?? false),
 });
 
 const sortLegacyRoots = (folders: FolderRecord[]) =>
@@ -275,52 +205,47 @@ const sortLegacyRoots = (folders: FolderRecord[]) =>
     );
   });
 
-const findCanonicalRoot = async (
-  client: FilesTransactionClient,
-  ownerUserId: string,
-) => {
-  const folder = await client.folder.findFirst({
-    where: {
-      ownerUserId,
-      isFilesRoot: true,
-    },
-    orderBy: {
-      createdAt: "asc",
-    },
-    select: folderSelect,
-  });
+const listLegacyRoots = (db: Db, ownerUserId: string) =>
+  selectFolders(db)
+    .where("Folder.ownerUserId", "=", ownerUserId)
+    .where("Folder.isFilesRoot", "=", true)
+    .orderBy("Folder.createdAt")
+    .execute();
 
-  return folder ? toFolderSummary(folder) : null;
+const readFolder = async (db: Db, id: string) =>
+  toFolderSummary(
+    await selectFolders(db)
+      .where("Folder.id", "=", id)
+      .executeTakeFirstOrThrow(),
+  );
+
+const insertFolder = async (db: Db, values: Insertable<Database["Folder"]>) => {
+  const { id } = await db
+    .insertInto("Folder")
+    .values(values)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return readFolder(db, id);
 };
 
-const listLegacyRoots = (client: FilesTransactionClient, ownerUserId: string) =>
-  client.folder.findMany({
-    where: {
-      ownerUserId,
-      isFilesRoot: true,
-    },
-    orderBy: {
-      createdAt: "asc",
-    },
-    select: folderSelect,
-  });
-
-const createCanonicalRoot = async (
-  client: FilesTransactionClient,
-  ownerUserId: string,
+const updateFolderRow = async (
+  db: Db,
+  id: string,
+  data: Updateable<Database["Folder"]>,
 ) => {
-  const folder = await client.folder.create({
-    data: {
-      ownerUserId,
-      parentId: null,
-      name: "Files",
-      isFilesRoot: true,
-    },
-    select: folderSelect,
-  });
-
-  return toFolderSummary(folder);
+  await db
+    .updateTable("Folder")
+    .set(data)
+    .where("id", "=", id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return readFolder(db, id);
 };
+
+const readFile = async (db: Db, id: string) =>
+  toStoredFile(
+    await selectFiles(db).where("File.id", "=", id).executeTakeFirstOrThrow(),
+  );
 
 export type FilesRepository = {
   findActiveNameConflict(input: {
@@ -384,15 +309,9 @@ export type FilesRepository = {
     options?: ListFilesOptions,
   ): Promise<StoredFile[]>;
   createFolder(params: CreateFolderParams): Promise<FolderSummary>;
-  createFile(
-    params: CreateFileParams,
-    transaction?: FilesTransactionClient,
-  ): Promise<StoredFile>;
+  createFile(params: CreateFileParams, transaction?: Db): Promise<StoredFile>;
   updateFolder(params: UpdateFolderParams): Promise<FolderSummary>;
-  updateFile(
-    params: UpdateFileParams,
-    transaction?: FilesTransactionClient,
-  ): Promise<StoredFile>;
+  updateFile(params: UpdateFileParams, transaction?: Db): Promise<StoredFile>;
   updateFolders(params: UpdateFoldersParams): Promise<void>;
   updateFiles(params: UpdateFilesParams): Promise<void>;
   markFileStorageMissing(fileId: string, checkedAt?: Date): Promise<void>;
@@ -401,31 +320,38 @@ export type FilesRepository = {
   deleteFolders(folderIds: string[]): Promise<number>;
 };
 
-// Exported for its unit tests.
+const inTreeOrder = (folders: ReturnType<typeof selectFolders>) =>
+  folders
+    .orderBy("Folder.isFilesRoot", "desc")
+    .orderBy("Folder.parentId")
+    .orderBy("Folder.name")
+    .orderBy("Folder.createdAt");
+
+const inFolderOrder = (files: ReturnType<typeof selectFiles>) =>
+  files
+    .orderBy("File.folderId")
+    .orderBy("File.originalName")
+    .orderBy("File.createdAt");
+
+// Exported for its tests.
 // fallow-ignore-next-line unused-export
 export const createPrismaFilesRepository = (
-  client?: FilesPrismaClient,
   // A disk that ignores case cannot hold names that differ only in case.
   namesIgnoreCase = async () =>
     (await assertStorageFilesystemSupported(getStorageRoot())).ignoresCase,
 ): FilesRepository => {
-  const getClient = () =>
-    client ?? (getPrisma() as unknown as FilesPrismaClient);
-
   const findFoldersByIds = async (
     ownerUserId: string,
     ids: { id: string }[],
   ) => {
-    const folders = await getClient().folder.findMany({
-      where: { ownerUserId, id: { in: ids.map(({ id }) => id) } },
-      orderBy: [
-        { isFilesRoot: "desc" },
-        { parentId: "asc" },
-        { name: "asc" },
-        { createdAt: "asc" },
-      ],
-      select: folderSelect,
-    });
+    const folders = await inTreeOrder(selectFolders(getDb()))
+      .where("Folder.ownerUserId", "=", ownerUserId)
+      .where(
+        "Folder.id",
+        "in",
+        ids.map(({ id }) => id),
+      )
+      .execute();
     return folders.map(toFolderSummary);
   };
 
@@ -437,52 +363,42 @@ export const createPrismaFilesRepository = (
       excludeFolderId,
       excludeFileId,
     }) {
-      const client = getClient();
-      // Prisma matches insensitive equality with ILIKE, so escape its wildcards.
-      const match = (await namesIgnoreCase())
-        ? {
-            equals: name.replace(/[\\%_]/g, "\\$&"),
-            mode: "insensitive" as const,
-          }
-        : { equals: name };
+      const ignoresCase = await namesIgnoreCase();
+      const isNamed = (column: "Folder.name" | "File.originalName") =>
+        ignoresCase
+          ? sql<boolean>`lower(upper(${sql.ref(column)})) = lower(upper(${name}))`
+          : sql<boolean>`${sql.ref(column)} = ${name}`;
+      let folders = selectFolders(getDb())
+        .where("Folder.ownerUserId", "=", ownerUserId)
+        .where("Folder.parentId", "=", parentId)
+        .where(isNamed("Folder.name"))
+        .where("Folder.deletedAt", "is", null);
+      if (excludeFolderId)
+        folders = folders.where("Folder.id", "!=", excludeFolderId);
+      let files = selectFiles(getDb())
+        .where("File.ownerUserId", "=", ownerUserId)
+        .where("File.folderId", "=", parentId)
+        .where(isNamed("File.originalName"))
+        .where("File.deletedAt", "is", null)
+        .where("File.storageStatus", "=", "available");
+      if (excludeFileId) files = files.where("File.id", "!=", excludeFileId);
       const [folder, file] = await Promise.all([
-        client.folder.findFirst({
-          where: {
-            ownerUserId,
-            parentId,
-            name: match,
-            deletedAt: null,
-            ...(excludeFolderId ? { id: { not: excludeFolderId } } : {}),
-          },
-          orderBy: { createdAt: "asc" },
-          select: folderSelect,
-        }),
-        client.file.findFirst({
-          where: {
-            ownerUserId,
-            folderId: parentId,
-            originalName: match,
-            deletedAt: null,
-            storageStatus: "available",
-            ...(excludeFileId ? { id: { not: excludeFileId } } : {}),
-          },
-          orderBy: { createdAt: "asc" },
-          select: fileSelect,
-        }),
+        folders.orderBy("Folder.createdAt").limit(1).executeTakeFirst(),
+        files.orderBy("File.createdAt").limit(1).executeTakeFirst(),
       ]);
       if (folder) return { kind: "folder", item: toFolderSummary(folder) };
       return file ? { kind: "file", item: toStoredFile(file) } : null;
     },
     async findLockedRoot(ownerUserId) {
-      const folder = await getClient().folder.findFirst({
-        where: { ownerUserId, isLockedRoot: true },
-        select: folderSelect,
-      });
+      const folder = await selectFolders(getDb())
+        .where("Folder.ownerUserId", "=", ownerUserId)
+        .where("Folder.isLockedRoot", "=", true)
+        .executeTakeFirst();
       return folder ? toFolderSummary(folder) : null;
     },
     async findFilesRoot(ownerUserId) {
       const roots = sortLegacyRoots(
-        await listLegacyRoots(getClient(), ownerUserId),
+        await listLegacyRoots(getDb(), ownerUserId),
       );
       if (roots.length > 1) {
         throw new Error("Multiple files roots require storage recovery.");
@@ -490,85 +406,58 @@ export const createPrismaFilesRepository = (
       return roots[0] ? toFolderSummary(roots[0]) : null;
     },
     async ensureFilesRoot(ownerUserId) {
-      const client = getClient();
-      const existingRoots = sortLegacyRoots(
-        await listLegacyRoots(client, ownerUserId),
-      );
+      const existingRoots = await listLegacyRoots(getDb(), ownerUserId);
+      if (existingRoots.length === 1) return toFolderSummary(existingRoots[0]!);
 
-      if (existingRoots.length === 1) {
-        return toFolderSummary(existingRoots[0]);
-      }
-
-      try {
-        return await client.$transaction(async (tx) => {
-          const legacyRoots = sortLegacyRoots(
+      return getDb()
+        .transaction()
+        .execute(async (tx) => {
+          const [root, ...duplicates] = sortLegacyRoots(
             await listLegacyRoots(tx, ownerUserId),
           );
-
-          if (legacyRoots.length === 0) {
-            return createCanonicalRoot(tx, ownerUserId);
-          }
-
-          if (legacyRoots.length === 1) {
-            return toFolderSummary(legacyRoots[0]);
-          }
-
-          const [legacyCanonicalRoot, ...duplicateRoots] = legacyRoots;
-          const repairedCanonicalRoot = await tx.folder.update({
-            where: {
-              id: legacyCanonicalRoot.id,
-            },
-            data: {
+          if (!root)
+            return insertFolder(tx, {
+              ownerUserId,
+              name: "Files",
               isFilesRoot: true,
-              parentId: null,
-              deletedAt: null,
-            },
-            select: folderSelect,
-          });
-
-          for (const duplicateRoot of duplicateRoots) {
-            await tx.folder.update({
-              where: {
-                id: duplicateRoot.id,
-              },
-              data: {
-                isFilesRoot: false,
-                parentId: repairedCanonicalRoot.id,
-              },
-              select: folderSelect,
             });
-          }
+          if (!duplicates.length) return toFolderSummary(root);
 
-          return toFolderSummary(repairedCanonicalRoot);
+          const repaired = await updateFolderRow(tx, root.id, {
+            isFilesRoot: true,
+            parentId: null,
+            deletedAt: null,
+          });
+          await tx
+            .updateTable("Folder")
+            .set({ isFilesRoot: false, parentId: repaired.id })
+            .where(
+              "id",
+              "in",
+              duplicates.map(({ id }) => id),
+            )
+            .execute();
+          return repaired;
         });
-      } catch (error) {
-        throw error;
-      }
     },
 
     async findFolderById(folderId) {
-      const client = getClient();
-      const folder = await client.folder.findUnique({
-        where: {
-          id: folderId,
-        },
-        select: folderSelect,
-      });
+      const folder = await selectFolders(getDb())
+        .where("Folder.id", "=", folderId)
+        .executeTakeFirst();
 
       return folder ? toFolderSummary(folder) : null;
     },
 
     async listFolderAncestors(ownerUserId, folderIds) {
       if (folderIds.length === 0) return [];
-      const client = getClient();
-      const ids = await readFolderAncestorIds(client, ownerUserId, folderIds);
+      const ids = await readFolderAncestorIds(getDb(), ownerUserId, folderIds);
       return findFoldersByIds(ownerUserId, ids);
     },
 
     async listFolderSubtree(ownerUserId, folderId, options) {
-      const client = getClient();
       const ids = await readFolderSubtreeIds(
-        client,
+        getDb(),
         ownerUserId,
         folderId,
         options,
@@ -578,163 +467,124 @@ export const createPrismaFilesRepository = (
 
     async listFilesInFolders(ownerUserId, folderIds, options = {}) {
       if (folderIds.length === 0) return [];
-      const files = await getClient().file.findMany({
-        where: {
-          ownerUserId,
-          folderId: { in: folderIds },
-          ...(options.includeDeleted ? {} : { deletedAt: null }),
-        },
-        orderBy: [
-          { folderId: "asc" },
-          { originalName: "asc" },
-          { createdAt: "asc" },
-        ],
-        select: fileSelect,
-      });
-      return files.map(toStoredFile);
+      let files = selectFiles(getDb())
+        .where("File.ownerUserId", "=", ownerUserId)
+        .where("File.folderId", "in", folderIds);
+      if (!options.includeDeleted)
+        files = files.where("File.deletedAt", "is", null);
+      return (await inFolderOrder(files).execute()).map(toStoredFile);
     },
 
     async findFileById(fileId, options = {}) {
-      const client = getClient();
-      const file = await client.file.findFirst({
-        where: {
-          id: fileId,
-          ...(options.includeMissing ? {} : { storageStatus: "available" }),
-        },
-        select: fileSelect,
-      });
+      let files = selectFiles(getDb()).where("File.id", "=", fileId);
+      if (!options.includeMissing)
+        files = files.where("File.storageStatus", "=", "available");
+      const file = await files.executeTakeFirst();
 
       return file ? toStoredFile(file) : null;
     },
 
     async countChildren(ownerUserId, folderId) {
-      const client = getClient();
       const [folders, files] = await Promise.all([
-        client.folder.count({
-          where: {
-            ownerUserId,
-            parentId: folderId,
-            deletedAt: null,
-            isLockedRoot: false,
-          },
-        }),
-        client.file.count({
-          where: {
-            ownerUserId,
-            folderId,
-            deletedAt: null,
-            storageStatus: "available",
-          },
-        }),
+        getDb()
+          .selectFrom("Folder")
+          .select((eb) => eb.fn.countAll().as("count"))
+          .where("ownerUserId", "=", ownerUserId)
+          .where("parentId", "=", folderId)
+          .where("deletedAt", "is", null)
+          .where("isLockedRoot", "=", false)
+          .executeTakeFirstOrThrow(),
+        getDb()
+          .selectFrom("File")
+          .select((eb) => eb.fn.countAll().as("count"))
+          .where("ownerUserId", "=", ownerUserId)
+          .where("folderId", "=", folderId)
+          .where("deletedAt", "is", null)
+          .where("storageStatus", "=", "available")
+          .executeTakeFirstOrThrow(),
       ]);
-      return { folders, files };
+      return { folders: Number(folders.count), files: Number(files.count) };
     },
 
     async listChildFolders(ownerUserId, parentId, options = {}) {
-      const client = getClient();
-      const folders = await client.folder.findMany({
-        where: {
-          ownerUserId,
-          parentId,
-          ...(options.ids ? { id: { in: options.ids } } : {}),
-          ...(options.names ? { name: { in: options.names } } : {}),
-          ...(options.includeDeleted ? {} : { deletedAt: null }),
-        },
-        orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-        select: folderSelect,
-      });
+      let folders = selectFolders(getDb())
+        .where("Folder.ownerUserId", "=", ownerUserId)
+        .where("Folder.parentId", "=", parentId);
+      if (options.ids) folders = folders.where("Folder.id", "in", options.ids);
+      if (options.names)
+        folders = folders.where("Folder.name", "in", options.names);
+      if (!options.includeDeleted)
+        folders = folders.where("Folder.deletedAt", "is", null);
+      const rows = await folders
+        .orderBy("Folder.name")
+        .orderBy("Folder.createdAt")
+        .execute();
 
-      return folders.map(toFolderSummary);
+      return rows.map(toFolderSummary);
     },
 
     async listChildFiles(ownerUserId, folderId, options = {}) {
-      const client = getClient();
-      const files = await client.file.findMany({
-        where: {
-          ownerUserId,
-          folderId,
-          ...(options.ids ? { id: { in: options.ids } } : {}),
-          ...(options.names ? { originalName: { in: options.names } } : {}),
-          ...(options.includeMissing ? {} : { storageStatus: "available" }),
-          ...(options.includeDeleted ? {} : { deletedAt: null }),
-        },
-        orderBy: [{ originalName: "asc" }, { createdAt: "asc" }],
-        select: fileSelect,
-      });
+      let files = selectFiles(getDb())
+        .where("File.ownerUserId", "=", ownerUserId)
+        .where("File.folderId", "=", folderId);
+      if (options.ids) files = files.where("File.id", "in", options.ids);
+      if (options.names)
+        files = files.where("File.originalName", "in", options.names);
+      if (!options.includeMissing)
+        files = files.where("File.storageStatus", "=", "available");
+      if (!options.includeDeleted)
+        files = files.where("File.deletedAt", "is", null);
+      const rows = await files
+        .orderBy("File.originalName")
+        .orderBy("File.createdAt")
+        .execute();
 
-      return files.map(toStoredFile);
+      return rows.map(toStoredFile);
     },
 
     async listFoldersByOwner(ownerUserId, options = {}) {
-      const client = getClient();
-      const folders = await client.folder.findMany({
-        where: {
-          ownerUserId,
-          ...(options.includeDeleted ? {} : { deletedAt: null }),
-        },
-        orderBy: [
-          { isFilesRoot: "desc" },
-          { parentId: "asc" },
-          { name: "asc" },
-          { createdAt: "asc" },
-        ],
-        select: folderSelect,
-      });
+      let folders = selectFolders(getDb()).where(
+        "Folder.ownerUserId",
+        "=",
+        ownerUserId,
+      );
+      if (!options.includeDeleted)
+        folders = folders.where("Folder.deletedAt", "is", null);
 
-      return folders.map(toFolderSummary);
+      return (await inTreeOrder(folders).execute()).map(toFolderSummary);
     },
 
     async listFilesByOwner(ownerUserId, options = {}) {
-      const client = getClient();
-      const files = await client.file.findMany({
-        where: {
-          ownerUserId,
-          ...(options.includeDeleted ? {} : { deletedAt: null }),
-        },
-        orderBy: [
-          { folderId: "asc" },
-          { originalName: "asc" },
-          { createdAt: "asc" },
-        ],
-        select: fileSelect,
-      });
+      let files = selectFiles(getDb()).where(
+        "File.ownerUserId",
+        "=",
+        ownerUserId,
+      );
+      if (!options.includeDeleted)
+        files = files.where("File.deletedAt", "is", null);
 
-      return files.map(toStoredFile);
+      return (await inFolderOrder(files).execute()).map(toStoredFile);
     },
 
     async listFilesByIds(ownerUserId, fileIds, options = {}) {
       if (fileIds.length === 0) return [];
-      const files = await getClient().file.findMany({
-        where: {
-          ownerUserId,
-          id: { in: fileIds },
-          ...(options.includeDeleted ? {} : { deletedAt: null }),
-          ...(options.includeMissing ? {} : { storageStatus: "available" }),
-        },
-        select: fileSelect,
-      });
-      return files.map(toStoredFile);
+      let files = selectFiles(getDb())
+        .where("File.ownerUserId", "=", ownerUserId)
+        .where("File.id", "in", fileIds);
+      if (!options.includeDeleted)
+        files = files.where("File.deletedAt", "is", null);
+      if (!options.includeMissing)
+        files = files.where("File.storageStatus", "=", "available");
+      return (await files.execute()).map(toStoredFile);
     },
 
-    async createFolder(params) {
-      const client = getClient();
-      const folder = await client.folder.create({
-        data: {
-          ownerUserId: params.ownerUserId,
-          parentId: params.parentId,
-          name: params.name,
-          isFilesRoot: params.isFilesRoot ?? false,
-        },
-        select: folderSelect,
-      });
+    createFolder: ({ ownerUserId, parentId, name, isFilesRoot = false }) =>
+      insertFolder(getDb(), { ownerUserId, parentId, name, isFilesRoot }),
 
-      return toFolderSummary(folder);
-    },
-
-    async createFile(params, transaction) {
-      const client = transaction ?? getClient();
-      const file = await client.file.create({
-        data: {
+    async createFile(params, db = getDb()) {
+      const { id } = await db
+        .insertInto("File")
+        .values({
           id: params.id,
           ownerUserId: params.ownerUserId,
           folderId: params.folderId,
@@ -745,99 +595,28 @@ export const createPrismaFilesRepository = (
           contentChecksum: params.contentChecksum,
           storageStatus: "available",
           storageCheckedAt: new Date(),
-          storageMissingAt: null,
-        },
-        select: fileSelect,
-      });
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
 
-      return toStoredFile(file);
+      return readFile(db, id);
     },
 
-    async updateFolder(params) {
-      const client = getClient();
-      const data: Prisma.FolderUncheckedUpdateInput = {};
+    updateFolder: ({ id, ...data }) => updateFolderRow(getDb(), id, data),
 
-      if ("name" in params) {
-        data.name = params.name;
-      }
+    async updateFile({ id, name, sizeBytes, ...data }, db = getDb()) {
+      await db
+        .updateTable("File")
+        .set({
+          ...data,
+          originalName: name,
+          sizeBytes: sizeBytes === undefined ? undefined : BigInt(sizeBytes),
+        })
+        .where("id", "=", id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
 
-      if ("parentId" in params) {
-        data.parentId = params.parentId;
-      }
-
-      if ("deletedAt" in params) {
-        data.deletedAt = params.deletedAt;
-      }
-
-      if ("color" in params) data.color = params.color;
-      if ("icon" in params) data.icon = params.icon;
-
-      const folder = await client.folder.update({
-        where: {
-          id: params.id,
-        },
-        data,
-        select: folderSelect,
-      });
-
-      return toFolderSummary(folder);
-    },
-
-    // One optional branch per editable field.
-    // fallow-ignore-next-line complexity
-    async updateFile(params, transaction) {
-      const client = transaction ?? getClient();
-      const data: Prisma.FileUncheckedUpdateInput = {};
-
-      if ("name" in params) {
-        data.originalName = params.name;
-      }
-
-      if ("folderId" in params) {
-        data.folderId = params.folderId;
-      }
-
-      if ("storageKey" in params) {
-        data.storageKey = params.storageKey;
-      }
-
-      if ("mimeType" in params) {
-        data.mimeType = params.mimeType;
-      }
-
-      if ("sizeBytes" in params && params.sizeBytes !== undefined) {
-        data.sizeBytes = BigInt(params.sizeBytes);
-      }
-
-      if ("contentChecksum" in params) {
-        data.contentChecksum = params.contentChecksum;
-      }
-
-      if ("deletedAt" in params) {
-        data.deletedAt = params.deletedAt;
-      }
-
-      if ("storageStatus" in params) {
-        data.storageStatus = params.storageStatus;
-      }
-
-      if ("storageCheckedAt" in params) {
-        data.storageCheckedAt = params.storageCheckedAt;
-      }
-
-      if ("storageMissingAt" in params) {
-        data.storageMissingAt = params.storageMissingAt;
-      }
-
-      const file = await client.file.update({
-        where: {
-          id: params.id,
-        },
-        data,
-        select: fileSelect,
-      });
-
-      return toStoredFile(file);
+      return readFile(db, id);
     },
 
     async updateFolders(params) {
@@ -845,18 +624,11 @@ export const createPrismaFilesRepository = (
         return;
       }
 
-      const client = getClient();
-
-      await client.folder.updateMany({
-        where: {
-          id: {
-            in: params.ids,
-          },
-        },
-        data: {
-          deletedAt: params.deletedAt,
-        },
-      });
+      await getDb()
+        .updateTable("Folder")
+        .set({ deletedAt: params.deletedAt })
+        .where("id", "in", params.ids)
+        .execute();
     },
 
     async updateFiles(params) {
@@ -864,43 +636,31 @@ export const createPrismaFilesRepository = (
         return;
       }
 
-      const client = getClient();
-
-      await client.file.updateMany({
-        where: {
-          id: {
-            in: params.ids,
-          },
-        },
-        data: {
-          deletedAt: params.deletedAt,
-        },
-      });
+      await getDb()
+        .updateTable("File")
+        .set({ deletedAt: params.deletedAt })
+        .where("id", "in", params.ids)
+        .execute();
     },
 
     async markFileStorageMissing(fileId, checkedAt = new Date()) {
-      const client = getClient();
-
-      await client.file.updateMany({
-        where: {
-          id: fileId,
-        },
-        data: {
+      await getDb()
+        .updateTable("File")
+        .set({
           storageStatus: "missing",
           storageCheckedAt: checkedAt,
           storageMissingAt: checkedAt,
-        },
-      });
+        })
+        .where("id", "=", fileId)
+        .execute();
     },
 
     async deleteFile(fileId) {
-      const client = getClient();
-
-      await client.file.delete({
-        where: {
-          id: fileId,
-        },
-      });
+      await getDb()
+        .deleteFrom("File")
+        .where("id", "=", fileId)
+        .returning("id")
+        .executeTakeFirstOrThrow();
     },
 
     async deleteFiles(fileIds) {
@@ -908,16 +668,12 @@ export const createPrismaFilesRepository = (
         return 0;
       }
 
-      const client = getClient();
-      const result = (await client.file.deleteMany({
-        where: {
-          id: {
-            in: fileIds,
-          },
-        },
-      })) as DeleteManyResult;
+      const { numDeletedRows } = await getDb()
+        .deleteFrom("File")
+        .where("id", "in", fileIds)
+        .executeTakeFirst();
 
-      return result.count;
+      return Number(numDeletedRows);
     },
 
     async deleteFolders(folderIds) {
@@ -925,16 +681,12 @@ export const createPrismaFilesRepository = (
         return 0;
       }
 
-      const client = getClient();
-      const result = (await client.folder.deleteMany({
-        where: {
-          id: {
-            in: folderIds,
-          },
-        },
-      })) as DeleteManyResult;
+      const { numDeletedRows } = await getDb()
+        .deleteFrom("Folder")
+        .where("id", "in", folderIds)
+        .executeTakeFirst();
 
-      return result.count;
+      return Number(numDeletedRows);
     },
   };
 };

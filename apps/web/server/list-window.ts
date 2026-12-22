@@ -1,6 +1,6 @@
 import { storageReadPredicate } from "./storage-read-guard";
 import { z } from "zod";
-import { Prisma, getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import {
   MODEL_NAME_PATTERN,
   OFFICE_NAME_PATTERN,
@@ -62,8 +62,8 @@ type WindowRow = {
 
 export const listTypeFilter = (filter: ListQuery["filter"]) =>
   !filter || filter === "all"
-    ? Prisma.sql`TRUE`
-    : Prisma.sql`
+    ? sql`TRUE`
+    : sql`
   CASE WHEN kind = 'folder' THEN 'folder'
     WHEN lower(name) ~ ${MODEL_NAME_PATTERN} THEN 'model'
     WHEN mime LIKE 'image/%' THEN 'image'
@@ -74,25 +74,24 @@ export const listTypeFilter = (filter: ListQuery["filter"]) =>
     WHEN mime LIKE '%zip%' OR mime LIKE '%archive%' OR mime LIKE '%tar%' OR mime LIKE '%gzip%' THEN 'archive'
     ELSE 'all' END = ${filter}`;
 
-export const recentListOrder = (tied = Prisma.sql`TRUE`) => Prisma.sql`
+export const recentListOrder = (tied = sql`TRUE`) => sql`
   recent_at DESC,
   CASE WHEN ${tied} THEN staaash_list_search_text(path || ' / ' || name) END COLLATE "en-US-x-icu",
   CASE WHEN ${tied} THEN staaash_list_search_text(name) END COLLATE "en-US-x-icu",
   id COLLATE "en-US-x-icu"`;
 
 function listOrder(scope: ListScope, query: ReturnType<typeof parseListQuery>) {
-  const direction =
-    query.direction === "asc" ? Prisma.sql`ASC` : Prisma.sql`DESC`;
-  const natural = Prisma.sql`name COLLATE staaash_natural`;
+  const direction = query.direction === "asc" ? sql`ASC` : sql`DESC`;
+  const natural = sql`name COLLATE staaash_natural`;
   const columns = {
     name: natural,
-    size: Prisma.sql`size`,
-    path: Prisma.sql`path COLLATE staaash_natural`,
-    modified: Prisma.sql`modified`,
-    favoritedAt: Prisma.sql`favorite_at`,
-    deletedAt: Prisma.sql`deleted`,
-    left: Prisma.sql`deleted`,
-    at: Prisma.sql`created`,
+    size: sql`size`,
+    path: sql`path COLLATE staaash_natural`,
+    modified: sql`modified`,
+    favoritedAt: sql`favorite_at`,
+    deletedAt: sql`deleted`,
+    left: sql`deleted`,
+    at: sql`created`,
   };
   const defaults = {
     folder: "name",
@@ -102,9 +101,9 @@ function listOrder(scope: ListScope, query: ReturnType<typeof parseListQuery>) {
     trash: "deletedAt",
   } as const;
   const key = columns[query.sort ?? defaults[scope]];
-  const common = Prisma.sql`${key} ${direction}, ${natural} ${direction}, kind ${direction}, id ${direction}`;
+  const common = sql`${key} ${direction}, ${natural} ${direction}, kind ${direction}, id ${direction}`;
   return {
-    folder: Prisma.sql`kind DESC, ${key} ${direction}, ${natural} ${direction}, id ${direction}`,
+    folder: sql`kind DESC, ${key} ${direction}, ${natural} ${direction}, id ${direction}`,
     favorites: common,
     added: common,
     trash: common,
@@ -131,7 +130,7 @@ export function buildListSource(
   const trash = scope === "trash";
   const active = folderScope || favorites || q.liveOnly;
   const needsPaths = q.sort === "path" || recent;
-  const source = Prisma.sql`WITH RECURSIVE paths(id, path, visited) AS (
+  const source = sql`WITH RECURSIVE paths(id, path, visited) AS (
     SELECT f.id, CASE WHEN f."isFilesRoot" THEN f.name ELSE COALESCE((SELECT name FROM "Folder" WHERE "ownerUserId" = ${userId} AND "isFilesRoot" LIMIT 1), 'Files') || ' / ' || f.name END, ARRAY[f.id]
     FROM "Folder" f WHERE ${needsPaths} AND f."ownerUserId" = ${userId}
       AND (NOT ${favorites} OR f."deletedAt" IS NULL)
@@ -155,7 +154,7 @@ export function buildListSource(
     LEFT JOIN "TrashEntry" te ON te.id = f."trashEntryId"
     WHERE f."ownerUserId" = ${userId} AND NOT f."isFilesRoot" AND NOT f."isLockedRoot"
     UNION ALL
-    SELECT f.id, 'file', f."originalName", ${fileMimeTypeSql(Prisma.sql`f."mimeType"`, Prisma.sql`f."originalName"`)}, f."sizeBytes", f."createdAt", f."modifiedAt", f."deletedAt",
+    SELECT f.id, 'file', f."originalName", ${fileMimeTypeSql(sql`f."mimeType"`, sql`f."originalName"`)}, f."sizeBytes", f."createdAt", f."modifiedAt", f."deletedAt",
       fav."createdAt", fav."quickAccessPinnedAt", r."lastInteractedAt", f."folderId", r."lastAction",
       COALESCE(p.path, 'Files'), f."trashEntryId", f."storageStatus" = 'available',
       COALESCE(parent.locked, FALSE) OR COALESCE(te.locked, FALSE)
@@ -178,7 +177,7 @@ export function buildListSource(
       AND (NOT ${q.filesOnly} OR kind = 'file')
       AND (NOT ${q.viewerOnly} OR (kind = 'file' AND (mime ~ '^(image/|video/|audio/|text/|application/pdf)' OR lower(name) ~ ${MODEL_NAME_PATTERN} OR lower(name) ~ ${OFFICE_NAME_PATTERN})))
       AND (${q.find} = '' OR position(staaash_list_search_text(${q.find}) in staaash_list_search_text(name)) > 0)
-      AND (NOT ${q.usableOnly} OR (${storageReadPredicate(userId, Prisma.sql`items.id`, Prisma.sql`items.kind`)}))
+      AND (NOT ${q.usableOnly} OR (${storageReadPredicate(userId, sql`items.id`, sql`items.kind`)}))
       AND (NOT ${trash} OR (deleted IS NOT NULL AND CASE WHEN kind = 'folder' THEN NOT EXISTS (
         SELECT 1 FROM "Folder" parent WHERE parent.id = items.parent_id AND parent."deletedAt" IS NOT NULL
           AND parent."trashEntryId" IS NOT DISTINCT FROM items.trash_entry
@@ -226,16 +225,16 @@ export async function getListWindow({
   );
   const cutoff = recentWindowCutoff(scope, all, offset, limit);
   const select = aroundId
-    ? Prisma.sql`${source}, ordered AS (
+    ? sql<WindowRow>`${source}, ordered AS (
     SELECT id, kind, row_number() OVER (ORDER BY ${order}) - 1 AS position FROM matches
   ) SELECT page.*, totals.total FROM (SELECT COUNT(*) AS total FROM matches) totals
     LEFT JOIN LATERAL (SELECT id, kind, position FROM ordered
       WHERE position >= GREATEST(0, COALESCE((SELECT position FROM ordered WHERE id = ${aroundId}), 0) - 10)
       ORDER BY position LIMIT ${limit}) page ON TRUE`
-    : Prisma.sql`${source} SELECT page.*, totals.total FROM (SELECT COUNT(*) AS total FROM matches) totals
+    : sql<WindowRow>`${source} SELECT page.*, totals.total FROM (SELECT COUNT(*) AS total FROM matches) totals
       LEFT JOIN LATERAL (SELECT id, kind, 0::bigint AS position FROM matches ${cutoff} ORDER BY ${order}
-        OFFSET ${offset} ${all ? Prisma.empty : Prisma.sql`LIMIT ${limit}`}) page ON TRUE`;
-  const rows = await getPrisma().$queryRaw<WindowRow[]>(select);
+        OFFSET ${offset} ${all ? sql`` : sql`LIMIT ${limit}`}) page ON TRUE`;
+  const { rows } = await select.execute(getDb());
   const [first = { total: 0n, position: 0n }] = rows;
   return {
     items: rows
@@ -254,8 +253,8 @@ function recentWindowCutoff(
 ) {
   // Name ties matter only within the last date needed by this window.
   return scope === "recent" && !all
-    ? Prisma.sql`
+    ? sql`
     WHERE recent_at >= COALESCE((SELECT recent_at FROM matches ORDER BY recent_at DESC
       OFFSET ${offset + limit - 1} LIMIT 1), '-infinity'::timestamptz)`
-    : Prisma.empty;
+    : sql``;
 }

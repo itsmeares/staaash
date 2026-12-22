@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import type { Db } from "./client";
 import {
   runStorageTransaction,
   storageSqlState,
@@ -13,110 +15,95 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** A database whose transactions end the way the test says. */
+const clientWith = (execute: (callback: Callback) => Promise<unknown>) =>
+  ({ transaction: () => ({ execute }) }) as unknown as Db;
+type Callback = (tx: Db) => Promise<unknown>;
+
 describe("storage transaction outcomes", () => {
-  it("retries the exact refusal to start without treating other P2028 outcomes as safe", async () => {
+  it.each([
+    "timeout exceeded when trying to connect",
+    "Connection terminated due to connection timeout",
+  ])("tries again when no connection was free: %s", async (message) => {
     vi.useFakeTimers();
-    const cause = Object.assign(
-      new Error(
-        "Transaction API error: Unable to start a transaction in the given time.",
-      ),
-      { code: "P2028" },
-    );
-    const tx = { $executeRaw: vi.fn() };
-    const callback = vi.fn().mockResolvedValue("saved");
-    const client = {
-      $transaction: vi
-        .fn()
-        .mockRejectedValueOnce(cause)
-        .mockImplementation((run) => run(tx)),
-    };
+    const execute = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(message))
+      .mockResolvedValue("saved");
     const result = waitForStorageAdmission((deadline) =>
-      runStorageTransaction(callback, { deadline, client }),
+      runStorageTransaction(vi.fn(), { deadline, client: clientWith(execute) }),
     );
     await vi.runAllTimersAsync();
     await expect(result).resolves.toBe("saved");
-    expect(client.$transaction).toHaveBeenCalledTimes(2);
-    expect(callback).toHaveBeenCalledOnce();
-    expect(client.$transaction.mock.calls[0][1].maxWait).toBe(5000);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 
-  it("rejects admission that expires while acquiring a transaction", async () => {
+  it("runs nothing when the time ran out while waiting for a connection", async () => {
     vi.useFakeTimers();
     const deadline = Date.now() + 100;
-    const tx = { $executeRaw: vi.fn() };
     const callback = vi.fn();
-    const client = {
-      $transaction: vi.fn(async (run) => {
-        vi.setSystemTime(deadline);
-        return run(tx);
-      }),
-    };
+    const client = clientWith(async (run) => {
+      vi.setSystemTime(deadline);
+      return run({} as Db);
+    });
     await expect(
       runStorageTransaction(callback, { deadline, client }),
     ).rejects.toBeInstanceOf(StorageAdmissionBusyError);
-    expect(tx.$executeRaw).not.toHaveBeenCalled();
     expect(callback).not.toHaveBeenCalled();
   });
-  it("reads nested adapter SQLSTATE without classifying Prisma codes as SQLSTATE", () => {
-    expect(
-      storageSqlState({
-        code: "P2010",
-        meta: { driverAdapterError: { cause: { originalCode: "55P03" } } },
-      }),
-    ).toBe("55P03");
-    expect(storageSqlState({ code: "P2028" })).toBeNull();
+
+  it("finds PostgreSQL's code inside a wrapped error", () => {
+    const code = "55P03";
+    expect(storageSqlState({ code })).toBe(code);
+    expect(storageSqlState({ cause: { code } })).toBe(code);
+    expect(storageSqlState({ code: "EPIPE" })).toBeNull();
     const cycle: { cause?: unknown } = {};
     cycle.cause = cycle;
     expect(storageSqlState(cycle)).toBeNull();
   });
-  it("waits for transaction rejection before reporting retryable contention", async () => {
-    const client = {
-      $transaction: vi.fn().mockRejectedValue({
-        code: "P2010",
-        meta: { driverAdapterError: { cause: { code: "55P03" } } },
-      }),
-    };
-    await expect(
-      runStorageTransaction(vi.fn(), { client }),
-    ).rejects.toBeInstanceOf(StorageAdmissionBusyError);
-  });
-  it("does not classify transaction expiry or foreign-key errors as retryable contention", async () => {
-    const expiry = { code: "P2028" };
-    await expect(
-      runStorageTransaction(vi.fn(), {
-        client: { $transaction: vi.fn().mockRejectedValue(expiry) },
-      }),
-    ).rejects.toBeInstanceOf(StorageTransactionUnavailableError);
-    const foreignKey = { code: "P2003" };
-    await expect(
-      runStorageTransaction(vi.fn(), {
-        client: { $transaction: vi.fn().mockRejectedValue(foreignKey) },
-      }),
-    ).rejects.toBe(foreignKey);
-  });
-  it("preserves an invalidated client's cause without retrying the transaction", async () => {
-    const cause = new Error(
-      "Client has encountered a connection error and is not queryable",
-    );
-    const client = { $transaction: vi.fn().mockRejectedValue(cause) };
-    const callback = vi.fn();
+
+  it.each(["55P03", "40001", "40P01"])(
+    "calls storage busy when another change got in the way (%s)",
+    async (code) => {
+      await expect(
+        runStorageTransaction(vi.fn(), {
+          client: clientWith(() => Promise.reject({ code })),
+        }),
+      ).rejects.toBeInstanceOf(StorageAdmissionBusyError);
+    },
+  );
+
+  it.each([
+    { code: "25P04" },
+    { code: "57014" },
+    { code: "57P01" },
+    { code: "ECONNRESET" },
+    new Error("Connection terminated unexpectedly"),
+    new Error("Client has encountered a connection error and is not queryable"),
+  ])("does not repeat work that may have been saved", async (cause) => {
+    const execute = vi.fn().mockRejectedValue(cause);
     await expect(
       waitForStorageAdmission((deadline) =>
-        runStorageTransaction(callback, { deadline, client }),
+        runStorageTransaction(vi.fn(), {
+          deadline,
+          client: clientWith(execute),
+        }),
       ),
     ).rejects.toMatchObject({
       code: "STORAGE_TRANSACTION_UNAVAILABLE",
       status: 503,
       cause,
     });
-    expect(client.$transaction).toHaveBeenCalledOnce();
-    expect(callback).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledOnce();
   });
-  it("does not hide an unrelated connection error", async () => {
-    const error = new Error("Connection error while validating upload intent");
+
+  it.each([
+    { code: "23503" },
+    new Error("Connection error while validating upload intent"),
+  ])("passes on any other error as it is", async (error) => {
     await expect(
       runStorageTransaction(vi.fn(), {
-        client: { $transaction: vi.fn().mockRejectedValue(error) },
+        client: clientWith(() => Promise.reject(error)),
       }),
     ).rejects.toBe(error);
   });

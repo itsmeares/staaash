@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   listRecent: vi.fn(),
   fileFindMany: vi.fn(),
   folderFindMany: vi.fn(),
-  folderFindFirst: vi.fn(),
   subtreeIds: vi.fn(),
 }));
 
@@ -23,17 +22,19 @@ vi.mock("@/server/durable-storage-mutation", () => ({
   prepareDurableStorageMutationParent: mocks.prepare,
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({
-    // Nothing in these moves is in Locked.
-    file: { findMany: mocks.fileFindMany, count: async () => 0 },
-    folder: {
-      findMany: mocks.folderFindMany,
-      findFirst: mocks.folderFindFirst,
-      count: async () => 0,
-    },
-  }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@/server/fake-pool.test-helper");
+  const db = original.createDb(
+    fakePool({
+      // Nothing in these moves is in Locked.
+      File: (query) => (query.includes("locked") ? [] : mocks.fileFindMany()),
+      Folder: (query) =>
+        query.includes("locked") ? [] : mocks.folderFindMany(),
+    }),
+  );
+  return { ...original, getDb: () => db };
+});
 
 vi.mock("@staaash/db/storage-mutations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@staaash/db/storage-mutations")>()),
@@ -69,12 +70,9 @@ describe("batch move route", () => {
     ]);
     mocks.folderFindMany.mockResolvedValue([
       { id: "folder-1", storageRevision: 2 },
+      { id: "folder-destination", storageRevision: 7 },
     ]);
     mocks.subtreeIds.mockResolvedValue([{ id: "folder-1" }]);
-    mocks.folderFindFirst.mockResolvedValue({
-      id: "folder-destination",
-      storageRevision: 7,
-    });
     mocks.prepare.mockResolvedValue({
       mutation: {
         id: "batch-parent-1",

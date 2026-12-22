@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getPrisma, type Prisma } from "@staaash/db/client";
+import { getPrisma, type JsonValue } from "@staaash/db/client";
 import {
   claimStorageMutation,
   prepareStorageMutation,
@@ -249,7 +249,7 @@ it("gives up on a move that can never start and frees its items", async () => {
     intentJson: {
       version: 1,
       metadataOperations: [],
-    } as unknown as Prisma.InputJsonValue,
+    } as unknown as JsonValue,
     readStorageKeys: [`files/${user.id}/Stuck/inner`],
     steps: [],
   });
@@ -318,7 +318,7 @@ it("releases the locks of a user action that gives up before it starts", async (
     intentJson: {
       version: 1,
       metadataOperations: [],
-    } as unknown as Prisma.InputJsonValue,
+    } as unknown as JsonValue,
     readStorageKeys: [`files/${user.id}/report.txt`],
     steps: [],
   });
@@ -372,7 +372,7 @@ it("claims thousands of locks inside one storage transaction", async () => {
     intentJson: {
       version: 1,
       metadataOperations: [],
-    } as unknown as Prisma.InputJsonValue,
+    } as unknown as JsonValue,
     resourceKeys: [],
     steps: [],
   });

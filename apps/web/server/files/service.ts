@@ -11,6 +11,7 @@ import {
   assertStorageAdmissionActive,
   StorageAdmissionBusyError,
   StorageAdmissionCancelledError,
+  storageSqlState,
 } from "@staaash/db/storage-transactions";
 
 import {
@@ -23,7 +24,7 @@ import {
   isDerivativeKindEnabled,
   scheduleDerivativeGenerate,
 } from "@staaash/db/media-derivatives";
-import { getPrisma, Prisma } from "@staaash/db/client";
+import { getDb, type JsonValue, toJson } from "@staaash/db/client";
 
 import {
   buildSafeRenamedFileName,
@@ -109,7 +110,6 @@ import type {
 } from "@/server/uploads";
 
 import type { FilesRepository } from "./repository";
-import type { FilesTransactionClient } from "./repository";
 import { assertClearTrashChildReplayIdentity } from "./clear-trash-child";
 import {
   assertStorageProtocolReady,
@@ -126,6 +126,7 @@ import {
   assertStorageKeysUnused,
   buildStorageMutationChildRequestHashPayload,
   findStorageMutation,
+  findStorageMutationByIdempotencyKey,
   recordStorageMutationParentChild,
   renewStorageMutationLease,
   StorageMutationConflictError,
@@ -1047,10 +1048,7 @@ export const createFilesService = ({
     onPrepared?: (mutationId: string) => void;
   }) => {
     if (repo || !idempotencyKey) return null;
-    const prior = await getPrisma().storageMutation.findUnique({
-      where: { idempotencyKey },
-      include: { entities: true },
-    });
+    const prior = await findStorageMutationByIdempotencyKey(idempotencyKey);
     if (!prior) return null;
     assertDirectMutationReplayIdentity({
       prior,
@@ -1069,7 +1067,7 @@ export const createFilesService = ({
 
   const serializeFolderMutationResult = (
     result: FolderMutationResult,
-  ): Prisma.InputJsonValue =>
+  ): JsonValue =>
     toMetadataJson({
       response: {
         folder: {
@@ -1093,9 +1091,7 @@ export const createFilesService = ({
     storageMutation: null,
   });
 
-  const serializeFileMutationResult = (
-    result: FileMutationResult,
-  ): Prisma.InputJsonValue =>
+  const serializeFileMutationResult = (result: FileMutationResult): JsonValue =>
     toMetadataJson({
       response: {
         file: result.file ? serializeFileSummary(result.file) : null,
@@ -1112,9 +1108,7 @@ export const createFilesService = ({
 
   // Each file of a group keeps its own key and request hash, so a retry of
   // one file is checked against what that file asked for.
-  const serializeUploadGroupResult = (
-    entries: UploadGroupEntry[],
-  ): Prisma.InputJsonValue =>
+  const serializeUploadGroupResult = (entries: UploadGroupEntry[]): JsonValue =>
     toMetadataJson({
       response: {
         uploads: entries.map((entry) => ({
@@ -1125,7 +1119,7 @@ export const createFilesService = ({
     });
 
   const mutationReplayResponse = (
-    resultJson: Prisma.JsonValue | null,
+    resultJson: JsonValue | null,
   ): Record<string, unknown> | null =>
     resultJson && typeof resultJson === "object" && !Array.isArray(resultJson)
       ? ((resultJson.response as Record<string, unknown> | undefined) ?? null)
@@ -1160,7 +1154,7 @@ export const createFilesService = ({
   };
 
   const parseFolderMutationReplay = (
-    resultJson: Prisma.JsonValue | null,
+    resultJson: JsonValue | null,
   ): FolderMutationResult | null => {
     const response = mutationReplayResponse(resultJson);
     const folder = replayFolderSummary(response?.folder);
@@ -1190,7 +1184,7 @@ export const createFilesService = ({
   };
 
   const parseFileMutationReplay = (
-    resultJson: Prisma.JsonValue | null,
+    resultJson: JsonValue | null,
   ): FileMutationResult | null => {
     const response = mutationReplayResponse(resultJson);
     const file = replayFileSummary(response?.file);
@@ -1207,7 +1201,7 @@ export const createFilesService = ({
   };
 
   const uploadGroupReplayEntry = (
-    resultJson: Prisma.JsonValue | null,
+    resultJson: JsonValue | null,
     idempotencyKey: string,
   ) => {
     const uploads = mutationReplayResponse(resultJson)?.uploads;
@@ -1233,38 +1227,44 @@ export const createFilesService = ({
     ownerUserId: string,
     idempotencyKeys: string[],
   ) => {
-    const priorSelect = {
-      kind: true,
-      status: true,
-      ownerUserId: true,
-      idempotencyKey: true,
-      requestHash: true,
-      resultJson: true,
-    } as const;
+    const priorColumns = [
+      "mutation.kind",
+      "mutation.status",
+      "mutation.ownerUserId",
+      "mutation.idempotencyKey",
+      "mutation.requestHash",
+      "mutation.resultJson",
+    ] as const;
     const [byKey, byFile] = await Promise.all([
-      getPrisma().storageMutation.findMany({
-        where: { idempotencyKey: { in: idempotencyKeys } },
-        select: priorSelect,
-      }),
-      getPrisma().storageMutationEntity.findMany({
-        where: {
-          entityType: "file",
-          entityId: {
-            in: idempotencyKeys.map((key) =>
-              uploadCreateFileId(ownerUserId, key),
-            ),
-          },
-          mutation: { kind: "upload_create", ownerUserId },
-        },
-        select: { entityId: true, mutation: { select: priorSelect } },
-      }),
+      getDb()
+        .selectFrom("StorageMutation as mutation")
+        .select(priorColumns)
+        .where("idempotencyKey", "in", idempotencyKeys)
+        .execute(),
+      getDb()
+        .selectFrom("StorageMutationEntity as entity")
+        .innerJoin(
+          "StorageMutation as mutation",
+          "mutation.id",
+          "entity.mutationId",
+        )
+        .select([...priorColumns, "entity.entityId"])
+        .where("entity.entityType", "=", "file")
+        .where(
+          "entity.entityId",
+          "in",
+          idempotencyKeys.map((key) => uploadCreateFileId(ownerUserId, key)),
+        )
+        .where("mutation.kind", "=", "upload_create")
+        .where("mutation.ownerUserId", "=", ownerUserId)
+        .execute(),
     ]);
     const findPrior = (idempotencyKey: string) =>
       byKey.find((prior) => prior.idempotencyKey === idempotencyKey) ??
       byFile.find(
-        (entity) =>
-          entity.entityId === uploadCreateFileId(ownerUserId, idempotencyKey),
-      )?.mutation;
+        (prior) =>
+          prior.entityId === uploadCreateFileId(ownerUserId, idempotencyKey),
+      );
     await assertStorageKeysUnused(
       idempotencyKeys
         .filter((key) => !findPrior(key))
@@ -1279,7 +1279,7 @@ export const createFilesService = ({
     prior: {
       idempotencyKey: string | null;
       requestHash: string | null;
-      resultJson: Prisma.JsonValue | null;
+      resultJson: JsonValue | null;
     },
     idempotencyKey: string,
   ) =>
@@ -1298,7 +1298,7 @@ export const createFilesService = ({
       ownerUserId: string;
       idempotencyKey: string | null;
       requestHash: string | null;
-      resultJson: Prisma.JsonValue | null;
+      resultJson: JsonValue | null;
     },
     idempotencyKey: string,
     requestHash: string,
@@ -1333,13 +1333,15 @@ export const createFilesService = ({
 
   const persistDirectMutationReplay = async (
     idempotencyKey: string | null | undefined,
-    resultJson: Prisma.InputJsonValue,
+    resultJson: JsonValue,
   ) => {
     if (!repo && idempotencyKey) {
-      await getPrisma().storageMutation.updateMany({
-        where: { idempotencyKey, status: "succeeded" },
-        data: { resultJson },
-      });
+      await getDb()
+        .updateTable("StorageMutation")
+        .set({ resultJson: toJson(resultJson) })
+        .where("idempotencyKey", "=", idempotencyKey)
+        .where("status", "=", "succeeded")
+        .execute();
     }
   };
 
@@ -1347,7 +1349,7 @@ export const createFilesService = ({
   // recovery finishes the journal without the web reply, so a stored reply
   // can be missing or show the item from before the change.
   const replayFileMutation = async (
-    replay: { resultJson: Prisma.JsonValue | null },
+    replay: { resultJson: JsonValue | null },
     fileId: string,
   ): Promise<FileMutationResult> => {
     const current = await (
@@ -1361,7 +1363,7 @@ export const createFilesService = ({
   };
 
   const replayFolderMutation = async (
-    replay: { resultJson: Prisma.JsonValue | null },
+    replay: { resultJson: JsonValue | null },
     folderId: string,
   ): Promise<FolderMutationResult> => {
     const folder = await (await resolveRepo()).findFolderById(folderId);
@@ -1437,15 +1439,21 @@ export const createFilesService = ({
   ): Promise<EditorSitting | undefined> => {
     if (!editSession) return undefined;
     const [newest, kept] = await Promise.all([
-      getPrisma().fileVersion.findFirst({
-        where: { fileId },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { editSessionId: true, createdAt: true },
-      }),
-      getPrisma().fileVersion.findFirst({
-        where: { fileId, keptUntilDeleted: true },
-        select: { id: true },
-      }),
+      getDb()
+        .selectFrom("FileVersion")
+        .select(["editSessionId", "createdAt"])
+        .where("fileId", "=", fileId)
+        .orderBy("createdAt", "desc")
+        .orderBy("id", "desc")
+        .limit(1)
+        .executeTakeFirst(),
+      getDb()
+        .selectFrom("FileVersion")
+        .select("id")
+        .where("fileId", "=", fileId)
+        .where("keptUntilDeleted", "=", true)
+        .limit(1)
+        .executeTakeFirst(),
     ]);
     return {
       id: editSession,
@@ -1521,15 +1529,12 @@ export const createFilesService = ({
         entities: [] as StorageMutationEntityInput[],
       };
     }
-    const derivatives = await getPrisma().mediaDerivative.findMany({
-      where: { fileId, storageKey: { not: null } },
-      select: {
-        id: true,
-        storageKey: true,
-        sizeBytes: true,
-        storageRevision: true,
-      },
-    });
+    const derivatives = await getDb()
+      .selectFrom("MediaDerivative")
+      .select(["id", "storageKey", "sizeBytes", "storageRevision"])
+      .where("fileId", "=", fileId)
+      .where("storageKey", "is not", null)
+      .execute();
     const operations: StorageMetadataOperation[] = [];
     const steps: StorageMutationStepInput[] = [];
     const entities: StorageMutationEntityInput[] = [];
@@ -1710,7 +1715,7 @@ export const createFilesService = ({
     idempotencyKey?: string | null;
     parentId?: string | null;
     requestHashPayload?: unknown;
-    resultJson?: Prisma.InputJsonValue;
+    resultJson?: JsonValue;
     guardEntities?: StorageMutationEntityInput[];
   }): Promise<StoredFile | null> => {
     if (repo) return null;
@@ -1952,7 +1957,7 @@ export const createFilesService = ({
     idempotencyKey?: string | null;
     parentId?: string | null;
     requestHashPayload?: unknown;
-    resultJson?: Prisma.InputJsonValue;
+    resultJson?: JsonValue;
     guardEntities?: StorageMutationEntityInput[];
   }): Promise<FolderSummary | null> => {
     if (repo) return null;
@@ -2835,14 +2840,11 @@ export const createFilesService = ({
     if (!currentFolder.trashEntryId) {
       throw new Error("Legacy folder purge requires recovery cutover.");
     }
-    const trashEntry = await getPrisma().trashEntry.findUnique({
-      where: { id: currentFolder.trashEntryId },
-      select: {
-        storageRootKey: true,
-        treeManifestDigest: true,
-        layoutVersion: true,
-      },
-    });
+    const trashEntry = await getDb()
+      .selectFrom("TrashEntry")
+      .select(["storageRootKey", "treeManifestDigest", "layoutVersion"])
+      .where("id", "=", currentFolder.trashEntryId)
+      .executeTakeFirst();
     if (!trashEntry?.storageRootKey) {
       throw new Error("Legacy folder purge requires exact-path recovery.");
     }
@@ -3142,18 +3144,19 @@ export const createFilesService = ({
     actorUserId: string;
   }): Promise<ClearTrashChildResult | null> => {
     if (!childKey || !lease.parentId) return null;
-    const child = await getPrisma().storageMutation.findUnique({
-      where: { idempotencyKey: childKey },
-      select: {
-        id: true,
-        parentId: true,
-        kind: true,
-        ownerUserId: true,
-        requestHash: true,
-        status: true,
-        resultJson: true,
-      },
-    });
+    const child = await getDb()
+      .selectFrom("StorageMutation")
+      .select([
+        "id",
+        "parentId",
+        "kind",
+        "ownerUserId",
+        "requestHash",
+        "status",
+        "resultJson",
+      ])
+      .where("idempotencyKey", "=", childKey)
+      .executeTakeFirst();
     if (!child) return null;
     const expectedKind =
       planned.kind === "file" ? "file_purge" : "folder_purge";
@@ -3316,10 +3319,11 @@ export const createFilesService = ({
       });
       addResult(result, planned);
       const child = childKey
-        ? await getPrisma().storageMutation.findUnique({
-            where: { idempotencyKey: childKey },
-            select: { id: true },
-          })
+        ? await getDb()
+            .selectFrom("StorageMutation")
+            .select("id")
+            .where("idempotencyKey", "=", childKey)
+            .executeTakeFirst()
         : null;
       await recordClearTrashChild({
         lease,
@@ -3753,9 +3757,11 @@ export const createFilesService = ({
         name: normalizedName,
       };
       if (!repo && idempotencyKey) {
-        const prior = await getPrisma().storageMutation.findUnique({
-          where: { idempotencyKey },
-        });
+        const prior = await getDb()
+          .selectFrom("StorageMutation")
+          .selectAll()
+          .where("idempotencyKey", "=", idempotencyKey)
+          .executeTakeFirst();
         if (prior) {
           if (
             prior.kind !== "folder_create" ||
@@ -3899,10 +3905,7 @@ export const createFilesService = ({
           folder,
         };
       } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === "P2002"
-        ) {
+        if (storageSqlState(error) === "23505") {
           throw new FilesError("FOLDER_NAME_CONFLICT");
         }
         await removeFolderDirectory(folderStorageKey);
@@ -4882,14 +4885,11 @@ export const createFilesService = ({
       > = [];
       const isolatedTrashEntry =
         !repo && folder.trashEntryId
-          ? await getPrisma().trashEntry.findUnique({
-              where: { id: folder.trashEntryId },
-              select: {
-                storageRootKey: true,
-                treeManifestDigest: true,
-                layoutVersion: true,
-              },
-            })
+          ? await getDb()
+              .selectFrom("TrashEntry")
+              .select(["storageRootKey", "treeManifestDigest", "layoutVersion"])
+              .where("id", "=", folder.trashEntryId)
+              .executeTakeFirst()
           : null;
       if (
         !repo &&
@@ -5643,19 +5643,20 @@ export const createFilesService = ({
         includeMissing: true,
       });
       const [versions, settings] = await Promise.all([
-        getPrisma().fileVersion.findMany({
-          where: { fileId: file.id },
-          orderBy: { createdAt: "desc" },
-          select: {
-            id: true,
-            mimeType: true,
-            sizeBytes: true,
-            savedAt: true,
-            createdAt: true,
-            storageKey: true,
-            keptUntilDeleted: true,
-          },
-        }),
+        getDb()
+          .selectFrom("FileVersion")
+          .select([
+            "id",
+            "mimeType",
+            "sizeBytes",
+            "savedAt",
+            "createdAt",
+            "storageKey",
+            "keptUntilDeleted",
+          ])
+          .where("fileId", "=", file.id)
+          .orderBy("createdAt", "desc")
+          .execute(),
         getSystemSettings(),
       ]);
       const present = await Promise.all(
@@ -5693,17 +5694,19 @@ export const createFilesService = ({
         fileId,
         includeMissing: true,
       });
-      const version = await getPrisma().fileVersion.findFirst({
-        where: { id: versionId, fileId: file.id },
-        select: {
-          id: true,
-          storageKey: true,
-          mimeType: true,
-          sizeBytes: true,
-          contentChecksum: true,
-          savedAt: true,
-        },
-      });
+      const version = await getDb()
+        .selectFrom("FileVersion")
+        .select([
+          "id",
+          "storageKey",
+          "mimeType",
+          "sizeBytes",
+          "contentChecksum",
+          "savedAt",
+        ])
+        .where("id", "=", versionId)
+        .where("fileId", "=", file.id)
+        .executeTakeFirst();
       if (!version) throw new FilesError("FILE_VERSION_NOT_FOUND");
       await assertStorageEntityReadable("version", version.id);
       // The date keeps it from overwriting the current copy in Downloads.
@@ -5756,9 +5759,12 @@ export const createFilesService = ({
       });
       if (file.deletedAt) throw new FilesError("FILE_VERSION_FILE_IN_TRASH");
       assertRevision(file, ifRevision);
-      const version = await getPrisma().fileVersion.findFirst({
-        where: { id: versionId, fileId: file.id },
-      });
+      const version = await getDb()
+        .selectFrom("FileVersion")
+        .selectAll()
+        .where("id", "=", versionId)
+        .where("fileId", "=", file.id)
+        .executeTakeFirst();
       if (!version) throw new FilesError("FILE_VERSION_NOT_FOUND");
       // The current content leaves first, so a version with missing or
       // changed bytes must be refused before anything moves.
@@ -5972,30 +5978,30 @@ export const createFilesService = ({
     async deleteAllFileVersions({ actorUserId, lockedOpen }: FilesActor) {
       if (repo) throw new Error("Version delete needs the storage journal.");
       await assertStorageProtocolReady();
-      const outsideLocked = {
-        folder: { locked: false },
-        OR: [{ trashEntryId: null }, { trashEntry: { locked: false } }],
-      };
+      let versions = getDb()
+        .selectFrom("FileVersion as version")
+        .innerJoin("File as file", "file.id", "version.fileId")
+        .select([
+          "version.id",
+          "version.fileId",
+          "version.storageKey",
+          "version.sizeBytes",
+          "version.contentChecksum",
+          "version.storageRevision",
+        ])
+        .where("version.ownerUserId", "=", actorUserId)
+        .orderBy("version.id")
+        .limit(500);
+      if (!lockedOpen)
+        versions = versions
+          .innerJoin("Folder as folder", "folder.id", "file.folderId")
+          .leftJoin("TrashEntry as trash", "trash.id", "file.trashEntryId")
+          .where("folder.locked", "=", false)
+          .where("trash.locked", "is distinct from", true);
       let after = "";
       let deletedCount = 0;
       for (;;) {
-        const page = await getPrisma().fileVersion.findMany({
-          where: {
-            ownerUserId: actorUserId,
-            id: { gt: after },
-            ...(lockedOpen ? {} : { file: outsideLocked }),
-          },
-          orderBy: { id: "asc" },
-          take: 500,
-          select: {
-            id: true,
-            fileId: true,
-            storageKey: true,
-            sizeBytes: true,
-            contentChecksum: true,
-            storageRevision: true,
-          },
-        });
+        const page = await versions.where("version.id", ">", after).execute();
         if (page.length === 0) return { deletedCount };
         after = page.at(-1)!.id;
         const purge = buildFileVersionPurge(page);
@@ -6183,15 +6189,12 @@ export const createFilesService = ({
       const activeRepo = await resolveRepo();
       if (!repo) {
         const [derivatives, versions] = await Promise.all([
-          getPrisma().mediaDerivative.findMany({
-            where: { fileId: file.id, storageKey: { not: null } },
-            select: {
-              id: true,
-              storageKey: true,
-              sizeBytes: true,
-              storageRevision: true,
-            },
-          }),
+          getDb()
+            .selectFrom("MediaDerivative")
+            .select(["id", "storageKey", "sizeBytes", "storageRevision"])
+            .where("fileId", "=", file.id)
+            .where("storageKey", "is not", null)
+            .execute(),
           findFileVersions([file.id]).then(buildFileVersionPurge),
         ]);
         const derivativeSteps: StorageMutationStepInput[] = [];
@@ -7090,7 +7093,7 @@ export const createFilesService = ({
                               deletedAt: null,
                               folderId: targetFolder.id,
                             },
-                            tx as unknown as FilesTransactionClient,
+                            tx,
                           ),
                       }),
                   });
@@ -7201,7 +7204,7 @@ export const createFilesService = ({
                         sizeBytes: stagedFile.sizeBytes,
                         contentChecksum: stagedFile.actualChecksum,
                       },
-                      tx as unknown as FilesTransactionClient,
+                      tx,
                     ),
                 });
 
@@ -7295,10 +7298,11 @@ export const createFilesService = ({
           throw new FilesError("ACCESS_DENIED");
         }
         if (prior) {
-          const linkedSession = await getPrisma().uploadSession.findUnique({
-            where: { id: uploadSessionId },
-            select: { ownerUserId: true, storageMutationId: true },
-          });
+          const linkedSession = await getDb()
+            .selectFrom("UploadSession")
+            .select(["ownerUserId", "storageMutationId"])
+            .where("id", "=", uploadSessionId)
+            .executeTakeFirst();
           if (
             !linkedSession ||
             linkedSession.ownerUserId !== actorUserId ||
@@ -7563,7 +7567,7 @@ export const createFilesService = ({
                             deletedAt: null,
                             folderId: targetFolder.id,
                           },
-                          tx as unknown as FilesTransactionClient,
+                          tx,
                         ),
                     }),
                 });
@@ -7733,7 +7737,7 @@ export const createFilesService = ({
                         sizeBytes: totalSizeBytes,
                         contentChecksum,
                       },
-                      tx as unknown as FilesTransactionClient,
+                      tx,
                     ),
                 }),
             });

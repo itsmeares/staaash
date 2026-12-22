@@ -4,10 +4,11 @@ import { access, mkdir, open, rm } from "node:fs/promises";
 import path from "node:path";
 
 import {
-  getPrisma,
+  type Db,
+  getDb,
   getUploadPostgresPool,
-  Prisma,
   type PostgresPoolClient,
+  sql,
 } from "@staaash/db/client";
 import { syncDirectory } from "@staaash/db/storage-mutation-executor";
 import {
@@ -135,15 +136,16 @@ const stagingPathIsSafe = (targetPath: string) => {
 const recordCleanupFailure = async (id: string, error: unknown) => {
   const message =
     error instanceof Error ? error.message.slice(0, 2_000) : "Unknown error.";
-  await getPrisma()
-    .uploadSession.updateMany({
-      where: { id, stagingReleasedAt: null },
-      data: {
-        cleanupAttemptCount: { increment: 1 },
-        cleanupLastAttemptAt: new Date(),
-        cleanupLastError: message,
-      },
-    })
+  await getDb()
+    .updateTable("UploadSession")
+    .set((eb) => ({
+      cleanupAttemptCount: eb("cleanupAttemptCount", "+", 1),
+      cleanupLastAttemptAt: new Date(),
+      cleanupLastError: message,
+    }))
+    .where("id", "=", id)
+    .where("stagingReleasedAt", "is", null)
+    .execute()
     .catch(() => undefined);
 };
 
@@ -156,14 +158,16 @@ const allocateEmptyStagingFile = async (tmpPath: string) => {
 };
 
 const markResumableStagingReleased = async (id: string, now = new Date()) => {
-  await getPrisma().uploadSession.updateMany({
-    where: { id, stagingReleasedAt: null },
-    data: {
+  await getDb()
+    .updateTable("UploadSession")
+    .set({
       stagingReleasedAt: now,
       cleanupLastAttemptAt: now,
       cleanupLastError: null,
-    },
-  });
+    })
+    .where("id", "=", id)
+    .where("stagingReleasedAt", "is", null)
+    .execute();
 };
 
 const cleanupResumableSessionStaging = async ({
@@ -198,16 +202,23 @@ const activateResumableSession = async ({
   ownerUserId: string;
   now: Date;
 }) => {
-  const db = getPrisma();
+  const db = getDb();
   const expiresAt = new Date(now.getTime() + UPLOAD_SESSION_TTL_MS);
-  const updated = await db.uploadSession.updateMany({
-    where: { id, ownerUserId, status: "allocating" },
-    data: { status: UPLOAD_SESSION_STATUS_CREATED, expiresAt },
-  });
-  if (updated.count !== 1) {
+  const updated = await db
+    .updateTable("UploadSession")
+    .set({ status: UPLOAD_SESSION_STATUS_CREATED, expiresAt })
+    .where("id", "=", id)
+    .where("ownerUserId", "=", ownerUserId)
+    .where("status", "=", "allocating")
+    .executeTakeFirst();
+  if (updated.numUpdatedRows !== 1n) {
     throw new Error("Upload reservation is no longer allocatable.");
   }
-  const row = await db.uploadSession.findUniqueOrThrow({ where: { id } });
+  const row = await db
+    .selectFrom("UploadSession")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
   return toSession(row);
 };
 
@@ -359,18 +370,23 @@ export const findActiveResumableSession = async (
   includeCompletedChunks = true,
   now = new Date(),
 ): Promise<ResumableSession | null> => {
-  const row = await getPrisma().uploadSession.findFirst({
-    where: {
-      id,
-      ownerUserId,
-      status: { in: [...RECEIVABLE_UPLOAD_SESSION_STATUSES] },
-      expiresAt: { gt: now },
-    },
-    include: includeCompletedChunks
-      ? { chunks: { orderBy: { chunkIndex: "asc" } } }
-      : undefined,
-  });
-  return row ? toSession(row) : null;
+  const row = await getDb()
+    .selectFrom("UploadSession")
+    .selectAll()
+    .where("id", "=", id)
+    .where("ownerUserId", "=", ownerUserId)
+    .where("status", "in", [...RECEIVABLE_UPLOAD_SESSION_STATUSES])
+    .where("expiresAt", ">", now)
+    .executeTakeFirst();
+  if (!row) return null;
+  if (!includeCompletedChunks) return toSession(row);
+  const chunks = await getDb()
+    .selectFrom("UploadChunk")
+    .selectAll()
+    .where("sessionId", "=", id)
+    .orderBy("chunkIndex")
+    .execute();
+  return toSession({ ...row, chunks });
 };
 
 /** A finished session, for a device that lost the reply and asks again. */
@@ -378,14 +394,14 @@ export const findCompletedResumableSession = async (
   id: string,
   ownerUserId: string,
 ): Promise<ResumableSession | null> => {
-  const row = await getPrisma().uploadSession.findFirst({
-    where: {
-      id,
-      ownerUserId,
-      status: UPLOAD_SESSION_STATUS_COMPLETED,
-      committedFileId: { not: null },
-    },
-  });
+  const row = await getDb()
+    .selectFrom("UploadSession")
+    .selectAll()
+    .where("id", "=", id)
+    .where("ownerUserId", "=", ownerUserId)
+    .where("status", "=", UPLOAD_SESSION_STATUS_COMPLETED)
+    .where("committedFileId", "is not", null)
+    .executeTakeFirst();
   return row ? toSession(row) : null;
 };
 
@@ -393,10 +409,12 @@ export const findResumableSessionStatus = async (
   id: string,
   ownerUserId: string,
 ) =>
-  getPrisma().uploadSession.findFirst({
-    where: { id, ownerUserId },
-    select: { status: true },
-  });
+  (await getDb()
+    .selectFrom("UploadSession")
+    .select("status")
+    .where("id", "=", id)
+    .where("ownerUserId", "=", ownerUserId)
+    .executeTakeFirst()) ?? null;
 
 type WriteUploadChunkInput = CompletedUploadChunk & {
   sessionId: string;
@@ -612,18 +630,18 @@ export const updateSessionProgress = async (
   id: string,
   receivedBytes: number,
 ): Promise<void> => {
-  const updated = await getPrisma().uploadSession.updateMany({
-    where: {
-      id,
-      status: { in: [...RECEIVABLE_UPLOAD_SESSION_STATUSES] },
-      expiresAt: { gt: new Date() },
-    },
-    data: {
+  const updated = await getDb()
+    .updateTable("UploadSession")
+    .set({
       receivedBytes: BigInt(receivedBytes),
       status: UPLOAD_SESSION_STATUS_RECEIVING,
-    },
-  });
-  if (updated.count !== 1) throw new Error("UPLOAD_SESSION_NOT_RECEIVABLE");
+    })
+    .where("id", "=", id)
+    .where("status", "in", [...RECEIVABLE_UPLOAD_SESSION_STATUSES])
+    .where("expiresAt", ">", new Date())
+    .executeTakeFirst();
+  if (updated.numUpdatedRows !== 1n)
+    throw new Error("UPLOAD_SESSION_NOT_RECEIVABLE");
 };
 
 // Only reserving a session takes the shared capacity rows. The steps after it
@@ -640,8 +658,11 @@ export const beginSessionCommit = async ({
   now?: Date;
 }) =>
   runUploadTransaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`upload-session:${id}`}, 0))`;
-    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`upload-session:${id}`}, 0))`.execute(
+      tx,
+    );
+    const rows = (
+      await sql<{ id: string }>`
       SELECT "id"
       FROM "UploadSession"
       WHERE "id" = ${id}
@@ -649,14 +670,17 @@ export const beginSessionCommit = async ({
         AND "status" IN ('created', 'receiving')
         AND "expiresAt" > ${now}
       FOR UPDATE NOWAIT
-    `;
+    `.execute(tx)
+    ).rows;
     if (!rows[0]) throw new Error("UPLOAD_SESSION_NOT_RECEIVABLE");
     // Each attempt sets its own expiry, so it also names the attempt.
     const attempt = new Date(now.getTime() + UPLOAD_SESSION_TTL_MS);
-    await tx.uploadSession.update({
-      where: { id },
-      data: { status: "committing", expectedChecksum, expiresAt: attempt },
-    });
+    await tx
+      .updateTable("UploadSession")
+      .set({ status: "committing", expectedChecksum, expiresAt: attempt })
+      .where("id", "=", id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     return attempt;
   });
 
@@ -666,11 +690,13 @@ export const beginSessionCommit = async ({
  */
 export const keepSessionCommitAlive = (id: string, ownerUserId: string) => {
   const timer = setInterval(() => {
-    void getPrisma()
-      .uploadSession.updateMany({
-        where: { id, ownerUserId, status: UPLOAD_SESSION_STATUS_COMMITTING },
-        data: { updatedAt: new Date() },
-      })
+    void getDb()
+      .updateTable("UploadSession")
+      .set({ updatedAt: new Date() })
+      .where("id", "=", id)
+      .where("ownerUserId", "=", ownerUserId)
+      .where("status", "=", UPLOAD_SESSION_STATUS_COMMITTING)
+      .execute()
       .catch(() => undefined);
   }, UPLOAD_COMMIT_HEARTBEAT_MS);
   timer.unref();
@@ -684,7 +710,7 @@ const lockCommittingSession = async ({
   requireUnreleasedReservation = false,
   attempt,
 }: {
-  tx: Prisma.TransactionClient;
+  tx: Db;
   id: string;
   ownerUserId: string;
   requireUnreleasedReservation?: boolean;
@@ -692,12 +718,10 @@ const lockCommittingSession = async ({
   attempt?: Date;
 }) => {
   const unreleasedConditions = requireUnreleasedReservation
-    ? Prisma.sql`AND "stagingReleasedAt" IS NULL AND "committedFileId" IS NULL`
-    : Prisma.empty;
-  const attemptCondition = attempt
-    ? Prisma.sql`AND "expiresAt" = ${attempt}`
-    : Prisma.empty;
-  const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    ? sql`AND "stagingReleasedAt" IS NULL AND "committedFileId" IS NULL`
+    : sql``;
+  const attemptCondition = attempt ? sql`AND "expiresAt" = ${attempt}` : sql``;
+  const { rows } = await sql<{ id: string }>`
     SELECT "id"
     FROM "UploadSession"
     WHERE "id" = ${id}
@@ -706,7 +730,7 @@ const lockCommittingSession = async ({
       ${unreleasedConditions}
       ${attemptCondition}
     FOR UPDATE NOWAIT
-  `);
+  `.execute(tx);
   if (!rows[0]) throw new Error("UPLOAD_SESSION_NOT_COMMITTING");
 };
 
@@ -720,7 +744,7 @@ export const completeResumableSessionWithFile = async <T>({
   id: string;
   ownerUserId: string;
   committedFileId: string;
-  callback: (tx: Prisma.TransactionClient) => Promise<T>;
+  callback: (tx: Db) => Promise<T>;
   now?: Date;
 }) =>
   runUploadTransaction(
@@ -728,17 +752,19 @@ export const completeResumableSessionWithFile = async <T>({
       await lockCommittingSession({ tx, id, ownerUserId });
 
       const result = await callback(tx);
-      await tx.uploadChunk.deleteMany({ where: { sessionId: id } });
-      await tx.uploadSession.update({
-        where: { id },
-        data: {
+      await tx.deleteFrom("UploadChunk").where("sessionId", "=", id).execute();
+      await tx
+        .updateTable("UploadSession")
+        .set({
           status: UPLOAD_SESSION_STATUS_COMPLETED,
           terminalAt: now,
           stagingReleasedAt: now,
           committedFileId,
           cleanupLastError: null,
-        },
-      });
+        })
+        .where("id", "=", id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
       return result;
     },
     { admitted: true },
@@ -760,19 +786,18 @@ export const recordResumableCommitRecoveryError = async ({
   error: unknown;
   now?: Date;
 }) =>
-  getPrisma().uploadSession.updateMany({
-    where: {
-      id,
-      ownerUserId,
-      status: UPLOAD_SESSION_STATUS_COMMITTING,
-      stagingReleasedAt: null,
-    },
-    data: {
-      cleanupAttemptCount: { increment: 1 },
+  getDb()
+    .updateTable("UploadSession")
+    .set((eb) => ({
+      cleanupAttemptCount: eb("cleanupAttemptCount", "+", 1),
       cleanupLastAttemptAt: now,
       cleanupLastError: resumableRecoveryErrorMessage(error),
-    },
-  });
+    }))
+    .where("id", "=", id)
+    .where("ownerUserId", "=", ownerUserId)
+    .where("status", "=", UPLOAD_SESSION_STATUS_COMMITTING)
+    .where("stagingReleasedAt", "is", null)
+    .execute();
 
 /**
  * Puts this commit attempt's session back to receiving. A newer attempt's
@@ -802,16 +827,18 @@ export const restoreResumableSessionAfterCommitRollback = async ({
         attempt: attempt ?? undefined,
       });
 
-      await tx.uploadSession.update({
-        where: { id },
-        data: {
+      await tx
+        .updateTable("UploadSession")
+        .set((eb) => ({
           status: UPLOAD_SESSION_STATUS_RECEIVING,
           expiresAt: new Date(now.getTime() + UPLOAD_SESSION_TTL_MS),
-          cleanupAttemptCount: { increment: 1 },
+          cleanupAttemptCount: eb("cleanupAttemptCount", "+", 1),
           cleanupLastAttemptAt: now,
           cleanupLastError: resumableRecoveryErrorMessage(error),
-        },
-      });
+        }))
+        .where("id", "=", id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
     },
     { admitted: true },
   );
@@ -839,15 +866,17 @@ const transitionResumableSessionToTerminal = async ({
 }) =>
   runUploadTransaction(
     async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`upload-session:${id}`}, 0))`;
-      const rows = await tx.$queryRaw<
-        Array<{ id: string; status: string; expiresAt: Date }>
-      >`
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`upload-session:${id}`}, 0))`.execute(
+        tx,
+      );
+      const rows = (
+        await sql<{ id: string; status: string; expiresAt: Date }>`
       SELECT "id", "status", "expiresAt"
       FROM "UploadSession"
       WHERE "id" = ${id} AND "ownerUserId" = ${ownerUserId}
       FOR UPDATE NOWAIT
-    `;
+    `.execute(tx)
+      ).rows;
       const session = rows[0];
       if (!session) return false;
       if (
@@ -872,16 +901,18 @@ const transitionResumableSessionToTerminal = async ({
       ) {
         return false;
       }
-      await tx.uploadChunk.deleteMany({ where: { sessionId: id } });
-      await tx.uploadSession.update({
-        where: { id },
-        data: {
+      await tx.deleteFrom("UploadChunk").where("sessionId", "=", id).execute();
+      await tx
+        .updateTable("UploadSession")
+        .set({
           status,
           terminalAt: now,
           committedFileId,
           ...(stagingReleasedAt === undefined ? {} : { stagingReleasedAt }),
-        },
-      });
+        })
+        .where("id", "=", id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
       return true;
     },
     { admitted: true },

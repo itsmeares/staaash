@@ -1,6 +1,6 @@
 import type { FileTextSource } from "@staaash/config/text";
 
-import { Prisma, getPrisma } from "./client";
+import { getDb, sql } from "./client";
 import type { FileTextStatus } from "./generated/prisma/client";
 import { FILE_TEXT_READ_JOB_KIND, ensureBackgroundJobScheduled } from "./jobs";
 
@@ -13,10 +13,10 @@ export const FILE_TEXT_READ_MAX_ATTEMPTS = 3;
 
 /** Text counts only while it came from the file's present bytes. */
 export const fileTextIsCurrent = (text: string, file: string) =>
-  Prisma.sql`${Prisma.raw(text)}."sourceChecksum" IS NOT DISTINCT FROM ${Prisma.raw(file)}."contentChecksum" AND ${Prisma.raw(text)}."sourceSize" = ${Prisma.raw(file)}."sizeBytes"`;
+  sql`${sql.raw(text)}."sourceChecksum" IS NOT DISTINCT FROM ${sql.raw(file)}."contentChecksum" AND ${sql.raw(text)}."sourceSize" = ${sql.raw(file)}."sizeBytes"`;
 
 const liveFile = (file: string) =>
-  Prisma.sql`${Prisma.raw(file)}."deletedAt" IS NULL AND ${Prisma.raw(file)}."storageStatus" = 'available'`;
+  sql`${sql.raw(file)}."deletedAt" IS NULL AND ${sql.raw(file)}."storageStatus" = 'available'`;
 
 /** Starts the reader now. It reads every file that has no current text. */
 export const scheduleFileTextRead = (now = new Date()) =>
@@ -29,8 +29,9 @@ export const scheduleFileTextRead = (now = new Date()) =>
   });
 
 const notifyFileText = (fileId: string) =>
-  getPrisma()
-    .$executeRaw`SELECT pg_notify(${FILE_TEXT_CHANGED_CHANNEL}, ${fileId})`;
+  sql`SELECT pg_notify(${FILE_TEXT_CHANGED_CHANNEL}, ${fileId})`.execute(
+    getDb(),
+  );
 
 export type FileTextRecord = {
   status: FileTextStatus;
@@ -45,21 +46,23 @@ export type FileTextRecord = {
 };
 
 export const findFileText = async (fileId: string) => {
-  const [row] = await getPrisma().$queryRaw<FileTextRecord[]>`
+  const [row] = (
+    await sql<FileTextRecord>`
     SELECT t.status, t.source, t.text, t.truncated, COALESCE(t."ocrPages", '{}') AS "ocrPages",
       t."ocrDone", COALESCE(t."ocrLanguages", '{}') AS "ocrLanguages", t.error,
       (${fileTextIsCurrent("t", "f")}) IS TRUE AS current
     FROM "FileText" t JOIN "File" f ON f.id = t."fileId"
-    WHERE t."fileId" = ${fileId}`;
+    WHERE t."fileId" = ${fileId}`.execute(getDb())
+  ).rows;
   return row ?? null;
 };
 
 /** Puts the file at the front of the reader's queue and starts it. */
 export const wantFileText = async (fileId: string, ownerUserId: string) => {
-  await getPrisma().$executeRaw`
+  await sql`
     INSERT INTO "FileText" ("fileId", "ownerUserId", status, "wantedAt")
     VALUES (${fileId}, ${ownerUserId}, 'pending', now())
-    ON CONFLICT ("fileId") DO UPDATE SET "wantedAt" = now()`;
+    ON CONFLICT ("fileId") DO UPDATE SET "wantedAt" = now()`.execute(getDb());
   await scheduleFileTextRead();
 };
 
@@ -87,7 +90,7 @@ export const listFilesToRead = ({
   skip: string[];
   pdfReader: boolean;
 }) =>
-  getPrisma().$queryRaw<FileToRead[]>`
+  sql<FileToRead>`
     SELECT f.id, f."ownerUserId", f."originalName", f."mimeType", f."sizeBytes",
       f."contentChecksum", f."storageKey", t."wantedAt" IS NOT NULL AS wanted
     FROM "File" f LEFT JOIN "FileText" t ON t."fileId" = f.id
@@ -95,7 +98,9 @@ export const listFilesToRead = ({
       AND (t."fileId" IS NULL OR t.status = 'pending' OR (${fileTextIsCurrent("t", "f")}) IS NOT TRUE
         OR (${pdfReader} AND t.error = 'no-pdf-reader'))
     ORDER BY t."wantedAt" DESC NULLS LAST, f."updatedAt" DESC, f.id
-    LIMIT ${limit}`;
+    LIMIT ${limit}`
+    .execute(getDb())
+    .then((result) => result.rows);
 
 export type FileToScan = {
   id: string;
@@ -126,7 +131,8 @@ export const findFileToScan = async ({
   skip: string[];
 }) => {
   if (sources.length === 0 || languages.length === 0) return null;
-  const [row] = await getPrisma().$queryRaw<FileToScan[]>`
+  const [row] = (
+    await sql<FileToScan>`
     SELECT f.id, f."originalName", f."mimeType", f."sizeBytes", f."contentChecksum", f."storageKey",
       t.source, t.text, t."ocrPages", t."ocrDone", COALESCE(t."ocrLanguages", '{}') AS "ocrLanguages",
       t."wantedAt" IS NOT NULL AS wanted
@@ -135,7 +141,8 @@ export const findFileToScan = async ({
       AND (t."ocrDone" < cardinality(t."ocrPages") OR COALESCE(t."ocrLanguages", '{}') <> ${languages}::text[])
       AND ${fileTextIsCurrent("t", "f")} AND ${liveFile("f")} AND NOT f.id = ANY(${skip}::text[])
     ORDER BY t."wantedAt" DESC NULLS LAST, f."updatedAt" DESC, f.id
-    LIMIT 1`;
+    LIMIT 1`.execute(getDb())
+  ).rows;
   return row ?? null;
 };
 
@@ -157,11 +164,14 @@ type ReadFile = Pick<
 
 // A path names a file only while it sits there: after a rename, another file
 // uploaded under the old name takes the old path.
-const sameFile = (file: ReadFile) => ({
-  storageKey: file.storageKey,
-  contentChecksum: file.contentChecksum,
-  sizeBytes: file.sizeBytes,
-});
+const sameFile = (file: ReadFile) =>
+  getDb()
+    .selectFrom("File")
+    .select("id")
+    .where("id", "=", file.id)
+    .where("storageKey", "=", file.storageKey)
+    .where("contentChecksum", "is not distinct from", file.contentChecksum)
+    .where("sizeBytes", "=", file.sizeBytes);
 
 /**
  * Saves what the fast pass read, for the bytes the file had when it began.
@@ -171,10 +181,7 @@ export const saveFileText = async (
   file: ReadFile & Pick<FileToRead, "ownerUserId">,
   result: FileTextResult,
 ) => {
-  const still = await getPrisma().file.count({
-    where: { id: file.id, ...sameFile(file) },
-  });
-  if (still === 0) return false;
+  if (!(await sameFile(file).executeTakeFirst())) return false;
   const data = {
     sourceChecksum: file.contentChecksum,
     sourceSize: file.sizeBytes,
@@ -189,11 +196,11 @@ export const saveFileText = async (
     readAt: new Date(),
     ...(result.finished ? { wantedAt: null } : {}),
   };
-  await getPrisma().fileText.upsert({
-    where: { fileId: file.id },
-    create: { fileId: file.id, ownerUserId: file.ownerUserId, ...data },
-    update: data,
-  });
+  await getDb()
+    .insertInto("FileText")
+    .values({ fileId: file.id, ownerUserId: file.ownerUserId, ...data })
+    .onConflict((conflict) => conflict.column("fileId").doUpdateSet(data))
+    .execute();
   await notifyFileText(file.id);
   return true;
 };
@@ -216,21 +223,19 @@ export const saveScannedPage = async (
   },
 ) => {
   const { finished, truncated, ...data } = update;
-  await getPrisma().fileText.updateMany({
-    where: {
-      fileId: file.id,
-      sourceChecksum: file.contentChecksum,
-      sourceSize: file.sizeBytes,
-      file: sameFile(file),
-    },
-    data: {
+  await getDb()
+    .updateTable("FileText")
+    .set({
       ...data,
       // Text cut by the first read stays cut, whatever a page adds.
       ...(truncated ? { truncated: true } : {}),
       readAt: new Date(),
       ...(finished ? { wantedAt: null } : {}),
-    },
-  });
+    })
+    .where("sourceChecksum", "is not distinct from", file.contentChecksum)
+    .where("sourceSize", "=", file.sizeBytes)
+    .where("fileId", "in", sameFile(file))
+    .execute();
   await notifyFileText(file.id);
 };
 
@@ -249,9 +254,13 @@ export const getFileTextSummary = async ({
   sources: FileTextSource[];
   languages: string[];
 }): Promise<FileTextSummary> => {
-  const [row] = await getPrisma().$queryRaw<
-    { read: bigint; waiting: bigint; failed: bigint; pages: bigint | null }[]
-  >`
+  const [row] = (
+    await sql<{
+      read: bigint;
+      waiting: bigint;
+      failed: bigint;
+      pages: bigint | null;
+    }>`
     SELECT
       count(*) FILTER (WHERE current AND t.status IN ('ready', 'skipped')) AS read,
       count(*) FILTER (WHERE current IS NOT TRUE OR t.status = 'pending') AS waiting,
@@ -262,7 +271,8 @@ export const getFileTextSummary = async ({
     FROM "File" f
     LEFT JOIN "FileText" t ON t."fileId" = f.id
     CROSS JOIN LATERAL (SELECT (${fileTextIsCurrent("t", "f")}) IS TRUE AS current) c
-    WHERE ${liveFile("f")}`;
+    WHERE ${liveFile("f")}`.execute(getDb())
+  ).rows;
   return {
     read: Number(row?.read ?? 0),
     waiting: Number(row?.waiting ?? 0),

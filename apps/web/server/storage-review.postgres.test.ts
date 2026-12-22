@@ -12,7 +12,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { getPrisma, type Prisma } from "@staaash/db/client";
+import { getPrisma, type JsonValue } from "@staaash/db/client";
 import {
   applyStorageMutationIntentMetadata,
   prepareStorageMutation,
@@ -209,7 +209,7 @@ const stopFolderMove = async (
     ownerUserId: drive.user.id,
     idempotencyKey: randomUUID(),
     requestHash: randomUUID(),
-    intentJson: intentJson as unknown as Prisma.InputJsonValue,
+    intentJson: intentJson as unknown as JsonValue,
     steps: [
       {
         action: "rename",
@@ -293,7 +293,7 @@ const stopFileMove = async (
     ownerUserId: drive.user.id,
     idempotencyKey: randomUUID(),
     requestHash: randomUUID(),
-    intentJson: intentJson as unknown as Prisma.InputJsonValue,
+    intentJson: intentJson as unknown as JsonValue,
     steps: [
       {
         action: "rename",
@@ -550,7 +550,7 @@ describe("storage review", () => {
       ownerUserId: drive.user.id,
       idempotencyKey: `storage-review-keep:${waiting.mutationId}:0`,
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [],
       sharedWithMutationId: waiting.mutationId,
       sharedWithStoppedAt: recoveryRequiredAt,
@@ -583,7 +583,7 @@ describe("storage review", () => {
       ownerUserId: drive.user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "mkdir",
@@ -651,7 +651,7 @@ describe("storage review", () => {
       ownerUserId: drive.user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: keys.map((key) => ({
         action: "delete_file" as const,
         targetKey: key,
@@ -1264,7 +1264,7 @@ describe("storage review", () => {
       ownerUserId: drive.user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intentJson as unknown as Prisma.InputJsonValue,
+      intentJson: intentJson as unknown as JsonValue,
       steps: [
         { action: "rename", sourceKey, targetKey: quarantineKey, ...expected },
         { action: "delete_file", targetKey: quarantineKey, ...expected },
@@ -1509,7 +1509,7 @@ describe("storage review", () => {
       ownerUserId: drive.user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intentJson as unknown as Prisma.InputJsonValue,
+      intentJson: intentJson as unknown as JsonValue,
       steps: files.map(({ bytes, source, target }) => ({
         action: "rename" as const,
         sourceKey: source,
@@ -1587,7 +1587,7 @@ describe("storage review", () => {
       ownerUserId: drive.user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intentJson as unknown as Prisma.InputJsonValue,
+      intentJson: intentJson as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -1629,7 +1629,7 @@ describe("review steps", () => {
       ownerUserId: drive.user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intentJson as unknown as Prisma.InputJsonValue,
+      intentJson: intentJson as unknown as JsonValue,
       steps,
     });
     return run(mutation.id, intentJson);
@@ -1710,7 +1710,7 @@ describe("review steps", () => {
         ownerUserId: drive.user.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "set_aside",
@@ -1829,7 +1829,7 @@ describe("review steps", () => {
       ownerUserId: drive.user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intentJson as unknown as Prisma.InputJsonValue,
+      intentJson: intentJson as unknown as JsonValue,
       steps: [
         { action: "rename", sourceKey, targetKey: quarantineKey, ...expected },
         { action: "delete_file", targetKey: quarantineKey, ...expected },
@@ -1885,7 +1885,7 @@ describe("review steps", () => {
       ownerUserId: drive.user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intentJson as unknown as Prisma.InputJsonValue,
+      intentJson: intentJson as unknown as JsonValue,
       steps: files.map(({ bytes, source, target }) => ({
         action: "rename" as const,
         sourceKey: source,

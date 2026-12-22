@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 
-import type { Prisma } from "@staaash/db/client";
+import type { JsonValue } from "@staaash/db/client";
 import {
   applyStorageMutationIntentMetadata,
   hashStorageMutationRequest,
@@ -144,7 +144,7 @@ type WorkerStorageMutationArgs = {
   storagePaths: WorkerStoragePaths;
   details?: Record<string, unknown>;
   parentId?: string | null;
-  resultJson?: Prisma.InputJsonValue;
+  resultJson?: JsonValue;
   requestHashPayload?: unknown;
   resourceKeys?: string[];
   readStorageKeys?: string[];
@@ -197,7 +197,7 @@ const executePreparedMutation = async ({
 }: {
   prepared: Awaited<ReturnType<typeof prepareStorageMutation>>;
   storagePaths: WorkerStoragePaths;
-  resultJson?: Prisma.InputJsonValue;
+  resultJson?: JsonValue;
 }) => {
   if (prepared.replayed) {
     if (prepared.mutation.status === "succeeded") return prepared.mutation;
@@ -258,7 +258,7 @@ export const runWorkerStorageMutation = async ({
             ownerUserId,
             idempotencyKey,
             requestHash,
-            intentJson: intent as unknown as Prisma.InputJsonValue,
+            intentJson: intent as unknown as JsonValue,
             steps,
             entities,
             // Without explicit keys, the journal locks the step paths.

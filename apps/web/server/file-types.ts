@@ -1,4 +1,4 @@
-import { Prisma } from "@staaash/db/client";
+import { sql, type Sql } from "@staaash/db/client";
 import {
   GCODE_NAME_PATTERN,
   HEIC_NAME_PATTERN,
@@ -15,9 +15,9 @@ const viewerMimePattern = `^(${VIEWER_MIME_PREFIXES.map(([prefix]) => prefix).jo
  * Matches the viewer's recognition without rewriting stored metadata: 3D
  * files and G-code by name, the rest by MIME type first, then by name.
  */
-export const fileMimeTypeSql = (mime: Prisma.Sql, name: Prisma.Sql) => {
-  const normalized = Prisma.sql`btrim(split_part(lower(${mime}), ';', 1))`;
-  return Prisma.sql`CASE
+export const fileMimeTypeSql = (mime: Sql, name: Sql) => {
+  const normalized = sql`btrim(split_part(lower(${mime}), ';', 1))`;
+  return sql`CASE
     WHEN lower(${name}) ~ ${MODEL_NAME_PATTERN} THEN 'model/' || substring(lower(${name}) from ${MODEL_NAME_PATTERN})
     WHEN lower(${name}) ~ ${GCODE_NAME_PATTERN} THEN 'text/x-gcode'
     WHEN ${normalized} ~ ${viewerMimePattern} THEN ${normalized}

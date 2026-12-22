@@ -11,7 +11,7 @@ import {
   resolveUploadMimeType,
 } from "@staaash/config/media-types";
 import { decodeTextPage, textSourceOf } from "@staaash/config/text";
-import { getPrisma, Prisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import {
   FILE_TEXT_CHANGED_CHANNEL,
   findFileText,
@@ -199,9 +199,7 @@ const folderPaths = async (root: FolderSummary, folderIds: string[]) => {
 /** What was opened lately inside the root, newest first. */
 const recentUnder = async (root: FolderSummary) => {
   const userId = root.ownerUserId;
-  const rows = await getPrisma().$queryRaw<
-    { id: string; kind: "file" | "folder" }[]
-  >(Prisma.sql`
+  const { rows } = await sql<{ id: string; kind: "file" | "folder" }>`
     WITH RECURSIVE within(id) AS (
       SELECT ${root.id}::text
       UNION
@@ -220,8 +218,8 @@ const recentUnder = async (root: FolderSummary) => {
       WHERE r."userId" = ${userId} AND f."deletedAt" IS NULL
         AND NOT f."locked" AND f."parentId" IN (SELECT id FROM within)
     ) recent
-    WHERE ${storageReadPredicate(userId, Prisma.sql`recent.id`, Prisma.sql`recent.kind`)}
-    ORDER BY at DESC, id LIMIT ${SEARCH_RESULTS}`);
+    WHERE ${storageReadPredicate(userId, sql`recent.id`, sql`recent.kind`)}
+    ORDER BY at DESC, id LIMIT ${SEARCH_RESULTS}`.execute(getDb());
   const page = await hydrateRetrievalPage(userId, {
     items: rows,
     total: rows.length,

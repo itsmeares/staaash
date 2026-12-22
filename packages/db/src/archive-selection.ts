@@ -1,7 +1,7 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { buildArchiveFolderSegments } from "@staaash/config/zip";
-import { getPrisma } from "./client";
+import { getDb } from "./client";
 import { readFolderSubtreeIds } from "./folder-tree";
 
 type FolderRecord = {
@@ -211,33 +211,47 @@ export const readArchiveSelection = (
   folderIds: string[],
   locked = false,
 ) =>
-  getPrisma().$transaction(
-    async (tx) => {
+  getDb()
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .execute(async (tx) => {
       const subtree = folderIds.length
         ? await readFolderSubtreeIds(tx, userId, folderIds)
         : [];
       const allFolders = subtree.length
-        ? await tx.folder.findMany({
-            where: { id: { in: subtree.map((folder) => folder.id) }, locked },
-          })
+        ? await tx
+            .selectFrom("Folder")
+            .selectAll()
+            .where(
+              "id",
+              "in",
+              subtree.map((folder) => folder.id),
+            )
+            .where("locked", "=", locked)
+            .execute()
         : [];
-      const files = await tx.file.findMany({
-        where: {
-          ownerUserId: userId,
-          deletedAt: null,
-          OR: [
+      const files = await tx
+        .selectFrom("File")
+        .leftJoin("Folder", "Folder.id", "File.folderId")
+        .selectAll("File")
+        .where("File.ownerUserId", "=", userId)
+        .where("File.deletedAt", "is", null)
+        .where((eb) =>
+          eb.or([
             // Checked again here, as a file can move in or out after it was
             // picked. A file with no folder is outside Locked.
-            {
-              id: { in: fileIds },
-              ...(locked
-                ? { folder: { locked: true } }
-                : { OR: [{ folderId: null }, { folder: { locked: false } }] }),
-            },
-            { folderId: { in: allFolders.map((folder) => folder.id) } },
-          ],
-        },
-      });
+            eb.and([
+              eb("File.id", "in", fileIds),
+              eb(eb.fn.coalesce("Folder.locked", eb.val(false)), "=", locked),
+            ]),
+            eb(
+              "File.folderId",
+              "in",
+              allFolders.map((folder) => folder.id),
+            ),
+          ]),
+        )
+        .execute();
       return describeArchiveSelection(
         userId,
         fileIds,
@@ -246,6 +260,4 @@ export const readArchiveSelection = (
         files,
         locked,
       );
-    },
-    { isolationLevel: "RepeatableRead" },
-  );
+    });

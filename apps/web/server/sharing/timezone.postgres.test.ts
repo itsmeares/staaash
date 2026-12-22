@@ -10,13 +10,13 @@ const globalForPrisma = globalThis as typeof globalThis & {
   __staaashDatabase?: {
     uploadPool: { end(): Promise<void> };
     prisma: { $disconnect(): Promise<void> };
-    storagePrisma: { $disconnect(): Promise<void> };
+    storageDb: { destroy(): Promise<void> };
   };
 };
 
 const resetPools = async () => {
   if (!globalForPrisma.__staaashDatabase) return;
-  await globalForPrisma.__staaashDatabase.storagePrisma.$disconnect();
+  await globalForPrisma.__staaashDatabase.storageDb.destroy();
   await globalForPrisma.__staaashDatabase.uploadPool.end();
   await globalForPrisma.__staaashDatabase.prisma.$disconnect();
   delete globalForPrisma.__staaashDatabase;

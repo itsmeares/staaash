@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { getPrisma } from "./client";
+import { getDb } from "./client";
 import type {
   StorageMetadataOperation,
   StorageMutationEntityInput,
@@ -35,15 +35,6 @@ export const buildFileVersionStorageKey = ({
   );
 };
 
-const storedVersionSelect = {
-  id: true,
-  fileId: true,
-  storageKey: true,
-  sizeBytes: true,
-  contentChecksum: true,
-  storageRevision: true,
-} as const;
-
 export type StoredFileVersion = {
   id: string;
   fileId: string;
@@ -53,14 +44,24 @@ export type StoredFileVersion = {
   storageRevision: number;
 };
 
-export const findFileVersions = (fileIds: string[]) =>
+export const findFileVersions = async (
+  fileIds: string[],
+): Promise<StoredFileVersion[]> =>
   fileIds.length === 0
-    ? Promise.resolve([] as StoredFileVersion[])
-    : getPrisma().fileVersion.findMany({
-        where: { fileId: { in: fileIds } },
-        select: storedVersionSelect,
-        orderBy: { createdAt: "asc" },
-      });
+    ? []
+    : getDb()
+        .selectFrom("FileVersion")
+        .select([
+          "id",
+          "fileId",
+          "storageKey",
+          "sizeBytes",
+          "contentChecksum",
+          "storageRevision",
+        ])
+        .where("fileId", "in", fileIds)
+        .orderBy("createdAt")
+        .execute();
 
 /**
  * Removes versions the way derivatives go: the rows in the metadata commit,

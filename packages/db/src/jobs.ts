@@ -1,5 +1,9 @@
-import { Prisma, getPrisma } from "./client";
 import { setTimeout as delay } from "node:timers/promises";
+import type { ExpressionBuilder, Selectable, Updateable } from "kysely";
+
+import { type Db, getDb, sql, toJson } from "./client";
+import type { DB, JobStatus } from "./generated/database";
+import { storageSqlState } from "./storage-transactions";
 
 export const STAGING_CLEANUP_JOB_KIND = "staging.cleanup";
 export const TRASH_RETENTION_JOB_KIND = "trash.retention";
@@ -53,120 +57,29 @@ export const ALL_SUPPORTED_JOB_KINDS: SupportedBackgroundJobKind[] = [
   ACCOUNT_DELETE_JOB_KIND,
 ];
 
-export type BackgroundJobStatus =
-  | "queued"
-  | "running"
-  | "succeeded"
-  | "failed"
-  | "dead"
-  | "cancelled";
+export type BackgroundJobStatus = JobStatus;
+export type BackgroundJobRecord = Omit<
+  Selectable<DB["BackgroundJob"]>,
+  "payloadJson" | "progressJson"
+> & { payloadJson: unknown; progressJson: unknown };
+export type BackgroundJobEventRecord = Selectable<DB["BackgroundJobEvent"]>;
+export type WorkerInstanceRecord = Selectable<DB["WorkerInstance"]>;
 
-export type BackgroundJobRecord = {
-  id: string;
-  kind: string;
-  queueName?: string;
-  priority?: number;
-  status: BackgroundJobStatus;
-  payloadJson: unknown;
-  progressJson?: unknown;
-  dedupeKey: string | null;
-  runAt: Date;
-  lockedAt: Date | null;
-  lockedBy: string | null;
-  leaseExpiresAt?: Date | null;
-  timeoutAt?: Date | null;
-  startedAt?: Date | null;
-  completedAt?: Date | null;
-  cancelledAt?: Date | null;
-  cancelledByUserId?: string | null;
-  attemptCount: number;
-  maxAttempts: number;
-  lastError: string | null;
-  errorCode?: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-};
-
-export type BackgroundJobEventRecord = {
-  id: string;
-  jobId: string;
-  type: string;
-  message: string | null;
-  metadataJson: unknown;
-  workerId: string | null;
-  createdAt: Date;
-};
-
-export type WorkerInstanceRecord = {
-  id: string;
-  hostname: string;
-  pid: number;
-  version: string | null;
-  startedAt: Date;
-  lastHeartbeatAt: Date;
-  stoppedAt: Date | null;
-  status: string;
-  currentJobId: string | null;
-  metadataJson: unknown;
-  createdAt: Date;
-  updatedAt: Date;
-};
-
-type BackgroundJobStatusGroup = {
-  kind: string;
-  status: BackgroundJobStatus;
-  _count: { status: number };
-};
-
-type BackgroundJobClient = {
-  backgroundJob: {
-    findFirst(args: object): Promise<BackgroundJobRecord | null>;
-    findUnique(args: object): Promise<BackgroundJobRecord | null>;
-    findMany(args: object): Promise<BackgroundJobRecord[]>;
-    create(args: object): Promise<BackgroundJobRecord>;
-    update(args: object): Promise<BackgroundJobRecord>;
-    updateMany(args: object): Promise<{ count: number }>;
-    count(args?: object): Promise<number>;
-    groupBy(args: object): Promise<BackgroundJobStatusGroup[]>;
-  };
-  backgroundJobEvent: {
-    create(args: object): Promise<BackgroundJobEventRecord>;
-    findMany(args: object): Promise<BackgroundJobEventRecord[]>;
-  };
-  $executeRaw: Prisma.TransactionClient["$executeRaw"];
-  zipArchive: {
-    updateMany(args: object): Promise<{ count: number }>;
-  };
-  workerInstance: {
-    upsert(args: object): Promise<WorkerInstanceRecord>;
-    update(args: object): Promise<WorkerInstanceRecord>;
-    findMany(args: object): Promise<WorkerInstanceRecord[]>;
-  };
-  $transaction<T>(
-    callback: (tx: BackgroundJobClient) => Promise<T>,
-    options?: {
-      isolationLevel?: Prisma.TransactionIsolationLevel;
-    },
-  ): Promise<T>;
-  $executeRawUnsafe?(query: string, ...values: unknown[]): Promise<unknown>;
-};
+type JobFilter = ExpressionBuilder<DB, "BackgroundJob">;
 
 const BACKGROUND_JOB_SCHEDULE_RETRY_WINDOW_MS = 5_000;
 const MAX_STORED_ERROR_LENGTH = 2000;
 
-const getClient = (client?: BackgroundJobClient) =>
-  client ?? (getPrisma() as unknown as BackgroundJobClient);
-
 const notifyBackgroundJobStateChanged = async (
-  client: BackgroundJobClient,
+  client: Db,
   jobId: string | null = null,
 ) => {
-  await client
-    .$executeRawUnsafe?.(
-      `SELECT pg_notify('${BACKGROUND_JOB_STATE_CHANGED_CHANNEL}', $1)`,
-      jobId ?? "",
-    )
-    .catch(() => undefined);
+  const sent = sql`
+    SELECT pg_notify(${BACKGROUND_JOB_STATE_CHANGED_CHANNEL}, ${jobId ?? ""})
+  `.execute(client);
+  // The change is already saved, and pages also look by themselves. Inside a
+  // transaction nothing is saved after an error, so it has to be reported.
+  await (client.isTransaction ? sent : sent.catch(() => undefined));
 };
 
 const truncateJobError = (value: string) =>
@@ -175,7 +88,7 @@ const truncateJobError = (value: string) =>
     : value;
 
 // A stopped job can leave a publication journal in charge of the output.
-const unownedDerivativeGeneration = Prisma.sql`
+const unownedDerivativeGeneration = sql`
   derivative.status IN ('queued', 'processing')
   AND NOT EXISTS (
     SELECT 1 FROM "BackgroundJob" job
@@ -202,12 +115,12 @@ const unownedDerivativeGeneration = Prisma.sql`
   )
 `;
 
-const staleDerivativeData = (now: Date) => Prisma.sql`
+const staleDerivativeData = (now: Date) => sql`
   status = 'stale', error = NULL, "storageKey" = NULL, "sizeBytes" = NULL, "updatedAt" = ${now}
 `;
 
 const settleJobDerivatives = async (
-  client: BackgroundJobClient,
+  client: Db,
   job: BackgroundJobRecord,
   now: Date,
   error: string | null = null,
@@ -216,16 +129,16 @@ const settleJobDerivatives = async (
   const data =
     error === null
       ? staleDerivativeData(now)
-      : Prisma.sql`status = 'failed', error = ${truncateJobError(error)}, "updatedAt" = ${now}`;
-  await client.$executeRaw`
+      : sql`status = 'failed', error = ${truncateJobError(error)}, "updatedAt" = ${now}`;
+  await sql`
     UPDATE "MediaDerivative" derivative SET ${data}
     WHERE derivative."generationJobId" = ${job.id} AND ${unownedDerivativeGeneration}
-  `;
+  `.execute(client);
 };
 
 // Match the scanned version if a newer attempt changes the row while the UPDATE waits.
 export const recoverOrphanedDerivativeGenerations = async (now = new Date()) =>
-  getPrisma().$executeRaw`
+  sql`
     WITH orphan AS MATERIALIZED (
       SELECT derivative.id, derivative."generationJobId", derivative."updatedAt",
         derivative.status, derivative."storageRevision"
@@ -240,23 +153,69 @@ export const recoverOrphanedDerivativeGenerations = async (now = new Date()) =>
       AND derivative."updatedAt" = orphan."updatedAt"
       AND derivative.status = orphan.status
       AND derivative."storageRevision" = orphan."storageRevision"
-  `;
+  `.execute(getDb());
 
-const buildActiveStatusFilter = (now: Date) => ({
-  OR: [
-    { status: "queued" },
-    {
-      status: "running",
-      OR: [
-        { leaseExpiresAt: { gte: now } },
-        {
-          leaseExpiresAt: null,
-          lockedAt: { gte: new Date(now.getTime() - BACKGROUND_JOB_LEASE_MS) },
-        },
-      ],
-    },
-  ],
-});
+const isActive = (eb: JobFilter, now: Date) =>
+  eb.or([
+    eb("status", "=", "queued"),
+    eb.and([
+      eb("status", "=", "running"),
+      eb.or([
+        eb("leaseExpiresAt", ">=", now),
+        eb.and([
+          eb("leaseExpiresAt", "is", null),
+          eb("lockedAt", ">=", staleLockCutoff(now)),
+        ]),
+      ]),
+    ]),
+  ]);
+
+const isDue = (eb: JobFilter, now: Date) =>
+  eb.or([
+    eb.and([eb("status", "=", "queued"), eb("runAt", "<=", now)]),
+    leaseRanOut(eb, now),
+  ]);
+
+const leaseRanOut = (
+  eb: JobFilter,
+  now: Date,
+  lockCutoff = staleLockCutoff(now),
+) =>
+  eb.and([
+    eb("status", "=", "running"),
+    eb.or([
+      eb("leaseExpiresAt", "<=", now),
+      eb.and([
+        eb("leaseExpiresAt", "is", null),
+        eb("lockedAt", "<=", lockCutoff),
+      ]),
+    ]),
+  ]);
+
+const staleLockCutoff = (now: Date) =>
+  new Date(now.getTime() - BACKGROUND_JOB_LEASE_MS);
+
+const isSmallArchive = sql<boolean>`(
+  kind = ${ZIP_ARCHIVE_GENERATE_JOB_KIND} AND priority = ${SMALL_ARCHIVE_PRIORITY}
+)`;
+const isSmallMedia = sql<boolean>`(
+  kind = ${MEDIA_DERIVATIVE_GENERATE_JOB_KIND}
+  AND "payloadJson"->>'kind' IN ('thumbnail', 'poster', 'photo')
+)`;
+// Reading text takes hours on a new drive, so it has its own lane.
+const GENERAL_JOB_KINDS = ALL_SUPPORTED_JOB_KINDS.filter(
+  (kind) => kind !== FILE_TEXT_READ_JOB_KIND,
+);
+const LANE_FILTERS = {
+  "small-archive": isSmallArchive,
+  "small-media": isSmallMedia,
+  text: sql<boolean>`kind = ${FILE_TEXT_READ_JOB_KIND}`,
+  // The payload may not name a kind. IS NOT TRUE keeps those jobs here.
+  general: sql<boolean>`
+    kind = ANY(${GENERAL_JOB_KINDS})
+    AND NOT ${isSmallArchive} AND ${isSmallMedia} IS NOT TRUE
+  `,
+} satisfies Record<BackgroundJobLane, unknown>;
 
 const retryDelayMs = (
   attemptCount: number,
@@ -272,14 +231,8 @@ const retryDelayMs = (
 
 export const calculateBackgroundJobRetryDelayMs = retryDelayMs;
 
-const isSerializableTransactionConflict = (error: unknown) => {
-  const candidate = error as { code?: string; name?: string; message?: string };
-  return (
-    candidate.code === "P2034" ||
-    candidate.name === "TransactionWriteConflict" ||
-    candidate.message?.includes("TransactionWriteConflict") === true
-  );
-};
+const isSerializableTransactionConflict = (error: unknown) =>
+  ["40001", "40P01"].includes(storageSqlState(error) ?? "");
 
 export const recordBackgroundJobEvent = async ({
   jobId,
@@ -287,47 +240,62 @@ export const recordBackgroundJobEvent = async ({
   message = null,
   metadataJson = {},
   workerId = null,
-  client,
+  client = getDb(),
 }: {
   jobId: string;
   type: string;
   message?: string | null;
   metadataJson?: Record<string, unknown>;
   workerId?: string | null;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) =>
-  getClient(client).backgroundJobEvent.create({
-    data: {
+  client
+    .insertInto("BackgroundJobEvent")
+    .values({
       jobId,
       type,
       message,
-      metadataJson,
+      metadataJson: toJson(metadataJson),
       workerId,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
 export const listBackgroundJobEvents = async ({
   jobId,
   limit = 100,
-  client,
+  client = getDb(),
 }: {
   jobId: string;
   limit?: number;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) =>
-  getClient(client).backgroundJobEvent.findMany({
-    where: { jobId },
-    orderBy: { createdAt: "asc" },
-    take: Math.min(Math.max(limit, 1), 250),
-  });
+  client
+    .selectFrom("BackgroundJobEvent")
+    .selectAll()
+    .where("jobId", "=", jobId)
+    .orderBy("createdAt")
+    .limit(Math.min(Math.max(limit, 1), 250))
+    .execute();
 
 export const findBackgroundJobById = async ({
   jobId,
-  client,
+  client = getDb(),
 }: {
   jobId: string;
-  client?: BackgroundJobClient;
-}) => getClient(client).backgroundJob.findUnique({ where: { id: jobId } });
+  client?: Db;
+}) =>
+  client
+    .selectFrom("BackgroundJob")
+    .selectAll()
+    .where("id", "=", jobId)
+    .executeTakeFirst();
+
+const requireJob = async (client: Db, jobId: string) => {
+  const job = await findBackgroundJobById({ jobId, client });
+  if (!job) throw new Error(`Background job ${jobId} not found.`);
+  return job;
+};
 
 export const ensureBackgroundJobScheduled = async ({
   kind,
@@ -339,7 +307,7 @@ export const ensureBackgroundJobScheduled = async ({
   queueName = DEFAULT_BACKGROUND_JOB_QUEUE,
   priority = 0,
   now = new Date(),
-  client,
+  client = getDb(),
   transaction,
 }: {
   kind: SupportedBackgroundJobKind;
@@ -351,64 +319,69 @@ export const ensureBackgroundJobScheduled = async ({
   queueName?: string;
   priority?: number;
   now?: Date;
-  client?: BackgroundJobClient;
-  transaction?: Prisma.TransactionClient;
+  client?: Db;
+  transaction?: Db;
 }) => {
-  const activeClient = getClient(client);
-  const dedupeFilter = dedupeKey
-    ? { kind, dedupeKey, ...buildActiveStatusFilter(now) }
-    : {
-        kind,
-        queueName,
-        ...buildActiveStatusFilter(now),
-        runAt: { lte: windowEnd },
-      };
-
-  const enqueue = async (tx: BackgroundJobClient) => {
-    const existing = await tx.backgroundJob.findFirst({
-      where: dedupeFilter,
-      orderBy: [{ runAt: "asc" }, { id: "asc" }],
-    });
+  const enqueue = async (tx: Db) => {
+    const sameWork = tx
+      .selectFrom("BackgroundJob")
+      .selectAll()
+      .where("kind", "=", kind)
+      .where((eb) => isActive(eb, now));
+    const existing = await (
+      dedupeKey
+        ? sameWork.where("dedupeKey", "=", dedupeKey)
+        : sameWork
+            .where("queueName", "=", queueName)
+            .where("runAt", "<=", windowEnd)
+    )
+      .orderBy("runAt")
+      .orderBy("id")
+      .limit(1)
+      .executeTakeFirst();
 
     if (existing) {
       return { created: false, job: existing };
     }
 
-    const job = await tx.backgroundJob.create({
-      data: {
+    const job = await tx
+      .insertInto("BackgroundJob")
+      .values({
         kind,
         queueName,
         priority,
         status: "queued",
-        payloadJson,
-        progressJson: {},
+        payloadJson: toJson(payloadJson),
+        progressJson: toJson({}),
         dedupeKey,
         runAt,
         maxAttempts,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
 
-    await tx.backgroundJobEvent.create({
-      data: {
+    await tx
+      .insertInto("BackgroundJobEvent")
+      .values({
         jobId: job.id,
         type: "queued",
         message: "Job queued.",
-        metadataJson: { source: "scheduler" },
-      },
-    });
+        metadataJson: toJson({ source: "scheduler" }),
+      })
+      .execute();
     await notifyBackgroundJobStateChanged(tx, job.id);
 
     return { created: true, job };
   };
-  if (transaction)
-    return enqueue(transaction as unknown as BackgroundJobClient);
+  if (transaction) return enqueue(transaction);
 
   const retryDeadline = Date.now() + BACKGROUND_JOB_SCHEDULE_RETRY_WINDOW_MS;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await activeClient.$transaction(enqueue, {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      });
+      return await client
+        .transaction()
+        .setIsolationLevel("serializable")
+        .execute(enqueue);
     } catch (error) {
       const remainingMs = retryDeadline - Date.now();
       if (remainingMs <= 0 || !isSerializableTransactionConflict(error)) {
@@ -432,97 +405,36 @@ export const claimDueBackgroundJob = async ({
   lane = "general",
   leaseMs = BACKGROUND_JOB_LEASE_MS,
   now = new Date(),
-  client,
+  client = getDb(),
 }: {
   workerId: string;
   queueName?: string;
   lane?: BackgroundJobLane;
   leaseMs?: number;
   now?: Date;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) => {
-  const activeClient = getClient(client);
-
-  return activeClient.$transaction(async (tx) => {
-    const staleLeaseCutoff = new Date(now.getTime() - BACKGROUND_JOB_LEASE_MS);
-    const smallArchive = {
-      kind: ZIP_ARCHIVE_GENERATE_JOB_KIND,
-      priority: SMALL_ARCHIVE_PRIORITY,
-    };
-    const smallMedia = {
-      kind: MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
-      AND: [
-        {
-          OR: ["thumbnail", "poster", "photo"].map((kind) => ({
-            payloadJson: { path: ["kind"], equals: kind },
-          })),
-        },
-      ],
-    };
-    const job = await tx.backgroundJob.findFirst({
-      where: {
-        ...(lane === "small-archive"
-          ? smallArchive
-          : lane === "small-media"
-            ? smallMedia
-            : lane === "text"
-              ? { kind: FILE_TEXT_READ_JOB_KIND }
-              : {
-                  // Reading text takes hours on a new drive, so it has its own lane.
-                  kind: {
-                    in: ALL_SUPPORTED_JOB_KINDS.filter(
-                      (kind) => kind !== FILE_TEXT_READ_JOB_KIND,
-                    ),
-                  },
-                  NOT: smallArchive,
-                  // A missing JSON key does not satisfy NOT in PostgreSQL.
-                  AND: [
-                    {
-                      OR: [
-                        { NOT: smallMedia },
-                        {
-                          payloadJson: {
-                            path: ["kind"],
-                            equals: Prisma.AnyNull,
-                          },
-                        },
-                      ],
-                    },
-                  ],
-                }),
-        queueName,
-        OR: [
-          { status: "queued", runAt: { lte: now } },
-          { status: "running", leaseExpiresAt: { lte: now } },
-          {
-            status: "running",
-            leaseExpiresAt: null,
-            lockedAt: { lte: staleLeaseCutoff },
-          },
-        ],
-      },
-      orderBy: [{ priority: "desc" }, { runAt: "asc" }, { id: "asc" }],
-    } as object);
+  return client.transaction().execute(async (tx) => {
+    const job = await tx
+      .selectFrom("BackgroundJob")
+      .select(["id", "startedAt"])
+      .where(LANE_FILTERS[lane])
+      .where("queueName", "=", queueName)
+      .where((eb) => isDue(eb, now))
+      .orderBy("priority", "desc")
+      .orderBy("runAt")
+      .orderBy("id")
+      .limit(1)
+      .executeTakeFirst();
 
     if (!job) {
       return null;
     }
 
     const leaseExpiresAt = new Date(now.getTime() + leaseMs);
-    const claimResult = await tx.backgroundJob.updateMany({
-      where: {
-        id: job.id,
-        OR: [
-          { status: "queued", runAt: { lte: now } },
-          { status: "running", leaseExpiresAt: { lte: now } },
-          {
-            status: "running",
-            leaseExpiresAt: null,
-            lockedAt: { lte: staleLeaseCutoff },
-          },
-        ],
-      },
-      data: {
+    const claimed = await tx
+      .updateTable("BackgroundJob")
+      .set((eb) => ({
         status: "running",
         lockedAt: now,
         lockedBy: workerId,
@@ -530,37 +442,36 @@ export const claimDueBackgroundJob = async ({
         startedAt: job.startedAt ?? now,
         timeoutAt: null,
         completedAt: null,
-        attemptCount: { increment: 1 },
-      },
-    } as object);
+        attemptCount: eb("attemptCount", "+", 1),
+      }))
+      .where("id", "=", job.id)
+      .where((eb) => isDue(eb, now))
+      .returningAll()
+      .executeTakeFirst();
 
-    if (claimResult.count !== 1) {
+    if (!claimed) {
       return null;
     }
 
-    await tx.workerInstance
-      .update({
-        where: { id: workerId },
-        data: {
-          status: "running",
-          currentJobId: job.id,
-          lastHeartbeatAt: now,
-        },
-      })
-      .catch(() => null as never);
+    await tx
+      .updateTable("WorkerInstance")
+      .set({ status: "running", currentJobId: job.id, lastHeartbeatAt: now })
+      .where("id", "=", workerId)
+      .execute();
 
-    await tx.backgroundJobEvent.create({
-      data: {
+    await tx
+      .insertInto("BackgroundJobEvent")
+      .values({
         jobId: job.id,
         type: "claimed",
         message: "Job claimed by worker.",
         workerId,
-        metadataJson: { leaseExpiresAt: leaseExpiresAt.toISOString() },
-      },
-    });
+        metadataJson: toJson({ leaseExpiresAt: leaseExpiresAt.toISOString() }),
+      })
+      .execute();
     await notifyBackgroundJobStateChanged(tx, job.id);
 
-    return tx.backgroundJob.findUnique({ where: { id: job.id } });
+    return claimed;
   });
 };
 
@@ -570,47 +481,45 @@ export const renewBackgroundJobLease = async ({
   leaseMs = BACKGROUND_JOB_LEASE_MS,
   progressJson,
   now = new Date(),
-  client,
+  client = getDb(),
 }: {
   jobId: string;
   workerId: string;
   leaseMs?: number;
   progressJson?: Record<string, unknown>;
   now?: Date;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) => {
   const leaseExpiresAt = new Date(now.getTime() + leaseMs);
-  const activeClient = getClient(client);
-  const result = await activeClient.backgroundJob.updateMany({
-    where: {
-      id: jobId,
-      status: "running",
-      lockedBy: workerId,
-    },
-    data: {
+  const result = await client
+    .updateTable("BackgroundJob")
+    .set({
       lockedAt: now,
       leaseExpiresAt,
-      ...(progressJson ? { progressJson } : {}),
-    },
-  } as object);
+      ...(progressJson ? { progressJson: toJson(progressJson) } : {}),
+    })
+    .where("id", "=", jobId)
+    .where("status", "=", "running")
+    .where("lockedBy", "=", workerId)
+    .executeTakeFirst();
 
-  if (result.count !== 1) {
+  if (result.numUpdatedRows !== 1n) {
     throw new Error(`Background job ${jobId} lease could not be renewed.`);
   }
 
-  await activeClient.workerInstance
-    .update({
-      where: { id: workerId },
-      data: { lastHeartbeatAt: now, currentJobId: jobId, status: "running" },
-    })
-    .catch(() => null as never);
+  await client
+    .updateTable("WorkerInstance")
+    .set({ lastHeartbeatAt: now, currentJobId: jobId, status: "running" })
+    .where("id", "=", workerId)
+    .execute()
+    .catch(() => undefined);
 
   return leaseExpiresAt;
 };
 
 // A worker can only finish the run it still holds.
 const finishJob = async (
-  client: BackgroundJobClient,
+  client: Db,
   jobId: string,
   workerId: string | undefined,
   now: Date,
@@ -620,55 +529,59 @@ const finishJob = async (
     errorCode: string | null;
   },
 ) => {
-  const result = await client.backgroundJob.updateMany({
-    where: workerId
-      ? { id: jobId, status: "running", lockedBy: workerId }
-      : { id: jobId },
-    data: {
+  let update = client
+    .updateTable("BackgroundJob")
+    .set({
       ...data,
       lockedAt: null,
       lockedBy: null,
       leaseExpiresAt: null,
       completedAt: now,
-    },
-  });
-  if (result.count !== 1) {
+    })
+    .where("id", "=", jobId);
+  if (workerId)
+    update = update
+      .where("status", "=", "running")
+      .where("lockedBy", "=", workerId);
+  const job = await update.returningAll().executeTakeFirst();
+  if (!job) {
     throw new Error(
       `Background job ${jobId} could not be marked ${data.status}.`,
     );
   }
+  return job;
 };
 
 export const markBackgroundJobSucceeded = async ({
   jobId,
   workerId,
   now = new Date(),
-  client,
+  client = getDb(),
 }: {
   jobId: string;
   workerId?: string;
   now?: Date;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) => {
-  const activeClient = getClient(client);
-  await finishJob(activeClient, jobId, workerId, now, {
+  const job = await finishJob(client, jobId, workerId, now, {
     status: "succeeded",
     lastError: null,
     errorCode: null,
   });
 
-  await activeClient.backgroundJobEvent.create({
-    data: {
+  await client
+    .insertInto("BackgroundJobEvent")
+    .values({
       jobId,
       type: "succeeded",
       message: "Job completed successfully.",
       workerId: workerId ?? null,
-      metadataJson: {},
-    },
-  });
-  await notifyBackgroundJobStateChanged(activeClient, jobId);
+      metadataJson: toJson({}),
+    })
+    .execute();
+  await notifyBackgroundJobStateChanged(client, jobId);
 
-  return activeClient.backgroundJob.findUnique({ where: { id: jobId } });
+  return job;
 };
 
 const markBackgroundJobTerminalInTransaction = async ({
@@ -677,47 +590,45 @@ const markBackgroundJobTerminalInTransaction = async ({
   errorCode = null,
   workerId,
   now = new Date(),
-  client,
+  client = getDb(),
 }: {
   jobId: string;
   errorMessage: string;
   errorCode?: string | null;
   workerId?: string;
   now?: Date;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) => {
-  const activeClient = getClient(client);
-  await finishJob(activeClient, jobId, workerId, now, {
+  const job = await finishJob(client, jobId, workerId, now, {
     status: "failed",
     lastError: truncateJobError(errorMessage),
     errorCode,
   });
 
-  await activeClient.backgroundJobEvent.create({
-    data: {
+  await client
+    .insertInto("BackgroundJobEvent")
+    .values({
       jobId,
       type: "failed",
       message: truncateJobError(errorMessage),
       workerId: workerId ?? null,
-      metadataJson: { errorCode, terminal: true },
-    },
-  });
-  const updated = await activeClient.backgroundJob.findUnique({
-    where: { id: jobId },
-  });
-  if (updated)
-    await settleJobDerivatives(activeClient, updated, now, errorMessage);
-  await notifyBackgroundJobStateChanged(activeClient, jobId);
+      metadataJson: toJson({ errorCode, terminal: true }),
+    })
+    .execute();
+  await settleJobDerivatives(client, job, now, errorMessage);
+  await notifyBackgroundJobStateChanged(client, jobId);
 
-  return updated;
+  return job;
 };
 
 export const markBackgroundJobTerminal = (
   input: Parameters<typeof markBackgroundJobTerminalInTransaction>[0],
 ) =>
-  getClient(input.client).$transaction((tx) =>
-    markBackgroundJobTerminalInTransaction({ ...input, client: tx }),
-  );
+  (input.client ?? getDb())
+    .transaction()
+    .execute((tx) =>
+      markBackgroundJobTerminalInTransaction({ ...input, client: tx }),
+    );
 
 export const markBackgroundJobFailed = async ({
   jobId,
@@ -726,7 +637,7 @@ export const markBackgroundJobFailed = async ({
   workerId,
   retryable = true,
   now = new Date(),
-  client,
+  client = getDb(),
 }: {
   jobId: string;
   errorMessage: string;
@@ -734,16 +645,10 @@ export const markBackgroundJobFailed = async ({
   workerId?: string;
   retryable?: boolean;
   now?: Date;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) => {
-  const activeClient = getClient(client);
-
-  return activeClient.$transaction(async (tx) => {
-    const job = await tx.backgroundJob.findUnique({ where: { id: jobId } });
-
-    if (!job) {
-      throw new Error(`Background job ${jobId} not found.`);
-    }
+  return client.transaction().execute(async (tx) => {
+    const job = await requireJob(tx, jobId);
 
     if (workerId && job.lockedBy !== workerId) {
       throw new Error(`Background job ${jobId} is locked by another worker.`);
@@ -763,14 +668,9 @@ export const markBackgroundJobFailed = async ({
     const shouldDeadLetter = job.attemptCount >= job.maxAttempts;
     const nextRunAt = new Date(now.getTime() + retryDelayMs(job.attemptCount));
     // Lease renewals also change updatedAt, so guard the attempt instead.
-    const result = await tx.backgroundJob.updateMany({
-      where: {
-        id: jobId,
-        status: job.status,
-        lockedBy: job.lockedBy,
-        attemptCount: job.attemptCount,
-      },
-      data: {
+    const updated = await tx
+      .updateTable("BackgroundJob")
+      .set({
         status: shouldDeadLetter ? "dead" : "queued",
         runAt: shouldDeadLetter ? job.runAt : nextRunAt,
         lockedAt: null,
@@ -779,29 +679,34 @@ export const markBackgroundJobFailed = async ({
         completedAt: shouldDeadLetter ? now : null,
         lastError: truncateJobError(errorMessage),
         errorCode,
-      },
-    });
+      })
+      .where("id", "=", jobId)
+      .where("status", "=", job.status)
+      .where("lockedBy", "=", job.lockedBy)
+      .where("attemptCount", "=", job.attemptCount)
+      .returningAll()
+      .executeTakeFirst();
 
-    if (result.count !== 1)
+    if (!updated)
       throw new Error(`Background job ${jobId} changed while failing.`);
-    const updated = await tx.backgroundJob.findUnique({ where: { id: jobId } });
-    if (shouldDeadLetter && updated)
+    if (shouldDeadLetter)
       await settleJobDerivatives(tx, updated, now, errorMessage);
 
-    await tx.backgroundJobEvent.create({
-      data: {
+    await tx
+      .insertInto("BackgroundJobEvent")
+      .values({
         jobId,
         type: shouldDeadLetter ? "dead" : "retry_scheduled",
         message: truncateJobError(errorMessage),
         workerId: workerId ?? null,
-        metadataJson: {
+        metadataJson: toJson({
           errorCode,
           nextRunAt: shouldDeadLetter ? null : nextRunAt.toISOString(),
           attemptCount: job.attemptCount,
           maxAttempts: job.maxAttempts,
-        },
-      },
-    });
+        }),
+      })
+      .execute();
     await notifyBackgroundJobStateChanged(tx, jobId);
 
     return updated;
@@ -812,45 +717,59 @@ type AdminJobActionInput = {
   jobId: string;
   actorUserId: string;
   now?: Date;
-  client?: BackgroundJobClient;
+  client?: Db;
 };
 
 const runAdminJobAction = (
-  { jobId, actorUserId, now = new Date(), client }: AdminJobActionInput,
+  {
+    jobId,
+    actorUserId,
+    now = new Date(),
+    client = getDb(),
+  }: AdminJobActionInput,
   action: {
     from: BackgroundJobStatus[];
     refusal: string;
     allowUnchanged?: boolean;
-    data: (now: Date, actorUserId: string) => object;
+    data: (now: Date, actorUserId: string) => Updateable<DB["BackgroundJob"]>;
     event: { type: string; message: string };
-    after?: (
-      tx: BackgroundJobClient,
-      job: BackgroundJobRecord,
-    ) => Promise<unknown>;
+    after?: (tx: Db, job: BackgroundJobRecord) => Promise<unknown>;
   },
 ) =>
-  getClient(client).$transaction(async (tx) => {
-    const job = await tx.backgroundJob.findUnique({ where: { id: jobId } });
-    if (!job) throw new Error(`Background job ${jobId} not found.`);
+  client.transaction().execute(async (tx) => {
+    const job = await requireJob(tx, jobId);
     if (!action.from.includes(job.status)) {
       if (action.allowUnchanged) return { ...job, actionApplied: false };
       throw new Error(action.refusal);
     }
 
-    const result = await tx.backgroundJob.updateMany({
-      where: { id: jobId, status: job.status, updatedAt: job.updatedAt },
-      data: action.data(now, actorUserId),
-    });
-    const updated = await tx.backgroundJob.findUnique({ where: { id: jobId } });
-    if (!updated) throw new Error(`Background job ${jobId} not found.`);
-    if (result.count === 0) {
-      if (action.allowUnchanged) return { ...updated, actionApplied: false };
+    const updated = await tx
+      .updateTable("BackgroundJob")
+      .set(action.data(now, actorUserId))
+      .where("id", "=", jobId)
+      .where("status", "=", job.status)
+      .where("updatedAt", "=", job.updatedAt)
+      .returningAll()
+      .executeTakeFirst();
+    if (!updated) {
+      const current = await tx
+        .selectFrom("BackgroundJob")
+        .selectAll()
+        .where("id", "=", jobId)
+        .executeTakeFirst();
+      if (!current) throw new Error(`Background job ${jobId} not found.`);
+      if (action.allowUnchanged) return { ...current, actionApplied: false };
       throw new Error("This job changed. Refresh and try again.");
     }
     await action.after?.(tx, job);
-    await tx.backgroundJobEvent.create({
-      data: { jobId, ...action.event, metadataJson: { actorUserId } },
-    });
+    await tx
+      .insertInto("BackgroundJobEvent")
+      .values({
+        jobId,
+        ...action.event,
+        metadataJson: toJson({ actorUserId }),
+      })
+      .execute();
     await notifyBackgroundJobStateChanged(tx, jobId);
 
     return { ...updated, actionApplied: true };
@@ -879,18 +798,12 @@ export const cancelBackgroundJob = (input: AdminJobActionInput) =>
         typeof archiveId === "string"
       ) {
         // Keep ZIP_ARCHIVE_STATUS_* values inline because zip-archives.ts imports this module.
-        await tx.zipArchive.updateMany({
-          where: {
-            id: archiveId,
-            status: {
-              in: ["queued", "processing"],
-            },
-          },
-          data: {
-            status: "failed",
-            error: "Cancelled by admin.",
-          },
-        });
+        await tx
+          .updateTable("ZipArchive")
+          .set({ status: "failed", error: "Cancelled by admin." })
+          .where("id", "=", archiveId)
+          .where("status", "in", ["queued", "processing"])
+          .execute();
         return;
       }
       await settleJobDerivatives(tx, job, input.now ?? new Date());
@@ -917,7 +830,7 @@ export const retryBackgroundJob = (
       cancelledByUserId: null,
       lastError: null,
       errorCode: null,
-      progressJson: {},
+      progressJson: toJson({}),
     }),
     event: { type: "retry_requested", message: "Retry requested by admin." },
   });
@@ -946,7 +859,7 @@ export const scheduleZipArchiveGenerate = async ({
   fileCount = 0,
   folderCount = 0,
   now = new Date(),
-  client,
+  client = getDb(),
   transaction,
 }: {
   archiveId: string;
@@ -954,8 +867,8 @@ export const scheduleZipArchiveGenerate = async ({
   fileCount?: number;
   folderCount?: number;
   now?: Date;
-  client?: BackgroundJobClient;
-  transaction?: Prisma.TransactionClient;
+  client?: Db;
+  transaction?: Db;
 }) =>
   ensureBackgroundJobScheduled({
     kind: ZIP_ARCHIVE_GENERATE_JOB_KIND,
@@ -984,7 +897,7 @@ export const registerWorkerInstance = async ({
   version = null,
   metadataJson = {},
   now = new Date(),
-  client,
+  client = getDb(),
 }: {
   id: string;
   hostname: string;
@@ -992,12 +905,11 @@ export const registerWorkerInstance = async ({
   version?: string | null;
   metadataJson?: Record<string, unknown>;
   now?: Date;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) => {
-  const activeClient = getClient(client);
-  const worker = await activeClient.workerInstance.upsert({
-    where: { id },
-    create: {
+  const worker = await client
+    .insertInto("WorkerInstance")
+    .values({
       id,
       hostname,
       pid,
@@ -1005,21 +917,24 @@ export const registerWorkerInstance = async ({
       status: "starting",
       startedAt: now,
       lastHeartbeatAt: now,
-      metadataJson,
-    },
-    update: {
-      hostname,
-      pid,
-      version,
-      status: "starting",
-      startedAt: now,
-      stoppedAt: null,
-      lastHeartbeatAt: now,
-      currentJobId: null,
-      metadataJson,
-    },
-  });
-  await notifyBackgroundJobStateChanged(activeClient);
+      metadataJson: toJson(metadataJson),
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({
+        hostname,
+        pid,
+        version,
+        status: "starting",
+        startedAt: now,
+        stoppedAt: null,
+        lastHeartbeatAt: now,
+        currentJobId: null,
+        metadataJson: toJson(metadataJson),
+      }),
+    )
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await notifyBackgroundJobStateChanged(client);
   return worker;
 };
 
@@ -1029,56 +944,61 @@ export const heartbeatWorkerInstance = async ({
   currentJobId = null,
   metadataJson,
   now = new Date(),
-  client,
+  client = getDb(),
 }: {
   id: string;
   status?: string;
   currentJobId?: string | null;
   metadataJson?: Record<string, unknown>;
   now?: Date;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) =>
-  getClient(client).workerInstance.update({
-    where: { id },
-    data: {
+  client
+    .updateTable("WorkerInstance")
+    .set({
       status,
       currentJobId,
       lastHeartbeatAt: now,
-      ...(metadataJson ? { metadataJson } : {}),
-    },
-  });
+      ...(metadataJson ? { metadataJson: toJson(metadataJson) } : {}),
+    })
+    .where("id", "=", id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
 export const markWorkerInstanceStopped = async ({
   id,
   now = new Date(),
-  client,
+  client = getDb(),
 }: {
   id: string;
   now?: Date;
-  client?: BackgroundJobClient;
+  client?: Db;
 }) => {
-  const activeClient = getClient(client);
-  const worker = await activeClient.workerInstance.update({
-    where: { id },
-    data: {
+  const worker = await client
+    .updateTable("WorkerInstance")
+    .set({
       status: "stopped",
       stoppedAt: now,
       currentJobId: null,
       lastHeartbeatAt: now,
-    },
-  });
-  await notifyBackgroundJobStateChanged(activeClient);
+    })
+    .where("id", "=", id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await notifyBackgroundJobStateChanged(client);
   return worker;
 };
 
 export const listWorkerInstances = async ({
   limit = 25,
-  client,
-}: { limit?: number; client?: BackgroundJobClient } = {}) =>
-  getClient(client).workerInstance.findMany({
-    orderBy: { lastHeartbeatAt: "desc" },
-    take: Math.min(Math.max(limit, 1), 100),
-  });
+  client = getDb(),
+}: { limit?: number; client?: Db } = {}) =>
+  client
+    .selectFrom("WorkerInstance")
+    .selectAll()
+    .orderBy("lastHeartbeatAt", "desc")
+    .limit(Math.min(Math.max(limit, 1), 100))
+    .execute();
 
 const SUCCEEDED_JOB_RETENTION_DAYS = 7;
 const CANCELLED_JOB_RETENTION_DAYS = 30;
@@ -1089,17 +1009,16 @@ const JOB_PRUNE_BATCH = 5000;
  * Failed and dead runs stay until an owner retries or dismisses them, and the
  * newest finished run of each kind stays so the admin still sees its last run.
  */
-export const pruneFinishedJobs = async (
-  db: Pick<Prisma.TransactionClient, "$queryRaw" | "$executeRaw">,
-  now = new Date(),
-) => {
+export const pruneFinishedJobs = async (db: Db, now = new Date()) => {
   const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
-  const newest = await db.$queryRaw<{ id: string }[]>`
+  const newest = (
+    await sql<{ id: string }>`
     SELECT DISTINCT ON (kind) id FROM "BackgroundJob"
      WHERE status IN ('succeeded', 'cancelled')
-     ORDER BY kind, "updatedAt" DESC, id DESC`;
+     ORDER BY kind, "updatedAt" DESC, id DESC`.execute(db)
+  ).rows;
   const keep = newest.map((row) => row.id);
-  const prunable = Prisma.sql`
+  const prunable = sql`
     ((status = 'succeeded' AND "updatedAt" < ${daysAgo(SUCCEEDED_JOB_RETENTION_DAYS)})
       OR (status = 'cancelled' AND "updatedAt" < ${daysAgo(CANCELLED_JOB_RETENTION_DAYS)}))
     AND NOT (id = ANY(${keep}::text[]))`;
@@ -1108,9 +1027,15 @@ export const pruneFinishedJobs = async (
   for (;;) {
     // The outer check runs again on a row a retry just changed, so a run
     // requeued mid-batch is not deleted.
-    const count = await db.$executeRaw`
+    const count = Number(
+      (
+        await sql`
       DELETE FROM "BackgroundJob" WHERE ${prunable} AND id IN (
-        SELECT id FROM "BackgroundJob" WHERE ${prunable} LIMIT ${JOB_PRUNE_BATCH})`;
+        SELECT id FROM "BackgroundJob" WHERE ${prunable} LIMIT ${JOB_PRUNE_BATCH})`.execute(
+          db,
+        )
+      ).numAffectedRows,
+    );
     total += count;
     if (count < JOB_PRUNE_BATCH) return total;
   }
@@ -1131,14 +1056,19 @@ export type QueueOperationalSummary = {
 export const getQueueOperationalSummary = async ({
   now = new Date(),
   staleLeaseMs = BACKGROUND_JOB_LEASE_MS,
-  client,
+  client = getDb(),
 }: {
   now?: Date;
   staleLeaseMs?: number;
-  client?: BackgroundJobClient;
+  client?: Db;
 } = {}): Promise<QueueOperationalSummary> => {
-  const activeClient = getClient(client);
   const staleCutoff = new Date(now.getTime() - staleLeaseMs);
+  const queued = client
+    .selectFrom("BackgroundJob")
+    .select("runAt")
+    .where("status", "=", "queued")
+    .orderBy("runAt")
+    .limit(1);
   const [
     groups,
     oldestQueued,
@@ -1147,32 +1077,20 @@ export const getQueueOperationalSummary = async ({
     staleRunning,
     workers,
   ] = await Promise.all([
-    activeClient.backgroundJob.groupBy({
-      by: ["kind", "status"],
-      _count: { status: true },
-    }),
-    activeClient.backgroundJob.findFirst({
-      where: { status: "queued" },
-      orderBy: { runAt: "asc" },
-    }),
-    activeClient.backgroundJob.findFirst({
-      where: { status: "queued", runAt: { lte: now } },
-      orderBy: { runAt: "asc" },
-    }),
-    activeClient.backgroundJob.findFirst({
-      where: { status: "queued", runAt: { gt: now } },
-      orderBy: { runAt: "asc" },
-    }),
-    activeClient.backgroundJob.count({
-      where: {
-        status: "running",
-        OR: [
-          { leaseExpiresAt: { lte: now } },
-          { leaseExpiresAt: null, lockedAt: { lte: staleCutoff } },
-        ],
-      },
-    }),
-    listWorkerInstances({ client: activeClient }),
+    client
+      .selectFrom("BackgroundJob")
+      .select((eb) => ["kind", "status", eb.fn.countAll().as("jobs")])
+      .groupBy(["kind", "status"])
+      .execute(),
+    queued.executeTakeFirst(),
+    queued.where("runAt", "<=", now).executeTakeFirst(),
+    queued.where("runAt", ">", now).executeTakeFirst(),
+    client
+      .selectFrom("BackgroundJob")
+      .select((eb) => eb.fn.countAll().as("jobs"))
+      .where((eb) => leaseRanOut(eb, now, staleCutoff))
+      .executeTakeFirstOrThrow(),
+    listWorkerInstances({ client }),
   ]);
 
   const workerStaleAfterMs = staleLeaseMs * 2;
@@ -1200,10 +1118,11 @@ export const getQueueOperationalSummary = async ({
   };
 
   const countsByKind: QueueOperationalSummary["countsByKind"] = {};
-  for (const { kind, status, _count } of groups) {
-    statusCounts[status] += _count.status;
-    statusCounts.total += _count.status;
-    (countsByKind[kind] ??= {})[status] = _count.status;
+  for (const { kind, status, jobs } of groups) {
+    const count = Number(jobs);
+    statusCounts[status] += count;
+    statusCounts.total += count;
+    (countsByKind[kind] ??= {})[status] = count;
   }
 
   return {
@@ -1222,7 +1141,7 @@ export const getQueueOperationalSummary = async ({
         )
       : null,
     nextQueuedRunAt: nextQueued?.runAt ?? null,
-    staleRunning,
+    staleRunning: Number(staleRunning.jobs),
     failed: statusCounts.failed,
     dead: statusCounts.dead,
     workers: workersWithEffectiveStatus,

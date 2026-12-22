@@ -6,6 +6,7 @@ import {
   it,
   vi,
 } from "vite-plus/test";
+import { makeJob } from "../job.test-helper.js";
 
 const writeInstanceUpdateCheck = vi.fn();
 const mockFindUnique = vi.fn();
@@ -20,21 +21,15 @@ vi.mock("@staaash/db/client", () => ({
   }),
 }));
 
-const job = {
+const job = makeJob({
   id: "job-1",
   kind: "update.check",
   status: "queued",
-  payloadJson: {},
-  dedupeKey: null,
   runAt: new Date("2026-04-06T12:00:00.000Z"),
-  lockedAt: null,
-  lockedBy: null,
   attemptCount: 0,
-  maxAttempts: 5,
-  lastError: null,
   createdAt: new Date("2026-04-06T12:00:00.000Z"),
   updatedAt: new Date("2026-04-06T12:00:00.000Z"),
-} as const;
+});
 
 const githubReleases = [
   { tag_name: "v1.3.0-rc.1", prerelease: true, body: "Try the next one." },

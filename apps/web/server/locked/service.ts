@@ -1,4 +1,4 @@
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { z } from "zod";
 
 import { env } from "@/lib/env";
@@ -47,15 +47,16 @@ const assertBrowser = (session: Session) => {
 };
 
 const readPinState = (userId: string) =>
-  getPrisma().user.findUniqueOrThrow({
-    where: { id: userId },
-    select: {
-      lockedPinHash: true,
-      lockedPinClearedAt: true,
-      passwordHash: true,
-      oidcSubject: true,
-    },
-  });
+  getDb()
+    .selectFrom("User")
+    .select([
+      "lockedPinHash",
+      "lockedPinClearedAt",
+      "passwordHash",
+      "oidcSubject",
+    ])
+    .where("id", "=", userId)
+    .executeTakeFirstOrThrow();
 
 /** PIN tries and Forgot PIN password tries share one wait per person. */
 const tryKey = (userId: string) => `locked:${userId}`;
@@ -85,10 +86,11 @@ const checkPassword = async (userId: string, password: string, now: Date) => {
 };
 
 const resetReady = async (sessionId: string, now: Date) => {
-  const row = await getPrisma().session.findUnique({
-    where: { id: sessionId },
-    select: { lockedResetUntil: true },
-  });
+  const row = await getDb()
+    .selectFrom("Session")
+    .select("lockedResetUntil")
+    .where("id", "=", sessionId)
+    .executeTakeFirst();
   return !!row?.lockedResetUntil && row.lockedResetUntil > now;
 };
 
@@ -105,10 +107,12 @@ const checkPin = async (userId: string, pin: string, now: Date) => {
 const openFor = async (sessionId: string, now: Date) => {
   const lockedUntil = new Date(now.getTime() + LOCKED_OPEN_MS);
   // Opening also ends a Forgot PIN window, so one sign-in sets one PIN.
-  await getPrisma().session.update({
-    where: { id: sessionId },
-    data: { lockedUntil, lockedResetUntil: null },
-  });
+  await getDb()
+    .updateTable("Session")
+    .set({ lockedUntil, lockedResetUntil: null })
+    .where("id", "=", sessionId)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   return lockedUntil;
 };
 
@@ -117,14 +121,29 @@ const openFor = async (sessionId: string, now: Date) => {
  * any Forgot PIN window there, so it can't replace the new PIN.
  */
 const closeOtherBrowsers = (userId: string, keepSessionId: string) =>
-  getPrisma().session.updateMany({
-    where: {
-      userId,
-      OR: [{ lockedUntil: { not: null } }, { lockedResetUntil: { not: null } }],
-      id: { not: keepSessionId },
-    },
-    data: { lockedUntil: null, lockedResetUntil: null },
-  });
+  getDb()
+    .updateTable("Session")
+    .set({ lockedUntil: null, lockedResetUntil: null })
+    .where("userId", "=", userId)
+    .where((eb) =>
+      eb.or([
+        eb("lockedUntil", "is not", null),
+        eb("lockedResetUntil", "is not", null),
+      ]),
+    )
+    .where("id", "!=", keepSessionId)
+    .execute();
+
+const savePin = async (session: Session, hash: string) => {
+  await getDb()
+    .updateTable("User")
+    .set({ lockedPinHash: hash, lockedPinClearedAt: null })
+    .where("id", "=", session.user.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await clearTries(tryKey(session.user.id));
+  await closeOtherBrowsers(session.user.id, session.id);
+};
 
 const passwordResetAllowed = (passwordHash: string | null) =>
   passwordHash !== null && (env.oidc?.passwordLogin ?? true);
@@ -176,11 +195,13 @@ export const lockedService = {
     assertBrowser(session);
     const hash = await authCrypto.hashPassword(pinSchema.parse(pin));
     await filesService.ensureLockedRoot(session.user.id);
-    const { count } = await getPrisma().user.updateMany({
-      where: { id: session.user.id, lockedPinHash: null },
-      data: { lockedPinHash: hash, lockedPinClearedAt: null },
-    });
-    if (count !== 1) throw new LockedError("LOCKED_PIN_EXISTS");
+    const { numUpdatedRows: count } = await getDb()
+      .updateTable("User")
+      .set({ lockedPinHash: hash, lockedPinClearedAt: null })
+      .where("id", "=", session.user.id)
+      .where("lockedPinHash", "is", null)
+      .executeTakeFirst();
+    if (count !== 1n) throw new LockedError("LOCKED_PIN_EXISTS");
     await clearTries(tryKey(session.user.id));
     await openFor(session.id, now);
   },
@@ -194,10 +215,12 @@ export const lockedService = {
   },
 
   async lock(session: Session) {
-    await getPrisma().session.update({
-      where: { id: session.id },
-      data: { lockedUntil: null },
-    });
+    await getDb()
+      .updateTable("Session")
+      .set({ lockedUntil: null })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
   },
 
   /** A click or key press keeps Locked open; a page left alone does not. */
@@ -205,14 +228,16 @@ export const lockedService = {
     if (!isLockedOpen(session, now)) return null;
     // The session was read when the request came in. A Lock saved since
     // then must win, so the update checks again instead of reopening.
-    const { count } = await getPrisma().session.updateMany({
-      where: { id: session.id, lockedUntil: { gt: now } },
-      data: {
+    const { numUpdatedRows: count } = await getDb()
+      .updateTable("Session")
+      .set({
         lockedUntil: new Date(now.getTime() + LOCKED_OPEN_MS),
         lockedResetUntil: null,
-      },
-    });
-    return count === 1 ? LOCKED_OPEN_MS : null;
+      })
+      .where("id", "=", session.id)
+      .where("lockedUntil", ">", now)
+      .executeTakeFirst();
+    return count === 1n ? LOCKED_OPEN_MS : null;
   },
 
   async changePin(
@@ -224,12 +249,7 @@ export const lockedService = {
     assertBrowser(session);
     const hash = await authCrypto.hashPassword(pinSchema.parse(newPin));
     await checkPin(session.user.id, currentPin, now);
-    await getPrisma().user.update({
-      where: { id: session.user.id },
-      data: { lockedPinHash: hash },
-    });
-    await clearTries(tryKey(session.user.id));
-    await closeOtherBrowsers(session.user.id, session.id);
+    await savePin(session, hash);
   },
 
   /**
@@ -242,10 +262,11 @@ export const lockedService = {
     now = new Date(),
   ) {
     assertBrowser(session);
-    const user = await getPrisma().user.findUniqueOrThrow({
-      where: { id: session.user.id },
-      select: { oidcIssuer: true, oidcSubject: true, passwordHash: true },
-    });
+    const user = await getDb()
+      .selectFrom("User")
+      .select(["oidcIssuer", "oidcSubject", "passwordHash"])
+      .where("id", "=", session.user.id)
+      .executeTakeFirstOrThrow();
     // An account with a password resets with it, not around it.
     if (passwordResetAllowed(user.passwordHash)) {
       throw new AuthError("OIDC_USE_PASSWORD");
@@ -256,10 +277,12 @@ export const lockedService = {
     ) {
       throw new AuthError("OIDC_OTHER_ACCOUNT");
     }
-    await getPrisma().session.update({
-      where: { id: session.id },
-      data: { lockedResetUntil: new Date(now.getTime() + RESET_WINDOW_MS) },
-    });
+    await getDb()
+      .updateTable("Session")
+      .set({ lockedResetUntil: new Date(now.getTime() + RESET_WINDOW_MS) })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
   },
 
   /**
@@ -280,12 +303,7 @@ export const lockedService = {
       throw new LockedError("LOCKED_SIGN_IN_FIRST");
     }
     await filesService.ensureLockedRoot(session.user.id);
-    await getPrisma().user.update({
-      where: { id: session.user.id },
-      data: { lockedPinHash: hash, lockedPinClearedAt: null },
-    });
-    await clearTries(tryKey(session.user.id));
-    await closeOtherBrowsers(session.user.id, session.id);
+    await savePin(session, hash);
     await openFor(session.id, now);
   },
 
@@ -299,23 +317,32 @@ export const lockedService = {
     // Your own PIN resets on Forgot PIN, so someone at your open browser
     // can't get around it here.
     if (targetUserId === ownerUserId) throw new LockedError("LOCKED_OWN_PIN");
-    const target = await getPrisma().user.findUnique({
-      where: { id: targetUserId },
-      select: { id: true },
-    });
+    const target = await getDb()
+      .selectFrom("User")
+      .select("id")
+      .where("id", "=", targetUserId)
+      .executeTakeFirst();
     if (!target) throw new AuthError("USER_NOT_FOUND");
-    await getPrisma().$transaction([
-      getPrisma().user.update({
-        where: { id: targetUserId },
-        data: { lockedPinHash: null, lockedPinClearedAt: now },
-      }),
-      getPrisma().passwordTry.deleteMany({
-        where: { key: tryKey(targetUserId) },
-      }),
-      getPrisma().session.updateMany({
-        where: { userId: targetUserId, deviceName: null, revokedAt: null },
-        data: { revokedAt: now, lockedUntil: null, lockedResetUntil: null },
-      }),
-    ]);
+    await getDb()
+      .transaction()
+      .execute(async (tx) => {
+        await tx
+          .updateTable("User")
+          .set({ lockedPinHash: null, lockedPinClearedAt: now })
+          .where("id", "=", targetUserId)
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        await tx
+          .deleteFrom("PasswordTry")
+          .where("key", "=", tryKey(targetUserId))
+          .execute();
+        await tx
+          .updateTable("Session")
+          .set({ revokedAt: now, lockedUntil: null, lockedResetUntil: null })
+          .where("userId", "=", targetUserId)
+          .where("deviceName", "is", null)
+          .where("revokedAt", "is", null)
+          .execute();
+      });
   },
 };

@@ -1,4 +1,5 @@
 import os from "node:os";
+import { makeJob } from "../job.test-helper.js";
 import path from "node:path";
 import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 
@@ -109,28 +110,18 @@ vi.mock("../durable-storage-mutation.js", async (importOriginal) => ({
 
 const { handleMediaDerivativeGenerate } = await import("./media-derivative.js");
 
-const fixedNow = new Date("2026-05-31T12:00:00.000Z");
-
-const createJob = (): BackgroundJobRecord => ({
-  id: "job-1",
-  kind: "media.derivative.generate",
-  status: "running",
-  payloadJson: {
-    fileId: "file-1",
-    kind: "preview",
-    profile: "preview-1080p",
-    reason: "share-created",
-  },
-  dedupeKey: "media.derivative.generate:file-1:preview:preview-1080p",
-  runAt: fixedNow,
-  lockedAt: null,
-  lockedBy: null,
-  attemptCount: 1,
-  maxAttempts: 5,
-  lastError: null,
-  createdAt: fixedNow,
-  updatedAt: fixedNow,
-});
+const createJob = (): BackgroundJobRecord =>
+  makeJob({
+    id: "job-1",
+    kind: "media.derivative.generate",
+    payloadJson: {
+      fileId: "file-1",
+      kind: "preview",
+      profile: "preview-1080p",
+      reason: "share-created",
+    },
+    dedupeKey: "media.derivative.generate:file-1:preview:preview-1080p",
+  });
 
 describe("media derivative handler", () => {
   let tempRoot: string | null = null;

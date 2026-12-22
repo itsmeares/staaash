@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getPrisma, type Prisma } from "@staaash/db/client";
+import { getPrisma, getDb, type Db, sql } from "@staaash/db/client";
 import {
   prepareStorageMutation,
   type StorageMetadataOperation,
@@ -84,18 +84,22 @@ it.each(["unrelated", "destination", "root"])(
         },
         {
           client: {
-            $transaction: <T>(
-              callback: (tx: Prisma.TransactionClient) => Promise<T>,
-            ) =>
-              db.$transaction(async (tx) => {
-                const result = await callback(tx);
-                const [stat] = await tx.$queryRaw<
-                  { reads: bigint }[]
-                >`SELECT seq_tup_read + idx_tup_fetch AS reads FROM pg_stat_xact_user_tables WHERE relid='"File"'::regclass`;
-                expect(Number(stat.reads)).toBe(0);
-                return result;
-              }),
-          },
+            transaction: () => ({
+              execute: <T>(callback: (tx: Db) => Promise<T>) =>
+                getDb()
+                  .transaction()
+                  .execute(async (tx) => {
+                    const result = await callback(tx);
+                    const { rows } = await sql<{
+                      reads: bigint;
+                    }>`SELECT seq_tup_read + idx_tup_fetch AS reads FROM pg_stat_xact_user_tables WHERE relid='"File"'::regclass`.execute(
+                      tx,
+                    );
+                    expect(Number(rows[0]!.reads)).toBe(0);
+                    return result;
+                  }),
+            }),
+          } as unknown as Db,
         },
       );
     } finally {
