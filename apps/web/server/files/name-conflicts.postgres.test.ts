@@ -5,7 +5,7 @@ import { createPrismaFilesRepository } from "./repository";
 
 it("finds exact active names within the owner and destination, honoring exclusions", async () => {
   const db = getPrisma();
-  const repo = createPrismaFilesRepository(undefined, async () => false);
+  const repo = createPrismaFilesRepository(async () => false);
   const createOwner = () =>
     db.user.create({
       data: {
@@ -120,10 +120,7 @@ it("ignores letter case when the storage disk does", async () => {
     data: { ownerUserId: owner.id, parentId: root.id, name: "Trips" },
   });
   const find = (ignoreCase: boolean, name: string, exclusions = {}) =>
-    createPrismaFilesRepository(
-      undefined,
-      async () => ignoreCase,
-    ).findActiveNameConflict({
+    createPrismaFilesRepository(async () => ignoreCase).findActiveNameConflict({
       ownerUserId: owner.id,
       parentId: root.id,
       name,

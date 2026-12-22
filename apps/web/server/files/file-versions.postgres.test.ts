@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { getPrisma } from "@staaash/db/client";
+import { getPrisma, getDb } from "@staaash/db/client";
 import { MAX_FILE_VERSIONS_PER_FILE } from "@staaash/db/file-versions";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import {
@@ -171,7 +171,7 @@ it("restores a version and keeps the current content as a version", async () => 
   await replace(owner, "plan.txt", "final!");
   const [old] = await db.fileVersion.findMany({ where: { fileId: file.id } });
   const usage = await usageOf(owner.id);
-  const cursor = await currentStorageChangeCursor(db);
+  const cursor = await currentStorageChangeCursor(getDb());
   const current = await db.file.findUniqueOrThrow({ where: { id: file.id } });
 
   await expect(
@@ -204,7 +204,7 @@ it("restores a version and keeps the current content as a version", async () => 
   expect(await exists(old!.storageKey)).toBe(false);
   expect(await usageOf(owner.id)).toBe(usage);
 
-  const { changes } = await readStorageChanges(db, {
+  const { changes } = await readStorageChanges(getDb(), {
     ownerUserId: owner.id,
     after: cursor,
     limit: 10,

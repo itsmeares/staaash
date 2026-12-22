@@ -12,9 +12,6 @@ const globalForPrisma = globalThis as typeof globalThis & {
     prisma: {
       $disconnect(): Promise<void>;
     };
-    storagePrisma: {
-      $disconnect(): Promise<void>;
-    };
   };
 };
 
@@ -37,7 +34,6 @@ const clearGlobalPrisma = async () => {
     return;
   }
 
-  await globalForPrisma.__staaashDatabase.storagePrisma.$disconnect();
   await globalForPrisma.__staaashDatabase.uploadPool.end();
   await globalForPrisma.__staaashDatabase.prisma.$disconnect();
   delete globalForPrisma.__staaashDatabase;
@@ -84,7 +80,6 @@ describe("getPrisma", () => {
       getPostgresPool,
       getPrisma,
       getStorageDb,
-      getStoragePrisma,
       getUploadPostgresPool,
     } = await loadClientModule();
     const first = getPrisma();
@@ -94,12 +89,9 @@ describe("getPrisma", () => {
     expect(getPostgresPool()).toBe(getPostgresPool());
     expect(getUploadPostgresPool()).toBe(getUploadPostgresPool());
     expect(getUploadPostgresPool()).not.toBe(getPostgresPool());
-    expect(getStoragePrisma()).toBe(getStoragePrisma());
-    expect(getStoragePrisma()).not.toBe(first);
     expect(getDb()).toBe(getDb());
     expect(getStorageDb()).not.toBe(getDb());
 
-    await getStoragePrisma().$disconnect();
     await getUploadPostgresPool().end();
     await first.$disconnect();
   });
@@ -108,19 +100,14 @@ describe("getPrisma", () => {
     process.env.DATABASE_URL = dummyDatabaseUrl;
     process.env.NODE_ENV = "production";
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const {
-      getPostgresPool,
-      getPrisma,
-      getStoragePrisma,
-      getUploadPostgresPool,
-    } = await loadClientModule();
+    const { getPostgresPool, getPrisma, getUploadPostgresPool } =
+      await loadClientModule();
     const closed = new Error(
       "terminating connection due to administrator command",
     );
     expect(() => getUploadPostgresPool().emit("error", closed)).not.toThrow();
     expect(() => getPostgresPool().emit("error", closed)).not.toThrow();
     warn.mockRestore();
-    await getStoragePrisma().$disconnect();
     await getUploadPostgresPool().end();
     await getPrisma().$disconnect();
   });
@@ -139,9 +126,7 @@ describe("getPrisma", () => {
     expect(second).toBe(first);
     expect(secondModule.getPostgresPool()).toBe(firstPool);
     expect(secondModule.getUploadPostgresPool()).toBe(firstUploadPool);
-    expect(secondModule.getStoragePrisma()).toBe(
-      firstModule.getStoragePrisma(),
-    );
+    expect(secondModule.getStorageDb()).toBe(firstModule.getStorageDb());
 
     await first.$disconnect();
   });

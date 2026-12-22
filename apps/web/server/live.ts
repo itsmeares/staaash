@@ -3,7 +3,7 @@ import type { WSEvents } from "hono/ws";
 import { UPDATE_STATE_CHANGED_CHANNEL } from "@staaash/db/instance";
 import { BACKGROUND_JOB_STATE_CHANGED_CHANNEL } from "@staaash/db/jobs";
 import { listenForNotifications } from "@staaash/db/notifications";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import {
   currentStorageChangeCursor,
   STORAGE_CHANGES_CHANNEL,
@@ -184,7 +184,7 @@ export function liveSocket({
         // it was down sent no notice, and the page compares positions.
         onListening: () => {
           feed?.refresh();
-          void currentStorageChangeCursor(getPrisma())
+          void currentStorageChangeCursor(getDb())
             .then((latestSeq) => send("changes", String(latestSeq)))
             .catch(() => ws.close(1011, "Try again"));
         },

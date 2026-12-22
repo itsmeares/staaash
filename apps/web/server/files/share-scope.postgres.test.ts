@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getPrisma, getDb } from "@staaash/db/client";
 import { readFolderSubtreeIds } from "@staaash/db/folder-tree";
 import { createPrismaFilesRepository } from "./repository";
 
@@ -72,7 +72,7 @@ it("scopes ancestry and archives to the owner, stops cycles, and excludes delete
     new Set(
       (
         await readFolderSubtreeIds(
-          db,
+          getDb(),
           owner.id,
           [shared.id, deleted.id, foreign.id],
           {

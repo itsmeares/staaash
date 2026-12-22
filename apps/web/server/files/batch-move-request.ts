@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { readFolderSubtreeIds } from "@staaash/db/folder-tree";
 import type { StorageMutationEntityInput } from "@staaash/db/storage-mutations";
 
@@ -24,7 +24,7 @@ export const batchMoveRequestSchema = z.object({
   source: z.enum(["direct", "paste"]).default("direct"),
 });
 
-export type BatchMoveRequest = z.infer<typeof batchMoveRequestSchema>;
+type BatchMoveRequest = z.infer<typeof batchMoveRequestSchema>;
 
 // Folder moves also guard every descendant so nested reads wait for completion.
 // fallow-ignore-next-line complexity
@@ -39,38 +39,26 @@ const buildMoveGuardEntities = async (
     .filter((item) => item.kind === "folder")
     .map((item) => item.id);
   const subtree = folderIds.length
-    ? await readFolderSubtreeIds(getPrisma(), ownerUserId, folderIds, {
+    ? await readFolderSubtreeIds(getDb(), ownerUserId, folderIds, {
         includeDeletedRoots: true,
       })
     : [];
   const guardedFolderIds = subtree.map(({ id }) => id);
-  const [folders, destination] = await Promise.all([
-    guardedFolderIds.length > 0
-      ? getPrisma().folder.findMany({
-          where: { ownerUserId, id: { in: guardedFolderIds } },
-          select: {
-            id: true,
-            storageRevision: true,
-          },
-        })
-      : Promise.resolve([]),
-    getPrisma().folder.findFirst({
-      where: { id: request.destinationFolderId, ownerUserId },
-      select: { id: true, storageRevision: true },
-    }),
-  ]);
-  const files = await getPrisma().file.findMany({
-    where: {
-      ownerUserId,
-      OR: [
-        ...(fileIds.length > 0 ? [{ id: { in: fileIds } }] : []),
-        ...(guardedFolderIds.length > 0
-          ? [{ folderId: { in: guardedFolderIds } }]
-          : []),
-      ],
-    },
-    select: { id: true, storageRevision: true },
-  });
+  const db = getDb();
+  const folders = await db
+    .selectFrom("Folder")
+    .select(["id", "storageRevision"])
+    .where("ownerUserId", "=", ownerUserId)
+    .where("id", "in", [...guardedFolderIds, request.destinationFolderId])
+    .execute();
+  const files = await db
+    .selectFrom("File")
+    .select(["id", "storageRevision"])
+    .where("ownerUserId", "=", ownerUserId)
+    .where((eb) =>
+      eb.or([eb("id", "in", fileIds), eb("folderId", "in", guardedFolderIds)]),
+    )
+    .execute();
   const entities = new Map<string, StorageMutationEntityInput>();
   const add = (
     entityType: "file" | "folder",
@@ -85,7 +73,6 @@ const buildMoveGuardEntities = async (
   };
   for (const file of files) add("file", file);
   for (const folder of folders) add("folder", folder);
-  if (destination) add("folder", destination);
   return [...entities.values()];
 };
 
@@ -102,23 +89,39 @@ const assertLockedMoveAllowed = async (
   if (lockedOpen) return;
   const idsOf = (kind: "file" | "folder") =>
     request.items.filter((item) => item.kind === kind).map((item) => item.id);
-  const [destination, lockedFiles, lockedFolders] = await Promise.all([
-    getPrisma().folder.findFirst({
-      where: { id: request.destinationFolderId, ownerUserId },
-      select: { locked: true, isLockedRoot: true },
-    }),
-    getPrisma().file.count({
-      where: {
-        ownerUserId,
-        id: { in: idsOf("file") },
-        OR: [{ folder: { locked: true } }, { trashEntry: { locked: true } }],
-      },
-    }),
-    getPrisma().folder.count({
-      where: { ownerUserId, id: { in: idsOf("folder") }, locked: true },
-    }),
+  const db = getDb();
+  const [destination, lockedFile, lockedFolder] = await Promise.all([
+    db
+      .selectFrom("Folder")
+      .select(["locked", "isLockedRoot"])
+      .where("id", "=", request.destinationFolderId)
+      .where("ownerUserId", "=", ownerUserId)
+      .executeTakeFirst(),
+    db
+      .selectFrom("File")
+      .leftJoin("Folder", "Folder.id", "File.folderId")
+      .leftJoin("TrashEntry", "TrashEntry.id", "File.trashEntryId")
+      .select("File.id")
+      .where("File.ownerUserId", "=", ownerUserId)
+      .where("File.id", "in", idsOf("file"))
+      .where((eb) =>
+        eb.or([
+          eb("Folder.locked", "=", true),
+          eb("TrashEntry.locked", "=", true),
+        ]),
+      )
+      .limit(1)
+      .executeTakeFirst(),
+    db
+      .selectFrom("Folder")
+      .select("id")
+      .where("ownerUserId", "=", ownerUserId)
+      .where("id", "in", idsOf("folder"))
+      .where("locked", "=", true)
+      .limit(1)
+      .executeTakeFirst(),
   ]);
-  if (lockedFiles > 0 || lockedFolders > 0) throw new FilesError("LOCKED");
+  if (lockedFile || lockedFolder) throw new FilesError("LOCKED");
   if (destination?.locked && !(destination.isLockedRoot && browser)) {
     throw new FilesError("LOCKED");
   }

@@ -1,4 +1,5 @@
 import os from "node:os";
+import { makeJob } from "../job.test-helper.js";
 import path from "node:path";
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 
@@ -46,21 +47,10 @@ describe("restore reconciliation worker handler", () => {
     const filesRoot = createTempFilesRoot();
     await expect(
       handleRestoreReconciliation(
-        {
+        makeJob({
           id: "blocked",
           kind: "restore.reconcile",
-          status: "running",
-          payloadJson: {},
-          dedupeKey: null,
-          runAt: new Date(),
-          lockedAt: null,
-          lockedBy: null,
-          attemptCount: 1,
-          maxAttempts: 5,
-          lastError: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
+        }),
         {
           filesRoot,
           tmpRoot: path.join(filesRoot, "tmp"),
@@ -322,23 +312,14 @@ describe("restore reconciliation worker handler", () => {
     );
 
     await handleRestoreReconciliation(
-      {
+      makeJob({
         id: "job-1",
         kind: "restore.reconcile",
-        status: "running",
         payloadJson: {
           triggeredByUserId: "owner-1",
         },
         dedupeKey: "restore.reconcile.manual",
-        runAt: new Date(),
-        lockedAt: null,
-        lockedBy: null,
-        attemptCount: 1,
-        maxAttempts: 5,
-        lastError: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
+      }),
       {
         filesRoot,
         tmpRoot: path.join(filesRoot, "tmp"),
@@ -419,21 +400,11 @@ describe("restore reconciliation worker handler", () => {
     );
 
     await handleRestoreReconciliation(
-      {
+      makeJob({
         id: "job-2",
         kind: "restore.reconcile",
-        status: "running",
-        payloadJson: {},
         dedupeKey: "restore.reconcile.manual",
-        runAt: new Date(),
-        lockedAt: null,
-        lockedBy: null,
-        attemptCount: 1,
-        maxAttempts: 5,
-        lastError: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
+      }),
       {
         filesRoot,
         tmpRoot: path.join(filesRoot, "tmp"),
@@ -516,21 +487,11 @@ describe("restore reconciliation worker handler", () => {
     );
 
     await handleRestoreReconciliation(
-      {
+      makeJob({
         id: "job-unresolved",
         kind: "restore.reconcile",
-        status: "running",
-        payloadJson: {},
         dedupeKey: "restore.reconcile.manual",
-        runAt: new Date(),
-        lockedAt: null,
-        lockedBy: null,
-        attemptCount: 1,
-        maxAttempts: 5,
-        lastError: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
+      }),
       {
         filesRoot,
         tmpRoot: path.join(filesRoot, "tmp"),
@@ -563,21 +524,12 @@ describe("restore reconciliation worker handler", () => {
   });
 
   describe("changes while the check runs", () => {
-    const job = (id: string): BackgroundJobRecord => ({
-      id,
-      kind: "restore.reconcile",
-      status: "running",
-      payloadJson: {},
-      dedupeKey: "restore.reconcile.manual",
-      runAt: new Date(),
-      lockedAt: null,
-      lockedBy: null,
-      attemptCount: 1,
-      maxAttempts: 5,
-      lastError: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+    const job = (id: string): BackgroundJobRecord =>
+      makeJob({
+        id,
+        kind: "restore.reconcile",
+        dedupeKey: "restore.reconcile.manual",
+      });
     const paths = (filesRoot: string) => ({
       filesRoot,
       tmpRoot: path.join(filesRoot, "tmp"),
@@ -775,21 +727,11 @@ describe("restore reconciliation worker handler", () => {
     const updateMany = vi.fn(async () => ({ count: 0 }));
 
     await handleRestoreReconciliation(
-      {
+      makeJob({
         id: "job-live-files",
         kind: "restore.reconcile",
-        status: "running",
-        payloadJson: {},
         dedupeKey: "restore.reconcile.manual",
-        runAt: new Date(),
-        lockedAt: null,
-        lockedBy: null,
-        attemptCount: 1,
-        maxAttempts: 5,
-        lastError: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
+      }),
       {
         filesRoot,
         tmpRoot: path.join(filesRoot, "tmp"),

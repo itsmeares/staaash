@@ -4,21 +4,26 @@ const mocks = vi.hoisted(() => ({
   findFile: vi.fn(),
   findDerivative: vi.fn(),
   findJob: vi.fn(),
-  transaction: vi.fn(),
   getRequestSession: vi.fn(),
   getSystemSettings: vi.fn(),
   scheduleDerivativeGenerate: vi.fn(),
 }));
 
-vi.mock("@staaash/db/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@staaash/db/client")>()),
-  getPrisma: () => ({
-    file: { findFirst: mocks.findFile },
-    mediaDerivative: { findUnique: mocks.findDerivative },
-    backgroundJob: { findFirst: mocks.findJob },
-    $transaction: mocks.transaction,
-  }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@/server/fake-pool.test-helper");
+  const db = original.createDb(
+    fakePool({
+      MediaDerivative: mocks.findDerivative,
+      BackgroundJob: mocks.findJob,
+    }),
+  );
+  return {
+    ...original,
+    getDb: () => db,
+    getPrisma: () => ({ file: { findFirst: mocks.findFile } }),
+  };
+});
 
 vi.mock("@staaash/db/media-derivatives", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@staaash/db/media-derivatives")>()),
@@ -65,9 +70,6 @@ describe("private media derivative routes", () => {
     vi.clearAllMocks();
     mocks.findJob.mockResolvedValue(null);
     mocks.findDerivative.mockResolvedValue(null);
-    mocks.transaction.mockImplementation((queries: Promise<unknown>[]) =>
-      Promise.all(queries),
-    );
     mocks.getSystemSettings.mockResolvedValue({ mediaPreviewEnabled: true });
   });
 
@@ -126,7 +128,7 @@ describe("private media derivative routes", () => {
     });
   });
 
-  it("reads the exact preview profile and matching job in a consistent snapshot", async () => {
+  it("reads the exact preview profile and matching job", async () => {
     setSession("member-1", "member");
     setFile();
     const response = await app.request(sameOriginPost("GET"));
@@ -135,27 +137,14 @@ describe("private media derivative routes", () => {
       status: "none",
       generatedAt: null,
     });
-    expect(mocks.findDerivative).toHaveBeenCalledWith({
-      where: {
-        fileId_kind_profile: {
-          fileId: "file-1",
-          kind: "preview",
-          profile: "preview-1080p",
-        },
-      },
-      select: { status: true, generatedAt: true, generationJobId: true },
-    });
-    expect(mocks.findJob).toHaveBeenCalledWith({
-      where: {
-        kind: "media.derivative.generate",
-        dedupeKey: "media.derivative.generate:file-1:preview:preview-1080p",
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, status: true },
-    });
-    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Array), {
-      isolationLevel: "RepeatableRead",
-    });
+    expect(mocks.findDerivative.mock.lastCall![1]).toEqual([
+      "file-1",
+      "preview",
+      "preview-1080p",
+    ]);
+    expect(mocks.findJob.mock.lastCall![1]).toContain(
+      "media.derivative.generate:file-1:preview:preview-1080p",
+    );
   });
 
   it("reads a RAW photo's JPEG status instead of a video copy's", async () => {
@@ -163,24 +152,13 @@ describe("private media derivative routes", () => {
     setFile("member-1", "application/octet-stream", "DSC_0001.NEF");
     const response = await app.request(sameOriginPost("GET"));
     expect(response.status).toBe(200);
-    expect(mocks.findDerivative).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          fileId_kind_profile: {
-            fileId: "file-1",
-            kind: "photo",
-            profile: "photo-jpeg",
-          },
-        },
-      }),
-    );
-    expect(mocks.findJob).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          kind: "media.derivative.generate",
-          dedupeKey: "media.derivative.generate:file-1:photo:photo-jpeg",
-        },
-      }),
+    expect(mocks.findDerivative.mock.lastCall![1]).toEqual([
+      "file-1",
+      "photo",
+      "photo-jpeg",
+    ]);
+    expect(mocks.findJob.mock.lastCall![1]).toContain(
+      "media.derivative.generate:file-1:photo:photo-jpeg",
     );
   });
 

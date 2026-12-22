@@ -6,7 +6,8 @@ import { beforeAll, describe, expect, inject, it } from "vite-plus/test";
 import {
   getPostgresPool,
   getPrisma,
-  getStoragePrisma,
+  getStorageDb,
+  sql,
 } from "@staaash/db/client";
 import {
   prepareStorageMutation,
@@ -334,7 +335,6 @@ describe("storage admission on real PostgreSQL", () => {
   });
 
   it("does not run work refused by a full storage pool and recovers the connection", async () => {
-    const storage = getStoragePrisma();
     let entered = 0;
     let markReady!: () => void;
     let release!: () => void;
@@ -345,11 +345,12 @@ describe("storage admission on real PostgreSQL", () => {
       release = resolve;
     });
     const holders = Array.from({ length: 3 }, () =>
-      storage.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT 1`;
-        if (++entered === 3) markReady();
-        await held;
-      }),
+      getStorageDb()
+        .transaction()
+        .execute(async () => {
+          if (++entered === 3) markReady();
+          await held;
+        }),
     );
     let callbackRan = false;
     try {
@@ -368,8 +369,10 @@ describe("storage admission on real PostgreSQL", () => {
       await Promise.all(holders);
     }
     await expect(
-      runStorageTransaction((tx) => tx.user.count()),
-    ).resolves.toBeGreaterThanOrEqual(0);
+      runStorageTransaction((tx) =>
+        tx.selectFrom("User").select("id").execute(),
+      ),
+    ).resolves.toBeInstanceOf(Array);
   });
 
   it("admits storage work while page reads occupy every general connection", async () => {
@@ -380,8 +383,10 @@ describe("storage admission on real PostgreSQL", () => {
         occupied.push(await pool.connect());
       }
       await expect(
-        runStorageTransaction((tx) => tx.user.count()),
-      ).resolves.toBeGreaterThanOrEqual(0);
+        runStorageTransaction((tx) =>
+          tx.selectFrom("User").select("id").execute(),
+        ),
+      ).resolves.toBeInstanceOf(Array);
     } finally {
       for (const connection of occupied) connection.release();
     }
@@ -544,32 +549,25 @@ describe("storage admission on real PostgreSQL", () => {
     },
     10000,
   );
-  it("rechecks transaction state between parent and children when the client expires first", async () => {
+  it("saves nothing when the connection ends between the change and its steps", async () => {
     const { owner } = await createOwner();
     const plan = input(owner.id);
     await db.$executeRawUnsafe(
-      "CREATE FUNCTION admission_delay() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$",
+      "CREATE FUNCTION end_connection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NEW; END $$",
     );
     await db.$executeRawUnsafe(
-      'CREATE TRIGGER admission_delay BEFORE INSERT ON "StorageMutation" FOR EACH ROW EXECUTE FUNCTION admission_delay()',
+      'CREATE TRIGGER end_connection BEFORE INSERT ON "StorageMutation" FOR EACH ROW EXECUTE FUNCTION end_connection()',
     );
-    const client = {
-      $transaction: <T>(
-        callback: (
-          tx: import("@staaash/db/client").Prisma.TransactionClient,
-        ) => Promise<T>,
-      ) => db.$transaction(callback, { timeout: 200 }),
-    };
     try {
-      await expect(
-        prepareStorageMutation(plan, { client }),
-      ).rejects.toBeInstanceOf(StorageTransactionUnavailableError);
+      await expect(prepareStorageMutation(plan)).rejects.toBeInstanceOf(
+        StorageTransactionUnavailableError,
+      );
       expect(await rowCounts(plan.id)).toEqual([0, 0, 0, 0]);
     } finally {
       await db.$executeRawUnsafe(
-        'DROP TRIGGER admission_delay ON "StorageMutation"',
+        'DROP TRIGGER end_connection ON "StorageMutation"',
       );
-      await db.$executeRawUnsafe("DROP FUNCTION admission_delay()");
+      await db.$executeRawUnsafe("DROP FUNCTION end_connection()");
     }
   }, 5000);
   it("gives admitted metadata work its own transaction budget", async () => {
@@ -589,11 +587,13 @@ describe("storage admission on real PostgreSQL", () => {
       leaseToken: claimed!.leaseToken,
       callback: async (tx) => {
         // Longer than the admission window, within the transaction work budget.
-        await tx.$queryRaw`SELECT pg_sleep(3.2)::text`;
-        return tx.folder.update({
-          where: { id: folder.id },
-          data: { name: "Renamed" },
-        });
+        await sql`SELECT pg_sleep(3.2)::text`.execute(tx);
+        return tx
+          .updateTable("Folder")
+          .set({ name: "Renamed" })
+          .where("id", "=", folder.id)
+          .returning(["id", "name"])
+          .executeTakeFirstOrThrow();
       },
       resultJson: (updated) => ({ folderId: updated.id }),
     });
@@ -704,8 +704,8 @@ describe("storage admission on real PostgreSQL", () => {
     await expect(
       runStorageTransaction(
         async (tx) => {
-          await tx.$queryRaw`SELECT pg_sleep(2.6)::text`;
-          await tx.$queryRaw`SELECT pg_sleep(2.6)::text`;
+          await sql`SELECT pg_sleep(2.6)::text`.execute(tx);
+          await sql`SELECT pg_sleep(2.6)::text`.execute(tx);
         },
         { deadline: Date.now() + 1200 },
       ),
@@ -716,8 +716,8 @@ describe("storage admission on real PostgreSQL", () => {
     await expect(
       runStorageTransaction(
         async (tx) => {
-          await tx.$queryRaw`SELECT pg_sleep(1)::text`;
-          return tx.user.count();
+          await sql`SELECT pg_sleep(1)::text`.execute(tx);
+          return (await tx.selectFrom("User").select("id").execute()).length;
         },
         { deadline: Date.now() + 700 },
       ),
@@ -725,31 +725,27 @@ describe("storage admission on real PostgreSQL", () => {
   }, 5000);
   it("classifies a session ending between statements before the client expires", async () => {
     const { folder } = await createOwner();
-    // Separate the deadlines to reliably exercise pg's unqueryable-client guard.
-    const client = {
-      $transaction: <T>(
-        callback: (
-          tx: import("@staaash/db/client").Prisma.TransactionClient,
-        ) => Promise<T>,
-      ) => db.$transaction(callback, { timeout: 10000 }),
-    };
     let dependentWriteReached = false;
     let failure: unknown;
     try {
       await runStorageTransaction(
         async (tx) => {
-          await tx.folder.update({
-            where: { id: folder.id },
-            data: { name: "Uncommitted" },
-          });
+          await tx
+            .updateTable("Folder")
+            .set({ name: "Uncommitted" })
+            .where("id", "=", folder.id)
+            .returning(["id", "name"])
+            .executeTakeFirstOrThrow();
           await new Promise((resolve) => setTimeout(resolve, 5100));
-          await tx.folder.update({
-            where: { id: folder.id },
-            data: { name: "Must not commit" },
-          });
+          await tx
+            .updateTable("Folder")
+            .set({ name: "Must not commit" })
+            .where("id", "=", folder.id)
+            .returning(["id", "name"])
+            .executeTakeFirstOrThrow();
           dependentWriteReached = true;
         },
-        { deadline: Date.now() + 1500, client },
+        { deadline: Date.now() + 1500 },
       );
     } catch (error) {
       failure = error;
@@ -766,10 +762,12 @@ describe("storage admission on real PostgreSQL", () => {
     });
     await expect(
       runStorageTransaction((tx) =>
-        tx.folder.update({
-          where: { id: folder.id },
-          data: { name: "Next transaction works" },
-        }),
+        tx
+          .updateTable("Folder")
+          .set({ name: "Next transaction works" })
+          .where("id", "=", folder.id)
+          .returning(["id", "name"])
+          .executeTakeFirstOrThrow(),
       ),
     ).resolves.toMatchObject({ name: "Next transaction works" });
   }, 10000);

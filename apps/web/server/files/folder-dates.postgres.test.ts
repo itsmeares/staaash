@@ -209,6 +209,11 @@ it("moves a renamed or moved folder's own date, but not for a new color", async 
     color: "#112233",
   });
   expect(await fresh()).toEqual([]);
+
+  // The API accepts a request that changes neither.
+  await expect(
+    service.setFolderAppearance({ ...actor, folderId: ids.b }),
+  ).resolves.toMatchObject({ color: "#112233", icon: "Star" });
 });
 
 it("does not move dates on trashed folders", async () => {

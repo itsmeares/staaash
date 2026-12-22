@@ -4,13 +4,16 @@ export { StorageMutationConflictError } from "./storage-mutation-conflict";
 // fallow-ignore-file code-duplication
 import { createHash, randomUUID } from "node:crypto";
 
+import type { ExpressionBuilder, Selectable } from "kysely";
+
 import { STORAGE_FULL_MESSAGE } from "@staaash/config";
 import {
   hideLockedPaths,
   LOCKED_FOLDER_NAME,
 } from "@staaash/config/file-names";
 
-import { Prisma, getPrisma } from "./client";
+import { type Db, getDb, type JsonValue, sql, toJson } from "./client";
+import type { DB } from "./generated/database";
 import {
   appendStorageChanges,
   forgetLockedItems,
@@ -179,8 +182,8 @@ export type StorageMutationEntityInput = {
   entityId: string;
   preRevision: number;
   postRevision: number;
-  beforeJson?: Prisma.InputJsonValue | null;
-  afterJson?: Prisma.InputJsonValue | null;
+  beforeJson?: JsonValue | null;
+  afterJson?: JsonValue | null;
 };
 
 type MetadataEntityType =
@@ -248,11 +251,6 @@ export type StorageMetadataOperation =
       };
     }
   | {
-      action: "update_upload_session";
-      entityId: string;
-      data: Record<string, string | number | boolean | null>;
-    }
-  | {
       action: "complete_upload_session";
       entityId: string;
       ownerUserId: string;
@@ -306,8 +304,8 @@ type PrepareStorageMutationInput = {
   ownerUserId: string;
   idempotencyKey?: string | null;
   requestHash?: string | null;
-  intentJson: Prisma.InputJsonValue;
-  initialResultJson?: Prisma.InputJsonValue;
+  intentJson: JsonValue;
+  initialResultJson?: JsonValue;
   resourceKeys?: string[];
   /**
    * Storage keys the mutation reads but does not change. They are locked like
@@ -344,21 +342,66 @@ type PrepareStorageMutationInput = {
    * is a different stop, and its locks are not lent. */
   sharedWithStoppedAt?: Date | null;
   /** Runs in the transaction that marks the change prepared. */
-  onPrepared?: (
-    tx: Prisma.TransactionClient,
-    mutationId: string,
-  ) => Promise<unknown>;
+  onPrepared?: (tx: Db, mutationId: string) => Promise<unknown>;
 };
 
-const mutationInclude = {
-  steps: { orderBy: { ordinal: "asc" as const } },
-  entities: true,
-  resources: true,
-} satisfies Prisma.StorageMutationInclude;
+type StorageMutationRow = Selectable<DB["StorageMutation"]>;
+export type StorageMutationRecord = StorageMutationRow & {
+  steps: Selectable<DB["StorageMutationStep"]>[];
+  entities: Selectable<DB["StorageMutationEntity"]>[];
+  resources: Selectable<DB["StorageMutationResource"]>[];
+};
 
-export type StorageMutationRecord = Prisma.StorageMutationGetPayload<{
-  include: typeof mutationInclude;
-}>;
+const withParts = async (
+  db: Db,
+  mutations: StorageMutationRow[],
+): Promise<StorageMutationRecord[]> => {
+  if (!mutations.length) return [];
+  const ids = mutations.map((mutation) => mutation.id);
+  const steps = await db
+    .selectFrom("StorageMutationStep")
+    .selectAll()
+    .where("mutationId", "in", ids)
+    .orderBy("ordinal")
+    .execute();
+  const entities = await db
+    .selectFrom("StorageMutationEntity")
+    .selectAll()
+    .where("mutationId", "in", ids)
+    .execute();
+  const resources = await db
+    .selectFrom("StorageMutationResource")
+    .selectAll()
+    .where("mutationId", "in", ids)
+    .execute();
+  const own = <T extends { mutationId: string }>(rows: T[], id: string) =>
+    ids.length === 1 ? rows : rows.filter((row) => row.mutationId === id);
+  return mutations.map((mutation) => ({
+    ...mutation,
+    steps: own(steps, mutation.id),
+    entities: own(entities, mutation.id),
+    resources: own(resources, mutation.id),
+  }));
+};
+
+const findMutationBy = async (
+  db: Db,
+  column: "id" | "idempotencyKey",
+  value: string,
+) => {
+  const mutation = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where(column, "=", value)
+    .executeTakeFirst();
+  return mutation ? (await withParts(db, [mutation]))[0]! : null;
+};
+
+const requireMutation = async (db: Db, id: string) => {
+  const mutation = await findMutationBy(db, "id", id);
+  if (!mutation) throw new Error(`Storage mutation ${id} is missing.`);
+  return mutation;
+};
 
 export class StorageMutationFenceError extends Error {
   readonly code = "STORAGE_MUTATION_FENCE_LOST";
@@ -430,29 +473,6 @@ export const storageMutationRejectionFromResult = (resultJson: unknown) => {
   );
 };
 
-const updateMetadataEntity = (
-  tx: Prisma.TransactionClient,
-  entityType: MetadataEntityType,
-  args: object,
-) => {
-  switch (entityType) {
-    case "file":
-      return tx.file.updateMany(args as Prisma.FileUpdateManyArgs);
-    case "folder":
-      return tx.folder.updateMany(args as Prisma.FolderUpdateManyArgs);
-    case "derivative":
-      return tx.mediaDerivative.updateMany(
-        args as Prisma.MediaDerivativeUpdateManyArgs,
-      );
-    case "archive":
-      return tx.zipArchive.updateMany(args as Prisma.ZipArchiveUpdateManyArgs);
-    case "version":
-      return tx.fileVersion.updateMany(
-        args as Prisma.FileVersionUpdateManyArgs,
-      );
-  }
-};
-
 const metadataDateKeys = new Set([
   "deletedAt",
   "storageCheckedAt",
@@ -485,6 +505,10 @@ const metadataTableByType = {
   archive: "ZipArchive",
   version: "FileVersion",
 } as const;
+
+const METADATA_ENTITY_TYPES = Object.keys(
+  metadataTableByType,
+) as MetadataEntityType[];
 
 const metadataColumnByKey: Record<string, string> = {
   name: "name",
@@ -545,7 +569,7 @@ const metadataCastByKey: Record<string, string> = {
 };
 
 const applyBulkMetadataUpdates = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   operations: Array<Extract<StorageMetadataOperation, { action: "update" }>>,
 ) => {
   const entityType = operations[0]?.entityType;
@@ -577,32 +601,30 @@ const applyBulkMetadataUpdates = async (
   const values = operations.map((operation) => {
     const data = parseMetadataData(operation.data);
     return keys.length > 0
-      ? Prisma.sql`(${operation.entityId}::text, ${operation.preRevision}::integer, ${Prisma.join(
+      ? sql`(${operation.entityId}::text, ${operation.preRevision}::integer, ${sql.join(
           keys.map(
-            (key) =>
-              Prisma.sql`${data[key]}::${Prisma.raw(metadataCastByKey[key]!)}`,
+            (key) => sql`${data[key]}::${sql.raw(metadataCastByKey[key]!)}`,
           ),
         )})`
-      : Prisma.sql`(${operation.entityId}::text, ${operation.preRevision}::integer)`;
+      : sql`(${operation.entityId}::text, ${operation.preRevision}::integer)`;
   });
   const assignments = [
-    Prisma.raw(`"storageRevision" = source."preRevision" + 1`),
-    ...columns.map((column) => Prisma.raw(`"${column}" = source."${column}"`)),
+    sql.raw(`"storageRevision" = source."preRevision" + 1`),
+    ...columns.map((column) => sql.raw(`"${column}" = source."${column}"`)),
   ];
   const sourceColumns = [
-    Prisma.raw(`"id"`),
-    Prisma.raw(`"preRevision"`),
-    ...columns.map((column) => Prisma.raw(`"${column}"`)),
+    sql.raw(`"id"`),
+    sql.raw(`"preRevision"`),
+    ...columns.map((column) => sql.raw(`"${column}"`)),
   ];
   const table = metadataTableByType[entityType];
-  const count = await tx.$executeRaw(
-    Prisma.sql`UPDATE ${Prisma.raw(`"${table}"`)} AS target
-      SET ${Prisma.join(assignments)}
-      FROM (VALUES ${Prisma.join(values)}) AS source(${Prisma.join(sourceColumns)})
+  const { numAffectedRows } = await sql`
+    UPDATE ${sql.raw(`"${table}"`)} AS target
+      SET ${sql.join(assignments)}
+      FROM (VALUES ${sql.join(values)}) AS source(${sql.join(sourceColumns)})
       WHERE target."id" = source."id"
-        AND target."storageRevision" = source."preRevision"`,
-  );
-  if (count !== operations.length) {
+        AND target."storageRevision" = source."preRevision"`.execute(tx);
+  if (Number(numAffectedRows) !== operations.length) {
     throw new StorageMutationIntentError(
       `Metadata bulk CAS failed for ${entityType}.`,
     );
@@ -682,16 +704,20 @@ const takeMetadataDeleteBatch = (
 };
 
 const applyBulkMetadataDeletes = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   operations: DeleteMetadataOperation[],
 ) => {
   const table = metadataTableByType[operations[0].entityType];
-  const count = await tx.$executeRaw`
-    DELETE FROM ${Prisma.raw(`"${table}"`)} AS target
+  const count = Number(
+    (
+      await sql`
+    DELETE FROM ${sql.raw(`"${table}"`)} AS target
     USING jsonb_to_recordset(${JSON.stringify(operations)}::jsonb)
       AS source("entityId" text, "preRevision" integer)
     WHERE target.id = source."entityId" AND target."storageRevision" = source."preRevision"
-  `;
+  `.execute(tx)
+    ).numAffectedRows,
+  );
   if (count !== operations.length) {
     throw new StorageMutationIntentError(
       `Metadata delete CAS failed for ${operations[0].entityType}.`,
@@ -707,21 +733,18 @@ const hasEnforcedStorageLimit = (
   limit: bigint | null | undefined,
 ): limit is bigint => typeof limit === "bigint" && limit > 0n;
 
-const lockOwnerStorageLimit = async (
-  tx: Prisma.TransactionClient,
-  ownerUserId: string,
-) => {
-  const users = await tx.$queryRaw<
-    Array<{
+const lockOwnerStorageLimit = async (tx: Db, ownerUserId: string) => {
+  const users = (
+    await sql<{
       storageLimitBytes: bigint | null;
       committedStorageBytes: bigint | null;
-    }>
-  >`
+    }>`
     SELECT "storageLimitBytes", "committedStorageBytes"
       FROM "User"
      WHERE "id" = ${ownerUserId}
      FOR UPDATE NOWAIT
-  `;
+  `.execute(tx)
+  ).rows;
   if (users[0]?.committedStorageBytes === null) {
     throw new StorageMutationIntentError(
       "Committed storage usage requires reconciliation.",
@@ -733,11 +756,9 @@ const lockOwnerStorageLimit = async (
 
 // Committed files, live upload-session reservations, and in-flight direct
 // upload reservations all count against the quota.
-const sumOwnerQuotaUsage = async (
-  tx: Prisma.TransactionClient,
-  ownerUserId: string,
-) => {
-  const [usage] = await tx.$queryRaw<Array<{ bytes: string }>>`
+const sumOwnerQuotaUsage = async (tx: Db, ownerUserId: string) => {
+  const [usage] = (
+    await sql<{ bytes: string }>`
     SELECT (
       (SELECT "committedStorageBytes" FROM "User" WHERE id = ${ownerUserId})
       + COALESCE((SELECT SUM("totalSizeBytes") FROM "UploadSession"
@@ -747,12 +768,13 @@ const sumOwnerQuotaUsage = async (
       + COALESCE((SELECT SUM("reservedBytes") FROM "StorageMutation"
           WHERE "ownerUserId" = ${ownerUserId} AND "reservedBytes" IS NOT NULL), 0)
     )::text AS bytes
-  `;
+  `.execute(tx)
+  ).rows;
   return BigInt(usage.bytes);
 };
 
 const assertOwnerQuotaAvailable = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   ownerUserId: string,
   additionalBytes: bigint,
 ) => {
@@ -766,7 +788,7 @@ const assertOwnerQuotaAvailable = async (
 // Runs inside the metadata commit, after this mutation's own reservation was
 // released, so the check sees the real committed total.
 const applyOwnerQuotaAssertion = (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   operation: Extract<
     StorageMetadataOperation,
     { action: "assert_owner_quota" }
@@ -779,7 +801,7 @@ const applyOwnerQuotaAssertion = (
   );
 
 type MetadataOperationHandler = (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   operation: NonUpdateMetadataOperation,
 ) => Promise<void>;
 
@@ -792,8 +814,9 @@ const metadataOperationHandlers: Record<
       NonUpdateMetadataOperation,
       { action: "create_file_version" }
     >;
-    await tx.fileVersion.create({
-      data: {
+    await tx
+      .insertInto("FileVersion")
+      .values({
         ...operation.data,
         sizeBytes: BigInt(operation.data.sizeBytes),
         clientModifiedAt: operation.data.clientModifiedAt
@@ -801,31 +824,18 @@ const metadataOperationHandlers: Record<
           : null,
         savedAt: new Date(operation.data.savedAt),
         storageRevision: 0,
-      },
-    });
+      })
+      .execute();
   },
   create_folder: async (tx, raw) => {
     const operation = raw as Extract<
       NonUpdateMetadataOperation,
       { action: "create_folder" }
     >;
-    await tx.folder.create({
-      data: { ...operation.data, storageRevision: 0 },
-    });
-  },
-  update_upload_session: async (tx, raw) => {
-    const operation = raw as Extract<
-      NonUpdateMetadataOperation,
-      { action: "update_upload_session" }
-    >;
-    const result = await tx.uploadSession.updateMany({
-      where: { id: operation.entityId },
-      data: parseMetadataData(operation.data),
-    });
-    assertOneMetadataRow(
-      result.count,
-      `Upload session ${operation.entityId} is missing.`,
-    );
+    await tx
+      .insertInto("Folder")
+      .values({ ...operation.data, storageRevision: 0 })
+      .execute();
   },
   complete_upload_session: async (tx, raw) => {
     const operation = raw as Extract<
@@ -833,52 +843,54 @@ const metadataOperationHandlers: Record<
       { action: "complete_upload_session" }
     >;
     const completedAt = new Date(operation.completedAt);
-    const result = await tx.uploadSession.updateMany({
-      where: {
-        id: operation.entityId,
-        ownerUserId: operation.ownerUserId,
-        status: "committing",
-        stagingReleasedAt: null,
-        storageMutationId: operation.storageMutationId,
-      },
-      data: {
+    const result = await tx
+      .updateTable("UploadSession")
+      .set({
         status: "completed",
         terminalAt: completedAt,
         stagingReleasedAt: completedAt,
         committedFileId: operation.committedFileId,
         cleanupLastError: null,
-      },
-    });
+      })
+      .where("id", "=", operation.entityId)
+      .where("ownerUserId", "=", operation.ownerUserId)
+      .where("status", "=", "committing")
+      .where("stagingReleasedAt", "is", null)
+      .where("storageMutationId", "=", operation.storageMutationId)
+      .executeTakeFirst();
     assertOneMetadataRow(
-      result.count,
+      Number(result.numUpdatedRows),
       `Upload session ${operation.entityId} is not committing.`,
     );
-    await tx.uploadChunk.deleteMany({
-      where: { sessionId: operation.entityId },
-    });
+    await tx
+      .deleteFrom("UploadChunk")
+      .where("sessionId", "=", operation.entityId)
+      .execute();
   },
   create_trash_entry: async (tx, raw) => {
     const operation = raw as Extract<
       NonUpdateMetadataOperation,
       { action: "create_trash_entry" }
     >;
-    await tx.trashEntry.create({
-      data: {
+    await tx
+      .insertInto("TrashEntry")
+      .values({
         ...operation.data,
         deletedAt: new Date(operation.data.deletedAt),
-      },
-    });
+      })
+      .execute();
   },
   delete_trash_entry: async (tx, raw) => {
     const operation = raw as Extract<
       NonUpdateMetadataOperation,
       { action: "delete_trash_entry" }
     >;
-    const result = await tx.trashEntry.deleteMany({
-      where: { id: operation.entityId },
-    });
+    const result = await tx
+      .deleteFrom("TrashEntry")
+      .where("id", "=", operation.entityId)
+      .executeTakeFirst();
     assertOneMetadataRow(
-      result.count,
+      Number(result.numDeletedRows),
       `Trash entry ${operation.entityId} is missing.`,
     );
   },
@@ -937,7 +949,7 @@ export const committedChangeFeedEntities = (intentJson: unknown) => {
 };
 
 export const applyStorageMutationIntentMetadata = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   intentJson: unknown,
 ) => applyMetadataOperations(tx, committedOperationsOf(intentJson));
 
@@ -964,7 +976,7 @@ const takeFileCreateBatch = (
 };
 
 const applyMetadataOperations = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   operations: StorageMetadataOperation[],
 ) => {
   for (let operationIndex = 0; operationIndex < operations.length;) {
@@ -983,18 +995,21 @@ const applyMetadataOperations = async (
     }
     if (operation.action === "create_file") {
       const batch = takeFileCreateBatch(operations, operationIndex);
-      await tx.file.createMany({
-        data: batch.map(({ data }) => ({
-          ...data,
-          sizeBytes: BigInt(data.sizeBytes),
-          clientModifiedAt: data.clientModifiedAt
-            ? new Date(data.clientModifiedAt)
-            : null,
-          storageStatus: "available",
-          storageCheckedAt: new Date(),
-          storageRevision: 0,
-        })),
-      });
+      await tx
+        .insertInto("File")
+        .values(
+          batch.map(({ data }) => ({
+            ...data,
+            sizeBytes: BigInt(data.sizeBytes),
+            clientModifiedAt: data.clientModifiedAt
+              ? new Date(data.clientModifiedAt)
+              : null,
+            storageStatus: "available",
+            storageCheckedAt: new Date(),
+            storageRevision: 0,
+          })),
+        )
+        .execute();
       operationIndex += batch.length;
       continue;
     }
@@ -1003,40 +1018,68 @@ const applyMetadataOperations = async (
   }
 };
 
-const validatePreparedEntityRevisions = async (
-  tx: Prisma.TransactionClient,
+const entityIdsOf = (
+  entities: StorageMutationEntityInput[],
+  entityType: StorageMutationEntityInput["entityType"],
+) =>
+  entities
+    .filter((entity) => entity.entityType === entityType)
+    .map((entity) => entity.entityId);
+
+const refuseStoppedEntities = async (
+  tx: Db,
   entities: StorageMutationEntityInput[],
   sharedWithMutationId?: string,
 ) => {
-  if (entities.length === 0) return;
-  const idsFor = (entityType: StorageMutationEntityInput["entityType"]) =>
-    entities
-      .filter((entity) => entity.entityType === entityType)
-      .map((entity) => entity.entityId);
   // One `in` list per type: a pair per entity passes PostgreSQL's bind
   // parameter limit once a move guards tens of thousands of entities.
-  const blocked = await tx.storageMutationEntity.findFirst({
-    where: {
-      OR: [...new Set(entities.map((entity) => entity.entityType))].map(
-        (entityType) => ({ entityType, entityId: { in: idsFor(entityType) } }),
+  const types = [...new Set(entities.map((entity) => entity.entityType))];
+  let stopped = tx
+    .selectFrom("StorageMutationEntity as entity")
+    .innerJoin(
+      "StorageMutation as mutation",
+      "mutation.id",
+      "entity.mutationId",
+    )
+    .select("entity.mutationId")
+    .where("mutation.status", "=", "recovery_required")
+    .where((eb) =>
+      eb.or(
+        types.map((type) =>
+          eb.and([
+            eb("entity.entityType", "=", type),
+            eb("entity.entityId", "in", entityIdsOf(entities, type)),
+          ]),
+        ),
       ),
-      mutation: {
-        status: "recovery_required",
-        ...(sharedWithMutationId ? { id: { not: sharedWithMutationId } } : {}),
-      },
-    },
-    select: { mutationId: true },
-  });
+    );
+  if (sharedWithMutationId)
+    stopped = stopped.where("mutation.id", "!=", sharedWithMutationId);
+  const blocked = await stopped.limit(1).executeTakeFirst();
   if (blocked) {
     throw new StorageMutationConflictError(
       "STORAGE_RECOVERY_REQUIRED",
       blocked.mutationId,
     );
   }
-  const validate = (
-    entityType: StorageMutationEntityInput["entityType"],
-    rows: Array<{ id: string; storageRevision: number }>,
-  ) => {
+};
+
+const validatePreparedEntityRevisions = async (
+  tx: Db,
+  entities: StorageMutationEntityInput[],
+  sharedWithMutationId?: string,
+) => {
+  if (entities.length === 0) return;
+  await refuseStoppedEntities(tx, entities, sharedWithMutationId);
+  for (const entityType of METADATA_ENTITY_TYPES) {
+    const ids = entityIdsOf(entities, entityType);
+    if (!ids.length) continue;
+    // The five tables name these two columns alike.
+    const rows = await tx
+      .selectFrom(metadataTableByType[entityType] as "File")
+      .select(["id", "storageRevision"])
+      .where("id", "in", ids)
+      .execute();
     const revisionById = new Map(
       rows.map((row) => [row.id, row.storageRevision]),
     );
@@ -1050,53 +1093,11 @@ const validatePreparedEntityRevisions = async (
         throw new StorageMutationConflictError("STORAGE_MUTATION_IN_PROGRESS");
       }
     }
-  };
-  const fileIds = idsFor("file");
-  const folderIds = idsFor("folder");
-  const derivativeIds = idsFor("derivative");
-  const archiveIds = idsFor("archive");
-  const versionIds = idsFor("version");
-  const [files, folders, derivatives, archives, versions] = await Promise.all([
-    fileIds.length
-      ? tx.file.findMany({
-          where: { id: { in: fileIds } },
-          select: { id: true, storageRevision: true },
-        })
-      : [],
-    folderIds.length
-      ? tx.folder.findMany({
-          where: { id: { in: folderIds } },
-          select: { id: true, storageRevision: true },
-        })
-      : [],
-    derivativeIds.length
-      ? tx.mediaDerivative.findMany({
-          where: { id: { in: derivativeIds } },
-          select: { id: true, storageRevision: true },
-        })
-      : [],
-    archiveIds.length
-      ? tx.zipArchive.findMany({
-          where: { id: { in: archiveIds } },
-          select: { id: true, storageRevision: true },
-        })
-      : [],
-    versionIds.length
-      ? tx.fileVersion.findMany({
-          where: { id: { in: versionIds } },
-          select: { id: true, storageRevision: true },
-        })
-      : [],
-  ]);
-  validate("file", files);
-  validate("folder", folders);
-  validate("derivative", derivatives);
-  validate("archive", archives);
-  validate("version", versions);
+  }
 };
 
 const validatePreparedFolderGuards = (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   guards: PrepareStorageMutationInput["folderGuards"] = [],
   sharedWithMutationId?: string,
 ) =>
@@ -1125,7 +1126,7 @@ type StorageUpdateOperation = Extract<
 >;
 
 const getPreparedMetadataOperations = (
-  intentJson: Prisma.InputJsonValue,
+  intentJson: JsonValue,
 ): StorageMetadataOperation[] | null => {
   if (
     !intentJson ||
@@ -1145,7 +1146,7 @@ const getPreparedMetadataOperations = (
  * chunk per transaction, and the intent keeps the rest and their count.
  */
 const splitBulkOperations = (
-  intentJson: Prisma.InputJsonValue,
+  intentJson: JsonValue,
   operations: StorageMetadataOperation[],
 ) => {
   if (
@@ -1172,9 +1173,7 @@ const splitBulkOperations = (
   return {
     intentJson: {
       ...intent,
-      metadataOperations: operations.slice(
-        end,
-      ) as unknown as Prisma.InputJsonValue,
+      metadataOperations: operations.slice(end) as unknown as JsonValue,
       bulkOperationCount: end,
     },
     bulkOperations: operations.slice(0, end),
@@ -1183,17 +1182,18 @@ const splitBulkOperations = (
 
 // A retried chunk whose commit was lost writes the same ordinals again.
 const insertStorageMutationOperations = (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   mutationId: string,
   firstOrdinal: number,
   operations: StorageMetadataOperation[],
-) => tx.$executeRaw`
+) =>
+  sql`
     INSERT INTO "StorageMutationOperation" ("mutationId", ordinal, operation)
     SELECT ${mutationId}, ${firstOrdinal}::integer + (position - 1)::integer, operation
     FROM jsonb_array_elements(${JSON.stringify(operations)}::jsonb)
       WITH ORDINALITY AS inputs(operation, position)
     ON CONFLICT ("mutationId", ordinal) DO NOTHING
-  `;
+  `.execute(tx);
 
 const assertPreparedOwner = (actual: string, expected: string) => {
   if (actual !== expected) {
@@ -1209,7 +1209,7 @@ const isNamespaceChangingUpdate = (operation: StorageUpdateOperation) =>
   "parentId" in operation.data;
 
 const readUpdatedNamespaces = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   ownerUserId: string,
   operations: StorageMetadataOperation[],
 ) => {
@@ -1223,25 +1223,22 @@ const readUpdatedNamespaces = async (
       .map((operation) => operation.entityId);
   const fileIds = idsFor("file");
   const folderIds = idsFor("folder");
-  const [files, folders] = await Promise.all([
-    fileIds.length
-      ? tx.file.findMany({
-          where: { ownerUserId, id: { in: fileIds } },
-          select: {
-            id: true,
-            folderId: true,
-            originalName: true,
-            deletedAt: true,
-          },
-        })
-      : [],
-    folderIds.length
-      ? tx.folder.findMany({
-          where: { ownerUserId, id: { in: folderIds } },
-          select: { id: true, parentId: true, name: true, deletedAt: true },
-        })
-      : [],
-  ]);
+  const files = fileIds.length
+    ? await tx
+        .selectFrom("File")
+        .select(["id", "folderId", "originalName", "deletedAt"])
+        .where("ownerUserId", "=", ownerUserId)
+        .where("id", "in", fileIds)
+        .execute()
+    : [];
+  const folders = folderIds.length
+    ? await tx
+        .selectFrom("Folder")
+        .select(["id", "parentId", "name", "deletedAt"])
+        .where("ownerUserId", "=", ownerUserId)
+        .where("id", "in", folderIds)
+        .execute()
+    : [];
   return new Map<string, PreparedNamespace>([
     ...files.map(
       (file) =>
@@ -1335,21 +1332,23 @@ const collectPreparedNamespaceOperation = (
 };
 
 const validatePreparedTrashRoots = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   trashStorageRoots: string[],
 ) => {
   if (!trashStorageRoots.length) return;
-  const conflict = await tx.trashEntry.findFirst({
-    where: { storageRootKey: { in: trashStorageRoots } },
-    select: { id: true },
-  });
+  const conflict = await tx
+    .selectFrom("TrashEntry")
+    .select("id")
+    .where("storageRootKey", "in", trashStorageRoots)
+    .limit(1)
+    .executeTakeFirst();
   if (conflict) {
     throw new StorageMutationConflictError("STORAGE_MUTATION_IN_PROGRESS");
   }
 };
 
 const validatePreparedTargets = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   ownerUserId: string,
   targets: NamespaceTarget[],
   planned: Set<string>,
@@ -1371,10 +1370,11 @@ const validatePreparedTargets = async (
   ];
   const sameName = (column: string) =>
     namesIgnoreCase
-      ? Prisma.sql`lower(upper(${Prisma.raw(column)})) = lower(upper(target.name))`
-      : Prisma.sql`${Prisma.raw(column)} = target.name`;
+      ? sql`lower(upper(${sql.raw(column)})) = lower(upper(target.name))`
+      : sql`${sql.raw(column)} = target.name`;
   // Bind parent IDs before joining names, even when owner statistics are stale.
-  const [conflict] = await tx.$queryRaw<Array<{ exists: boolean }>>`
+  const [conflict] = (
+    await sql<{ exists: boolean }>`
     WITH targets AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(targets)}::jsonb)
         AS target("entityId" text, "parentId" text, name text)
@@ -1402,14 +1402,15 @@ const validatePreparedTargets = async (
         AND folder."ownerUserId" = ${ownerUserId} AND folder."deletedAt" IS NULL
         AND folder.id <> target."entityId"
     )
-  `;
+  `.execute(tx)
+  ).rows;
   if (conflict.exists) {
     throw new StorageMutationConflictError("STORAGE_MUTATION_IN_PROGRESS");
   }
 };
 
 const validatePreparedNamespaces = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   ownerUserId: string,
   operations: StorageMetadataOperation[] | null,
   namesIgnoreCase: boolean,
@@ -1448,25 +1449,13 @@ const validatePreparedNamespaces = async (
 };
 
 const isUniqueViolation = (error: unknown) =>
-  (error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === "P2002") ||
   storageSqlState(error) === "23505";
 
-export const findStorageMutation = async (
-  id: string,
-): Promise<StorageMutationRecord | null> =>
-  getPrisma().storageMutation.findUnique({
-    where: { id },
-    include: mutationInclude,
-  });
+export const findStorageMutation = (id: string) =>
+  findMutationBy(getDb(), "id", id);
 
-export const findStorageMutationByIdempotencyKey = async (
-  idempotencyKey: string,
-): Promise<StorageMutationRecord | null> =>
-  getPrisma().storageMutation.findUnique({
-    where: { idempotencyKey },
-    include: mutationInclude,
-  });
+export const findStorageMutationByIdempotencyKey = (idempotencyKey: string) =>
+  findMutationBy(getDb(), "idempotencyKey", idempotencyKey);
 
 type PrepareStorageMutationResult = {
   mutation: StorageMutationRecord;
@@ -1492,10 +1481,12 @@ const assertMatchingStorageMutationReplay = (
  * for that record: the cleanup deletes it and adds its key in one step.
  */
 export const assertStorageKeysUnused = async (keys: string[]) => {
-  const used = await getPrisma().$queryRaw<unknown[]>`
+  const used = (
+    await sql<unknown>`
     SELECT 1 FROM "StorageUsedKey"
      WHERE key IN (SELECT md5(k)::uuid FROM unnest(${keys}::text[]) AS k)
-     LIMIT 1`;
+     LIMIT 1`.execute(getDb())
+  ).rows;
   if (used.length > 0) {
     throw new StorageMutationConflictError("STORAGE_IDEMPOTENCY_KEY_REUSED");
   }
@@ -1505,10 +1496,9 @@ const findPreparedMutationReplay = async (
   input: PrepareStorageMutationInput,
 ): Promise<PrepareStorageMutationResult | null> => {
   if (!input.idempotencyKey) return null;
-  const existing = await getPrisma().storageMutation.findUnique({
-    where: { idempotencyKey: input.idempotencyKey },
-    include: mutationInclude,
-  });
+  const existing = await findStorageMutationByIdempotencyKey(
+    input.idempotencyKey,
+  );
   if (!existing) {
     await assertStorageKeysUnused([input.idempotencyKey]);
     return null;
@@ -1520,7 +1510,7 @@ const findPreparedMutationReplay = async (
     existing.id,
     new Date(Date.now() - PREPARING_STALE_MS),
   );
-  return discarded.count === 1 ? null : replay;
+  return discarded ? null : replay;
 };
 
 const OWNER_RESOURCE_PREFIX = "owner:";
@@ -1580,7 +1570,7 @@ const resourceKeyAndAncestors = (resourceKey: string) => {
 };
 
 const assertNoOverlappingOwnerResources = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   resourceKeys: string[],
   selfMutationIds: string[] = [],
 ) => {
@@ -1590,17 +1580,20 @@ const assertNoOverlappingOwnerResources = async (
   ).sort();
   // Serialize overlap checks per owner; the unique index only catches equal keys.
   for (const ownerUserId of owners) {
-    const [lock] = await tx.$queryRaw<Array<{ acquired: boolean }>>`
+    const [lock] = (
+      await sql<{ acquired: boolean }>`
       SELECT pg_try_advisory_xact_lock(
         hashtext(${`staaash:storage-owner-resources:${ownerUserId}`})
       ) AS acquired
-    `;
+    `.execute(tx)
+    ).rows;
     if (!lock?.acquired) throw new StorageAdmissionBusyError();
   }
   if (!ownerKeys.length) return;
   // ponytail: scans active resources for descendants; add a prefix index if
   // in-flight mutations per instance ever reach the thousands.
-  const conflicts = await tx.$queryRaw<Array<{ mutationId: string }>>`
+  const conflicts = (
+    await sql<{ mutationId: string }>`
     SELECT "mutationId"
       FROM "StorageMutationResource"
      WHERE "releasedAt" IS NULL
@@ -1616,7 +1609,8 @@ const assertNoOverlappingOwnerResources = async (
              )
        )
      LIMIT 1
-  `;
+  `.execute(tx)
+  ).rows;
   if (conflicts[0]) {
     throw new StorageMutationConflictError(
       "STORAGE_MUTATION_IN_PROGRESS",
@@ -1626,26 +1620,34 @@ const assertNoOverlappingOwnerResources = async (
 };
 
 const acquireStorageMutationResources = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   resourceKeys: string[],
   selfMutationIds: string[] = [],
 ) => {
   if (resourceKeys.length === 0) return;
   const globalRequested = resourceKeys.includes("storage:global-recovery");
   const [lock] = globalRequested
-    ? await tx.$queryRaw<Array<{ acquired: boolean }>>`
-        SELECT pg_try_advisory_xact_lock(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`
-    : await tx.$queryRaw<Array<{ acquired: boolean }>>`
-        SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`;
+    ? (
+        await sql<{ acquired: boolean }>`
+        SELECT pg_try_advisory_xact_lock(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`.execute(
+          tx,
+        )
+      ).rows
+    : (
+        await sql<{ acquired: boolean }>`
+        SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`.execute(
+          tx,
+        )
+      ).rows;
   if (!lock?.acquired) throw new StorageAdmissionBusyError();
-  const conflictingResource = await tx.storageMutationResource.findFirst({
-    where: {
-      releasedAt: null,
-      mutationId: { notIn: selfMutationIds },
-      ...(globalRequested ? {} : { resourceKey: "storage:global-recovery" }),
-    },
-    select: { mutationId: true },
-  });
+  let held = tx
+    .selectFrom("StorageMutationResource")
+    .select("mutationId")
+    .where("releasedAt", "is", null)
+    .where("mutationId", "not in", selfMutationIds);
+  if (!globalRequested)
+    held = held.where("resourceKey", "=", "storage:global-recovery");
+  const conflictingResource = await held.limit(1).executeTakeFirst();
   if (conflictingResource) {
     throw new StorageMutationConflictError(
       "STORAGE_RECOVERY_REQUIRED",
@@ -1657,26 +1659,27 @@ const acquireStorageMutationResources = async (
 
 /** A child mutation counts as the same device's change as its parent. */
 const parentOriginDeviceId = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   parentId: string | null | undefined,
 ) =>
   parentId
     ? ((
-        await tx.storageMutation.findUnique({
-          where: { id: parentId },
-          select: { originDeviceId: true },
-        })
+        await tx
+          .selectFrom("StorageMutation")
+          .select("originDeviceId")
+          .where("id", "=", parentId)
+          .executeTakeFirst()
       )?.originDeviceId ?? null)
     : null;
 
 // JSON extraction preserves JSON null.
 const insertStorageMutationEntities = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   mutationId: string,
   entities: StorageMutationEntityInput[],
 ) => {
   if (entities.length === 0) return;
-  await tx.$executeRaw`
+  await sql`
     INSERT INTO "StorageMutationEntity" (
       id, "mutationId", "entityType", "entityId", "preRevision",
       "postRevision", "beforeJson", "afterJson"
@@ -1685,21 +1688,22 @@ const insertStorageMutationEntities = async (
       entity->>'entityId', (entity->>'preRevision')::integer,
       (entity->>'postRevision')::integer, entity->'beforeJson', entity->'afterJson'
     FROM jsonb_array_elements(${JSON.stringify(entities)}::jsonb) AS inputs(entity)
-  `;
+  `.execute(tx);
 };
 
 // Writes the mutation, its steps, and its locks; entities follow separately.
 // fallow-ignore-next-line complexity
 const createPreparingStorageMutation = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   input: PrepareStorageMutationInput,
   resourceKeys: string[],
 ) => {
   const originDeviceId =
     input.originDeviceId ?? (await parentOriginDeviceId(tx, input.parentId));
   // Await the parent separately so expired transactions cannot send child writes.
-  const created = await tx.storageMutation.create({
-    data: {
+  const created = await tx
+    .insertInto("StorageMutation")
+    .values({
       id: input.id,
       parentId: input.parentId,
       kind: input.kind,
@@ -1707,19 +1711,19 @@ const createPreparingStorageMutation = async (
       ownerUserId: input.ownerUserId,
       idempotencyKey: input.idempotencyKey,
       requestHash: input.requestHash,
-      intentJson: input.intentJson,
-      resultJson: input.initialResultJson,
+      intentJson: toJson(input.intentJson),
+      resultJson: toJson(input.initialResultJson),
       reservedBytes: input.reservedBytes ?? null,
       originDeviceId,
       nextAttemptAt: input.handOffToWorker ? new Date() : null,
-    },
-    select: { id: true },
-  });
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   if (input.steps.length || resourceKeys.length) {
     const steps = JSON.stringify(input.steps, (_key, value) =>
       typeof value === "bigint" ? String(value) : value,
     );
-    await tx.$executeRaw`
+    await sql`
       WITH inserted_steps AS (
         INSERT INTO "StorageMutationStep" (
           id, "mutationId", ordinal, action, "sourceKey", "targetKey",
@@ -1737,48 +1741,48 @@ const createPreparingStorageMutation = async (
       INSERT INTO "StorageMutationResource" (id, "resourceKey", "mutationId", "fenceToken")
       SELECT gen_random_uuid()::text, key, ${created.id}, 0
       FROM unnest(${resourceKeys}::text[]) AS inputs(key)
-    `;
+    `.execute(tx);
   }
   return created;
 };
 
 const finishStorageMutationPreparation = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   input: PrepareStorageMutationInput,
   mutationId: string,
 ) => {
   await linkPreparedUploadSession(tx, input, mutationId);
-  await tx.storageMutation.updateMany({
-    where: { id: mutationId },
-    data: { status: "prepared" },
-  });
+  await tx
+    .updateTable("StorageMutation")
+    .set({ status: "prepared" })
+    .where("id", "=", mutationId)
+    .execute();
   // Delivered on commit, so the worker wakes once the hand-off is visible.
   if (input.handOffToWorker) await notifyStorageMutationReady(tx);
   await input.onPrepared?.(tx, mutationId);
 };
 
-export const notifyStorageMutationReady = async (
-  client: Pick<Prisma.TransactionClient, "$executeRaw"> = getPrisma(),
-) => {
-  await client.$executeRaw`SELECT pg_notify(${STORAGE_MUTATION_READY_CHANNEL}, '')`;
+export const notifyStorageMutationReady = async (client: Db = getDb()) => {
+  await sql`SELECT pg_notify(${STORAGE_MUTATION_READY_CHANNEL}, '')`.execute(
+    client,
+  );
 };
 
 const linkPreparedUploadSession = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   input: PrepareStorageMutationInput,
   mutationId: string,
 ) => {
   if (!input.uploadSessionId) return;
-  const linked = await tx.uploadSession.updateMany({
-    where: {
-      id: input.uploadSessionId,
-      ownerUserId: input.ownerUserId,
-      status: "committing",
-      storageMutationId: null,
-    },
-    data: { storageMutationId: mutationId },
-  });
-  if (linked.count !== 1) {
+  const linked = await tx
+    .updateTable("UploadSession")
+    .set({ storageMutationId: mutationId })
+    .where("id", "=", input.uploadSessionId)
+    .where("ownerUserId", "=", input.ownerUserId)
+    .where("status", "=", "committing")
+    .where("storageMutationId", "is", null)
+    .executeTakeFirst();
+  if (linked.numUpdatedRows !== 1n) {
     throw new StorageMutationIntentError(
       "Resumable upload cannot be linked to durable mutation.",
     );
@@ -1797,29 +1801,35 @@ const ACCOUNT_DELETING_KINDS: ReadonlySet<string> = new Set([
  * until this transaction ends. Starting an account delete takes it, so each
  * change is either seen by the delete's wait or sees the delete.
  */
-export const holdStorageAdmission = (tx: Prisma.TransactionClient) =>
-  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('staaash:storage-mutation-resource-acquisition'))`;
+export const holdStorageAdmission = (tx: Db) =>
+  sql`SELECT pg_advisory_xact_lock(hashtext('staaash:storage-mutation-resource-acquisition'))`.execute(
+    tx,
+  );
 
 const assertOwnerNotDeleting = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   input: PrepareStorageMutationInput,
 ) => {
   if (ACCOUNT_DELETING_KINDS.has(input.kind)) return;
-  const [lock] = await tx.$queryRaw<Array<{ acquired: boolean }>>`
-    SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`;
+  const [lock] = (
+    await sql<{ acquired: boolean }>`
+    SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`.execute(
+      tx,
+    )
+  ).rows;
   if (!lock?.acquired) throw new StorageAdmissionBusyError();
   // A child of a change accepted before the delete may finish it: the delete
   // waits for that parent, so refusing the child would stall both.
-  const [owner] = await tx.$queryRaw<
-    Array<{ deletingAt: Date | null; parentId: string | null }>
-  >`
+  const [owner] = (
+    await sql<{ deletingAt: Date | null; parentId: string | null }>`
     SELECT u."deletingAt", parent.id AS "parentId"
     FROM "User" u
     LEFT JOIN "StorageMutation" parent
       ON parent.id = ${input.parentId ?? null}
       AND parent."ownerUserId" = u.id
       AND parent.status NOT IN ('succeeded', 'aborted')
-    WHERE u.id = ${input.ownerUserId}`;
+    WHERE u.id = ${input.ownerUserId}`.execute(tx)
+  ).rows;
   if (owner?.deletingAt && !owner.parentId) {
     throw new StorageMutationRejectedError("ACCOUNT_DELETING");
   }
@@ -1828,19 +1838,19 @@ const assertOwnerNotDeleting = async (
 // A review keep borrows a stopped change's locks. The row lock keeps that
 // change stopped until the keep is written; after that, a resume waits for it.
 const acquirePreparedResources = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   input: PrepareStorageMutationInput,
   resourceKeys: string[],
 ) => {
   await assertOwnerNotDeleting(tx, input);
   const shared = input.sharedWithMutationId;
   if (shared) {
-    const stopped = await tx.$queryRaw<
-      Array<{ recoveryRequiredAt: Date | null }>
-    >`
+    const stopped = (
+      await sql<{ recoveryRequiredAt: Date | null }>`
       SELECT "recoveryRequiredAt" FROM "StorageMutation"
       WHERE id = ${shared} AND status = 'recovery_required'
-      FOR UPDATE`;
+      FOR UPDATE`.execute(tx)
+    ).rows;
     const stoppedAt = stopped[0]?.recoveryRequiredAt?.getTime() ?? null;
     if (
       stopped.length !== 1 ||
@@ -1860,7 +1870,7 @@ const acquirePreparedResources = async (
 };
 
 const prepareStorageMutationTransaction = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   input: PrepareStorageMutationInput,
   resourceKeys: string[],
   operations: StorageMetadataOperation[] | null,
@@ -1890,19 +1900,20 @@ const prepareStorageMutationTransaction = async (
     input.namesIgnoreCase ?? false,
   );
   await finishStorageMutationPreparation(tx, input, created.id);
-  return tx.storageMutation.findUniqueOrThrow({
-    where: { id: created.id },
-    include: mutationInclude,
-  });
+  return requireMutation(tx, created.id);
 };
 
-const discardPreparingStorageMutation = (
+const discardPreparingStorageMutation = async (
   id: string,
-  updatedBefore = new Date(8.64e15),
-) =>
-  getPrisma().storageMutation.deleteMany({
-    where: { id, status: "preparing", updatedAt: { lt: updatedBefore } },
-  });
+  updatedBefore?: Date,
+) => {
+  let discard = getDb()
+    .deleteFrom("StorageMutation")
+    .where("id", "=", id)
+    .where("status", "=", "preparing");
+  if (updatedBefore) discard = discard.where("updatedAt", "<", updatedBefore);
+  return (await discard.executeTakeFirst()).numDeletedRows === 1n;
+};
 
 /**
  * Removes chunked preparations whose request stopped. Nothing on disk moved
@@ -1910,26 +1921,29 @@ const discardPreparingStorageMutation = (
  * was.
  */
 export const discardStalePreparingStorageMutations = async (now = new Date()) =>
-  (
-    await getPrisma().storageMutation.deleteMany({
-      where: {
-        status: "preparing",
-        updatedAt: { lt: new Date(now.getTime() - PREPARING_STALE_MS) },
-      },
-    })
-  ).count;
+  Number(
+    (
+      await getDb()
+        .deleteFrom("StorageMutation")
+        .where("status", "=", "preparing")
+        .where("updatedAt", "<", new Date(now.getTime() - PREPARING_STALE_MS))
+        .executeTakeFirst()
+    ).numDeletedRows,
+  );
 
 // Each chunk first touches the row; a discarded preparation stops here.
 const runPreparationChunk = <T>(
   mutationId: string,
-  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  work: (tx: Db) => Promise<T>,
 ) =>
   runStorageTransaction(async (tx) => {
-    const touched = await tx.storageMutation.updateMany({
-      where: { id: mutationId, status: "preparing" },
-      data: { updatedAt: new Date() },
-    });
-    if (touched.count !== 1) throw new StorageAdmissionBusyError();
+    const touched = await tx
+      .updateTable("StorageMutation")
+      .set({ updatedAt: new Date() })
+      .where("id", "=", mutationId)
+      .where("status", "=", "preparing")
+      .executeTakeFirst();
+    if (touched.numUpdatedRows !== 1n) throw new StorageAdmissionBusyError();
     return work(tx);
   });
 
@@ -2017,10 +2031,7 @@ const prepareChunkedStorageMutation = async (
   }
   // Read after the commit: every entity of a large mutation does not fit in
   // one transaction's time on a slow server.
-  return getPrisma().storageMutation.findUniqueOrThrow({
-    where: { id: created.id },
-    include: mutationInclude,
-  });
+  return requireMutation(getDb(), created.id);
 };
 
 const resolvePreparationConflict = async (
@@ -2031,13 +2042,13 @@ const resolvePreparationConflict = async (
   if (!isUniqueViolation(error)) throw error;
   const replay = await findPreparedMutationReplay(input);
   if (replay) return replay;
-  const owningResource = await getPrisma().storageMutationResource.findFirst({
-    where: {
-      resourceKey: { in: resourceKeys },
-      releasedAt: null,
-    },
-    select: { mutationId: true },
-  });
+  const owningResource = await getDb()
+    .selectFrom("StorageMutationResource")
+    .select("mutationId")
+    .where("resourceKey", "in", resourceKeys)
+    .where("releasedAt", "is", null)
+    .limit(1)
+    .executeTakeFirst();
   throw new StorageMutationConflictError(
     "STORAGE_MUTATION_IN_PROGRESS",
     owningResource?.mutationId,
@@ -2051,14 +2062,13 @@ const withoutSharedKeys = async (
   sharedWithMutationId: string | undefined,
 ) => {
   if (!sharedWithMutationId) return resourceKeys;
-  const held = await getPrisma().storageMutationResource.findMany({
-    where: {
-      mutationId: sharedWithMutationId,
-      releasedAt: null,
-      resourceKey: { in: resourceKeys },
-    },
-    select: { resourceKey: true },
-  });
+  const held = await getDb()
+    .selectFrom("StorageMutationResource")
+    .select("resourceKey")
+    .where("mutationId", "=", sharedWithMutationId)
+    .where("releasedAt", "is", null)
+    .where("resourceKey", "in", resourceKeys)
+    .execute();
   const heldKeys = new Set(held.map((resource) => resource.resourceKey));
   return resourceKeys.filter((key) => !heldKeys.has(key));
 };
@@ -2111,23 +2121,22 @@ const STORAGE_MUTATION_MAX_CLAIM_FAILURES = 10;
 const STORAGE_MUTATION_CLAIM_GIVE_UP_MS = 5 * 60_000;
 
 const releaseAbortedStorageMutation = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   mutationId: string,
   abortedAt: Date,
 ) => {
-  await tx.storageMutationResource.updateMany({
-    where: { mutationId, releasedAt: null },
-    data: { releasedAt: abortedAt },
-  });
+  await tx
+    .updateTable("StorageMutationResource")
+    .set({ releasedAt: abortedAt })
+    .where("mutationId", "=", mutationId)
+    .where("releasedAt", "is", null)
+    .execute();
   // A resumable commit cannot be retried once aborted; release its quota.
-  await tx.uploadSession.updateMany({
-    where: { storageMutationId: mutationId },
-    data: {
-      status: "failed",
-      terminalAt: abortedAt,
-      storageMutationId: null,
-    },
-  });
+  await tx
+    .updateTable("UploadSession")
+    .set({ status: "failed", terminalAt: abortedAt, storageMutationId: null })
+    .where("storageMutationId", "=", mutationId)
+    .execute();
 };
 
 const abortedStorageMutationData = (
@@ -2138,7 +2147,7 @@ const abortedStorageMutationData = (
   status: "aborted",
   idempotencyKey: null,
   reservedBytes: null,
-  resultJson: { abortedCode: rejection.code },
+  resultJson: toJson({ abortedCode: rejection.code }),
   completedAt: abortedAt,
   leaseOwner: null,
   leaseExpiresAt: null,
@@ -2162,7 +2171,8 @@ export const abortUnstartedStorageMutation = async ({
 }) => {
   try {
     return await runStorageTransaction(async (tx) => {
-      const unstarted = await tx.$queryRaw<Array<{ id: string }>>`
+      const unstarted = (
+        await sql<{ id: string }>`
         SELECT mutation.id FROM "StorageMutation" mutation
          WHERE mutation.id = ${mutationId}
            AND mutation.status = 'prepared'
@@ -2176,16 +2186,21 @@ export const abortUnstartedStorageMutation = async ({
               WHERE child."parentId" = mutation.id
            )
          FOR UPDATE NOWAIT
-      `;
+      `.execute(tx)
+      ).rows;
       if (!unstarted[0]) return false;
-      await tx.storageMutation.update({
-        where: { id: mutationId },
-        data: abortedStorageMutationData(
-          new StorageMutationRejectedError("STORAGE_MUTATION_ABORTED"),
-          error,
-          now,
-        ),
-      });
+      await tx
+        .updateTable("StorageMutation")
+        .set(
+          abortedStorageMutationData(
+            new StorageMutationRejectedError("STORAGE_MUTATION_ABORTED"),
+            error,
+            now,
+          ),
+        )
+        .where("id", "=", mutationId)
+        .returning("id")
+        .executeTakeFirstOrThrow();
       await releaseAbortedStorageMutation(tx, mutationId, now);
       return true;
     });
@@ -2220,21 +2235,21 @@ const recordStorageMutationClaimFailure = async (
   // The wrapper's message is fixed; the cause says what the database did.
   const detail =
     error.cause instanceof Error ? error.cause.message : error.message;
-  const [mutation] = await getPrisma().$queryRaw<
-    Array<{
+  const [mutation] = (
+    await sql<{
       claimFailureCount: number;
       createdAt: Date;
       kind: string;
       parentId: string | null;
-    }>
-  >`
+    }>`
     UPDATE "StorageMutation"
        SET "claimFailureCount" = "claimFailureCount" + 1,
            "lastError" = ${detail.slice(0, 4_000)},
            "updatedAt" = ${now}
      WHERE "id" = ${id} AND "status" = 'prepared' AND "leaseToken" = 0
     RETURNING "claimFailureCount", "createdAt", "kind", "parentId"
-  `;
+  `.execute(getDb())
+  ).rows;
   if (mutation && mayGiveUpUnstarted(mutation, now)) {
     await abortUnstartedStorageMutation({
       mutationId: id,
@@ -2268,11 +2283,11 @@ export const claimStorageMutation = async ({
    * are held, and a rename that finished in between refuses the claim, so a
    * stale path is never what protects the work.
    */
-  resolveResourceKeys?: (client: Prisma.TransactionClient) => Promise<string[]>;
+  resolveResourceKeys?: (client: Db) => Promise<string[]>;
 }): Promise<ClaimedStorageMutation | null> => {
   const leaseExpiresAt = new Date(now.getTime() + leaseMs);
   const uniqueResources = lockKeys(
-    resolveResourceKeys ? await resolveResourceKeys(getPrisma()) : resourceKeys,
+    resolveResourceKeys ? await resolveResourceKeys(getDb()) : resourceKeys,
   );
   let claimed: { id: string; leaseToken: bigint } | null;
 
@@ -2282,14 +2297,14 @@ export const claimStorageMutation = async ({
     claimed = await runStorageTransaction(async (tx) => {
       if (uniqueResources.length > 0) {
         await acquireStorageMutationResources(tx, uniqueResources, [id]);
-        const held = await tx.storageMutationResource.findFirst({
-          where: {
-            resourceKey: { in: uniqueResources },
-            releasedAt: null,
-            mutationId: { not: id },
-          },
-          select: { id: true },
-        });
+        const held = await tx
+          .selectFrom("StorageMutationResource")
+          .select("id")
+          .where("resourceKey", "in", uniqueResources)
+          .where("releasedAt", "is", null)
+          .where("mutationId", "!=", id)
+          .limit(1)
+          .executeTakeFirst();
         if (held) return null;
         if (
           resolveResourceKeys &&
@@ -2300,9 +2315,8 @@ export const claimStorageMutation = async ({
         }
       }
 
-      const rows = await tx.$queryRaw<
-        Array<{ id: string; leaseToken: bigint }>
-      >`
+      const rows = (
+        await sql<{ id: string; leaseToken: bigint }>`
         UPDATE "StorageMutation"
            SET "status" = 'running',
                "leaseOwner" = ${leaseOwner},
@@ -2326,13 +2340,14 @@ export const claimStorageMutation = async ({
              )
            )
         RETURNING "id", "leaseToken"
-      `;
+      `.execute(tx)
+      ).rows;
       const row = rows[0];
       if (!row) return null;
 
       // One statement for every key: a per-key loop ran out of transaction
       // time on moves that lock thousands of keys.
-      await tx.$executeRaw`
+      await sql`
         INSERT INTO "StorageMutationResource" (id, "resourceKey", "mutationId", "fenceToken")
         SELECT gen_random_uuid()::text, requested.key, ${id}, ${row.leaseToken}
           FROM unnest(${uniqueResources}::text[]) AS requested(key)
@@ -2341,11 +2356,13 @@ export const claimStorageMutation = async ({
             WHERE active."resourceKey" = requested.key
               AND active."releasedAt" IS NULL
          )
-      `;
-      await tx.storageMutationResource.updateMany({
-        where: { mutationId: id, releasedAt: null },
-        data: { fenceToken: row.leaseToken },
-      });
+      `.execute(tx);
+      await tx
+        .updateTable("StorageMutationResource")
+        .set({ fenceToken: row.leaseToken })
+        .where("mutationId", "=", id)
+        .where("releasedAt", "is", null)
+        .execute();
       return row;
     });
   } catch (error) {
@@ -2372,14 +2389,15 @@ export const claimStorageMutation = async ({
 };
 
 const assertFence = async (
-  client: Prisma.TransactionClient,
+  client: Db,
   mutationId: string,
   leaseOwner: string,
   leaseToken: bigint,
 ) => {
   // Lock the lease row so a concurrent takeover cannot pass its claim predicate
   // between this fence check and the mutation write in the same transaction.
-  const fenced = await client.$queryRaw<Array<{ id: string }>>`
+  const fenced = (
+    await sql<{ id: string }>`
     SELECT "id"
       FROM "StorageMutation"
      WHERE "id" = ${mutationId}
@@ -2388,7 +2406,8 @@ const assertFence = async (
        AND "leaseExpiresAt" > ${new Date()}
        AND "status" IN ('running', 'metadata_committed', 'finalizing')
      FOR UPDATE NOWAIT
-  `;
+  `.execute(client)
+  ).rows;
   if (!fenced[0]) {
     throw new StorageMutationFenceError();
   }
@@ -2408,7 +2427,7 @@ type StorageMutationFence = {
  */
 const runFencedStorageTransaction = <T>(
   { mutationId, leaseOwner, leaseToken }: StorageMutationFence,
-  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  work: (tx: Db) => Promise<T>,
   {
     ownerUserId,
     client,
@@ -2443,17 +2462,16 @@ export const renewStorageMutationLease = async ({
   now?: Date;
   leaseMs?: number;
 }) => {
-  const result = await getPrisma().storageMutation.updateMany({
-    where: {
-      id,
-      leaseOwner,
-      leaseToken,
-      status: { in: ["running", "metadata_committed", "finalizing"] },
-      leaseExpiresAt: { gt: now },
-    },
-    data: { leaseExpiresAt: new Date(now.getTime() + leaseMs) },
-  });
-  if (result.count !== 1) {
+  const result = await getDb()
+    .updateTable("StorageMutation")
+    .set({ leaseExpiresAt: new Date(now.getTime() + leaseMs) })
+    .where("id", "=", id)
+    .where("leaseOwner", "=", leaseOwner)
+    .where("leaseToken", "=", leaseToken)
+    .where("status", "in", ["running", "metadata_committed", "finalizing"])
+    .where("leaseExpiresAt", ">", now)
+    .executeTakeFirst();
+  if (result.numUpdatedRows !== 1n) {
     throw new StorageMutationFenceError();
   }
 };
@@ -2472,16 +2490,18 @@ export const markStorageMutationStepsApplied = async ({
   runFencedStorageTransaction(
     { mutationId, leaseOwner, leaseToken },
     async (tx) => {
-      const result = await tx.storageMutationStep.updateMany({
-        where: { id: { in: stepIds }, mutationId },
-        data: {
+      const result = await tx
+        .updateTable("StorageMutationStep")
+        .set((eb) => ({
           status: "applied",
           appliedAt: new Date(),
-          attemptCount: { increment: 1 },
+          attemptCount: eb("attemptCount", "+", 1),
           lastError: null,
-        },
-      });
-      if (result.count !== stepIds.length) {
+        }))
+        .where("id", "in", stepIds)
+        .where("mutationId", "=", mutationId)
+        .executeTakeFirst();
+      if (Number(result.numUpdatedRows) !== stepIds.length) {
         throw new Error("Applied storage step is missing from its mutation.");
       }
     },
@@ -2501,13 +2521,16 @@ export const markStorageMutationStepFailed = async ({
   error: string;
 }) =>
   runFencedStorageTransaction({ mutationId, leaseOwner, leaseToken }, (tx) =>
-    tx.storageMutationStep.update({
-      where: { id: stepId, mutationId },
-      data: {
-        attemptCount: { increment: 1 },
+    tx
+      .updateTable("StorageMutationStep")
+      .set((eb) => ({
+        attemptCount: eb("attemptCount", "+", 1),
         lastError: error.slice(0, 4_000),
-      },
-    }),
+      }))
+      .where("id", "=", stepId)
+      .where("mutationId", "=", mutationId)
+      .returningAll()
+      .executeTakeFirstOrThrow(),
   );
 
 /**
@@ -2540,18 +2563,21 @@ export const applyStorageMutationBulkMetadata = async ({
     finished = await runFencedStorageTransaction(
       { mutationId, leaseOwner, leaseToken },
       async (tx) => {
-        const { metadataOperationsApplied: applied } =
-          await tx.storageMutation.findUniqueOrThrow({
-            where: { id: mutationId },
-            select: { metadataOperationsApplied: true },
-          });
+        const { metadataOperationsApplied: applied } = await tx
+          .selectFrom("StorageMutation")
+          .select("metadataOperationsApplied")
+          .where("id", "=", mutationId)
+          .executeTakeFirstOrThrow();
         const next = Math.min(applied + STORAGE_MUTATION_CHUNK_SIZE, end);
         if (next > applied) {
-          const rows = await tx.storageMutationOperation.findMany({
-            where: { mutationId, ordinal: { gte: applied, lt: next } },
-            orderBy: { ordinal: "asc" },
-            select: { operation: true },
-          });
+          const rows = await tx
+            .selectFrom("StorageMutationOperation")
+            .select("operation")
+            .where("mutationId", "=", mutationId)
+            .where("ordinal", ">=", applied)
+            .where("ordinal", "<", next)
+            .orderBy("ordinal")
+            .execute();
           if (rows.length !== next - applied) {
             throw new StorageMutationIntentError(
               "Bulk operations are missing.",
@@ -2563,10 +2589,11 @@ export const applyStorageMutationBulkMetadata = async ({
               (row) => row.operation as unknown as StorageMetadataOperation,
             ),
           );
-          await tx.storageMutation.updateMany({
-            where: { id: mutationId },
-            data: { metadataOperationsApplied: next },
-          });
+          await tx
+            .updateTable("StorageMutation")
+            .set({ metadataOperationsApplied: next })
+            .where("id", "=", mutationId)
+            .execute();
         }
         return next >= end;
       },
@@ -2590,24 +2617,22 @@ export const commitStorageMutationMetadata = async <T>({
   ownerUserId: string;
   leaseOwner: string;
   leaseToken: bigint;
-  callback: (tx: Prisma.TransactionClient) => Promise<T>;
-  resultJson?: (result: T) => Prisma.InputJsonValue | undefined;
+  callback: (tx: Db) => Promise<T>;
+  resultJson?: (result: T) => JsonValue | undefined;
   /** Limits the change feed to these `type:id` items; null means all. */
   changeFeedEntities?: ReadonlySet<string> | null;
-  client?: {
-    $transaction<R>(
-      callback: (tx: Prisma.TransactionClient) => Promise<R>,
-    ): Promise<R>;
-  };
+  client?: StorageTransactionOptions["client"];
 }): Promise<T> =>
   runFencedStorageTransaction(
     { mutationId, leaseOwner, leaseToken },
     async (tx) => {
       // The committed File row replaces the reservation in the same transaction.
-      await tx.storageMutation.updateMany({
-        where: { id: mutationId, reservedBytes: { not: null } },
-        data: { reservedBytes: null },
-      });
+      await tx
+        .updateTable("StorageMutation")
+        .set({ reservedBytes: null })
+        .where("id", "=", mutationId)
+        .where("reservedBytes", "is not", null)
+        .execute();
       const before = await readStorageItemSnapshot(
         tx,
         mutationId,
@@ -2622,21 +2647,20 @@ export const commitStorageMutationMetadata = async <T>({
       });
       if (enteredLocked) await forgetLockedItems(tx, ownerUserId);
       const durableResult = resultJson?.(result);
-      const updated = await tx.storageMutation.updateMany({
-        where: {
-          id: mutationId,
-          leaseOwner,
-          leaseToken,
-          status: "running",
-          leaseExpiresAt: { gt: new Date() },
-        },
-        data: {
+      const updated = await tx
+        .updateTable("StorageMutation")
+        .set({
           status: "metadata_committed",
           metadataCommittedAt: new Date(),
-          ...(durableResult === undefined ? {} : { resultJson: durableResult }),
-        },
-      });
-      if (updated.count !== 1) {
+          resultJson: toJson(durableResult),
+        })
+        .where("id", "=", mutationId)
+        .where("leaseOwner", "=", leaseOwner)
+        .where("leaseToken", "=", leaseToken)
+        .where("status", "=", "running")
+        .where("leaseExpiresAt", ">", new Date())
+        .executeTakeFirst();
+      if (updated.numUpdatedRows !== 1n) {
         throw new StorageMutationFenceError();
       }
       return result;
@@ -2657,23 +2681,24 @@ export const beginStorageMutationFinalization = async ({
   await runFencedStorageTransaction(
     { mutationId, leaseOwner, leaseToken },
     async (tx) => {
-      const result = await tx.storageMutation.updateMany({
-        where: {
-          id: mutationId,
-          leaseOwner,
-          leaseToken,
-          status: "metadata_committed",
-          leaseExpiresAt: { gt: now },
-        },
-        data: { status: "finalizing" },
-      });
-      if (result.count !== 1) {
+      const result = await tx
+        .updateTable("StorageMutation")
+        .set({ status: "finalizing" })
+        .where("id", "=", mutationId)
+        .where("leaseOwner", "=", leaseOwner)
+        .where("leaseToken", "=", leaseToken)
+        .where("status", "=", "metadata_committed")
+        .where("leaseExpiresAt", ">", now)
+        .executeTakeFirst();
+      if (result.numUpdatedRows !== 1n) {
         throw new StorageMutationFenceError();
       }
-      await tx.storageMutationResource.updateMany({
-        where: { mutationId, releasedAt: null },
-        data: { releasedAt: now },
-      });
+      await tx
+        .updateTable("StorageMutationResource")
+        .set({ releasedAt: now })
+        .where("mutationId", "=", mutationId)
+        .where("releasedAt", "is", null)
+        .execute();
     },
   );
 };
@@ -2690,9 +2715,8 @@ export const claimStorageMutationFinalization = async ({
   leaseMs?: number;
 }): Promise<ClaimedStorageMutation | null> => {
   const leaseExpiresAt = new Date(now.getTime() + leaseMs);
-  const claimed = await getPrisma().$queryRaw<
-    Array<{ id: string; leaseToken: bigint }>
-  >`
+  const claimed = (
+    await sql<{ id: string; leaseToken: bigint }>`
     UPDATE "StorageMutation"
        SET "status" = 'finalizing',
            "leaseOwner" = ${leaseOwner},
@@ -2708,17 +2732,17 @@ export const claimStorageMutationFinalization = async ({
        AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= ${now})
        AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" <= ${now})
     RETURNING "id", "leaseToken"
-  `;
+  `.execute(getDb())
+  ).rows;
   if (!claimed[0]) {
     return null;
   }
-  await getPrisma().storageMutationResource.updateMany({
-    where: { mutationId: id, releasedAt: null },
-    data: {
-      fenceToken: claimed[0].leaseToken,
-      releasedAt: now,
-    },
-  });
+  await getDb()
+    .updateTable("StorageMutationResource")
+    .set({ fenceToken: claimed[0].leaseToken, releasedAt: now })
+    .where("mutationId", "=", id)
+    .where("releasedAt", "is", null)
+    .execute();
   const mutation = await findStorageMutation(id);
   if (
     !mutation ||
@@ -2746,9 +2770,8 @@ const clearStorageMutationPaths = async (fence: StorageMutationFence) => {
       async (tx) => {
         // ARRAY(...) runs the chunk lookup once. As IN (...), a one-row estimate
         // on a fresh table can rerun it for every row while holding the fence.
-        const [last] = await tx.$queryRaw<
-          Array<{ entityType: string; entityId: string; count: number }>
-        >`
+        const [last] = (
+          await sql<{ entityType: string; entityId: string; count: number }>`
         WITH chunk AS (
           SELECT id, "entityType", "entityId" FROM "StorageMutationEntity"
           WHERE "mutationId" = ${mutationId}
@@ -2764,8 +2787,11 @@ const clearStorageMutationPaths = async (fence: StorageMutationFence) => {
         )
         SELECT "entityType", "entityId", (SELECT count(*) FROM chunk)::integer AS count
         FROM chunk ORDER BY "entityType" DESC, "entityId" DESC LIMIT 1
-      `;
-        const deleted = await tx.$executeRaw`
+      `.execute(tx)
+        ).rows;
+        const deleted = Number(
+          (
+            await sql`
         DELETE FROM "StorageMutationOperation"
         WHERE "mutationId" = ${mutationId} AND ordinal = ANY(ARRAY(
           SELECT ordinal FROM "StorageMutationOperation"
@@ -2773,7 +2799,9 @@ const clearStorageMutationPaths = async (fence: StorageMutationFence) => {
           ORDER BY ordinal
           LIMIT ${STORAGE_MUTATION_CHUNK_SIZE}
         ))
-      `;
+      `.execute(tx)
+          ).numAffectedRows,
+        );
         return { last, deleted };
       },
     );
@@ -2803,7 +2831,7 @@ export const completeStorageMutation = async ({
   mutationId: string;
   leaseOwner: string;
   leaseToken: bigint;
-  resultJson?: Prisma.InputJsonValue;
+  resultJson?: JsonValue;
   /** The change was undone after review: it ends aborted and frees its key. */
   undone?: boolean;
 }) => {
@@ -2811,34 +2839,37 @@ export const completeStorageMutation = async ({
   await clearStorageMutationPaths(fence);
   return runFencedStorageTransaction(fence, async (tx) => {
     const completedAt = new Date();
-    const completed = await tx.storageMutation.updateMany({
-      where: {
-        id: mutationId,
-        leaseOwner,
-        leaseToken,
-        leaseExpiresAt: { gt: completedAt },
-      },
-      data: {
+    const completed = await tx
+      .updateTable("StorageMutation")
+      .set({
         ...(undone
           ? abortedStorageMutationData(
               new StorageMutationRejectedError("STORAGE_MUTATION_ABORTED"),
               "Undone after review.",
               completedAt,
             )
-          : { status: "succeeded", resultJson, completedAt }),
-        intentJson: { redacted: true },
+          : {
+              status: "succeeded",
+              resultJson: toJson(resultJson),
+              completedAt,
+            }),
+        intentJson: toJson({ redacted: true }),
         leaseOwner: null,
         leaseExpiresAt: null,
         lastError: null,
-      },
-    });
-    if (completed.count !== 1) {
+      })
+      .where("id", "=", mutationId)
+      .where("leaseOwner", "=", leaseOwner)
+      .where("leaseToken", "=", leaseToken)
+      .where("leaseExpiresAt", ">", completedAt)
+      .executeTakeFirst();
+    if (completed.numUpdatedRows !== 1n) {
       throw new StorageMutationFenceError();
     }
     if (undone)
       await releaseAbortedStorageMutation(tx, mutationId, completedAt);
     // Entity snapshots were cleared above, under the same fence.
-    await tx.$executeRaw`
+    await sql`
       WITH redacted_steps AS (
         UPDATE "StorageMutationStep"
         SET "sourceKey" = NULL, "targetKey" = NULL, "expectedChecksum" = NULL,
@@ -2849,15 +2880,14 @@ export const completeStorageMutation = async ({
       )
       UPDATE "StorageMutationResource" SET "releasedAt" = ${completedAt}
       WHERE "mutationId" = ${mutationId} AND "releasedAt" IS NULL
-    `;
+    `.execute(tx);
   });
 };
 
 const retryStatusForMutation = (
-  mutation: {
-    status: string;
-    metadataCommittedAt: Date | null;
-  } | null,
+  mutation:
+    | Pick<StorageMutationRow, "status" | "metadataCommittedAt">
+    | undefined,
 ) => {
   if (mutation?.metadataCommittedAt) return "finalizing" as const;
   return new Set(["metadata_committed", "finalizing"]).has(
@@ -2880,28 +2910,28 @@ export const retryStorageMutation = async ({
   error: string;
   now?: Date;
 }) => {
-  const mutation = await getPrisma().storageMutation.findUnique({
-    where: { id: mutationId },
-    select: { attemptCount: true, status: true, metadataCommittedAt: true },
-  });
+  const mutation = await getDb()
+    .selectFrom("StorageMutation")
+    .select(["attemptCount", "status", "metadataCommittedAt"])
+    .where("id", "=", mutationId)
+    .executeTakeFirst();
   const exponent = Math.min(mutation?.attemptCount ?? 0, 10);
   const nextAttemptAt = new Date(now.getTime() + 2 ** exponent * 1_000);
-  const result = await getPrisma().storageMutation.updateMany({
-    where: {
-      id: mutationId,
-      leaseOwner,
-      leaseToken,
-      leaseExpiresAt: { gt: now },
-    },
-    data: {
+  const result = await getDb()
+    .updateTable("StorageMutation")
+    .set({
       status: retryStatusForMutation(mutation),
       leaseOwner: null,
       leaseExpiresAt: null,
       nextAttemptAt,
       lastError: error.slice(0, 4_000),
-    },
-  });
-  if (result.count !== 1) {
+    })
+    .where("id", "=", mutationId)
+    .where("leaseOwner", "=", leaseOwner)
+    .where("leaseToken", "=", leaseToken)
+    .where("leaseExpiresAt", ">", now)
+    .executeTakeFirst();
+  if (result.numUpdatedRows !== 1n) {
     throw new StorageMutationFenceError();
   }
 };
@@ -2917,23 +2947,22 @@ export const requireStorageMutationRecovery = async ({
   leaseToken: bigint;
   error: string;
 }) => {
-  const result = await getPrisma().storageMutation.updateMany({
-    where: {
-      id: mutationId,
-      leaseOwner,
-      leaseToken,
-      leaseExpiresAt: { gt: new Date() },
-    },
-    data: {
+  const result = await getDb()
+    .updateTable("StorageMutation")
+    .set({
       status: "recovery_required",
       recoveryRequiredAt: new Date(),
       leaseOwner: null,
       leaseExpiresAt: null,
       nextAttemptAt: null,
       lastError: error.slice(0, 4_000),
-    },
-  });
-  if (result.count !== 1) {
+    })
+    .where("id", "=", mutationId)
+    .where("leaseOwner", "=", leaseOwner)
+    .where("leaseToken", "=", leaseToken)
+    .where("leaseExpiresAt", ">", new Date())
+    .executeTakeFirst();
+  if (result.numUpdatedRows !== 1n) {
     throw new StorageMutationFenceError();
   }
 };
@@ -2959,18 +2988,17 @@ export const abortStorageMutation = async ({
     { mutationId, leaseOwner, leaseToken },
     async (tx) => {
       const abortedAt = new Date();
-      const aborted = await tx.storageMutation.updateMany({
-        where: {
-          id: mutationId,
-          leaseOwner,
-          leaseToken,
-          status: "running",
-          metadataCommittedAt: null,
-          metadataOperationsApplied: 0,
-        },
-        data: abortedStorageMutationData(rejection, error, abortedAt),
-      });
-      if (aborted.count !== 1) {
+      const aborted = await tx
+        .updateTable("StorageMutation")
+        .set(abortedStorageMutationData(rejection, error, abortedAt))
+        .where("id", "=", mutationId)
+        .where("leaseOwner", "=", leaseOwner)
+        .where("leaseToken", "=", leaseToken)
+        .where("status", "=", "running")
+        .where("metadataCommittedAt", "is", null)
+        .where("metadataOperationsApplied", "=", 0)
+        .executeTakeFirst();
+      if (aborted.numUpdatedRows !== 1n) {
         throw new StorageMutationFenceError();
       }
       await releaseAbortedStorageMutation(tx, mutationId, abortedAt);
@@ -3029,28 +3057,30 @@ export const createLegacyRecoveryRequiredMutation = async ({
 // folder in the legacy trash layout has no single root, so it locks the account.
 const trashPurgeResourceKeys = async (
   ownerUserId: string,
-  intentJson: Prisma.InputJsonValue,
+  intentJson: JsonValue,
 ) => {
   const items =
     (intentJson as { orderedItems?: Array<{ kind: string; id: string }> })
       .orderedItems ?? [];
   const idsOf = (kind: "file" | "folder") =>
     items.filter((item) => item.kind === kind).map((item) => item.id);
-  const prisma = getPrisma();
   const [files, folders] = await Promise.all([
-    prisma.file.findMany({
-      where: { ownerUserId, id: { in: idsOf("file") } },
-      select: { storageKey: true },
-    }),
-    prisma.folder.findMany({
-      where: { ownerUserId, id: { in: idsOf("folder") } },
-      select: {
-        trashEntry: { select: { layoutVersion: true, storageRootKey: true } },
-      },
-    }),
+    getDb()
+      .selectFrom("File")
+      .select("storageKey")
+      .where("ownerUserId", "=", ownerUserId)
+      .where("id", "in", idsOf("file"))
+      .execute(),
+    getDb()
+      .selectFrom("Folder")
+      .leftJoin("TrashEntry", "TrashEntry.id", "Folder.trashEntryId")
+      .select(["TrashEntry.layoutVersion", "TrashEntry.storageRootKey"])
+      .where("Folder.ownerUserId", "=", ownerUserId)
+      .where("Folder.id", "in", idsOf("folder"))
+      .execute(),
   ]);
-  const folderRoots = folders.map(({ trashEntry }) =>
-    trashEntry?.layoutVersion === "isolated" ? trashEntry.storageRootKey : null,
+  const folderRoots = folders.map(({ layoutVersion, storageRootKey }) =>
+    layoutVersion === "isolated" ? storageRootKey : null,
   );
   if (folderRoots.some((root) => !root)) {
     return [ownerResourceKey(ownerUserId)];
@@ -3078,7 +3108,7 @@ export const prepareStorageMutationParent = async (
     ownerUserId: string;
     idempotencyKey: string;
     requestHash: string;
-    intentJson: Prisma.InputJsonValue;
+    intentJson: JsonValue;
     resourceKeys?: string[];
     entities?: StorageMutationEntityInput[];
     originDeviceId?: string | null;
@@ -3122,17 +3152,18 @@ export const recordStorageMutationParentChild = async ({
   parentId: string;
   childId: string | null;
   ordinal: number;
-  result: Prisma.InputJsonValue;
+  result: JsonValue;
   leaseOwner: string;
   leaseToken: bigint;
 }) =>
   runFencedStorageTransaction(
     { mutationId: parentId, leaseOwner, leaseToken },
     async (tx) => {
-      const parent = await tx.storageMutation.findUniqueOrThrow({
-        where: { id: parentId },
-        select: { resultJson: true, status: true },
-      });
+      const parent = await tx
+        .selectFrom("StorageMutation")
+        .select(["resultJson", "status"])
+        .where("id", "=", parentId)
+        .executeTakeFirstOrThrow();
       if (parent.status === "succeeded") return;
       const current =
         parent.resultJson && typeof parent.resultJson === "object"
@@ -3142,16 +3173,18 @@ export const recordStorageMutationParentChild = async ({
         ? (current.children as Array<{
             ordinal?: number;
             childId?: string | null;
-            result?: Prisma.JsonValue;
+            result?: JsonValue;
           }>)
         : [];
       const next = children.filter((child) => child.ordinal !== ordinal);
-      next.push({ ordinal, childId, result: result as Prisma.JsonValue });
+      next.push({ ordinal, childId, result: result as JsonValue });
       next.sort((left, right) => (left.ordinal ?? 0) - (right.ordinal ?? 0));
-      await tx.storageMutation.update({
-        where: { id: parentId },
-        data: { resultJson: { children: next } },
-      });
+      await tx
+        .updateTable("StorageMutation")
+        .set({ resultJson: toJson({ children: next }) })
+        .where("id", "=", parentId)
+        .returning("id")
+        .executeTakeFirstOrThrow();
     },
   );
 
@@ -3164,20 +3197,21 @@ export const completeStorageMutationParent = async ({
   leaseToken,
 }: {
   parentId: string;
-  resultJson: Prisma.InputJsonValue;
+  resultJson: JsonValue;
   leaseOwner: string;
   leaseToken: bigint;
 }) => {
-  const parent = await getPrisma().storageMutation.findUnique({
-    where: { id: parentId },
-    select: { resultJson: true },
-  });
+  const parent = await getDb()
+    .selectFrom("StorageMutation")
+    .select("resultJson")
+    .where("id", "=", parentId)
+    .executeTakeFirst();
   const children =
     parent?.resultJson &&
     typeof parent.resultJson === "object" &&
     !Array.isArray(parent.resultJson) &&
     Array.isArray((parent.resultJson as { children?: unknown }).children)
-      ? (parent.resultJson as { children: Prisma.JsonArray }).children
+      ? (parent.resultJson as { children: JsonValue[] }).children
       : [];
   const summary =
     typeof resultJson === "object" && !Array.isArray(resultJson)
@@ -3203,36 +3237,40 @@ export const listRecoverableStorageMutations = async ({
   take?: number;
   kinds?: string[];
   excludeKinds?: string[];
-} = {}) =>
-  getPrisma().storageMutation.findMany({
-    where: {
-      ...(kinds?.length || excludeKinds?.length
-        ? {
-            kind: {
-              ...(kinds?.length ? { in: kinds } : {}),
-              ...(excludeKinds?.length ? { notIn: excludeKinds } : {}),
-            },
-          }
-        : {}),
-      OR: [
-        { status: "prepared", nextAttemptAt: { lte: now } },
+} = {}) => {
+  let found = getDb()
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where((eb) =>
+      eb.or([
+        eb.and([
+          eb("status", "in", ["prepared", "retrying"]),
+          eb("nextAttemptAt", "<=", now),
+        ]),
         // Whoever prepared it is about to run it, so it gets as long as a lease.
-        {
-          status: "prepared",
-          updatedAt: {
-            lte: new Date(now.getTime() - STORAGE_MUTATION_LEASE_MS),
-          },
-        },
-        { status: "retrying", nextAttemptAt: { lte: now } },
-        { status: "running", leaseExpiresAt: { lte: now } },
-        { status: "metadata_committed" },
-        { status: "finalizing" },
-      ],
-    },
-    orderBy: [{ nextAttemptAt: "asc" }, { createdAt: "asc" }],
-    take,
-    include: mutationInclude,
-  });
+        eb.and([
+          eb("status", "=", "prepared"),
+          eb(
+            "updatedAt",
+            "<=",
+            new Date(now.getTime() - STORAGE_MUTATION_LEASE_MS),
+          ),
+        ]),
+        eb.and([eb("status", "=", "running"), eb("leaseExpiresAt", "<=", now)]),
+        eb("status", "in", ["metadata_committed", "finalizing"]),
+      ]),
+    );
+  if (kinds?.length) found = found.where("kind", "in", kinds);
+  if (excludeKinds?.length) found = found.where("kind", "not in", excludeKinds);
+  return withParts(
+    getDb(),
+    await found
+      .orderBy("nextAttemptAt")
+      .orderBy("createdAt")
+      .limit(take)
+      .execute(),
+  );
+};
 
 /**
  * When the next mutation of these kinds becomes recoverable without anyone
@@ -3240,14 +3278,13 @@ export const listRecoverableStorageMutations = async ({
  * stale. Null when nothing is waiting.
  */
 export const nextStorageMutationDueAt = async (kinds: string[]) => {
-  const [row] = await getPrisma().$queryRaw<
-    Array<{
+  const [row] = (
+    await sql<{
       retryAt: Date | null;
       preparedAt: Date | null;
       leaseEndsAt: Date | null;
       cleanup: boolean | null;
-    }>
-  >`
+    }>`
     SELECT
       min("nextAttemptAt") FILTER (WHERE status IN ('prepared', 'retrying')) AS "retryAt",
       min("updatedAt") FILTER (WHERE status = 'prepared') AS "preparedAt",
@@ -3255,7 +3292,8 @@ export const nextStorageMutationDueAt = async (kinds: string[]) => {
       bool_or(status IN ('metadata_committed', 'finalizing')) AS cleanup
     FROM "StorageMutation"
     WHERE kind = ANY(${kinds})
-  `;
+  `.execute(getDb())
+  ).rows;
   if (!row) return null;
   if (row.cleanup) return new Date();
   const due = [
@@ -3275,39 +3313,35 @@ export const listRecentBatchMoveMutations = async ({
   now?: Date;
   take?: number;
 }) =>
-  getPrisma().storageMutation.findMany({
-    where: {
-      ownerUserId,
-      kind: "batch_move",
-      parentId: null,
-      OR: [
-        {
-          status: {
-            in: [
-              "prepared",
-              "running",
-              "retrying",
-              "metadata_committed",
-              "finalizing",
-              "recovery_required",
-            ],
-          },
-        },
-        {
-          status: { in: ["succeeded", "aborted"] },
-          completedAt: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
-        },
-      ],
-    },
-    orderBy: { updatedAt: "desc" },
-    take,
-    select: {
-      id: true,
-      status: true,
-      intentJson: true,
-      resultJson: true,
-    },
-  });
+  getDb()
+    .selectFrom("StorageMutation")
+    .select(["id", "status", "intentJson", "resultJson"])
+    .where("ownerUserId", "=", ownerUserId)
+    .where("kind", "=", "batch_move")
+    .where("parentId", "is", null)
+    .where((eb) =>
+      eb.or([
+        eb("status", "in", [
+          "prepared",
+          "running",
+          "retrying",
+          "metadata_committed",
+          "finalizing",
+          "recovery_required",
+        ]),
+        eb.and([
+          eb("status", "in", ["succeeded", "aborted"]),
+          eb(
+            "completedAt",
+            ">=",
+            new Date(now.getTime() - 24 * 60 * 60 * 1000),
+          ),
+        ]),
+      ]),
+    )
+    .orderBy("updatedAt", "desc")
+    .limit(take)
+    .execute();
 
 type BlockingEntityOwnerResolver = (entityId: string) => Promise<string | null>;
 
@@ -3317,47 +3351,108 @@ const blockingEntityOwnerResolvers: Record<
 > = {
   file: async (entityId) =>
     (
-      await getPrisma().file.findUnique({
-        where: { id: entityId },
-        select: { ownerUserId: true },
-      })
+      await getDb()
+        .selectFrom("File")
+        .select("ownerUserId")
+        .where("id", "=", entityId)
+        .executeTakeFirst()
     )?.ownerUserId ?? null,
   folder: async (entityId) =>
     (
-      await getPrisma().folder.findUnique({
-        where: { id: entityId },
-        select: { ownerUserId: true },
-      })
+      await getDb()
+        .selectFrom("Folder")
+        .select("ownerUserId")
+        .where("id", "=", entityId)
+        .executeTakeFirst()
     )?.ownerUserId ?? null,
   derivative: async (entityId) =>
     (
-      await getPrisma().mediaDerivative.findUnique({
-        where: { id: entityId },
-        select: { file: { select: { ownerUserId: true } } },
-      })
-    )?.file.ownerUserId ?? null,
+      await getDb()
+        .selectFrom("MediaDerivative")
+        .innerJoin("File", "File.id", "MediaDerivative.fileId")
+        .select("File.ownerUserId")
+        .where("MediaDerivative.id", "=", entityId)
+        .executeTakeFirst()
+    )?.ownerUserId ?? null,
   archive: async (entityId) =>
     (
-      await getPrisma().zipArchive.findUnique({
-        where: { id: entityId },
-        select: { userId: true },
-      })
+      await getDb()
+        .selectFrom("ZipArchive")
+        .select("userId")
+        .where("id", "=", entityId)
+        .executeTakeFirst()
     )?.userId ?? null,
   upload_session: async (entityId) =>
     (
-      await getPrisma().uploadSession.findUnique({
-        where: { id: entityId },
-        select: { ownerUserId: true },
-      })
+      await getDb()
+        .selectFrom("UploadSession")
+        .select("ownerUserId")
+        .where("id", "=", entityId)
+        .executeTakeFirst()
     )?.ownerUserId ?? null,
   trash_entry: async (entityId) =>
     (
-      await getPrisma().trashEntry.findUnique({
-        where: { id: entityId },
-        select: { ownerUserId: true },
-      })
+      await getDb()
+        .selectFrom("TrashEntry")
+        .select("ownerUserId")
+        .where("id", "=", entityId)
+        .executeTakeFirst()
     )?.ownerUserId ?? null,
 };
+
+const BLOCKING_STATUSES = [
+  "prepared",
+  "running",
+  "retrying",
+  "metadata_committed",
+  "finalizing",
+  "recovery_required",
+];
+
+const listDirectBlockers = async (entityType: string, entityIds: string[]) =>
+  (
+    await getDb()
+      .selectFrom("StorageMutationEntity as entity")
+      .innerJoin(
+        "StorageMutation as mutation",
+        "mutation.id",
+        "entity.mutationId",
+      )
+      .select(["entity.entityId", "mutation.id", "kind", "status"])
+      .where("entity.entityType", "=", entityType)
+      .where("entity.entityId", "in", entityIds)
+      .where("mutation.status", "in", BLOCKING_STATUSES)
+      .execute()
+  ).map(({ entityId, ...mutation }) => ({ entityId, mutation }));
+
+const listLegacyBlockers = (ownerUserIds: string[]) =>
+  getDb()
+    .selectFrom("StorageMutation as mutation")
+    .select((eb) => [
+      "id",
+      "kind",
+      "status",
+      "ownerUserId",
+      holdsWholeDrive(eb).as("global"),
+    ])
+    .where("kind", "=", "legacy_recovery")
+    .where("status", "=", "recovery_required")
+    .where((eb) =>
+      eb.or([eb("ownerUserId", "in", ownerUserIds), holdsWholeDrive(eb)]),
+    )
+    .execute();
+
+const holdsWholeDrive = (
+  eb: ExpressionBuilder<DB & { mutation: DB["StorageMutation"] }, "mutation">,
+) =>
+  eb.exists(
+    eb
+      .selectFrom("StorageMutationResource as held")
+      .select("held.id")
+      .whereRef("held.mutationId", "=", "mutation.id")
+      .where("held.resourceKey", "=", "storage:global-recovery")
+      .where("held.releasedAt", "is", null),
+  );
 
 export const findBlockingStorageMutationForEntity = async ({
   entityType,
@@ -3366,54 +3461,15 @@ export const findBlockingStorageMutationForEntity = async ({
   entityType: string;
   entityId: string;
 }) => {
-  const prisma = getPrisma();
-  const direct = await prisma.storageMutationEntity.findFirst({
-    where: {
-      entityType,
-      entityId,
-      mutation: {
-        status: {
-          in: [
-            "prepared",
-            "running",
-            "retrying",
-            "metadata_committed",
-            "finalizing",
-            "recovery_required",
-          ],
-        },
-      },
-    },
-    select: {
-      mutation: {
-        select: { id: true, kind: true, status: true },
-      },
-    },
-  });
-  if (direct) return direct;
-  const resolveOwner = blockingEntityOwnerResolvers[entityType];
-  if (!resolveOwner) return null;
-  const ownerUserId = await resolveOwner(entityId);
+  const [direct] = await listDirectBlockers(entityType, [entityId]);
+  if (direct) return { mutation: direct.mutation };
+  const ownerUserId =
+    await blockingEntityOwnerResolvers[entityType]?.(entityId);
   if (!ownerUserId) return null;
-  const legacy = await prisma.storageMutation.findFirst({
-    where: {
-      kind: "legacy_recovery",
-      status: "recovery_required",
-      OR: [
-        { ownerUserId },
-        {
-          resources: {
-            some: {
-              resourceKey: "storage:global-recovery",
-              releasedAt: null,
-            },
-          },
-        },
-      ],
-    },
-    select: { id: true, kind: true, status: true },
-  });
-  return legacy ? { mutation: legacy } : null;
+  const [legacy] = await listLegacyBlockers([ownerUserId]);
+  return legacy
+    ? { mutation: { id: legacy.id, kind: legacy.kind, status: legacy.status } }
+    : null;
 };
 
 type BlockingEntityOwner = { id: string; ownerUserId: string };
@@ -3425,47 +3481,53 @@ const listBlockingEntityOwners = async ({
   entityType: string;
   entityIds: string[];
 }): Promise<BlockingEntityOwner[]> => {
-  const prisma = getPrisma();
+  const db = getDb();
   switch (entityType) {
     case "file":
-      return prisma.file.findMany({
-        where: { id: { in: entityIds } },
-        select: { id: true, ownerUserId: true },
-      });
+      return db
+        .selectFrom("File")
+        .select(["id", "ownerUserId"])
+        .where("id", "in", entityIds)
+        .execute();
     case "folder":
-      return prisma.folder.findMany({
-        where: { id: { in: entityIds } },
-        select: { id: true, ownerUserId: true },
-      });
+      return db
+        .selectFrom("Folder")
+        .select(["id", "ownerUserId"])
+        .where("id", "in", entityIds)
+        .execute();
     case "derivative":
-      return (
-        await prisma.mediaDerivative.findMany({
-          where: { id: { in: entityIds } },
-          select: { id: true, file: { select: { ownerUserId: true } } },
-        })
-      ).map((row) => ({ id: row.id, ownerUserId: row.file.ownerUserId }));
+      return db
+        .selectFrom("MediaDerivative")
+        .innerJoin("File", "File.id", "MediaDerivative.fileId")
+        .select(["MediaDerivative.id", "File.ownerUserId"])
+        .where("MediaDerivative.id", "in", entityIds)
+        .execute();
     case "archive":
       return (
-        await prisma.zipArchive.findMany({
-          where: { id: { in: entityIds } },
-          select: { id: true, userId: true },
-        })
+        await db
+          .selectFrom("ZipArchive")
+          .select(["id", "userId"])
+          .where("id", "in", entityIds)
+          .execute()
       ).map((row) => ({ id: row.id, ownerUserId: row.userId }));
     case "upload_session":
-      return prisma.uploadSession.findMany({
-        where: { id: { in: entityIds } },
-        select: { id: true, ownerUserId: true },
-      });
+      return db
+        .selectFrom("UploadSession")
+        .select(["id", "ownerUserId"])
+        .where("id", "in", entityIds)
+        .execute();
     case "trash_entry":
-      return prisma.trashEntry.findMany({
-        where: { id: { in: entityIds } },
-        select: { id: true, ownerUserId: true },
-      });
+      return db
+        .selectFrom("TrashEntry")
+        .select(["id", "ownerUserId"])
+        .where("id", "in", entityIds)
+        .execute();
     case "version":
-      return prisma.fileVersion.findMany({
-        where: { id: { in: entityIds } },
-        select: { id: true, ownerUserId: true },
-      });
+      return db
+        .selectFrom("FileVersion")
+        .select(["id", "ownerUserId"])
+        .where("id", "in", entityIds)
+        .execute();
     default:
       return [];
   }
@@ -3473,37 +3535,8 @@ const listBlockingEntityOwners = async ({
 
 const listLegacyBlockingMutations = async (owners: BlockingEntityOwner[]) => {
   const ownerIds = Array.from(new Set(owners.map((row) => row.ownerUserId)));
-  const mutations = await getPrisma().storageMutation.findMany({
-    where: {
-      kind: "legacy_recovery",
-      status: "recovery_required",
-      OR: [
-        { ownerUserId: { in: ownerIds } },
-        {
-          resources: {
-            some: {
-              resourceKey: "storage:global-recovery",
-              releasedAt: null,
-            },
-          },
-        },
-      ],
-    },
-    select: {
-      id: true,
-      kind: true,
-      status: true,
-      ownerUserId: true,
-      resources: {
-        where: {
-          resourceKey: "storage:global-recovery",
-          releasedAt: null,
-        },
-        select: { mutationId: true },
-      },
-    },
-  });
-  const global = mutations.find((mutation) => mutation.resources.length);
+  const mutations = await listLegacyBlockers(ownerIds);
+  const global = mutations.find((mutation) => mutation.global);
   const byOwner = new Map(
     mutations.map((mutation) => [mutation.ownerUserId, mutation]),
   );
@@ -3528,29 +3561,7 @@ export const listBlockingStorageMutationsForEntities = async ({
   entityIds: string[];
 }) => {
   if (entityIds.length === 0) return [];
-  const prisma = getPrisma();
-  const direct = await prisma.storageMutationEntity.findMany({
-    where: {
-      entityType,
-      entityId: { in: entityIds },
-      mutation: {
-        status: {
-          in: [
-            "prepared",
-            "running",
-            "retrying",
-            "metadata_committed",
-            "finalizing",
-            "recovery_required",
-          ],
-        },
-      },
-    },
-    select: {
-      entityId: true,
-      mutation: { select: { id: true, kind: true, status: true } },
-    },
-  });
+  const direct = await listDirectBlockers(entityType, entityIds);
   const blockedIds = new Set(direct.map((row) => row.entityId));
   const missingIds = entityIds.filter((id) => !blockedIds.has(id));
   if (missingIds.length === 0) return direct;
@@ -3566,39 +3577,49 @@ export const getStorageMutationHealth = async (
   now = new Date(),
   mutationId?: string,
 ) => {
+  const unfinished = getDb()
+    .selectFrom("StorageMutation")
+    .select([
+      "id",
+      "kind",
+      "status",
+      "ownerUserId",
+      "createdAt",
+      "lastError",
+      "leaseOwner",
+    ])
+    .where("status", "not in", ["succeeded", "aborted"])
+    .orderBy("createdAt")
+    .limit(25);
   const [grouped, oldest, active] = await Promise.all([
-    getPrisma().storageMutation.groupBy({
-      by: ["status"],
-      where: { status: { notIn: ["succeeded", "aborted"] } },
-      _count: { _all: true },
-    }),
-    getPrisma().storageMutation.findFirst({
-      where: { status: { notIn: ["succeeded", "aborted"] } },
-      orderBy: { createdAt: "asc" },
-      select: {
-        id: true,
-        kind: true,
-        status: true,
-        ownerUserId: true,
-        createdAt: true,
-      },
-    }),
-    getPrisma().storageMutation.findMany({
-      where: { id: mutationId, status: { notIn: ["succeeded", "aborted"] } },
-      orderBy: { createdAt: "asc" },
-      take: 25,
-      select: {
-        id: true,
-        kind: true,
-        status: true,
-        ownerUserId: true,
-        createdAt: true,
-        lastError: true,
-        leaseOwner: true,
-        steps: { select: { sourceKey: true, targetKey: true } },
-      },
-    }),
+    getDb()
+      .selectFrom("StorageMutation")
+      .select((eb) => ["status", eb.fn.countAll().as("mutations")])
+      .where("status", "not in", ["succeeded", "aborted"])
+      .groupBy("status")
+      .execute(),
+    getDb()
+      .selectFrom("StorageMutation")
+      .select(["id", "kind", "status", "ownerUserId", "createdAt"])
+      .where("status", "not in", ["succeeded", "aborted"])
+      .orderBy("createdAt")
+      .limit(1)
+      .executeTakeFirst(),
+    (mutationId
+      ? unfinished.where("id", "=", mutationId)
+      : unfinished
+    ).execute(),
   ]);
+  const steps = await getDb()
+    .selectFrom("StorageMutationStep")
+    .select(["mutationId", "sourceKey", "targetKey"])
+    .where(
+      "mutationId",
+      "in",
+      active.map((mutation) => mutation.id),
+    )
+    .orderBy("ordinal")
+    .execute();
   // Owners see the area and the item's own name, except inside Locked.
   const safeLabel = (storageKey: string) => {
     const parts = storageKey.split("/");
@@ -3607,7 +3628,7 @@ export const getStorageMutationHealth = async (
   };
   return {
     counts: Object.fromEntries(
-      grouped.map((item) => [item.status, item._count._all]),
+      grouped.map((item) => [item.status, Number(item.mutations)]),
     ),
     oldest: oldest
       ? {
@@ -3629,11 +3650,11 @@ export const getStorageMutationHealth = async (
         (mutation.status === "retrying" || mutation.status === "finalizing"),
       safePathLabels: Array.from(
         new Set(
-          mutation.steps.flatMap((step) =>
-            [step.sourceKey, step.targetKey]
-              .filter((key): key is string => typeof key === "string")
-              .map(safeLabel),
-          ),
+          steps
+            .filter((step) => step.mutationId === mutation.id)
+            .flatMap((step) => [step.sourceKey, step.targetKey])
+            .filter((key) => key !== null)
+            .map(safeLabel),
         ),
       ),
     })),
@@ -3642,35 +3663,44 @@ export const getStorageMutationHealth = async (
 
 export const retryStorageMutationNow = async (
   mutationId: string,
-  client: Pick<Prisma.TransactionClient, "storageMutation"> = getPrisma(),
+  client: Db = getDb(),
 ) => {
-  const result = await client.storageMutation.updateMany({
-    where: {
-      id: mutationId,
-      status: { in: ["retrying", "finalizing"] },
-      leaseOwner: null,
-    },
-    data: { nextAttemptAt: new Date(), lastError: null },
-  });
-  return result.count === 1;
+  const result = await client
+    .updateTable("StorageMutation")
+    .set({ nextAttemptAt: new Date(), lastError: null })
+    .where("id", "=", mutationId)
+    .where("status", "in", ["retrying", "finalizing"])
+    .where("leaseOwner", "is", null)
+    .executeTakeFirst();
+  return result.numUpdatedRows === 1n;
 };
 
 export const pruneSucceededStorageMutationResults = async (
   before: Date,
-  client: Pick<Prisma.TransactionClient, "storageMutation"> = getPrisma(),
+  client: Db = getDb(),
 ): Promise<number> => {
-  const result = await client.storageMutation.updateMany({
-    where: {
-      status: "succeeded",
-      completedAt: { lt: before },
-      OR: [{ parentId: null }, { parent: { is: { status: "succeeded" } } }],
-      // PostgreSQL writes a new row copy even when the value is unchanged, and
-      // older releases cleared results to a JSON null.
-      resultJson: { not: Prisma.AnyNull },
-    },
-    data: { resultJson: Prisma.DbNull },
-  });
-  return result.count;
+  const result = await client
+    .updateTable("StorageMutation as mutation")
+    .set({ resultJson: null })
+    .where("status", "=", "succeeded")
+    .where("completedAt", "<", before)
+    .where((eb) =>
+      eb.or([
+        eb("parentId", "is", null),
+        eb.exists(
+          eb
+            .selectFrom("StorageMutation as parent")
+            .select("parent.id")
+            .whereRef("parent.id", "=", "mutation.parentId")
+            .where("parent.status", "=", "succeeded"),
+        ),
+      ]),
+    )
+    // PostgreSQL writes a new row copy even when the value is unchanged, and
+    // older releases cleared results to a JSON null.
+    .where("resultJson", "!=", toJson(null))
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows);
 };
 
 const FINISHED_MUTATION_RETENTION_DAYS = 30;
@@ -3686,7 +3716,7 @@ const MUTATION_PRUNE_MAX_BATCHES = 100;
  * its parent finished, and the record that an account's folders were made.
  */
 export const pruneFinishedStorageMutations = async (
-  db: Pick<Prisma.TransactionClient, "$executeRaw"> = getPrisma(),
+  db: Db = getDb(),
   now = new Date(),
 ) => {
   const before = new Date(
@@ -3698,7 +3728,9 @@ export const pruneFinishedStorageMutations = async (
   for (let batch = 0; batch < MUTATION_PRUNE_MAX_BATCHES; batch += 1) {
     // An unfinished trash run looks for earlier permanent deletes of its items,
     // so those records wait until every run has finished.
-    const count = await db.$executeRaw`
+    const count = Number(
+      (
+        await sql`
       WITH doomed AS (
         SELECT m.id, m.kind, m.status, m."parentId", m."idempotencyKey"
           FROM "StorageMutation" m
@@ -3739,7 +3771,11 @@ export const pruneFinishedStorageMutations = async (
            AND entity."entityType" = 'file'
         ON CONFLICT DO NOTHING
       )
-      DELETE FROM "StorageMutation" WHERE id IN (SELECT id FROM doomed)`;
+      DELETE FROM "StorageMutation" WHERE id IN (SELECT id FROM doomed)`.execute(
+          db,
+        )
+      ).numAffectedRows,
+    );
     if (count === 0) break;
     total += count;
   }

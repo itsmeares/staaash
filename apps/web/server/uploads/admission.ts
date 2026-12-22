@@ -1,7 +1,7 @@
 import { mkdir, statfs } from "node:fs/promises";
 
 import { STORAGE_FULL_MESSAGE } from "@staaash/config";
-import { type Prisma } from "@staaash/db/client";
+import { type Db, sql } from "@staaash/db/client";
 import {
   runStorageTransaction,
   waitForStorageAdmission,
@@ -108,7 +108,7 @@ export class UploadAdmissionError extends Error {
   }
 }
 
-type UploadTransactionClient = Prisma.TransactionClient;
+type UploadTransactionClient = Db;
 
 type LockedSettings = {
   id: string;
@@ -171,7 +171,8 @@ const lockUploadCapacityRows = async (
   tx: UploadTransactionClient,
   ownerUserId: string,
 ) => {
-  const settingsRows = await tx.$queryRaw<LockedSettings[]>`
+  const settingsRows = (
+    await sql<LockedSettings>`
     SELECT
       "id",
       "maxUploadBytes",
@@ -180,18 +181,21 @@ const lockUploadCapacityRows = async (
     FROM "SystemSettings"
     WHERE "id" = 'singleton'
     FOR UPDATE NOWAIT
-  `;
+  `.execute(tx)
+  ).rows;
   const settings = settingsRows[0];
   if (!settings) {
     throw new UploadAdmissionError("UPLOAD_ADMISSION_BUSY");
   }
 
-  const userRows = await tx.$queryRaw<LockedUser[]>`
+  const userRows = (
+    await sql<LockedUser>`
     SELECT "id", "storageLimitBytes", "committedStorageBytes"
     FROM "User"
     WHERE "id" = ${ownerUserId}
     FOR UPDATE NOWAIT
-  `;
+  `.execute(tx)
+  ).rows;
   const user = userRows[0];
   if (!user) {
     throw new UploadAdmissionError("UPLOAD_ADMISSION_BUSY");
@@ -206,12 +210,14 @@ export const lockUserQuotaRow = async (
   tx: UploadTransactionClient,
   ownerUserId: string,
 ) => {
-  const rows = await tx.$queryRaw<LockedUser[]>`
+  const rows = (
+    await sql<LockedUser>`
     SELECT "id", "storageLimitBytes", "committedStorageBytes"
     FROM "User"
     WHERE "id" = ${ownerUserId}
     FOR UPDATE NOWAIT
-  `;
+  `.execute(tx)
+  ).rows;
   const user = rows[0];
   if (!user) throw new UploadAdmissionError("UPLOAD_ADMISSION_BUSY");
   if (user.committedStorageBytes === null) {
@@ -224,7 +230,8 @@ const readAdmissionStats = async (
   tx: UploadTransactionClient,
   ownerUserId: string,
 ) => {
-  const rows = await tx.$queryRaw<AdmissionStats[]>`
+  const rows = (
+    await sql<AdmissionStats>`
     WITH active AS MATERIALIZED (
       SELECT "ownerUserId", "totalSizeBytes", "receivedBytes", "stagingReleasedAt"
       FROM "UploadSession"
@@ -256,7 +263,8 @@ const readAdmissionStats = async (
       (SELECT COUNT(*) FROM terminal WHERE "ownerUserId" = ${ownerUserId}) AS "userTerminalCount",
       (SELECT COUNT(*) FROM terminal) AS "instanceTerminalCount",
       (SELECT "committedStorageBytes" FROM "User" WHERE id = ${ownerUserId}) AS "userCommittedBytes"
-  `;
+  `.execute(tx)
+  ).rows;
   const row = rows[0]!;
   return {
     userActiveCount: toBigInt(row.userActiveCount),
@@ -467,19 +475,22 @@ export const reserveResumableSession = async ({
     // The owner's row lock orders this against a retry of the same start, so
     // a retry finds the first session instead of reserving the space twice.
     const earlier = idempotencyKey
-      ? await tx.uploadSession.findUnique({
-          where: {
-            ownerUserId_idempotencyKey: { ownerUserId, idempotencyKey },
-          },
-        })
+      ? await tx
+          .selectFrom("UploadSession")
+          .selectAll()
+          .where("ownerUserId", "=", ownerUserId)
+          .where("idempotencyKey", "=", idempotencyKey)
+          .executeTakeFirst()
       : null;
     if (earlier && holdsSpace(earlier)) return earlier;
     // An ended session holds no space, so a retry after it ended starts anew.
     if (earlier) {
-      await tx.uploadSession.update({
-        where: { id: earlier.id },
-        data: { idempotencyKey: null },
-      });
+      await tx
+        .updateTable("UploadSession")
+        .set({ idempotencyKey: null })
+        .where("id", "=", earlier.id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
     }
     const stats = await readAdmissionStats(tx, ownerUserId);
     await assertAdmissionAllowed({
@@ -491,8 +502,9 @@ export const reserveResumableSession = async ({
     if (shareLinkId) {
       await assertUploadLinkRoom(tx, shareLinkId, BigInt(totalSizeBytes));
     }
-    return tx.uploadSession.create({
-      data: {
+    return tx
+      .insertInto("UploadSession")
+      .values({
         id,
         ownerUserId,
         folderId,
@@ -510,8 +522,9 @@ export const reserveResumableSession = async ({
         shareLinkId,
         idempotencyKey,
         requestHash,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   });
 
 // Received files plus uploads still on their way must fit the link's cap.
@@ -521,9 +534,8 @@ const assertUploadLinkRoom = async (
   shareLinkId: string,
   requestedBytes: bigint,
 ) => {
-  const [link] = await tx.$queryRaw<
-    Array<{ uploadLimitBytes: bigint | null; usedBytes: bigint }>
-  >`
+  const [link] = (
+    await sql<{ uploadLimitBytes: bigint | null; usedBytes: bigint }>`
     SELECT "uploadLimitBytes", "receivedBytes" + (
       SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM "UploadSession"
       WHERE "shareLinkId" = ${shareLinkId}
@@ -532,7 +544,8 @@ const assertUploadLinkRoom = async (
     ) AS "usedBytes"
     FROM "ShareLink" WHERE "id" = ${shareLinkId}
     FOR UPDATE
-  `;
+  `.execute(tx)
+  ).rows;
   if (!link) throw new UploadAdmissionError("UPLOAD_LINK_LIMIT_EXCEEDED");
   if (
     link.uploadLimitBytes !== null &&
@@ -546,9 +559,8 @@ export const getQuotaUsageInTransaction = async (
   tx: UploadTransactionClient,
   ownerUserId: string,
 ) => {
-  const rows = await tx.$queryRaw<
-    Array<{ committedBytes: bigint | null; reservedBytes: bigint }>
-  >`
+  const rows = (
+    await sql<{ committedBytes: bigint | null; reservedBytes: bigint }>`
     SELECT
       (
         SELECT "committedStorageBytes" FROM "User" WHERE id = ${ownerUserId}
@@ -562,7 +574,8 @@ export const getQuotaUsageInTransaction = async (
         WHERE "ownerUserId" = ${ownerUserId}
           AND "reservedBytes" IS NOT NULL
       ) AS "reservedBytes"
-  `;
+  `.execute(tx)
+  ).rows;
   const row = rows[0]!;
   if (row.committedBytes === null) {
     throw new UploadAdmissionError("UPLOAD_STORAGE_CAPACITY_UNAVAILABLE");

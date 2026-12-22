@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-import { getPostgresPool } from "@staaash/db/client";
+import { type Db, getPostgresPool, sql as query } from "@staaash/db/client";
 import { runStorageTransaction } from "@staaash/db/storage-transactions";
 import { beforeAll, beforeEach, expect, it } from "vite-plus/test";
 
@@ -13,10 +13,8 @@ import { createInstance, insert, row, sql } from "./plain-sql.test-helper";
 const unavailable = { code: "STORAGE_TRANSACTION_UNAVAILABLE", status: 503 };
 const busy = { code: "STORAGE_ADMISSION_BUSY", status: 503 };
 
-type Tx = Parameters<Parameters<typeof runStorageTransaction>[0]>[0];
-
-const rename = (tx: Tx) =>
-  tx.instance.update({ where: { id: "singleton" }, data: { name: "Changed" } });
+const rename = (tx: Db) =>
+  tx.updateTable("Instance").set({ name: "Changed" }).execute();
 
 const name = async () => (await row("Instance", "singleton"))!.name;
 
@@ -31,7 +29,9 @@ const expectWorking = async () => {
   // Every connection of the pool, so a broken one that went back shows up.
   await Promise.all(
     Array.from({ length: 3 }, () =>
-      runStorageTransaction((tx) => tx.instance.count()),
+      runStorageTransaction((tx) =>
+        tx.selectFrom("Instance").select("id").execute(),
+      ),
     ),
   );
   await runStorageTransaction(rename);
@@ -53,7 +53,7 @@ it("stops one query that takes too long", async () => {
   await expect(
     runStorageTransaction(async (tx) => {
       await rename(tx);
-      await tx.$executeRaw`SELECT pg_sleep(20)`;
+      await query`SELECT pg_sleep(20)`.execute(tx);
     }),
   ).rejects.toMatchObject(unavailable);
   await expectWorking();
@@ -63,10 +63,10 @@ it("survives PostgreSQL closing the connection in the middle", async () => {
   await expect(
     runStorageTransaction(async (tx) => {
       await rename(tx);
-      const [{ pid }] = await tx.$queryRaw<
-        [{ pid: number }]
-      >`SELECT pg_backend_pid() AS pid`;
-      await sql("SELECT pg_terminate_backend($1)", [pid]);
+      const { rows } = await query<{
+        pid: number;
+      }>`SELECT pg_backend_pid() AS pid`.execute(tx);
+      await sql("SELECT pg_terminate_backend($1)", [rows[0]!.pid]);
       await delay(100);
       await rename(tx);
     }),
@@ -103,9 +103,12 @@ it("undoes everything when the database refuses a row", async () => {
   await expect(
     runStorageTransaction(async (tx) => {
       await rename(tx);
-      await tx.systemSettings.create({ data: { id: "singleton" } });
+      await tx
+        .insertInto("SystemSettings")
+        .values({ id: "singleton" })
+        .execute();
     }),
-  ).rejects.toMatchObject({ code: "P2002" });
+  ).rejects.toMatchObject({ code: "23505" });
   await expectWorking();
 });
 

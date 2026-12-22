@@ -3,7 +3,13 @@ import { access, lstat, opendir, rm } from "node:fs/promises";
 
 import { pruneFinishedJobs, type BackgroundJobRecord } from "@staaash/db/jobs";
 import { resolveUploadStagingRetentionHours } from "@staaash/config";
-import { getPrisma } from "@staaash/db/client";
+import {
+  type Database,
+  type Db,
+  type ExpressionBuilder,
+  getDb,
+  sql,
+} from "@staaash/db/client";
 import { pruneStorageChanges } from "@staaash/db/storage-changes";
 import { pruneFinishedStorageMutations } from "@staaash/db/storage-mutations";
 import {
@@ -21,63 +27,18 @@ import { cleanupExpiredStagingFiles } from "../storage-maintenance.js";
 import type { WorkerStoragePaths } from "../storage-maintenance.js";
 import type { JobContext } from "../job-context.js";
 
-type UploadSessionCleanupClient = {
-  uploadSession: {
-    findMany(args: object): Promise<
-      Array<{
-        id: string;
-        tmpPath: string;
-        ownerUserId?: string;
-        status?: string;
-        committedFileId?: string | null;
-        conflictStrategy?: string;
-      }>
-    >;
-    updateMany(args: object): Promise<{ count: number }>;
-    deleteMany(args: object): Promise<{ count: number }>;
-  };
-  uploadChunk: {
-    deleteMany(args: object): Promise<{ count: number }>;
-  };
-  storageMutationStep?: {
-    findMany(
-      args: object,
-    ): Promise<Array<{ sourceKey: string | null; targetKey: string | null }>>;
-  };
-  backgroundJob?: {
-    findMany(
-      args: object,
-    ): Promise<Array<{ kind: string; dedupeKey: string | null }>>;
-  };
-  mediaDerivative?: {
-    findMany(args: object): Promise<
-      Array<{
-        id: string;
-        fileId: string;
-        kind: string;
-        profile: string;
-      }>
-    >;
-  };
-  systemSettings?: {
-    findUnique(args: object): Promise<{
-      uploadStagingRetentionHours: number;
-    } | null>;
-  };
-  $executeRaw?(
-    query: TemplateStringsArray,
-    ...values: unknown[]
-  ): Promise<number>;
-  $transaction<T>(
-    callback: (tx: UploadSessionCleanupClient) => Promise<T>,
-  ): Promise<T>;
-};
-
 const MAX_ERROR_LENGTH = 2_000;
 const CLEANUP_BATCH_SIZE = 500;
 
 /** Limits session cleanup to one person's uploads; empty means everyone's. */
 type SessionScope = { ownerUserId?: string };
+
+const inScope =
+  ({ ownerUserId }: SessionScope) =>
+  (eb: ExpressionBuilder<Database, "UploadSession">) =>
+    ownerUserId === undefined
+      ? eb.lit(true)
+      : eb("UploadSession.ownerUserId", "=", ownerUserId);
 
 const errorMessage = (error: unknown) =>
   (error instanceof Error ? error.message : "Unknown error.").slice(
@@ -89,7 +50,7 @@ const resolveStagingCleanupTtlMs = async ({
   client,
   storagePaths,
 }: {
-  client: UploadSessionCleanupClient;
+  client: Db;
   storagePaths: WorkerStoragePaths;
 }): Promise<{ ttlMs: number | null; warning?: string }> => {
   if (storagePaths.uploadStagingRetentionHoursOverride !== undefined) {
@@ -97,10 +58,11 @@ const resolveStagingCleanupTtlMs = async ({
   }
 
   try {
-    const settings = await client.systemSettings?.findUnique({
-      where: { id: "singleton" },
-      select: { uploadStagingRetentionHours: true },
-    });
+    const settings = await client
+      .selectFrom("SystemSettings")
+      .select("uploadStagingRetentionHours")
+      .where("id", "=", "singleton")
+      .executeTakeFirst();
     const retentionHours = resolveUploadStagingRetentionHours({
       databaseHours: settings?.uploadStagingRetentionHours,
     });
@@ -182,22 +144,25 @@ const listActiveGeneratedPaths = async ({
   storagePaths,
   derivativeIds,
 }: {
-  client: UploadSessionCleanupClient;
+  client: Db;
   storagePaths: WorkerStoragePaths;
   derivativeIds: string[];
 }) => {
   const [activeJobs, derivatives] = await Promise.all([
-    client.backgroundJob?.findMany({
-      where: {
-        kind: { in: ["media.derivative.generate", "zip.archive.generate"] },
-        status: { in: ["queued", "running"] },
-      },
-      select: { kind: true, dedupeKey: true },
-    }) ?? [],
-    client.mediaDerivative?.findMany({
-      where: { id: { in: derivativeIds } },
-      select: { id: true, fileId: true, kind: true, profile: true },
-    }) ?? [],
+    client
+      .selectFrom("BackgroundJob")
+      .select(["kind", "dedupeKey"])
+      .where("kind", "in", [
+        "media.derivative.generate",
+        "zip.archive.generate",
+      ])
+      .where("status", "in", ["queued", "running"])
+      .execute(),
+    client
+      .selectFrom("MediaDerivative")
+      .select(["id", "fileId", "kind", "profile"])
+      .where("id", "in", derivativeIds)
+      .execute(),
   ]);
   const activeKeys = new Set(activeJobs.flatMap((job) => job.dedupeKey ?? []));
   const activeGeneratedPaths = new Set(
@@ -240,7 +205,7 @@ const removeAbandonedGeneratedTemps = async ({
   now,
   removeStagingPath,
 }: {
-  client: UploadSessionCleanupClient;
+  client: Db;
   storagePaths: WorkerStoragePaths;
   protectedPaths: Set<string>;
   now: Date;
@@ -287,19 +252,20 @@ const recordSessionCleanupFailure = async ({
   error,
   now,
 }: {
-  client: UploadSessionCleanupClient;
+  client: Db;
   sessionId: string;
   error: unknown;
   now: Date;
 }) => {
-  await client.uploadSession.updateMany({
-    where: { id: sessionId },
-    data: {
-      cleanupAttemptCount: { increment: 1 },
+  await client
+    .updateTable("UploadSession")
+    .set((eb) => ({
+      cleanupAttemptCount: eb("cleanupAttemptCount", "+", 1),
       cleanupLastAttemptAt: now,
       cleanupLastError: errorMessage(error),
-    },
-  });
+    }))
+    .where("id", "=", sessionId)
+    .execute();
 };
 
 const expireStaleSessions = async ({
@@ -307,39 +273,37 @@ const expireStaleSessions = async ({
   scope,
   now,
 }: {
-  client: UploadSessionCleanupClient;
+  client: Db;
   scope: SessionScope;
   now: Date;
 }) => {
   const expirableStatuses = [...ACTIVE_UPLOAD_SESSION_STATUSES];
-  const sessions = await client.uploadSession.findMany({
-    where: {
-      ...scope,
-      status: { in: expirableStatuses },
-      expiresAt: { lte: now },
-    },
-    select: { id: true, tmpPath: true },
-    take: CLEANUP_BATCH_SIZE,
-  });
+  const sessions = await client
+    .selectFrom("UploadSession")
+    .select("id")
+    .where(inScope(scope))
+    .where("status", "in", expirableStatuses)
+    .where("expiresAt", "<=", now)
+    .limit(CLEANUP_BATCH_SIZE)
+    .execute();
 
   for (const session of sessions) {
-    await client.$transaction(async (tx) => {
-      if (tx.$executeRaw) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`upload-session:${session.id}`}, 0))`;
-      }
-      const result = await tx.uploadSession.updateMany({
-        where: {
-          id: session.id,
-          status: { in: expirableStatuses },
-          expiresAt: { lte: now },
-        },
-        data: {
-          status: UPLOAD_SESSION_STATUS_EXPIRED,
-          terminalAt: now,
-        },
-      });
-      if (result.count > 0) {
-        await tx.uploadChunk.deleteMany({ where: { sessionId: session.id } });
+    await client.transaction().execute(async (tx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`upload-session:${session.id}`}, 0))`.execute(
+        tx,
+      );
+      const result = await tx
+        .updateTable("UploadSession")
+        .set({ status: UPLOAD_SESSION_STATUS_EXPIRED, terminalAt: now })
+        .where("id", "=", session.id)
+        .where("status", "in", expirableStatuses)
+        .where("expiresAt", "<=", now)
+        .executeTakeFirst();
+      if (result.numUpdatedRows > 0n) {
+        await tx
+          .deleteFrom("UploadChunk")
+          .where("sessionId", "=", session.id)
+          .execute();
       }
     });
   }
@@ -351,30 +315,28 @@ const recoverStaleCommittingSessions = async ({
   tmpRoot,
   now,
 }: {
-  client: UploadSessionCleanupClient;
+  client: Db;
   scope: SessionScope;
   tmpRoot: string;
   now: Date;
 }) => {
   // The completing request stops touching the session when it dies.
   const quietSince = new Date(now.getTime() - UPLOAD_COMMIT_STALE_MS);
-  const sessions = await client.uploadSession.findMany({
-    where: {
-      ...scope,
-      status: UPLOAD_SESSION_STATUS_COMMITTING,
-      updatedAt: { lte: quietSince },
-      stagingReleasedAt: null,
-      committedFileId: null,
-      storageMutationId: null,
-    },
-    select: {
-      id: true,
-      tmpPath: true,
-      committedFileId: true,
-      conflictStrategy: true,
-    },
-    take: CLEANUP_BATCH_SIZE,
-  });
+  const stale = (eb: ExpressionBuilder<Database, "UploadSession">) =>
+    eb.and([
+      eb("status", "=", UPLOAD_SESSION_STATUS_COMMITTING),
+      eb("updatedAt", "<=", quietSince),
+      eb("stagingReleasedAt", "is", null),
+      eb("committedFileId", "is", null),
+      eb("storageMutationId", "is", null),
+    ]);
+  const sessions = await client
+    .selectFrom("UploadSession")
+    .select(["id", "tmpPath", "conflictStrategy"])
+    .where(inScope(scope))
+    .where(stale)
+    .limit(CLEANUP_BATCH_SIZE)
+    .execute();
   const warnings: string[] = [];
 
   for (const session of sessions) {
@@ -397,24 +359,20 @@ const recoverStaleCommittingSessions = async ({
 
       message =
         "Recovered stale committing session: original staging file is present.";
-      const result = await client.uploadSession.updateMany({
-        where: {
-          id: session.id,
-          status: UPLOAD_SESSION_STATUS_COMMITTING,
-          updatedAt: { lte: quietSince },
-          stagingReleasedAt: null,
-          committedFileId: null,
-          storageMutationId: null,
-        },
-        data: {
+      const result = await client
+        .updateTable("UploadSession")
+        .set((eb) => ({
           status: UPLOAD_SESSION_STATUS_RECEIVING,
           expiresAt: new Date(now.getTime() + UPLOAD_SESSION_TTL_MS),
-          cleanupAttemptCount: { increment: 1 },
+          cleanupAttemptCount: eb("cleanupAttemptCount", "+", 1),
           cleanupLastAttemptAt: now,
           cleanupLastError: message,
-        },
-      });
-      if (result.count > 0) warnings.push(`${session.id}: ${message}`);
+        }))
+        .where("id", "=", session.id)
+        .where(stale)
+        .executeTakeFirst();
+      if (result.numUpdatedRows > 0n)
+        warnings.push(`${session.id}: ${message}`);
     } catch (error) {
       message = errorMessage(error);
       warnings.push(`${session.id}: ${message}`);
@@ -430,18 +388,17 @@ const recoverStaleCommittingSessions = async ({
   return warnings;
 };
 
-const deleteTerminalChunks = async (
-  client: UploadSessionCleanupClient,
-  scope: SessionScope,
-) => {
-  await client.uploadChunk.deleteMany({
-    where: {
-      session: {
-        ...scope,
-        status: { in: [...TERMINAL_UPLOAD_SESSION_STATUSES] },
-      },
-    },
-  });
+const deleteTerminalChunks = async (client: Db, scope: SessionScope) => {
+  await client
+    .deleteFrom("UploadChunk")
+    .where("sessionId", "in", (eb) =>
+      eb
+        .selectFrom("UploadSession")
+        .select("id")
+        .where(inScope(scope))
+        .where("status", "in", [...TERMINAL_UPLOAD_SESSION_STATUSES]),
+    )
+    .execute();
 };
 
 const releaseTerminalStaging = async ({
@@ -451,23 +408,23 @@ const releaseTerminalStaging = async ({
   now,
   removeStagingPath,
 }: {
-  client: UploadSessionCleanupClient;
+  client: Db;
   scope: SessionScope;
   tmpRoot: string;
   now: Date;
   removeStagingPath: (targetPath: string) => Promise<void>;
 }) => {
   const warnings: string[] = [];
-  const sessions = await client.uploadSession.findMany({
-    where: {
-      ...scope,
-      status: { in: [...TERMINAL_UPLOAD_SESSION_STATUSES] },
-      stagingReleasedAt: null,
-    },
-    select: { id: true, tmpPath: true },
-    orderBy: [{ cleanupLastAttemptAt: "asc" }, { terminalAt: "asc" }],
-    take: CLEANUP_BATCH_SIZE,
-  });
+  const sessions = await client
+    .selectFrom("UploadSession")
+    .select(["id", "tmpPath"])
+    .where(inScope(scope))
+    .where("status", "in", [...TERMINAL_UPLOAD_SESSION_STATUSES])
+    .where("stagingReleasedAt", "is", null)
+    .orderBy("cleanupLastAttemptAt")
+    .orderBy("terminalAt")
+    .limit(CLEANUP_BATCH_SIZE)
+    .execute();
 
   for (const session of sessions) {
     try {
@@ -478,15 +435,17 @@ const releaseTerminalStaging = async ({
       if (!(await pathIsAbsent(session.tmpPath))) {
         throw new Error("Staging path still exists after deletion.");
       }
-      await client.uploadSession.updateMany({
-        where: { id: session.id, stagingReleasedAt: null },
-        data: {
+      await client
+        .updateTable("UploadSession")
+        .set((eb) => ({
           stagingReleasedAt: now,
-          cleanupAttemptCount: { increment: 1 },
+          cleanupAttemptCount: eb("cleanupAttemptCount", "+", 1),
           cleanupLastAttemptAt: now,
           cleanupLastError: null,
-        },
-      });
+        }))
+        .where("id", "=", session.id)
+        .where("stagingReleasedAt", "is", null)
+        .execute();
     } catch (error) {
       warnings.push(`${session.id}: ${errorMessage(error)}`);
       await recordSessionCleanupFailure({
@@ -506,39 +465,39 @@ const deleteRetainedTerminalSessions = async ({
   now,
   deleteTerminalRows,
 }: {
-  client: UploadSessionCleanupClient;
+  client: Db;
   scope: SessionScope;
   now: Date;
   deleteTerminalRows: (sessionIds: string[]) => Promise<unknown>;
 }) => {
   const cutoff = new Date(now.getTime() - UPLOAD_TERMINAL_RETENTION_MS);
-  const sessions = await client.uploadSession.findMany({
-    where: {
-      ...scope,
-      status: { in: [...TERMINAL_UPLOAD_SESSION_STATUSES] },
-      stagingReleasedAt: { not: null },
-      terminalAt: { lte: cutoff },
-    },
-    select: { id: true, tmpPath: true },
-    orderBy: { terminalAt: "asc" },
-    take: CLEANUP_BATCH_SIZE,
-  });
+  const sessions = await client
+    .selectFrom("UploadSession")
+    .select("id")
+    .where(inScope(scope))
+    .where("status", "in", [...TERMINAL_UPLOAD_SESSION_STATUSES])
+    .where("stagingReleasedAt", "is not", null)
+    .where("terminalAt", "<=", cutoff)
+    .orderBy("terminalAt")
+    .limit(CLEANUP_BATCH_SIZE)
+    .execute();
   if (sessions.length === 0) return [];
+  const sessionIds = sessions.map((session) => session.id);
 
   try {
-    await deleteTerminalRows(sessions.map((session) => session.id));
+    await deleteTerminalRows(sessionIds);
     return [];
   } catch (error) {
     const message = errorMessage(error);
-    await client.uploadSession
-      .updateMany({
-        where: { id: { in: sessions.map((session) => session.id) } },
-        data: {
-          cleanupAttemptCount: { increment: 1 },
-          cleanupLastAttemptAt: now,
-          cleanupLastError: message,
-        },
-      })
+    await client
+      .updateTable("UploadSession")
+      .set((eb) => ({
+        cleanupAttemptCount: eb("cleanupAttemptCount", "+", 1),
+        cleanupLastAttemptAt: now,
+        cleanupLastError: message,
+      }))
+      .where("id", "in", sessionIds)
+      .execute()
       .catch(() => undefined);
     return [`terminal rows: ${message}`];
   }
@@ -554,52 +513,67 @@ const WORKER_ROWS_KEPT_DAYS = 30;
  */
 // fallow-ignore-next-line unused-export
 export const pruneOldRecords = async (now = new Date()) => {
-  const db = getPrisma();
+  const db = getDb();
   await pruneStorageChanges(db, now);
-  await db.deviceAuthCode.deleteMany({ where: { expiresAt: { lt: now } } });
+  await db.deleteFrom("DeviceAuthCode").where("expiresAt", "<", now).execute();
   await pruneFinishedJobs(db, now);
   await pruneFinishedStorageMutations(db, now);
   // A device's app window has its own session; deleting the device would end it.
-  await db.session.deleteMany({
-    where: {
-      OR: [{ revokedAt: { not: null } }, { expiresAt: { lt: now } }],
-      webSessions: { none: { revokedAt: null, expiresAt: { gt: now } } },
-    },
-  });
+  await db
+    .deleteFrom("Session as session")
+    .where((eb) =>
+      eb.or([eb("revokedAt", "is not", null), eb("expiresAt", "<", now)]),
+    )
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("Session as web")
+            .select("web.id")
+            .whereRef("web.deviceSessionId", "=", "session.id")
+            .where("web.revokedAt", "is", null)
+            .where("web.expiresAt", ">", now),
+        ),
+      ),
+    )
+    .execute();
   // The admin page lists at most this many restore checks.
-  const oldestShown = await db.restoreReconciliationRun.findFirst({
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    skip: RESTORE_RUNS_KEPT - 1,
-    select: { createdAt: true },
-  });
+  const oldestShown = await db
+    .selectFrom("RestoreReconciliationRun")
+    .select("createdAt")
+    .orderBy("createdAt", "desc")
+    .orderBy("id", "desc")
+    .offset(RESTORE_RUNS_KEPT - 1)
+    .limit(1)
+    .executeTakeFirst();
   if (oldestShown) {
-    await db.restoreReconciliationRun.deleteMany({
-      where: {
-        createdAt: { lt: oldestShown.createdAt },
-        status: { in: ["succeeded", "failed"] },
-      },
-    });
+    await db
+      .deleteFrom("RestoreReconciliationRun")
+      .where("createdAt", "<", oldestShown.createdAt)
+      .where("status", "in", ["succeeded", "failed"])
+      .execute();
   }
-  await db.workerInstance.deleteMany({
-    where: {
-      lastHeartbeatAt: {
-        lt: new Date(now.getTime() - WORKER_ROWS_KEPT_DAYS * 86_400_000),
-      },
-    },
-  });
+  await db
+    .deleteFrom("WorkerInstance")
+    .where(
+      "lastHeartbeatAt",
+      "<",
+      new Date(now.getTime() - WORKER_ROWS_KEPT_DAYS * 86_400_000),
+    )
+    .execute();
 };
 
 export const cleanupUploadSessionLifecycle = async ({
-  client = getPrisma() as unknown as UploadSessionCleanupClient,
+  client = getDb(),
   scope = {},
   storagePaths,
   stagingTtlMs,
   now = new Date(),
   removeStagingPath = (targetPath) => rm(targetPath, { force: true }),
   deleteTerminalRows = (sessionIds) =>
-    client.uploadSession.deleteMany({ where: { id: { in: sessionIds } } }),
+    client.deleteFrom("UploadSession").where("id", "in", sessionIds).execute(),
 }: {
-  client?: UploadSessionCleanupClient;
+  client?: Db;
   scope?: SessionScope;
   storagePaths: WorkerStoragePaths;
   stagingTtlMs?: number | null;
@@ -642,31 +616,31 @@ export const cleanupUploadSessionLifecycle = async ({
     })),
   );
 
-  const protectedSessions = await client.uploadSession.findMany({
-    where: { stagingReleasedAt: null },
-    select: { id: true, tmpPath: true },
-  });
+  const protectedSessions = await client
+    .selectFrom("UploadSession")
+    .select(["id", "tmpPath"])
+    .where("stagingReleasedAt", "is", null)
+    .execute();
   // Unfinished mutations keep every path they name, including recovery
   // records that list leftovers as delete targets for an operator.
-  const protectedMutationPaths =
-    (await client.storageMutationStep?.findMany({
-      where: {
-        mutation: {
-          status: {
-            in: [
-              "preparing",
-              "prepared",
-              "running",
-              "retrying",
-              "metadata_committed",
-              "finalizing",
-              "recovery_required",
-            ],
-          },
-        },
-      },
-      select: { sourceKey: true, targetKey: true },
-    })) ?? [];
+  const protectedMutationPaths = await client
+    .selectFrom("StorageMutationStep")
+    .innerJoin(
+      "StorageMutation",
+      "StorageMutation.id",
+      "StorageMutationStep.mutationId",
+    )
+    .select(["sourceKey", "targetKey"])
+    .where("StorageMutation.status", "in", [
+      "preparing",
+      "prepared",
+      "running",
+      "retrying",
+      "metadata_committed",
+      "finalizing",
+      "recovery_required",
+    ])
+    .execute();
   const protectedPaths = new Set([
     ...protectedSessions.map((session) => path.resolve(session.tmpPath)),
     ...protectedMutationPaths.flatMap((step) =>
@@ -715,7 +689,7 @@ export const handleStagingCleanup = async (
   storagePaths: WorkerStoragePaths,
   context?: JobContext,
 ): Promise<void> => {
-  const client = getPrisma() as unknown as UploadSessionCleanupClient;
+  const client = getDb();
   const stagingSettings = await resolveStagingCleanupTtlMs({
     client,
     storagePaths,

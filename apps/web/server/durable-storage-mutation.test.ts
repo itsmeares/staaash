@@ -21,9 +21,16 @@ const mocks = vi.hoisted(() => ({
   prepareStorageMutationParent: vi.fn(),
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({ instance: { findUnique: mocks.findUnique } }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@/server/fake-pool.test-helper");
+  const db = original.createDb(
+    fakePool({
+      Instance: mocks.findUnique,
+    }),
+  );
+  return { ...original, getDb: () => db };
+});
 
 vi.mock("@staaash/db/storage-mutations", async (importOriginal) => {
   const { StorageMutationRejectedError, storageMutationRejectionFromResult } =

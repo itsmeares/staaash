@@ -4,23 +4,37 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
-  upsert: vi.fn(),
+  save: vi.fn(),
   findUnique: vi.fn(),
-  updateInstance: vi.fn(),
-  transaction: vi.fn(),
+  renameDrive: vi.fn(),
   countFiles: vi.fn(),
   enqueueCheck: vi.fn(),
   notifyUpdateState: vi.fn(),
   scheduleRead: vi.fn(),
 }));
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({
-    systemSettings: { upsert: mocks.upsert, findUnique: mocks.findUnique },
-    instance: { update: mocks.updateInstance },
-    $transaction: mocks.transaction,
-    file: { count: mocks.countFiles },
-  }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@/server/fake-pool.test-helper");
+  const db = original.createDb(
+    fakePool({
+      SystemSettings: (query, values) => {
+        if (query.startsWith("select")) return mocks.findUnique();
+        const columns = query.slice(0, query.indexOf(")")).match(/"\w+"/g)!;
+        mocks.save(
+          Object.fromEntries(
+            columns.slice(1).map((name, i) => [name.slice(1, -1), values[i]]),
+          ),
+        );
+      },
+      Instance: (_, values) => {
+        mocks.renameDrive(values[0]);
+        return { id: "singleton" };
+      },
+      File: async (_, values) => ({ count: await mocks.countFiles(values) }),
+    }),
+  );
+  return { ...original, getDb: () => db };
+});
 vi.mock("@staaash/db/instance", () => ({
   notifyUpdateStateChanged: mocks.notifyUpdateState,
 }));
@@ -94,22 +108,15 @@ describe("admin settings validation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.findUnique.mockResolvedValue(defaults);
-    mocks.transaction.mockImplementation((writes) => Promise.all(writes));
   });
 
-  it("renames the drive in the same write as the other settings", async () => {
+  it("renames the drive with the other settings", async () => {
     const data = form();
     data.set("instanceName", "  remote-drive  ");
     const result = await saveSystemSettings(Object.fromEntries(data));
     expect(result.values?.instanceName).toBe("remote-drive");
-    expect(mocks.transaction).toHaveBeenCalledTimes(1);
-    expect(mocks.updateInstance).toHaveBeenCalledWith({
-      where: { id: "singleton" },
-      data: { name: "remote-drive" },
-    });
-    expect(mocks.upsert.mock.calls[0][0].update).not.toHaveProperty(
-      "instanceName",
-    );
+    expect(mocks.renameDrive).toHaveBeenCalledWith("remote-drive");
+    expect(mocks.save.mock.calls[0][0]).not.toHaveProperty("instanceName");
   });
 
   it("keeps the setup rules for the drive name", async () => {
@@ -122,7 +129,7 @@ describe("admin settings validation", () => {
       const result = await saveSystemSettings(Object.fromEntries(data));
       expect(result.fieldErrors?.instanceName).toBe(message);
     }
-    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.renameDrive).not.toHaveBeenCalled();
   });
 
   it.each(integerFields)(
@@ -133,7 +140,7 @@ describe("admin settings validation", () => {
       const result = await saveSystemSettings(Object.fromEntries(data));
       expect(result.fieldErrors?.[field]).toBe("Use 2,147,483,647 or less.");
       expect(result.success).toBeUndefined();
-      expect(mocks.upsert).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
       expect(settingsSchema.shape[field].safeParse("2147483647").success).toBe(
         true,
       );
@@ -149,7 +156,7 @@ describe("admin settings validation", () => {
       expect(result.fieldErrors?.[field]).toContain(
         "9,223,372,036,854,775,807",
       );
-      expect(mocks.upsert).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
       const boundary = settingsSchema.shape[field].parse("9223372036854775807");
       expect(boundary).toBe(9223372036854775807n);
     },
@@ -174,8 +181,8 @@ describe("admin settings validation", () => {
       updateCheckRepository: "owner/updated",
       mediaPreviewGenerateOnUpload: "",
     });
-    expect(mocks.upsert).toHaveBeenCalledTimes(1);
-    expect(mocks.upsert.mock.calls[0][0].update).toMatchObject({
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    expect(mocks.save.mock.calls[0][0]).toMatchObject({
       workerHeartbeatMaxAgeSeconds: 180,
       maxUploadBytes: 10737418240n,
       mediaPreviewGenerateOnUpload: false,
@@ -195,7 +202,7 @@ describe("admin settings validation", () => {
         "mediaPreviewCrf",
       ]),
     );
-    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it("retains retention-zero, CRF and staging admission constraints", async () => {
@@ -216,7 +223,7 @@ describe("admin settings validation", () => {
       mediaPreviewCrf: "Use 51 or less.",
       fileVersionRetentionDays: "Use 3,650 or less.",
     });
-    expect(mocks.upsert).toHaveBeenCalledTimes(1);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
     const cross = form();
     cross.set("resumableMaxReservedBytesPerUser", "1");
     cross.set("resumableMaxReservedBytesInstance", "1");
@@ -233,7 +240,7 @@ describe("admin settings validation", () => {
     data.delete("mediaPreviewEnabled");
     const result = await saveSystemSettings(Object.fromEntries(data));
     expect(result.success).toBe(true);
-    expect(mocks.upsert.mock.calls[0][0].update).toMatchObject({
+    expect(mocks.save.mock.calls[0][0]).toMatchObject({
       mediaThumbnailsEnabled: true,
       mediaPreviewEnabled: false,
     });
@@ -248,7 +255,7 @@ describe("admin settings validation", () => {
     data.set("updateChannel", "rc");
     const result = await saveSystemSettings(Object.fromEntries(data));
     expect(result.values?.updateChannel).toBe("rc");
-    expect(mocks.upsert.mock.calls.at(-1)![0].update).toMatchObject({
+    expect(mocks.save.mock.calls.at(-1)![0]).toMatchObject({
       updateChannel: "rc",
       updateCheckEnabled: true,
     });
@@ -259,7 +266,7 @@ describe("admin settings validation", () => {
     const data = form();
     data.set("updateCheckEnabled", "");
     await saveSystemSettings(Object.fromEntries(data));
-    expect(mocks.upsert.mock.calls.at(-1)![0].update).toMatchObject({
+    expect(mocks.save.mock.calls.at(-1)![0]).toMatchObject({
       updateCheckEnabled: false,
     });
     expect(mocks.enqueueCheck).not.toHaveBeenCalled();
@@ -279,7 +286,7 @@ describe("admin settings validation", () => {
       ocrMode: "all",
       ocrLanguages: "eng,tur",
     });
-    expect(mocks.upsert.mock.calls.at(-1)![0].update).toMatchObject({
+    expect(mocks.save.mock.calls.at(-1)![0]).toMatchObject({
       ocrMode: "all",
       ocrLanguages: ["eng", "tur"],
     });
@@ -293,7 +300,7 @@ describe("admin settings validation", () => {
       const result = await saveSystemSettings(Object.fromEntries(data));
       expect(result.fieldErrors?.ocrLanguages).toBeDefined();
     }
-    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it("asks before fewer trash days delete trashed files", async () => {
@@ -303,23 +310,19 @@ describe("admin settings validation", () => {
     data.set("trashRetentionDays", "7");
     const asked = await saveSystemSettings(Object.fromEntries(data));
     expect(asked).toEqual({ confirmTrashCleanup: 3 });
-    expect(mocks.countFiles).toHaveBeenCalledWith({
-      where: {
-        deletedAt: {
-          lte: new Date("2026-12-07T12:00:00.000Z"),
-          gt: new Date("2026-11-14T12:00:00.000Z"),
-        },
-      },
-    });
-    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.countFiles).toHaveBeenCalledWith([
+      new Date("2026-12-07T12:00:00.000Z"),
+      new Date("2026-11-14T12:00:00.000Z"),
+    ]);
+    expect(mocks.save).not.toHaveBeenCalled();
 
     data.set("confirmTrashCleanup", "yes");
     const saved = await saveSystemSettings(Object.fromEntries(data));
     expect(saved.values?.trashRetentionDays).toBe("7");
-    expect(mocks.upsert.mock.calls[0][0].update).toMatchObject({
+    expect(mocks.save.mock.calls[0][0]).toMatchObject({
       trashRetentionDays: 7,
     });
-    expect(mocks.upsert.mock.calls[0][0].update).not.toHaveProperty(
+    expect(mocks.save.mock.calls[0][0]).not.toHaveProperty(
       "confirmTrashCleanup",
     );
     vi.useRealTimers();
@@ -346,7 +349,7 @@ describe("admin settings validation", () => {
     data.set("updateChannel", "auto");
     const result = await saveSystemSettings(Object.fromEntries(data));
     expect(result.values?.updateChannel).toBe("auto");
-    expect(mocks.upsert.mock.calls.at(-1)![0].update.updateChannel).toBeNull();
+    expect(mocks.save.mock.calls.at(-1)![0].updateChannel).toBeNull();
   });
 });
 

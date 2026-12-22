@@ -1,4 +1,5 @@
 import type { JobContext } from "./job-context.js";
+import { makeJob } from "./job.test-helper.js";
 import type { BackgroundJobRecord, BackgroundJobLane } from "@staaash/db/jobs";
 import type { NotificationSubscriber } from "@staaash/db/notifications";
 import {
@@ -185,21 +186,13 @@ describe("worker idle wake-up", () => {
   });
 
   it("keeps an active job exclusive and still observes cancellation after a wake", async () => {
-    const job: BackgroundJobRecord = {
+    const job: BackgroundJobRecord = makeJob({
       id: "active",
       kind: "media.derivative.generate",
-      status: "running",
-      payloadJson: {},
-      dedupeKey: null,
-      runAt: new Date(),
       lockedAt: new Date(),
       lockedBy: "test-worker",
-      attemptCount: 1,
       maxAttempts: 3,
-      lastError: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
+    });
     mocks.claim.mockResolvedValueOnce(job);
     mocks.run.mockImplementation(
       async (_job: unknown, _paths: unknown, context: JobContext) => {

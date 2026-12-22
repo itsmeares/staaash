@@ -1,4 +1,4 @@
-import { getStoragePrisma, type Prisma } from "./client";
+import { type Db, getStorageDb, sql } from "./client";
 
 const TRANSACTION_MS = 5_000;
 const ADMISSION_MS = 5_000;
@@ -36,67 +36,60 @@ export class StorageTransactionUnavailableError extends Error {
   }
 }
 
-const isSqlState = (code: unknown): code is string =>
-  typeof code === "string" &&
-  /^[0-9A-Z]{5}$/.test(code) &&
-  !/^P\d{4}$/.test(code);
+// Node reports broken connections under names like EPIPE, so the length alone
+// does not make a code PostgreSQL's.
+const SQL_STATE = /^(?:\d[0-9A-Z]|F0|HV|P0|XX)[0-9A-Z]{3}$/;
 
-// Driver adapters wrap SQLSTATE below Prisma's P2010/P2028 error code.
+/** PostgreSQL's code for an error, also when another error wraps it. */
 export const storageSqlState = (error: unknown): string | null => {
-  const visited = new Set<object>();
-  const read = (value: unknown): string | null => {
-    if (!value || typeof value !== "object" || visited.has(value)) return null;
-    visited.add(value);
-    const record = value as Record<string, unknown>;
-    const code = [record.originalCode, record.code].find(isSqlState);
-    if (code) return code;
-    for (const key of ["cause", "driverAdapterError", "meta"]) {
-      const code = read(record[key]);
-      if (code) return code;
-    }
-    return null;
-  };
-  return read(error);
+  let at = error as { code?: unknown; cause?: unknown } | null | undefined;
+  for (let depth = 0; at && depth < 5; depth++) {
+    if (typeof at.code === "string" && SQL_STATE.test(at.code)) return at.code;
+    at = at.cause as typeof at;
+  }
+  return null;
 };
 
 export const assertStorageAdmissionActive = (signal?: AbortSignal) => {
   if (signal?.aborted) throw new StorageAdmissionCancelledError();
 };
 
-type TransactionClient = {
-  $transaction<T>(
-    callback: (tx: Prisma.TransactionClient) => Promise<T>,
-    options?: { maxWait?: number; timeout?: number },
-  ): Promise<T>;
-};
-
 export type StorageTransactionOptions = {
   deadline?: number;
   signal?: AbortSignal;
-  client?: TransactionClient;
+  client?: Pick<Db, "transaction">;
 };
 
-const isTransactionStartRefusal = (error: unknown) =>
-  (error as { code?: string } | null)?.code === "P2028" &&
-  error instanceof Error &&
-  error.message ===
-    "Transaction API error: Unable to start a transaction in the given time.";
+const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : "";
+
+// No connection came free, or none could be made, in time. Nothing ran yet.
+const START_REFUSED = new Set([
+  "timeout exceeded when trying to connect",
+  "Connection terminated due to connection timeout",
+]);
+
+// node-postgres has no codes for these.
+const CONNECTION_LOST = new Set([
+  "Connection terminated",
+  "Connection terminated unexpectedly",
+  "Client has encountered a connection error and is not queryable",
+]);
 
 const isStorageTransactionUnavailable = (error: unknown, code: string | null) =>
-  new Set<string | null>(["57014", "25P04"]).has(code) ||
-  ["P2028", "P1017"].includes(
+  // A statement or the transaction took too long, or the server stopped.
+  /^(?:57014|25P04|57P0\d|08\w{3})$/.test(code ?? "") ||
+  CONNECTION_LOST.has(messageOf(error)) ||
+  ["ECONNRESET", "EPIPE"].includes(
     (error as { code?: string } | null)?.code ?? "",
-  ) ||
-  (error instanceof Error &&
-    error.message ===
-      "Client has encountered a connection error and is not queryable");
+  );
 
 const classifyStorageTransactionError = (error: unknown) => {
   const code = storageSqlState(error);
   // Retry only a proven rollback or refusal before the callback can run.
   if (
     new Set<string | null>(["55P03", "40001", "40P01"]).has(code) ||
-    isTransactionStartRefusal(error)
+    START_REFUSED.has(messageOf(error))
   ) {
     return new StorageAdmissionBusyError();
   }
@@ -107,38 +100,33 @@ const classifyStorageTransactionError = (error: unknown) => {
 };
 
 export const runStorageTransaction = async <T>(
-  callback: (tx: Prisma.TransactionClient) => Promise<T>,
-  {
-    deadline,
-    signal,
-    client = getStoragePrisma(),
-  }: StorageTransactionOptions = {},
+  callback: (tx: Db) => Promise<T>,
+  { deadline, signal, client = getStorageDb() }: StorageTransactionOptions = {},
 ): Promise<T> => {
   assertStorageAdmissionActive(signal);
   const remaining =
     deadline === undefined ? TRANSACTION_MS : deadline - Date.now();
   if (remaining <= 0) throw new StorageAdmissionBusyError();
   try {
-    return await client.$transaction(
-      async (tx) => {
-        assertStorageAdmissionActive(signal);
-        if (deadline !== undefined && Date.now() >= deadline)
-          throw new StorageAdmissionBusyError();
-        // Admission limits waiting; admitted work keeps its own five-second limit.
-        // PostgreSQL bounds the whole transaction, including gaps between queries.
-        // Its session-ending timeout is a failure, never an admission retry.
-        const transactionMs = TRANSACTION_MS - 200;
-        const statementMs = Math.max(1, transactionMs - 200);
-        await tx.$executeRaw`SELECT
+    return await client.transaction().execute(async (tx) => {
+      assertStorageAdmissionActive(signal);
+      if (deadline !== undefined && Date.now() >= deadline)
+        throw new StorageAdmissionBusyError();
+      // Admission limits waiting; admitted work keeps its own five-second limit.
+      // PostgreSQL bounds the whole transaction, including gaps between queries.
+      // Its session-ending timeout is a failure, never an admission retry.
+      const transactionMs = TRANSACTION_MS - 200;
+      const statementMs = Math.max(1, transactionMs - 200);
+      await sql`SELECT
         set_config('transaction_timeout', ${`${transactionMs}ms`}, true),
         set_config('statement_timeout', ${`${statementMs}ms`}, true),
-        set_config('lock_timeout', ${`${Math.min(100, statementMs)}ms`}, true)`;
-        const result = await callback(tx);
-        assertStorageAdmissionActive(signal);
-        return result;
-      },
-      { maxWait: Math.min(ADMISSION_MS, remaining), timeout: TRANSACTION_MS },
-    );
+        set_config('lock_timeout', ${`${Math.min(100, statementMs)}ms`}, true)`.execute(
+        tx,
+      );
+      const result = await callback(tx);
+      assertStorageAdmissionActive(signal);
+      return result;
+    });
   } catch (error) {
     throw classifyStorageTransactionError(error);
   }

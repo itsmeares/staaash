@@ -1,4 +1,5 @@
 import os from "node:os";
+import { makeJob } from "../job.test-helper.js";
 import { randomBytes } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
 import path from "node:path";
@@ -63,7 +64,6 @@ vi.mock("@staaash/db/zip-archives", () => ({
   findZipArchiveById: mocks.findZipArchiveById,
   updateZipArchiveFailed: mocks.updateZipArchiveFailed,
   updateZipArchiveProcessing: mocks.updateZipArchiveProcessing,
-  updateZipArchiveReady: vi.fn(),
 }));
 
 vi.mock("@staaash/db/storage-mutations", () => ({
@@ -81,21 +81,13 @@ vi.mock("../durable-storage-mutation.js", async (importOriginal) => ({
 const { handleZipArchiveGenerate } = await import("./zip-archive.js");
 
 const fixedNow = new Date("2026-07-28T12:00:00.000Z");
-const createJob = (): BackgroundJobRecord => ({
-  id: "job-1",
-  kind: "zip.archive.generate",
-  status: "running",
-  payloadJson: { archiveId: "archive-1" },
-  dedupeKey: "zip.archive.generate:archive-1",
-  runAt: fixedNow,
-  lockedAt: null,
-  lockedBy: null,
-  attemptCount: 1,
-  maxAttempts: 5,
-  lastError: null,
-  createdAt: fixedNow,
-  updatedAt: fixedNow,
-});
+const createJob = (): BackgroundJobRecord =>
+  makeJob({
+    id: "job-1",
+    kind: "zip.archive.generate",
+    payloadJson: { archiveId: "archive-1" },
+    dedupeKey: "zip.archive.generate:archive-1",
+  });
 
 describe("zip archive handler", () => {
   let tempRoot: string | null = null;

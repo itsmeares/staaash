@@ -1,7 +1,10 @@
-// File and folder retention intentionally share journaled purge phase ordering.
-// fallow-ignore-file code-duplication
 import { z } from "zod";
-import { getPrisma } from "@staaash/db/client";
+import {
+  type Database,
+  type Db,
+  getDb,
+  type Selectable,
+} from "@staaash/db/client";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 import { getWorkerStoragePaths } from "../storage-maintenance.js";
 import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
@@ -20,51 +23,16 @@ const trashEnvSchema = z.object({
 // The column default, for a drive whose settings were never saved.
 const DEFAULT_TRASH_RETENTION_DAYS = 30;
 
-type FileRecord = {
-  id: string;
-  ownerUserId: string;
-  folderId: string | null;
-  storageKey: string;
-  deletedAt: Date | null;
-  storageRevision: number;
-  trashEntryId: string | null;
-  sizeBytes: bigint;
-  contentChecksum: string | null;
-};
+type FileRecord = Awaited<
+  ReturnType<typeof loadExpiredFiles>
+>["expiredFiles"][number];
 
-type FolderRecord = {
-  id: string;
-  ownerUserId: string;
-  parentId: string | null;
-  deletedAt: Date | null;
-  storageRevision: number;
-  trashEntryId: string | null;
-};
+type FolderRecord = Pick<
+  Selectable<Database["Folder"]>,
+  "id" | "ownerUserId" | "parentId" | "deletedAt" | "trashEntryId"
+>;
 
-type PrismaClient = {
-  systemSettings: {
-    findUnique(args: object): Promise<{ trashRetentionDays: number } | null>;
-  };
-  file: {
-    findMany(args: object): Promise<FileRecord[]>;
-    deleteMany(args: object): Promise<{ count: number }>;
-    findUnique(args: object): Promise<FileRecord | null>;
-  };
-  folder: {
-    findMany(args: object): Promise<FolderRecord[]>;
-    deleteMany(args: object): Promise<{ count: number }>;
-    findUnique(args: object): Promise<FolderRecord | null>;
-  };
-  trashEntry: {
-    findUnique(args: object): Promise<{
-      id: string;
-      storageRootKey: string | null;
-      treeManifestDigest: string | null;
-      layoutVersion: string;
-    } | null>;
-  };
-  $transaction<T>(fn: (tx: PrismaClient) => Promise<T>): Promise<T>;
-};
+type FolderRoot = FolderRecord & { storageRevision: number };
 
 const isRetentionRootFolder = (
   folder: FolderRecord,
@@ -83,34 +51,27 @@ const isRetentionRootFolder = (
   );
 };
 
-const loadExpiredFiles = async (prisma: PrismaClient, cutoff: Date) => {
-  const expiredFiles = (await prisma.file.findMany({
-    where: { deletedAt: { lte: cutoff } },
-    select: {
-      id: true,
-      ownerUserId: true,
-      folderId: true,
-      storageKey: true,
-      deletedAt: true,
-      storageRevision: true,
-      trashEntryId: true,
-      sizeBytes: true,
-      contentChecksum: true,
-    },
-  } as object)) as FileRecord[];
+const loadExpiredFiles = async (db: Db, cutoff: Date) => {
+  const expiredFiles = await db
+    .selectFrom("File")
+    .select([
+      "id",
+      "ownerUserId",
+      "folderId",
+      "deletedAt",
+      "storageRevision",
+      "trashEntryId",
+    ])
+    .where("deletedAt", "<=", cutoff)
+    .execute();
   const folderIds = [
     ...new Set(expiredFiles.flatMap((file) => file.folderId ?? [])),
   ];
-  const parentFolders = (await prisma.folder.findMany({
-    where: { id: { in: folderIds } },
-    select: {
-      id: true,
-      ownerUserId: true,
-      parentId: true,
-      deletedAt: true,
-      trashEntryId: true,
-    },
-  } as object)) as FolderRecord[];
+  const parentFolders = await db
+    .selectFrom("Folder")
+    .select(["id", "ownerUserId", "parentId", "deletedAt", "trashEntryId"])
+    .where("id", "in", folderIds)
+    .execute();
   return {
     expiredFiles,
     parentFolderById: new Map(
@@ -130,31 +91,27 @@ const isNestedInSameTrashEntry = (
   );
 };
 
-const loadExpiredFolderRoots = async (prisma: PrismaClient, cutoff: Date) => {
-  const expiredFolders = (await prisma.folder.findMany({
-    where: { deletedAt: { lte: cutoff } },
-    select: {
-      id: true,
-      ownerUserId: true,
-      parentId: true,
-      deletedAt: true,
-      storageRevision: true,
-      trashEntryId: true,
-    },
-  } as object)) as FolderRecord[];
+const loadExpiredFolderRoots = async (db: Db, cutoff: Date) => {
+  const expiredFolders = await db
+    .selectFrom("Folder")
+    .select([
+      "id",
+      "ownerUserId",
+      "parentId",
+      "deletedAt",
+      "storageRevision",
+      "trashEntryId",
+    ])
+    .where("deletedAt", "<=", cutoff)
+    .execute();
   const parentIds = [
     ...new Set(expiredFolders.flatMap((folder) => folder.parentId ?? [])),
   ];
-  const parents = (await prisma.folder.findMany({
-    where: { id: { in: parentIds } },
-    select: {
-      id: true,
-      ownerUserId: true,
-      parentId: true,
-      deletedAt: true,
-      trashEntryId: true,
-    },
-  } as object)) as FolderRecord[];
+  const parents = await db
+    .selectFrom("Folder")
+    .select(["id", "ownerUserId", "parentId", "deletedAt", "trashEntryId"])
+    .where("id", "in", parentIds)
+    .execute();
   const parentById = new Map(parents.map((folder) => [folder.id, folder]));
   return expiredFolders.filter((folder) =>
     isRetentionRootFolder(folder, parentById),
@@ -186,7 +143,7 @@ const buildRetentionItemsByOwner = ({
 }: {
   expiredFiles: FileRecord[];
   parentFolderById: Map<string, FolderRecord>;
-  expiredFolderRoots: FolderRecord[];
+  expiredFolderRoots: FolderRoot[];
 }) => {
   const itemsByOwner = new Map<string, RetentionItem[]>();
   for (const file of expiredFiles) {
@@ -271,18 +228,18 @@ const runDurableTrashRetention = async ({
   job,
   cutoff,
   storagePaths,
-  prisma,
+  db,
   expiredFiles,
   parentFolderById,
 }: {
   job: BackgroundJobRecord;
   cutoff: Date;
   storagePaths: ReturnType<typeof getWorkerStoragePaths>;
-  prisma: PrismaClient;
+  db: Db;
   expiredFiles: FileRecord[];
   parentFolderById: Map<string, FolderRecord>;
 }) => {
-  const expiredFolderRoots = await loadExpiredFolderRoots(prisma, cutoff);
+  const expiredFolderRoots = await loadExpiredFolderRoots(db, cutoff);
   const itemsByOwner = buildRetentionItemsByOwner({
     expiredFiles,
     parentFolderById,
@@ -305,22 +262,20 @@ export const handleTrashRetention = async (
 ): Promise<void> => {
   trashEnvSchema.parse(env);
   const storagePaths = getWorkerStoragePaths(env);
-  const prisma = getPrisma() as unknown as PrismaClient;
-  const settings = await prisma.systemSettings.findUnique({
-    where: { id: "singleton" },
-    select: { trashRetentionDays: true },
-  });
+  const db = getDb();
+  const settings = await db
+    .selectFrom("SystemSettings")
+    .select("trashRetentionDays")
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
   const days = settings?.trashRetentionDays ?? DEFAULT_TRASH_RETENTION_DAYS;
   const cutoff = new Date(job.createdAt.getTime() - days * 24 * 60 * 60 * 1000);
-  const { expiredFiles, parentFolderById } = await loadExpiredFiles(
-    prisma,
-    cutoff,
-  );
+  const { expiredFiles, parentFolderById } = await loadExpiredFiles(db, cutoff);
   await runDurableTrashRetention({
     job,
     cutoff,
     storagePaths,
-    prisma,
+    db,
     expiredFiles,
     parentFolderById,
   });

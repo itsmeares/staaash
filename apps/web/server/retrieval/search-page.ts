@@ -1,5 +1,5 @@
 import { storageReadPredicate } from "@/server/storage-read-guard";
-import { Prisma, getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { fileTextIsCurrent } from "@staaash/db/file-text";
 import { normalizeSearchText, splitSearchWords } from "@/server/search";
 import type { SearchMatchKind } from "@/server/types";
@@ -34,23 +34,21 @@ export async function getSearchPage(
   const { words, phrases } = splitSearchWords(text);
   const query = normalizeSearchText(text.replaceAll('"', ""));
   if (!query) return { items: [], total: 0 };
-  const textQuery = Prisma.sql`staaash_text_query(${words}, ${phrases}::text[])`;
+  const textQuery = sql`staaash_text_query(${words}, ${phrases}::text[])`;
   // Paths run through folders above the limit, so they don't count.
   const nameHit = withinFolderId
-    ? Prisma.sql`position(${query} in n) > 0`
-    : Prisma.sql`(position(${query} in n) > 0 OR position(${query} in p) > 0)`;
+    ? sql`position(${query} in n) > 0`
+    : sql`(position(${query} in n) > 0 OR position(${query} in p) > 0)`;
   const pattern = query
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     .replace(/[σς]/g, "[σς]");
-  const rows = await getPrisma().$queryRaw<
-    {
-      id: string;
-      kind: "folder" | "file";
-      rank: number;
-      snippet: string | null;
-      total: bigint;
-    }[]
-  >(Prisma.sql`
+  const { rows } = await sql<{
+    id: string;
+    kind: "folder" | "file";
+    rank: number;
+    snippet: string | null;
+    total: bigint;
+  }>`
     WITH RECURSIVE paths(id, path, visited) AS (
       SELECT f.id, CASE WHEN f."isFilesRoot" THEN f.name ELSE COALESCE((SELECT name FROM "Folder" WHERE "ownerUserId" = ${userId} AND "isFilesRoot" LIMIT 1), 'Files') || ' / ' || f.name END, ARRAY[f.id]
       FROM "Folder" f WHERE f."ownerUserId" = ${userId} AND f."deletedAt" IS NULL
@@ -83,13 +81,13 @@ export async function getSearchPage(
       FROM text_hits h JOIN "FileText" t ON t."fileId" = h.id
     )${
       withinFolderId
-        ? Prisma.sql`, within(id) AS (
+        ? sql`, within(id) AS (
       SELECT id FROM "Folder" WHERE id = ${withinFolderId} AND "ownerUserId" = ${userId} AND "deletedAt" IS NULL
       UNION
       SELECT child.id FROM within JOIN "Folder" child ON child."parentId" = within.id
       WHERE child."ownerUserId" = ${userId} AND child."deletedAt" IS NULL
     )`
-        : Prisma.empty
+        : sql``
     }, candidates AS (
       SELECT f.id, 'folder'::text AS kind, f.name, COALESCE(p.path, 'Files / ' || f.name) AS path, f."modifiedAt" AS updated, f."parentId" AS parent, NULL::real AS score
       FROM "Folder" f LEFT JOIN paths p ON p.id = f.id
@@ -112,9 +110,9 @@ export async function getSearchPage(
           SELECT 1 FROM unnest(regexp_split_to_array(n || ' ' || p, '[^a-z0-9]+')) token WHERE starts_with(token, ${query})
         ) THEN 1 ELSE 2 END AS rank
       FROM normalized WHERE (${nameHit} OR score IS NOT NULL)
-      ${kind ? Prisma.sql`AND kind = ${kind}` : Prisma.empty}
-      ${withinFolderId ? Prisma.sql`AND parent IN (SELECT id FROM within)` : Prisma.empty}
-      ${usableOnly ? Prisma.sql`AND (${storageReadPredicate(userId, Prisma.sql`normalized.id`, Prisma.sql`normalized.kind`)})` : Prisma.empty}
+      ${kind ? sql`AND kind = ${kind}` : sql``}
+      ${withinFolderId ? sql`AND parent IN (SELECT id FROM within)` : sql``}
+      ${usableOnly ? sql`AND (${storageReadPredicate(userId, sql`normalized.id`, sql`normalized.kind`)})` : sql``}
     )
     SELECT page.id, page.kind, page.rank, totals.total, CASE WHEN page.rank = 3 THEN (
       SELECT ts_headline('public.staaash_text', left(t.text, ${SNIPPET_SOURCE_CHARS}), ${textQuery},
@@ -126,7 +124,7 @@ export async function getSearchPage(
       SELECT id, kind, rank FROM ranked
       ORDER BY rank, CASE WHEN rank = 3 THEN score END DESC NULLS LAST, updated DESC, p COLLATE "en-US-x-icu", n COLLATE "en-US-x-icu", id COLLATE "en-US-x-icu"
       OFFSET ${Math.max(0, Math.trunc(offset))} LIMIT ${Math.max(1, Math.min(50, Math.trunc(limit)))}
-    ) page ON TRUE`);
+    ) page ON TRUE`.execute(getDb());
   const refs = rows.filter((row) => row.id !== null);
   const page = await hydrateRetrievalPage(userId, {
     items: refs,

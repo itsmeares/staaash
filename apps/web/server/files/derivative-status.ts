@@ -1,4 +1,4 @@
-import { getPrisma, Prisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { MEDIA_DERIVATIVE_GENERATE_JOB_KIND } from "@staaash/db/jobs";
 import {
   buildDerivativeDedupeKey,
@@ -13,39 +13,38 @@ export async function getPrivatePreviewStatus(
   kind: DerivativeKind = DERIVATIVE_KIND_PREVIEW,
 ) {
   const profile = DERIVATIVE_PROFILE_OF[kind];
-  const db = getPrisma();
-  // Read one snapshot: a job can finish between the two status queries.
-  const jobWhere = {
-    kind: MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
-    dedupeKey: buildDerivativeDedupeKey(fileId, kind, profile),
-  };
-  const newestFirst = [{ createdAt: "desc" as const }, { id: "desc" as const }];
-  // A retry reuses an older row, so an active run is looked up on its own.
-  const [active, latest, derivative] = await db.$transaction(
-    [
-      db.backgroundJob.findFirst({
-        where: { ...jobWhere, status: { in: ["queued", "running"] } },
-        orderBy: newestFirst,
-        select: { id: true, status: true },
-      }),
-      db.backgroundJob.findFirst({
-        where: jobWhere,
-        orderBy: newestFirst,
-        select: { id: true, status: true },
-      }),
-      db.mediaDerivative.findUnique({
-        where: {
-          fileId_kind_profile: {
-            fileId,
-            kind,
-            profile,
-          },
-        },
-        select: { status: true, generatedAt: true, generationJobId: true },
-      }),
-    ],
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-  );
+  // Read one snapshot: a job can finish between the status queries.
+  const [active, latest, derivative] = await getDb()
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .execute(async (tx) => {
+      const newest = tx
+        .selectFrom("BackgroundJob")
+        .select(["id", "status"])
+        .where("kind", "=", MEDIA_DERIVATIVE_GENERATE_JOB_KIND)
+        .where(
+          "dedupeKey",
+          "=",
+          buildDerivativeDedupeKey(fileId, kind, profile),
+        )
+        .orderBy("createdAt", "desc")
+        .orderBy("id", "desc")
+        .limit(1);
+      return [
+        // A retry reuses an older row, so an active run is looked up on its own.
+        await newest
+          .where("status", "in", ["queued", "running"])
+          .executeTakeFirst(),
+        await newest.executeTakeFirst(),
+        await tx
+          .selectFrom("MediaDerivative")
+          .select(["status", "generatedAt", "generationJobId"])
+          .where("fileId", "=", fileId)
+          .where("kind", "=", kind)
+          .where("profile", "=", profile)
+          .executeTakeFirst(),
+      ] as const;
+    });
 
   const preview = derivative ?? {
     status: "none",
@@ -69,7 +68,7 @@ function runningStatus(jobId: string, preview: PreviewRecord) {
   return preview.status === "ready" ? "ready" : "processing";
 }
 function resolveStatus(
-  job: { id: string; status: string } | null,
+  job: { id: string; status: string } | undefined,
   preview: PreviewRecord,
 ) {
   if (job?.status === "running") return runningStatus(job.id, preview);

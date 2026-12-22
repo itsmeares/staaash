@@ -40,10 +40,15 @@ const defaultSystemSettings = {
 };
 
 vi.mock("@staaash/db/client", async (importOriginal) => {
-  const { Prisma } =
-    await importOriginal<typeof import("@staaash/db/client")>();
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("./server/fake-pool.test-helper");
+  const db = original.createDb(
+    fakePool({ SystemSettings: () => defaultSystemSettings }),
+  );
   return {
-    Prisma,
+    ...original,
+    getDb: () => db,
+    getStorageDb: () => db,
     getPrisma: () => ({
       systemSettings: {
         findUnique: vi.fn().mockResolvedValue(defaultSystemSettings),

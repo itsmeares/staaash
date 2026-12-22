@@ -1,4 +1,4 @@
-import { Prisma } from "@staaash/db/client";
+import { sql, type Sql } from "@staaash/db/client";
 import {
   findBlockingStorageMutationForEntity,
   listBlockingStorageMutationsForEntities,
@@ -10,11 +10,7 @@ export type StorageMutationState = {
   status: string;
 };
 
-export const storageReadPredicate = (
-  userId: string,
-  id: Prisma.Sql,
-  kind: Prisma.Sql,
-) => Prisma.sql`
+export const storageReadPredicate = (userId: string, id: Sql, kind: Sql) => sql`
   NOT EXISTS (
     SELECT 1 FROM "StorageMutationEntity" entity JOIN "StorageMutation" mutation ON mutation.id = entity."mutationId"
     WHERE entity."entityId" = ${id} AND entity."entityType" = ${kind}
@@ -27,7 +23,7 @@ export const storageReadPredicate = (
       ))
   )`;
 
-export type StorageMutationEntityType =
+type StorageMutationEntityType =
   | "file"
   | "folder"
   | "derivative"

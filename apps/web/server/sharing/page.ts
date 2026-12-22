@@ -1,4 +1,4 @@
-import { Prisma, getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { parseListQuery, type ListQuery } from "@/server/list-window";
 import { listTypeFilter } from "@/server/list-window";
 import { sharingService } from "./service";
@@ -12,14 +12,12 @@ export async function getSharesPage(
   all = false,
 ) {
   const q = parseListQuery(query);
-  const rows = await getPrisma().$queryRaw<
-    {
-      id: string;
-      fileId: string | null;
-      folderId: string | null;
-      total: bigint;
-    }[]
-  >(Prisma.sql`
+  const { rows } = await sql<{
+    id: string;
+    fileId: string | null;
+    folderId: string | null;
+    total: bigint;
+  }>`
     WITH RECURSIVE paths AS (
       SELECT id, "deletedAt" IS NOT NULL AS deleted, ARRAY[id] AS visited FROM "Folder"
       WHERE "ownerUserId" = ${actor.actorUserId} AND "isFilesRoot"
@@ -40,11 +38,13 @@ export async function getSharesPage(
       WHERE s."createdByUserId" = ${actor.actorUserId}
     ), matches AS (
       SELECT * FROM items WHERE active = ${active} AND ${listTypeFilter(q.filter)}
-      ${q.find.trim() ? Prisma.sql`AND position(staaash_list_search_text(${q.find.trim()}) in staaash_list_search_text(name)) > 0` : Prisma.empty}
+      ${q.find.trim() ? sql`AND position(staaash_list_search_text(${q.find.trim()}) in staaash_list_search_text(name)) > 0` : sql``}
     )
     SELECT page.*, totals.total FROM (SELECT COUNT(*) AS total FROM matches) totals
     LEFT JOIN LATERAL (SELECT id, "fileId", "folderId" FROM matches ORDER BY "updatedAt" DESC, id
-      OFFSET ${q.offset} ${all ? Prisma.empty : Prisma.sql`LIMIT ${q.limit}`}) page ON TRUE`);
+      OFFSET ${q.offset} ${all ? sql`` : sql`LIMIT ${q.limit}`}) page ON TRUE`.execute(
+    getDb(),
+  );
   const items = await hydrateShares(actor, baseUrl, rows);
   return {
     total: Number(rows[0]?.total ?? 0),

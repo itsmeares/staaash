@@ -1,4 +1,4 @@
-import type { Prisma } from "./client";
+import type { Db } from "./client";
 import { ACCOUNT_DELETE_JOB_KIND, ensureBackgroundJobScheduled } from "./jobs";
 
 /**
@@ -35,7 +35,7 @@ export const enqueueAccountDelete = ({
   userId: string;
   /** The owner chose to delete files the database does not list. */
   includeUnknown?: boolean;
-  transaction?: Prisma.TransactionClient;
+  transaction?: Db;
 }) =>
   ensureBackgroundJobScheduled({
     kind: ACCOUNT_DELETE_JOB_KIND,

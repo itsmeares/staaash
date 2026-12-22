@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
-import { getPrisma, Prisma } from "@staaash/db/client";
+import { getPrisma, Prisma, getDb } from "@staaash/db/client";
 import {
+  appendStorageChanges,
   currentStorageChangeCursor,
   pruneStorageChanges,
   readStorageChanges,
@@ -21,6 +22,7 @@ import { SESSION_COOKIE_NAME } from "./auth/session";
 import { authService } from "./auth/service";
 import { createFilesService } from "./files/service";
 import { app } from "./http/app";
+import * as plain from "./plain-sql.test-helper";
 import { getStoragePath } from "./storage";
 
 const db = getPrisma();
@@ -83,12 +85,13 @@ const placeFile = async (
 };
 
 const changesFor = async (ownerUserId: string, after = 0n) =>
-  (await readStorageChanges(db, { ownerUserId, after, limit: 100 })).changes;
+  (await readStorageChanges(getDb(), { ownerUserId, after, limit: 100 }))
+    .changes;
 
 it("logs one change per top-level item, with paths, and pages by cursor", async () => {
   const { user, root, actor } = await createOwner();
   const other = await createOwner();
-  const start = await currentStorageChangeCursor(db);
+  const start = await currentStorageChangeCursor(getDb());
 
   const docs = (
     await service.createFolder({ ...actor, parentId: root.id, name: "Docs" })
@@ -157,13 +160,13 @@ it("logs one change per top-level item, with paths, and pages by cursor", async 
     storageRevision: 2,
   });
 
-  const first = await readStorageChanges(db, {
+  const first = await readStorageChanges(getDb(), {
     ownerUserId: user.id,
     after: start,
     limit: 4,
   });
   expect(first.hasMore).toBe(true);
-  const rest = await readStorageChanges(db, {
+  const rest = await readStorageChanges(getDb(), {
     ownerUserId: user.id,
     after: first.cursor,
     limit: 4,
@@ -173,7 +176,7 @@ it("logs one change per top-level item, with paths, and pages by cursor", async 
     changes.map((c) => c.seq),
   );
 
-  const snapshot = await readStorageSnapshotPage(db, {
+  const snapshot = await readStorageSnapshotPage(getDb(), {
     ownerUserId: user.id,
     folderId: null,
     after: null,
@@ -296,7 +299,7 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
     `files/${user.id}/plan (conflict, Laptop, 2026-12-04 10-30).txt`,
     "my version",
   );
-  const before = await currentStorageChangeCursor(db);
+  const before = await currentStorageChangeCursor(getDb());
 
   await expect(
     service.keepMine({
@@ -419,7 +422,7 @@ it("answers a retry of a finished change with the item as it is now", async () =
     where: { idempotencyKey: keepKey },
     data: { resultJson: Prisma.DbNull },
   });
-  const cursor = await currentStorageChangeCursor(db);
+  const cursor = await currentStorageChangeCursor(getDb());
   expect((await service.keepMine(keep)).file).toMatchObject({
     id: original.id,
     storageRevision: 1,
@@ -472,7 +475,7 @@ it("logs an update when a file is replaced by the same bytes", async () => {
     });
   const [created] = (await upload(new Date("2020-01-02T03:04:05Z")))
     .uploadedFiles;
-  const cursor = await currentStorageChangeCursor(db);
+  const cursor = await currentStorageChangeCursor(getDb());
   const [replaced] = (await upload(new Date("2024-08-09T10:11:12Z")))
     .uploadedFiles;
   expect(replaced).toMatchObject({ id: created!.id, storageRevision: 1 });
@@ -502,11 +505,11 @@ it("answers 410 once the cursor is older than the kept log", async () => {
       storageRevision: 0,
     },
   });
-  await pruneStorageChanges(db);
+  await pruneStorageChanges(getDb());
   await expect(
-    readStorageChanges(db, { ownerUserId: user.id, after: 0n, limit: 10 }),
+    readStorageChanges(getDb(), { ownerUserId: user.id, after: 0n, limit: 10 }),
   ).rejects.toBeInstanceOf(StorageChangesExpiredError);
-  const fromEdge = await readStorageChanges(db, {
+  const fromEdge = await readStorageChanges(getDb(), {
     ownerUserId: user.id,
     after: kept.seq - 1n,
     limit: 10,
@@ -517,7 +520,7 @@ it("answers 410 once the cursor is older than the kept log", async () => {
 it("answers 410 when the client cursor is ahead of the current log", async () => {
   const { user } = await createOwner();
   const { sessionToken } = await authService.createSession(user.id, {});
-  const after = (await currentStorageChangeCursor(db)) + 1n;
+  const after = (await currentStorageChangeCursor(getDb())) + 1n;
   const response = await app.request(
     `http://localhost:3000/api/sync/changes?after=${after}`,
     {
@@ -655,7 +658,7 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
     authorization: `Bearer ${device.sessionToken}`,
     "x-staaash-client": "2.2.0",
   };
-  const cursor = await currentStorageChangeCursor(db);
+  const cursor = await currentStorageChangeCursor(getDb());
 
   // A cross-site Origin does not matter for a header token.
   const created = await app.request("/api/files/folders", {
@@ -731,4 +734,42 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
     headers: bearer,
   });
   expect(after.status).toBe(401);
+});
+
+it("logs more changes at once than one statement can hold", async () => {
+  const owner = await plain.createOwner();
+  const mutation = await plain.insert("StorageMutation", {
+    ownerUserId: owner.id,
+    kind: "test",
+    status: "running",
+    intentJson: {},
+  });
+  const count = 5_000;
+  const gone = Array.from({ length: count }, (_, index) => ({
+    type: "file" as const,
+    id: `gone-${index}`,
+    locked: false,
+    parentId: owner.rootId,
+    name: `${index}.txt`,
+    path: `${index}.txt`,
+    deletedAt: null,
+    sizeBytes: 1n,
+    contentChecksum: null,
+    storageRevision: 0,
+    clientModifiedAt: null,
+  }));
+  await getDb()
+    .transaction()
+    .execute((tx) =>
+      appendStorageChanges(tx, {
+        mutationId: mutation.id,
+        ownerUserId: owner.id,
+        before: new Map(gone.map((item) => [`file:${item.id}`, item])),
+      }),
+    );
+  const saved = await plain.sql<{ itemId: string }>(
+    `SELECT "itemId" FROM "StorageChange" WHERE "ownerUserId" = $1 ORDER BY seq`,
+    [owner.id],
+  );
+  expect(saved.map(({ itemId }) => itemId)).toEqual(gone.map(({ id }) => id));
 });

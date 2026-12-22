@@ -1,4 +1,4 @@
-import { Prisma, getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import {
   buildListSource,
   recentListOrder,
@@ -13,8 +13,8 @@ import {
 
 const activitySource = (userId: string, query: ListQuery) => {
   const { source } = buildListSource(userId, "recent", query);
-  const order = recentListOrder(Prisma.sql`date_count > 1`);
-  return Prisma.sql`${source}, dates AS (
+  const order = recentListOrder(sql`date_count > 1`);
+  return sql`${source}, dates AS (
     SELECT id, kind, mime, deleted, action, parent_id, recent_at, path, name,
       COUNT(*) OVER (PARTITION BY recent_at) AS date_count FROM matches
   ), ordered AS (
@@ -56,26 +56,26 @@ export async function getActivityPage(
   all = false,
 ) {
   query = parseListQuery(query);
-  const rows = await getPrisma().$queryRaw<
-    {
-      id: string;
-      kind: "file" | "folder";
-      size: bigint;
-      samples: string[];
-      noun: string;
-      total: bigint;
-    }[]
-  >(Prisma.sql`
+  const { rows } = await sql<{
+    id: string;
+    kind: "file" | "folder";
+    size: bigint;
+    samples: string[];
+    noun: string;
+    total: bigint;
+  }>`
     ${activitySource(userId, query)}
     SELECT page.*, totals.total FROM (SELECT COUNT(*) AS total FROM rows) totals
     LEFT JOIN LATERAL (SELECT * FROM rows ORDER BY position OFFSET ${query.offset ?? 0}
-      ${all ? Prisma.empty : Prisma.sql`LIMIT ${Math.min(1000, query.limit ?? 100)}`}) page ON TRUE`);
+      ${all ? sql`` : sql`LIMIT ${Math.min(1000, query.limit ?? 100)}`}) page ON TRUE`.execute(
+    getDb(),
+  );
   const sampleIds = rows.flatMap((row) => row.samples ?? []);
-  const refs = await getPrisma().$queryRaw<
-    { id: string; kind: "file" | "folder" }[]
-  >(Prisma.sql`
+  const { rows: refs } = await sql<{ id: string; kind: "file" | "folder" }>`
     SELECT id, 'file'::text AS kind FROM "File" WHERE "ownerUserId" = ${userId} AND id = ANY(${sampleIds}::text[])
-    UNION ALL SELECT id, 'folder' FROM "Folder" WHERE "ownerUserId" = ${userId} AND id = ANY(${sampleIds}::text[])`);
+    UNION ALL SELECT id, 'folder' FROM "Folder" WHERE "ownerUserId" = ${userId} AND id = ANY(${sampleIds}::text[])`.execute(
+    getDb(),
+  );
   const hydrated: Awaited<ReturnType<typeof hydrateRetrievalPage>>["items"] =
     [];
   for (let offset = 0; offset < refs.length; offset += 1000) {
@@ -122,14 +122,16 @@ export async function resolveActivitySelection(
     .filter((id) => id.startsWith("batch:"))
     .map((id) => id.slice(6));
   const singles = ids.filter((id) => !id.startsWith("batch:"));
-  const refs = await getPrisma().$queryRaw<
-    { id: string; kind: "file" | "folder"; selection_id: string }[]
-  >(Prisma.sql`
+  const { rows: refs } = await sql<{
+    id: string;
+    kind: "file" | "folder";
+    selection_id: string;
+  }>`
     ${activitySource(userId, query)}
     SELECT members.id, members.kind, CASE WHEN runs.size >= 4 THEN 'batch:' || runs.head ELSE members.id END AS selection_id
     FROM members JOIN runs USING (run)
     WHERE runs.head = ANY(${heads}::text[]) OR members.id = ANY(${singles}::text[])
-    ORDER BY members.position`);
+    ORDER BY members.position`.execute(getDb());
   const found = new Set(refs.map((ref) => ref.selection_id));
   if (ids.some((id) => !found.has(id)))
     throw new Error("Activity changed. Refresh the list and try again.");

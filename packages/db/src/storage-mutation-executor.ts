@@ -16,7 +16,7 @@ import {
 import type { BigIntStats } from "node:fs";
 import path from "node:path";
 
-import type { Prisma } from "./client";
+import type { Db, JsonValue } from "./client";
 import {
   abortStorageMutation,
   applyStorageMutationBulkMetadata,
@@ -1700,21 +1700,21 @@ type ExecuteClaimedStorageMutationInput<T> = {
   filesRoot: string;
   leaseOwner: string;
   leaseToken: bigint;
-  commitMetadata: (tx: Prisma.TransactionClient) => Promise<T>;
-  resultJson?: (result: T) => Prisma.InputJsonValue | undefined;
+  commitMetadata: (tx: Db) => Promise<T>;
+  resultJson?: (result: T) => JsonValue | undefined;
   executionHook?: StorageMutationExecutionHook;
 };
 
 const resultJsonForCompletion = <T>(
   mutation: StorageMutationRecord,
   result: T,
-  resultJson?: (result: T) => Prisma.InputJsonValue | undefined,
+  resultJson?: (result: T) => JsonValue | undefined,
 ) => {
   const current = resultJson?.(result);
   if (current !== undefined) return current;
   return mutation.resultJson === null
     ? undefined
-    : (mutation.resultJson as Prisma.InputJsonValue);
+    : (mutation.resultJson as JsonValue);
 };
 
 const startLeaseRenewal = ({
@@ -2068,8 +2068,8 @@ export const claimAndExecuteStorageMutation = async <T>({
   mutationId: string;
   filesRoot: string;
   leaseOwner: string;
-  commitMetadata: (tx: Prisma.TransactionClient) => Promise<T>;
-  resultJson?: (result: T) => Prisma.InputJsonValue | undefined;
+  commitMetadata: (tx: Db) => Promise<T>;
+  resultJson?: (result: T) => JsonValue | undefined;
   executionHook?: StorageMutationExecutionHook;
 }) => {
   const mutation = await claimStorageMutation({
@@ -2119,7 +2119,7 @@ export const recoverStorageMutationCleanup = async ({
       resultJson:
         mutation.resultJson === null
           ? undefined
-          : (mutation.resultJson as Prisma.InputJsonValue),
+          : (mutation.resultJson as JsonValue),
       undone: storageReviewOutcomeOf(mutation.intentJson) === "undone",
     });
     return true;

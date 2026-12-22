@@ -282,7 +282,7 @@ it. Refusing it would turn a busy moment into a recovery, so it does not count
 against the 32-request limit and retries contention for up to 60 seconds. A
 fenced step also stops when its lease is lost.
 
-Storage transactions use a separate Prisma pool with at most three connections
+Storage transactions use a separate pool with at most three connections
 per process, so ordinary reads cannot consume their connections. This adds three
 connections to the general pool's ten and the resumable-chunk pool's three.
 Size PostgreSQL connection capacity for all web and worker processes.
@@ -303,8 +303,8 @@ budget. A successful attempt may therefore use up to five seconds to gain
 admission after its queue turn, and another five seconds to finish its database
 work. Admitted work waits within the 60-second window described above instead,
 and each of its attempts keeps the five-second transaction ceiling.
-Prisma's exact refusal to start a transaction is retryable because its callback
-never ran. Other transaction errors remain unavailable failures. The full-transaction
+A transaction that never got a connection is retryable because none of its work
+ran. Other transaction errors remain unavailable failures. The full-transaction
 deadline ends the database session; it is not treated as a retryable lock refusal. Fallback lock
 waits are limited to 100 ms. These settings do not change unrelated database
 transactions or pool sessions.

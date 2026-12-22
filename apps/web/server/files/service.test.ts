@@ -2,7 +2,6 @@ import { access, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { Prisma } from "@staaash/db/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { FilesError } from "@/server/files/errors";
@@ -790,10 +789,7 @@ describe("files service", { concurrent: false }, () => {
         parentId: params.parentId,
         name: params.name,
       });
-      throw new Prisma.PrismaClientKnownRequestError("duplicate folder", {
-        code: "P2002",
-        clientVersion: "7.10.0",
-      });
+      throw Object.assign(new Error("duplicate folder"), { code: "23505" });
     };
 
     const result = await service.ensureFolderPaths({

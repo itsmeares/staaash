@@ -4,7 +4,7 @@ import path from "node:path";
 import { lstat } from "node:fs/promises";
 
 import { buildSafeRenamedFileName } from "@staaash/config/file-names";
-import { getPrisma, type Prisma } from "@staaash/db/client";
+import { type Db, getDb, type JsonValue } from "@staaash/db/client";
 import { findStoredMediaDerivatives } from "@staaash/db/media-derivatives";
 import {
   buildFileVersionPurge,
@@ -22,7 +22,6 @@ import {
   storagePathResourceKey,
   type ClaimedStorageMutation,
   type StorageMetadataOperation,
-  type StorageMutationEntityInput,
   type StorageMutationStepInput,
 } from "@staaash/db/storage-mutations";
 import {
@@ -59,37 +58,48 @@ const recordBatchMoveAccess = async (
   try {
     const interactedAt = new Date();
     if (item.kind === "folder") {
-      const folder = await getPrisma().folder.findUnique({
-        where: { id: item.id },
-        select: { isFilesRoot: true, locked: true },
-      });
+      const folder = await getDb()
+        .selectFrom("Folder")
+        .select(["isFilesRoot", "locked"])
+        .where("id", "=", item.id)
+        .executeTakeFirst();
       // Locked keeps no history.
       if (!folder || folder.isFilesRoot || folder.locked) return;
-      await getPrisma().recentFolder.upsert({
-        where: { userId_folderId: { userId: ownerUserId, folderId: item.id } },
-        create: {
+      await getDb()
+        .insertInto("RecentFolder")
+        .values({
           userId: ownerUserId,
           folderId: item.id,
           lastInteractedAt: interactedAt,
-        },
-        update: { lastInteractedAt: interactedAt },
-      });
+        })
+        .onConflict((conflict) =>
+          conflict
+            .columns(["userId", "folderId"])
+            .doUpdateSet({ lastInteractedAt: interactedAt }),
+        )
+        .execute();
       return;
     }
-    const file = await getPrisma().file.findUnique({
-      where: { id: item.id },
-      select: { folder: { select: { locked: true } } },
-    });
-    if (!file || file.folder?.locked) return;
-    await getPrisma().recentFile.upsert({
-      where: { userId_fileId: { userId: ownerUserId, fileId: item.id } },
-      create: {
+    const file = await getDb()
+      .selectFrom("File")
+      .leftJoin("Folder", "Folder.id", "File.folderId")
+      .select("Folder.locked")
+      .where("File.id", "=", item.id)
+      .executeTakeFirst();
+    if (!file || file.locked) return;
+    await getDb()
+      .insertInto("RecentFile")
+      .values({
         userId: ownerUserId,
         fileId: item.id,
         lastInteractedAt: interactedAt,
-      },
-      update: { lastInteractedAt: interactedAt },
-    });
+      })
+      .onConflict((conflict) =>
+        conflict
+          .columns(["userId", "fileId"])
+          .doUpdateSet({ lastInteractedAt: interactedAt }),
+      )
+      .execute();
   } catch (error) {
     console.error("recent-tracking: failed to record file move", {
       targetKind: item.kind,
@@ -155,7 +165,7 @@ export class ParentChildRecoveryRequiredError extends Error {
   }
 }
 
-const readChildren = (value: Prisma.JsonValue | null): ParentChild[] =>
+const readChildren = (value: JsonValue | null): ParentChild[] =>
   value &&
   typeof value === "object" &&
   !Array.isArray(value) &&
@@ -189,43 +199,41 @@ const recordChild = async ({
     leaseToken: parent.leaseToken,
     ordinal,
     childId,
-    result: result as Prisma.InputJsonValue,
+    result: result as JsonValue,
   });
 
 const readFolderKeyResolver = async (
   ownerUserId: string,
   folderIds: string[],
   subtreeRootId?: string,
-  prisma: Prisma.TransactionClient = getPrisma(),
+  db: Db = getDb(),
 ) => {
   const [ancestorIds, subtreeIds] = await Promise.all([
-    readFolderAncestorIds(prisma, ownerUserId, folderIds),
-    subtreeRootId
-      ? readFolderSubtreeIds(prisma, ownerUserId, subtreeRootId)
-      : [],
+    readFolderAncestorIds(db, ownerUserId, folderIds),
+    subtreeRootId ? readFolderSubtreeIds(db, ownerUserId, subtreeRootId) : [],
   ]);
   const [owner, folders] = await Promise.all([
-    prisma.user.findUniqueOrThrow({
-      where: { id: ownerUserId },
-      select: { storageId: true },
-    }),
-    prisma.folder.findMany({
-      where: {
-        ownerUserId,
-        id: {
-          in: [...new Set([...ancestorIds, ...subtreeIds].map(({ id }) => id))],
-        },
-      },
-      select: {
-        id: true,
-        parentId: true,
-        name: true,
-        isFilesRoot: true,
-        isLockedRoot: true,
-        deletedAt: true,
-        storageRevision: true,
-      },
-    }),
+    db
+      .selectFrom("User")
+      .select("storageId")
+      .where("id", "=", ownerUserId)
+      .executeTakeFirstOrThrow(),
+    db
+      .selectFrom("Folder")
+      .select([
+        "id",
+        "parentId",
+        "name",
+        "isFilesRoot",
+        "isLockedRoot",
+        "deletedAt",
+        "storageRevision",
+      ])
+      .where("ownerUserId", "=", ownerUserId)
+      .where("id", "in", [
+        ...new Set([...ancestorIds, ...subtreeIds].map(({ id }) => id)),
+      ])
+      .execute(),
   ]);
   const folderMap = new Map(folders.map((folder) => [folder.id, folder]));
   const resolve = (folderId: string) => {
@@ -281,7 +289,7 @@ const readBatchMoveIntent = (intentJson: unknown) => {
 const batchMovePaths = async (
   ownerUserId: string,
   intent: NonNullable<ReturnType<typeof readBatchMoveIntent>>,
-  client: Prisma.TransactionClient,
+  client: Db,
 ) => {
   const idsOf = (kind: string) =>
     intent.items
@@ -295,10 +303,12 @@ const batchMovePaths = async (
       undefined,
       client,
     ),
-    client.file.findMany({
-      where: { ownerUserId, id: { in: fileIds } },
-      select: { id: true, originalName: true, storageKey: true },
-    }),
+    client
+      .selectFrom("File")
+      .select(["id", "originalName", "storageKey"])
+      .where("ownerUserId", "=", ownerUserId)
+      .where("id", "in", fileIds)
+      .execute(),
   ]);
   const destinationKey = resolve(intent.destinationFolderId);
   const fileById = new Map(files.map((file) => [file.id, file]));
@@ -324,7 +334,7 @@ const batchMovePaths = async (
  */
 export const batchMoveClaimResourceKeys = async (
   mutation: { ownerUserId: string; intentJson: unknown },
-  client: Prisma.TransactionClient = getPrisma(),
+  client: Db = getDb(),
 ) => {
   const intent = readBatchMoveIntent(mutation.intentJson);
   try {
@@ -339,21 +349,6 @@ export const batchMoveClaimResourceKeys = async (
   }
 };
 
-const batchChildSelect = {
-  id: true,
-  parentId: true,
-  kind: true,
-  ownerUserId: true,
-  requestHash: true,
-  status: true,
-  idempotencyKey: true,
-  completedAt: true,
-} satisfies Prisma.StorageMutationSelect;
-
-type BatchChild = Prisma.StorageMutationGetPayload<{
-  select: typeof batchChildSelect;
-}>;
-
 const batchChildKey = (parent: ClaimedStorageMutation, ordinal: number) =>
   `${parent.idempotencyKey}:${ordinal}`;
 
@@ -363,19 +358,29 @@ const readBatchChildren = async (
   parent: ClaimedStorageMutation,
   itemCount: number,
 ) => {
-  const children = await getPrisma().storageMutation.findMany({
-    where: {
-      idempotencyKey: {
-        in: Array.from({ length: itemCount }, (_, ordinal) =>
-          batchChildKey(parent, ordinal),
-        ),
-      },
-    },
-    select: batchChildSelect,
-  });
+  const children = await getDb()
+    .selectFrom("StorageMutation")
+    .select([
+      "id",
+      "parentId",
+      "kind",
+      "ownerUserId",
+      "requestHash",
+      "status",
+      "idempotencyKey",
+      "completedAt",
+    ])
+    .where(
+      "idempotencyKey",
+      "in",
+      Array.from({ length: itemCount }, (_, ordinal) =>
+        batchChildKey(parent, ordinal),
+      ),
+    )
+    .execute();
   // Children run one at a time, so only the last one to finish can have
   // crashed before its Recent entry was written.
-  const latest = children.reduce<BatchChild | undefined>(
+  const latest = children.reduce<(typeof children)[number] | undefined>(
     (last, child) =>
       child.completedAt &&
       (!last?.completedAt || child.completedAt > last.completedAt)
@@ -390,6 +395,7 @@ const readBatchChildren = async (
 };
 
 type BatchChildren = Awaited<ReturnType<typeof readBatchChildren>>;
+type BatchChild = NonNullable<ReturnType<BatchChildren["byKey"]["get"]>>;
 
 const resolveExistingBatchChild = ({
   parent,
@@ -426,16 +432,17 @@ const requireBatchDestination = async (
   destinationFolderId: string,
   ownerUserId: string,
 ) => {
-  const destination = await getPrisma().folder.findUnique({
-    where: { id: destinationFolderId },
-    select: {
-      id: true,
-      ownerUserId: true,
-      deletedAt: true,
-      storageRevision: true,
-      isLockedRoot: true,
-    },
-  });
+  const destination = await getDb()
+    .selectFrom("Folder")
+    .select([
+      "id",
+      "ownerUserId",
+      "deletedAt",
+      "storageRevision",
+      "isLockedRoot",
+    ])
+    .where("id", "=", destinationFolderId)
+    .executeTakeFirst();
   if (
     [
       !destination,
@@ -454,7 +461,7 @@ const requireActiveBatchFile = <
     deletedAt: Date | null;
   },
 >(
-  file: T | null,
+  file: T | undefined,
   ownerUserId: string,
 ): T => {
   if (
@@ -481,16 +488,22 @@ const freeLockedName = async (
   name: string,
   { keepExtension }: { keepExtension: boolean },
 ) => {
-  const prisma = getPrisma();
+  const db = getDb();
   const [files, folders] = await Promise.all([
-    prisma.file.findMany({
-      where: { ownerUserId, folderId: destinationId, deletedAt: null },
-      select: { originalName: true },
-    }),
-    prisma.folder.findMany({
-      where: { ownerUserId, parentId: destinationId, deletedAt: null },
-      select: { name: true },
-    }),
+    db
+      .selectFrom("File")
+      .select("originalName")
+      .where("ownerUserId", "=", ownerUserId)
+      .where("folderId", "=", destinationId)
+      .where("deletedAt", "is", null)
+      .execute(),
+    db
+      .selectFrom("Folder")
+      .select("name")
+      .where("ownerUserId", "=", ownerUserId)
+      .where("parentId", "=", destinationId)
+      .where("deletedAt", "is", null)
+      .execute(),
   ]);
   return buildSafeRenamedFileName(
     name,
@@ -515,32 +528,35 @@ const buildBatchFileMovePlan = async ({
   destinationKey: string;
   storagePaths: WorkerStoragePaths;
 }) => {
-  const prisma = getPrisma();
+  const db = getDb();
   const file = requireActiveBatchFile(
-    await prisma.file.findUnique({ where: { id: itemId } }),
+    await db
+      .selectFrom("File")
+      .selectAll()
+      .where("id", "=", itemId)
+      .executeTakeFirst(),
     parent.ownerUserId,
   );
   if (file.folderId === destination.id) throw new Error("FILE_MOVE_NOOP");
   const [fileConflict, folderConflict] = await Promise.all([
-    prisma.file.findFirst({
-      where: {
-        ownerUserId: parent.ownerUserId,
-        folderId: destination.id,
-        originalName: file.originalName,
-        deletedAt: null,
-        id: { not: file.id },
-      },
-      select: { id: true },
-    }),
-    prisma.folder.findFirst({
-      where: {
-        ownerUserId: parent.ownerUserId,
-        parentId: destination.id,
-        name: file.originalName,
-        deletedAt: null,
-      },
-      select: { id: true },
-    }),
+    db
+      .selectFrom("File")
+      .select("id")
+      .where("ownerUserId", "=", parent.ownerUserId)
+      .where("folderId", "=", destination.id)
+      .where("originalName", "=", file.originalName)
+      .where("deletedAt", "is", null)
+      .where("id", "!=", file.id)
+      .limit(1)
+      .executeTakeFirst(),
+    db
+      .selectFrom("Folder")
+      .select("id")
+      .where("ownerUserId", "=", parent.ownerUserId)
+      .where("parentId", "=", destination.id)
+      .where("name", "=", file.originalName)
+      .where("deletedAt", "is", null)
+      .executeTakeFirst(),
   ]);
   const conflict = [fileConflict, folderConflict].some(Boolean);
   if (conflict && !destination.isLockedRoot) {
@@ -700,7 +716,7 @@ const buildBatchFolderMovePlan = async ({
   layout: Awaited<ReturnType<typeof buildFolderKeyResolver>>;
   storagePaths: WorkerStoragePaths;
 }) => {
-  const prisma = getPrisma();
+  const db = getDb();
   const folder = layout.folderMap.get(itemId);
   if (
     [
@@ -716,25 +732,24 @@ const buildBatchFolderMovePlan = async ({
   if (folder!.parentId === destination.id) throw new Error("FOLDER_MOVE_NOOP");
   const { descendantIds } = layout;
   const [folderConflict, fileConflict] = await Promise.all([
-    prisma.folder.findFirst({
-      where: {
-        ownerUserId: parent.ownerUserId,
-        parentId: destination.id,
-        name: folder!.name,
-        deletedAt: null,
-        id: { not: folder!.id },
-      },
-      select: { id: true },
-    }),
-    prisma.file.findFirst({
-      where: {
-        ownerUserId: parent.ownerUserId,
-        folderId: destination.id,
-        originalName: folder!.name,
-        deletedAt: null,
-      },
-      select: { id: true },
-    }),
+    db
+      .selectFrom("Folder")
+      .select("id")
+      .where("ownerUserId", "=", parent.ownerUserId)
+      .where("parentId", "=", destination.id)
+      .where("name", "=", folder!.name)
+      .where("deletedAt", "is", null)
+      .where("id", "!=", folder!.id)
+      .executeTakeFirst(),
+    db
+      .selectFrom("File")
+      .select("id")
+      .where("ownerUserId", "=", parent.ownerUserId)
+      .where("folderId", "=", destination.id)
+      .where("originalName", "=", folder!.name)
+      .where("deletedAt", "is", null)
+      .limit(1)
+      .executeTakeFirst(),
   ]);
   const conflict = [folderConflict, fileConflict].some(Boolean);
   if (conflict && !destination.isLockedRoot) {
@@ -747,13 +762,13 @@ const buildBatchFolderMovePlan = async ({
     : folder!.name;
   const sourceKey = layout.resolve(folder!.id);
   const targetKey = path.posix.join(destinationKey, name);
-  const files = await prisma.file.findMany({
-    where: {
-      ownerUserId: parent.ownerUserId,
-      folderId: { in: [folder!.id, ...descendantIds] },
-      deletedAt: null,
-    },
-  });
+  const files = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("ownerUserId", "=", parent.ownerUserId)
+    .where("folderId", "in", [folder!.id, ...descendantIds])
+    .where("deletedAt", "is", null)
+    .execute();
   const targetStorageKey = (storageKey: string) =>
     createBatchTargetStorageKey(sourceKey, targetKey, storageKey);
   const descendants = [...descendantIds].map((id) => layout.folderMap.get(id)!);
@@ -974,7 +989,7 @@ const batchMoveFailureMessages: Record<string, string> = {
 
 const clearTrashReplayResult = (
   item: { id: string; kind: "file" | "folder" },
-  resultJson: Prisma.JsonValue | null,
+  resultJson: JsonValue | null,
 ) => {
   const counts = resultJson as {
     deletedFolderCount?: number;
@@ -1000,9 +1015,11 @@ const resolveExistingClearTrashChild = async ({
   requestHashPayload: unknown;
   item: TrashPurgeItem;
 }) => {
-  const existing = await getPrisma().storageMutation.findUnique({
-    where: { idempotencyKey: childKey },
-  });
+  const existing = await getDb()
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("idempotencyKey", "=", childKey)
+    .executeTakeFirst();
   if (!existing) return null;
   const identityMatches = [
     existing.parentId === parent.id,
@@ -1025,21 +1042,30 @@ const resolveExistingClearTrashChild = async ({
   };
 };
 
+const findPriorPurge = (entityType: "file" | "folder", entityId: string) =>
+  getDb()
+    .selectFrom("StorageMutationEntity")
+    .innerJoin(
+      "StorageMutation",
+      "StorageMutation.id",
+      "StorageMutationEntity.mutationId",
+    )
+    .select(["StorageMutation.id", "StorageMutation.resultJson"])
+    .where("StorageMutationEntity.entityType", "=", entityType)
+    .where("StorageMutationEntity.entityId", "=", entityId)
+    .where("StorageMutation.kind", "=", `${entityType}_purge`)
+    .where("StorageMutation.status", "=", "succeeded")
+    .limit(1)
+    .executeTakeFirst();
+
 const resolvePriorFilePurge = async (item: {
   id: string;
   kind: "file" | "folder";
 }) => {
-  const prior = await getPrisma().storageMutationEntity.findFirst({
-    where: {
-      entityType: "file",
-      entityId: item.id,
-      mutation: { kind: "file_purge", status: "succeeded" },
-    },
-    select: { mutationId: true },
-  });
+  const prior = await findPriorPurge("file", item.id);
   if (!prior) throw new Error("Missing clear-trash file is ambiguous.");
   return {
-    childId: prior.mutationId,
+    childId: prior.id,
     result: clearTrashResult(item, 0, 1),
   };
 };
@@ -1048,19 +1074,9 @@ const resolvePriorFolderPurge = async (item: {
   id: string;
   kind: "file" | "folder";
 }) => {
-  const prior = await getPrisma().storageMutationEntity.findFirst({
-    where: {
-      entityType: "folder",
-      entityId: item.id,
-      mutation: { kind: "folder_purge", status: "succeeded" },
-    },
-    select: {
-      mutationId: true,
-      mutation: { select: { resultJson: true } },
-    },
-  });
+  const prior = await findPriorPurge("folder", item.id);
   if (!prior) throw new Error("Missing clear-trash folder is ambiguous.");
-  const counts = prior.mutation.resultJson as {
+  const counts = prior.resultJson as {
     deletedFolderCount?: number;
     deletedFileCount?: number;
   } | null;
@@ -1071,7 +1087,7 @@ const resolvePriorFolderPurge = async (item: {
     throw new Error("Missing clear-trash folder counts are ambiguous.");
   }
   return {
-    childId: prior.mutationId,
+    childId: prior.id,
     result: clearTrashResult(
       item,
       counts.deletedFolderCount,
@@ -1091,8 +1107,12 @@ const buildClearTrashFilePlan = async ({
   item: TrashPurgeItem;
   storagePaths: WorkerStoragePaths;
 }) => {
-  const prisma = getPrisma();
-  const file = await prisma.file.findUnique({ where: { id: item.id } });
+  const db = getDb();
+  const file = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", item.id)
+    .executeTakeFirst();
   if (!file) return { replay: await resolvePriorFilePurge(item) };
   assertRetentionEligibility(parent, item, file);
   if (file.ownerUserId !== parent.ownerUserId || !file.deletedAt) {
@@ -1107,9 +1127,12 @@ const buildClearTrashFilePlan = async ({
     file.id,
   );
   const [derivatives, versions] = await Promise.all([
-    prisma.mediaDerivative.findMany({
-      where: { fileId: file.id, storageKey: { not: null } },
-    }),
+    db
+      .selectFrom("MediaDerivative")
+      .selectAll()
+      .where("fileId", "=", file.id)
+      .where("storageKey", "is not", null)
+      .execute(),
     findFileVersions([file.id]).then(buildFileVersionPurge),
   ]);
   const derivativeChecksums = new Map(
@@ -1407,36 +1430,54 @@ const buildClearTrashFolderPlan = async ({
   item: TrashPurgeItem;
   storagePaths: WorkerStoragePaths;
 }) => {
-  const prisma = getPrisma();
-  const root = await prisma.folder.findUnique({
-    where: { id: item.id },
-    include: { trashEntry: true },
-  });
+  const db = getDb();
+  const root = await db
+    .selectFrom("Folder")
+    .leftJoin("TrashEntry", "TrashEntry.id", "Folder.trashEntryId")
+    .select([
+      "Folder.ownerUserId",
+      "Folder.deletedAt",
+      "Folder.storageRevision",
+      "Folder.trashEntryId",
+      "TrashEntry.storageRootKey",
+      "TrashEntry.treeManifestDigest",
+      "TrashEntry.layoutVersion",
+    ])
+    .where("Folder.id", "=", item.id)
+    .executeTakeFirst();
   if (!root) return { replay: await resolvePriorFolderPurge(item) };
   assertRetentionEligibility(parent, item, root);
   const validIdentity = [
     root.ownerUserId === parent.ownerUserId,
     Boolean(root.deletedAt),
     Boolean(root.trashEntryId),
-    Boolean(root.trashEntry?.storageRootKey),
+    Boolean(root.storageRootKey),
   ].every(Boolean);
   if (!validIdentity) throw new Error("Clear-trash folder identity changed.");
   const [folders, files] = await Promise.all([
-    prisma.folder.findMany({ where: { trashEntryId: root.trashEntryId } }),
-    prisma.file.findMany({ where: { trashEntryId: root.trashEntryId } }),
+    db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("trashEntryId", "=", root.trashEntryId)
+      .execute(),
+    db
+      .selectFrom("File")
+      .selectAll()
+      .where("trashEntryId", "=", root.trashEntryId)
+      .execute(),
   ]);
   const [derivatives, versions] = await Promise.all([
     findStoredMediaDerivatives(files.map((file) => file.id)),
     findFileVersions(files.map((file) => file.id)).then(buildFileVersionPurge),
   ]);
   const steps: StorageMutationStepInput[] =
-    root.trashEntry!.layoutVersion === "isolated"
+    root.layoutVersion === "isolated"
       ? buildIsolatedTrashTreeSteps({
           parent,
           ordinal,
           trashEntry: {
-            storageRootKey: root.trashEntry!.storageRootKey!,
-            treeManifestDigest: root.trashEntry!.treeManifestDigest,
+            storageRootKey: root.storageRootKey!,
+            treeManifestDigest: root.treeManifestDigest,
           },
         })
       : await buildLegacyTrashTreeSteps({
@@ -1553,7 +1594,7 @@ const runClearTrashChild = async ({
     steps: plan.steps,
     entities: plan.entities,
     storagePaths,
-    resultJson: result as Prisma.InputJsonValue,
+    resultJson: result as JsonValue,
     requestHashPayload,
   });
   await renewParent(parent, leaseOwner);
@@ -1664,7 +1705,7 @@ const recoverStorageMutationParentInternal = async ({
         destinationFolderId: intent.destinationFolderId,
         items: intent.items,
         source: intent.source === "paste" ? "paste" : "direct",
-      } as Prisma.InputJsonValue,
+      } as JsonValue,
     });
     return true;
   }

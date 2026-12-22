@@ -14,7 +14,13 @@ import {
 import path from "node:path";
 import { once } from "node:events";
 
-import { getPrisma, type Prisma } from "@staaash/db/client";
+import {
+  getPrisma,
+  type JsonValue,
+  getDb,
+  sql,
+  type Db,
+} from "@staaash/db/client";
 import {
   applyStorageMutationIntentMetadata,
   buildStorageMutationChildRequestHashPayload,
@@ -100,7 +106,7 @@ const execute = async (
   mutation: Awaited<ReturnType<typeof prepareStorageMutation>>["mutation"],
   options: {
     leaseOwner?: string;
-    beforeMetadata?: (tx: Prisma.TransactionClient) => Promise<void>;
+    beforeMetadata?: (tx: Db) => Promise<unknown>;
   } = {},
 ) =>
   claimAndExecuteStorageMutation({
@@ -240,7 +246,7 @@ const prepareOrdinaryUploadCreateFixture =
             contentChecksum: checksum,
           },
         },
-      ]) as unknown as Prisma.InputJsonValue,
+      ]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -388,7 +394,7 @@ const prepareResumableUploadReplaceFixture =
           completedAt: completedAt.toISOString(),
           storageMutationId: mutationId,
         },
-      ]) as unknown as Prisma.InputJsonValue,
+      ]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -525,7 +531,7 @@ const prepareFileMoveFixture = async (): Promise<BoundaryFixture> => {
         preRevision: 0,
         data: { folderId: destinationFolder.id, storageKey: targetKey },
       },
-    ]) as unknown as Prisma.InputJsonValue,
+    ]) as unknown as JsonValue,
     steps: [
       {
         action: "rename",
@@ -629,7 +635,7 @@ const prepareFolderTreeMoveFixture = async (): Promise<BoundaryFixture> => {
         preRevision: 0,
         data: { storageKey: newFileKey },
       },
-    ]) as unknown as Prisma.InputJsonValue,
+    ]) as unknown as JsonValue,
     steps: [
       {
         action: "rename",
@@ -728,7 +734,7 @@ const prepareFilePurgeFixture = async (): Promise<BoundaryFixture> => {
         entityId: fileId,
         preRevision: 0,
       },
-    ]) as unknown as Prisma.InputJsonValue,
+    ]) as unknown as JsonValue,
     steps: [
       {
         action: "rename",
@@ -874,7 +880,7 @@ const prepareGeneratedReplacementFixture = async (
         preRevision: 0,
         data: metadata,
       },
-    ]) as unknown as Prisma.InputJsonValue,
+    ]) as unknown as JsonValue,
     steps: [
       {
         action: "rename",
@@ -1022,7 +1028,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     expect(rows[0]!.indexdef).toContain("isolated");
   });
 
-  it("bulk-commits generated metadata with null casts", async () => {
+  it("bulk-commits generated metadata with null casts under a non-UTC session", async () => {
     const user = await createUser();
     const folder = await db.folder.create({
       data: {
@@ -1099,11 +1105,14 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent(operations) as unknown as Prisma.InputJsonValue,
+      intentJson: intent(operations) as unknown as JsonValue,
       steps: [],
     });
 
-    await execute(prepared.mutation);
+    await execute(prepared.mutation, {
+      beforeMetadata: (tx) =>
+        sql`SET LOCAL TIME ZONE 'Pacific/Auckland'`.execute(tx),
+    });
 
     await expect(
       db.mediaDerivative.findUniqueOrThrow({
@@ -1159,19 +1168,21 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ),
     );
     const remove = (entityType: "file" | "folder", ids: string[]) =>
-      db.$transaction((tx) =>
-        applyStorageMutationIntentMetadata(
-          tx,
-          intent(
-            ids.map((entityId, index) => ({
-              action: "delete",
-              entityType,
-              entityId,
-              preRevision: index,
-            })),
+      getDb()
+        .transaction()
+        .execute((tx) =>
+          applyStorageMutationIntentMetadata(
+            tx,
+            intent(
+              ids.map((entityId, index) => ({
+                action: "delete",
+                entityType,
+                entityId,
+                preRevision: index,
+              })),
+            ),
           ),
-        ),
-      );
+        );
     await expect(
       remove(
         "file",
@@ -1195,19 +1206,21 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         (file) => file.folderId === parent.id,
       ),
     ).toBe(true);
-    await db.$transaction((tx) =>
-      applyStorageMutationIntentMetadata(
-        tx,
-        intent(
-          [parent.id, sibling.id].map((entityId) => ({
-            action: "delete",
-            entityType: "folder",
-            entityId,
-            preRevision: 0,
-          })),
+    await getDb()
+      .transaction()
+      .execute((tx) =>
+        applyStorageMutationIntentMetadata(
+          tx,
+          intent(
+            [parent.id, sibling.id].map((entityId) => ({
+              action: "delete",
+              entityType: "folder",
+              entityId,
+              preRevision: 0,
+            })),
+          ),
         ),
-      ),
-    );
+      );
     expect(
       (await db.folder.findUniqueOrThrow({ where: { id: child.id } })).parentId,
     ).toBeNull();
@@ -1266,7 +1279,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
               contentChecksum: null,
             },
           },
-        ]) as unknown as Prisma.InputJsonValue,
+        ]) as unknown as JsonValue,
         steps: [],
       });
 
@@ -1307,7 +1320,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [],
     });
     const now = new Date();
@@ -1373,7 +1386,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [],
     });
     const id = prepared.mutation.id;
@@ -1464,7 +1477,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: firstUser.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       resourceKeys: ["storage:global-recovery"],
       steps: [],
     });
@@ -1475,7 +1488,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: secondUser.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [],
       }),
     ).rejects.toMatchObject({
@@ -1489,7 +1502,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: secondUser.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [],
     });
     await expect(
@@ -1498,7 +1511,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: firstUser.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         resourceKeys: ["storage:global-recovery"],
         steps: [],
       }),
@@ -1522,7 +1535,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       resourceKeys: [],
       steps: [
         {
@@ -1597,7 +1610,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey,
       requestHash: "hash-a",
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [],
     });
     const replay = await prepareStorageMutation({
@@ -1605,7 +1618,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey,
       requestHash: "hash-a",
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [],
     });
     expect(replay.replayed).toBe(true);
@@ -1616,7 +1629,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: user.id,
         idempotencyKey,
         requestHash: "hash-b",
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [],
       }),
     ).rejects.toMatchObject({
@@ -1636,7 +1649,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "mkdir",
@@ -1731,7 +1744,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
               contentChecksum: checksum,
             },
           },
-        ]) as unknown as Prisma.InputJsonValue,
+        ]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -1951,7 +1964,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: owner.user.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -2005,7 +2018,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           ownerUserId: owner.user.id,
           idempotencyKey: randomUUID(),
           requestHash: randomUUID(),
-          intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+          intentJson: intent([]) as unknown as JsonValue,
           steps: [],
         }),
       ).rejects.toMatchObject({ code: "STORAGE_MUTATION_IN_PROGRESS" });
@@ -2029,7 +2042,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: owner.user.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -2140,7 +2153,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: owner.user.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         readStorageKeys: [originalKey],
         steps: [
           {
@@ -2165,7 +2178,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           ownerUserId: owner.user.id,
           idempotencyKey: randomUUID(),
           requestHash: randomUUID(),
-          intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+          intentJson: intent([]) as unknown as JsonValue,
           steps: [
             {
               action: "rename",
@@ -2185,7 +2198,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: owner.user.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [],
       });
 
@@ -2204,7 +2217,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "mkdir",
@@ -2247,7 +2260,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -2321,7 +2334,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -2384,7 +2397,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -2444,7 +2457,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -2516,7 +2529,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -2658,7 +2671,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -2799,7 +2812,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: user.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -2840,7 +2853,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -2878,7 +2891,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: user.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -3045,7 +3058,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -3113,7 +3126,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -3235,7 +3248,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: group.map(({ sourceKey, targetKey, bytes }) => ({
           action: "rename" as const,
           sourceKey,
@@ -3384,7 +3397,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -3436,7 +3449,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -3476,7 +3489,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ownerUserId: user.id,
         idempotencyKey: randomUUID(),
         requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -3534,7 +3547,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: user.id,
       idempotencyKey: randomUUID(),
       requestHash: randomUUID(),
-      intentJson: intent(operations) as unknown as Prisma.InputJsonValue,
+      intentJson: intent(operations) as unknown as JsonValue,
       steps: [],
       entities: files.map((file) => ({
         entityType: "file",
@@ -3609,7 +3622,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           ...childPayload,
         }),
       ),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       resourceKeys: [],
       steps: [],
     });
@@ -3671,7 +3684,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           destinationFolderId,
         }),
       ),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       resourceKeys: [],
       steps: [],
     });
@@ -3749,7 +3762,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
             destinationFolderId,
           }),
         ),
-        intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+        intentJson: intent([]) as unknown as JsonValue,
         resourceKeys: [],
         steps: [],
       });
@@ -4023,7 +4036,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           item,
         }),
       ),
-      intentJson: intent([]) as unknown as Prisma.InputJsonValue,
+      intentJson: intent([]) as unknown as JsonValue,
       initialResultJson: {
         ...item,
         status: "purged",

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { getPrisma } from "@staaash/db/client";
+import { getPrisma, getDb } from "@staaash/db/client";
 import {
   currentStorageChangeCursor,
   readStorageChanges,
@@ -137,7 +137,8 @@ const lockedDrive = async () => {
 };
 
 const changesFor = async (ownerUserId: string, after: bigint) =>
-  (await readStorageChanges(db, { ownerUserId, after, limit: 100 })).changes;
+  (await readStorageChanges(getDb(), { ownerUserId, after, limit: 100 }))
+    .changes;
 
 it("marks everything under Locked, and only that, as it moves in and out", async () => {
   const { root, lockedRoot, secret, actor } = await lockedDrive();
@@ -517,7 +518,7 @@ it("moves into Locked with a new name, forgets links and favorites, and tells de
     },
   });
   expect((await call("/api/locked/lock", "POST")).status).toBe(200);
-  const cursor = await currentStorageChangeCursor(db);
+  const cursor = await currentStorageChangeCursor(getDb());
 
   // Moving in needs no PIN, only a browser.
   const started = await call("/api/files/move", "POST", {
@@ -559,7 +560,7 @@ it("moves into Locked with a new name, forgets links and favorites, and tells de
       destinationFolderId: root.id,
     }),
   ).rejects.toMatchObject({ code: "LOCKED" });
-  const outCursor = await currentStorageChangeCursor(db);
+  const outCursor = await currentStorageChangeCursor(getDb());
   await service.moveFile({
     ...actor,
     lockedOpen: true,
@@ -583,7 +584,7 @@ it("moves into Locked with a new name, forgets links and favorites, and tells de
 it("keeps Locked's trash apart and restores into Locked when the old folder is gone", async () => {
   const { secret, file, lockedRoot, actor } = await lockedDrive();
   const open = { ...actor, lockedOpen: true };
-  const cursor = await currentStorageChangeCursor(db);
+  const cursor = await currentStorageChangeCursor(getDb());
 
   await service.trashFile({ ...open, fileId: file.id });
   await service.trashFolder({ ...open, folderId: secret.id });
@@ -627,7 +628,7 @@ it("keeps names out of the change feed when Locked's trash empties", async () =>
   // Trashed on its own first, so purging Secret leaves Diary with no parent.
   await service.trashFolder({ ...open, folderId: inner.id });
   await service.trashFolder({ ...open, folderId: secret.id });
-  const cursor = await currentStorageChangeCursor(db);
+  const cursor = await currentStorageChangeCursor(getDb());
 
   const key = randomUUID();
   await clearTrash(open, key, { locked: true });

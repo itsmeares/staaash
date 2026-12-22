@@ -1,4 +1,5 @@
-import { Prisma } from "./client";
+import { inChunks } from "./chunks";
+import { type Database, type Db, type Insertable, sql } from "./client";
 import { StorageMutationConflictError } from "./storage-mutation-conflict";
 
 export const STORAGE_CHANGES_CHANNEL = "storage_changes";
@@ -34,12 +35,10 @@ export type StorageItemSnapshot = Map<string, ItemState>;
 const keyOf = (type: string, id: string) => `${type}:${id}`;
 
 /** Folder paths below the files root, keyed by folder id. */
-const readFolderPaths = async (
-  tx: Prisma.TransactionClient,
-  folderIds: string[],
-) => {
+const readFolderPaths = async (tx: Db, folderIds: string[]) => {
   if (folderIds.length === 0) return new Map<string, string>();
-  const rows = await tx.$queryRaw<{ id: string; path: string | null }[]>`
+  const rows = (
+    await sql<{ id: string; path: string | null }>`
     WITH RECURSIVE up AS (
       SELECT id AS start, id, "parentId", name, "isFilesRoot", 0 AS depth
       FROM "Folder" WHERE id = ANY(${folderIds}::text[])
@@ -51,7 +50,8 @@ const readFolderPaths = async (
     SELECT start AS id,
       string_agg(name, '/' ORDER BY depth DESC) FILTER (WHERE NOT "isFilesRoot") AS path
     FROM up GROUP BY start
-  `;
+  `.execute(tx)
+  ).rows;
   return new Map(rows.map((row) => [row.id, row.path ?? ""]));
 };
 
@@ -60,7 +60,7 @@ const join = (parent: string | undefined, name: string) =>
 
 /** Reads the files and folders a mutation touches, with their logical paths. */
 export const readStorageItemSnapshot = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   mutationId: string,
   only: ReadonlySet<string> | null = null,
 ): Promise<StorageItemSnapshot> => {
@@ -72,41 +72,47 @@ export const readStorageItemSnapshot = async (
           ? [{ entityType, entityId }]
           : [];
       })
-    : await tx.storageMutationEntity.findMany({
-        where: { mutationId, entityType: { in: ["file", "folder"] } },
-        select: { entityType: true, entityId: true },
-      });
+    : await tx
+        .selectFrom("StorageMutationEntity")
+        .select(["entityType", "entityId"])
+        .where("mutationId", "=", mutationId)
+        .where("entityType", "in", ["file", "folder"])
+        .execute();
   const ids = (type: string) =>
     entities.filter((e) => e.entityType === type).map((e) => e.entityId);
-  const [files, folders] = await Promise.all([
-    tx.file.findMany({
-      where: { id: { in: ids("file") } },
-      select: {
-        id: true,
-        folderId: true,
-        folder: { select: { locked: true } },
-        trashEntry: { select: { locked: true } },
-        originalName: true,
-        deletedAt: true,
-        sizeBytes: true,
-        contentChecksum: true,
-        storageRevision: true,
-        clientModifiedAt: true,
-      },
-    }),
-    tx.folder.findMany({
-      where: { id: { in: ids("folder") }, isFilesRoot: false },
-      select: {
-        id: true,
-        parentId: true,
-        name: true,
-        locked: true,
-        trashEntry: { select: { locked: true } },
-        deletedAt: true,
-        storageRevision: true,
-      },
-    }),
-  ]);
+  const files = await tx
+    .selectFrom("File")
+    .leftJoin("Folder", "Folder.id", "File.folderId")
+    .leftJoin("TrashEntry", "TrashEntry.id", "File.trashEntryId")
+    .select([
+      "File.id",
+      "File.folderId",
+      "Folder.locked as folderLocked",
+      "TrashEntry.locked as trashLocked",
+      "File.originalName",
+      "File.deletedAt",
+      "File.sizeBytes",
+      "File.contentChecksum",
+      "File.storageRevision",
+      "File.clientModifiedAt",
+    ])
+    .where("File.id", "in", ids("file"))
+    .execute();
+  const folders = await tx
+    .selectFrom("Folder")
+    .leftJoin("TrashEntry", "TrashEntry.id", "Folder.trashEntryId")
+    .select([
+      "Folder.id",
+      "Folder.parentId",
+      "Folder.name",
+      "Folder.locked",
+      "TrashEntry.locked as trashLocked",
+      "Folder.deletedAt",
+      "Folder.storageRevision",
+    ])
+    .where("Folder.id", "in", ids("folder"))
+    .where("Folder.isFilesRoot", "=", false)
+    .execute();
   const paths = await readFolderPaths(tx, [
     ...new Set([
       ...folders.map((folder) => folder.id),
@@ -119,7 +125,7 @@ export const readStorageItemSnapshot = async (
       type: "folder",
       id: folder.id,
       // Trashed from Locked still counts once a purged parent cleared the mark.
-      locked: folder.locked || (folder.trashEntry?.locked ?? false),
+      locked: folder.locked || (folder.trashLocked ?? false),
       parentId: folder.parentId,
       name: folder.name,
       path: paths.get(folder.id) ?? folder.name,
@@ -134,8 +140,7 @@ export const readStorageItemSnapshot = async (
     snapshot.set(keyOf("file", file.id), {
       type: "file",
       id: file.id,
-      locked:
-        (file.folder?.locked ?? false) || (file.trashEntry?.locked ?? false),
+      locked: (file.folderLocked ?? false) || (file.trashLocked ?? false),
       parentId: file.folderId,
       name: file.originalName,
       path: join(
@@ -197,12 +202,29 @@ const lockedTransition = (
   return "inside";
 };
 
+/** Returns the highest seq it wrote. */
+const insertChanges = async (
+  tx: Db,
+  rows: Insertable<Database["StorageChange"]>[],
+) => {
+  let latestSeq = 0n;
+  for (const chunk of inChunks(rows)) {
+    const inserted = await tx
+      .insertInto("StorageChange")
+      .values(chunk)
+      .returning("seq")
+      .execute();
+    for (const { seq } of inserted) if (seq > latestSeq) latestSeq = seq;
+  }
+  return latestSeq;
+};
+
 /**
  * Appends one change per top-level item the mutation touched. Returns
  * whether anything went into Locked.
  */
 export const appendStorageChanges = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   {
     mutationId,
     ownerUserId,
@@ -271,41 +293,38 @@ export const appendStorageChanges = async (
   );
   // seq order is commit order: the lock holds until commit, so a reader that
   // sees seq N has already seen every smaller seq that will ever exist.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${STORAGE_CHANGES_LOCK})`;
-  const mutation = await tx.storageMutation.findUnique({
-    where: { id: mutationId },
-    select: { originDeviceId: true },
-  });
-  const inserted = await tx.storageChange.createManyAndReturn({
-    select: { seq: true },
-    data: changes.map(({ kind, previous, current, reason }) => ({
-      ownerUserId,
-      mutationId,
-      kind,
-      itemType: current.type,
-      itemId: current.id,
-      parentId: current.parentId,
-      previousParentId:
-        previous && previous.parentId !== current.parentId
-          ? previous.parentId
-          : null,
-      path: current.path,
-      previousPath:
-        previous && previous.path !== current.path ? previous.path : null,
-      name: current.name,
-      sizeBytes: current.sizeBytes,
-      contentChecksum: current.contentChecksum,
-      storageRevision: current.storageRevision,
-      clientModifiedAt: current.clientModifiedAt,
-      originDeviceId: mutation?.originDeviceId ?? null,
-      reason,
-    })),
-  });
-  const latestSeq = inserted.reduce(
-    (max, row) => (row.seq > max ? row.seq : max),
-    0n,
+  await sql`SELECT pg_advisory_xact_lock(${STORAGE_CHANGES_LOCK})`.execute(tx);
+  const mutation = await tx
+    .selectFrom("StorageMutation")
+    .select("originDeviceId")
+    .where("id", "=", mutationId)
+    .executeTakeFirst();
+  const rows = changes.map(({ kind, previous, current, reason }) => ({
+    ownerUserId,
+    mutationId,
+    kind,
+    itemType: current.type,
+    itemId: current.id,
+    parentId: current.parentId,
+    previousParentId:
+      previous && previous.parentId !== current.parentId
+        ? previous.parentId
+        : null,
+    path: current.path,
+    previousPath:
+      previous && previous.path !== current.path ? previous.path : null,
+    name: current.name,
+    sizeBytes: current.sizeBytes,
+    contentChecksum: current.contentChecksum,
+    storageRevision: current.storageRevision,
+    clientModifiedAt: current.clientModifiedAt,
+    originDeviceId: mutation?.originDeviceId ?? null,
+    reason,
+  }));
+  const latestSeq = await insertChanges(tx, rows);
+  await sql`SELECT pg_notify(${STORAGE_CHANGES_CHANNEL}, ${JSON.stringify({ ownerUserId, latestSeq: String(latestSeq) })})`.execute(
+    tx,
   );
-  await tx.$executeRaw`SELECT pg_notify(${STORAGE_CHANGES_CHANNEL}, ${JSON.stringify({ ownerUserId, latestSeq: String(latestSeq) })})`;
   return enteredLocked;
 };
 
@@ -313,31 +332,38 @@ export const appendStorageChanges = async (
  * Locked keeps no share links, favorites, or recent history, so nothing
  * outside it names what went in. Runs in the same commit as the move.
  */
-export const forgetLockedItems = async (
-  tx: Prisma.TransactionClient,
-  ownerUserId: string,
-) => {
-  const lockedFolders = Prisma.sql`SELECT id FROM "Folder" WHERE "ownerUserId" = ${ownerUserId} AND locked`;
-  const lockedFiles = Prisma.sql`SELECT f.id FROM "File" f JOIN "Folder" parent ON parent.id = f."folderId" WHERE f."ownerUserId" = ${ownerUserId} AND parent.locked`;
-  await tx.$executeRaw`DELETE FROM "ShareLink" WHERE "createdByUserId" = ${ownerUserId} AND ("folderId" IN (${lockedFolders}) OR "fileId" IN (${lockedFiles}))`;
-  await tx.$executeRaw`DELETE FROM "FavoriteFolder" WHERE "userId" = ${ownerUserId} AND "folderId" IN (${lockedFolders})`;
-  await tx.$executeRaw`DELETE FROM "FavoriteFile" WHERE "userId" = ${ownerUserId} AND "fileId" IN (${lockedFiles})`;
-  await tx.$executeRaw`DELETE FROM "RecentFolder" WHERE "userId" = ${ownerUserId} AND "folderId" IN (${lockedFolders})`;
-  await tx.$executeRaw`DELETE FROM "RecentFile" WHERE "userId" = ${ownerUserId} AND "fileId" IN (${lockedFiles})`;
+export const forgetLockedItems = async (tx: Db, ownerUserId: string) => {
+  const lockedFolders = sql`SELECT id FROM "Folder" WHERE "ownerUserId" = ${ownerUserId} AND locked`;
+  const lockedFiles = sql`SELECT f.id FROM "File" f JOIN "Folder" parent ON parent.id = f."folderId" WHERE f."ownerUserId" = ${ownerUserId} AND parent.locked`;
+  await sql`DELETE FROM "ShareLink" WHERE "createdByUserId" = ${ownerUserId} AND ("folderId" IN (${lockedFolders}) OR "fileId" IN (${lockedFiles}))`.execute(
+    tx,
+  );
+  await sql`DELETE FROM "FavoriteFolder" WHERE "userId" = ${ownerUserId} AND "folderId" IN (${lockedFolders})`.execute(
+    tx,
+  );
+  await sql`DELETE FROM "FavoriteFile" WHERE "userId" = ${ownerUserId} AND "fileId" IN (${lockedFiles})`.execute(
+    tx,
+  );
+  await sql`DELETE FROM "RecentFolder" WHERE "userId" = ${ownerUserId} AND "folderId" IN (${lockedFolders})`.execute(
+    tx,
+  );
+  await sql`DELETE FROM "RecentFile" WHERE "userId" = ${ownerUserId} AND "fileId" IN (${lockedFiles})`.execute(
+    tx,
+  );
 };
 
-type ChangeClient = Pick<Prisma.TransactionClient, "storageChange">;
-
-const globalSeq = async (client: ChangeClient, order: "asc" | "desc") =>
+const globalSeq = async (client: Db, order: "asc" | "desc") =>
   (
-    await client.storageChange.findFirst({
-      orderBy: { seq: order },
-      select: { seq: true },
-    })
+    await client
+      .selectFrom("StorageChange")
+      .select("seq")
+      .orderBy("seq", order)
+      .limit(1)
+      .executeTakeFirst()
   )?.seq ?? null;
 
 /** The cursor for "everything up to now". Cursors are instance-wide seqs. */
-export const currentStorageChangeCursor = async (client: ChangeClient) =>
+export const currentStorageChangeCursor = async (client: Db) =>
   (await globalSeq(client, "desc")) ?? 0n;
 
 export class StorageChangesExpiredError extends Error {
@@ -351,27 +377,29 @@ export class StorageChangesExpiredError extends Error {
  * transaction so the returned cursor matches the rows.
  */
 export const readStorageChanges = async (
-  client: ChangeClient,
+  client: Db,
   {
     ownerUserId,
     after,
     limit,
   }: { ownerUserId: string; after: bigint; limit: number },
 ) => {
-  const [oldest, head] = await Promise.all([
-    globalSeq(client, "asc"),
-    currentStorageChangeCursor(client),
-  ]);
+  const oldest = await globalSeq(client, "asc");
+  const head = await currentStorageChangeCursor(client);
   // A client ahead of the head can happen when the database was restored.
   // Anything before the oldest kept row was pruned.
   if (after > head || (oldest !== null && after < oldest - 1n)) {
     throw new StorageChangesExpiredError();
   }
-  const rows = await client.storageChange.findMany({
-    where: { ownerUserId, seq: { gt: after, lte: head } },
-    orderBy: { seq: "asc" },
-    take: limit + 1,
-  });
+  const rows = await client
+    .selectFrom("StorageChange")
+    .selectAll()
+    .where("ownerUserId", "=", ownerUserId)
+    .where("seq", ">", after)
+    .where("seq", "<=", head)
+    .orderBy("seq")
+    .limit(limit + 1)
+    .execute();
   const hasMore = rows.length > limit;
   const changes = rows.slice(0, limit);
   return {
@@ -381,23 +409,19 @@ export const readStorageChanges = async (
   };
 };
 
-export const pruneStorageChanges = async (
-  client: ChangeClient,
-  now = new Date(),
-) => {
+export const pruneStorageChanges = async (client: Db, now = new Date()) => {
   const newest = await globalSeq(client, "desc");
-  if (newest === null) return { count: 0 };
+  if (newest === null) return;
   // The newest row stays so the table always marks how far back it reaches.
-  return client.storageChange.deleteMany({
-    where: {
-      seq: { lt: newest },
-      createdAt: {
-        lt: new Date(
-          now.getTime() - STORAGE_CHANGE_RETENTION_DAYS * 86_400_000,
-        ),
-      },
-    },
-  });
+  await client
+    .deleteFrom("StorageChange")
+    .where("seq", "<", newest)
+    .where(
+      "createdAt",
+      "<",
+      new Date(now.getTime() - STORAGE_CHANGE_RETENTION_DAYS * 86_400_000),
+    )
+    .execute();
 };
 
 export type StorageSnapshotItem = {
@@ -418,7 +442,7 @@ export type StorageSnapshotItem = {
  * folders first. `after` is the last item of the previous page.
  */
 export const readStorageSnapshotPage = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   {
     ownerUserId,
     folderId,
@@ -431,16 +455,19 @@ export const readStorageSnapshotPage = async (
     limit: number;
   },
 ) => {
-  const root = await tx.folder.findFirst({
-    where: folderId
-      ? { id: folderId, ownerUserId, locked: false }
-      : { ownerUserId, isFilesRoot: true },
-    select: { id: true, deletedAt: true },
-  });
+  const root = await tx
+    .selectFrom("Folder")
+    .select(["id", "deletedAt"])
+    .where("ownerUserId", "=", ownerUserId)
+    .where((eb) =>
+      folderId
+        ? eb.and({ id: folderId, locked: false })
+        : eb("isFilesRoot", "=", true),
+    )
+    .executeTakeFirst();
   if (!root) return null;
-  const [blocking] = await tx.$queryRaw<
-    { id: string; kind: string; status: string }[]
-  >`
+  const [blocking] = (
+    await sql<{ id: string; kind: string; status: string }>`
     WITH RECURSIVE tree AS (
       SELECT id FROM "Folder" WHERE id = ${root.id}
       UNION
@@ -470,7 +497,8 @@ export const readStorageSnapshotPage = async (
         ))
       )
     LIMIT 1
-  `;
+  `.execute(tx)
+  ).rows;
   if (blocking) {
     throw new StorageMutationConflictError(
       blocking.status === "recovery_required"
@@ -483,7 +511,8 @@ export const readStorageSnapshotPage = async (
   if (root.deletedAt) return null;
   const rootPath = (await readFolderPaths(tx, [root.id])).get(root.id) ?? "";
   // "folder" sorts after "file", so DESC puts folders first.
-  const rows = await tx.$queryRaw<StorageSnapshotItem[]>`
+  const rows = (
+    await sql<StorageSnapshotItem>`
     WITH RECURSIVE tree AS (
       SELECT id, ${rootPath}::text AS path, 0 AS depth FROM "Folder" WHERE id = ${root.id}
       UNION ALL
@@ -505,9 +534,10 @@ export const readStorageSnapshotPage = async (
       WHERE f."deletedAt" IS NULL
     )
     SELECT * FROM items
-    ${after ? Prisma.sql`WHERE (type < ${after.type}) OR (type = ${after.type} AND id > ${after.id})` : Prisma.empty}
+    ${after ? sql`WHERE (type < ${after.type}) OR (type = ${after.type} AND id > ${after.id})` : sql``}
     ORDER BY type DESC, id
     LIMIT ${limit + 1}
-  `;
+  `.execute(tx)
+  ).rows;
   return { items: rows.slice(0, limit), hasMore: rows.length > limit };
 };

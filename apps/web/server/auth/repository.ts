@@ -1,9 +1,12 @@
 import {
-  Prisma,
-  getPrisma,
-  type Session,
-  type User,
-  type UserPreference,
+  type Database,
+  type Db,
+  getDb,
+  type InferResult,
+  type Insertable,
+  type Selectable,
+  sql,
+  type Updateable,
 } from "@staaash/db/client";
 
 import { AUTO_TIME_ZONE } from "@staaash/config/time-zone";
@@ -12,6 +15,7 @@ import {
   readAccountDeleteStop,
 } from "@staaash/db/account-deletion";
 import { holdStorageAdmission } from "@staaash/db/storage-mutations";
+import { storageSqlState } from "@staaash/db/storage-transactions";
 
 import { AuthError } from "@/server/auth/errors";
 import type {
@@ -97,17 +101,6 @@ type SavePreferencesParams = {
   avatarUrl?: string | null;
 };
 
-type AuthPrismaClient = Pick<
-  ReturnType<typeof getPrisma>,
-  | "deviceAuthCode"
-  | "folder"
-  | "instance"
-  | "session"
-  | "user"
-  | "userPreference"
-  | "$transaction"
->;
-
 export type AuthRepository = {
   getSetupState(): Promise<SetupState>;
   createBootstrap(params: CreateBootstrapParams): Promise<AuthUser>;
@@ -146,63 +139,107 @@ export type AuthRepository = {
   keepAccount(userId: string): Promise<boolean>;
 };
 
-const isMissingRecord = (error: unknown) =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === "P2025";
+type UserRow = Selectable<Database["User"]>;
+type SessionRow = Selectable<Database["Session"]>;
+type PreferenceRow = Selectable<Database["UserPreference"]>;
+
+const PREFERENCES = [
+  "theme",
+  "timeZone",
+  "showUpdateNotifications",
+  "showFolderPreviews",
+  "showPinsInSidebar",
+  "showLockedInSidebar",
+  "startPage",
+  "defaultView",
+  "clockFormat",
+] as const;
+
+const selectUsers = (db: Db) =>
+  db
+    .selectFrom("User")
+    .leftJoin("UserPreference as saved", "saved.userId", "User.id")
+    .selectAll("User")
+    .select([
+      "saved.userId as preferencesOf",
+      "saved.theme",
+      "saved.timeZone",
+      "saved.showUpdateNotifications",
+      "saved.showFolderPreviews",
+      "saved.showPinsInSidebar",
+      "saved.showLockedInSidebar",
+      "saved.startPage",
+      "saved.defaultView",
+      "saved.clockFormat",
+      "saved.onboardingCompletedAt",
+    ]);
+
+type UserWithPreferences = InferResult<ReturnType<typeof selectUsers>>[number];
+
+const findUser = async (db: Db, id: string) => {
+  const user = await selectUsers(db)
+    .where("User.id", "=", id)
+    .executeTakeFirst();
+  return user ? readUser(user) : null;
+};
+
+/** Null when there is no such user. */
+const updateUserRow = async (
+  db: Db,
+  userId: string,
+  data: Updateable<Database["User"]>,
+) => {
+  await db
+    .updateTable("User")
+    .set({ updatedAt: new Date(), ...data })
+    .where("id", "=", userId)
+    .execute();
+  return findUser(db, userId);
+};
 
 /**
  * A new password and every other session signed out, in one transaction,
  * so a stolen session can't outlive the password it was opened with.
  */
 const replacePassword = (
-  client: AuthPrismaClient,
   userId: string,
   now: Date,
-  data: Prisma.UserUpdateInput,
+  data: Updateable<Database["User"]>,
   keepSessionId?: string,
 ) =>
-  client.$transaction(async (tx: Prisma.TransactionClient) => {
-    const user = await tx.user.update({
-      where: { id: userId },
-      data,
-      include: { preferences: true },
+  getDb()
+    .transaction()
+    .execute(async (tx) => {
+      const user = await updateUserRow(tx, userId, data);
+      let others = tx
+        .updateTable("Session")
+        .set({ revokedAt: now })
+        .where("userId", "=", userId)
+        .where("revokedAt", "is", null);
+      if (keepSessionId) others = others.where("id", "!=", keepSessionId);
+      await others.execute();
+      return user;
     });
-    await tx.session.updateMany({
-      where: {
-        userId,
-        revokedAt: null,
-        ...(keepSessionId ? { id: { not: keepSessionId } } : {}),
-      },
-      data: { revokedAt: now },
-    });
-    return toAuthUser(user);
-  });
 
-const toUserRole = (user: Pick<User, "isOwner" | "isAdmin">) =>
+const toUserRole = (user: Pick<UserRow, "isOwner" | "isAdmin">) =>
   user.isOwner ? "owner" : user.isAdmin ? "admin" : "member";
 
+const toPreferences = (row: PreferenceRow): UserPreferences => ({
+  theme: row.theme,
+  timeZone: row.timeZone,
+  showUpdateNotifications: row.showUpdateNotifications,
+  showFolderPreviews: row.showFolderPreviews,
+  showPinsInSidebar: row.showPinsInSidebar,
+  showLockedInSidebar: row.showLockedInSidebar,
+  startPage: row.startPage,
+  defaultView: row.defaultView,
+  clockFormat: row.clockFormat,
+  onboardingCompletedAt: row.onboardingCompletedAt,
+});
+
 const toAuthUser = (
-  user: Pick<
-    User,
-    | "id"
-    | "email"
-    | "storageId"
-    | "displayName"
-    | "avatarUrl"
-    | "isOwner"
-    | "isAdmin"
-    | "passwordChangeRequiredAt"
-    | "temporaryPasswordIssuedAt"
-    | "temporaryPasswordIssuedByUserId"
-    | "storageLimitBytes"
-    | "passwordHash"
-    | "oidcSubject"
-    | "disabledAt"
-    | "deletingAt"
-    | "deleteStopJson"
-    | "createdAt"
-    | "updatedAt"
-  > & { preferences?: UserPreference | null },
+  user: UserRow,
+  preferences: UserPreferences | null = null,
 ): AuthUser => ({
   id: user.id,
   email: user.email,
@@ -221,34 +258,19 @@ const toAuthUser = (
   disabledAt: user.disabledAt,
   deletingAt: user.deletingAt,
   deleteStop: readAccountDeleteStop(user.deleteStopJson),
-  preferences: user.preferences
-    ? {
-        theme: user.preferences.theme,
-        timeZone: user.preferences.timeZone,
-        showUpdateNotifications: user.preferences.showUpdateNotifications,
-        showFolderPreviews: user.preferences.showFolderPreviews,
-        showPinsInSidebar: user.preferences.showPinsInSidebar,
-        showLockedInSidebar: user.preferences.showLockedInSidebar,
-        startPage: user.preferences.startPage,
-        defaultView: user.preferences.defaultView,
-        clockFormat: user.preferences.clockFormat,
-        onboardingCompletedAt: user.preferences.onboardingCompletedAt,
-      }
-    : null,
+  preferences,
   createdAt: user.createdAt,
   updatedAt: user.updatedAt,
 });
 
-const toStoredAuthUser = (
-  user: User & { preferences?: UserPreference | null },
-): StoredAuthUser => ({
-  ...toAuthUser(user),
-  passwordHash: user.passwordHash,
-});
+const readUser = (user: UserWithPreferences) =>
+  toAuthUser(
+    user,
+    // The join leaves every one of them empty, or none.
+    user.preferencesOf ? toPreferences(user as unknown as PreferenceRow) : null,
+  );
 
-const toAuthSession = (
-  session: Session & { user: User & { preferences?: UserPreference | null } },
-): AuthSession => ({
+const toAuthSession = (session: SessionRow, user: AuthUser): AuthSession => ({
   id: session.id,
   expiresAt: session.expiresAt,
   userAgent: session.userAgent,
@@ -268,63 +290,22 @@ const toAuthSession = (
   lockedUntil: session.lockedUntil,
   createdAt: session.createdAt,
   updatedAt: session.updatedAt,
-  user: toAuthUser(session.user),
+  user,
 });
 
-const toStoredAuthSession = (
-  session: Session & { user: User & { preferences?: UserPreference | null } },
-): StoredAuthSession => ({
-  ...toAuthSession(session),
-  tokenHash: session.tokenHash,
-  revokedAt: session.revokedAt,
-});
-
-const isUniqueConstraintError = (error: unknown) => {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
-    return false;
-  }
-
-  return error.code === "P2002";
-};
-
-type UniqueErrorMeta = {
-  target?: unknown;
-  driverAdapterError?: {
-    cause?: { constraint?: { fields?: unknown; index?: unknown } };
-  };
-};
-
-/**
- * The columns or index a unique violation names. The pg driver adapter names
- * the index, such as `User_storageId_key`, instead of `meta.target`.
- */
-const getUniqueConstraintTargets = (error: unknown): string[] => {
-  if (!isUniqueConstraintError(error)) return [];
-  const meta = (error as Prisma.PrismaClientKnownRequestError).meta as
-    | UniqueErrorMeta
-    | undefined;
-  const constraint = meta?.driverAdapterError?.cause?.constraint;
-  return [meta?.target, constraint?.fields, constraint?.index]
-    .flat()
-    .filter((value): value is string => typeof value === "string");
-};
-
-const violates = (targets: string[], column: string) =>
-  targets.some((target) => target === column || target.includes(`_${column}_`));
+const uniqueConstraintOf = (error: unknown) =>
+  storageSqlState(error) === "23505"
+    ? ((error as { constraint?: string }).constraint ?? "")
+    : null;
 
 const mapUniqueError = (error: unknown) => {
-  if (!isUniqueConstraintError(error)) return null;
-
-  const targets = getUniqueConstraintTargets(error);
-
-  if (violates(targets, "storageId")) {
+  const constraint = uniqueConstraintOf(error);
+  if (constraint === null) return null;
+  // PostgreSQL names the index, such as User_storageId_key.
+  if (constraint.includes("_storageId_"))
     return new AuthError("STORAGE_ID_COLLISION");
-  }
-
-  if (violates(targets, "oidcSubject")) {
+  if (constraint.includes("_oidcSubject_"))
     return new AuthError("OIDC_ALREADY_LINKED");
-  }
-
   return new AuthError("USER_ALREADY_EXISTS");
 };
 
@@ -333,7 +314,7 @@ const mapUniqueError = (error: unknown) => {
  * the owner's choice, so the owner tries again once it ends.
  */
 const queueDeleteAttempt = async (
-  tx: Prisma.TransactionClient,
+  tx: Db,
   userId: string,
   includeUnknown: boolean,
 ) => {
@@ -345,79 +326,69 @@ const queueDeleteAttempt = async (
   if (!created) throw new AuthError("DELETE_RUNNING");
 };
 
-const createPrismaAuthRepository = (
-  client?: AuthPrismaClient,
-): AuthRepository => {
-  const getClient = () =>
-    client ?? (getPrisma() as unknown as AuthPrismaClient);
+/** Every account starts with its Files folder. */
+const insertUser = async (tx: Db, values: Insertable<Database["User"]>) => {
+  const user = await tx
+    .insertInto("User")
+    .values(values)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await tx
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
+    .execute();
+  return toAuthUser(user);
+};
 
+const createPrismaAuthRepository = (): AuthRepository => {
   return {
     async getSetupState() {
-      const client = getClient();
       const [instance, owner] = await Promise.all([
-        client.instance.findUnique({
-          where: {
-            id: "singleton",
-          },
-        }),
-        client.user.findFirst({
-          where: {
-            isOwner: true,
-          },
-          select: {
-            id: true,
-          },
-        }),
+        getDb()
+          .selectFrom("Instance")
+          .selectAll()
+          .where("id", "=", "singleton")
+          .executeTakeFirst(),
+        getDb()
+          .selectFrom("User")
+          .select("id")
+          .where("isOwner", "=", true)
+          .limit(1)
+          .executeTakeFirst(),
       ]);
 
       return {
-        isBootstrapped: instance !== null || owner !== null,
+        isBootstrapped: Boolean(instance || owner),
         instanceName: instance?.name ?? null,
       };
     },
 
     async createBootstrap(params) {
-      const client = getClient();
-
       try {
-        return await client.$transaction(
-          async (tx: Prisma.TransactionClient) => {
-            await tx.instance.create({
-              data: {
+        return await getDb()
+          .transaction()
+          .execute(async (tx) => {
+            await tx
+              .insertInto("Instance")
+              .values({
                 id: "singleton",
                 name: params.instanceName,
                 authSecret: params.authSecret,
                 setupCompletedAt: params.createdAt,
-              },
-            });
+              })
+              .execute();
 
-            const user = await tx.user.create({
-              data: {
-                email: params.email,
-                storageId: params.storageId,
-                displayName: params.displayName ?? null,
-                passwordHash: params.passwordHash,
-                isOwner: true,
-                isAdmin: true,
-              },
+            return insertUser(tx, {
+              email: params.email,
+              storageId: params.storageId,
+              displayName: params.displayName ?? null,
+              passwordHash: params.passwordHash,
+              isOwner: true,
+              isAdmin: true,
             });
-
-            await tx.folder.create({
-              data: {
-                ownerUserId: user.id,
-                name: "Files",
-                isFilesRoot: true,
-              },
-              select: {
-                id: true,
-              },
-            });
-
-            return toAuthUser(user);
-          },
-        );
+          });
       } catch (error) {
-        if (isUniqueConstraintError(error)) {
+        if (uniqueConstraintOf(error) !== null) {
           throw new AuthError("SETUP_ALREADY_COMPLETED");
         }
 
@@ -426,42 +397,25 @@ const createPrismaAuthRepository = (
     },
 
     async createUser(params) {
-      const client = getClient();
-
       try {
-        return await client.$transaction(
-          async (tx: Prisma.TransactionClient) => {
-            const user = await tx.user.create({
-              data: {
-                email: params.email,
-                storageId: params.storageId,
-                displayName: params.displayName ?? null,
-                passwordHash: params.passwordHash,
-                oidcIssuer: params.oidc?.issuer ?? null,
-                oidcSubject: params.oidc?.subject ?? null,
-                isAdmin: params.isAdmin,
-                storageLimitBytes: params.storageLimitBytes,
-                passwordChangeRequiredAt: params.passwordChangeRequiredAt,
-                temporaryPasswordIssuedAt: params.temporaryPasswordIssuedAt,
-                temporaryPasswordIssuedByUserId:
-                  params.temporaryPasswordIssuedByUserId,
-              },
+        return await getDb()
+          .transaction()
+          .execute(async (tx) => {
+            return insertUser(tx, {
+              email: params.email,
+              storageId: params.storageId,
+              displayName: params.displayName ?? null,
+              passwordHash: params.passwordHash,
+              oidcIssuer: params.oidc?.issuer ?? null,
+              oidcSubject: params.oidc?.subject ?? null,
+              isAdmin: params.isAdmin,
+              storageLimitBytes: params.storageLimitBytes,
+              passwordChangeRequiredAt: params.passwordChangeRequiredAt,
+              temporaryPasswordIssuedAt: params.temporaryPasswordIssuedAt,
+              temporaryPasswordIssuedByUserId:
+                params.temporaryPasswordIssuedByUserId,
             });
-
-            await tx.folder.create({
-              data: {
-                ownerUserId: user.id,
-                name: "Files",
-                isFilesRoot: true,
-              },
-              select: {
-                id: true,
-              },
-            });
-
-            return toAuthUser(user);
-          },
-        );
+          });
       } catch (error) {
         const authError = mapUniqueError(error);
         if (authError) throw authError;
@@ -469,339 +423,296 @@ const createPrismaAuthRepository = (
       }
     },
 
-    // One optional branch per editable field.
-    // fallow-ignore-next-line complexity
-    async updateUser(params) {
-      const client = getClient();
-
+    async updateUser({ userId, displayName, ...data }) {
       try {
-        const user = await client.user.update({
-          where: { id: params.userId },
-          data: {
-            ...(params.email !== undefined ? { email: params.email } : {}),
-            ...(params.displayName !== undefined
-              ? { displayName: params.displayName || null }
-              : {}),
-            ...(params.storageLimitBytes !== undefined
-              ? { storageLimitBytes: params.storageLimitBytes }
-              : {}),
-            ...(params.isAdmin !== undefined
-              ? { isAdmin: params.isAdmin }
-              : {}),
-          },
-          include: {
-            preferences: true,
-          },
+        return await updateUserRow(getDb(), userId, {
+          ...data,
+          displayName:
+            displayName === undefined ? undefined : displayName || null,
         });
-
-        return toAuthUser(user);
       } catch (error) {
-        const authError = mapUniqueError(error);
-        if (authError) throw authError;
-
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === "P2025"
-        ) {
-          return null;
-        }
-
-        throw error;
+        throw mapUniqueError(error) ?? error;
       }
     },
 
     async findUserByEmail(email) {
-      const client = getClient();
-      const user = await client.user.findUnique({
-        where: {
-          email,
-        },
-        include: {
-          preferences: true,
-        },
-      });
+      const user = await selectUsers(getDb())
+        .where("User.email", "=", email)
+        .executeTakeFirst();
 
-      return user ? toStoredAuthUser(user) : null;
+      return user
+        ? { ...readUser(user), passwordHash: user.passwordHash }
+        : null;
     },
 
-    async findUserById(id) {
-      const client = getClient();
-      const user = await client.user.findUnique({
-        where: {
-          id,
-        },
-        include: {
-          preferences: true,
-        },
-      });
-
-      return user ? toAuthUser(user) : null;
-    },
+    findUserById: (id) => findUser(getDb(), id),
 
     async findUserByOidc({ issuer, subject }) {
-      const user = await getClient().user.findUnique({
-        where: {
-          oidcIssuer_oidcSubject: { oidcIssuer: issuer, oidcSubject: subject },
-        },
-        include: { preferences: true },
-      });
+      const user = await selectUsers(getDb())
+        .where("User.oidcIssuer", "=", issuer)
+        .where("User.oidcSubject", "=", subject)
+        .executeTakeFirst();
 
-      return user ? toAuthUser(user) : null;
+      return user ? readUser(user) : null;
     },
 
     async setOidcLink(userId, link) {
       try {
-        return await getClient().$transaction(async (tx) => {
-          const user = await tx.user.update({
+        return await getDb()
+          .transaction()
+          .execute(async (tx) => {
+            let slot = tx
+              .updateTable("User")
+              .set({
+                oidcIssuer: link?.issuer ?? null,
+                oidcSubject: link?.subject ?? null,
+              })
+              .where("id", "=", userId);
             // A link only fills an empty slot, so a race never replaces one.
-            where: link ? { id: userId, oidcSubject: null } : { id: userId },
-            data: {
-              oidcIssuer: link?.issuer ?? null,
-              oidcSubject: link?.subject ?? null,
-            },
-            include: { preferences: true },
+            if (link) slot = slot.where("oidcSubject", "is", null);
+            const { numUpdatedRows } = await slot.executeTakeFirst();
+            const user = await findUser(tx, userId);
+            if (!user) throw new AuthError("USER_NOT_FOUND");
+            if (!numUpdatedRows) throw new AuthError("OIDC_ALREADY_LINKED");
+            // Any link change ends invites still out, so an old one cannot
+            // reconnect the account after a Disconnect.
+            await tx
+              .updateTable("DeviceAuthCode")
+              .set({ usedAt: new Date() })
+              .where("userId", "=", userId)
+              .where("kind", "=", "invite")
+              .where("usedAt", "is", null)
+              .execute();
+            return user;
           });
-          // Any link change ends invites still out, so an old one cannot
-          // reconnect the account after a Disconnect.
-          await tx.deviceAuthCode.updateMany({
-            where: { userId, kind: "invite", usedAt: null },
-            data: { usedAt: new Date() },
-          });
-          return toAuthUser(user);
-        });
       } catch (error) {
-        const authError = mapUniqueError(error);
-        if (authError) throw authError;
-        if (!isMissingRecord(error)) throw error;
-        const exists =
-          link && (await getClient().user.count({ where: { id: userId } }));
-        throw new AuthError(exists ? "OIDC_ALREADY_LINKED" : "USER_NOT_FOUND");
+        throw mapUniqueError(error) ?? error;
       }
     },
 
     async listUsers() {
-      const client = getClient();
-      const users = await client.user.findMany({
-        orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
-        include: {
-          preferences: true,
-        },
-      });
+      const users = await selectUsers(getDb())
+        .orderBy("User.isOwner", "desc")
+        .orderBy("User.createdAt")
+        .execute();
 
-      return users.map(toAuthUser);
+      return users.map(readUser);
     },
 
     async setTemporaryPassword(params) {
-      try {
-        return await replacePassword(getClient(), params.userId, params.now, {
-          passwordHash: params.passwordHash,
-          passwordChangeRequiredAt: params.requirePasswordChange
-            ? params.now
-            : null,
-          temporaryPasswordIssuedAt: params.now,
-          temporaryPasswordIssuedByUserId: params.issuedByUserId,
-        });
-      } catch (error) {
-        if (isMissingRecord(error)) throw new AuthError("USER_NOT_FOUND");
-        throw error;
-      }
+      const user = await replacePassword(params.userId, params.now, {
+        passwordHash: params.passwordHash,
+        passwordChangeRequiredAt: params.requirePasswordChange
+          ? params.now
+          : null,
+        temporaryPasswordIssuedAt: params.now,
+        temporaryPasswordIssuedByUserId: params.issuedByUserId,
+      });
+      if (!user) throw new AuthError("USER_NOT_FOUND");
+      return user;
     },
 
-    async changeRequiredPassword(params) {
-      try {
-        return await replacePassword(
-          getClient(),
-          params.userId,
-          params.now,
-          {
-            passwordHash: params.passwordHash,
-            passwordChangeRequiredAt: null,
-            temporaryPasswordIssuedAt: null,
-            temporaryPasswordIssuedByUserId: null,
-            updatedAt: params.now,
-          },
-          params.currentSessionId,
-        );
-      } catch (error) {
-        if (isMissingRecord(error)) return null;
-        throw error;
-      }
-    },
+    changeRequiredPassword: (params) =>
+      replacePassword(
+        params.userId,
+        params.now,
+        {
+          passwordHash: params.passwordHash,
+          passwordChangeRequiredAt: null,
+          temporaryPasswordIssuedAt: null,
+          temporaryPasswordIssuedByUserId: null,
+          updatedAt: params.now,
+        },
+        params.currentSessionId,
+      ),
 
     async createSession(params) {
-      const client = getClient();
-      const session = await client.session.create({
-        data: {
+      const session = await getDb()
+        .insertInto("Session")
+        .values({
           userId: params.userId,
           tokenHash: params.tokenHash,
           expiresAt: params.expiresAt,
           ...params.metadata,
           lastSeenAt: params.now,
-        },
-        include: {
-          user: { include: { preferences: true } },
-        },
-      });
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      const user = await findUser(getDb(), params.userId);
+      if (!user) throw new AuthError("USER_NOT_FOUND");
 
-      return toAuthSession(session);
+      return toAuthSession(session, user);
     },
 
     async findSessionByTokenHash(tokenHash) {
-      const client = getClient();
-      const session = await client.session.findUnique({
-        where: {
-          tokenHash,
-        },
-        include: {
-          user: { include: { preferences: true } },
-        },
-      });
+      const session = await getDb()
+        .selectFrom("Session")
+        .selectAll()
+        .where("tokenHash", "=", tokenHash)
+        .executeTakeFirst();
+      const user = session && (await findUser(getDb(), session.userId));
 
-      return session ? toStoredAuthSession(session) : null;
+      return user
+        ? {
+            ...toAuthSession(session, user),
+            tokenHash: session.tokenHash,
+            revokedAt: session.revokedAt,
+          }
+        : null;
     },
 
     async listUserSessions(userId) {
-      const client = getClient();
-      const sessions = await client.session.findMany({
-        where: {
-          userId,
-          revokedAt: null,
-          // An app window's session is part of its device, not a row of its own.
-          deviceSessionId: null,
-          expiresAt: {
-            gt: new Date(),
-          },
-        },
-        orderBy: {
-          lastSeenAt: "desc",
-        },
-        include: {
-          user: { include: { preferences: true } },
-        },
-      });
+      const user = await findUser(getDb(), userId);
+      if (!user) return [];
+      const sessions = await getDb()
+        .selectFrom("Session")
+        .selectAll()
+        .where("userId", "=", userId)
+        .where("revokedAt", "is", null)
+        // An app window's session is part of its device, not a row of its own.
+        .where("deviceSessionId", "is", null)
+        .where("expiresAt", ">", new Date())
+        .orderBy("lastSeenAt", "desc")
+        .execute();
 
-      return sessions.map(toAuthSession);
+      return sessions.map((session) => toAuthSession(session, user));
     },
 
     async revokeSessionById(id, revokedAt) {
-      const client = getClient();
-
       // Signing a device out also closes its app window's session.
-      await client.session.updateMany({
-        where: {
-          OR: [{ id }, { deviceSessionId: id }],
-          revokedAt: null,
-        },
-        data: {
-          revokedAt,
-        },
-      });
+      await getDb()
+        .updateTable("Session")
+        .set({ revokedAt })
+        .where((eb) =>
+          eb.or([eb("id", "=", id), eb("deviceSessionId", "=", id)]),
+        )
+        .where("revokedAt", "is", null)
+        .execute();
     },
 
     async revokeUserSessions(userId, revokedAt) {
-      const client = getClient();
-
-      await client.session.updateMany({
-        where: {
-          userId,
-          revokedAt: null,
-        },
-        data: {
-          revokedAt,
-        },
-      });
+      await getDb()
+        .updateTable("Session")
+        .set({ revokedAt })
+        .where("userId", "=", userId)
+        .where("revokedAt", "is", null)
+        .execute();
     },
 
     async touchSessionLastSeen(id, seenAt, expiresAt) {
-      const client = getClient();
-
-      await client.session.updateMany({
-        where: {
-          id,
-          revokedAt: null,
-        },
-        data: {
-          lastSeenAt: seenAt,
-          ...(expiresAt ? { expiresAt } : {}),
-        },
-      });
+      await getDb()
+        .updateTable("Session")
+        .set({ lastSeenAt: seenAt, ...(expiresAt ? { expiresAt } : {}) })
+        .where("id", "=", id)
+        .where("revokedAt", "is", null)
+        .execute();
     },
 
     async turnOffUser(userId, now) {
-      await getClient().$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: userId },
-          data: { disabledAt: now },
+      await getDb()
+        .transaction()
+        .execute(async (tx) => {
+          await tx
+            .updateTable("User")
+            .set({ disabledAt: now })
+            .where("id", "=", userId)
+            .returning("id")
+            .executeTakeFirstOrThrow();
+          await tx
+            .updateTable("Session")
+            .set({ revokedAt: now })
+            .where("userId", "=", userId)
+            .where("revokedAt", "is", null)
+            .execute();
+          // An invite link still out would let them back in.
+          await tx
+            .updateTable("DeviceAuthCode")
+            .set({ usedAt: now })
+            .where("userId", "=", userId)
+            .where("usedAt", "is", null)
+            .execute();
         });
-        await tx.session.updateMany({
-          where: { userId, revokedAt: null },
-          data: { revokedAt: now },
-        });
-        // An invite link still out would let them back in.
-        await tx.deviceAuthCode.updateMany({
-          where: { userId, usedAt: null },
-          data: { usedAt: now },
-        });
-      });
     },
 
     async turnOnUser(userId, now) {
-      return getClient().$transaction(async (tx) => {
-        const { count } = await tx.user.updateMany({
-          where: { id: userId, deletingAt: null, disabledAt: { not: null } },
-          data: { disabledAt: null },
+      return getDb()
+        .transaction()
+        .execute(async (tx) => {
+          const { numUpdatedRows: count } = await tx
+            .updateTable("User")
+            .set({ disabledAt: null })
+            .where("id", "=", userId)
+            .where("deletingAt", "is", null)
+            .where("disabledAt", "is not", null)
+            .executeTakeFirst();
+          if (count === 0n) {
+            // Already on: leave the sessions made since then alone.
+            return (
+              Number(
+                (
+                  await tx
+                    .selectFrom("User")
+                    .select((eb) => eb.fn.countAll().as("count"))
+                    .where("id", "=", userId)
+                    .where("deletingAt", "is", null)
+                    .executeTakeFirstOrThrow()
+                ).count,
+              ) > 0
+            );
+          }
+          // A sign-in that raced the turn-off may have left a session behind.
+          await tx
+            .updateTable("Session")
+            .set({ revokedAt: now })
+            .where("userId", "=", userId)
+            .where("revokedAt", "is", null)
+            .execute();
+          return true;
         });
-        if (count === 0) {
-          // Already on: leave the sessions made since then alone.
-          return (
-            (await tx.user.count({
-              where: { id: userId, deletingAt: null },
-            })) > 0
-          );
-        }
-        // A sign-in that raced the turn-off may have left a session behind.
-        await tx.session.updateMany({
-          where: { userId, revokedAt: null },
-          data: { revokedAt: now },
-        });
-        return true;
-      });
     },
 
     async startDelete(userId, now) {
-      return getClient().$transaction(async (tx) => {
-        await holdStorageAdmission(tx);
-        const { count } = await tx.user.updateMany({
-          where: { id: userId, disabledAt: { not: null }, deletingAt: null },
-          data: { deletingAt: now, deleteStopJson: Prisma.DbNull },
+      return getDb()
+        .transaction()
+        .execute(async (tx) => {
+          await holdStorageAdmission(tx);
+          const { numUpdatedRows: count } = await tx
+            .updateTable("User")
+            .set({ deletingAt: now, deleteStopJson: null })
+            .where("id", "=", userId)
+            .where("disabledAt", "is not", null)
+            .where("deletingAt", "is", null)
+            .executeTakeFirst();
+          if (count > 0n) await queueDeleteAttempt(tx, userId, false);
+          return count > 0n;
         });
-        if (count > 0) await queueDeleteAttempt(tx, userId, false);
-        return count > 0;
-      });
     },
 
     async resumeDelete(userId, includeUnknown) {
-      return getClient().$transaction(async (tx) => {
-        const { count } = await tx.user.updateMany({
-          where: { id: userId, deletingAt: { not: null } },
-          data: { deleteStopJson: Prisma.DbNull },
+      return getDb()
+        .transaction()
+        .execute(async (tx) => {
+          const { numUpdatedRows: count } = await tx
+            .updateTable("User")
+            .set({ deleteStopJson: null })
+            .where("id", "=", userId)
+            .where("deletingAt", "is not", null)
+            .executeTakeFirst();
+          if (count > 0n) await queueDeleteAttempt(tx, userId, includeUnknown);
+          return count > 0n;
         });
-        if (count > 0) await queueDeleteAttempt(tx, userId, includeUnknown);
-        return count > 0;
-      });
     },
 
     async keepAccount(userId) {
       // Only a stop on unknown files: nothing was deleted before it.
-      const { count } = await getClient().user.updateMany({
-        where: {
-          id: userId,
-          deletingAt: { not: null },
-          deleteStopJson: { path: ["reason"], equals: "unknown_files" },
-        },
-        data: { deletingAt: null, deleteStopJson: Prisma.DbNull },
-      });
-      return count > 0;
+      const { numUpdatedRows } = await getDb()
+        .updateTable("User")
+        .set({ deletingAt: null, deleteStopJson: null })
+        .where("id", "=", userId)
+        .where("deletingAt", "is not", null)
+        .where(sql<boolean>`"deleteStopJson"->>'reason' = 'unknown_files'`)
+        .executeTakeFirst();
+      return numUpdatedRows > 0n;
     },
 
     // One optional branch per saved preference.
@@ -809,68 +720,49 @@ const createPrismaAuthRepository = (
     async savePreferences(
       params: SavePreferencesParams,
     ): Promise<UserPreferences> {
-      const client = getClient();
-
       if (params.displayName !== undefined || params.avatarUrl !== undefined) {
-        await client.user.update({
-          where: { id: params.userId },
-          data: {
+        await getDb()
+          .updateTable("User")
+          .set({
             ...(params.displayName !== undefined
               ? { displayName: params.displayName || null }
               : {}),
             ...(params.avatarUrl !== undefined
               ? { avatarUrl: params.avatarUrl }
               : {}),
-          },
-        });
+          })
+          .where("id", "=", params.userId)
+          .returning("id")
+          .executeTakeFirstOrThrow();
       }
 
       // Only the ones a caller sends; the rest keep their stored value.
       const prefs = Object.fromEntries(
-        (
-          [
-            "theme",
-            "timeZone",
-            "showUpdateNotifications",
-            "showFolderPreviews",
-            "showPinsInSidebar",
-            "showLockedInSidebar",
-            "startPage",
-            "defaultView",
-            "clockFormat",
-          ] as const
-        )
-          .filter((key) => params[key] !== undefined)
-          .map((key) => [key, params[key]]),
+        PREFERENCES.filter((key) => params[key] !== undefined).map((key) => [
+          key,
+          params[key],
+        ]),
       );
-      const pref = await client.userPreference.upsert({
-        where: { userId: params.userId },
-        create: {
+      const pref = await getDb()
+        .insertInto("UserPreference")
+        .values({
           userId: params.userId,
           // The column default is UTC; a new account follows its browser.
           timeZone: AUTO_TIME_ZONE,
           ...prefs,
           onboardingCompletedAt: params.onboardingCompletedAt ?? new Date(),
-        },
-        update: {
-          ...prefs,
-          ...(params.onboardingCompletedAt !== undefined
-            ? { onboardingCompletedAt: params.onboardingCompletedAt }
-            : {}),
-        },
-      });
-      return {
-        theme: pref.theme,
-        timeZone: pref.timeZone,
-        showUpdateNotifications: pref.showUpdateNotifications,
-        showFolderPreviews: pref.showFolderPreviews,
-        showPinsInSidebar: pref.showPinsInSidebar,
-        showLockedInSidebar: pref.showLockedInSidebar,
-        startPage: pref.startPage,
-        defaultView: pref.defaultView,
-        clockFormat: pref.clockFormat,
-        onboardingCompletedAt: pref.onboardingCompletedAt,
-      };
+        })
+        .onConflict((conflict) =>
+          conflict.column("userId").doUpdateSet({
+            ...prefs,
+            ...(params.onboardingCompletedAt !== undefined
+              ? { onboardingCompletedAt: params.onboardingCompletedAt }
+              : {}),
+          }),
+        )
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      return toPreferences(pref);
     },
   };
 };

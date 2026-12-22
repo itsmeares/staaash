@@ -9,6 +9,9 @@ import { safeFilters } from "./safe-filters";
 /** A connection to the database, or one of its transactions. */
 export type Db = Kysely<DB>;
 
+/** The tables, for the types of their rows. */
+export type Database = DB;
+
 /** A piece of SQL to put into a query. */
 export type Sql = RawBuilder<unknown>;
 
@@ -71,7 +74,8 @@ class Dialect extends PostgresDialect {
   }
 }
 
-const createKysely = (pool: Pool): Db =>
+/** Runs queries on this pool. */
+export const createDb = (pool: Pool): Db =>
   new Kysely<DB>({ dialect: new Dialect({ pool }), plugins: [safeFilters] });
 
 const GENERAL_WAIT_MS = 30_000;
@@ -85,19 +89,15 @@ function createDatabase() {
   }
 
   const pool = createPool(connectionString, { waitMs: GENERAL_WAIT_MS });
-  const storage = { max: 3, waitMs: STORAGE_WAIT_MS };
   return {
     pool,
     uploadPool: createPool(connectionString, { max: 3 }),
-    db: createKysely(pool),
-    storageDb: createKysely(createPool(connectionString, storage)),
+    db: createDb(pool),
+    storageDb: createDb(
+      createPool(connectionString, { max: 3, waitMs: STORAGE_WAIT_MS }),
+    ),
     prisma: new PrismaClient({
       adapter: new PrismaPg(pool, { disposeExternalPool: true }),
-    }),
-    storagePrisma: new PrismaClient({
-      adapter: new PrismaPg(createPool(connectionString, storage), {
-        disposeExternalPool: true,
-      }),
     }),
   };
 }
@@ -121,10 +121,6 @@ export function getPrisma(): PrismaClient {
   return getDatabase().prisma;
 }
 
-export function getStoragePrisma(): PrismaClient {
-  return getDatabase().storagePrisma;
-}
-
 export function getPostgresPool(): Pool {
   return getDatabase().pool;
 }
@@ -134,6 +130,13 @@ export function getUploadPostgresPool(): Pool {
 }
 
 export { sql } from "kysely";
+export type {
+  ExpressionBuilder,
+  InferResult,
+  Insertable,
+  Selectable,
+  Updateable,
+} from "kysely";
 export { toJson, type JsonValue } from "./json";
 export { Prisma };
 export type { PoolClient as PostgresPoolClient } from "pg";
