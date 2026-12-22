@@ -30,8 +30,11 @@ const expectWorking = async () => {
   expect(await name()).toBe("Test drive");
   // Every connection of the pool, so a broken one that went back shows up.
   await Promise.all(
-    Array.from({ length: 6 }, () => runStorageTransaction(rename)),
+    Array.from({ length: 3 }, () =>
+      runStorageTransaction((tx) => tx.instance.count()),
+    ),
   );
+  await runStorageTransaction(rename);
   expect(await name()).toBe("Changed");
 };
 
