@@ -48,7 +48,7 @@ export const claimTry = async (key: string, now: Date) => {
     VALUES (${key}, 1, ${now})
     ON CONFLICT ("key") DO UPDATE SET
       "tries" = ${tries},
-      "retryAt" = ${now}::timestamp + make_interval(mins => ${waitMinutes}),
+      "retryAt" = ${now}::timestamptz + make_interval(mins => ${waitMinutes}),
       "triedAt" = ${now}
     WHERE t."retryAt" IS NULL OR t."retryAt" <= ${now}
     RETURNING "key"`;

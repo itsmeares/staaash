@@ -25,4 +25,7 @@ await client.query(`DO $$ BEGIN EXECUTE (
     FROM pg_class
    WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace
      AND relname <> '_prisma_migrations'); END $$`);
+// TRUNCATE also drops what PostgreSQL knows about the tables, which the last
+// migration measures on a new install. Deletes take five times as long without.
+await client.query("ANALYZE");
 await client.end();

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { beforeAll, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 
 import {
   createInstance,
@@ -29,6 +29,8 @@ beforeAll(async () => {
   await insert("SystemSettings", { id: "singleton" });
   owner = await createOwner();
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 const send = async (id: string, text: string, start: number, total: number) => {
   const uploadSession = (await findActiveResumableSession(id, owner.id))!;
@@ -136,4 +138,27 @@ it("remembers why the part of a cancelled upload could not be removed", async ()
     cleanupAttemptCount: 1,
     cleanupLastError: "Session staging path is outside the temporary root.",
   });
+});
+
+it("takes the pieces of an upload on a computer that is not in UTC", async () => {
+  const session = await createResumableSession({
+    ownerUserId: owner.id,
+    folderId: owner.rootId,
+    originalName: "tokyo.txt",
+    mimeType: "text/plain",
+    totalSizeBytes: 5,
+    expectedChecksum: null,
+    conflictStrategy: "fail",
+    protocolVersion: 2,
+    chunkSizeBytes: 1024 * 1024,
+  });
+  vi.stubEnv("TZ", "Asia/Tokyo");
+  const before = Date.now();
+  expect(new Date(before).getTimezoneOffset()).toBe(-540);
+  const response = await send(session.id, "hello", 0, 5);
+  expect(await response.json()).toMatchObject({ receivedBytes: 5 });
+  const stored = (await row("UploadSession", session.id))!;
+  const wait = new Date(stored.updatedAt as string).getTime() - before;
+  expect(wait).toBeGreaterThanOrEqual(0);
+  expect(wait).toBeLessThan(60_000);
 });

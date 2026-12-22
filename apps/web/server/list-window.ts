@@ -256,6 +256,6 @@ function recentWindowCutoff(
   return scope === "recent" && !all
     ? Prisma.sql`
     WHERE recent_at >= COALESCE((SELECT recent_at FROM matches ORDER BY recent_at DESC
-      OFFSET ${offset + limit - 1} LIMIT 1), '-infinity'::timestamp)`
+      OFFSET ${offset + limit - 1} LIMIT 1), '-infinity'::timestamptz)`
     : Prisma.empty;
 }

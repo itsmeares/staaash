@@ -12,6 +12,8 @@ import {
 import { buildDerivativeDedupeKey } from "@staaash/db/media-derivatives";
 
 const old = new Date(Date.now() - 120_000);
+// An update that sets the date a row already has counts as not setting it.
+const older = new Date(old.getTime() - 1);
 
 async function generation(kind: "thumbnail" | "preview" = "thumbnail") {
   const db = getPrisma();
@@ -268,7 +270,7 @@ it.each([
   if (status === "unlinked")
     await db.mediaDerivative.update({
       where: { id: derivative.id },
-      data: { generationJobId: null, status: "queued", updatedAt: old },
+      data: { generationJobId: null, status: "queued", updatedAt: older },
     });
   await recoverOrphanedDerivativeGenerations();
   expect(await read()).toMatchObject({
@@ -295,7 +297,7 @@ it.each(["queued", "running", "dedupe", "payload", "recent", "ready"])(
     if (state === "dedupe" || state === "payload") {
       await db.mediaDerivative.update({
         where: { id: derivative.id },
-        data: { generationJobId: null, updatedAt: old },
+        data: { generationJobId: null, updatedAt: older },
       });
       if (state === "payload")
         await db.backgroundJob.update({
@@ -313,7 +315,7 @@ it.each(["queued", "running", "dedupe", "payload", "recent", "ready"])(
         data:
           state === "recent"
             ? { updatedAt: new Date() }
-            : { status: "ready", updatedAt: old },
+            : { status: "ready", updatedAt: older },
       });
     }
     await recoverOrphanedDerivativeGenerations();
@@ -344,7 +346,7 @@ it("keeps an unlinked old row while a publication entity still owns it", async (
   await db.backgroundJob.delete({ where: { id: job.id } });
   await db.mediaDerivative.update({
     where: { id: derivative.id },
-    data: { generationJobId: null, updatedAt: old },
+    data: { generationJobId: null, updatedAt: older },
   });
   await recoverOrphanedDerivativeGenerations();
   expect(await read()).toMatchObject({ status: "processing" });

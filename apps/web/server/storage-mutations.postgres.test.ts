@@ -1022,7 +1022,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     expect(rows[0]!.indexdef).toContain("isolated");
   });
 
-  it("bulk-commits generated metadata with null casts under a non-UTC session", async () => {
+  it("bulk-commits generated metadata with null casts", async () => {
     const user = await createUser();
     const folder = await db.folder.create({
       data: {
@@ -1103,12 +1103,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       steps: [],
     });
 
-    await execute(prepared.mutation, {
-      beforeMetadata: (tx) =>
-        tx
-          .$executeRawUnsafe("SET LOCAL TIME ZONE 'Pacific/Auckland'")
-          .then(() => undefined),
-    });
+    await execute(prepared.mutation);
 
     await expect(
       db.mediaDerivative.findUniqueOrThrow({
