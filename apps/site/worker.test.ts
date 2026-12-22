@@ -43,6 +43,15 @@ it("sends a download to the release page when GitHub does not answer", async () 
   expect(response.headers.get("Location")).toBe(release);
 });
 
+it("sends a download to the release page when the answer breaks off", async () => {
+  const body = new ReadableStream({
+    start: (stream) => stream.error(new Error("cut off")),
+  });
+  vi.stubGlobal("fetch", async () => new Response(body));
+  const response = await get("/download/windows");
+  expect(response.headers.get("Location")).toBe(release);
+});
+
 it("treats an unknown download like any other missing page", async () => {
   expect((await get("/download/nope")).status).toBe(404);
   expect((await get("/download/toString")).status).toBe(404);

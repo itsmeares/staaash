@@ -17,12 +17,10 @@ const downloads = new Map([
 async function download(system: string) {
   const [list, ending] = downloads.get(system) ?? [];
   if (!list || !ending) return null;
-  const response = await fetch(`${latest}/download/${list}`).catch(() => null);
-  const names = response?.ok
-    ? [...(await response.text()).matchAll(/url: (\S+)/g)].map(
-        ([, name]) => name,
-      )
-    : [];
+  const text = await fetch(`${latest}/download/${list}`)
+    .then((response) => (response.ok ? response.text() : ""))
+    .catch(() => "");
+  const names = [...text.matchAll(/url: (\S+)/g)].map(([, name]) => name);
   const file = names.find((name) => name?.endsWith(ending));
   // Without a name, the release page still has every file.
   return Response.redirect(file ? `${latest}/download/${file}` : latest, 302);
