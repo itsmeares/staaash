@@ -51,6 +51,7 @@ const makeShare = (
   passwordHash: "password-hash",
   downloadDisabled: false,
   access: "view",
+  label: null,
   uploadTitle: null,
   uploadNote: null,
   senderName: "optional",
@@ -136,7 +137,7 @@ describe("share mutation API responses", () => {
   });
 
   it("returns a safe DTO when updating policy or password", async () => {
-    mocks.updateShare.mockResolvedValue(makeShare());
+    mocks.updateShare.mockResolvedValue({ share: makeShare() });
     mocks.updateSharePassword.mockResolvedValue(makeShare());
 
     const policyResponse = await app.request(

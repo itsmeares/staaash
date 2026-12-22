@@ -1,7 +1,27 @@
+import { needsPhotoPreview } from "@staaash/config/media-types";
+import {
+  DERIVATIVE_KIND_PHOTO,
+  DERIVATIVE_KIND_PREVIEW,
+} from "@staaash/db/media-derivatives";
+
+import { getPrivatePreviewStatus } from "@/server/files/derivative-status";
 import { httpError } from "@/server/http/core";
 import { videoCopy } from "@/server/media/video-copy";
 
 import { sharingService } from "./service";
+
+/** Whether a photo or video in a shared folder has its preview ready. */
+export const sharedPreviewStatus = async (input: {
+  token: string;
+  fileId: string;
+  shareAccessCookieValue: string | null;
+}) => {
+  const { file } = await sharingService.getSharedNestedFileContent(input);
+  return getPrivatePreviewStatus(
+    file.id,
+    needsPhotoPreview(file) ? DERIVATIVE_KIND_PHOTO : DERIVATIVE_KIND_PREVIEW,
+  );
+};
 
 /** The playable copy of a shared video, read or asked for by a visitor. */
 export const sharedVideoCopy = async ({

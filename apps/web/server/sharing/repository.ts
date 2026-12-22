@@ -5,6 +5,7 @@ import {
   type ShareSenderName,
 } from "@staaash/db/client";
 
+import { ShareError } from "./errors";
 import type { StoredShareLink } from "./types";
 
 const shareLinkSelect = {
@@ -18,6 +19,7 @@ const shareLinkSelect = {
   passwordHash: true,
   downloadDisabled: true,
   access: true,
+  label: true,
   uploadTitle: true,
   uploadNote: true,
   senderName: true,
@@ -43,6 +45,10 @@ type UploadLinkColumns = {
 };
 
 type SaveShareForTargetParams = UploadLinkColumns & {
+  /** Reuses the item's newest link, so its address stops working. */
+  replaceNewest: boolean;
+  /** Left out, a replaced link keeps its name. */
+  label?: string | null;
   createdByUserId: string;
   targetType: "file" | "folder";
   fileId?: string | null;
@@ -58,10 +64,14 @@ type SaveShareForTargetParams = UploadLinkColumns & {
 
 type UpdateShareParams = Partial<UploadLinkColumns> & {
   id: string;
+  /** Saves only while the link still has this access. */
+  whileAccess?: ShareAccess;
   tokenLookupKey?: string;
   tokenHash?: string;
   passwordHash?: string | null;
   downloadDisabled?: boolean;
+  access?: ShareAccess;
+  label?: string | null;
   expiresAt?: Date;
   revokedAt?: Date | null;
 };
@@ -82,6 +92,7 @@ const toStoredShareLink = (shareLink: ShareLinkRecord): StoredShareLink => ({
   passwordHash: shareLink.passwordHash,
   downloadDisabled: shareLink.downloadDisabled,
   access: shareLink.access,
+  label: shareLink.label,
   uploadTitle: shareLink.uploadTitle,
   uploadNote: shareLink.uploadNote,
   senderName: shareLink.senderName,
@@ -99,8 +110,6 @@ export type ShareTargetIds = { fileIds: string[]; folderIds: string[] };
 
 export type SharingRepository = {
   findShareById(shareId: string): Promise<StoredShareLink | null>;
-  findShareByFileId(fileId: string): Promise<StoredShareLink | null>;
-  findShareByFolderId(folderId: string): Promise<StoredShareLink | null>;
   findShareByTokenHash(tokenHash: string): Promise<StoredShareLink | null>;
   listSharesByCreator(
     createdByUserId: string,
@@ -125,30 +134,6 @@ const createPrismaSharingRepository = (
       const shareLink = await client.shareLink.findUnique({
         where: {
           id: shareId,
-        },
-        select: shareLinkSelect,
-      });
-
-      return shareLink ? toStoredShareLink(shareLink) : null;
-    },
-
-    async findShareByFileId(fileId) {
-      const client = getClient();
-      const shareLink = await client.shareLink.findUnique({
-        where: {
-          fileId,
-        },
-        select: shareLinkSelect,
-      });
-
-      return shareLink ? toStoredShareLink(shareLink) : null;
-    },
-
-    async findShareByFolderId(folderId) {
-      const client = getClient();
-      const shareLink = await client.shareLink.findUnique({
-        where: {
-          folderId,
         },
         select: shareLinkSelect,
       });
@@ -194,6 +179,7 @@ const createPrismaSharingRepository = (
         passwordHash: params.passwordHash,
         downloadDisabled: params.downloadDisabled,
         access: params.access,
+        label: params.label,
         uploadTitle: params.uploadTitle,
         uploadNote: params.uploadNote,
         senderName: params.senderName,
@@ -202,25 +188,22 @@ const createPrismaSharingRepository = (
         revokedAt: params.revokedAt ?? null,
       };
 
+      const { createdByUserId, targetType } = params;
+      const target =
+        targetType === "file"
+          ? { createdByUserId, targetType, fileId: params.fileId }
+          : { createdByUserId, targetType, folderId: params.folderId };
+
       return client.$transaction(async (tx) => {
-        const existing =
-          params.targetType === "file"
-            ? params.fileId
-              ? await tx.shareLink.findUnique({
-                  where: {
-                    fileId: params.fileId,
-                  },
-                  select: shareLinkSelect,
-                })
-              : null
-            : params.folderId
-              ? await tx.shareLink.findUnique({
-                  where: {
-                    folderId: params.folderId,
-                  },
-                  select: shareLinkSelect,
-                })
-              : null;
+        // Two requests at once must not both find no link to replace.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`share-link:${target.fileId ?? target.folderId}`}, 0))`;
+        const existing = params.replaceNewest
+          ? await tx.shareLink.findFirst({
+              where: target,
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              select: { id: true },
+            })
+          : null;
 
         const shareLink = existing
           ? await tx.shareLink.update({
@@ -238,10 +221,7 @@ const createPrismaSharingRepository = (
             })
           : await tx.shareLink.create({
               data: {
-                createdByUserId: params.createdByUserId,
-                targetType: params.targetType,
-                fileId: params.fileId ?? null,
-                folderId: params.folderId ?? null,
+                ...target,
                 ...settings,
               },
               select: shareLinkSelect,
@@ -251,54 +231,14 @@ const createPrismaSharingRepository = (
       });
     },
 
-    async updateShare(params) {
-      const client = getClient();
-      const data: Prisma.ShareLinkUpdateInput = {};
-
-      if ("tokenLookupKey" in params && params.tokenLookupKey !== undefined) {
-        data.tokenLookupKey = params.tokenLookupKey;
-      }
-
-      if ("tokenHash" in params && params.tokenHash !== undefined) {
-        data.tokenHash = params.tokenHash;
-      }
-
-      if ("passwordHash" in params) {
-        data.passwordHash = params.passwordHash;
-      }
-
-      if (
-        "downloadDisabled" in params &&
-        params.downloadDisabled !== undefined
-      ) {
-        data.downloadDisabled = params.downloadDisabled;
-      }
-
-      if ("expiresAt" in params && params.expiresAt !== undefined) {
-        data.expiresAt = params.expiresAt;
-      }
-
-      if ("revokedAt" in params) {
-        data.revokedAt = params.revokedAt;
-      }
-
-      for (const key of [
-        "uploadTitle",
-        "uploadNote",
-        "senderName",
-        "uploadLimitBytes",
-      ] as const) {
-        if (params[key] !== undefined)
-          Object.assign(data, { [key]: params[key] });
-      }
-
-      const shareLink = await client.shareLink.update({
-        where: {
-          id: params.id,
-        },
+    async updateShare({ id, whileAccess, ...data }) {
+      // A field left out, or undefined, stays as it is.
+      const [shareLink] = await getClient().shareLink.updateManyAndReturn({
+        where: { id, access: whileAccess },
         data,
         select: shareLinkSelect,
       });
+      if (!shareLink) throw new ShareError("SHARE_CHANGED");
 
       return toStoredShareLink(shareLink);
     },

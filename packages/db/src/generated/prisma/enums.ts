@@ -41,6 +41,7 @@ export type ShareTargetType = (typeof ShareTargetType)[keyof typeof ShareTargetT
 
 export const ShareAccess = {
   view: 'view',
+  view_upload: 'view_upload',
   upload: 'upload'
 } as const
 

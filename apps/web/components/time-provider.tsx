@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import { getBrowserTimeZone, isValidTimeZone } from "@staaash/config/time-zone";
 
-import { formatDateTime, formatDayMonth } from "@/lib/time";
+import { formatDateTime, formatShortDate } from "@/lib/time";
 
 type TimeContextValue = { now: Date; timeZone: string; clock: string };
 
@@ -48,11 +48,14 @@ export function useTime(): TimeContextValue {
 }
 
 /** "17 Oct" in the viewer's zone. */
-export function DayMonth({ value }: { value: Date | string }) {
-  const { timeZone } = useTime();
+/** "11 Oct", with the year when it is another one. */
+export function ShortDate({ value }: { value: Date | string }) {
+  const { now, timeZone } = useTime();
   const date = typeof value === "string" ? new Date(value) : value;
   return (
-    <time dateTime={date.toISOString()}>{formatDayMonth(date, timeZone)}</time>
+    <time dateTime={date.toISOString()}>
+      {formatShortDate(date, now, timeZone)}
+    </time>
   );
 }
 

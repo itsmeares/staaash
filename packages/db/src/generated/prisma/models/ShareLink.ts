@@ -49,6 +49,7 @@ export type ShareLinkMinAggregateOutputType = {
   passwordHash: string | null
   downloadDisabled: boolean | null
   access: $Enums.ShareAccess | null
+  label: string | null
   uploadTitle: string | null
   uploadNote: string | null
   senderName: $Enums.ShareSenderName | null
@@ -73,6 +74,7 @@ export type ShareLinkMaxAggregateOutputType = {
   passwordHash: string | null
   downloadDisabled: boolean | null
   access: $Enums.ShareAccess | null
+  label: string | null
   uploadTitle: string | null
   uploadNote: string | null
   senderName: $Enums.ShareSenderName | null
@@ -97,6 +99,7 @@ export type ShareLinkCountAggregateOutputType = {
   passwordHash: number
   downloadDisabled: number
   access: number
+  label: number
   uploadTitle: number
   uploadNote: number
   senderName: number
@@ -135,6 +138,7 @@ export type ShareLinkMinAggregateInputType = {
   passwordHash?: true
   downloadDisabled?: true
   access?: true
+  label?: true
   uploadTitle?: true
   uploadNote?: true
   senderName?: true
@@ -159,6 +163,7 @@ export type ShareLinkMaxAggregateInputType = {
   passwordHash?: true
   downloadDisabled?: true
   access?: true
+  label?: true
   uploadTitle?: true
   uploadNote?: true
   senderName?: true
@@ -183,6 +188,7 @@ export type ShareLinkCountAggregateInputType = {
   passwordHash?: true
   downloadDisabled?: true
   access?: true
+  label?: true
   uploadTitle?: true
   uploadNote?: true
   senderName?: true
@@ -294,6 +300,7 @@ export type ShareLinkGroupByOutputType = {
   passwordHash: string | null
   downloadDisabled: boolean
   access: $Enums.ShareAccess
+  label: string | null
   uploadTitle: string | null
   uploadNote: string | null
   senderName: $Enums.ShareSenderName
@@ -341,6 +348,7 @@ export type ShareLinkWhereInput = {
   passwordHash?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   downloadDisabled?: Prisma.BoolFilter<"ShareLink"> | boolean
   access?: Prisma.EnumShareAccessFilter<"ShareLink"> | $Enums.ShareAccess
+  label?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   uploadTitle?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   uploadNote?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   senderName?: Prisma.EnumShareSenderNameFilter<"ShareLink"> | $Enums.ShareSenderName
@@ -369,6 +377,7 @@ export type ShareLinkOrderByWithRelationInput = {
   passwordHash?: Prisma.SortOrderInput | Prisma.SortOrder
   downloadDisabled?: Prisma.SortOrder
   access?: Prisma.SortOrder
+  label?: Prisma.SortOrderInput | Prisma.SortOrder
   uploadTitle?: Prisma.SortOrderInput | Prisma.SortOrder
   uploadNote?: Prisma.SortOrderInput | Prisma.SortOrder
   senderName?: Prisma.SortOrder
@@ -388,8 +397,6 @@ export type ShareLinkOrderByWithRelationInput = {
 
 export type ShareLinkWhereUniqueInput = Prisma.AtLeast<{
   id?: string
-  fileId?: string
-  folderId?: string
   tokenLookupKey?: string
   tokenHash?: string
   AND?: Prisma.ShareLinkWhereInput | Prisma.ShareLinkWhereInput[]
@@ -397,9 +404,12 @@ export type ShareLinkWhereUniqueInput = Prisma.AtLeast<{
   NOT?: Prisma.ShareLinkWhereInput | Prisma.ShareLinkWhereInput[]
   createdByUserId?: Prisma.StringFilter<"ShareLink"> | string
   targetType?: Prisma.EnumShareTargetTypeFilter<"ShareLink"> | $Enums.ShareTargetType
+  fileId?: Prisma.StringNullableFilter<"ShareLink"> | string | null
+  folderId?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   passwordHash?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   downloadDisabled?: Prisma.BoolFilter<"ShareLink"> | boolean
   access?: Prisma.EnumShareAccessFilter<"ShareLink"> | $Enums.ShareAccess
+  label?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   uploadTitle?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   uploadNote?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   senderName?: Prisma.EnumShareSenderNameFilter<"ShareLink"> | $Enums.ShareSenderName
@@ -415,7 +425,7 @@ export type ShareLinkWhereUniqueInput = Prisma.AtLeast<{
   file?: Prisma.XOR<Prisma.FileNullableScalarRelationFilter, Prisma.FileWhereInput> | null
   folder?: Prisma.XOR<Prisma.FolderNullableScalarRelationFilter, Prisma.FolderWhereInput> | null
   uploadSessions?: Prisma.UploadSessionListRelationFilter
-}, "id" | "tokenLookupKey" | "tokenHash" | "fileId" | "folderId">
+}, "id" | "tokenLookupKey" | "tokenHash">
 
 export type ShareLinkOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -428,6 +438,7 @@ export type ShareLinkOrderByWithAggregationInput = {
   passwordHash?: Prisma.SortOrderInput | Prisma.SortOrder
   downloadDisabled?: Prisma.SortOrder
   access?: Prisma.SortOrder
+  label?: Prisma.SortOrderInput | Prisma.SortOrder
   uploadTitle?: Prisma.SortOrderInput | Prisma.SortOrder
   uploadNote?: Prisma.SortOrderInput | Prisma.SortOrder
   senderName?: Prisma.SortOrder
@@ -460,6 +471,7 @@ export type ShareLinkScalarWhereWithAggregatesInput = {
   passwordHash?: Prisma.StringNullableWithAggregatesFilter<"ShareLink"> | string | null
   downloadDisabled?: Prisma.BoolWithAggregatesFilter<"ShareLink"> | boolean
   access?: Prisma.EnumShareAccessWithAggregatesFilter<"ShareLink"> | $Enums.ShareAccess
+  label?: Prisma.StringNullableWithAggregatesFilter<"ShareLink"> | string | null
   uploadTitle?: Prisma.StringNullableWithAggregatesFilter<"ShareLink"> | string | null
   uploadNote?: Prisma.StringNullableWithAggregatesFilter<"ShareLink"> | string | null
   senderName?: Prisma.EnumShareSenderNameWithAggregatesFilter<"ShareLink"> | $Enums.ShareSenderName
@@ -481,6 +493,7 @@ export type ShareLinkCreateInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -493,8 +506,8 @@ export type ShareLinkCreateInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   createdBy: Prisma.UserCreateNestedOneWithoutShareLinksInput
-  file?: Prisma.FileCreateNestedOneWithoutShareLinkInput
-  folder?: Prisma.FolderCreateNestedOneWithoutShareLinkInput
+  file?: Prisma.FileCreateNestedOneWithoutShareLinksInput
+  folder?: Prisma.FolderCreateNestedOneWithoutShareLinksInput
   uploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutShareLinkInput
 }
 
@@ -509,6 +522,7 @@ export type ShareLinkUncheckedCreateInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -531,6 +545,7 @@ export type ShareLinkUpdateInput = {
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
@@ -543,8 +558,8 @@ export type ShareLinkUpdateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdBy?: Prisma.UserUpdateOneRequiredWithoutShareLinksNestedInput
-  file?: Prisma.FileUpdateOneWithoutShareLinkNestedInput
-  folder?: Prisma.FolderUpdateOneWithoutShareLinkNestedInput
+  file?: Prisma.FileUpdateOneWithoutShareLinksNestedInput
+  folder?: Prisma.FolderUpdateOneWithoutShareLinksNestedInput
   uploadSessions?: Prisma.UploadSessionUpdateManyWithoutShareLinkNestedInput
 }
 
@@ -559,6 +574,7 @@ export type ShareLinkUncheckedUpdateInput = {
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
@@ -584,6 +600,7 @@ export type ShareLinkCreateManyInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -605,6 +622,7 @@ export type ShareLinkUpdateManyMutationInput = {
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
@@ -629,6 +647,7 @@ export type ShareLinkUncheckedUpdateManyInput = {
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
@@ -652,11 +671,6 @@ export type ShareLinkOrderByRelationAggregateInput = {
   _count?: Prisma.SortOrder
 }
 
-export type ShareLinkNullableScalarRelationFilter = {
-  is?: Prisma.ShareLinkWhereInput | null
-  isNot?: Prisma.ShareLinkWhereInput | null
-}
-
 export type ShareLinkCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   createdByUserId?: Prisma.SortOrder
@@ -668,6 +682,7 @@ export type ShareLinkCountOrderByAggregateInput = {
   passwordHash?: Prisma.SortOrder
   downloadDisabled?: Prisma.SortOrder
   access?: Prisma.SortOrder
+  label?: Prisma.SortOrder
   uploadTitle?: Prisma.SortOrder
   uploadNote?: Prisma.SortOrder
   senderName?: Prisma.SortOrder
@@ -698,6 +713,7 @@ export type ShareLinkMaxOrderByAggregateInput = {
   passwordHash?: Prisma.SortOrder
   downloadDisabled?: Prisma.SortOrder
   access?: Prisma.SortOrder
+  label?: Prisma.SortOrder
   uploadTitle?: Prisma.SortOrder
   uploadNote?: Prisma.SortOrder
   senderName?: Prisma.SortOrder
@@ -722,6 +738,7 @@ export type ShareLinkMinOrderByAggregateInput = {
   passwordHash?: Prisma.SortOrder
   downloadDisabled?: Prisma.SortOrder
   access?: Prisma.SortOrder
+  label?: Prisma.SortOrder
   uploadTitle?: Prisma.SortOrder
   uploadNote?: Prisma.SortOrder
   senderName?: Prisma.SortOrder
@@ -739,6 +756,11 @@ export type ShareLinkSumOrderByAggregateInput = {
   uploadLimitBytes?: Prisma.SortOrder
   receivedFiles?: Prisma.SortOrder
   receivedBytes?: Prisma.SortOrder
+}
+
+export type ShareLinkNullableScalarRelationFilter = {
+  is?: Prisma.ShareLinkWhereInput | null
+  isNot?: Prisma.ShareLinkWhereInput | null
 }
 
 export type ShareLinkCreateNestedManyWithoutCreatedByInput = {
@@ -783,68 +805,88 @@ export type ShareLinkUncheckedUpdateManyWithoutCreatedByNestedInput = {
   deleteMany?: Prisma.ShareLinkScalarWhereInput | Prisma.ShareLinkScalarWhereInput[]
 }
 
-export type ShareLinkCreateNestedOneWithoutFolderInput = {
-  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput>
-  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFolderInput
-  connect?: Prisma.ShareLinkWhereUniqueInput
+export type ShareLinkCreateNestedManyWithoutFolderInput = {
+  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput> | Prisma.ShareLinkCreateWithoutFolderInput[] | Prisma.ShareLinkUncheckedCreateWithoutFolderInput[]
+  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFolderInput | Prisma.ShareLinkCreateOrConnectWithoutFolderInput[]
+  createMany?: Prisma.ShareLinkCreateManyFolderInputEnvelope
+  connect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
 }
 
-export type ShareLinkUncheckedCreateNestedOneWithoutFolderInput = {
-  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput>
-  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFolderInput
-  connect?: Prisma.ShareLinkWhereUniqueInput
+export type ShareLinkUncheckedCreateNestedManyWithoutFolderInput = {
+  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput> | Prisma.ShareLinkCreateWithoutFolderInput[] | Prisma.ShareLinkUncheckedCreateWithoutFolderInput[]
+  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFolderInput | Prisma.ShareLinkCreateOrConnectWithoutFolderInput[]
+  createMany?: Prisma.ShareLinkCreateManyFolderInputEnvelope
+  connect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
 }
 
-export type ShareLinkUpdateOneWithoutFolderNestedInput = {
-  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput>
-  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFolderInput
-  upsert?: Prisma.ShareLinkUpsertWithoutFolderInput
-  disconnect?: Prisma.ShareLinkWhereInput | boolean
-  delete?: Prisma.ShareLinkWhereInput | boolean
-  connect?: Prisma.ShareLinkWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.ShareLinkUpdateToOneWithWhereWithoutFolderInput, Prisma.ShareLinkUpdateWithoutFolderInput>, Prisma.ShareLinkUncheckedUpdateWithoutFolderInput>
+export type ShareLinkUpdateManyWithoutFolderNestedInput = {
+  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput> | Prisma.ShareLinkCreateWithoutFolderInput[] | Prisma.ShareLinkUncheckedCreateWithoutFolderInput[]
+  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFolderInput | Prisma.ShareLinkCreateOrConnectWithoutFolderInput[]
+  upsert?: Prisma.ShareLinkUpsertWithWhereUniqueWithoutFolderInput | Prisma.ShareLinkUpsertWithWhereUniqueWithoutFolderInput[]
+  createMany?: Prisma.ShareLinkCreateManyFolderInputEnvelope
+  set?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  disconnect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  delete?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  connect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  update?: Prisma.ShareLinkUpdateWithWhereUniqueWithoutFolderInput | Prisma.ShareLinkUpdateWithWhereUniqueWithoutFolderInput[]
+  updateMany?: Prisma.ShareLinkUpdateManyWithWhereWithoutFolderInput | Prisma.ShareLinkUpdateManyWithWhereWithoutFolderInput[]
+  deleteMany?: Prisma.ShareLinkScalarWhereInput | Prisma.ShareLinkScalarWhereInput[]
 }
 
-export type ShareLinkUncheckedUpdateOneWithoutFolderNestedInput = {
-  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput>
-  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFolderInput
-  upsert?: Prisma.ShareLinkUpsertWithoutFolderInput
-  disconnect?: Prisma.ShareLinkWhereInput | boolean
-  delete?: Prisma.ShareLinkWhereInput | boolean
-  connect?: Prisma.ShareLinkWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.ShareLinkUpdateToOneWithWhereWithoutFolderInput, Prisma.ShareLinkUpdateWithoutFolderInput>, Prisma.ShareLinkUncheckedUpdateWithoutFolderInput>
+export type ShareLinkUncheckedUpdateManyWithoutFolderNestedInput = {
+  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput> | Prisma.ShareLinkCreateWithoutFolderInput[] | Prisma.ShareLinkUncheckedCreateWithoutFolderInput[]
+  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFolderInput | Prisma.ShareLinkCreateOrConnectWithoutFolderInput[]
+  upsert?: Prisma.ShareLinkUpsertWithWhereUniqueWithoutFolderInput | Prisma.ShareLinkUpsertWithWhereUniqueWithoutFolderInput[]
+  createMany?: Prisma.ShareLinkCreateManyFolderInputEnvelope
+  set?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  disconnect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  delete?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  connect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  update?: Prisma.ShareLinkUpdateWithWhereUniqueWithoutFolderInput | Prisma.ShareLinkUpdateWithWhereUniqueWithoutFolderInput[]
+  updateMany?: Prisma.ShareLinkUpdateManyWithWhereWithoutFolderInput | Prisma.ShareLinkUpdateManyWithWhereWithoutFolderInput[]
+  deleteMany?: Prisma.ShareLinkScalarWhereInput | Prisma.ShareLinkScalarWhereInput[]
 }
 
-export type ShareLinkCreateNestedOneWithoutFileInput = {
-  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput>
-  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFileInput
-  connect?: Prisma.ShareLinkWhereUniqueInput
+export type ShareLinkCreateNestedManyWithoutFileInput = {
+  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput> | Prisma.ShareLinkCreateWithoutFileInput[] | Prisma.ShareLinkUncheckedCreateWithoutFileInput[]
+  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFileInput | Prisma.ShareLinkCreateOrConnectWithoutFileInput[]
+  createMany?: Prisma.ShareLinkCreateManyFileInputEnvelope
+  connect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
 }
 
-export type ShareLinkUncheckedCreateNestedOneWithoutFileInput = {
-  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput>
-  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFileInput
-  connect?: Prisma.ShareLinkWhereUniqueInput
+export type ShareLinkUncheckedCreateNestedManyWithoutFileInput = {
+  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput> | Prisma.ShareLinkCreateWithoutFileInput[] | Prisma.ShareLinkUncheckedCreateWithoutFileInput[]
+  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFileInput | Prisma.ShareLinkCreateOrConnectWithoutFileInput[]
+  createMany?: Prisma.ShareLinkCreateManyFileInputEnvelope
+  connect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
 }
 
-export type ShareLinkUpdateOneWithoutFileNestedInput = {
-  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput>
-  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFileInput
-  upsert?: Prisma.ShareLinkUpsertWithoutFileInput
-  disconnect?: Prisma.ShareLinkWhereInput | boolean
-  delete?: Prisma.ShareLinkWhereInput | boolean
-  connect?: Prisma.ShareLinkWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.ShareLinkUpdateToOneWithWhereWithoutFileInput, Prisma.ShareLinkUpdateWithoutFileInput>, Prisma.ShareLinkUncheckedUpdateWithoutFileInput>
+export type ShareLinkUpdateManyWithoutFileNestedInput = {
+  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput> | Prisma.ShareLinkCreateWithoutFileInput[] | Prisma.ShareLinkUncheckedCreateWithoutFileInput[]
+  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFileInput | Prisma.ShareLinkCreateOrConnectWithoutFileInput[]
+  upsert?: Prisma.ShareLinkUpsertWithWhereUniqueWithoutFileInput | Prisma.ShareLinkUpsertWithWhereUniqueWithoutFileInput[]
+  createMany?: Prisma.ShareLinkCreateManyFileInputEnvelope
+  set?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  disconnect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  delete?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  connect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  update?: Prisma.ShareLinkUpdateWithWhereUniqueWithoutFileInput | Prisma.ShareLinkUpdateWithWhereUniqueWithoutFileInput[]
+  updateMany?: Prisma.ShareLinkUpdateManyWithWhereWithoutFileInput | Prisma.ShareLinkUpdateManyWithWhereWithoutFileInput[]
+  deleteMany?: Prisma.ShareLinkScalarWhereInput | Prisma.ShareLinkScalarWhereInput[]
 }
 
-export type ShareLinkUncheckedUpdateOneWithoutFileNestedInput = {
-  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput>
-  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFileInput
-  upsert?: Prisma.ShareLinkUpsertWithoutFileInput
-  disconnect?: Prisma.ShareLinkWhereInput | boolean
-  delete?: Prisma.ShareLinkWhereInput | boolean
-  connect?: Prisma.ShareLinkWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.ShareLinkUpdateToOneWithWhereWithoutFileInput, Prisma.ShareLinkUpdateWithoutFileInput>, Prisma.ShareLinkUncheckedUpdateWithoutFileInput>
+export type ShareLinkUncheckedUpdateManyWithoutFileNestedInput = {
+  create?: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput> | Prisma.ShareLinkCreateWithoutFileInput[] | Prisma.ShareLinkUncheckedCreateWithoutFileInput[]
+  connectOrCreate?: Prisma.ShareLinkCreateOrConnectWithoutFileInput | Prisma.ShareLinkCreateOrConnectWithoutFileInput[]
+  upsert?: Prisma.ShareLinkUpsertWithWhereUniqueWithoutFileInput | Prisma.ShareLinkUpsertWithWhereUniqueWithoutFileInput[]
+  createMany?: Prisma.ShareLinkCreateManyFileInputEnvelope
+  set?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  disconnect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  delete?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  connect?: Prisma.ShareLinkWhereUniqueInput | Prisma.ShareLinkWhereUniqueInput[]
+  update?: Prisma.ShareLinkUpdateWithWhereUniqueWithoutFileInput | Prisma.ShareLinkUpdateWithWhereUniqueWithoutFileInput[]
+  updateMany?: Prisma.ShareLinkUpdateManyWithWhereWithoutFileInput | Prisma.ShareLinkUpdateManyWithWhereWithoutFileInput[]
+  deleteMany?: Prisma.ShareLinkScalarWhereInput | Prisma.ShareLinkScalarWhereInput[]
 }
 
 export type EnumShareTargetTypeFieldUpdateOperationsInput = {
@@ -883,6 +925,7 @@ export type ShareLinkCreateWithoutCreatedByInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -894,8 +937,8 @@ export type ShareLinkCreateWithoutCreatedByInput = {
   revokedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
-  file?: Prisma.FileCreateNestedOneWithoutShareLinkInput
-  folder?: Prisma.FolderCreateNestedOneWithoutShareLinkInput
+  file?: Prisma.FileCreateNestedOneWithoutShareLinksInput
+  folder?: Prisma.FolderCreateNestedOneWithoutShareLinksInput
   uploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutShareLinkInput
 }
 
@@ -909,6 +952,7 @@ export type ShareLinkUncheckedCreateWithoutCreatedByInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -963,6 +1007,7 @@ export type ShareLinkScalarWhereInput = {
   passwordHash?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   downloadDisabled?: Prisma.BoolFilter<"ShareLink"> | boolean
   access?: Prisma.EnumShareAccessFilter<"ShareLink"> | $Enums.ShareAccess
+  label?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   uploadTitle?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   uploadNote?: Prisma.StringNullableFilter<"ShareLink"> | string | null
   senderName?: Prisma.EnumShareSenderNameFilter<"ShareLink"> | $Enums.ShareSenderName
@@ -984,6 +1029,7 @@ export type ShareLinkCreateWithoutFolderInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -996,7 +1042,7 @@ export type ShareLinkCreateWithoutFolderInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   createdBy: Prisma.UserCreateNestedOneWithoutShareLinksInput
-  file?: Prisma.FileCreateNestedOneWithoutShareLinkInput
+  file?: Prisma.FileCreateNestedOneWithoutShareLinksInput
   uploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutShareLinkInput
 }
 
@@ -1010,6 +1056,7 @@ export type ShareLinkUncheckedCreateWithoutFolderInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -1029,63 +1076,25 @@ export type ShareLinkCreateOrConnectWithoutFolderInput = {
   create: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput>
 }
 
-export type ShareLinkUpsertWithoutFolderInput = {
-  update: Prisma.XOR<Prisma.ShareLinkUpdateWithoutFolderInput, Prisma.ShareLinkUncheckedUpdateWithoutFolderInput>
-  create: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput>
-  where?: Prisma.ShareLinkWhereInput
+export type ShareLinkCreateManyFolderInputEnvelope = {
+  data: Prisma.ShareLinkCreateManyFolderInput | Prisma.ShareLinkCreateManyFolderInput[]
+  skipDuplicates?: boolean
 }
 
-export type ShareLinkUpdateToOneWithWhereWithoutFolderInput = {
-  where?: Prisma.ShareLinkWhereInput
+export type ShareLinkUpsertWithWhereUniqueWithoutFolderInput = {
+  where: Prisma.ShareLinkWhereUniqueInput
+  update: Prisma.XOR<Prisma.ShareLinkUpdateWithoutFolderInput, Prisma.ShareLinkUncheckedUpdateWithoutFolderInput>
+  create: Prisma.XOR<Prisma.ShareLinkCreateWithoutFolderInput, Prisma.ShareLinkUncheckedCreateWithoutFolderInput>
+}
+
+export type ShareLinkUpdateWithWhereUniqueWithoutFolderInput = {
+  where: Prisma.ShareLinkWhereUniqueInput
   data: Prisma.XOR<Prisma.ShareLinkUpdateWithoutFolderInput, Prisma.ShareLinkUncheckedUpdateWithoutFolderInput>
 }
 
-export type ShareLinkUpdateWithoutFolderInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
-  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
-  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
-  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
-  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
-  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
-  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
-  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  createdBy?: Prisma.UserUpdateOneRequiredWithoutShareLinksNestedInput
-  file?: Prisma.FileUpdateOneWithoutShareLinkNestedInput
-  uploadSessions?: Prisma.UploadSessionUpdateManyWithoutShareLinkNestedInput
-}
-
-export type ShareLinkUncheckedUpdateWithoutFolderInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
-  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
-  fileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
-  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
-  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
-  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
-  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
-  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
-  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  uploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutShareLinkNestedInput
+export type ShareLinkUpdateManyWithWhereWithoutFolderInput = {
+  where: Prisma.ShareLinkScalarWhereInput
+  data: Prisma.XOR<Prisma.ShareLinkUpdateManyMutationInput, Prisma.ShareLinkUncheckedUpdateManyWithoutFolderInput>
 }
 
 export type ShareLinkCreateWithoutFileInput = {
@@ -1096,6 +1105,7 @@ export type ShareLinkCreateWithoutFileInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -1108,7 +1118,7 @@ export type ShareLinkCreateWithoutFileInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   createdBy: Prisma.UserCreateNestedOneWithoutShareLinksInput
-  folder?: Prisma.FolderCreateNestedOneWithoutShareLinkInput
+  folder?: Prisma.FolderCreateNestedOneWithoutShareLinksInput
   uploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutShareLinkInput
 }
 
@@ -1122,6 +1132,7 @@ export type ShareLinkUncheckedCreateWithoutFileInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -1141,63 +1152,25 @@ export type ShareLinkCreateOrConnectWithoutFileInput = {
   create: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput>
 }
 
-export type ShareLinkUpsertWithoutFileInput = {
-  update: Prisma.XOR<Prisma.ShareLinkUpdateWithoutFileInput, Prisma.ShareLinkUncheckedUpdateWithoutFileInput>
-  create: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput>
-  where?: Prisma.ShareLinkWhereInput
+export type ShareLinkCreateManyFileInputEnvelope = {
+  data: Prisma.ShareLinkCreateManyFileInput | Prisma.ShareLinkCreateManyFileInput[]
+  skipDuplicates?: boolean
 }
 
-export type ShareLinkUpdateToOneWithWhereWithoutFileInput = {
-  where?: Prisma.ShareLinkWhereInput
+export type ShareLinkUpsertWithWhereUniqueWithoutFileInput = {
+  where: Prisma.ShareLinkWhereUniqueInput
+  update: Prisma.XOR<Prisma.ShareLinkUpdateWithoutFileInput, Prisma.ShareLinkUncheckedUpdateWithoutFileInput>
+  create: Prisma.XOR<Prisma.ShareLinkCreateWithoutFileInput, Prisma.ShareLinkUncheckedCreateWithoutFileInput>
+}
+
+export type ShareLinkUpdateWithWhereUniqueWithoutFileInput = {
+  where: Prisma.ShareLinkWhereUniqueInput
   data: Prisma.XOR<Prisma.ShareLinkUpdateWithoutFileInput, Prisma.ShareLinkUncheckedUpdateWithoutFileInput>
 }
 
-export type ShareLinkUpdateWithoutFileInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
-  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
-  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
-  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
-  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
-  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
-  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
-  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  createdBy?: Prisma.UserUpdateOneRequiredWithoutShareLinksNestedInput
-  folder?: Prisma.FolderUpdateOneWithoutShareLinkNestedInput
-  uploadSessions?: Prisma.UploadSessionUpdateManyWithoutShareLinkNestedInput
-}
-
-export type ShareLinkUncheckedUpdateWithoutFileInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
-  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
-  folderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
-  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
-  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
-  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
-  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
-  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
-  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
-  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
-  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  uploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutShareLinkNestedInput
+export type ShareLinkUpdateManyWithWhereWithoutFileInput = {
+  where: Prisma.ShareLinkScalarWhereInput
+  data: Prisma.XOR<Prisma.ShareLinkUpdateManyMutationInput, Prisma.ShareLinkUncheckedUpdateManyWithoutFileInput>
 }
 
 export type ShareLinkCreateWithoutUploadSessionsInput = {
@@ -1208,6 +1181,7 @@ export type ShareLinkCreateWithoutUploadSessionsInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -1220,8 +1194,8 @@ export type ShareLinkCreateWithoutUploadSessionsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   createdBy: Prisma.UserCreateNestedOneWithoutShareLinksInput
-  file?: Prisma.FileCreateNestedOneWithoutShareLinkInput
-  folder?: Prisma.FolderCreateNestedOneWithoutShareLinkInput
+  file?: Prisma.FileCreateNestedOneWithoutShareLinksInput
+  folder?: Prisma.FolderCreateNestedOneWithoutShareLinksInput
 }
 
 export type ShareLinkUncheckedCreateWithoutUploadSessionsInput = {
@@ -1235,6 +1209,7 @@ export type ShareLinkUncheckedCreateWithoutUploadSessionsInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -1272,6 +1247,7 @@ export type ShareLinkUpdateWithoutUploadSessionsInput = {
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
@@ -1284,8 +1260,8 @@ export type ShareLinkUpdateWithoutUploadSessionsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdBy?: Prisma.UserUpdateOneRequiredWithoutShareLinksNestedInput
-  file?: Prisma.FileUpdateOneWithoutShareLinkNestedInput
-  folder?: Prisma.FolderUpdateOneWithoutShareLinkNestedInput
+  file?: Prisma.FileUpdateOneWithoutShareLinksNestedInput
+  folder?: Prisma.FolderUpdateOneWithoutShareLinksNestedInput
 }
 
 export type ShareLinkUncheckedUpdateWithoutUploadSessionsInput = {
@@ -1299,6 +1275,7 @@ export type ShareLinkUncheckedUpdateWithoutUploadSessionsInput = {
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
@@ -1322,6 +1299,7 @@ export type ShareLinkCreateManyCreatedByInput = {
   passwordHash?: string | null
   downloadDisabled?: boolean
   access?: $Enums.ShareAccess
+  label?: string | null
   uploadTitle?: string | null
   uploadNote?: string | null
   senderName?: $Enums.ShareSenderName
@@ -1343,6 +1321,7 @@ export type ShareLinkUpdateWithoutCreatedByInput = {
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
@@ -1354,8 +1333,8 @@ export type ShareLinkUpdateWithoutCreatedByInput = {
   revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  file?: Prisma.FileUpdateOneWithoutShareLinkNestedInput
-  folder?: Prisma.FolderUpdateOneWithoutShareLinkNestedInput
+  file?: Prisma.FileUpdateOneWithoutShareLinksNestedInput
+  folder?: Prisma.FolderUpdateOneWithoutShareLinksNestedInput
   uploadSessions?: Prisma.UploadSessionUpdateManyWithoutShareLinkNestedInput
 }
 
@@ -1369,6 +1348,7 @@ export type ShareLinkUncheckedUpdateWithoutCreatedByInput = {
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
@@ -1393,6 +1373,203 @@ export type ShareLinkUncheckedUpdateManyWithoutCreatedByInput = {
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
+  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
+  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+}
+
+export type ShareLinkCreateManyFolderInput = {
+  id?: string
+  createdByUserId: string
+  targetType: $Enums.ShareTargetType
+  fileId?: string | null
+  tokenLookupKey: string
+  tokenHash: string
+  passwordHash?: string | null
+  downloadDisabled?: boolean
+  access?: $Enums.ShareAccess
+  label?: string | null
+  uploadTitle?: string | null
+  uploadNote?: string | null
+  senderName?: $Enums.ShareSenderName
+  uploadLimitBytes?: bigint | number | null
+  receivedFiles?: number
+  receivedBytes?: bigint | number
+  lastReceivedAt?: Date | string | null
+  expiresAt: Date | string
+  revokedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+}
+
+export type ShareLinkUpdateWithoutFolderInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
+  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
+  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
+  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
+  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  createdBy?: Prisma.UserUpdateOneRequiredWithoutShareLinksNestedInput
+  file?: Prisma.FileUpdateOneWithoutShareLinksNestedInput
+  uploadSessions?: Prisma.UploadSessionUpdateManyWithoutShareLinkNestedInput
+}
+
+export type ShareLinkUncheckedUpdateWithoutFolderInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
+  fileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
+  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
+  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
+  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  uploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutShareLinkNestedInput
+}
+
+export type ShareLinkUncheckedUpdateManyWithoutFolderInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
+  fileId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
+  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
+  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
+  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+}
+
+export type ShareLinkCreateManyFileInput = {
+  id?: string
+  createdByUserId: string
+  targetType: $Enums.ShareTargetType
+  folderId?: string | null
+  tokenLookupKey: string
+  tokenHash: string
+  passwordHash?: string | null
+  downloadDisabled?: boolean
+  access?: $Enums.ShareAccess
+  label?: string | null
+  uploadTitle?: string | null
+  uploadNote?: string | null
+  senderName?: $Enums.ShareSenderName
+  uploadLimitBytes?: bigint | number | null
+  receivedFiles?: number
+  receivedBytes?: bigint | number
+  lastReceivedAt?: Date | string | null
+  expiresAt: Date | string
+  revokedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+}
+
+export type ShareLinkUpdateWithoutFileInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
+  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
+  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
+  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
+  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  createdBy?: Prisma.UserUpdateOneRequiredWithoutShareLinksNestedInput
+  folder?: Prisma.FolderUpdateOneWithoutShareLinksNestedInput
+  uploadSessions?: Prisma.UploadSessionUpdateManyWithoutShareLinkNestedInput
+}
+
+export type ShareLinkUncheckedUpdateWithoutFileInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
+  folderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
+  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
+  uploadLimitBytes?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  receivedFiles?: Prisma.IntFieldUpdateOperationsInput | number
+  receivedBytes?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  lastReceivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  revokedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  uploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutShareLinkNestedInput
+}
+
+export type ShareLinkUncheckedUpdateManyWithoutFileInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  createdByUserId?: Prisma.StringFieldUpdateOperationsInput | string
+  targetType?: Prisma.EnumShareTargetTypeFieldUpdateOperationsInput | $Enums.ShareTargetType
+  folderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  tokenLookupKey?: Prisma.StringFieldUpdateOperationsInput | string
+  tokenHash?: Prisma.StringFieldUpdateOperationsInput | string
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  downloadDisabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  access?: Prisma.EnumShareAccessFieldUpdateOperationsInput | $Enums.ShareAccess
+  label?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadTitle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   uploadNote?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   senderName?: Prisma.EnumShareSenderNameFieldUpdateOperationsInput | $Enums.ShareSenderName
@@ -1448,6 +1625,7 @@ export type ShareLinkSelect<ExtArgs extends runtime.Types.Extensions.InternalArg
   passwordHash?: boolean
   downloadDisabled?: boolean
   access?: boolean
+  label?: boolean
   uploadTitle?: boolean
   uploadNote?: boolean
   senderName?: boolean
@@ -1477,6 +1655,7 @@ export type ShareLinkSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Ext
   passwordHash?: boolean
   downloadDisabled?: boolean
   access?: boolean
+  label?: boolean
   uploadTitle?: boolean
   uploadNote?: boolean
   senderName?: boolean
@@ -1504,6 +1683,7 @@ export type ShareLinkSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Ext
   passwordHash?: boolean
   downloadDisabled?: boolean
   access?: boolean
+  label?: boolean
   uploadTitle?: boolean
   uploadNote?: boolean
   senderName?: boolean
@@ -1531,6 +1711,7 @@ export type ShareLinkSelectScalar = {
   passwordHash?: boolean
   downloadDisabled?: boolean
   access?: boolean
+  label?: boolean
   uploadTitle?: boolean
   uploadNote?: boolean
   senderName?: boolean
@@ -1544,7 +1725,7 @@ export type ShareLinkSelectScalar = {
   updatedAt?: boolean
 }
 
-export type ShareLinkOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "createdByUserId" | "targetType" | "fileId" | "folderId" | "tokenLookupKey" | "tokenHash" | "passwordHash" | "downloadDisabled" | "access" | "uploadTitle" | "uploadNote" | "senderName" | "uploadLimitBytes" | "receivedFiles" | "receivedBytes" | "lastReceivedAt" | "expiresAt" | "revokedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["shareLink"]>
+export type ShareLinkOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "createdByUserId" | "targetType" | "fileId" | "folderId" | "tokenLookupKey" | "tokenHash" | "passwordHash" | "downloadDisabled" | "access" | "label" | "uploadTitle" | "uploadNote" | "senderName" | "uploadLimitBytes" | "receivedFiles" | "receivedBytes" | "lastReceivedAt" | "expiresAt" | "revokedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["shareLink"]>
 export type ShareLinkInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   createdBy?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   file?: boolean | Prisma.ShareLink$fileArgs<ExtArgs>
@@ -1582,9 +1763,14 @@ export type $ShareLinkPayload<ExtArgs extends runtime.Types.Extensions.InternalA
     passwordHash: string | null
     downloadDisabled: boolean
     /**
-     * Upload links take files into a folder and never show what is in it.
+     * `upload` takes files into a folder and never shows what is in it;
+     * `view_upload` does both.
      */
     access: $Enums.ShareAccess
+    /**
+     * The owner's own name for the link. Visitors never see it.
+     */
+    label: string | null
     uploadTitle: string | null
     uploadNote: string | null
     senderName: $Enums.ShareSenderName
@@ -2036,6 +2222,7 @@ export interface ShareLinkFieldRefs {
   readonly passwordHash: Prisma.FieldRef<"ShareLink", 'String'>
   readonly downloadDisabled: Prisma.FieldRef<"ShareLink", 'Boolean'>
   readonly access: Prisma.FieldRef<"ShareLink", 'ShareAccess'>
+  readonly label: Prisma.FieldRef<"ShareLink", 'String'>
   readonly uploadTitle: Prisma.FieldRef<"ShareLink", 'String'>
   readonly uploadNote: Prisma.FieldRef<"ShareLink", 'String'>
   readonly senderName: Prisma.FieldRef<"ShareLink", 'ShareSenderName'>

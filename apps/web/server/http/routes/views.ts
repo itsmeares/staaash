@@ -78,12 +78,9 @@ import { getPublicShareFilePreview } from "@/server/sharing/public-file-preview"
 import { isPublicShareFileNativeViewSafe } from "@/server/media/public-share-content-policy";
 import { getFolderSizeBytes } from "@/server/files/folder-size";
 import { folderHref } from "@/server/files/path-labels";
-import {
-  toPublicFile,
-  toPublicShare,
-  toPublicShareView,
-} from "@/server/sharing/public-view";
+import { toPublicShareView } from "@/server/sharing/public-view";
 import { sharingService } from "@/server/sharing/service";
+import type { PublicShareResolution } from "@/server/sharing/types";
 import { StorageEntityUnavailableError } from "@/server/storage-read-guard";
 import {
   getInstanceDiskInfo,
@@ -831,6 +828,26 @@ const entryView = router().get("/api/views/entry", async (c) => {
   });
 });
 
+/** A share page's data: its folder, its one file, or what to send. */
+const sharePage = async (resolution: PublicShareResolution) => {
+  const filePreview =
+    resolution.kind === "file" && resolution.access.isUnlocked
+      ? await getPublicShareFilePreview(resolution.file)
+      : null;
+  return plain({
+    kind: "share" as const,
+    resolution: toPublicShareView(resolution),
+    nativeInline:
+      resolution.kind === "file" &&
+      isPublicShareFileNativeViewSafe(resolution.file, filePreview),
+    previewComing: filePreview?.previewComing ?? false,
+    folderSizeBytes:
+      resolution.kind === "folder" && resolution.access.isUnlocked
+        ? await getFolderSizeBytes(resolution.listing.currentFolder.id)
+        : 0,
+  });
+};
+
 // Share views sit under /s/<token>/ so the link's unlock cookie comes along.
 const shareViews = router()
   .get(
@@ -847,66 +864,31 @@ const shareViews = router()
           requestedFolderId: folderId,
           shareAccessCookieValue: shareCookie(c),
         });
-        const filePreview =
-          resolution.kind === "file" && resolution.access.isUnlocked
-            ? await getPublicShareFilePreview(resolution.file)
-            : null;
-        return c.json(
-          plain({
-            kind: "share" as const,
-            resolution: toPublicShareView(resolution),
-            nativeInline:
-              resolution.kind === "file" &&
-              isPublicShareFileNativeViewSafe(resolution.file, filePreview),
-            previewComing: filePreview?.previewComing ?? false,
-            folderSizeBytes:
-              resolution.kind === "folder" && resolution.access.isUnlocked
-                ? await getFolderSizeBytes(resolution.listing.currentFolder.id)
-                : 0,
-          }),
-        );
+        return c.json(await sharePage(resolution));
       } catch (error) {
         return c.json(shareFailure(error));
       }
     },
   )
+  // A file's own address shows its folder, with the file open over it.
   .get("/s/:token/view/files/:fileId", async (c) => {
     const { token, fileId } = c.req.param();
-    const shareAccessCookieValue = shareCookie(c);
+    const link = { token, shareAccessCookieValue: shareCookie(c) };
     try {
-      const resolution = await sharingService.resolvePublicShareContext({
-        token,
-        shareAccessCookieValue,
-      });
-      if (resolution.kind !== "folder") {
+      const root = await sharingService.resolvePublicShareContext(link);
+      if (root.kind !== "folder") {
         return c.json(shareFailure(new ShareError("SHARE_ACCESS_DENIED")));
       }
-      if (resolution.access.requiresPassword && !resolution.access.isUnlocked) {
-        return c.json({ kind: "locked" as const });
-      }
-      const { file } = await sharingService.getSharedNestedFileContent({
-        token,
-        fileId,
-        shareAccessCookieValue,
+      // A locked link says so before it says anything about the file.
+      const file = root.access.isUnlocked
+        ? (await sharingService.getSharedNestedFileContent({ ...link, fileId }))
+            .file
+        : null;
+      const resolution = await sharingService.resolvePublicShare({
+        ...link,
+        requestedFolderId: file?.folderId ?? undefined,
       });
-      if (!file.viewerKind) return c.json({ kind: "not-found" as const });
-      const preview = await getPublicShareFilePreview(file);
-      const root = `/s/${encodeURIComponent(token)}`;
-      return c.json(
-        plain({
-          kind: "file" as const,
-          backHref:
-            file.folderId === resolution.listing.rootFolder.id
-              ? root
-              : `${root}/f/${file.folderId}`,
-          contentHref: `${root}/files/${file.id}/content?v=${file.storageRevision ?? 0}`,
-          downloadHref: `${root}/files/${file.id}/download`,
-          file: toPublicFile(file),
-          nativeInline: isPublicShareFileNativeViewSafe(file, preview),
-          previewComing: preview?.previewComing ?? false,
-          share: toPublicShare(resolution.share),
-        }),
-      );
+      return c.json(await sharePage(resolution));
     } catch (error) {
       return c.json(shareFailure(error));
     }

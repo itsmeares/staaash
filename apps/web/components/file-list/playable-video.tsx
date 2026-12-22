@@ -141,6 +141,13 @@ function VideoChip({
 }
 
 /**
+ * The copy's own address, which keeps the browser from mixing cached parts of
+ * the original into it. A start time (#t=) stays at the end.
+ */
+const copyAddress = (src: string) =>
+  src.replace(/(?=#|$)/, `${src.includes("?") ? "&" : "?"}copy`);
+
+/**
  * A video that asks the server for a playable copy when the browser cannot
  * show it. Only the browser knows: an HEVC phone video loads in Chromium on
  * Linux with sound and no picture. The sound keeps playing until the copy
@@ -185,9 +192,6 @@ export function PlayableVideo({
   }
 
   const onOriginal = attempt === "original" ? remember : undefined;
-  // Its own address keeps the browser from mixing cached parts of the
-  // original into the copy.
-  const copySrc = `${src}${src.includes("?") ? "&" : "?"}copy`;
   return (
     <>
       <VideoChip coming={coming} dark={current !== null} status={status} />
@@ -195,10 +199,12 @@ export function PlayableVideo({
         autoPlay={autoPlay}
         className={className}
         controls
+        // With downloads off, the browser's own menu offers none either.
+        controlsList={downloadHref === null ? "nodownload" : undefined}
         key={attempt}
         playsInline
         preload="metadata"
-        src={attempt === "copy" ? copySrc : src}
+        src={attempt === "copy" ? copyAddress(src) : src}
         onError={() => fail(false)}
         onLoadedMetadata={(event) => {
           const video = event.currentTarget;

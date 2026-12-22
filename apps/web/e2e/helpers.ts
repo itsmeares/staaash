@@ -137,22 +137,21 @@ export const openFolder = async (page: Page, name: string) => {
 export const createShareLink = async (
   page: Page,
   name: string,
-  access?: "Upload only",
+  access: "View" | "View and upload" | "Upload only" = "View",
 ) => {
   await page.getByRole("row").filter({ hasText: name }).click({
     button: "right",
   });
   await page.getByRole("menuitem", { name: "Share", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: `Share "${name}"` });
-  if (access) await dialog.getByText(access, { exact: true }).click();
-  await dialog.getByRole("button", { name: "Create link" }).click();
+  await dialog.getByText(access, { exact: true }).click();
   const link = dialog.getByRole("textbox", { name: "Link" });
   await expect(link).toHaveValue(/\/s\//);
   return { dialog, url: await link.inputValue() };
 };
 
 export const turnOffLink = async (page: Page, dialog: Locator) => {
-  await dialog.getByRole("button", { name: "Turn off link" }).click();
+  await dialog.getByRole("button", { name: "Turn off", exact: true }).click();
   await page
     .getByRole("dialog", { name: "Turn off this link?" })
     .getByRole("button", { name: "Turn off", exact: true })

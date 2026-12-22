@@ -1288,13 +1288,20 @@ export function OfficeViewer({
 export function SharedOfficeFile({
   file,
   downloadHref,
+  className,
 }: {
   file: ViewerFile;
   downloadHref?: string;
+  className?: string;
 }) {
   const editor = useOfficeEditor(file, undefined);
   return (
-    <section className="flex h-[75vh] min-h-80 overflow-hidden rounded-xl border border-border">
+    <section
+      className={cn(
+        "flex min-h-80 overflow-hidden rounded-xl border border-border",
+        className,
+      )}
+    >
       <EditorFrame
         className="flex-1"
         downloadHref={downloadHref}

@@ -1,812 +1,547 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Link2Off } from "lucide-react";
-import type { ShareAccess, ShareSenderName } from "@staaash/db/client";
-import { toast } from "@staaash/ui/components/toast";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Eye,
+  FolderInput,
+  Link2Off,
+  Plus,
+  TriangleAlert,
+  Upload,
+} from "lucide-react";
+import type { ShareAccess } from "@staaash/db/client";
 
+import { ShortDate } from "@/components/time-provider";
+import { copyText } from "@/lib/clipboard";
 import { Button } from "@staaash/ui/components/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+} from "@staaash/ui/components/collapsible";
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@staaash/ui/components/dialog";
 import { Input } from "@staaash/ui/components/input";
 import {
-  InputGroup,
-  InputGroupInput,
-} from "@staaash/ui/components/input-group";
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "@staaash/ui/components/menu";
+import { toast } from "@staaash/ui/components/toast";
+import { cn } from "@staaash/ui/utils";
+
+import { SettingLine, ShareLinkSettings } from "./share-link-settings";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@staaash/ui/components/select";
-import { Switch } from "@staaash/ui/components/switch";
-import { Textarea } from "@staaash/ui/components/textarea";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@staaash/ui/components/toggle-group";
-import { BYTES, UnitField } from "@staaash/ui/components/unit-field";
-import { useTime } from "@/components/time-provider";
-import { formatDateTime, formatRelativeTime } from "@/lib/time";
-import { getBrowserTimeZone } from "@staaash/config/time-zone";
-import { confirmAction } from "@/components/confirm-dialog";
-import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
-import type { ManagedShareView } from "@/server/sharing/mutation-response";
-import { copyText } from "@/lib/clipboard";
-import type { Plain } from "@/lib/plain";
+  useShareLinks,
+  type ShareLink,
+  type ShareLinks,
+  type ShareLinkSummary,
+  type ShareTarget,
+} from "./use-share-links";
 
-type ShareLinkSummary = Plain<ServerShareLinkSummary>;
-
-type UploadSettings = {
-  uploadTitle: string | null;
-  uploadNote: string | null;
-  senderName: ShareSenderName;
-  uploadLimitBytes: number | null;
-};
-
-type DialogShare = UploadSettings & {
-  id: string;
-  shareUrl: string;
-  hasPassword: boolean;
-  downloadDisabled: boolean;
-  access: ShareAccess;
-  receivedFiles: number;
-  receivedBytes: number;
-  lastReceivedAt: Date | null;
-  expiresAt: Date;
-  revokedAt: Date | null;
-  status: "active" | "expired" | "revoked";
-};
-
-const fromView = (
-  s: ShareLinkSummary | ManagedShareView,
-): Omit<DialogShare, "shareUrl" | "status"> => ({
-  id: s.id,
-  hasPassword: s.hasPassword,
-  downloadDisabled: s.downloadDisabled,
-  access: s.access,
-  uploadTitle: s.uploadTitle,
-  uploadNote: s.uploadNote,
-  senderName: s.senderName,
-  uploadLimitBytes: s.uploadLimitBytes,
-  receivedFiles: s.receivedFiles,
-  receivedBytes: s.receivedBytes,
-  lastReceivedAt: s.lastReceivedAt ? new Date(s.lastReceivedAt) : null,
-  expiresAt: new Date(s.expiresAt),
-  revokedAt: s.revokedAt ? new Date(s.revokedAt) : null,
-});
-
-function fromSummary(s: ShareLinkSummary): DialogShare {
-  return {
-    ...fromView(s),
-    shareUrl: s.shareUrl,
-    status: s.status as "active" | "expired" | "revoked",
-  };
-}
-
-function fromMutation(
-  share: ManagedShareView,
-  fallbackShareUrl: string,
-): DialogShare {
-  return {
-    ...fromView(share),
-    shareUrl: share.shareUrl ?? fallbackShareUrl,
-    status: share.status,
-  };
-}
-
-/** What an upload link has taken in: "12 files received, last 2 hours ago". */
-export const receivedText = (
-  {
-    receivedFiles,
-    lastReceivedAt,
-  }: { receivedFiles: number; lastReceivedAt: Date | string | null },
-  now: Date,
-  timeZone: string,
-) =>
-  receivedFiles && lastReceivedAt
-    ? `${receivedFiles} ${receivedFiles === 1 ? "file" : "files"}, last ${formatRelativeTime(lastReceivedAt, now, timeZone, "long").toLowerCase()}`
-    : "Nothing received yet";
-
-const ACCESS_OPTIONS: { value: ShareAccess; label: string; hint: string }[] = [
-  {
-    value: "view",
-    label: "View",
-    hint: "People with the link see the folder and what is in it.",
+const ACCESS = {
+  view: { label: "View", hint: "See what is in the folder", icon: Eye },
+  view_upload: {
+    label: "View and upload",
+    hint: "See the folder and add files to it",
+    icon: FolderInput,
   },
-  {
-    value: "upload",
+  upload: {
     label: "Upload only",
-    hint: "People with the link send files. They never see what is in the folder.",
+    hint: "Send files without seeing the folder",
+    icon: Upload,
   },
-];
+};
+const ACCESS_VALUES = Object.keys(ACCESS) as ShareAccess[];
 
-const SENDER_NAME_OPTIONS: { value: ShareSenderName; label: string }[] = [
-  { value: "off", label: "Don't ask" },
-  { value: "optional", label: "Optional" },
-  { value: "required", label: "Required" },
-];
+export const accessLabel = (access: ShareAccess) => ACCESS[access].label;
 
-function toLocalDateString(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function AccessText({ access }: { access: ShareAccess }) {
+  return (
+    <span className="grid gap-0.5 py-1">
+      <span className="font-medium">{ACCESS[access].label}</span>
+      <span className="text-label text-muted-foreground">
+        {ACCESS[access].hint}
+      </span>
+    </span>
+  );
 }
 
-function toLocalTimeString(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function AccessIcon({ access, off }: { access: ShareAccess; off?: boolean }) {
+  const Icon = off ? Link2Off : ACCESS[access].icon;
+  return (
+    <span
+      className={cn(
+        "grid size-9 shrink-0 place-items-center rounded-full",
+        off ? "bg-muted text-muted-foreground" : "bg-primary/12 text-primary",
+      )}
+    >
+      <Icon aria-hidden className="size-4" />
+    </span>
+  );
 }
 
-// ---------------------------------------------------------------------------
+function AccessMenu({
+  value,
+  busy,
+  onPick,
+  render,
+}: {
+  value: ShareAccess;
+  busy: boolean;
+  onPick: (value: ShareAccess) => void;
+  render: ReactElement;
+}) {
+  return (
+    <Menu>
+      <MenuTrigger render={render}>
+        <span className="sr-only">People can: </span>
+        {ACCESS[value].label}
+        <ChevronDown aria-hidden />
+      </MenuTrigger>
+      <MenuPopup align="end" className="w-72">
+        <MenuRadioGroup
+          value={value}
+          onValueChange={(next) => onPick(next as ShareAccess)}
+        >
+          {ACCESS_VALUES.map((access) => (
+            // Whether a pick needs a warning depends on the change before it.
+            <MenuRadioItem
+              closeOnClick
+              disabled={busy}
+              key={access}
+              value={access}
+            >
+              <AccessText access={access} />
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
 
-const EXPIRY_OPTIONS = [
-  { value: "7", label: "In 7 days" },
-  { value: "30", label: "In 30 days" },
-  { value: "90", label: "In 90 days" },
-  { value: "365", label: "In 1 year" },
-  { value: "pick", label: "Pick a date" },
-];
+type AddProps = { links: ShareLinks; onMade: (id: string) => void };
 
-type ShareDialogProps = {
-  /** Shown in the title. */
-  name?: string;
-  targetType: "file" | "folder";
-  targetId: string;
-  initialShare: ShareLinkSummary | null;
-  onClose: () => void;
+/** Picking what a new link does makes it. */
+function AddLink({ links, onMade }: AddProps) {
+  const add = async (access: ShareAccess) => {
+    const id = await links.add(access);
+    if (id) onMade(id);
+  };
+  const button = (
+    <Button
+      className="sm:me-auto"
+      disabled={links.busy}
+      variant="outline"
+      onClick={links.folder ? undefined : () => void add("view")}
+    >
+      <Plus aria-hidden />
+      Add link
+    </Button>
+  );
+  if (!links.folder) return button;
+  return (
+    <Menu>
+      <MenuTrigger render={button} />
+      <MenuPopup align="start" className="w-72">
+        {ACCESS_VALUES.map((access) => {
+          const { icon: Icon } = ACCESS[access];
+          return (
+            <MenuItem key={access} onClick={() => void add(access)}>
+              <Icon aria-hidden />
+              <AccessText access={access} />
+            </MenuItem>
+          );
+        })}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/** Nothing shared yet: the choice is the button. */
+function FirstLink({ links, onMade }: AddProps) {
+  const add = async (access: ShareAccess) => {
+    const id = await links.add(access);
+    if (id) onMade(id);
+  };
+  if (!links.folder)
+    return (
+      <Button
+        className="w-full"
+        disabled={links.busy}
+        size="lg"
+        onClick={() => void add("view")}
+      >
+        Create link
+      </Button>
+    );
+  return (
+    <div className="grid gap-2">
+      <p className="m-0 text-body text-foreground/80">
+        What can people with the link do?
+      </p>
+      {ACCESS_VALUES.map((access) => (
+        <button
+          className="flex cursor-pointer items-center gap-3.5 rounded-xl border border-border px-3.5 py-2 text-start text-body outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+          disabled={links.busy}
+          key={access}
+          type="button"
+          onClick={() => void add(access)}
+        >
+          <AccessIcon access={access} />
+          <AccessText access={access} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CopyLink({ url, compact }: { url: string; compact?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const text = copied ? "Copied" : "Copy link";
+  return (
+    <Button
+      aria-label={compact ? text : undefined}
+      size={compact ? "icon" : undefined}
+      variant={compact ? "ghost" : "default"}
+      onClick={() =>
+        void copyText(url).then(
+          () => setCopied(true),
+          () => toast.error("The link could not be copied."),
+        )
+      }
+    >
+      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+      {compact ? null : text}
+    </Button>
+  );
+}
+
+const STOPPED = {
+  revoked: { short: "Turned off", long: "This link is turned off." },
+  expired: { short: "Expired", long: "This link has expired." },
+  "target-unavailable": {
+    short: "Unavailable",
+    long: "What this link opens is gone.",
+  },
 };
 
-// fallow-ignore-next-line complexity
+function LinkFacts({ link }: { link: ShareLink }) {
+  if (link.status !== "active") return STOPPED[link.status].short;
+  return (
+    <>
+      Until <ShortDate value={link.expiresAt} />
+      {link.hasPassword ? ", with password" : null}
+      {link.receivedFiles
+        ? `, ${link.receivedFiles} ${link.receivedFiles === 1 ? "file" : "files"} received`
+        : null}
+    </>
+  );
+}
+
+function StoppedLink({
+  links,
+  link,
+  status,
+}: {
+  links: ShareLinks;
+  link: ShareLink;
+  status: keyof typeof STOPPED;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="flex-1 text-body text-muted-foreground">
+        {STOPPED[status].long}
+      </span>
+      <Button
+        disabled={links.busy}
+        size="sm"
+        variant="ghost-destructive"
+        onClick={() => void links.remove(link.id)}
+      >
+        Delete
+      </Button>
+      {status === "target-unavailable" ? null : (
+        <Button
+          disabled={links.busy}
+          size="sm"
+          variant="outline"
+          onClick={() => void links.reissue(link.id)}
+        >
+          Make a new link
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What people can do. Leaving "Upload only" waits for a yes, since it changes
+ * the address.
+ */
+function useAccessChange(links: ShareLinks, link: ShareLink) {
+  const [wanted, setWanted] = useState<ShareAccess | null>(null);
+  return {
+    access: wanted ?? link.access,
+    pick: (next: ShareAccess) => {
+      if (next === link.access) setWanted(null);
+      else if (link.access === "upload") setWanted(next);
+      else void links.update(link.id, { access: next });
+    },
+    warning: wanted ? (
+      <div
+        className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3"
+        role="alert"
+      >
+        <p className="m-0 flex min-w-48 flex-1 items-center gap-2 text-meta text-warning-foreground">
+          <TriangleAlert aria-hidden className="size-4 shrink-0" />
+          The link will change. The old one stops working.
+        </p>
+        <span className="ms-auto flex gap-1.5">
+          <Button size="sm" variant="ghost" onClick={() => setWanted(null)}>
+            Cancel
+          </Button>
+          <Button
+            disabled={links.busy}
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void links
+                .update(link.id, { access: wanted })
+                .then(() => setWanted(null))
+            }
+          >
+            Change link
+          </Button>
+        </span>
+      </div>
+    ) : null,
+  };
+}
+
+function LinkDetails({
+  links,
+  link,
+  folderName,
+  accessMenu,
+}: {
+  links: ShareLinks;
+  link: ShareLink;
+  folderName?: string;
+  accessMenu: ReactNode;
+}) {
+  if (link.status !== "active")
+    return <StoppedLink link={link} links={links} status={link.status} />;
+  return (
+    <>
+      {accessMenu ? (
+        <SettingLine className="sm:hidden">
+          People can
+          {accessMenu}
+        </SettingLine>
+      ) : null}
+      <div className="flex gap-2">
+        <Input
+          aria-label="Link"
+          className="min-w-0 flex-1 text-muted-foreground"
+          readOnly
+          value={link.shareUrl}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+        <CopyLink url={link.shareUrl} />
+      </div>
+      <ShareLinkSettings folderName={folderName} link={link} links={links} />
+      <div>
+        <Button
+          className="-ms-2.5"
+          disabled={links.busy}
+          size="sm"
+          variant="ghost-destructive"
+          onClick={() => void links.turnOff(link.id)}
+        >
+          <Link2Off aria-hidden />
+          Turn off
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function LinkRow({
+  links,
+  link,
+  name,
+  folderName,
+  open,
+  onToggle,
+}: {
+  links: ShareLinks;
+  link: ShareLink;
+  name: string;
+  folderName?: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const { access, pick, warning } = useAccessChange(links, link);
+  const active = link.status === "active";
+  const accessMenu = (variant: "ghost-muted" | "outline") =>
+    links.folder ? (
+      <AccessMenu
+        busy={links.busy}
+        render={<Button size="sm" variant={variant} />}
+        value={access}
+        onPick={pick}
+      />
+    ) : null;
+  return (
+    <li
+      className={cn(
+        "rounded-xl border border-border transition-colors duration-150",
+        open && "bg-foreground/2",
+      )}
+    >
+      <div className="flex items-center gap-1 p-2 ps-3">
+        <button
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          type="button"
+          onClick={onToggle}
+        >
+          <AccessIcon access={access} off={!active} />
+          <span className="grid min-w-0 gap-0.5">
+            <span className="truncate text-body font-medium">{name}</span>
+            <span className="truncate text-label text-muted-foreground">
+              <LinkFacts link={link} />
+            </span>
+          </span>
+        </button>
+        {active ? (
+          <>
+            <span className="max-sm:hidden">{accessMenu("ghost-muted")}</span>
+            <CopyLink compact url={link.shareUrl} />
+          </>
+        ) : null}
+        <Button
+          aria-expanded={open}
+          aria-label={`Settings of ${name}`}
+          className="group"
+          size="icon"
+          variant="ghost-muted"
+          onClick={onToggle}
+        >
+          <ChevronDown
+            aria-hidden
+            className="transition-transform duration-150 group-aria-expanded:rotate-180 motion-reduce:transition-none"
+          />
+        </Button>
+      </div>
+      {warning}
+      <Collapsible open={open}>
+        <CollapsiblePanel>
+          <div className="mx-3 grid gap-2 border-t border-border py-3">
+            <LinkDetails
+              accessMenu={accessMenu("outline")}
+              folderName={folderName}
+              link={link}
+              links={links}
+            />
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </li>
+  );
+}
+
+/** Every link of one file or folder in one list. A row opens in place. */
 export function ShareDialog({
   name,
-  targetType,
-  targetId,
-  initialShare,
+  initialShares,
+  only,
   onClose,
-}: ShareDialogProps) {
-  const [dialogShare, setDialogShare] = useState<DialogShare | null>(() =>
-    initialShare ? fromSummary(initialShare) : null,
+  ...target
+}: ShareTarget & {
+  /** Shown in the title. */
+  name?: string;
+  initialShares: ShareLinkSummary[];
+  /** Just this one link, from a list of links. */
+  only?: boolean;
+  onClose: () => void;
+}) {
+  const [openId, setOpenId] = useState(
+    initialShares.length === 1 ? initialShares[0]!.id : null,
   );
-  const [isBusy, setIsBusy] = useState(false);
-  const [access, setAccess] = useState<ShareAccess>("view");
-  const { now, timeZone, clock } = useTime();
-  const [copied, setCopied] = useState(false);
-  const [passwordValue, setPasswordValue] = useState("");
-  const [showPasswordField, setShowPasswordField] = useState(false);
-  const openerRef = useRef<HTMLElement | null>(null);
-
-  // Custom expiry state — kept in sync with dialogShare.expiresAt
-  const [customDate, setCustomDate] = useState("");
-  const [customTime, setCustomTime] = useState("");
-
-  useEffect(() => {
-    const opener = document.activeElement;
-    openerRef.current = opener instanceof HTMLElement ? opener : null;
-  }, []);
-
-  const closeAndRestoreFocus = () => {
+  const opener = useRef(document.activeElement);
+  const close = () => {
     onClose();
-    requestAnimationFrame(() => openerRef.current?.focus());
-  };
-
-  // Sync custom date/time when share changes
-  useEffect(() => {
-    if (dialogShare?.expiresAt) {
-      setCustomDate(toLocalDateString(dialogShare.expiresAt));
-      setCustomTime(toLocalTimeString(dialogShare.expiresAt));
-    }
-  }, [dialogShare?.id, dialogShare?.expiresAt.getTime()]);
-
-  // ---------------------------------------------------------------------------
-  // API helper
-  // ---------------------------------------------------------------------------
-
-  const callApi = async (
-    url: string,
-    body: Record<string, unknown>,
-  ): Promise<ManagedShareView | null> => {
-    setIsBusy(true);
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        share?: ManagedShareView;
-      };
-      if (!res.ok) {
-        toast.error(data.error ?? "Something went wrong");
-        return null;
-      }
-      return data.share ?? null;
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Something went wrong");
-      return null;
-    } finally {
-      setIsBusy(false);
-    }
-  };
-
-  const applyResult = (result: ManagedShareView, successMsg?: string) => {
-    setDialogShare(fromMutation(result, dialogShare?.shareUrl ?? ""));
-    if (successMsg) toast.success(successMsg);
-  };
-
-  // ---------------------------------------------------------------------------
-  // Actions
-  // ---------------------------------------------------------------------------
-
-  const createLink = async () => {
-    const result = await callApi("/api/shares", {
-      targetType,
-      [targetType === "file" ? "fileId" : "folderId"]: targetId,
-      access,
+    requestAnimationFrame(() => {
+      if (opener.current instanceof HTMLElement) opener.current.focus();
     });
-    if (result) applyResult(result, "Link created");
   };
-
-  // A new address, so nobody holding the old link gets the new access.
-  const changeAccess = async (next: ShareAccess) => {
-    if (!dialogShare || next === dialogShare.access) return;
-    const ok = await confirmAction({
-      title:
-        next === "upload"
-          ? "Make it upload only?"
-          : "Let people see the folder?",
-      description: dialogShare.hasPassword
-        ? "This makes a new link. The current one stops working, and its password is removed."
-        : "This makes a new link. The current one stops working.",
-      confirmLabel: "Make new link",
-    });
-    if (!ok) return;
-    const result = await callApi("/api/shares", {
-      targetType,
-      folderId: targetId,
-      access: next,
-      expiresAt: dialogShare.expiresAt.toISOString(),
-      downloadDisabled: dialogShare.downloadDisabled,
-      uploadTitle: dialogShare.uploadTitle,
-      uploadNote: dialogShare.uploadNote,
-      senderName: dialogShare.senderName,
-      uploadLimitBytes: dialogShare.uploadLimitBytes,
-    });
-    if (result) {
-      setPasswordOn(false);
-      applyResult(result, "New link made");
-    }
-  };
-
-  const saveUploadSettings = async (patch: Partial<UploadSettings>) => {
-    if (!dialogShare) return;
-    const result = await callApi(`/api/shares/${dialogShare.id}/update`, {
-      expiresAt: dialogShare.expiresAt.toISOString(),
-      downloadDisabled: dialogShare.downloadDisabled,
-      ...patch,
-    });
-    if (result) applyResult(result);
-  };
-
-  const reissueLink = async () => {
-    if (!dialogShare) return;
-    const result = await callApi("/api/shares", {
-      mode: "reissue",
-      shareId: dialogShare.id,
-    });
-    if (result) applyResult(result, "Link reissued");
-  };
-
-  // Set expiry to N days from now
-  const setExpiryPreset = async (days: number) => {
-    if (!dialogShare) return;
-    const newExpiry = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-    const result = await callApi(`/api/shares/${dialogShare.id}/update`, {
-      expiresAt: newExpiry.toISOString(),
-      downloadDisabled: dialogShare.downloadDisabled,
-    });
-    if (result) applyResult(result, "Expiry updated");
-  };
-
-  const saveCustomExpiry = async () => {
-    if (!dialogShare || !customDate) return;
-    const combined = new Date(`${customDate}T${customTime || "00:00"}`);
-    if (isNaN(combined.getTime()) || combined <= new Date()) {
-      toast.error("Choose a future date and time");
-      return;
-    }
-    const result = await callApi(`/api/shares/${dialogShare.id}/update`, {
-      expiresAt: combined.toISOString(),
-      downloadDisabled: dialogShare.downloadDisabled,
-    });
-    if (result) applyResult(result, "Expiry updated");
-  };
-
-  const toggleDownloads = async () => {
-    if (!dialogShare) return;
-    const newVal = !dialogShare.downloadDisabled;
-    const result = await callApi(`/api/shares/${dialogShare.id}/update`, {
-      expiresAt: dialogShare.expiresAt.toISOString(),
-      downloadDisabled: newVal,
-    });
-    if (result) {
-      applyResult(result);
-      newVal
-        ? toast.error("Downloads disabled")
-        : toast.success("Downloads enabled");
-    }
-  };
-
-  const handleSetPassword = async () => {
-    if (!dialogShare || passwordValue.trim().length < 4) return;
-    const result = await callApi(`/api/shares/${dialogShare.id}/password`, {
-      password: passwordValue,
-    });
-    if (result) {
-      applyResult(result, "Password set");
-      setPasswordValue("");
-      setShowPasswordField(false);
-    }
-  };
-
-  const handleClearPassword = async () => {
-    if (!dialogShare) return;
-    const result = await callApi(`/api/shares/${dialogShare.id}/password`, {
-      clear: true,
-    });
-    if (result) {
-      applyResult(result);
-      toast.error("Password removed");
-      setShowPasswordField(false);
-    }
-  };
-
-  const revokeLink = async () => {
-    if (!dialogShare) return;
-    const result = await callApi(`/api/shares/${dialogShare.id}/revoke`, {});
-    if (result) {
-      applyResult(result);
-      toast.error("Link revoked");
-    }
-  };
-
-  const copyUrl = async () => {
-    if (!dialogShare?.shareUrl) return;
-    try {
-      await copyText(dialogShare.shareUrl);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = dialogShare.shareUrl;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-    }
-    setCopied(true);
-    toast.success("Link copied");
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const isActive = dialogShare?.status === "active";
-  const isInactive = dialogShare !== null && dialogShare.status !== "active";
-  const [pickingDate, setPickingDate] = useState(false);
-  const [passwordOn, setPasswordOn] = useState(false);
-
-  const turnOff = async () => {
-    const ok = await confirmAction({
-      title: "Turn off this link?",
-      description: "Anyone who has it can't open it any more.",
-      confirmLabel: "Turn off",
-      destructive: true,
-    });
-    if (ok) await revokeLink();
-  };
-
-  const row =
-    "flex min-h-13 items-center gap-3 border-t border-border px-3.5 py-2 first:border-t-0";
+  const links = useShareLinks(target, initialShares, only ? close : undefined);
+  const empty = links.links.length === 0;
 
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) closeAndRestoreFocus();
+        if (!open) close();
       }}
     >
-      <DialogContent className="sm:max-w-110">
+      <DialogContent className="sm:max-w-148">
         <DialogHeader>
           <DialogTitle className="truncate pe-8">
             {name ? `Share "${name}"` : "Share"}
           </DialogTitle>
         </DialogHeader>
-
-        <div className="grid gap-4 px-6 pb-2">
-          {!dialogShare ? (
-            <>
-              {targetType === "folder" ? (
-                <AccessChoice value={access} onChange={setAccess} />
-              ) : null}
-              <Button onClick={createLink} disabled={isBusy}>
-                {isBusy ? "Creating…" : "Create link"}
-              </Button>
-            </>
-          ) : null}
-
-          {isActive && dialogShare ? (
-            <>
-              <div className="flex items-center gap-2">
-                <InputGroup className="min-w-0 flex-1">
-                  <InputGroupInput
-                    aria-label="Link"
-                    className="text-muted-foreground"
-                    readOnly
-                    value={dialogShare.shareUrl}
-                    onFocus={(event) => event.currentTarget.select()}
-                  />
-                </InputGroup>
-                <Button onClick={copyUrl}>
-                  {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-                  {copied ? "Copied" : "Copy link"}
-                </Button>
-              </div>
-
-              {targetType === "folder" ? (
-                <AccessChoice
-                  disabled={isBusy}
-                  value={dialogShare.access}
-                  onChange={(next) => void changeAccess(next)}
+        <DialogPanel>
+          {empty ? (
+            <FirstLink links={links} onMade={setOpenId} />
+          ) : (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {links.links.map((link, index) => (
+                <LinkRow
+                  folderName={name}
+                  key={link.id}
+                  link={link}
+                  links={links}
+                  name={link.label || `Link ${index + 1}`}
+                  open={openId === link.id}
+                  onToggle={() =>
+                    setOpenId(openId === link.id ? null : link.id)
+                  }
                 />
-              ) : null}
-
-              {dialogShare.access === "upload" ? (
-                <p className="m-0 text-label text-muted-foreground">
-                  {receivedText(dialogShare, now, timeZone)}
-                </p>
-              ) : null}
-
-              <div className="overflow-hidden rounded-xl border border-border">
-                <div className={row}>
-                  <span className="grid flex-1 gap-0.5">
-                    <span className="text-body font-medium">Expires</span>
-                    <span className="text-label text-muted-foreground tabular-nums">
-                      {/* The browser's zone, like the date and time fields. */}
-                      {formatDateTime(
-                        dialogShare.expiresAt,
-                        getBrowserTimeZone(),
-                        clock,
-                      )}
-                    </span>
-                  </span>
-                  <Select
-                    value={null}
-                    onValueChange={(value) => {
-                      if (value === "pick") setPickingDate(true);
-                      else if (value) void setExpiryPreset(Number(value));
-                    }}
-                  >
-                    <SelectTrigger
-                      aria-label="Change expiry"
-                      className="w-36"
-                      size="sm"
-                    >
-                      <SelectValue placeholder="Change" />
-                    </SelectTrigger>
-                    <SelectContent align="end" alignItemWithTrigger={false}>
-                      {EXPIRY_OPTIONS.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {pickingDate ? (
-                  <div className={row}>
-                    <Input
-                      aria-label="Expiry date"
-                      className="min-w-0 flex-1"
-                      disabled={isBusy}
-                      size="sm"
-                      type="date"
-                      value={customDate}
-                      onChange={(e) => setCustomDate(e.target.value)}
-                    />
-                    <Input
-                      aria-label="Expiry time"
-                      className="w-28 shrink-0"
-                      disabled={isBusy}
-                      size="sm"
-                      type="time"
-                      value={customTime}
-                      onChange={(e) => setCustomTime(e.target.value)}
-                    />
-                    <Button
-                      disabled={isBusy || !customDate}
-                      size="sm"
-                      variant="outline"
-                      onClick={async () => {
-                        await saveCustomExpiry();
-                        setPickingDate(false);
-                      }}
-                    >
-                      Set
-                    </Button>
-                  </div>
-                ) : null}
-                {dialogShare.access === "view" ? (
-                  <label className={row}>
-                    <span className="grid flex-1 gap-0.5">
-                      <span className="text-body font-medium">
-                        Allow downloads
-                      </span>
-                      {dialogShare.downloadDisabled ? (
-                        <span className="text-label text-muted-foreground">
-                          Photos, videos, music, PDFs and text still open in the
-                          browser.
-                        </span>
-                      ) : null}
-                    </span>
-                    <Switch
-                      checked={!dialogShare.downloadDisabled}
-                      disabled={isBusy}
-                      onCheckedChange={toggleDownloads}
-                    />
-                  </label>
-                ) : (
-                  <UploadSettingsRows
-                    disabled={isBusy}
-                    folderName={name}
-                    rowClassName={row}
-                    share={dialogShare}
-                    onSave={saveUploadSettings}
-                  />
-                )}
-                <label className={row}>
-                  <span className="flex-1 text-body font-medium">Password</span>
-                  <Switch
-                    checked={dialogShare.hasPassword || passwordOn}
-                    disabled={isBusy}
-                    onCheckedChange={(on) => {
-                      if (on) setPasswordOn(true);
-                      else {
-                        setPasswordOn(false);
-                        if (dialogShare.hasPassword) void handleClearPassword();
-                      }
-                    }}
-                  />
-                </label>
-                {passwordOn ||
-                (dialogShare.hasPassword && showPasswordField) ? (
-                  <div className={row}>
-                    <Input
-                      autoComplete="new-password"
-                      autoFocus
-                      className="flex-1"
-                      disabled={isBusy}
-                      placeholder="At least 4 characters"
-                      size="sm"
-                      type="password"
-                      value={passwordValue}
-                      onChange={(e) => setPasswordValue(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          void handleSetPassword().then(() =>
-                            setPasswordOn(false),
-                          );
-                        }
-                      }}
-                    />
-                    <Button
-                      disabled={isBusy || passwordValue.trim().length < 4}
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        void handleSetPassword().then(() =>
-                          setPasswordOn(false),
-                        )
-                      }
-                    >
-                      Set
-                    </Button>
-                  </div>
-                ) : dialogShare.hasPassword ? (
-                  <div className={row}>
-                    <span className="flex-1 text-label text-muted-foreground">
-                      Visitors need the password to open it.
-                    </span>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => setShowPasswordField(true)}
-                    >
-                      Change
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            </>
-          ) : null}
-
-          {isInactive && dialogShare ? (
-            <div className="grid gap-3">
-              <p className="m-0 text-body text-muted-foreground">
-                {dialogShare.status === "revoked"
-                  ? "This link is turned off."
-                  : "This link has expired."}
-              </p>
-              <Button onClick={reissueLink} disabled={isBusy}>
-                {isBusy ? "Making a new link…" : "Make a new link"}
-              </Button>
-            </div>
-          ) : null}
-        </div>
-
+              ))}
+            </ul>
+          )}
+        </DialogPanel>
         <DialogFooter variant="bare">
-          {isActive ? (
-            <Button
-              className="sm:me-auto"
-              variant="ghost-destructive"
-              onClick={() => void turnOff()}
-            >
-              <Link2Off aria-hidden />
-              Turn off link
-            </Button>
-          ) : null}
-          <Button variant="outline" onClick={closeAndRestoreFocus}>
+          {empty || only ? null : <AddLink links={links} onMade={setOpenId} />}
+          <Button variant="outline" onClick={close}>
             Done
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function AccessChoice({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: ShareAccess;
-  disabled?: boolean;
-  onChange: (value: ShareAccess) => void;
-}) {
-  return (
-    <div className="grid gap-2">
-      <ToggleGroup
-        aria-label="What people can do"
-        className="w-full *:flex-1"
-        disabled={disabled}
-        size="sm"
-        value={[value]}
-        variant="outline"
-        onValueChange={(next) => {
-          const picked = next[0] as ShareAccess | undefined;
-          if (picked) onChange(picked);
-        }}
-      >
-        {ACCESS_OPTIONS.map((option) => (
-          <ToggleGroupItem key={option.value} value={option.value}>
-            {option.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <p className="m-0 text-label text-muted-foreground">
-        {ACCESS_OPTIONS.find((option) => option.value === value)?.hint}
-      </p>
-    </div>
-  );
-}
-
-/** An upload link's own settings, each saved as soon as it changes. */
-function UploadSettingsRows({
-  share,
-  folderName,
-  disabled,
-  rowClassName,
-  onSave,
-}: {
-  share: UploadSettings;
-  folderName?: string;
-  disabled: boolean;
-  rowClassName: string;
-  onSave: (patch: Partial<UploadSettings>) => Promise<void>;
-}) {
-  const [title, setTitle] = useState(share.uploadTitle ?? "");
-  const [note, setNote] = useState(share.uploadNote ?? "");
-  const [limit, setLimit] = useState(
-    share.uploadLimitBytes === null ? "" : String(share.uploadLimitBytes),
-  );
-  const saveText = (key: "uploadTitle" | "uploadNote", value: string) => {
-    if (value.trim() !== (share[key] ?? "")) void onSave({ [key]: value });
-  };
-  const saveLimit = () => {
-    const next = limit === "" ? null : Number(limit);
-    if (next !== share.uploadLimitBytes && (next === null || next > 0))
-      void onSave({ uploadLimitBytes: next });
-  };
-
-  return (
-    <>
-      <div className={rowClassName}>
-        <span className="flex-1 text-body font-medium">Ask for their name</span>
-        <Select
-          value={share.senderName}
-          onValueChange={(value) => {
-            if (value) void onSave({ senderName: value });
-          }}
-        >
-          <SelectTrigger
-            aria-label="Ask for their name"
-            className="w-36"
-            disabled={disabled}
-            size="sm"
-          >
-            <SelectValue>
-              {(value: ShareSenderName) =>
-                SENDER_NAME_OPTIONS.find((option) => option.value === value)
-                  ?.label
-              }
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent align="end" alignItemWithTrigger={false}>
-            {SENDER_NAME_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <label className={rowClassName} htmlFor="upload-limit">
-        <span className="flex-1 text-body font-medium">Size limit</span>
-        <UnitField
-          emptyUnit="GB"
-          id="upload-limit"
-          name="uploadLimitBytes"
-          placeholder="No limit"
-          units={BYTES}
-          value={limit}
-          onChange={setLimit}
-          onCommit={saveLimit}
-        />
-      </label>
-      <div className="grid gap-2 border-t border-border px-3.5 py-3">
-        <label className="text-body font-medium" htmlFor="upload-title">
-          Title
-        </label>
-        <Input
-          id="upload-title"
-          maxLength={120}
-          placeholder={folderName}
-          size="sm"
-          value={title}
-          onBlur={() => saveText("uploadTitle", title)}
-          onChange={(event) => setTitle(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") saveText("uploadTitle", title);
-          }}
-        />
-        <label className="text-body font-medium" htmlFor="upload-note">
-          Note
-        </label>
-        <Textarea
-          id="upload-note"
-          maxLength={1000}
-          placeholder="What to send, and by when"
-          rows={3}
-          value={note}
-          onBlur={() => saveText("uploadNote", note)}
-          onChange={(event) => setNote(event.target.value)}
-        />
-      </div>
-    </>
   );
 }

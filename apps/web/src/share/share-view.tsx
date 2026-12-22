@@ -1,23 +1,32 @@
 import { appPath } from "@/lib/app-path";
-import React, { lazy, Suspense, useState } from "react";
-import { isGcodeFile } from "@staaash/config/media-types";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { formatBytes } from "@/lib/format-bytes";
-import { AppLink } from "@/components/app-link";
-import { Download } from "lucide-react";
-import { needsPhotoPreview } from "@staaash/config/media-types";
+import { Download, ExternalLink, Maximize2 } from "lucide-react";
+import { isGcodeFile, needsPhotoPreview } from "@staaash/config/media-types";
 
 import { EntryShell } from "@/components/public/entry-shell";
 
 import { SharedOfficeFile } from "@/src/office-viewer";
 import { TextFileViewer } from "@/src/text-file-viewer";
 import { AudioPlayer } from "@/components/file-list/audio-player";
+import {
+  MediaViewer,
+  type ViewerFile,
+} from "@/components/file-list/media-viewer";
 import { PlayableVideo } from "@/components/file-list/playable-video";
+import { ItemIcon } from "@/components/file-list/file-list";
 import { Button } from "@staaash/ui/components/button";
-import { DayMonth } from "@/components/time-provider";
-
-import { ShareFolderList } from "./share-folder-list";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@staaash/ui/components/empty";
+import { cn } from "@staaash/ui/utils";
 import { SharePasswordForm } from "./share-password-form";
-import { ShareShell, useInstanceName } from "./share-shell";
+import { PanelShell, ShareShell, useInstanceName } from "./share-shell";
+import { SharedFolderPage } from "./shared-folder-page";
 import { UploadLinkPage } from "./upload-link-page";
 import type { ShareErrorCode } from "@/server/sharing/errors";
 import type {
@@ -34,40 +43,6 @@ const GcodeViewer = lazy(() => import("@/src/gcode-viewer"));
 type PublicFile = Plain<ReturnType<typeof toPublicFile>>;
 type PublicShare = Plain<ReturnType<typeof toPublicShare>>;
 type ShareError = { code: ShareErrorCode; message: string };
-
-/** Top right of every shared page: when the link stops, then Download. */
-function ShareActions({
-  expiresAt,
-  downloadDisabled,
-  downloadHref,
-  label = "Download",
-  children,
-}: {
-  expiresAt: Date | string;
-  downloadDisabled: boolean;
-  downloadHref?: string;
-  label?: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <div className="flex shrink-0 flex-wrap items-center gap-3">
-      <span className="text-label text-muted-foreground">
-        Link expires <DayMonth value={expiresAt} />
-      </span>
-      {children}
-      {downloadDisabled ? (
-        <span className="text-label text-muted-foreground">
-          Downloads are off
-        </span>
-      ) : downloadHref ? (
-        <Button render={<a href={appPath(downloadHref)} />}>
-          <Download aria-hidden />
-          {label}
-        </Button>
-      ) : null}
-    </div>
-  );
-}
 
 const shareErrorCopy: Partial<
   Record<
@@ -104,7 +79,7 @@ const DEAD_LINK = new Set<ShareError["code"]>([
 ]);
 
 /** Before a visitor is let in, the page is the halftone, like sign-in. */
-function HalftonePage({ children }: { children: React.ReactNode }) {
+function HalftonePage({ children }: { children: ReactNode }) {
   return (
     <EntryShell instanceName={useInstanceName()}>
       <div className="grid justify-items-center gap-3 text-center [text-shadow:0_1px_12px_rgb(0_0_0/0.7)]">
@@ -135,8 +110,8 @@ export function ShareErrorView({ error }: { error: ShareError }) {
     description: "Try again in a minute.",
   };
   return (
-    <ShareShell width="narrow">
-      <div className="grid justify-items-center gap-2 pt-16 text-center">
+    <ShareShell>
+      <div className="grid justify-items-center gap-2 text-center">
         <h1 className="m-0 font-heading text-headline font-semibold">
           {copy.title}
         </h1>
@@ -148,7 +123,7 @@ export function ShareErrorView({ error }: { error: ShareError }) {
   );
 }
 
-export function ShareLockedView({ token }: { token: string }) {
+function ShareLockedView({ token }: { token: string }) {
   return (
     <HalftonePage>
       <div className="grid justify-items-center gap-3" data-share-locked>
@@ -168,9 +143,7 @@ export function ShareLockedView({ token }: { token: string }) {
 
 // The share page covers every viewer kind, password, expiry and download rule.
 // fallow-ignore-next-line complexity
-export function ShareFilePage({
-  backHref,
-  backLabel = "Back",
+function ShareFilePage({
   contentHref,
   downloadHref,
   file,
@@ -178,8 +151,6 @@ export function ShareFilePage({
   previewComing,
   share,
 }: {
-  backHref?: string;
-  backLabel?: string;
   contentHref: string;
   downloadHref?: string;
   file: PublicFile;
@@ -206,32 +177,76 @@ export function ShareFilePage({
   // The thumbnail route sits beside /content, which may carry ?v=.
   const picture = contentHref.replace(/\/content(?=\?|$)/, "/thumbnail");
 
+  // One frame for every kind of file: all the room the window has left.
+  const frame = "min-h-0 w-full flex-1 overflow-hidden rounded-xl";
+  const viewerFile: ViewerFile = {
+    id: file.id,
+    name: file.name,
+    mimeType: file.mimeType,
+    viewerKind: file.viewerKind!,
+    contentUrl: contentHref,
+  };
+  const section = useRef<HTMLElement>(null);
+  const [full, setFull] = useState<{
+    origin: DOMRect | null;
+    seconds: number;
+  } | null>(null);
+  const expand = () => {
+    const video = section.current?.querySelector("video");
+    video?.pause();
+    setFull({
+      origin:
+        section.current
+          ?.querySelector("[data-photo]")
+          ?.getBoundingClientRect() ?? null,
+      seconds: video?.currentTime ?? 0,
+    });
+  };
+
   return (
-    <ShareShell>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid min-w-0 gap-1">
-          <h1 className="m-0 truncate font-heading text-headline font-semibold">
-            {file.name}
-          </h1>
-          <p className="m-0 text-meta text-muted-foreground">
-            {formatBytes(file.sizeBytes)}
-          </p>
-        </div>
-        <ShareActions
-          downloadDisabled={share.downloadDisabled}
-          downloadHref={downloadHref}
-          expiresAt={share.expiresAt}
-        >
-          {backHref ? (
-            <Button render={<AppLink href={backHref} />} variant="outline">
-              {backLabel}
+    <PanelShell
+      actions={
+        <>
+          {file.viewerKind === "pdf" && safeNativeInline ? (
+            <Button
+              render={
+                <a
+                  href={appPath(contentHref)}
+                  rel="noreferrer"
+                  target="_blank"
+                />
+              }
+              variant="outline"
+            >
+              <ExternalLink aria-hidden />
+              <span className="max-sm:hidden">Open in new tab</span>
+              <span className="sm:hidden">Open</span>
             </Button>
           ) : null}
-        </ShareActions>
-      </div>
-
+          {share.downloadDisabled ? (
+            <span className="text-label text-muted-foreground">
+              Downloads are off
+            </span>
+          ) : downloadHref ? (
+            <Button render={<a href={appPath(downloadHref)} />}>
+              <Download aria-hidden />
+              Download
+            </Button>
+          ) : null}
+        </>
+      }
+      expiresAt={share.expiresAt}
+      meta={formatBytes(file.sizeBytes)}
+      variant="file"
+      title={file.name}
+    >
       {printFile && !share.downloadDisabled ? (
-        <section className="flex h-[72vh] min-h-80 items-center justify-center overflow-hidden rounded-xl bg-black p-4 text-white">
+        <section
+          className={cn(
+            "flex items-center justify-center bg-black p-4 text-white",
+            frame,
+          )}
+        >
           <Suspense>
             {printFile === "model" ? (
               <ModelViewer
@@ -255,7 +270,12 @@ export function ShareFilePage({
           </Suspense>
         </section>
       ) : printFile ? (
-        <figure className="m-0 grid justify-items-center gap-3">
+        <figure
+          className={cn(
+            "m-0 grid content-center justify-items-center gap-3 bg-muted p-4",
+            frame,
+          )}
+        >
           {pictureTry <= 10 ? (
             <img
               alt={`Picture of ${file.name}`}
@@ -278,23 +298,36 @@ export function ShareFilePage({
           </figcaption>
         </figure>
       ) : file.viewerKind === "audio" && safeNativeInline ? (
-        <AudioPlayer name={file.name} src={contentHref} />
+        <div
+          className={cn(
+            "grid place-items-center overflow-y-auto bg-muted p-4",
+            frame,
+          )}
+        >
+          <AudioPlayer key={contentHref} name={file.name} src={contentHref} />
+        </div>
       ) : file.viewerKind === "pdf" && safeNativeInline ? (
         <embed
           src={contentHref}
           type="application/pdf"
-          className="h-[75vh] w-full rounded-xl border border-border"
+          key={contentHref}
+          className={cn("border border-border", frame)}
         />
       ) : file.viewerKind === "office" && !share.downloadDisabled ? (
         // The editor reads the whole file, which a link with downloads on
         // hands out anyway.
         <SharedOfficeFile
+          className={frame}
+          key={contentHref}
           downloadHref={downloadHref}
           file={{ ...file, viewerKind: "office", contentUrl: contentHref }}
         />
       ) : canViewTextSource ? (
-        <div className="flex max-h-[75vh] flex-col overflow-hidden rounded-xl border border-border bg-card">
+        <div
+          className={cn("flex flex-col border border-border bg-card", frame)}
+        >
           <TextFileViewer
+            key={contentHref}
             contentHref={contentHref}
             mimeType={file.mimeType}
             name={file.name}
@@ -302,50 +335,100 @@ export function ShareFilePage({
         </div>
       ) : (file.viewerKind === "image" && safeNativeInline) ||
         file.viewerKind === "video" ? (
-        <section className="relative flex min-h-64 items-center justify-center overflow-hidden rounded-xl bg-black">
+        <section className={cn("relative bg-black", frame)} ref={section}>
           {file.viewerKind === "image" ? (
             <>
-              {/* The photo at its own size, on a blur of itself. */}
+              {/* A photo of another shape sits on a blur of itself. */}
               <img
                 alt=""
                 aria-hidden
                 src={contentHref}
                 className="absolute inset-0 size-full scale-110 object-cover opacity-50 blur-2xl"
               />
-              <img
-                alt={file.name}
-                src={contentHref}
-                className="relative block max-h-[72vh] max-w-full object-contain"
-              />
+              <div className="absolute inset-0 flex items-center justify-center">
+                <img
+                  alt={file.name}
+                  src={contentHref}
+                  data-photo
+                  className="block max-h-full max-w-full cursor-zoom-in object-contain"
+                  onClick={expand}
+                />
+              </div>
             </>
           ) : (
-            <PlayableVideo
-              className="block max-h-[72vh] max-w-full"
-              downloadHref={share.downloadDisabled ? null : downloadHref}
-              key={contentHref}
-              originalAllowed={safeNativeInline}
-              src={contentHref}
-              // The copy's address sits beside /content, which may carry ?v=.
-              statusUrl={contentHref.replace(
-                /\/content(\?.*)?$/,
-                "/video-copy",
-              )}
-            />
+            <div className="absolute inset-0 flex items-center justify-center">
+              <PlayableVideo
+                className="block size-full object-contain"
+                downloadHref={share.downloadDisabled ? null : downloadHref}
+                key={contentHref}
+                originalAllowed={safeNativeInline}
+                src={contentHref}
+                // The copy's address sits beside /content, which may carry ?v=.
+                statusUrl={contentHref.replace(
+                  /\/content(\?.*)?$/,
+                  "/video-copy",
+                )}
+              />
+            </div>
           )}
+          <Button
+            aria-label="Expand"
+            className="absolute end-3 top-3"
+            size="icon"
+            variant="media-close"
+            onClick={expand}
+          >
+            <Maximize2 aria-hidden />
+          </Button>
         </section>
       ) : (
-        <p className="m-0 rounded-xl border border-dashed border-border px-4 py-10 text-center text-body text-muted-foreground">
-          {file.viewerKind !== "image" || !needsPhotoPreview(file)
-            ? "This file can't be shown here."
-            : previewComing
-              ? "This photo's preview isn't ready yet. Reload the page in a moment."
-              : "This photo has no preview."}
-          {!share.downloadDisabled && downloadHref
-            ? " Download it to open it."
-            : ""}
-        </p>
+        <Empty className={cn("bg-muted", frame)}>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ItemIcon
+                item={{
+                  kind: "file",
+                  mimeType: file.mimeType,
+                  name: file.name,
+                }}
+              />
+            </EmptyMedia>
+            <EmptyTitle>
+              {file.viewerKind !== "image" || !needsPhotoPreview(file)
+                ? "This file can't be shown here"
+                : previewComing
+                  ? "This photo's preview isn't ready yet"
+                  : "This photo has no preview"}
+            </EmptyTitle>
+            {previewComing ? (
+              <EmptyDescription>Reload the page in a moment.</EmptyDescription>
+            ) : !share.downloadDisabled && downloadHref ? (
+              <EmptyDescription>Download it to open it.</EmptyDescription>
+            ) : null}
+          </EmptyHeader>
+        </Empty>
       )}
-    </ShareShell>
+      {full ? (
+        <MediaViewer
+          downloadHref={
+            share.downloadDisabled || !downloadHref ? null : () => downloadHref
+          }
+          files={[
+            // A video goes on from where it was on the page.
+            full.seconds
+              ? {
+                  ...viewerFile,
+                  contentUrl: `${contentHref}#t=${full.seconds}`,
+                }
+              : viewerFile,
+          ]}
+          index={0}
+          origin={full.origin}
+          onClose={() => setFull(null)}
+          onIndexChange={() => {}}
+        />
+      ) : null}
+    </PanelShell>
   );
 }
 
@@ -355,6 +438,8 @@ type ShareViewProps = {
   previewComing: boolean;
   folderSizeBytes: number;
   token: string;
+  /** A file's own address was opened: it shows over its folder. */
+  startFileId?: string;
 };
 
 export function ShareView({
@@ -363,81 +448,29 @@ export function ShareView({
   previewComing,
   folderSizeBytes,
   token,
+  startFileId,
 }: ShareViewProps) {
   if (resolution.kind === "locked") return <ShareLockedView token={token} />;
-
   if (resolution.kind === "upload")
     return <UploadLinkPage link={resolution} token={token} />;
-
-  if (resolution.kind === "file") {
+  if (resolution.kind === "folder")
     return (
-      <ShareFilePage
-        contentHref={`/s/${encodeURIComponent(token)}/content?v=${resolution.file.storageRevision}`}
-        downloadHref={`/s/${encodeURIComponent(token)}/download`}
-        file={resolution.file}
-        nativeInline={nativeInline}
-        previewComing={previewComing}
-        share={resolution.share}
-      />
-    );
-  }
-
-  const { listing, share } = resolution;
-  return (
-    <ShareShell>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid min-w-0 gap-1">
-          {listing.breadcrumbs.length > 1 ? (
-            <nav
-              aria-label="Breadcrumb"
-              className="flex flex-wrap items-baseline gap-1.5 text-meta text-muted-foreground"
-            >
-              {listing.breadcrumbs.slice(0, -1).map((crumb) => (
-                <span className="flex items-baseline gap-1.5" key={crumb.id}>
-                  <AppLink className="hover:text-foreground" href={crumb.href}>
-                    {crumb.name}
-                  </AppLink>
-                  <span aria-hidden>/</span>
-                </span>
-              ))}
-            </nav>
-          ) : null}
-          <h1 className="m-0 truncate font-heading text-headline font-semibold">
-            {listing.currentFolder.name}
-          </h1>
-          <p className="m-0 text-meta text-muted-foreground">
-            {formatBytes(folderSizeBytes)}
-          </p>
-        </div>
-        <ShareActions
-          downloadDisabled={share.downloadDisabled}
-          downloadHref={`/s/${encodeURIComponent(token)}/archive`}
-          expiresAt={share.expiresAt}
-          label="Download all"
-        />
-      </div>
-
-      <ShareFolderList
-        downloadDisabled={share.downloadDisabled}
-        entries={[
-          ...resolution.listing.childFolders.map((folder) => ({
-            id: folder.id,
-            kind: "folder" as const,
-            name: folder.name,
-            modifiedAt: folder.modifiedAt,
-          })),
-          ...resolution.listing.files.map((file) => ({
-            id: file.id,
-            kind: "file" as const,
-            name: file.name,
-            mimeType: file.mimeType,
-            sizeBytes: file.sizeBytes,
-            hasViewer: Boolean(file.viewerKind),
-            modifiedAt: file.modifiedAt,
-          })),
-        ]}
+      <SharedFolderPage
+        folderSizeBytes={folderSizeBytes}
+        key={resolution.listing.currentFolder.id}
+        resolution={resolution}
+        startFileId={startFileId}
         token={token}
       />
-    </ShareShell>
+    );
+  return (
+    <ShareFilePage
+      contentHref={`/s/${encodeURIComponent(token)}/content?v=${resolution.file.storageRevision}`}
+      downloadHref={`/s/${encodeURIComponent(token)}/download`}
+      file={resolution.file}
+      nativeInline={nativeInline}
+      previewComing={previewComing}
+      share={resolution.share}
+    />
   );
 }

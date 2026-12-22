@@ -118,6 +118,7 @@ const makeShare = (
   hasPassword: false,
   downloadDisabled: false,
   access: "view",
+  label: null,
   uploadTitle: null,
   uploadNote: null,
   senderName: "optional",

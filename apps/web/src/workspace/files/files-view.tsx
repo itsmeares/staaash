@@ -185,6 +185,9 @@ type MoveOperation = {
   retrying: boolean;
 };
 
+const moveFailureKey = (operation: MoveOperation) =>
+  `${operation.operationId ?? operation.clientId}:${operation.status}`;
+
 const isFailedMove = (operation: MoveOperation) =>
   operation.status === "failed" ||
   operation.status === "recovery_required" ||
@@ -426,7 +429,7 @@ export function FilesView({
         continue;
       }
       if (!isFailedMove(operation)) continue;
-      const failureKey = `${operation.operationId ?? operation.clientId}:${operation.status}`;
+      const failureKey = moveFailureKey(operation);
       if (toastedMoves.current.has(failureKey)) continue;
       toastedMoves.current.add(failureKey);
       const retryItems = retryableMoveItems(operation);
@@ -547,7 +550,7 @@ export function FilesView({
   const [shareDialogTarget, setShareDialogTarget] = useState<{
     targetType: "file" | "folder";
     targetId: string;
-    share: ShareLinkSummary | null;
+    shares: ShareLinkSummary[];
     name?: string;
   } | null>(null);
 
@@ -1572,7 +1575,7 @@ export function FilesView({
     setShareDialogTarget({
       targetType,
       targetId,
-      share: shareFor(targetType, targetId),
+      shares: sharesOf(targetType, targetId),
       name: nameInListing(listing, targetType, targetId),
     });
   };
@@ -1956,14 +1959,16 @@ export function FilesView({
   // ---------------------------------------------------------------------------
 
   const cutIds = new Set(copyMode ? [] : cutItems.map((item) => item.id));
-  const shareFor = (kind: "folder" | "file", id: string) =>
+  const sharesOf = (kind: "folder" | "file", id: string) =>
     (kind === "folder"
       ? shareLookup.sharesByFolderId[id]
-      : shareLookup.sharesByFileId[id]) ?? null;
+      : shareLookup.sharesByFileId[id]) ?? [];
+  const isShared = (shares: ShareLinkSummary[]) =>
+    shares.some((share) => share.status === "active");
   const mutationLabel = (data: FolderSummary | FileSummary) =>
     blockedLabel(data.storageMutation?.status, data.storageMutation?.id);
   const flags = (kind: "folder" | "file", id: string) => {
-    const shared = shareFor(kind, id)?.status === "active";
+    const shared = isShared(sharesOf(kind, id));
     return shared ? (
       <Link2
         aria-label="Shared"
@@ -2065,7 +2070,7 @@ export function FilesView({
     ).has(item.id);
     return {
       share: {
-        manage: shareFor(item.kind, item.id) !== null,
+        manage: sharesOf(item.kind, item.id).length > 0,
         run: () => handleShare(item.kind, item.id),
       },
       lock: () => lockItems(targets),
@@ -2182,7 +2187,7 @@ export function FilesView({
     sections: locked ? null : (
       <DetailsSection title="Sharing">
         <p className="m-0 text-meta text-muted-foreground">
-          {shareLookup.currentFolderShare?.status === "active"
+          {isShared(shareLookup.currentFolderShares)
             ? "Anyone with the link can open this."
             : "Not shared."}
         </p>
@@ -2194,7 +2199,7 @@ export function FilesView({
       // fallow-ignore-next-line complexity
       (() => {
         const { data } = detailsItem;
-        const share = shareFor(detailsItem.kind, detailsItem.id);
+        const shares = sharesOf(detailsItem.kind, detailsItem.id);
         const visual = getItemVisual(
           detailsItem.kind,
           detailsItem.mimeType,
@@ -2213,7 +2218,7 @@ export function FilesView({
                   onClick={() => handleShare(detailsItem.kind, detailsItem.id)}
                 >
                   <Link2 aria-hidden />
-                  {share ? "Manage link" : "Share"}
+                  {shares.length ? "Manage links" : "Share"}
                 </Button>
               )}
               <Button
@@ -2254,8 +2259,8 @@ export function FilesView({
               {locked ? null : (
                 <DetailsSection title="Sharing">
                   <p className="m-0 text-meta text-muted-foreground">
-                    {share
-                      ? share.status === "active"
+                    {shares.length
+                      ? isShared(shares)
                         ? "Anyone with the link can open this."
                         : "The link is no longer active."
                       : "Not shared."}
@@ -2637,7 +2642,7 @@ export function FilesView({
             name={shareDialogTarget.name}
             targetType={shareDialogTarget.targetType}
             targetId={shareDialogTarget.targetId}
-            initialShare={shareDialogTarget.share}
+            initialShares={shareDialogTarget.shares}
             onClose={() => {
               setShareDialogTarget(null);
               startTransition(() => void refresh());

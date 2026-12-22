@@ -1,20 +1,22 @@
-import type { StoredShareLink } from "./types";
-import type { ShareAccess, ShareSenderName } from "@staaash/db/client";
+import type { ShareLinkSummary, StoredShareLink } from "./types";
 
 type ManagedShareStatus = "active" | "expired" | "revoked";
 
-export type ManagedShareView = {
-  id: string;
+export type ManagedShareView = Pick<
+  ShareLinkSummary,
+  | "id"
+  | "hasPassword"
+  | "downloadDisabled"
+  | "access"
+  | "label"
+  | "uploadTitle"
+  | "uploadNote"
+  | "senderName"
+  | "uploadLimitBytes"
+  | "receivedFiles"
+  | "receivedBytes"
+> & {
   shareUrl?: string;
-  hasPassword: boolean;
-  downloadDisabled: boolean;
-  access: ShareAccess;
-  uploadTitle: string | null;
-  uploadNote: string | null;
-  senderName: ShareSenderName;
-  uploadLimitBytes: number | null;
-  receivedFiles: number;
-  receivedBytes: number;
   lastReceivedAt: string | null;
   expiresAt: string;
   revokedAt: string | null;
@@ -40,6 +42,7 @@ export const toManagedShareView = (
   hasPassword: Boolean(share.passwordHash),
   downloadDisabled: share.downloadDisabled,
   access: share.access,
+  label: share.label,
   uploadTitle: share.uploadTitle,
   uploadNote: share.uploadNote,
   senderName: share.senderName,

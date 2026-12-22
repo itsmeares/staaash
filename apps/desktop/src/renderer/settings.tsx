@@ -1,11 +1,5 @@
 import { Cloud, Folder, FolderOpen, Monitor, Plus, Trash2 } from "lucide-react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { formatBytes } from "@/lib/format-bytes";
 import { Alert, AlertDescription } from "@staaash/ui/components/alert";
@@ -410,8 +404,6 @@ function UnitSetting({
   onSave: (value: number | null) => void;
 }) {
   const [text, setText] = useState(value ? String(value) : "");
-  // A unit change saves in the same event, before the new text renders.
-  const latest = useRef(text);
   return (
     <UnitField
       emptyUnit={emptyUnit}
@@ -420,12 +412,9 @@ function UnitSetting({
       placeholder={placeholder}
       units={units}
       value={text}
-      onChange={(next) => {
-        latest.current = next;
-        setText(next);
-      }}
-      onCommit={() => {
-        const parsed = Number(latest.current);
+      onChange={setText}
+      onCommit={(next) => {
+        const parsed = Number(next);
         onSave(parsed > 0 ? parsed : null);
       }}
     />

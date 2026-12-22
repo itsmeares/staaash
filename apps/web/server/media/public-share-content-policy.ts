@@ -56,7 +56,7 @@ export const getPublicShareSafeInlineMimeType = (
     : null;
 };
 
-const isPublicShareMimeSafeInline = (mimeType: string): boolean =>
+export const isPublicShareMimeSafeInline = (mimeType: string): boolean =>
   getPublicShareSafeInlineMimeType(mimeType) !== null;
 
 export const getPublicShareResponseMimeType = (mimeType: string): string =>

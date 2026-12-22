@@ -27,7 +27,10 @@ import {
   createShareThumbnailResponse,
 } from "@/server/sharing/public-responses";
 import { sharingService } from "@/server/sharing/service";
-import { sharedVideoCopy } from "@/server/sharing/video-copy";
+import {
+  sharedPreviewStatus,
+  sharedVideoCopy,
+} from "@/server/sharing/video-copy";
 import { StorageEntityUnavailableError } from "@/server/storage-read-guard";
 
 const TokenParams = z.object({ token: z.string() });
@@ -142,6 +145,16 @@ const nestedMakeVideoCopy = videoCopy(
   "/s/{token}/files/{fileId}/video-copy",
   FileParams,
 );
+
+const nestedPreviewStatus = createRoute({
+  method: "get",
+  path: "/s/{token}/files/{fileId}/derivative",
+  tags: ["Public links"],
+  summary:
+    "Whether the preview of a photo or video in a shared folder is ready: a smaller video copy, or the JPEG of a photo the browser cannot draw (RAW, HEIC, TIFF).",
+  request: { params: FileParams },
+  responses: { 200: json(PreviewStatus, "Status."), ...errorResponses },
+});
 
 const unlock = createRoute({
   method: "post",
@@ -298,6 +311,15 @@ const routes = router()
       307,
     );
   })
+  .openapi(nestedPreviewStatus, async (c) =>
+    c.json(
+      await sharedPreviewStatus({
+        ...c.req.valid("param"),
+        shareAccessCookieValue: accessCookie(c),
+      }),
+      200,
+    ),
+  )
   .openapi(videoCopyStatus, async (c) =>
     c.json(
       await sharedVideoCopy({
@@ -396,11 +418,11 @@ const routes = router()
     );
   });
 
-// Visitors open these links in the browser, so errors are plain text. Unlock
-// and the video copy are called from the page and answer JSON like the rest
-// of the API.
+// Visitors open these links in the browser, so errors are plain text. The ones
+// the page calls itself answer JSON like the rest of the API.
+const PAGE_CALLS = /\/(?:unlock|video-copy|derivative)$/;
 routes.onError((error, c) =>
-  c.req.path.endsWith("/unlock") || c.req.path.endsWith("/video-copy")
+  PAGE_CALLS.test(c.req.path)
     ? jsonError(error)
     : error instanceof MediaContentError
       ? createMediaErrorResponse(error)

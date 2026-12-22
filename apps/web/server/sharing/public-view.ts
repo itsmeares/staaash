@@ -1,4 +1,5 @@
 import type { FileSummary } from "@/server/files/types";
+import { isPublicShareMimeSafeInline } from "@/server/media/public-share-content-policy";
 
 import type {
   PublicShareResolution,
@@ -31,6 +32,9 @@ export const toPublicFile = ({
   mimeType,
   sizeBytes,
   viewerKind,
+  // Whether the link hands the browser this type to show, also with downloads
+  // off. Photos and videos can have a copy that does when they don't.
+  inline: isPublicShareMimeSafeInline(mimeType),
   // Already public as the content ETag; it keeps a replaced file's address new.
   storageRevision,
   modifiedAt,
@@ -38,7 +42,7 @@ export const toPublicFile = ({
   updatedAt: modifiedAt,
 });
 
-/** The owner's title, or the folder's name. Never the owner's own name. */
+/** An upload only link's title, or the folder's name. Never the owner's. */
 export const uploadLinkTitle = ({ share, folder }: PublicUploadLink) =>
   share.uploadTitle ?? folder.name;
 
@@ -68,7 +72,16 @@ export const toPublicShareView = (resolution: PublicShareResolution) => {
   const { listing } = resolution;
   return {
     kind: "folder" as const,
-    share,
+    share: {
+      ...share,
+      upload:
+        resolution.share.access === "view_upload"
+          ? {
+              senderName: resolution.share.senderName,
+              note: resolution.share.uploadNote,
+            }
+          : null,
+    },
     listing: {
       rootFolderId: listing.rootFolder.id,
       currentFolder: {

@@ -207,6 +207,7 @@ const trimmedOrNull = (value: string | null | undefined) =>
   value === undefined ? undefined : value?.trim() || null;
 
 const toUploadColumns = (settings: UploadLinkSettings) => ({
+  label: trimmedOrNull(settings.label),
   uploadTitle: trimmedOrNull(settings.uploadTitle),
   uploadNote: trimmedOrNull(settings.uploadNote),
   senderName: settings.senderName,
@@ -222,17 +223,25 @@ const assertUploadTarget = (
   access: ShareAccess,
   targetType: ShareTargetType,
 ) => {
-  if (access === "upload" && targetType !== "folder")
+  if (access !== "view" && targetType !== "folder")
     throw new ShareError("SHARE_INVALID", "Only a folder can take uploads.");
 };
 
+// People who already see the folder are not asked who they are at first.
+const defaultSenderName = (access: ShareAccess) =>
+  access === "view_upload" ? ("off" as const) : ("optional" as const);
+
 /** A new link's upload columns: what was set, and the defaults for the rest. */
-const newUploadColumns = (settings: UploadLinkSettings) => {
+const newUploadColumns = (
+  access: ShareAccess,
+  settings: UploadLinkSettings,
+) => {
   const upload = toUploadColumns(settings);
   return {
+    label: upload.label,
     uploadTitle: upload.uploadTitle ?? null,
     uploadNote: upload.uploadNote ?? null,
-    senderName: upload.senderName ?? ("optional" as const),
+    senderName: upload.senderName ?? defaultSenderName(access),
     uploadLimitBytes: upload.uploadLimitBytes ?? null,
   };
 };
@@ -615,6 +624,7 @@ export const createSharingService = ({
     hasPassword: Boolean(share.passwordHash),
     downloadDisabled: share.downloadDisabled,
     access: share.access,
+    label: share.label,
     uploadTitle: share.uploadTitle,
     uploadNote: share.uploadNote,
     senderName: share.senderName,
@@ -709,7 +719,7 @@ export const createSharingService = ({
     };
   };
 
-  // Upload links never read: every path that shows or sends bytes comes
+  // Upload only links never read: every path that shows or sends bytes comes
   // through here and is refused unless it asks for the upload page.
   const resolvePublicTarget = async ({
     token,
@@ -903,7 +913,7 @@ export const createSharingService = ({
       });
     }
 
-    return { breadcrumbs, trail };
+    return breadcrumbs;
   };
 
   const resolvePublicContext = async ({
@@ -1024,7 +1034,25 @@ export const createSharingService = ({
     };
   };
 
+  const schedulePreviewsForFolder = async (
+    share: StoredShareLink,
+    access: ShareAccess,
+  ) => {
+    const { files, folderMap } = await resolveFilesState(share.createdByUserId);
+    await schedulePreviewsForShare({
+      access,
+      targetType: share.targetType,
+      file: null,
+      folderId: share.folderId,
+      settings: await getSystemSettings(),
+      files,
+      folderMap,
+      now: now(),
+    });
+  };
+
   return {
+    /** A new link. `addLink` keeps the item's other links as they are. */
     async createOrReissueShare({
       actorUserId,
       actorRole,
@@ -1035,10 +1063,12 @@ export const createSharingService = ({
       downloadDisabled = false,
       password,
       access = "view",
+      addLink = false,
       baseUrl,
       ...uploadSettings
     }: FilesActor &
       UploadLinkSettings & {
+        addLink?: boolean;
         targetType: ShareTargetType;
         fileId?: string | null;
         folderId?: string | null;
@@ -1090,16 +1120,18 @@ export const createSharingService = ({
       const savedShare = await (
         await resolveRepo()
       ).saveShareForTarget({
+        replaceNewest: !addLink,
         createdByUserId: actorUserId,
         targetType,
-        fileId: fileId ?? null,
-        folderId: folderId ?? null,
+        // Only the item checked above; a request may name another one too.
+        fileId: file?.id ?? null,
+        folderId: folder?.id ?? null,
         tokenLookupKey: issued.tokenLookupKey,
         tokenHash: issued.tokenHash,
         passwordHash,
         downloadDisabled,
         access,
-        ...newUploadColumns(uploadSettings),
+        ...newUploadColumns(access, uploadSettings),
         expiresAt: effectiveExpiresAt,
         revokedAt: null,
       });
@@ -1151,46 +1183,45 @@ export const createSharingService = ({
         folderIds: [currentFolderId, ...childFolderIds],
         fileIds,
       });
-      const allShares = [...grouped.active, ...grouped.inactive];
-      const folderIdSet = new Set([currentFolderId, ...childFolderIds]);
-      const fileIdSet = new Set(fileIds);
-      const sharesByFolderId: Record<string, ShareLinkSummary> = {};
-      const sharesByFileId: Record<string, ShareLinkSummary> = {};
-      let currentFolderShare: ShareLinkSummary | null = null;
-
-      for (const share of allShares) {
-        if (share.folderId && folderIdSet.has(share.folderId)) {
-          sharesByFolderId[share.folderId] = share;
-
-          if (share.folderId === currentFolderId) {
-            currentFolderShare = share;
-          }
-        }
-
-        if (share.fileId && fileIdSet.has(share.fileId)) {
-          sharesByFileId[share.fileId] = share;
-        }
+      const shares = [...grouped.active, ...grouped.inactive].sort(
+        (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+      );
+      const sharesByFolderId: Record<string, ShareLinkSummary[]> = {};
+      const sharesByFileId: Record<string, ShareLinkSummary[]> = {};
+      for (const share of shares) {
+        if (share.folderId)
+          (sharesByFolderId[share.folderId] ??= []).push(share);
+        if (share.fileId) (sharesByFileId[share.fileId] ??= []).push(share);
       }
 
       return {
-        currentFolderShare,
+        currentFolderShares: sharesByFolderId[currentFolderId] ?? [],
         sharesByFolderId,
         sharesByFileId,
       };
     },
 
+    /**
+     * Saves a link's settings. A link that stops being upload only gets a new
+     * address in the same write: people who could only send files must never
+     * see the folder through the address they already have.
+     */
     async updateShare({
       actorUserId,
       actorRole,
       shareId,
       expiresAt,
       downloadDisabled,
+      access,
+      baseUrl,
       ...uploadSettings
     }: FilesActor &
       UploadLinkSettings & {
         shareId: string;
         expiresAt: Date;
         downloadDisabled: boolean;
+        access?: ShareAccess;
+        baseUrl?: string;
       }) {
       if (expiresAt.getTime() <= now().getTime()) {
         throw new ShareError(
@@ -1207,12 +1238,49 @@ export const createSharingService = ({
         shareId,
       });
 
-      return (await resolveRepo()).updateShare({
+      const columns = toUploadColumns(uploadSettings);
+      const repository = await resolveRepo();
+      if (access === undefined || access === share.access) {
+        return {
+          share: await repository.updateShare({
+            id: share.id,
+            expiresAt,
+            downloadDisabled,
+            ...columns,
+          }),
+        };
+      }
+
+      assertUploadTarget(access, share.targetType);
+      const { base } = await resolveSecretAndBaseUrl(baseUrl);
+      const issued =
+        share.access === "upload" ? await issueTokenPair(base) : null;
+      const updated = await repository.updateShare({
         id: share.id,
+        // The address was chosen for the access read above.
+        whileAccess: share.access,
         expiresAt,
         downloadDisabled,
-        ...toUploadColumns(uploadSettings),
+        access,
+        tokenLookupKey: issued?.tokenLookupKey,
+        tokenHash: issued?.tokenHash,
+        ...columns,
+        senderName:
+          columns.senderName ??
+          (share.senderName === "required"
+            ? "required"
+            : defaultSenderName(access)),
       });
+      if (issued) {
+        // Nobody could see the files until now, so they had no previews made.
+        void schedulePreviewsForFolder(share, access).catch((err: unknown) => {
+          console.error(
+            "[sharing] Failed to schedule preview generation.",
+            err,
+          );
+        });
+      }
+      return { share: updated, shareUrl: issued?.shareUrl };
     },
 
     async updateSharePassword({
@@ -1368,7 +1436,7 @@ export const createSharingService = ({
       };
     },
 
-    /** The live, unlocked upload link and the folder a visitor's file goes to. */
+    /** The live, unlocked link that takes files, and the folder a visitor's file goes to. */
     async resolveUploadTarget({
       token,
       shareAccessCookieValue,
@@ -1383,7 +1451,7 @@ export const createSharingService = ({
         shareAccessCookieValue,
         allowUpload: true,
       });
-      if (resolved.share.access !== "upload")
+      if (resolved.share.access === "view")
         throw new ShareError("SHARE_ACCESS_DENIED");
       if (!resolved.access.isUnlocked)
         throw new ShareError("SHARE_PASSWORD_REQUIRED");
@@ -1429,13 +1497,15 @@ export const createSharingService = ({
       const { rootFolder, currentFolder } = context.listing;
       const { access } = context;
       const filesRepo = await resolveFilesRepo();
-      const { breadcrumbs, trail } = buildPublicBreadcrumbs(
+      const breadcrumbs = buildPublicBreadcrumbs(
         rootFolder,
         currentFolder,
         folderMap,
         token,
       );
 
+      // An item still being saved is listed too; opening it waits until it is
+      // done. One busy file must not close the whole folder to visitors.
       const [childFolders, files] = access.isUnlocked
         ? await Promise.all([
             filesRepo
@@ -1450,22 +1520,6 @@ export const createSharingService = ({
             ),
           ])
         : [[], []];
-      if (access.isUnlocked) {
-        const [folderStates, fileStates] = await Promise.all([
-          getStorageMutationStateMap("folder", [
-            ...trail.map((folder) => folder.id),
-            ...childFolders.map((folder) => folder.id),
-          ]),
-          getStorageMutationStateMap(
-            "file",
-            files.map((file) => file.id),
-          ),
-        ]);
-        const state =
-          [...folderStates.values(), ...fileStates.values()][0] ?? null;
-        if (state) throw new StorageEntityUnavailableError(state);
-      }
-
       return {
         kind: "folder",
         share: context.share,

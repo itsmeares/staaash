@@ -160,7 +160,9 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
       childFolderIds: [],
       fileIds: [alpha.id],
     });
-    expect(lookup.currentFolderShare?.id).toBe(folderShare.id);
+    expect(lookup.currentFolderShares.map(({ id }) => id)).toEqual([
+      folderShare.id,
+    ]);
     expect(Object.keys(lookup.sharesByFileId)).toEqual([alpha.id]);
     expect(Object.keys(lookup.sharesByFolderId)).toEqual([deep.id]);
     const unrelatedIds = Array.from(
@@ -185,7 +187,7 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
     expect(new Set(Object.keys(largeLookup.sharesByFileId))).toEqual(
       new Set([alpha.id, foreign.id]),
     );
-    expect(largeLookup.sharesByFileId[foreign.id].target.name).toBe(
+    expect(largeLookup.sharesByFileId[foreign.id][0].target.name).toBe(
       "Unavailable file",
     );
     expect(Object.keys(largeLookup.sharesByFolderId)).toEqual([deep.id]);

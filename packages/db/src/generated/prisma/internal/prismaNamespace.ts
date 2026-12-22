@@ -3149,6 +3149,7 @@ export const ShareLinkScalarFieldEnum = {
   passwordHash: 'passwordHash',
   downloadDisabled: 'downloadDisabled',
   access: 'access',
+  label: 'label',
   uploadTitle: 'uploadTitle',
   uploadNote: 'uploadNote',
   senderName: 'senderName',

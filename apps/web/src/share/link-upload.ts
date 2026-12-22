@@ -77,11 +77,12 @@ export const prepareLinkUpload = (
   token: string,
   senderName: string,
   paths: string[],
+  folderId?: string,
 ) =>
   postJson<{
     folderId: string;
     folders: Array<{ path: string; folderId: string }>;
-  }>(`${uploadsPath(token)}/prepare`, { senderName, paths });
+  }>(`${uploadsPath(token)}/prepare`, { senderName, paths, folderId });
 
 type Send = {
   file: File;

@@ -9,51 +9,61 @@ A share link lets someone open a file or folder without an account. You choose h
 
 1. Find the file or folder in your drive.
 2. Open its menu and choose **Share**.
-3. Press **Create link**, then **Copy link**. Send it to the person.
+3. Press **Create link**. For a folder, pick what people can do instead.
+4. Press **Copy link** and send it to the person.
 
 Anyone with the link can open it, unless you set a password. Treat the link like a key.
 
+## Choose what people can do
+
+A file link shows the file. A folder link does one of three things:
+
+- **View.** People see what is in the folder and the folders inside it. They cannot see anything outside it.
+- **View and upload.** People see the folder and add files to the folder they have open. Coming in v2.3.0.
+- **Upload only.** People send files and never see what is in the folder.
+
+Nobody needs an account. Visitors can never rename, replace or delete anything.
+
+You can change this later in the share window, and the address stays the same. Only a link that stops being **Upload only** gets a new address, and the old one stops working. That way, people who could only send files never see the folder. The window tells you before it does this.
+
+## Make more than one link
+
+A file or folder can have as many links as you want, each with its own settings. Give your family a link to look, and the builder one to add files. Open the share window and press **Add link**. Turning one off leaves the others working. Coming in v2.3.0.
+
+Give each link a **Name** to tell them apart. Visitors never see it.
+
 ## Choose how it works
 
-In the share window you can set:
+Open a link in the share window to set:
 
-- **Expires.** When the link stops working. A new link lasts 30 days. Pick a preset or choose a date and time.
+- **Open until.** When the link stops working. A new link lasts 30 days. Pick a preset or choose a date and time.
 - **Password.** Turn it on and type a password. People must type it to open the link.
 - **Allow downloads.** Turn it off to hide the download buttons. Photos, videos, music, PDFs and text still open in the browser, so people can save them from there. It is not copy protection. 3D models and G-code then show only their picture, since the 3D view needs the whole file.
 
-## Share a folder
+## Collect files
 
-People who open a folder link can browse the folder and the folders inside it. They cannot see anything outside it.
+Links with **View and upload** and **Upload only** have a few more settings:
 
-## Collect files with an upload-only link
-
-An upload-only link lets people send files to one of your folders. They do not need an account, and they never see what is in the folder.
-
-1. Open the folder's menu and choose **Share**.
-2. Pick **Upload only**, then press **Create link**.
-3. Copy the link and send it.
-
-In the share window you can also set:
-
-- **Ask for their name.** **Optional** by default. Each sender's files go into a folder with the name they type. Choose **Required** to make the name a must, or **Don't ask** to put every file straight into your folder.
+- **Ask for their name.** Each sender's files go into a folder with the name they type. **Upload only** starts with **Optional**, and **View and upload** with **No**, which puts every file straight into the folder.
 - **Size limit.** The most the link takes in total. Leave it empty for no limit. Files sent through the link also count toward your own storage limit.
-- **Title** and **Note.** The title replaces the folder name on the visitor's page and in link previews. Use the note to say what to send. The page never shows your name.
+- **Note on the page.** Use it to say what to send. The page never shows your name.
+- **Title on the page.** For **Upload only**. It replaces the folder name on the visitor's page and in link previews.
 
 Visitors can send files and whole folders. A file never replaces one already there: if the name is taken, the new file gets a free name, and a sent folder never merges into an existing one. Visitors can stop a file while it is sending, but cannot delete it afterwards.
 
-The share window and **Shared** show how many files arrived and when the last one came. To switch a folder link between **View** and **Upload only**, pick the other mode. Staaash makes a new link, and the old one stops working.
+The share window and **Shared** show how many files arrived.
 
 ## See and manage your links
 
-Open **Shared** in the sidebar. It lists your links, with turned-off and expired ones folded below. Open a link's menu and choose **Manage link** to open its share window, where you can change the expiry or turn it off. A turned-off or expired link offers **Share again** or **Delete**. The **Manage** button next to **Share links** in **Settings → Storage** opens the same list.
+Open **Shared** in the sidebar. It lists your links, what people can do with each and when the last file came in, with turned-off and expired links folded below. Open a link's menu and choose **Manage link** to change it or turn it off. A turned-off or expired link offers **Share again** or **Delete**. The **Manage** button next to **Share links** in **Settings → Storage** opens the same list.
 
 ## Turn a link off
 
-Open the share window, from the file's **Share** or from **Manage link** in **Shared**, and press **Turn off link**. Staaash asks "Turn off this link?". After you confirm, anyone who has the link can no longer open it. Your files stay where they are.
+Open the link in the share window and press **Turn off**. Staaash asks "Turn off this link?". After you confirm, anyone who has the link can no longer open it. Your files stay where they are.
 
 ## What visitors see
 
-A visitor sees a simple page with the file or folder. In a folder, photos and videos show as a gallery, and other files as a list below it. Word, Excel, PowerPoint and OpenDocument files open read-only in the office editor, unless downloads are turned off. Coming in v2.3.0. If a link expired or was turned off, the visitor sees a message saying so.
+A shared folder looks like the drive, as a grid or a list. Files open on top of it, and Back closes them. Word, Excel, PowerPoint and OpenDocument files open read-only in the office editor, unless downloads are turned off. Coming in v2.3.0. If a link expired or was turned off, the visitor sees a message saying so.
 
 ## Links that use your domain name
 

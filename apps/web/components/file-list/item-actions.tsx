@@ -103,7 +103,7 @@ export function buildItemActions({
         {
           hidden: !handlers.share || bulk,
           icon: <Link2 className={icon} />,
-          label: handlers.share?.manage ? "Manage link" : "Share",
+          label: handlers.share?.manage ? "Manage links" : "Share",
           quick: "Share",
           onSelect: handlers.share?.run,
         },

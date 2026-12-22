@@ -1530,6 +1530,44 @@ describe("database-free sample drive", () => {
         .total,
     ).toBeGreaterThan(50);
   });
+  it("opens a locked upload link and takes files into the open folder", async () => {
+    const client = browser();
+    const created = await client.post("/api/shares", {
+      mode: "add",
+      targetType: "folder",
+      folderId: "owner-documents",
+      access: "upload",
+      password: "drop-box",
+    });
+    const { share } = (await created.json()) as {
+      share: { id: string; shareUrl: string };
+    };
+    const before = new URL(share.shareUrl).pathname;
+    expect(
+      (await client.post(`${before}/unlock`, { password: "drop-box" })).status,
+    ).toBe(200);
+    expect(await client.read(`${before}/view`)).toMatchObject({
+      resolution: { kind: "upload" },
+    });
+
+    const changed = await client.post(`/api/shares/${share.id}/update`, {
+      expiresAt: "2036-10-29T12:00:00.000Z",
+      downloadDisabled: false,
+      access: "view_upload",
+    });
+    const { share: moved } = (await changed.json()) as {
+      share: { shareUrl: string };
+    };
+    const after = new URL(moved.shareUrl).pathname;
+    expect(after).not.toBe(before);
+    expect(await client.read(`${before}/view`)).toMatchObject({
+      kind: "error",
+    });
+    await client.post(`${after}/unlock`, { password: "drop-box" });
+    expect(await client.read(`${after}/view`)).toMatchObject({
+      resolution: { kind: "folder", share: { upload: { senderName: "off" } } },
+    });
+  });
   it("shows password and missing-item states on nested shares", async () => {
     const client = browser();
     await client.scenario("signed-out");
@@ -1538,16 +1576,21 @@ describe("database-free sample drive", () => {
     });
     expect(
       await client.read("/s/owner-locked-folder/view/files/owner-photo-1"),
-    ).toEqual({ kind: "locked" });
+    ).toMatchObject({ kind: "share", resolution: { kind: "locked" } });
     await client.post("/s/owner-locked-folder/unlock", {
       password: "preview-password",
     });
     expect(
       await client.read("/s/owner-locked-folder/view/files/owner-photo-1"),
     ).toMatchObject({
-      kind: "file",
-      file: { id: "owner-photo-1" },
-      nativeInline: true,
+      resolution: {
+        kind: "folder",
+        listing: {
+          files: expect.arrayContaining([
+            expect.objectContaining({ id: "owner-photo-1", inline: true }),
+          ]),
+        },
+      },
     });
     expect(
       await client.read("/s/owner-folder/view/files/missing-file"),

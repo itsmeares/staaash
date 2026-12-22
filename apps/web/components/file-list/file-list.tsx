@@ -260,17 +260,16 @@ export function ItemPreview({
   );
 }
 
-const PRIVATE_THUMBNAIL_PREFIX = "/api/files/files/";
+const RETRIED_THUMBNAILS = /^\/(?:api\/files\/files|s)\//;
 const THUMBNAIL_RETRY_DELAYS_MS = [3_000, 10_000, 30_000];
 
 /**
  * How long a tile waits before asking again for a thumbnail that was not
- * ready, or null to keep the icon. A private miss queues the thumbnail, so
- * asking back shows it without a reload; share pages never queue, so they
- * never ask again.
+ * ready, or null to keep the icon. A miss queues the thumbnail, in the drive
+ * and on a share page, so asking back shows it without a reload.
  */
 const thumbnailRetryDelay = (url: string, failures: number) =>
-  url.startsWith(PRIVATE_THUMBNAIL_PREFIX)
+  RETRIED_THUMBNAILS.test(url)
     ? (THUMBNAIL_RETRY_DELAYS_MS[failures - 1] ?? null)
     : null;
 

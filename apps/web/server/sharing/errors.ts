@@ -1,5 +1,6 @@
 export type ShareErrorCode =
   | "SHARE_ACCESS_DENIED"
+  | "SHARE_CHANGED"
   | "SHARE_DOWNLOAD_DISABLED"
   | "SHARE_EXPIRED"
   | "SHARE_INVALID"
@@ -12,6 +13,7 @@ export type ShareErrorCode =
 
 const shareErrorMessages: Record<ShareErrorCode, string> = {
   SHARE_ACCESS_DENIED: "That shared item is not available from this location.",
+  SHARE_CHANGED: "This link was just changed. Reload the page and try again.",
   SHARE_DOWNLOAD_DISABLED: "Downloads are disabled for this shared link.",
   SHARE_EXPIRED: "That shared link has expired.",
   SHARE_INVALID: "That shared link is not valid.",
@@ -26,6 +28,7 @@ const shareErrorMessages: Record<ShareErrorCode, string> = {
 
 const shareErrorStatuses: Record<ShareErrorCode, number> = {
   SHARE_ACCESS_DENIED: 403,
+  SHARE_CHANGED: 409,
   SHARE_DOWNLOAD_DISABLED: 403,
   SHARE_EXPIRED: 410,
   SHARE_INVALID: 404,
