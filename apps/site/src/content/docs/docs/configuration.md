@@ -71,9 +71,18 @@ Staaash runs as root by default, so root owns every file in your `library` folde
    STAAASH_USER=1000:1000
    ```
 
-5. Start Staaash: `docker compose up -d`.
+5. Start Staaash: `docker compose up -d`. Do not use `docker compose restart` here. It ignores changes in `.env`.
+6. Check which user Staaash runs as:
 
-Leave the `postgres` folder alone. The database runs as its own user.
+   ```console
+   docker compose exec staaash id
+   ```
+
+   The numbers should be yours, such as `uid=1000`. The name next to them can be different.
+
+If it says `uid=0(root)`, look at your `docker-compose.yml`. Files from before v2.2.0 have no `user:` lines and ignore `STAAASH_USER`. Replace yours with the one from the [newest release](https://github.com/itsmeares/staaash/releases), as in [Updating](/docs/updating/), then do steps 2 to 6 again.
+
+Leave the `postgres` folder alone. The database runs as its own user, so it is normal that you do not own that folder.
 
 If you skip step 3, Staaash keeps your files and stops writing. The **Files volume** row on the admin Overview and the worker log show the error, which user Staaash runs as, and the `chown` command that fixes the owner. Put your files folder in place of `<your UPLOAD_LOCATION folder>`, run it, then `docker compose restart`.
 
