@@ -114,13 +114,19 @@
   content: "";
   position: absolute;
   top: 1rem;
-  bottom: 4rem;
+  bottom: 5rem;
   left: calc(1.5rem + 9px);
   width: 4px;
   background: repeating-linear-gradient(
     color-mix(in oklab, var(--primary) 40%, transparent) 0 4px,
     transparent 0 8px
   );
+}
+
+@media (width >= 48rem) {
+  .roadmap::before {
+    left: calc(1.5rem + 241px);
+  }
 }
 
 /* Get Staaash: on hover a band of pixels sweeps across in steps, like the
