@@ -7,9 +7,9 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    // Only the home page and the guides answer in Markdown, so only they run
-    // the worker.
-    "run_worker_first": ["/", "/docs", "/docs/*"],
+    // The home page and the guides also answer in Markdown, and downloads look
+    // up the newest file, so only they run the worker.
+    "run_worker_first": ["/", "/docs", "/docs/*", "/download/*"],
   },
   "previews": {},
 }

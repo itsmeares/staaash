@@ -161,28 +161,68 @@
   }
 }
 
-/* One bronze bar slides to the picked feature instead of jumping. */
-.feature-tabs::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  left: var(--tab-x, 0);
-  top: var(--tab-y, 0);
-  width: 2px;
-  height: var(--tab-h, 0);
-  background: var(--primary);
-  transition:
-    top 0.32s var(--ease-expo-out),
-    left 0.32s var(--ease-expo-out),
-    height 0.32s var(--ease-expo-out);
+/* A feature: the hero's pixel field in a rounded frame, with the real screen
+   rising out of the bottom edge. The words sit on the calm end of the field. */
+.panel {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: oklch(0.155 0.004 70);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.panel .pixel-field {
+  mask-image: linear-gradient(transparent 12%, #000 58%);
+}
+
+.panel-copy {
+  padding: 2rem 1.25rem 2rem;
+}
+
+.panel-copy p {
+  margin-top: 0.625rem;
+  max-width: 34rem;
+  color: var(--muted-foreground);
+  font-size: 1.0625rem;
+  text-wrap: pretty;
+}
+
+.panel-shot,
+.panel-phone {
+  display: block;
+  flex-shrink: 0;
+  height: auto;
+  border-radius: 0.875rem 0.875rem 0 0;
+  box-shadow:
+    0 0 0 1px var(--input),
+    0 -10px 60px -10px oklch(0 0 0 / 0.7);
+}
+
+.panel-phone {
+  border-radius: 2.25rem 2.25rem 0 0;
+  box-shadow:
+    0 0 0 8px #0b0a09,
+    0 0 0 9px var(--input),
+    0 -10px 60px -10px oklch(0 0 0 / 0.7);
+}
+
+@media (width < 45rem) {
+  .panel-phone {
+    margin-bottom: -14rem;
+  }
+}
+
+@media (width >= 45rem) {
+  .panel-copy {
+    padding: 2.5rem 2.25rem 2.5rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   [data-sweep]:hover::after {
     animation: none;
-  }
-
-  .feature-tabs::before {
-    transition: none;
   }
 }

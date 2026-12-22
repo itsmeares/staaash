@@ -1,0 +1,120 @@
+---
+// Small pixel drawings in the drive mark's own colors, one letter per pixel.
+const drawings = {
+  drive: `
+...wwwwwwwwww...
+...gggggggggg...
+..gegegegegegg..
+..gggggggggggg..
+.eeeeeeeeeeeeee.
+.dddddddddddddd.
+.dddddddddddddd.
+.ddddddddLLLLdd.
+.ddddddddLLLLdd.
+.dddddddddddddd.
+.dddddddddddddd.
+..DDDDDDDDDDDD..`,
+  copies: `
+....cccc........
+...cbbbbcccccccc
+...cbbbbbbbbbbbc
+.bbbb.bbbbbbbbbc
+baaaab.......bbc
+baaaabbbbbbbb.bc
+bllllllllllab.bc
+blaaaaaaaaaab.bc
+blaaaaaaaaaab.bc
+blaaaaaaaaaab.cc
+blaaaaaaaaaab...
+bbbbbbbbbbbbb...
+.ccccccccccc....`,
+  globe: `
+.....LLLLL......
+...LLwLwLwLL....
+..LLwLLwLLwLL...
+..LwwwwwwwwwL...
+.LLwLLLwLLLwLL..
+.LLwLLLwLLLwLL..
+.wwwwwwwwwwwww..
+.LLwLLLwLLLwLL..
+.LLwLLLwLLLwLL..
+..LwwwwwwwwwL...
+..LLwLLwLLwLL...
+...LLwLwLwLL....
+.....LLLLL......`,
+  laptop: `
+..eeeeeeeeeeee..
+..edddddddddde..
+..eddaadddddde..
+..edaaaaaaadde..
+..edallllladde..
+..edaaaaaaadde..
+..edaaaaaaadde..
+..edddddddddde..
+..eeeeeeeeeeee..
+.gggggggggggggg.
+wwwwwwwwwwwwwwww
+.gggggggggggggg.`,
+  folder: `
+.bbbbbb.........
+baaaaaab........
+baaaaaaabbbbbbb.
+bccccccccccccccb
+blllllllllllllab
+blaaaaaaaaaaaaab
+blaaaaaaaaaaaaab
+blaabaaabaaabaab
+blaaaaaaaaaaaaab
+blbabababababaab
+babbbabbbabbbabb
+bbbbbbbbbbbbbbbb
+.cccccccccccccc.`,
+  crash: `
+...wwwwwwww.....
+...gggggggg.....
+..gegegegegg....
+..ggggggggg.lll.
+.eeeeeeeee.lll..
+.dddddddd.lll...
+.ddddddd.lll....
+.dLLLdd.lllllll.
+.dLLLdd....lla..
+.dddddddd.lla...
+.ddddddd.lla....
+.ddddddd.la.....
+..DDDDDD.a......`,
+  checked: `
+.wwwwwwwww......
+.wggggggggw.....
+.wggggggggww....
+.wgeeeeggggw....
+.wgggggggggw....
+.wgeeeeeeggw....
+.wggggggggLLLL..
+.wgeeeegLLLLLLLL
+.wggggggLLLLLLwL
+.wggggggLLLLLwLL
+.wggggggLwLLwLLL
+.wggggggLLwwLLLL
+..wwwwwwLLLLLLLL
+..........LLLL..`,
+};
+const colors: Record<string, string> = {
+  a: "#c79a62", b: "#8f6a3e", c: "#4a3823", l: "#e6c793",
+  d: "#3b4656", D: "#28313e", e: "#7f8a9c", g: "#858c9b", w: "#d3d7e0",
+  L: "#4a90ff",
+};
+type Props = { name: keyof typeof drawings; class?: string };
+const { name, class: size = "mx-auto h-[75px] w-20" } = Astro.props;
+const rows = drawings[name].trim().split("\n");
+---
+
+<svg viewBox="0 0 16 15" class={size} shape-rendering="crispEdges" aria-hidden="true">
+  {
+    rows.flatMap((row, y) =>
+      [...row].map((pixel, x) =>
+        colors[pixel] && <rect x={x} y={y + 15 - rows.length} width="1" height="1" fill={colors[pixel]} />,
+      ),
+    )
+  }
+</svg>

@@ -3,32 +3,36 @@ title: Staaash docs
 description: Guides for running Staaash, the self-hosted drive for your homelab.
 ---
 
-import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+import DocsCard from "../../../components/DocsCard.astro";
 
 Staaash is a drive that lives on your own computer. You put files in, and you get them back from any browser or from the desktop app. Nobody else holds your files. It is free and open source.
 
-<CardGrid>
-  <LinkCard
+<div class="docs-cards">
+  <DocsCard
+    icon="drive"
     title="Install it"
     description="Running with Docker in a few minutes."
     href="/docs/installation/"
   />
-  <LinkCard
+  <DocsCard
+    icon="copies"
     title="Keep a backup"
     description="Set this up on day one."
     href="/docs/backup-and-restore/"
   />
-  <LinkCard
+  <DocsCard
+    icon="globe"
     title="Reach it from outside"
     description="Tailscale, a tunnel or your own domain."
     href="/docs/remote-access/"
   />
-  <LinkCard
+  <DocsCard
+    icon="laptop"
     title="Get the desktop app"
     description="Keep folders on your computer in sync."
     href="/docs/desktop-app/"
   />
-</CardGrid>
+</div>
 
 Not sure yet? Read [Is Staaash right for you?](/docs/right-for-you/) or try the [demo](https://demo.staaash.org/).
 

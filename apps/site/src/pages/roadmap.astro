@@ -166,12 +166,14 @@ const stageOf = (point: (typeof checkpoints)[number]) => stages[point.tag ? "rel
     </ol>
 
     <section class="mx-auto mt-6 mb-28 w-full max-w-[760px] px-6 md:mb-36">
-      <div class="flex flex-col items-start gap-5 rounded-xl border border-border p-6 sm:flex-row sm:items-center sm:justify-between md:p-8">
-        <div>
-          <h2 class="font-heading text-xl font-bold text-foreground">Missing something?</h2>
-          <p class="mt-1 text-[15px] text-muted-foreground">Ideas and votes go in GitHub Discussions.</p>
+      <div class="panel">
+        <div class="flex flex-col items-start gap-5 p-6 sm:flex-row sm:items-center sm:justify-between md:p-9">
+          <div>
+            <h2 class="font-heading text-2xl font-bold tracking-[-0.02em] text-foreground">Missing something?</h2>
+            <p class="mt-1 text-[15px] text-muted-foreground">Ideas and votes go in GitHub Discussions.</p>
+          </div>
+          <a href={links.discussions} class={buttonVariants({ variant: "inverse", size: "lg" })}>Open Discussions</a>
         </div>
-        <a href={links.discussions} class={buttonVariants({ variant: "inverse", size: "lg" })}>Open Discussions</a>
       </div>
     </section>
   </main>
