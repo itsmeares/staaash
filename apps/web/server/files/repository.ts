@@ -233,12 +233,9 @@ const updateFolderRow = async (
   id: string,
   data: Updateable<Database["Folder"]>,
 ) => {
-  await db
-    .updateTable("Folder")
-    .set(data)
-    .where("id", "=", id)
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  // PostgreSQL refuses an update that sets nothing.
+  if (Object.keys(data).length > 0)
+    await db.updateTable("Folder").set(data).where("id", "=", id).execute();
   return readFolder(db, id);
 };
 
