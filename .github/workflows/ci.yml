@@ -62,8 +62,6 @@ jobs:
           cache: true
       - name: Check test-stack isolation
         run: node --test scripts/ci/isolation.test.mjs
-      - name: Generate Prisma client
-        run: vp run db:generate
       - name: Check formatting
         run: vp run format:check
       - name: Lint
@@ -107,8 +105,6 @@ jobs:
         with:
           node-version: 24.22.1
           cache: true
-      - name: Generate Prisma client
-        run: vp run db:generate
       - name: Build shared packages
         run: vp run build:deps
       - name: Install preview browser
@@ -155,8 +151,6 @@ jobs:
         with:
           node-version: 24.22.1
           cache: true
-      - name: Generate Prisma client
-        run: vp run db:generate
       - name: Build shared packages
         run: vp run build:deps
       - name: PostgreSQL integration tests

@@ -6,20 +6,20 @@ import { afterAll, expect, inject, it } from "vite-plus/test";
 
 import { getSharesPage } from "./page";
 
-const globalForPrisma = globalThis as typeof globalThis & {
+const globalForDatabase = globalThis as typeof globalThis & {
   __staaashDatabase?: {
     uploadPool: { end(): Promise<void> };
-    prisma: { $disconnect(): Promise<void> };
+    db: { destroy(): Promise<void> };
     storageDb: { destroy(): Promise<void> };
   };
 };
 
 const resetPools = async () => {
-  if (!globalForPrisma.__staaashDatabase) return;
-  await globalForPrisma.__staaashDatabase.storageDb.destroy();
-  await globalForPrisma.__staaashDatabase.uploadPool.end();
-  await globalForPrisma.__staaashDatabase.prisma.$disconnect();
-  delete globalForPrisma.__staaashDatabase;
+  if (!globalForDatabase.__staaashDatabase) return;
+  await globalForDatabase.__staaashDatabase.storageDb.destroy();
+  await globalForDatabase.__staaashDatabase.uploadPool.end();
+  await globalForDatabase.__staaashDatabase.db.destroy();
+  delete globalForDatabase.__staaashDatabase;
 };
 
 const setDatabaseTimezone = async (timezone: string) => {

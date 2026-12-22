@@ -1,5 +1,5 @@
 // Builds Staaash-Server-<version>-win-x64.exe from a built checkout:
-// pnpm install, pnpm db:generate, and pnpm build must have run first.
+// pnpm install and pnpm build must have run first.
 // Needs makensis and, off Windows, unzip.
 import { execFileSync, execSync } from "node:child_process";
 import { createHash } from "node:crypto";

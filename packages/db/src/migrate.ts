@@ -96,11 +96,16 @@ const readHistory = async (client: Client) => {
   return history.rows;
 };
 
-// The same Node and settings that are running now, in the container or on Windows.
-const settleCommand = (name: string) =>
-  [process.execPath, ...process.execArgv, process.argv[1]]
+// The same Node and settings that are running now, in the container or on
+// Windows. PowerShell runs a quoted path only after an &.
+const howToSettle = (name: string) => {
+  const command = [process.execPath, ...process.execArgv, process.argv[1]]
     .map((part) => `"${part}"`)
-    .join(" ") + ` --rolled-back ${name}`;
+    .join(" ");
+  return process.platform === "win32"
+    ? `in an administrator PowerShell and start again:\n& ${command} --rolled-back ${name}`
+    : `where the web server runs and start again:\n${command} --rolled-back ${name}`;
+};
 
 const assertNoneFailed = (history: Applied[]) => {
   const failed = history.find((row) => !row.finished);
@@ -108,7 +113,7 @@ const assertNoneFailed = (history: Applied[]) => {
   throw new MigrationError(
     `An earlier version stopped in the middle of the database update ${failed.name}, so Staaash cannot tell if it was saved.${
       failed.logs ? `\n${failed.logs.trim()}\n` : " "
-    }Restore the backup from before that update. If you know that nothing of it was saved, run this where the web server runs and start again:\n${settleCommand(failed.name)}`,
+    }Restore the backup from before that update. If you know that nothing of it was saved, run this ${howToSettle(failed.name)}`,
   );
 };
 

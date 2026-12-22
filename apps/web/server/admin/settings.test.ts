@@ -354,14 +354,20 @@ describe("admin settings validation", () => {
 });
 
 describe("admin settings defaults", () => {
-  it("resets to the column defaults in schema.prisma", () => {
+  it("resets to the column defaults", () => {
     const schema = readFileSync(
-      path.resolve(__dirname, "../../../../packages/db/prisma/schema.prisma"),
+      path.resolve(__dirname, "../../../../packages/db/schema.sql"),
       "utf8",
     );
-    const model = schema.match(/model SystemSettings \{([^}]*)\}/)![1]!;
+    const table = schema.match(
+      /CREATE TABLE public\."SystemSettings" \(([\s\S]*?)\n\);/,
+    )![1]!;
     const columns = Object.fromEntries(
-      [...model.matchAll(/^\s*(\w+)\s+\w+\??.*?(?:@default\((.*?)\))?\s*$/gm)]
+      [
+        ...table.matchAll(
+          /^ +"?(\w+)"? .*?(?: DEFAULT (.*?))?(?: NOT NULL)?,$/gm,
+        ),
+      ]
         .filter(([, name]) => name! in SETTINGS_DEFAULTS)
         .map(([, name, value]) => [
           name,
@@ -369,9 +375,9 @@ describe("admin settings defaults", () => {
             ? null
             : value === "true" || value === "false"
               ? value === "true"
-              : value.startsWith("[")
-                ? JSON.parse(value)
-                : value.replace(/^"|"$/g, ""),
+              : value.startsWith("ARRAY[")
+                ? [...value.matchAll(/'(.*?)'/g)].map(([, item]) => item)
+                : value.replace(/^'(.*)'::\w+$/, "$1"),
         ]),
     );
     expect(Object.keys(columns).sort()).toEqual(

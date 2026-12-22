@@ -169,7 +169,18 @@ it("ships no file that ends its transaction halfway", () => {
 it("stops at a file an older version left unfinished, until the owner decides", async () => {
   await runMigrations(databaseUrl, [one]);
   await failedPrismaRow("2_two");
-  await expect(runMigrations(databaseUrl, [one, two])).rejects.toThrow("2_two");
+  await expect(runMigrations(databaseUrl, [one, two])).rejects.toThrow(
+    `\n"${process.execPath}"`,
+  );
+  const { platform } = process;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    await expect(runMigrations(databaseUrl, [one, two])).rejects.toThrow(
+      `PowerShell and start again:\n& "${process.execPath}"`,
+    );
+  } finally {
+    Object.defineProperty(process, "platform", { value: platform });
+  }
   expect(await tables()).toEqual(["one"]);
 
   await expect(

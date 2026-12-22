@@ -1,7 +1,7 @@
 import type { FileTextSource } from "@staaash/config/text";
 
 import { getDb, sql } from "./client";
-import type { FileTextStatus } from "./generated/prisma/client";
+import type { FileTextStatus } from "./generated/database";
 import { FILE_TEXT_READ_JOB_KIND, ensureBackgroundJobScheduled } from "./jobs";
 
 export const FILE_TEXT_CHANGED_CHANNEL = "staaash_file_text_changed";

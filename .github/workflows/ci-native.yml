@@ -72,8 +72,6 @@ jobs:
           path: /tmp
       - name: Load test image
         run: zstd -dc /tmp/staaash-test-image.tar.zst | docker load
-      - name: Generate Prisma client
-        run: vp run db:generate
       - name: Install browser
         if: matrix.suite == 'browser'
         run: vp exec --filter web playwright install --with-deps --only-shell chromium

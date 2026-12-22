@@ -56,8 +56,6 @@ jobs:
         with:
           node-version: 24.22.1
           cache: true
-      - name: Generate Prisma client
-        run: vp run db:generate
       - name: Build the demo
         # Set here, not left to the build's default, so an older release tag
         # still builds for this address.

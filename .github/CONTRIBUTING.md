@@ -56,11 +56,10 @@ Do not have an agent open a pull request, write public replies, or answer mainta
    If you already have PostgreSQL running another way, update `DATABASE_URL` in `.env.local`.
 
 3. Run `pnpm i`.
-4. Run `pnpm db:generate`.
-5. Run `pnpm db:push`.
-6. Start the web app with `pnpm web:dev`. It serves the app on port 3000 and
+4. Run `pnpm db:migrate`. It makes the tables, or updates them after a pull.
+5. Start the web app with `pnpm web:dev`. It serves the app on port 3000 and
    the API on port 3001 (`STAAASH_API_PORT`), and reloads both on change.
-7. Start the worker with `pnpm worker:dev`.
+6. Start the worker with `pnpm worker:dev`.
 
 For frontend visual work, run `pnpm i` and `pnpm web:ui`, then open `/__ui`
 on port 3002. This preview needs no environment file, PostgreSQL, Docker, or

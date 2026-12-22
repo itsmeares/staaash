@@ -14,7 +14,7 @@ import {
 import { useActionState, useState, type ReactNode } from "react";
 
 import { OCR_LANGUAGES, automaticOcrMode } from "@staaash/config/ocr";
-import type { SystemSettings } from "@staaash/db/client";
+import type { Database, Selectable } from "@staaash/db/client";
 
 import { confirmAction } from "@/components/confirm-dialog";
 import { formatAdminDateTime } from "@/src/workspace/admin/admin-format";
@@ -186,7 +186,9 @@ export function SettingsForm({
   textReading,
   section,
 }: {
-  settings: Plain<SystemSettings> & { instanceName: string };
+  settings: Plain<Selectable<Database["SystemSettings"]>> & {
+    instanceName: string;
+  };
   updateState: UpdateState;
   textReading: TextReading;
   section?: string | null;

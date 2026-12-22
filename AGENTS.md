@@ -21,7 +21,8 @@ database and one local storage volume.
   within a major version they only gain routes and fields.
 - `apps/worker` contains background jobs: cleanup, trash retention, media
   derivatives, zip archives, and restore reconciliation.
-- `packages/db` contains the Prisma schema, migrations, and client.
+- `packages/db` contains the migrations, the schema they add up to
+  (`schema.sql`), the table types, and the query code.
 - `packages/ui` contains the shared components, design tokens, styles, and
   fonts used by the web app and the desktop app.
 - `packages/config` contains runtime paths, upload staging, and version code
@@ -98,8 +99,8 @@ future needs.
    cleanup, swallow an ambiguous outcome, or drop a safety check, warning, or
    backup to make the code smaller.
 3. **Do not wipe the shared database.** Every checkout's `.env.local` points at
-   the same `staaash` database by default. `pnpm app:reset-local-data` runs
-   `prisma db push --force-reset`, and `pnpm db:push` changes the schema under
+   the same `staaash` database by default. `pnpm app:reset-local-data`
+   deletes everything in it, and `pnpm db:migrate` changes the schema under
    every other worktree. Point them at a demo database instead, or ask first.
    `test:postgres` and `pnpm web:e2e` are safe because they create their own
    `staaash_test_*` database.
