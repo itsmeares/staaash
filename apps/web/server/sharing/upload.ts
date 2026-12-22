@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 
 import { buildSafeRenamedFileName } from "@staaash/config/file-names";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { StorageMutationConflictError } from "@staaash/db/storage-mutations";
 
 import { FilesError } from "@/server/files/errors";
@@ -48,10 +48,11 @@ const cleanSenderName = (value: string | null | undefined) =>
     .trim() || null;
 
 const ownerActor = async (share: StoredShareLink): Promise<FilesActor> => {
-  const { isOwner, isAdmin } = await getPrisma().user.findUniqueOrThrow({
-    where: { id: share.createdByUserId },
-    select: { isOwner: true, isAdmin: true },
-  });
+  const { isOwner, isAdmin } = await getDb()
+    .selectFrom("User")
+    .select(["isOwner", "isAdmin"])
+    .where("id", "=", share.createdByUserId)
+    .executeTakeFirstOrThrow();
   return {
     actorUserId: share.createdByUserId,
     actorRole: isOwner ? "owner" : isAdmin ? "admin" : "member",
@@ -91,10 +92,11 @@ const createFolderAs = async (
   }
   // The same key's first try made it after this one looked: asking again
   // gets that folder back from the journal.
-  const madeBySameKey = await getPrisma().storageMutation.findUnique({
-    where: { idempotencyKey },
-    select: { id: true },
-  });
+  const madeBySameKey = await getDb()
+    .selectFrom("StorageMutation")
+    .select("id")
+    .where("idempotencyKey", "=", idempotencyKey)
+    .executeTakeFirst();
   return madeBySameKey
     ? createFolderAs(actor, parentId, name, idempotencyKey)
     : false;
@@ -286,10 +288,13 @@ export const completeVisitorUpload = async ({
   ...link
 }: LinkAccess & { id: string; body: unknown }) => {
   const { share } = await sharingService.resolveUploadTarget(link);
-  const sent = await getPrisma().uploadSession.findFirst({
-    where: { id, ownerUserId: share.createdByUserId, shareLinkId: share.id },
-    select: { originalName: true, folderId: true },
-  });
+  const sent = await getDb()
+    .selectFrom("UploadSession")
+    .select(["originalName", "folderId"])
+    .where("id", "=", id)
+    .where("ownerUserId", "=", share.createdByUserId)
+    .where("shareLinkId", "=", share.id)
+    .executeTakeFirst();
   if (!sent) throw new ShareError("SHARE_NOT_FOUND");
   // The owner may have moved the folder out of the link since the upload began.
   await sharingService.resolveUploadTarget({

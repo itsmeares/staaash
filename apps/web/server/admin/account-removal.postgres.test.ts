@@ -3,7 +3,7 @@ import { access, mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { accountDeleteDedupeKey } from "@staaash/db/account-deletion";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, getPrisma } from "@staaash/db/client";
 import {
   calculateTreeManifestDigest,
   claimAndExecuteStorageMutation,
@@ -330,9 +330,11 @@ it("finishes from where it stopped after a crash between bytes and rows", async 
   await person.upload("a.txt", "a");
   const file = await fileNamed(person.user.id, "a.txt");
   await turnOffAndDelete(person.user);
-  const crash = vi
-    .spyOn(db.user, "delete")
-    .mockRejectedValueOnce(new Error("Worker stopped."));
+  const deleteFrom = getDb().deleteFrom.bind(getDb());
+  const crash = vi.spyOn(getDb(), "deleteFrom").mockImplementation((table) => {
+    if (table === "User") throw new Error("Worker stopped.");
+    return deleteFrom(table);
+  });
 
   const job = await db.backgroundJob.findFirstOrThrow({
     where: { dedupeKey: accountDeleteDedupeKey(person.user.id) },

@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
@@ -78,6 +78,7 @@ import {
   jsonBody,
   PreviewStatus,
 } from "@/server/http/schemas";
+import { findLockedIds } from "@/server/locked/service";
 import {
   createInlineContentResponse,
   createThumbnailResponse,
@@ -947,16 +948,19 @@ const ownVideoCopy = (actor: FilesActor, fileId: string, make: boolean) =>
 
 /** Only visible files this user may read can be served or derived. */
 const findOwnFile = async (actor: FilesActor, fileId: string) => {
-  const file = await getPrisma().file.findFirst({
-    where: { id: fileId, deletedAt: null },
-    select: {
-      ownerUserId: true,
-      mimeType: true,
-      originalName: true,
-      folderId: true,
-      folder: { select: { locked: true } },
-    },
-  });
+  const file = await getDb()
+    .selectFrom("File")
+    .leftJoin("Folder", "Folder.id", "File.folderId")
+    .select([
+      "File.ownerUserId",
+      "File.mimeType",
+      "File.originalName",
+      "File.folderId",
+      "Folder.locked",
+    ])
+    .where("File.id", "=", fileId)
+    .where("File.deletedAt", "is", null)
+    .executeTakeFirst();
   if (
     !file ||
     !canAccessPrivateNamespace({
@@ -966,7 +970,7 @@ const findOwnFile = async (actor: FilesActor, fileId: string) => {
   ) {
     throw new FilesError("FILE_NOT_FOUND");
   }
-  if (isLockedClosed(actor, { locked: file.folder?.locked ?? false })) {
+  if (isLockedClosed(actor, { locked: file.locked ?? false })) {
     throw new FilesError("LOCKED");
   }
   return file;
@@ -982,23 +986,7 @@ const hideLockedMoves = async (
     ...(operation.destinationFolderId ? [operation.destinationFolderId] : []),
     ...(operation.items ?? []).map((item) => item.id),
   ]);
-  const [files, folders] = await Promise.all([
-    getPrisma().file.findMany({
-      where: {
-        id: { in: ids },
-        OR: [{ folder: { locked: true } }, { trashEntry: { locked: true } }],
-      },
-      select: { id: true },
-    }),
-    getPrisma().folder.findMany({
-      where: {
-        id: { in: ids },
-        OR: [{ locked: true }, { trashEntry: { locked: true } }],
-      },
-      select: { id: true },
-    }),
-  ]);
-  const locked = new Set([...files, ...folders].map((item) => item.id));
+  const locked = new Set(await findLockedIds(session.user.id, ids));
   return operations.filter(
     (operation) =>
       !locked.has(operation.destinationFolderId ?? "") &&

@@ -1,5 +1,5 @@
 import { accountDeleteDedupeKey } from "@staaash/db/account-deletion";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { ACCOUNT_DELETE_JOB_KIND } from "@staaash/db/jobs";
 
 import type { AuthUser } from "@/server/auth/types";
@@ -19,16 +19,17 @@ export const findStuckDeletes = async (
   const deleting = users.filter((user) => user.deletingAt && !user.deleteStop);
   const stuck = new Map<string, string>();
   if (deleting.length === 0) return stuck;
-  const jobs = await getPrisma().backgroundJob.findMany({
-    where: {
-      kind: ACCOUNT_DELETE_JOB_KIND,
-      dedupeKey: {
-        in: deleting.map((user) => accountDeleteDedupeKey(user.id)),
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { dedupeKey: true, status: true, lastError: true },
-  });
+  const jobs = await getDb()
+    .selectFrom("BackgroundJob")
+    .select(["dedupeKey", "status", "lastError"])
+    .where("kind", "=", ACCOUNT_DELETE_JOB_KIND)
+    .where(
+      "dedupeKey",
+      "in",
+      deleting.map((user) => accountDeleteDedupeKey(user.id)),
+    )
+    .orderBy("createdAt", "desc")
+    .execute();
   for (const user of deleting) {
     const latest = jobs.find(
       (job) => job.dedupeKey === accountDeleteDedupeKey(user.id),
@@ -45,12 +46,19 @@ export const findStuckDeletes = async (
  * delete that stopped, and what a delete takes away. Counts only, never names.
  */
 export const getAccountRemovalView = async (user: AuthUser) => {
-  const prisma = getPrisma();
+  const db = getDb();
   const [shareLinks, versions, stuck] = await Promise.all([
-    prisma.shareLink.count({
-      where: { createdByUserId: user.id, revokedAt: null },
-    }),
-    prisma.fileVersion.count({ where: { ownerUserId: user.id } }),
+    db
+      .selectFrom("ShareLink")
+      .select((eb) => eb.fn.countAll().as("count"))
+      .where("createdByUserId", "=", user.id)
+      .where("revokedAt", "is", null)
+      .executeTakeFirstOrThrow(),
+    db
+      .selectFrom("FileVersion")
+      .select((eb) => eb.fn.countAll().as("count"))
+      .where("ownerUserId", "=", user.id)
+      .executeTakeFirstOrThrow(),
     findStuckDeletes([user]),
   ]);
   return {
@@ -59,7 +67,7 @@ export const getAccountRemovalView = async (user: AuthUser) => {
     deletingAt: user.deletingAt,
     stop: user.deleteStop,
     stuck: stuck.get(user.id) ?? null,
-    shareLinks,
-    versions,
+    shareLinks: Number(shareLinks.count),
+    versions: Number(versions.count),
   };
 };

@@ -1,68 +1,5 @@
-import { getPrisma } from "./client";
+import { getDb, sql } from "./client";
 import type { BackgroundJobRecord } from "./jobs";
-
-type UserRecord = {
-  id: string;
-  email: string;
-  storageId: string;
-  displayName: string | null;
-  isOwner: boolean;
-  isAdmin: boolean;
-  createdAt: Date;
-};
-
-type FileUsageGroup = {
-  ownerUserId: string;
-  _count: {
-    id: number;
-  };
-  _sum: {
-    sizeBytes: bigint | null;
-  };
-  _max: {
-    updatedAt: Date | null;
-  };
-};
-
-type FolderUsageGroup = {
-  ownerUserId: string;
-  _count: {
-    id: number;
-  };
-  _max: {
-    modifiedAt: Date | null;
-  };
-};
-
-type BackgroundJobKindRecord = {
-  kind: string;
-};
-
-type BackgroundJobStatusGroup = {
-  status: BackgroundJobRecord["status"];
-  _count: {
-    status: number;
-  };
-};
-
-type AdminClient = {
-  user: {
-    findMany(args: object): Promise<UserRecord[]>;
-  };
-  file: {
-    groupBy(args: object): Promise<FileUsageGroup[]>;
-  };
-  folder: {
-    groupBy(args: object): Promise<FolderUsageGroup[]>;
-  };
-  backgroundJob: {
-    count(args?: object): Promise<number>;
-    findMany(
-      args: object,
-    ): Promise<BackgroundJobRecord[] | BackgroundJobKindRecord[]>;
-    groupBy(args: object): Promise<BackgroundJobStatusGroup[]>;
-  };
-};
 
 export type AdminUserStorageRow = {
   userId: string;
@@ -128,95 +65,89 @@ const buildStorageActivityTimestamp = (
   return fileUpdatedAt ?? folderUpdatedAt ?? null;
 };
 
-export const getAdminStorageUsageSummary = async (
-  client?: AdminClient,
-): Promise<AdminStorageUsageSummary> => {
-  const activeClient = client ?? (getPrisma() as unknown as AdminClient);
+export const getAdminStorageUsageSummary =
+  async (): Promise<AdminStorageUsageSummary> => {
+    const db = getDb();
 
-  const [users, fileGroups, folderGroups] = await Promise.all([
-    activeClient.user.findMany({
-      orderBy: {
-        createdAt: "asc",
-      },
-      select: {
-        id: true,
-        email: true,
-        storageId: true,
-        displayName: true,
-        isOwner: true,
-        isAdmin: true,
-        createdAt: true,
-      },
-    }),
-    activeClient.file.groupBy({
-      by: ["ownerUserId"],
-      _count: {
-        id: true,
-      },
-      _sum: {
-        sizeBytes: true,
-      },
-      _max: {
-        updatedAt: true,
-      },
-    }),
-    activeClient.folder.groupBy({
-      by: ["ownerUserId"],
-      where: {
-        isFilesRoot: false,
-      },
-      _count: {
-        id: true,
-      },
-      _max: {
-        modifiedAt: true,
-      },
-    }),
-  ]);
+    const [users, fileGroups, folderGroups] = await Promise.all([
+      db
+        .selectFrom("User")
+        .select([
+          "id",
+          "email",
+          "storageId",
+          "displayName",
+          "isOwner",
+          "isAdmin",
+          "createdAt",
+        ])
+        .orderBy("createdAt")
+        .execute(),
+      db
+        .selectFrom("File")
+        .select((eb) => [
+          "ownerUserId",
+          eb.fn.countAll().as("files"),
+          sql<bigint>`sum("sizeBytes")::bigint`.as("bytes"),
+          eb.fn.max("updatedAt").as("lastUpdatedAt"),
+        ])
+        .groupBy("ownerUserId")
+        .execute(),
+      db
+        .selectFrom("Folder")
+        .select((eb) => [
+          "ownerUserId",
+          eb.fn.countAll().as("folders"),
+          eb.fn.max("modifiedAt").as("lastModifiedAt"),
+        ])
+        .where("isFilesRoot", "=", false)
+        .groupBy("ownerUserId")
+        .execute(),
+    ]);
 
-  const fileUsageByOwner = new Map(
-    fileGroups.map((group) => [group.ownerUserId, group] as const),
-  );
-  const folderUsageByOwner = new Map(
-    folderGroups.map((group) => [group.ownerUserId, group] as const),
-  );
+    const fileUsageByOwner = new Map(
+      fileGroups.map((group) => [group.ownerUserId, group] as const),
+    );
+    const folderUsageByOwner = new Map(
+      folderGroups.map((group) => [group.ownerUserId, group] as const),
+    );
 
-  const rows = users.map((user) => {
-    const fileUsage = fileUsageByOwner.get(user.id);
-    const folderUsage = folderUsageByOwner.get(user.id);
+    const rows = users.map((user) => {
+      const fileUsage = fileUsageByOwner.get(user.id);
+      const folderUsage = folderUsageByOwner.get(user.id);
+
+      return {
+        userId: user.id,
+        email: user.email,
+        storageId: user.storageId,
+        displayName: user.displayName,
+        isOwner: user.isOwner,
+        isAdmin: user.isAdmin,
+        createdAt: user.createdAt,
+        retainedFileCount: Number(fileUsage?.files ?? 0),
+        retainedFolderCount: Number(folderUsage?.folders ?? 0),
+        retainedBytes: fileUsage?.bytes ?? 0n,
+        lastContentActivityAt: buildStorageActivityTimestamp(
+          fileUsage?.lastUpdatedAt ?? null,
+          folderUsage?.lastModifiedAt ?? null,
+        ),
+      } satisfies AdminUserStorageRow;
+    });
 
     return {
-      userId: user.id,
-      email: user.email,
-      storageId: user.storageId,
-      displayName: user.displayName,
-      isOwner: user.isOwner,
-      isAdmin: user.isAdmin,
-      createdAt: user.createdAt,
-      retainedFileCount: fileUsage?._count.id ?? 0,
-      retainedFolderCount: folderUsage?._count.id ?? 0,
-      retainedBytes: fileUsage?._sum.sizeBytes ?? 0n,
-      lastContentActivityAt: buildStorageActivityTimestamp(
-        fileUsage?._max.updatedAt ?? null,
-        folderUsage?._max.modifiedAt ?? null,
+      totalUsers: rows.length,
+      retainedFileCount: rows.reduce(
+        (total, row) => total + row.retainedFileCount,
+        0,
       ),
-    } satisfies AdminUserStorageRow;
-  });
-
-  return {
-    totalUsers: rows.length,
-    retainedFileCount: rows.reduce(
-      (total, row) => total + row.retainedFileCount,
-      0,
-    ),
-    retainedFolderCount: rows.reduce(
-      (total, row) => total + row.retainedFolderCount,
-      0,
-    ),
-    retainedBytes: rows.reduce((total, row) => total + row.retainedBytes, 0n),
-    rows,
+      retainedFolderCount: rows.reduce(
+        (total, row) => total + row.retainedFolderCount,
+        0,
+      ),
+      retainedBytes: rows.reduce((total, row) => total + row.retainedBytes, 0n),
+      rows,
+    };
   };
-};
 
 const normalizeJobListLimit = (value: number | undefined) => {
   if (!value) {
@@ -234,68 +165,59 @@ const normalizeJobListPage = (value: number | null | undefined) => {
   return Math.max(value, 1);
 };
 
-const buildJobWhere = ({
+const selectJobs = ({
   status,
   kind,
-}: Pick<AdminBackgroundJobListFilters, "status" | "kind">) => ({
-  ...(Array.isArray(status)
-    ? status.length > 0
-      ? { status: { in: status } }
-      : {}
-    : status
-      ? { status }
-      : {}),
-  ...(kind ? { kind } : {}),
-});
+}: Pick<AdminBackgroundJobListFilters, "status" | "kind">) => {
+  const statuses = [status ?? []].flat();
+  let jobs = getDb().selectFrom("BackgroundJob");
+  if (statuses.length > 0) jobs = jobs.where("status", "in", statuses);
+  if (kind) jobs = jobs.where("kind", "=", kind);
+  return jobs;
+};
 
 export const listAdminBackgroundJobs = async (
   filters: AdminBackgroundJobListFilters = {},
-  client?: AdminClient,
 ): Promise<AdminBackgroundJobListResult> => {
-  const activeClient = client ?? (getPrisma() as unknown as AdminClient);
+  const db = getDb();
   const limit = normalizeJobListLimit(filters.limit);
   const requestedPage = normalizeJobListPage(filters.page);
-  const where = buildJobWhere(filters);
 
-  const [kindRows, statusGroups, totalCount, statusTotal] = await Promise.all([
-    activeClient.backgroundJob.findMany({
-      select: {
-        kind: true,
-      },
-      distinct: ["kind"],
-      orderBy: {
-        kind: "asc",
-      },
-    }) as Promise<BackgroundJobKindRecord[]>,
-    activeClient.backgroundJob.groupBy({
-      by: ["status"],
-      _count: {
-        status: true,
-      },
-    }),
-    activeClient.backgroundJob.count({ where }),
-    activeClient.backgroundJob.count(),
+  const [kindRows, statusGroups, counted] = await Promise.all([
+    db
+      .selectFrom("BackgroundJob")
+      .select("kind")
+      .distinct()
+      .orderBy("kind")
+      .execute(),
+    db
+      .selectFrom("BackgroundJob")
+      .select((eb) => ["status", eb.fn.countAll().as("jobs")])
+      .groupBy("status")
+      .execute(),
+    selectJobs(filters)
+      .select((eb) => eb.fn.countAll().as("jobs"))
+      .executeTakeFirstOrThrow(),
   ]);
 
+  const totalCount = Number(counted.jobs);
   const pageCount = Math.ceil(totalCount / limit);
   const page = filters.cursor
     ? requestedPage
     : Math.min(requestedPage, Math.max(pageCount, 1));
-  const items = (await activeClient.backgroundJob.findMany({
-    where,
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: filters.cursor ? limit + 1 : limit,
-    ...(filters.cursor
-      ? {
-          cursor: {
-            id: filters.cursor,
-          },
-          skip: 1,
-        }
-      : {
-          skip: (page - 1) * limit,
-        }),
-  })) as BackgroundJobRecord[];
+  const newest = selectJobs(filters)
+    .selectAll()
+    .orderBy("updatedAt", "desc")
+    .orderBy("id", "desc");
+  const items = await (
+    filters.cursor
+      ? newest
+          .where(
+            sql<boolean>`("updatedAt", id) < (SELECT "updatedAt", id FROM "BackgroundJob" WHERE id = ${filters.cursor})`,
+          )
+          .limit(limit + 1)
+      : newest.limit(limit).offset((page - 1) * limit)
+  ).execute();
 
   const pageItems = filters.cursor ? items.slice(0, limit) : items;
   const hasPreviousPage = filters.cursor ? false : page > 1;
@@ -312,11 +234,12 @@ export const listAdminBackgroundJobs = async (
     failed: 0,
     dead: 0,
     cancelled: 0,
-    total: statusTotal,
+    total: 0,
   };
 
-  for (const group of statusGroups) {
-    statusCounts[group.status] = group._count.status;
+  for (const { status, jobs } of statusGroups) {
+    statusCounts[status] = Number(jobs);
+    statusCounts.total += Number(jobs);
   }
 
   return {
@@ -338,14 +261,10 @@ export const listAdminBackgroundJobItems = async (
     AdminBackgroundJobListFilters,
     "kind" | "status" | "limit"
   > = {},
-  client?: AdminClient,
-): Promise<BackgroundJobRecord[]> => {
-  const activeClient = client ?? (getPrisma() as unknown as AdminClient);
-  const limit = normalizeJobListLimit(filters.limit);
-
-  return activeClient.backgroundJob.findMany({
-    where: buildJobWhere(filters),
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: limit,
-  }) as Promise<BackgroundJobRecord[]>;
-};
+): Promise<BackgroundJobRecord[]> =>
+  selectJobs(filters)
+    .selectAll()
+    .orderBy("updatedAt", "desc")
+    .orderBy("id", "desc")
+    .limit(normalizeJobListLimit(filters.limit))
+    .execute();

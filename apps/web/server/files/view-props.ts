@@ -1,6 +1,6 @@
 import { getFolderSizeBytes } from "@/server/files/folder-size";
 import type { FilesListing } from "@/server/files/types";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import type { FilesActor } from "@/server/files/types";
 import { sharingService } from "@/server/sharing/service";
 
@@ -29,30 +29,39 @@ export async function loadFilesViewProps({
         baseUrl,
       }),
       Promise.all([
-        getPrisma().favoriteFile.findMany({
-          where: {
-            userId: actorUserId,
-            fileId: { in: listing.files.map((file) => file.id) },
-          },
-          select: { fileId: true },
-        }),
-        getPrisma().favoriteFolder.findMany({
-          where: {
-            userId: actorUserId,
-            folderId: { in: listing.childFolders.map((folder) => folder.id) },
-          },
-          select: { folderId: true },
-        }),
+        getDb()
+          .selectFrom("FavoriteFile")
+          .select("fileId")
+          .where("userId", "=", actorUserId)
+          .where(
+            "fileId",
+            "in",
+            listing.files.map((file) => file.id),
+          )
+          .execute(),
+        getDb()
+          .selectFrom("FavoriteFolder")
+          .select("folderId")
+          .where("userId", "=", actorUserId)
+          .where(
+            "folderId",
+            "in",
+            listing.childFolders.map((folder) => folder.id),
+          )
+          .execute(),
       ]),
       getFolderSizeBytes(listing.currentFolder.id),
-      getPrisma().folder.findMany({
-        where: {
-          ownerUserId: actorUserId,
-          deletedAt: null,
-          id: { in: listing.childFolders.map((folder) => folder.id) },
-        },
-        select: { id: true, treeSizeBytes: true },
-      }),
+      getDb()
+        .selectFrom("Folder")
+        .select(["id", "treeSizeBytes"])
+        .where("ownerUserId", "=", actorUserId)
+        .where("deletedAt", "is", null)
+        .where(
+          "id",
+          "in",
+          listing.childFolders.map((folder) => folder.id),
+        )
+        .execute(),
     ]);
 
   const sizesById = new Map(

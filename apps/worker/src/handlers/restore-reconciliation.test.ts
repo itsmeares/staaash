@@ -3,8 +3,11 @@ import { makeJob } from "../job.test-helper.js";
 import path from "node:path";
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 
+import { createDb } from "@staaash/db/client";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 import { describe, expect, it, vi } from "vite-plus/test";
+
+import { fakePool } from "@staaash/db/fake-pool";
 
 vi.mock("@staaash/db/reconciliation", () => ({
   verifyCommittedStorageUsage: vi.fn(async () => {}),
@@ -27,6 +30,29 @@ const { collectRestoreReconciliationIssues, handleRestoreReconciliation } =
 type FileRecords = Parameters<
   typeof collectRestoreReconciliationIssues
 >[0]["fileRecords"];
+
+/** A drive with these files. `saved` hears each status the check writes. */
+const drive = (
+  files: () => Promise<unknown>,
+  {
+    saved,
+    ...tables
+  }: { saved: (status: object) => unknown } & Record<
+    string,
+    (...args: never[]) => unknown
+  >,
+) => ({
+  recoverFirst: false,
+  client: createDb(
+    fakePool({
+      ...tables,
+      File: (query, [status, , missingAt, ids]) =>
+        query.startsWith("update")
+          ? void saved({ ids, status, missingAt })
+          : files(),
+    }),
+  ),
+});
 
 const missingOriginals = async (fileRecords: FileRecords, filesRoot: string) =>
   (await collectRestoreReconciliationIssues({ filesRoot, fileRecords }))
@@ -58,6 +84,7 @@ describe("restore reconciliation worker handler", () => {
           pendingDeleteRoot: path.join(filesRoot, "pending-delete"),
           uploadStagingTtlMs: 1,
         },
+        { client: createDb(fakePool({})) },
       ),
     ).rejects.toBe(failure);
   });
@@ -107,13 +134,12 @@ describe("restore reconciliation worker handler", () => {
           {
             id: "file-1",
             storageKey: "files/member/.staaash-locked/diary.txt",
-            folder: { locked: true },
+            locked: true,
           },
           {
             id: "file-2",
             storageKey: ".trash/member/entry/diary.txt",
-            folder: null,
-            trashEntry: { locked: true },
+            locked: true,
           },
         ],
         filesRoot,
@@ -301,7 +327,7 @@ describe("restore reconciliation worker handler", () => {
 
   it("creates, runs, and completes reconciliation jobs", async () => {
     const filesRoot = createTempFilesRoot();
-    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const saved = vi.fn();
     await mkdir(path.join(filesRoot, "files", "member"), {
       recursive: true,
     });
@@ -327,19 +353,17 @@ describe("restore reconciliation worker handler", () => {
         pendingDeleteRoot: path.join(filesRoot, "tmp", "pending-delete"),
         uploadStagingTtlMs: 1,
       },
-      {
-        file: {
-          async findMany() {
-            return [
-              {
-                id: "file-1",
-                storageKey: "files/member/known.txt",
-              },
-            ];
-          },
-          updateMany,
+      drive(
+        async () => {
+          return [
+            {
+              id: "file-1",
+              storageKey: "files/member/known.txt",
+            },
+          ];
         },
-      },
+        { saved },
+      ),
     );
 
     expect(ensureRestoreReconciliationRun).toHaveBeenCalledWith({
@@ -349,17 +373,10 @@ describe("restore reconciliation worker handler", () => {
     expect(markRestoreReconciliationRunRunning).toHaveBeenCalledWith({
       backgroundJobId: "job-1",
     });
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
-        id: {
-          in: ["file-1"],
-        },
-      },
-      data: {
-        storageStatus: "available",
-        storageCheckedAt: expect.any(Date),
-        storageMissingAt: null,
-      },
+    expect(saved).toHaveBeenCalledWith({
+      ids: ["file-1"],
+      status: "available",
+      missingAt: null,
     });
     expect(completeRestoreReconciliationRun).toHaveBeenCalledWith({
       backgroundJobId: "job-1",
@@ -376,7 +393,7 @@ describe("restore reconciliation worker handler", () => {
 
   it("marks missing originals and restores available status when bytes exist again", async () => {
     const filesRoot = createTempFilesRoot();
-    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const saved = vi.fn();
     await mkdir(path.join(filesRoot, "files", "member"), {
       recursive: true,
     });
@@ -412,48 +429,32 @@ describe("restore reconciliation worker handler", () => {
         pendingDeleteRoot: path.join(filesRoot, "tmp", "pending-delete"),
         uploadStagingTtlMs: 1,
       },
-      {
-        file: {
-          async findMany() {
-            return [
-              {
-                id: "file-restored",
-                storageKey: "files/member/restored.txt",
-              },
-              {
-                id: "file-missing",
-                storageKey: "files/member/missing.txt",
-              },
-            ];
-          },
-          updateMany,
+      drive(
+        async () => {
+          return [
+            {
+              id: "file-restored",
+              storageKey: "files/member/restored.txt",
+            },
+            {
+              id: "file-missing",
+              storageKey: "files/member/missing.txt",
+            },
+          ];
         },
-      },
+        { saved },
+      ),
     );
 
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
-        id: {
-          in: ["file-restored"],
-        },
-      },
-      data: {
-        storageStatus: "available",
-        storageCheckedAt: expect.any(Date),
-        storageMissingAt: null,
-      },
+    expect(saved).toHaveBeenCalledWith({
+      ids: ["file-restored"],
+      status: "available",
+      missingAt: null,
     });
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
-        id: {
-          in: ["file-missing"],
-        },
-      },
-      data: {
-        storageStatus: "missing",
-        storageCheckedAt: expect.any(Date),
-        storageMissingAt: expect.any(Date),
-      },
+    expect(saved).toHaveBeenCalledWith({
+      ids: ["file-missing"],
+      status: "missing",
+      missingAt: expect.any(Date),
     });
     expect(completeRestoreReconciliationRun).toHaveBeenCalledWith({
       backgroundJobId: "job-2",
@@ -478,7 +479,7 @@ describe("restore reconciliation worker handler", () => {
 
   it("does not overwrite storage status for unresolved mutation files", async () => {
     const filesRoot = createTempFilesRoot();
-    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const saved = vi.fn();
     await mkdir(path.join(filesRoot, "files", "member"), { recursive: true });
     await writeFile(
       path.join(filesRoot, "files", "member", "blocked.txt"),
@@ -499,27 +500,25 @@ describe("restore reconciliation worker handler", () => {
         pendingDeleteRoot: path.join(filesRoot, "tmp", "pending-delete"),
         uploadStagingTtlMs: 1,
       },
-      {
-        file: {
-          async findMany() {
-            return [
-              {
-                id: "file-blocked",
-                storageKey: "files/member/blocked.txt",
-              },
-            ];
-          },
-          updateMany,
+      drive(
+        async () => {
+          return [
+            {
+              id: "file-blocked",
+              storageKey: "files/member/blocked.txt",
+            },
+          ];
         },
-        storageMutationEntity: {
-          async findMany() {
+        {
+          saved,
+          StorageMutationEntity: async () => {
             return [{ entityId: "file-blocked" }];
           },
         },
-      },
+      ),
     );
 
-    expect(updateMany).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
     await rm(filesRoot, { recursive: true, force: true });
   });
 
@@ -554,9 +553,9 @@ describe("restore reconciliation worker handler", () => {
     };
     const expectNothingReported = (
       jobId: string,
-      updateMany: ReturnType<typeof vi.fn>,
+      saved: ReturnType<typeof vi.fn>,
     ) => {
-      expect(updateMany).not.toHaveBeenCalled();
+      expect(saved).not.toHaveBeenCalled();
       expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith({
         backgroundJobId: jobId,
         details: expect.objectContaining({
@@ -568,7 +567,7 @@ describe("restore reconciliation worker handler", () => {
 
     it("keeps a file that was renamed after its row was read", async () => {
       const filesRoot = await renamedOnDisk();
-      const updateMany = vi.fn(async () => ({ count: 1 }));
+      const saved = vi.fn();
       const findMany = vi
         .fn()
         .mockResolvedValueOnce([before])
@@ -580,11 +579,13 @@ describe("restore reconciliation worker handler", () => {
           },
         ]);
 
-      await handleRestoreReconciliation(job("job-renamed"), paths(filesRoot), {
-        file: { findMany, updateMany },
-      });
+      await handleRestoreReconciliation(
+        job("job-renamed"),
+        paths(filesRoot),
+        drive(findMany, { saved }),
+      );
 
-      expectNothingReported("job-renamed", updateMany);
+      expectNothingReported("job-renamed", saved);
       await rm(filesRoot, { recursive: true, force: true });
     });
 
@@ -595,7 +596,7 @@ describe("restore reconciliation worker handler", () => {
         recursive: true,
       });
       await writeFile(path.join(filesRoot, trashedKey), "ok", "utf8");
-      const updateMany = vi.fn(async () => ({ count: 1 }));
+      const saved = vi.fn();
       const findMany = vi
         .fn()
         .mockResolvedValueOnce([before])
@@ -603,17 +604,19 @@ describe("restore reconciliation worker handler", () => {
           { ...before, storageKey: trashedKey, storageRevision: 1 },
         ]);
 
-      await handleRestoreReconciliation(job("job-trashed"), paths(filesRoot), {
-        file: { findMany, updateMany },
-      });
+      await handleRestoreReconciliation(
+        job("job-trashed"),
+        paths(filesRoot),
+        drive(findMany, { saved }),
+      );
 
-      expectNothingReported("job-trashed", updateMany);
+      expectNothingReported("job-trashed", saved);
       await rm(filesRoot, { recursive: true, force: true });
     });
 
     it("keeps a file whose rename ends between the journal and file reads", async () => {
       const filesRoot = await renamedOnDisk();
-      const updateMany = vi.fn(async () => ({ count: 1 }));
+      const saved = vi.fn();
       let fileReads = 0;
       let renameDone = false;
       // Active only on the second journal read, until the file rows are read.
@@ -625,54 +628,50 @@ describe("restore reconciliation worker handler", () => {
       await handleRestoreReconciliation(
         job("job-rename-ends"),
         paths(filesRoot),
-        {
-          file: {
-            async findMany() {
-              if (++fileReads === 2) renameDone = true;
-              return [before];
-            },
-            updateMany,
+        drive(
+          async () => {
+            if (++fileReads === 2) renameDone = true;
+            return [before];
           },
-          storageMutationEntity: {
-            findMany: whileRenaming({ entityId: "file-renamed" }),
-          },
-          storageMutationStep: {
-            findMany: whileRenaming({
+          {
+            saved,
+            StorageMutationEntity: whileRenaming({ entityId: "file-renamed" }),
+            StorageMutationStep: whileRenaming({
               action: "rename",
               expectedNodeType: "file",
               sourceKey: "files/member/Original.txt",
               targetKey: "files/member/Renamed.txt",
             }),
           },
-        },
+        ),
       );
 
-      expectNothingReported("job-rename-ends", updateMany);
+      expectNothingReported("job-rename-ends", saved);
       await rm(filesRoot, { recursive: true, force: true });
     });
 
     it("keeps a file whose rename is still running at the end", async () => {
       const filesRoot = await renamedOnDisk();
-      const updateMany = vi.fn(async () => ({ count: 1 }));
+      const saved = vi.fn();
       const running = <T>(row: T) =>
         vi.fn().mockResolvedValueOnce([]).mockResolvedValue([row]);
 
-      await handleRestoreReconciliation(job("job-renaming"), paths(filesRoot), {
-        file: { findMany: async () => [before], updateMany },
-        storageMutationEntity: {
-          findMany: running({ entityId: "file-renamed" }),
-        },
-        storageMutationStep: {
-          findMany: running({
+      await handleRestoreReconciliation(
+        job("job-renaming"),
+        paths(filesRoot),
+        drive(async () => [before], {
+          saved,
+          StorageMutationEntity: running({ entityId: "file-renamed" }),
+          StorageMutationStep: running({
             action: "rename",
             expectedNodeType: "file",
             sourceKey: "files/member/Original.txt",
             targetKey: "files/member/Renamed.txt",
           }),
-        },
-      });
+        }),
+      );
 
-      expectNothingReported("job-renaming", updateMany);
+      expectNothingReported("job-renaming", saved);
       await rm(filesRoot, { recursive: true, force: true });
     });
     it("does not report a temp file that is gone before the check ends", async () => {
@@ -685,15 +684,13 @@ describe("restore reconciliation worker handler", () => {
       await handleRestoreReconciliation(
         job("job-temp-gone"),
         paths(filesRoot),
-        {
-          file: {
-            async findMany() {
-              if (++fileReads === 2) await rm(upload);
-              return [];
-            },
-            updateMany: vi.fn(async () => ({ count: 0 })),
+        drive(
+          async () => {
+            if (++fileReads === 2) await rm(upload);
+            return [];
           },
-        },
+          { saved: vi.fn() },
+        ),
       );
 
       expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith({
@@ -724,7 +721,7 @@ describe("restore reconciliation worker handler", () => {
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, "live", "utf8");
     }
-    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const saved = vi.fn();
 
     await handleRestoreReconciliation(
       makeJob({
@@ -739,32 +736,28 @@ describe("restore reconciliation worker handler", () => {
         pendingDeleteRoot: path.join(filesRoot, "tmp", "pending-delete"),
         uploadStagingTtlMs: 1,
       },
-      {
-        file: { findMany: async () => [], updateMany },
-        mediaDerivative: {
-          findMany: async () => [
-            {
-              id: "derivative-1",
-              fileId: "file-1",
-              kind: "preview",
-              profile: "default",
-              storageKey: null,
-            },
-          ],
-        },
-        backgroundJob: {
-          findMany: async () => [
-            {
-              kind: "media.derivative.generate",
-              dedupeKey: "media.derivative.generate:file-1:preview:default",
-            },
-            {
-              kind: "zip.archive.generate",
-              dedupeKey: "zip.archive.generate:archive-1",
-            },
-          ],
-        },
-      },
+      drive(async () => [], {
+        saved,
+        MediaDerivative: async () => [
+          {
+            id: "derivative-1",
+            fileId: "file-1",
+            kind: "preview",
+            profile: "default",
+            storageKey: null,
+          },
+        ],
+        BackgroundJob: async () => [
+          {
+            kind: "media.derivative.generate",
+            dedupeKey: "media.derivative.generate:file-1:preview:default",
+          },
+          {
+            kind: "zip.archive.generate",
+            dedupeKey: "zip.archive.generate:archive-1",
+          },
+        ],
+      }),
     );
 
     expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith({

@@ -1,9 +1,8 @@
-import { getPrisma } from "./client";
+import { type Database, getDb, type Selectable, sql } from "./client";
 
 export { canHaveThumbnail } from "@staaash/config/media-types";
 import {
   MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
-  MEDIA_DERIVATIVE_CLEANUP_JOB_KIND,
   ensureBackgroundJobScheduled,
 } from "./jobs";
 
@@ -12,18 +11,18 @@ import {
  * keeps a folder of any size below PostgreSQL's bind-parameter limit.
  */
 export const findStoredMediaDerivatives = (fileIds: string[]) =>
-  getPrisma().$queryRaw<
-    Array<{
-      id: string;
-      storageKey: string;
-      sizeBytes: bigint | null;
-      storageRevision: number;
-    }>
-  >`
+  sql<{
+    id: string;
+    storageKey: string;
+    sizeBytes: bigint | null;
+    storageRevision: number;
+  }>`
     SELECT id, "storageKey", "sizeBytes", "storageRevision"
     FROM "MediaDerivative"
     WHERE "fileId" = ANY(${fileIds}::text[]) AND "storageKey" IS NOT NULL
-  `;
+  `
+    .execute(getDb())
+    .then((result) => result.rows);
 
 export const DERIVATIVE_KIND_PREVIEW = "preview" as const;
 export const DERIVATIVE_KIND_THUMBNAIL = "thumbnail" as const;
@@ -84,43 +83,7 @@ export type DerivativeGenerateReason =
   // The viewer's browser loaded the video with no picture or not at all.
   | "unplayable";
 
-export type MediaDerivativeRecord = {
-  id: string;
-  fileId: string;
-  kind: string;
-  profile: string;
-  status: string;
-  storageKey: string | null;
-  mimeType: string | null;
-  sizeBytes: bigint | null;
-  width: number | null;
-  height: number | null;
-  durationSeconds: number | null;
-  videoCodec: string | null;
-  audioCodec: string | null;
-  error: string | null;
-  lastViewedAt: Date | null;
-  lastSharedAt: Date | null;
-  generatedAt: Date | null;
-  generationJobId: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  storageRevision: number;
-};
-
-type DerivativeClient = {
-  mediaDerivative: {
-    findFirst(args: object): Promise<MediaDerivativeRecord | null>;
-    findMany(args: object): Promise<MediaDerivativeRecord[]>;
-    upsert(args: object): Promise<MediaDerivativeRecord>;
-    update(args: object): Promise<MediaDerivativeRecord>;
-    updateMany(args: object): Promise<{ count: number }>;
-    delete(args: object): Promise<MediaDerivativeRecord>;
-  };
-  shareLink: {
-    findFirst(args: object): Promise<{ id: string } | null>;
-  };
-};
+export type MediaDerivativeRecord = Selectable<Database["MediaDerivative"]>;
 
 const MAX_STORED_ERROR_LENGTH = 2000;
 
@@ -171,36 +134,27 @@ export const scheduleDerivativeGenerate = async ({
   });
 };
 
-export const scheduleDerivativeCleanup = async ({
-  now = new Date(),
-}: { now?: Date } = {}) => {
-  return ensureBackgroundJobScheduled({
-    kind: MEDIA_DERIVATIVE_CLEANUP_JOB_KIND,
-    runAt: now,
-    payloadJson: {},
-    now,
-  });
-};
-
 export const findReadyDerivative = async (
   fileId: string,
   kind: DerivativeKind = DERIVATIVE_KIND_PREVIEW,
   profile: DerivativeProfile = DERIVATIVE_PROFILE_1080P,
-  client?: DerivativeClient,
 ): Promise<MediaDerivativeRecord | null> =>
-  findDerivative(fileId, kind, profile, client, DERIVATIVE_STATUS_READY);
+  findDerivative(fileId, kind, profile, DERIVATIVE_STATUS_READY);
 
 export const findDerivative = async (
   fileId: string,
   kind: DerivativeKind = DERIVATIVE_KIND_PREVIEW,
   profile: DerivativeProfile = DERIVATIVE_PROFILE_1080P,
-  client?: DerivativeClient,
   status?: string,
 ): Promise<MediaDerivativeRecord | null> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  return db.mediaDerivative.findFirst({
-    where: { fileId, kind, profile, ...(status ? { status } : {}) },
-  });
+  let found = getDb()
+    .selectFrom("MediaDerivative")
+    .selectAll()
+    .where("fileId", "=", fileId)
+    .where("kind", "=", kind)
+    .where("profile", "=", profile);
+  if (status) found = found.where("status", "=", status);
+  return (await found.executeTakeFirst()) ?? null;
 };
 
 export const upsertDerivativeQueued = async (
@@ -208,26 +162,27 @@ export const upsertDerivativeQueued = async (
   kind: DerivativeKind,
   profile: DerivativeProfile,
   generationJobId: string | null = null,
-  client?: DerivativeClient,
 ): Promise<MediaDerivativeRecord> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  return db.mediaDerivative.upsert({
-    where: { fileId_kind_profile: { fileId, kind, profile } },
-    create: {
+  return getDb()
+    .insertInto("MediaDerivative")
+    .values({
       fileId,
       kind,
       profile,
       status: DERIVATIVE_STATUS_QUEUED,
       generationJobId,
-    },
-    update: {
-      status: DERIVATIVE_STATUS_QUEUED,
-      error: null,
-      storageKey: null,
-      generatedAt: null,
-      generationJobId,
-    },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.columns(["fileId", "kind", "profile"]).doUpdateSet({
+        status: DERIVATIVE_STATUS_QUEUED,
+        error: null,
+        storageKey: null,
+        generatedAt: null,
+        generationJobId,
+      }),
+    )
+    .returningAll()
+    .executeTakeFirstOrThrow();
 };
 
 /**
@@ -241,84 +196,37 @@ export const settleDerivativeIfOwned = async (
   outcome:
     | { status: typeof DERIVATIVE_STATUS_STALE }
     | { status: typeof DERIVATIVE_STATUS_FAILED; error: string },
-  client?: DerivativeClient,
 ): Promise<boolean> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  const { count } = await db.mediaDerivative.updateMany({
-    where: {
-      id,
-      generationJobId,
-      status: { in: [DERIVATIVE_STATUS_QUEUED, DERIVATIVE_STATUS_PROCESSING] },
-    },
-    data:
+  const { numUpdatedRows } = await getDb()
+    .updateTable("MediaDerivative")
+    .set(
       outcome.status === DERIVATIVE_STATUS_STALE
         ? { status: DERIVATIVE_STATUS_STALE, storageKey: null, sizeBytes: null }
         : {
             status: DERIVATIVE_STATUS_FAILED,
             error: truncateDerivativeError(outcome.error),
           },
-  });
-  return count > 0;
-};
-
-export const markDerivativeProcessing = async (
-  id: string,
-  client?: DerivativeClient,
-): Promise<MediaDerivativeRecord> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  return db.mediaDerivative.update({
-    where: { id },
-    data: { status: DERIVATIVE_STATUS_PROCESSING, error: null },
-  });
-};
-
-export const markDerivativeReady = async (
-  id: string,
-  data: {
-    storageKey: string;
-    mimeType: string;
-    sizeBytes: bigint;
-    width: number | null;
-    height: number | null;
-    durationSeconds: number | null;
-    videoCodec: string | null;
-    audioCodec: string | null;
-    generatedAt: Date;
-  },
-  client?: DerivativeClient,
-): Promise<MediaDerivativeRecord> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  return db.mediaDerivative.update({
-    where: { id },
-    data: { ...data, status: DERIVATIVE_STATUS_READY, error: null },
-  });
-};
-
-export const markDerivativeFailed = async (
-  id: string,
-  errorMessage: string,
-  client?: DerivativeClient,
-): Promise<MediaDerivativeRecord> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  return db.mediaDerivative.update({
-    where: { id },
-    data: {
-      status: DERIVATIVE_STATUS_FAILED,
-      error: truncateDerivativeError(errorMessage),
-    },
-  });
+    )
+    .where("id", "=", id)
+    .where("generationJobId", "=", generationJobId)
+    .where("status", "in", [
+      DERIVATIVE_STATUS_QUEUED,
+      DERIVATIVE_STATUS_PROCESSING,
+    ])
+    .executeTakeFirst();
+  return numUpdatedRows > 0n;
 };
 
 export const touchDerivativeViewed = async (
   id: string,
   now: Date,
-  client?: DerivativeClient,
 ): Promise<void> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  await db.mediaDerivative.update({
-    where: { id },
-    data: { lastViewedAt: now },
-  });
+  await getDb()
+    .updateTable("MediaDerivative")
+    .set({ lastViewedAt: now })
+    .where("id", "=", id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
 };
 
 export const touchDerivativeShared = async (
@@ -326,44 +234,12 @@ export const touchDerivativeShared = async (
   kind: DerivativeKind,
   profile: DerivativeProfile,
   now: Date,
-  client?: DerivativeClient,
 ): Promise<void> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  await db.mediaDerivative.updateMany({
-    where: { fileId, kind, profile },
-    data: { lastSharedAt: now },
-  });
-};
-
-export const markDerivativeStale = async (
-  id: string,
-  client?: DerivativeClient,
-): Promise<MediaDerivativeRecord> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  return db.mediaDerivative.update({
-    where: { id },
-    data: {
-      status: DERIVATIVE_STATUS_STALE,
-      storageKey: null,
-      sizeBytes: null,
-    },
-  });
-};
-
-export const isFileActivelyShared = async (
-  fileId: string,
-  client?: DerivativeClient,
-): Promise<boolean> => {
-  const db = client ?? (getPrisma() as unknown as DerivativeClient);
-  const now = new Date();
-
-  const directShare = await db.shareLink.findFirst({
-    where: {
-      fileId,
-      revokedAt: null,
-      expiresAt: { gt: now },
-    },
-  });
-
-  return directShare !== null;
+  await getDb()
+    .updateTable("MediaDerivative")
+    .set({ lastSharedAt: now })
+    .where("fileId", "=", fileId)
+    .where("kind", "=", kind)
+    .where("profile", "=", profile)
+    .execute();
 };

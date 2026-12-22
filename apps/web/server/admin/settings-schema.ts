@@ -162,7 +162,7 @@ export function toSettingsValues(
   ) as SettingsValues;
 }
 
-/** What Reset to defaults puts back: the column defaults in schema.prisma. */
+/** What Reset to defaults puts back: the column defaults. */
 export const SETTINGS_DEFAULTS: Omit<SettingsValues, "instanceName"> = {
   sessionMaxAgeDays: "30",
   maxUploadBytes: "10737418240",

@@ -90,11 +90,12 @@ const UPDATE_CHECK_RECENT_MS = 60 * 1000;
 
 const readInstanceTimes = async () => {
   try {
-    const { getPrisma } = await import("@staaash/db/client");
-    return await getPrisma().instance.findUnique({
-      where: { id: "singleton" },
-      select: { createdAt: true, lastUpdateCheckAt: true },
-    });
+    const { getDb } = await import("@staaash/db/client");
+    return await getDb()
+      .selectFrom("Instance")
+      .select(["createdAt", "lastUpdateCheckAt"])
+      .where("id", "=", "singleton")
+      .executeTakeFirst();
   } catch {
     return null;
   }
@@ -122,11 +123,13 @@ const shouldCheckOnStart = async (now: Date) => {
 
 const getSchedulingSettings = async () => {
   try {
-    const { getPrisma } = await import("@staaash/db/client");
-    const db = getPrisma();
-    const settings = await db.systemSettings.findUnique({
-      where: { id: "singleton" },
-    });
+    const { getDb } = await import("@staaash/db/client");
+    const db = getDb();
+    const settings = await db
+      .selectFrom("SystemSettings")
+      .selectAll()
+      .where("id", "=", "singleton")
+      .executeTakeFirst();
     return {
       timeZone: settings?.timeZone ?? DEFAULT_TIME_ZONE,
       maintenanceRunTime:

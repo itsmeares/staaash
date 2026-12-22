@@ -46,9 +46,12 @@ vi.mock("./storage", () => ({
     ],
   }),
 }));
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({ shareLink: { count: async () => 4 } }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  const db = original.createDb(fakePool({ ShareLink: () => ({ count: 4n }) }));
+  return { ...original, getDb: () => db };
+});
 
 import { getAdminOverviewSummary } from "./overview";
 

@@ -11,18 +11,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@staaash/db/client", async (importOriginal) => {
   const original = await importOriginal<typeof import("@staaash/db/client")>();
-  const { fakePool } = await import("@/server/fake-pool.test-helper");
+  const { fakePool } = await import("@staaash/db/fake-pool");
   const db = original.createDb(
     fakePool({
       MediaDerivative: mocks.findDerivative,
       BackgroundJob: mocks.findJob,
+      File: mocks.findFile,
     }),
   );
-  return {
-    ...original,
-    getDb: () => db,
-    getPrisma: () => ({ file: { findFirst: mocks.findFile } }),
-  };
+  return { ...original, getDb: () => db };
 });
 
 vi.mock("@staaash/db/media-derivatives", async (importOriginal) => ({

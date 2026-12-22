@@ -15,11 +15,12 @@ vi.mock("@staaash/db/instance", () => ({
   writeInstanceUpdateCheck,
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({
-    systemSettings: { findUnique: mockFindUnique },
-  }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  const db = original.createDb(fakePool({ SystemSettings: mockFindUnique }));
+  return { ...original, getDb: () => db };
+});
 
 const job = makeJob({
   id: "job-1",

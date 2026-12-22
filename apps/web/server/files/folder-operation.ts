@@ -1,4 +1,4 @@
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { storageMutationRejectionFromResult } from "@staaash/db/storage-mutations";
 
 import type {
@@ -22,15 +22,18 @@ export const countFolderTreeItems = async (
   folderId: string,
   idempotencyKey?: string,
 ) => {
-  const prisma = getPrisma();
+  const db = getDb();
   if (idempotencyKey) {
-    const prior = await prisma.storageMutation.findFirst({
-      where: { ownerUserId, idempotencyKey },
-      select: { id: true },
-    });
+    const prior = await db
+      .selectFrom("StorageMutation")
+      .select("id")
+      .where("ownerUserId", "=", ownerUserId)
+      .where("idempotencyKey", "=", idempotencyKey)
+      .executeTakeFirst();
     if (prior) return countJournalItems(prior.id);
   }
-  const [row] = await getPrisma().$queryRaw<Array<{ items: bigint }>>`
+  const [row] = (
+    await sql<{ items: bigint }>`
     WITH RECURSIVE root AS (
       SELECT id, "deletedAt", "trashEntryId" FROM "Folder"
       WHERE id = ${folderId} AND "ownerUserId" = ${ownerUserId}
@@ -51,7 +54,8 @@ export const countFolderTreeItems = async (
             AND ((root."deletedAt" IS NULL AND file."deletedAt" IS NULL)
               OR (root."deletedAt" IS NOT NULL
                 AND file."trashEntryId" IS NOT DISTINCT FROM root."trashEntryId"))) AS items
-  `;
+  `.execute(getDb())
+  ).rows;
   return Number(row?.items ?? 0);
 };
 
@@ -62,16 +66,16 @@ const readResponse = (resultJson: unknown) => {
     : undefined;
 };
 
-const countJournalItems = (mutationId: string) =>
-  getPrisma().storageMutationEntity.count({
-    where: {
-      mutationId,
-      entityType: { in: ["file", "folder"] },
-      postRevision: {
-        gt: getPrisma().storageMutationEntity.fields.preRevision,
-      },
-    },
-  });
+const countJournalItems = async (mutationId: string) => {
+  const { items } = await getDb()
+    .selectFrom("StorageMutationEntity")
+    .select((eb) => eb.fn.countAll().as("items"))
+    .where("mutationId", "=", mutationId)
+    .where("entityType", "in", ["file", "folder"])
+    .whereRef("postRevision", ">", "preRevision")
+    .executeTakeFirstOrThrow();
+  return Number(items);
+};
 
 type OperationMutation = {
   kind: string;
@@ -139,16 +143,17 @@ export const readFolderOperation = async (
   operationId: string,
   ownerUserId: string,
 ): Promise<FolderOperationResponse | null> => {
-  const mutation = await getPrisma().storageMutation.findUnique({
-    where: { id: operationId },
-    select: {
-      ownerUserId: true,
-      kind: true,
-      status: true,
-      metadataOperationsApplied: true,
-      resultJson: true,
-    },
-  });
+  const mutation = await getDb()
+    .selectFrom("StorageMutation")
+    .select([
+      "ownerUserId",
+      "kind",
+      "status",
+      "metadataOperationsApplied",
+      "resultJson",
+    ])
+    .where("id", "=", operationId)
+    .executeTakeFirst();
   if (!mutation || mutation.ownerUserId !== ownerUserId) return null;
   const totalCount = await countJournalItems(operationId);
   const base = { operationId, totalCount, doneCount: 0 };

@@ -15,9 +15,12 @@ const mocks = vi.hoisted(() => ({
   withRawPicture: vi.fn(),
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({ systemSettings: { findUnique: mocks.settings } }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  const db = original.createDb(fakePool({ SystemSettings: mocks.settings }));
+  return { ...original, getDb: () => db };
+});
 vi.mock("@staaash/db/file-text", () => ({
   FILE_TEXT_MAX_BYTES: 1024 * 1024,
   FILE_TEXT_MAX_READ_BYTES: 100 * 1024 * 1024,

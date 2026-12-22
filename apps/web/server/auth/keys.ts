@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import type { z } from "zod";
 
 import { authCrypto, getAuthSecret } from "@/server/auth/crypto";
@@ -25,17 +25,16 @@ const assertKeyFolder = async (userId: string, input: KeyInput) => {
   if (!input.folderId) return;
   const folder =
     input.use === "ai"
-      ? await getPrisma().folder.findFirst({
-          where: {
-            id: input.folderId,
-            ownerUserId: userId,
-            deletedAt: null,
-            isFilesRoot: false,
-            // A key never opens Locked.
-            locked: false,
-          },
-          select: { id: true },
-        })
+      ? await getDb()
+          .selectFrom("Folder")
+          .select("id")
+          .where("id", "=", input.folderId)
+          .where("ownerUserId", "=", userId)
+          .where("deletedAt", "is", null)
+          .where("isFilesRoot", "=", false)
+          // A key never opens Locked.
+          .where("locked", "=", false)
+          .executeTakeFirst()
       : null;
   if (!folder) throw new AuthError("KEY_FOLDER_INVALID");
 };
@@ -56,8 +55,9 @@ export const createKey = async (userId: string, input: KeyInput) => {
     folderId: input.folderId,
     noEnd: input.endsInDays === null,
   };
-  const session = await getPrisma().session.create({
-    data: {
+  const session = await getDb()
+    .insertInto("Session")
+    .values({
       userId,
       tokenHash: authCrypto.hashOpaqueToken(token),
       expiresAt: new Date(
@@ -68,9 +68,9 @@ export const createKey = async (userId: string, input: KeyInput) => {
       keyReadOnly: key.readOnly,
       keyFolderId: key.folderId,
       keyNoEnd: key.noEnd,
-    },
-    select: { id: true, expiresAt: true, createdAt: true },
-  });
+    })
+    .returning(["id", "expiresAt", "createdAt"])
+    .executeTakeFirstOrThrow();
   const [view] = await toKeyViews([
     { ...session, deviceName: input.name, key, lastSeenAt: null },
   ]);
@@ -88,11 +88,14 @@ export const toKeyViews = async (sessions: KeyRow[]) => {
     key.folderId ? [key.folderId] : [],
   );
   const folders = folderIds.length
-    ? await getPrisma().folder.findMany({
+    ? await getDb()
+        .selectFrom("Folder")
+        .select(["id", "name"])
+        .where("id", "in", folderIds)
+        .where("deletedAt", "is", null)
         // A folder moved into Locked reads as gone, as it does to the key.
-        where: { id: { in: folderIds }, deletedAt: null, locked: false },
-        select: { id: true, name: true },
-      })
+        .where("locked", "=", false)
+        .execute()
     : [];
   const names = new Map(folders.map((folder) => [folder.id, folder.name]));
   return keyed.map(

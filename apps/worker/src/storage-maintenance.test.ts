@@ -1,3 +1,6 @@
+import { createDb } from "@staaash/db/client";
+
+import { fakePool } from "@staaash/db/fake-pool";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -179,16 +182,9 @@ describe("worker storage maintenance", () => {
 
     await recoverPendingDeletes({
       pendingDeleteRoot,
-      client: {
-        file: {
-          async findUnique() {
-            return {
-              id: "file-1",
-              storageKey: ".trash/member-1/file.txt",
-            };
-          },
-        },
-      },
+      client: createDb(
+        fakePool({ File: () => ({ storageKey: ".trash/member-1/file.txt" }) }),
+      ),
     });
 
     await expect(readFile(originalPath, "utf8")).resolves.toBe("restore me");
@@ -226,13 +222,7 @@ describe("worker storage maintenance", () => {
 
     await recoverPendingDeletes({
       pendingDeleteRoot,
-      client: {
-        file: {
-          async findUnique() {
-            return null;
-          },
-        },
-      },
+      client: createDb(fakePool({})),
     });
 
     await expect(access(quarantineBlobPath)).rejects.toBeDefined();
@@ -251,13 +241,7 @@ describe("worker storage maintenance", () => {
     await recoverPendingDeletes({
       filesRoot: root,
       pendingDeleteRoot,
-      client: {
-        file: {
-          async findUnique() {
-            return null;
-          },
-        },
-      },
+      client: createDb(fakePool({})),
     });
 
     await expect(access(malformed)).resolves.toBeUndefined();
@@ -290,13 +274,7 @@ describe("worker storage maintenance", () => {
     await recoverPendingDeletes({
       filesRoot: root,
       pendingDeleteRoot,
-      client: {
-        file: {
-          async findUnique() {
-            return null;
-          },
-        },
-      },
+      client: createDb(fakePool({})),
     });
 
     await expect(access(manifestPath)).resolves.toBeUndefined();

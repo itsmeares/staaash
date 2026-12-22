@@ -4,7 +4,7 @@ import {
   scanPlan,
   type TextTools,
 } from "@staaash/config/ocr";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { getFileTextSummary } from "@staaash/db/file-text";
 
 type TextWorker = { cpus?: number; textTools?: TextTools };
@@ -16,15 +16,18 @@ type TextWorker = { cpus?: number; textTools?: TextTools };
  */
 export const getTextReading = async () => {
   const [settings, worker] = await Promise.all([
-    getPrisma().systemSettings.findUnique({
-      where: { id: "singleton" },
-      select: { ocrMode: true, ocrLanguages: true },
-    }),
-    getPrisma().workerInstance.findFirst({
-      where: { metadataJson: { path: ["lane"], equals: "text" } },
-      orderBy: { lastHeartbeatAt: "desc" },
-      select: { metadataJson: true },
-    }),
+    getDb()
+      .selectFrom("SystemSettings")
+      .select(["ocrMode", "ocrLanguages"])
+      .where("id", "=", "singleton")
+      .executeTakeFirst(),
+    getDb()
+      .selectFrom("WorkerInstance")
+      .select("metadataJson")
+      .where(sql<string>`"metadataJson"->>'lane'`, "=", "text")
+      .orderBy("lastHeartbeatAt", "desc")
+      .limit(1)
+      .executeTakeFirst(),
   ]);
   const { cpus = null, textTools = null } = (worker?.metadataJson ??
     {}) as TextWorker;

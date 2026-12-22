@@ -1,14 +1,15 @@
-import { Prisma, getPrisma } from "./client";
+import { getDb, sql, toJson } from "./client";
 
 export const rebuildFolderSizeTotals = async () => {
-  await getPrisma().$queryRaw`
+  await sql`
     SELECT staaash_rebuild_folder_sizes(array_agg(id))::text FROM "Folder"
-  `;
+  `.execute(getDb());
 };
 
 export const verifyCommittedStorageUsage = async () => {
-  const client = getPrisma();
-  const mismatches = await client.$queryRaw<Array<{ id: string }>>`
+  const client = getDb();
+  const mismatches = (
+    await sql<{ id: string }>`
     SELECT u.id FROM "User" u
     LEFT JOIN (
       SELECT "ownerUserId", SUM("sizeBytes") AS bytes FROM (
@@ -17,12 +18,18 @@ export const verifyCommittedStorageUsage = async () => {
       ) rows GROUP BY "ownerUserId"
     ) totals ON totals."ownerUserId" = u.id
     WHERE u."committedStorageBytes" IS DISTINCT FROM COALESCE(totals.bytes, 0)
-  `;
+  `.execute(client)
+  ).rows;
   if (mismatches.length === 0) return;
-  await client.user.updateMany({
-    where: { id: { in: mismatches.map(({ id }) => id) } },
-    data: { committedStorageBytes: null },
-  });
+  await client
+    .updateTable("User")
+    .set({ committedStorageBytes: null })
+    .where(
+      "id",
+      "in",
+      mismatches.map(({ id }) => id),
+    )
+    .execute();
   throw new Error(
     "Committed storage usage does not match file metadata. A startup audit failure prevents web and worker startup for the entire instance, even if only one account is affected. A restore audit failure stops reconciliation. Affected totals remain unavailable. Stop all writers, investigate the mismatch, and rebuild usage before restarting.",
   );
@@ -79,16 +86,6 @@ type RestoreReconciliationRunRow = Omit<
   "details"
 > & {
   detailsJson: unknown;
-};
-
-type RestoreReconciliationClient = {
-  restoreReconciliationRun: {
-    findUnique(args: object): Promise<RestoreReconciliationRunRow | null>;
-    findFirst(args: object): Promise<RestoreReconciliationRunRow | null>;
-    findMany(args: object): Promise<RestoreReconciliationRunRow[]>;
-    create(args: object): Promise<RestoreReconciliationRunRow>;
-    update(args: object): Promise<RestoreReconciliationRunRow>;
-  };
 };
 
 const emptyDetails = (): RestoreReconciliationIssueDetails => ({
@@ -188,205 +185,151 @@ const toRunRecord = (
   details: normalizeDetails(record.detailsJson),
 });
 
-export const ensureRestoreReconciliationRun = async (
-  {
-    triggeredByUserId,
-    backgroundJobId,
-  }: {
-    triggeredByUserId: string | null;
-    backgroundJobId: string;
-  },
-  client?: RestoreReconciliationClient,
-): Promise<RestoreReconciliationRunRecord> => {
-  const activeClient =
-    client ?? (getPrisma() as unknown as RestoreReconciliationClient);
-
-  try {
-    return toRunRecord(
-      await activeClient.restoreReconciliationRun.create({
-        data: {
-          status: "queued",
-          triggeredByUserId,
-          backgroundJobId,
-          detailsJson: emptyDetails(),
-        },
-      }),
-    );
-  } catch (error) {
-    if (
-      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-      error.code !== "P2002"
-    )
-      throw error;
-    // The worker can create this row before the scheduling request does.
-    const existing = await activeClient.restoreReconciliationRun.findUnique({
-      where: { backgroundJobId },
-    });
-    if (!existing) throw error;
-    return toRunRecord(existing);
-  }
+export const ensureRestoreReconciliationRun = async ({
+  triggeredByUserId,
+  backgroundJobId,
+}: {
+  triggeredByUserId: string | null;
+  backgroundJobId: string;
+}): Promise<RestoreReconciliationRunRecord> => {
+  // The worker can create this row before the scheduling request does.
+  const created = await getDb()
+    .insertInto("RestoreReconciliationRun")
+    .values({
+      status: "queued",
+      triggeredByUserId,
+      backgroundJobId,
+      detailsJson: toJson(emptyDetails()),
+    })
+    .onConflict((conflict) => conflict.column("backgroundJobId").doNothing())
+    .returningAll()
+    .executeTakeFirst();
+  return toRunRecord(
+    created ??
+      (await getDb()
+        .selectFrom("RestoreReconciliationRun")
+        .selectAll()
+        .where("backgroundJobId", "=", backgroundJobId)
+        .executeTakeFirstOrThrow()),
+  );
 };
 
 export const findRestoreReconciliationRunByBackgroundJobId = async (
   backgroundJobId: string,
-  client?: RestoreReconciliationClient,
 ): Promise<RestoreReconciliationRunRecord | null> => {
-  const activeClient =
-    client ?? (getPrisma() as unknown as RestoreReconciliationClient);
-
-  const record = await activeClient.restoreReconciliationRun.findUnique({
-    where: {
-      backgroundJobId,
-    },
-  });
+  const record = await getDb()
+    .selectFrom("RestoreReconciliationRun")
+    .selectAll()
+    .where("backgroundJobId", "=", backgroundJobId)
+    .executeTakeFirst();
 
   return record ? toRunRecord(record) : null;
 };
 
-export const readLatestRestoreReconciliationRun = async (
-  client?: RestoreReconciliationClient,
-): Promise<RestoreReconciliationRunRecord | null> => {
-  const activeClient =
-    client ?? (getPrisma() as unknown as RestoreReconciliationClient);
+export const readLatestRestoreReconciliationRun =
+  async (): Promise<RestoreReconciliationRunRecord | null> => {
+    const record = await getDb()
+      .selectFrom("RestoreReconciliationRun")
+      .selectAll()
+      .orderBy("createdAt", "desc")
+      .orderBy("id", "desc")
+      .limit(1)
+      .executeTakeFirst();
 
-  const record = await activeClient.restoreReconciliationRun.findFirst({
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-  });
+    return record ? toRunRecord(record) : null;
+  };
 
-  return record ? toRunRecord(record) : null;
-};
-
-export const listRecentRestoreReconciliationRuns = async (
-  {
-    limit = 5,
-  }: {
-    limit?: number;
-  } = {},
-  client?: RestoreReconciliationClient,
-): Promise<RestoreReconciliationRunRecord[]> => {
-  const activeClient =
-    client ?? (getPrisma() as unknown as RestoreReconciliationClient);
-
+export const listRecentRestoreReconciliationRuns = async ({
+  limit = 5,
+}: {
+  limit?: number;
+} = {}): Promise<RestoreReconciliationRunRecord[]> => {
   return (
-    await activeClient.restoreReconciliationRun.findMany({
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: Math.max(1, Math.min(limit, 20)),
-    })
+    await getDb()
+      .selectFrom("RestoreReconciliationRun")
+      .selectAll()
+      .orderBy("createdAt", "desc")
+      .orderBy("id", "desc")
+      .limit(Math.max(1, Math.min(limit, 20)))
+      .execute()
   ).map(toRunRecord);
 };
 
-export const markRestoreReconciliationRunRunning = async (
-  {
-    backgroundJobId,
-    startedAt = new Date(),
-  }: {
-    backgroundJobId: string;
-    startedAt?: Date;
-  },
-  client?: RestoreReconciliationClient,
-): Promise<RestoreReconciliationRunRecord> => {
-  const activeClient =
-    client ?? (getPrisma() as unknown as RestoreReconciliationClient);
-
+export const markRestoreReconciliationRunRunning = async ({
+  backgroundJobId,
+  startedAt = new Date(),
+}: {
+  backgroundJobId: string;
+  startedAt?: Date;
+}): Promise<RestoreReconciliationRunRecord> => {
   return toRunRecord(
-    await activeClient.restoreReconciliationRun.update({
-      where: {
-        backgroundJobId,
-      },
-      data: {
-        status: "running",
-        startedAt,
-        completedAt: null,
-        lastError: null,
-      },
-    }),
+    await getDb()
+      .updateTable("RestoreReconciliationRun")
+      .set({ status: "running", startedAt, completedAt: null, lastError: null })
+      .where("backgroundJobId", "=", backgroundJobId)
+      .returningAll()
+      .executeTakeFirstOrThrow(),
   );
 };
 
-export const markRestoreReconciliationRunQueued = async (
-  {
-    backgroundJobId,
-    errorMessage,
-  }: {
-    backgroundJobId: string;
-    errorMessage: string;
-  },
-  client?: RestoreReconciliationClient,
-): Promise<RestoreReconciliationRunRecord> => {
-  const activeClient =
-    client ?? (getPrisma() as unknown as RestoreReconciliationClient);
-
+export const markRestoreReconciliationRunQueued = async ({
+  backgroundJobId,
+  errorMessage,
+}: {
+  backgroundJobId: string;
+  errorMessage: string;
+}): Promise<RestoreReconciliationRunRecord> => {
   return toRunRecord(
-    await activeClient.restoreReconciliationRun.update({
-      where: {
-        backgroundJobId,
-      },
-      data: {
-        status: "queued",
-        completedAt: null,
-        lastError: errorMessage,
-      },
-    }),
+    await getDb()
+      .updateTable("RestoreReconciliationRun")
+      .set({ status: "queued", completedAt: null, lastError: errorMessage })
+      .where("backgroundJobId", "=", backgroundJobId)
+      .returningAll()
+      .executeTakeFirstOrThrow(),
   );
 };
 
-export const completeRestoreReconciliationRun = async (
-  {
-    backgroundJobId,
-    details,
-    completedAt = new Date(),
-  }: {
-    backgroundJobId: string;
-    details: RestoreReconciliationIssueDetails;
-    completedAt?: Date;
-  },
-  client?: RestoreReconciliationClient,
-): Promise<RestoreReconciliationRunRecord> => {
-  const activeClient =
-    client ?? (getPrisma() as unknown as RestoreReconciliationClient);
-
+export const completeRestoreReconciliationRun = async ({
+  backgroundJobId,
+  details,
+  completedAt = new Date(),
+}: {
+  backgroundJobId: string;
+  details: RestoreReconciliationIssueDetails;
+  completedAt?: Date;
+}): Promise<RestoreReconciliationRunRecord> => {
   return toRunRecord(
-    await activeClient.restoreReconciliationRun.update({
-      where: {
-        backgroundJobId,
-      },
-      data: {
+    await getDb()
+      .updateTable("RestoreReconciliationRun")
+      .set({
         status: "succeeded",
         completedAt,
         missingOriginalCount: details.missingOriginals.length,
         orphanedStorageCount: details.orphanedStorageKeys.length,
-        detailsJson: details,
+        detailsJson: toJson(details),
         lastError: null,
-      },
-    }),
+      })
+      .where("backgroundJobId", "=", backgroundJobId)
+      .returningAll()
+      .executeTakeFirstOrThrow(),
   );
 };
 
-export const failRestoreReconciliationRun = async (
-  {
-    backgroundJobId,
-    errorMessage,
-    completedAt = new Date(),
-  }: {
-    backgroundJobId: string;
-    errorMessage: string;
-    completedAt?: Date;
-  },
-  client?: RestoreReconciliationClient,
-): Promise<RestoreReconciliationRunRecord> => {
-  const activeClient =
-    client ?? (getPrisma() as unknown as RestoreReconciliationClient);
-
+export const failRestoreReconciliationRun = async ({
+  backgroundJobId,
+  errorMessage,
+  completedAt = new Date(),
+}: {
+  backgroundJobId: string;
+  errorMessage: string;
+  completedAt?: Date;
+}): Promise<RestoreReconciliationRunRecord> => {
   return toRunRecord(
-    await activeClient.restoreReconciliationRun.update({
-      where: {
-        backgroundJobId,
-      },
-      data: {
-        status: "failed",
-        completedAt,
-        lastError: errorMessage,
-      },
-    }),
+    await getDb()
+      .updateTable("RestoreReconciliationRun")
+      .set({ status: "failed", completedAt, lastError: errorMessage })
+      .where("backgroundJobId", "=", backgroundJobId)
+      .returningAll()
+      .executeTakeFirstOrThrow(),
   );
 };

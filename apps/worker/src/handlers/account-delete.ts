@@ -8,7 +8,7 @@ import {
   readAccountDeleteStop,
   type AccountDeleteStop,
 } from "@staaash/db/account-deletion";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, toJson } from "@staaash/db/client";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 import {
   findStorageMutationByIdempotencyKey,
@@ -47,10 +47,12 @@ type KnownFile = { sizeBytes: bigint; checksum: string | null };
 const deleteKey = (job: BackgroundJobRecord) => `account-delete:${job.id}`;
 
 const setStop = (userId: string, stop: AccountDeleteStop) =>
-  getPrisma().user.update({
-    where: { id: userId },
-    data: { deleteStopJson: stop },
-  });
+  getDb()
+    .updateTable("User")
+    .set({ deleteStopJson: toJson(stop) })
+    .where("id", "=", userId)
+    .returning("id")
+    .executeTakeFirstOrThrow();
 
 /**
  * Lets every change the person started finish first. Live uploads are cut
@@ -65,20 +67,19 @@ const waitForQuietStorage = async (
   storagePaths: WorkerStoragePaths,
   signal: AbortSignal,
 ): Promise<AccountDeleteStop | null> => {
-  const prisma = getPrisma();
+  const db = getDb();
   const deadline = Date.now() + QUIET_WAIT_MS;
   for (;;) {
     // Repeated each pass: the cleanup hands a dead commit back as a live
     // upload, and releases one batch at a time.
     const now = new Date();
-    await prisma.uploadSession.updateMany({
-      where: {
-        ownerUserId: userId,
-        status: { in: [...ACTIVE_UPLOAD_SESSION_STATUSES] },
-        expiresAt: { gt: now },
-      },
-      data: { expiresAt: now },
-    });
+    await db
+      .updateTable("UploadSession")
+      .set({ expiresAt: now })
+      .where("ownerUserId", "=", userId)
+      .where("status", "in", [...ACTIVE_UPLOAD_SESSION_STATUSES])
+      .where("expiresAt", ">", now)
+      .execute();
     const warnings = await cleanupUploadSessionLifecycle({
       scope: { ownerUserId: userId },
       storagePaths,
@@ -86,24 +87,32 @@ const waitForQuietStorage = async (
       now,
     });
     const [stopped, unfinished, staging] = await Promise.all([
-      prisma.storageMutation.findFirst({
-        where: { ownerUserId: userId, status: "recovery_required" },
-        select: { id: true },
-      }),
-      prisma.storageMutation.count({
-        where: {
-          ownerUserId: userId,
-          status: { notIn: ["succeeded", "aborted"] },
-          // This job's own delete, left by a crash, finishes below.
-          OR: [{ idempotencyKey: null }, { idempotencyKey: { not: ownKey } }],
-        },
-      }),
-      prisma.uploadSession.count({
-        where: { ownerUserId: userId, stagingReleasedAt: null },
-      }),
+      db
+        .selectFrom("StorageMutation")
+        .select("id")
+        .where("ownerUserId", "=", userId)
+        .where("status", "=", "recovery_required")
+        .limit(1)
+        .executeTakeFirst(),
+      db
+        .selectFrom("StorageMutation")
+        .select("id")
+        .where("ownerUserId", "=", userId)
+        .where("status", "not in", ["succeeded", "aborted"])
+        // This job's own delete, left by a crash, finishes below.
+        .where("idempotencyKey", "is distinct from", ownKey)
+        .limit(1)
+        .executeTakeFirst(),
+      db
+        .selectFrom("UploadSession")
+        .select("id")
+        .where("ownerUserId", "=", userId)
+        .where("stagingReleasedAt", "is", null)
+        .limit(1)
+        .executeTakeFirst(),
     ]);
     if (stopped) return { reason: "review", mutationId: stopped.id };
-    if (unfinished === 0 && staging === 0) return null;
+    if (!unfinished && !staging) return null;
     if (Date.now() > deadline) {
       throw new Error(
         [
@@ -117,16 +126,18 @@ const waitForQuietStorage = async (
 };
 
 const loadKnownFiles = async (userId: string) => {
-  const prisma = getPrisma();
+  const db = getDb();
   const [files, versions] = await Promise.all([
-    prisma.file.findMany({
-      where: { ownerUserId: userId },
-      select: { storageKey: true, sizeBytes: true, contentChecksum: true },
-    }),
-    prisma.fileVersion.findMany({
-      where: { ownerUserId: userId },
-      select: { storageKey: true, sizeBytes: true, contentChecksum: true },
-    }),
+    db
+      .selectFrom("File")
+      .select(["storageKey", "sizeBytes", "contentChecksum"])
+      .where("ownerUserId", "=", userId)
+      .execute(),
+    db
+      .selectFrom("FileVersion")
+      .select(["storageKey", "sizeBytes", "contentChecksum"])
+      .where("ownerUserId", "=", userId)
+      .execute(),
   ]);
   return new Map<string, KnownFile>(
     [...files, ...versions].map((row) => [
@@ -210,10 +221,12 @@ const planTreeDelete = async ({
 };
 
 const planArchiveDeletes = async (userId: string, filesRoot: string) => {
-  const archives = await getPrisma().zipArchive.findMany({
-    where: { userId, storageKey: { not: null } },
-    select: { storageKey: true },
-  });
+  const archives = await getDb()
+    .selectFrom("ZipArchive")
+    .select("storageKey")
+    .where("userId", "=", userId)
+    .where("storageKey", "is not", null)
+    .execute();
   const steps: StorageMutationStepInput[] = [];
   for (const { storageKey } of archives) {
     const checksum = await calculateStorageChecksumIfPresent(
@@ -341,28 +354,50 @@ const deleteStoredBytes = async ({
 
 /** The rows go after the bytes, the person last. */
 const deleteAccountRows = async (userId: string) => {
-  const prisma = getPrisma();
+  const db = getDb();
   // A version holds its file, so versions go first.
-  await prisma.fileVersion.deleteMany({ where: { ownerUserId: userId } });
+  await db
+    .deleteFrom("FileVersion")
+    .where("ownerUserId", "=", userId)
+    .execute();
   // In batches, so the folder tree lock is never held for long.
   for (;;) {
-    const batch = await prisma.file.findMany({
-      where: { ownerUserId: userId },
-      select: { id: true },
-      take: ROW_BATCH,
-    });
+    const batch = await db
+      .selectFrom("File")
+      .select("id")
+      .where("ownerUserId", "=", userId)
+      .limit(ROW_BATCH)
+      .execute();
     if (batch.length === 0) break;
-    await prisma.file.deleteMany({
-      where: { id: { in: batch.map((file) => file.id) } },
-    });
+    await db
+      .deleteFrom("File")
+      .where(
+        "id",
+        "in",
+        batch.map((file) => file.id),
+      )
+      .execute();
   }
   // These name the person without a foreign key.
-  await prisma.storageChange.deleteMany({ where: { ownerUserId: userId } });
-  await prisma.uploadSession.deleteMany({ where: { ownerUserId: userId } });
-  await prisma.deviceAuthCode.deleteMany({ where: { userId } });
-  await prisma.storageMutation.deleteMany({ where: { ownerUserId: userId } });
+  await db
+    .deleteFrom("StorageChange")
+    .where("ownerUserId", "=", userId)
+    .execute();
+  await db
+    .deleteFrom("UploadSession")
+    .where("ownerUserId", "=", userId)
+    .execute();
+  await db.deleteFrom("DeviceAuthCode").where("userId", "=", userId).execute();
+  await db
+    .deleteFrom("StorageMutation")
+    .where("ownerUserId", "=", userId)
+    .execute();
   // Folders, sessions, shares, trash, favorites and the rest go with it.
-  await prisma.user.delete({ where: { id: userId } });
+  await db
+    .deleteFrom("User")
+    .where("id", "=", userId)
+    .returning("id")
+    .executeTakeFirstOrThrow();
 };
 
 export const handleAccountDelete = async (
@@ -373,10 +408,11 @@ export const handleAccountDelete = async (
   const { userId, includeUnknown } = accountDeletePayloadSchema.parse(
     job.payloadJson,
   );
-  const user = await getPrisma().user.findUnique({
-    where: { id: userId },
-    select: { storageId: true, deletingAt: true, deleteStopJson: true },
-  });
+  const user = await getDb()
+    .selectFrom("User")
+    .select(["storageId", "deletingAt", "deleteStopJson"])
+    .where("id", "=", userId)
+    .executeTakeFirst();
   // Already gone, kept by the owner, or waiting for the owner's choice.
   if (!user?.deletingAt || readAccountDeleteStop(user.deleteStopJson)) {
     return;

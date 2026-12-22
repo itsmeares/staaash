@@ -2,7 +2,7 @@ import path from "node:path";
 import { lstat, readdir } from "node:fs/promises";
 
 import { LOCKED_FOLDER_NAME } from "@staaash/config/file-names";
-import { getPrisma } from "@staaash/db/client";
+import { type Db, getDb, sql } from "@staaash/db/client";
 import {
   completeRestoreReconciliationRun,
   ensureRestoreReconciliationRun,
@@ -31,62 +31,11 @@ type ReconciliationFileRecord = {
   storageKey: string;
   contentChecksum?: string | null;
   storageRevision?: number;
-  folder?: { locked: boolean } | null;
-  trashEntry?: { locked: boolean } | null;
+  locked?: boolean;
 };
 
 type ReconciliationVersionRecord = ReconciliationFileRecord & {
   fileId: string;
-};
-
-type ReconciliationClient = {
-  file: {
-    findMany(args: object): Promise<ReconciliationFileRecord[]>;
-    updateMany(args: object): Promise<unknown>;
-  };
-  fileVersion?: {
-    findMany(args: object): Promise<ReconciliationVersionRecord[]>;
-  };
-  mediaDerivative?: {
-    findMany(args: object): Promise<
-      Array<{
-        id: string;
-        fileId: string;
-        kind: string;
-        profile: string;
-        storageKey: string | null;
-      }>
-    >;
-  };
-  zipArchive?: {
-    findMany(args: object): Promise<Array<{ storageKey: string | null }>>;
-  };
-  storageMutationStep?: {
-    findMany(args: object): Promise<
-      Array<{
-        action: string;
-        expectedNodeType: string;
-        sourceKey: string | null;
-        targetKey: string | null;
-      }>
-    >;
-  };
-  storageMutation?: {
-    findMany(
-      args: object,
-    ): Promise<Array<{ id: string; kind: string; ownerUserId: string }>>;
-  };
-  storageMutationEntity?: {
-    findMany(args: object): Promise<Array<{ entityId: string }>>;
-  };
-  uploadSession?: {
-    findMany(args: object): Promise<Array<{ tmpPath: string }>>;
-  };
-  backgroundJob?: {
-    findMany(
-      args: object,
-    ): Promise<Array<{ kind: string; dedupeKey: string | null }>>;
-  };
 };
 
 const toStorageKey = (filesRoot: string, absolutePath: string) =>
@@ -211,10 +160,7 @@ const collectOriginalIntegrityIssues = async <
 
 const toFileIssue = (file: ReconciliationFileRecord) => ({
   fileId: file.id,
-  storageKey: safeStorageLabel(
-    file.storageKey,
-    Boolean(file.folder?.locked || file.trashEntry?.locked),
-  ),
+  storageKey: safeStorageLabel(file.storageKey, file.locked),
 });
 
 const findUntrackedStorageKeys = async ({
@@ -334,7 +280,7 @@ const markReconciledStorageStatus = async ({
   unresolvedFileIds = [],
   checkedAt,
 }: {
-  client: ReconciliationClient;
+  client: Db;
   fileRecords: ReconciliationFileRecord[];
   missingOriginals: RestoreReconciliationIssueDetails["missingOriginals"];
   checksumMismatches?: NonNullable<
@@ -356,33 +302,27 @@ const markReconciledStorageStatus = async ({
   const missingFileIds = [...missingIds];
 
   if (availableIds.length > 0) {
-    await client.file.updateMany({
-      where: {
-        id: {
-          in: availableIds,
-        },
-      },
-      data: {
+    await client
+      .updateTable("File")
+      .set({
         storageStatus: "available",
         storageCheckedAt: checkedAt,
         storageMissingAt: null,
-      },
-    });
+      })
+      .where("id", "in", availableIds)
+      .execute();
   }
 
   if (missingFileIds.length > 0) {
-    await client.file.updateMany({
-      where: {
-        id: {
-          in: missingFileIds,
-        },
-      },
-      data: {
+    await client
+      .updateTable("File")
+      .set({
         storageStatus: "missing",
         storageCheckedAt: checkedAt,
         storageMissingAt: checkedAt,
-      },
-    });
+      })
+      .where("id", "in", missingFileIds)
+      .execute();
   }
 };
 
@@ -397,13 +337,19 @@ const ensureReconciliationRun = async (
   await markRestoreReconciliationRunRunning({ backgroundJobId: job.id });
 };
 
+const PREPARED_MUTATION_STATUSES = [
+  "prepared",
+  "running",
+  "retrying",
+  "metadata_committed",
+  "finalizing",
+  "recovery_required",
+] as const;
+
 // Reads in-progress work before the rows it turns into, so work that finishes
 // between the two reads already shows in the rows.
 // fallow-ignore-next-line complexity
-const loadReconciliationContext = async (
-  client: ReconciliationClient,
-  filesRoot: string,
-) => {
+const loadReconciliationContext = async (client: Db, filesRoot: string) => {
   const [
     mutationSteps,
     recoveryRequired,
@@ -412,103 +358,97 @@ const loadReconciliationContext = async (
     activeGeneratedJobs,
     liveCapabilityProbeKeys,
   ] = await Promise.all([
-    client.storageMutationStep?.findMany({
-      where: {
-        mutation: {
-          status: {
-            in: [
-              "prepared",
-              "running",
-              "retrying",
-              "metadata_committed",
-              "finalizing",
-              "recovery_required",
-            ],
-          },
-        },
-      },
-      select: {
-        action: true,
-        expectedNodeType: true,
-        sourceKey: true,
-        targetKey: true,
-      },
-    }) ?? [],
-    client.storageMutation?.findMany({
-      where: { status: "recovery_required" },
-      select: { id: true, kind: true, ownerUserId: true },
-    }) ?? [],
-    client.storageMutationEntity?.findMany({
-      where: {
-        entityType: { in: ["file", "version"] },
-        mutation: {
-          status: {
-            in: [
-              "preparing",
-              "prepared",
-              "running",
-              "retrying",
-              "metadata_committed",
-              "finalizing",
-              "recovery_required",
-            ],
-          },
-        },
-      },
-      select: { entityId: true },
-    }) ?? [],
-    client.uploadSession?.findMany({
-      where: {
-        stagingReleasedAt: null,
-        status: {
-          in: ["allocating", "created", "receiving", "committing"],
-        },
-      },
-      select: { tmpPath: true },
-    }) ?? [],
-    client.backgroundJob?.findMany({
-      where: {
-        kind: { in: ["media.derivative.generate", "zip.archive.generate"] },
-        status: { in: ["queued", "running"] },
-      },
-      select: { kind: true, dedupeKey: true },
-    }) ?? [],
+    client
+      .selectFrom("StorageMutationStep as step")
+      .innerJoin(
+        "StorageMutation as mutation",
+        "mutation.id",
+        "step.mutationId",
+      )
+      .select([
+        "step.action",
+        "step.expectedNodeType",
+        "step.sourceKey",
+        "step.targetKey",
+      ])
+      .where("mutation.status", "in", PREPARED_MUTATION_STATUSES)
+      .execute(),
+    client
+      .selectFrom("StorageMutation")
+      .select(["id", "kind", "ownerUserId"])
+      .where("status", "=", "recovery_required")
+      .execute(),
+    client
+      .selectFrom("StorageMutationEntity as entity")
+      .innerJoin(
+        "StorageMutation as mutation",
+        "mutation.id",
+        "entity.mutationId",
+      )
+      .select("entity.entityId")
+      .where("entity.entityType", "in", ["file", "version"])
+      .where("mutation.status", "in", [
+        "preparing",
+        ...PREPARED_MUTATION_STATUSES,
+      ])
+      .execute(),
+    client
+      .selectFrom("UploadSession")
+      .select("tmpPath")
+      .where("stagingReleasedAt", "is", null)
+      .where("status", "in", [
+        "allocating",
+        "created",
+        "receiving",
+        "committing",
+      ])
+      .execute(),
+    client
+      .selectFrom("BackgroundJob")
+      .select(["kind", "dedupeKey"])
+      .where("kind", "in", [
+        "media.derivative.generate",
+        "zip.archive.generate",
+      ])
+      .where("status", "in", ["queued", "running"])
+      .execute(),
     collectLiveCapabilityProbeKeys(filesRoot),
   ]);
   const [fileRecords, versionRecords, derivatives, archives] =
     await Promise.all([
-      client.file.findMany({
-        select: {
-          id: true,
-          storageKey: true,
-          contentChecksum: true,
-          storageRevision: true,
-          folder: { select: { locked: true } },
-          trashEntry: { select: { locked: true } },
-        },
-      }),
-      client.fileVersion?.findMany({
-        select: {
-          id: true,
-          fileId: true,
-          storageKey: true,
-          contentChecksum: true,
-          storageRevision: true,
-        },
-      }) ?? [],
-      client.mediaDerivative?.findMany({
-        select: {
-          id: true,
-          fileId: true,
-          kind: true,
-          profile: true,
-          storageKey: true,
-        },
-      }) ?? [],
-      client.zipArchive?.findMany({
-        where: { storageKey: { not: null } },
-        select: { storageKey: true },
-      }) ?? [],
+      client
+        .selectFrom("File")
+        .leftJoin("Folder", "Folder.id", "File.folderId")
+        .leftJoin("TrashEntry", "TrashEntry.id", "File.trashEntryId")
+        .select([
+          "File.id",
+          "File.storageKey",
+          "File.contentChecksum",
+          "File.storageRevision",
+          sql<boolean>`coalesce("Folder"."locked" OR "TrashEntry"."locked", false)`.as(
+            "locked",
+          ),
+        ])
+        .execute(),
+      client
+        .selectFrom("FileVersion")
+        .select([
+          "id",
+          "fileId",
+          "storageKey",
+          "contentChecksum",
+          "storageRevision",
+        ])
+        .execute(),
+      client
+        .selectFrom("MediaDerivative")
+        .select(["id", "fileId", "kind", "profile", "storageKey"])
+        .execute(),
+      client
+        .selectFrom("ZipArchive")
+        .select("storageKey")
+        .where("storageKey", "is not", null)
+        .execute(),
     ]);
   return {
     fileRecords,
@@ -660,22 +600,6 @@ const confirmIssues = async (
   };
 };
 
-const prepareReconciliation = async (
-  storagePaths: WorkerStoragePaths,
-  suppliedClient?: ReconciliationClient,
-) => {
-  const client =
-    suppliedClient ?? (getPrisma() as unknown as ReconciliationClient);
-  if (!suppliedClient) {
-    await recoverPendingDeletes({
-      filesRoot: storagePaths.filesRoot,
-      pendingDeleteRoot: storagePaths.pendingDeleteRoot,
-    });
-    await recoverStorageMutations({ storagePaths });
-  }
-  return client;
-};
-
 /**
  * Runs the manual restore-reconciliation audit.
  *
@@ -687,17 +611,25 @@ const prepareReconciliation = async (
 export const handleRestoreReconciliation = async (
   job: BackgroundJobRecord,
   storagePaths: WorkerStoragePaths,
-  client?: ReconciliationClient,
+  // The storage cutover has settled everything itself by the time it checks.
+  {
+    client = getDb(),
+    recoverFirst = true,
+  }: { client?: Db; recoverFirst?: boolean } = {},
 ): Promise<void> => {
-  if (!client) {
+  if (recoverFirst) {
     await verifyCommittedStorageUsage();
     await rebuildFolderSizeTotals();
+    await recoverPendingDeletes({
+      filesRoot: storagePaths.filesRoot,
+      pendingDeleteRoot: storagePaths.pendingDeleteRoot,
+    });
+    await recoverStorageMutations({ storagePaths });
   }
-  const activeClient = await prepareReconciliation(storagePaths, client);
   const triggeredByUserId = readTriggeredByUserId(job.payloadJson);
   await ensureReconciliationRun(job, triggeredByUserId);
   const context = await loadReconciliationContext(
-    activeClient,
+    client,
     storagePaths.filesRoot,
   );
   const mutationTracked = buildTrackedStorageKeys(context.mutationSteps);
@@ -717,7 +649,7 @@ export const handleRestoreReconciliation = async (
   // Renames, moves, and uploads keep running while the disk is read.
   const { confirmed, changedFileIds } = await confirmIssues(
     found,
-    await loadReconciliationContext(activeClient, storagePaths.filesRoot),
+    await loadReconciliationContext(client, storagePaths.filesRoot),
     storagePaths,
   );
   const details = toIssueDetails(confirmed);
@@ -730,7 +662,7 @@ export const handleRestoreReconciliation = async (
   const checkedAt = new Date();
 
   await markReconciledStorageStatus({
-    client: activeClient,
+    client,
     fileRecords: context.fileRecords,
     missingOriginals: details.missingOriginals,
     checksumMismatches: details.checksumMismatches,

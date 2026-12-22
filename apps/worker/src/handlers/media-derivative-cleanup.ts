@@ -1,11 +1,10 @@
-// Generated-artifact cleanup handlers intentionally share journaled purge flow.
-// fallow-ignore-file code-duplication
-import { getPrisma } from "@staaash/db/client";
+import { type Db, getDb } from "@staaash/db/client";
 import {
   recoverOrphanedDerivativeGenerations,
   type BackgroundJobRecord,
 } from "@staaash/db/jobs";
 import {
+  type MediaDerivativeRecord,
   DERIVATIVE_KIND_PREVIEW,
   DERIVATIVE_STATUS_PROCESSING,
   DERIVATIVE_STATUS_QUEUED,
@@ -18,93 +17,38 @@ import {
   runWorkerStorageMutation,
 } from "../durable-storage-mutation.js";
 
-type MediaDerivativeRecord = {
-  id: string;
-  fileId: string;
-  status: string;
-  storageKey: string | null;
-  lastViewedAt: Date | null;
-  lastSharedAt: Date | null;
-  generatedAt: Date | null;
-  updatedAt: Date;
-  storageRevision: number;
-  sizeBytes: bigint | null;
-};
-
-type FolderRecord = {
-  id: string;
-  parentId: string | null;
-};
-
-type ShareLinkRecord = {
-  id: string;
-};
-
-type FileRecord = {
-  id: string;
-  ownerUserId: string;
-  folderId: string | null;
-  storageKey: string;
-};
-
-type SystemSettingsRecord = {
-  mediaPreviewRetentionDays: number;
-};
-
-type PrismaClient = {
-  mediaDerivative: {
-    findMany(args: object): Promise<MediaDerivativeRecord[]>;
-  };
-  shareLink: {
-    findFirst(args: object): Promise<ShareLinkRecord | null>;
-  };
-  folder: {
-    findUnique(args: object): Promise<FolderRecord | null>;
-  };
-  file: {
-    findUnique(args: object): Promise<FileRecord | null>;
-  };
-  systemSettings: {
-    findUnique(args: object): Promise<SystemSettingsRecord | null>;
-  };
-};
-
 const DEFAULT_RETENTION_DAYS = 14;
 
 const isFileProtectedByFolderShare = async (
-  prisma: PrismaClient,
+  db: Db,
   fileId: string,
   now: Date,
 ): Promise<boolean> => {
-  const file = await prisma.file.findUnique({
-    where: { id: fileId },
-    select: {
-      id: true,
-      ownerUserId: true,
-      folderId: true,
-      storageKey: true,
-    } as object,
-  });
+  const file = await db
+    .selectFrom("File")
+    .select("folderId")
+    .where("id", "=", fileId)
+    .executeTakeFirst();
 
-  if (!file?.folderId) return false;
-
-  let folderId: string | null = file.folderId;
+  let folderId = file?.folderId ?? null;
 
   while (folderId) {
-    const activeShare = await prisma.shareLink.findFirst({
-      where: {
-        folderId,
-        revokedAt: null,
-        expiresAt: { gt: now },
-      } as object,
-    });
+    const activeShare = await db
+      .selectFrom("ShareLink")
+      .select("id")
+      .where("folderId", "=", folderId)
+      .where("revokedAt", "is", null)
+      .where("expiresAt", ">", now)
+      .limit(1)
+      .executeTakeFirst();
 
     if (activeShare) return true;
 
-    const folder = await prisma.folder.findUnique({
-      where: { id: folderId },
-      select: { id: true, parentId: true } as object,
-    });
+    const folder: { parentId: string | null } | undefined = await db
+      .selectFrom("Folder")
+      .select("parentId")
+      .where("id", "=", folderId)
+      .executeTakeFirst();
 
     folderId = folder?.parentId ?? null;
   }
@@ -123,53 +67,44 @@ const latestDerivativeReference = (derivative: MediaDerivativeRecord) =>
     .reduce((latest, date) => (date > latest ? date : latest), new Date(0));
 
 const hasDirectShare = async (
-  prisma: PrismaClient,
+  db: Db,
   derivative: MediaDerivativeRecord,
   now: Date,
 ) =>
-  prisma.shareLink
-    .findFirst({
-      where: {
-        fileId: derivative.fileId,
-        revokedAt: null,
-        expiresAt: { gt: now },
-      } as object,
-    })
-    .then((share) => share !== null);
+  (await db
+    .selectFrom("ShareLink")
+    .select("id")
+    .where("fileId", "=", derivative.fileId)
+    .where("revokedAt", "is", null)
+    .where("expiresAt", ">", now)
+    .limit(1)
+    .executeTakeFirst()) !== undefined;
 
-const hasActiveGeneration = async (
-  prisma: PrismaClient,
-  derivativeId: string,
-) =>
-  prisma.mediaDerivative
-    .findMany({
-      where: {
-        id: derivativeId,
-        status: {
-          in: [DERIVATIVE_STATUS_QUEUED, DERIVATIVE_STATUS_PROCESSING],
-        },
-      } as object,
-    })
-    .then((rows) => rows.length > 0);
+const hasActiveGeneration = async (db: Db, derivativeId: string) =>
+  (await db
+    .selectFrom("MediaDerivative")
+    .select("id")
+    .where("id", "=", derivativeId)
+    .where("status", "in", [
+      DERIVATIVE_STATUS_QUEUED,
+      DERIVATIVE_STATUS_PROCESSING,
+    ])
+    .executeTakeFirst()) !== undefined;
 
 const purgeDerivative = async ({
-  prisma,
+  db,
   derivative,
   storagePaths,
 }: {
-  prisma: PrismaClient;
+  db: Db;
   derivative: MediaDerivativeRecord & { storageKey: string };
   storagePaths: WorkerStoragePaths;
 }) => {
-  const file = await prisma.file.findUnique({
-    where: { id: derivative.fileId },
-    select: {
-      id: true,
-      ownerUserId: true,
-      folderId: true,
-      storageKey: true,
-    } as object,
-  });
+  const file = await db
+    .selectFrom("File")
+    .select(["ownerUserId", "storageKey"])
+    .where("id", "=", derivative.fileId)
+    .executeTakeFirst();
   if (!file) return;
   const checksum = await calculateStorageChecksumIfPresent(
     storagePaths.filesRoot,
@@ -215,26 +150,25 @@ const purgeDerivative = async ({
 };
 
 const processDerivativeCandidate = async ({
-  prisma,
+  db,
   derivative,
   now,
   retentionCutoff,
   storagePaths,
 }: {
-  prisma: PrismaClient;
+  db: Db;
   derivative: MediaDerivativeRecord;
   now: Date;
   retentionCutoff: Date;
   storagePaths: WorkerStoragePaths;
 }) => {
   if (latestDerivativeReference(derivative) >= retentionCutoff) return;
-  if (await hasDirectShare(prisma, derivative, now)) return;
-  if (await isFileProtectedByFolderShare(prisma, derivative.fileId, now))
-    return;
-  if (await hasActiveGeneration(prisma, derivative.id)) return;
+  if (await hasDirectShare(db, derivative, now)) return;
+  if (await isFileProtectedByFolderShare(db, derivative.fileId, now)) return;
+  if (await hasActiveGeneration(db, derivative.id)) return;
   if (!derivative.storageKey) return;
   await purgeDerivative({
-    prisma,
+    db,
     derivative: { ...derivative, storageKey: derivative.storageKey },
     storagePaths,
   });
@@ -244,14 +178,15 @@ export const handleMediaDerivativeCleanup = async (
   _job: BackgroundJobRecord,
   storagePaths: WorkerStoragePaths,
 ): Promise<void> => {
-  const prisma = getPrisma() as unknown as PrismaClient;
+  const db = getDb();
   const now = new Date();
   await recoverOrphanedDerivativeGenerations(now);
 
-  const rawSettings = await prisma.systemSettings.findUnique({
-    where: { id: "singleton" },
-    select: { mediaPreviewRetentionDays: true } as object,
-  });
+  const rawSettings = await db
+    .selectFrom("SystemSettings")
+    .select("mediaPreviewRetentionDays")
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
 
   const retentionDays =
     rawSettings?.mediaPreviewRetentionDays ?? DEFAULT_RETENTION_DAYS;
@@ -264,17 +199,17 @@ export const handleMediaDerivativeCleanup = async (
   const retentionCutoff = new Date(now.getTime() - retentionMs);
 
   // Thumbnails and posters are small and stay until their file is purged.
-  const candidates = await prisma.mediaDerivative.findMany({
-    where: {
-      kind: DERIVATIVE_KIND_PREVIEW,
-      status: DERIVATIVE_STATUS_READY,
-      storageKey: { not: null },
-    } as object,
-  });
+  const candidates = await db
+    .selectFrom("MediaDerivative")
+    .selectAll()
+    .where("kind", "=", DERIVATIVE_KIND_PREVIEW)
+    .where("status", "=", DERIVATIVE_STATUS_READY)
+    .where("storageKey", "is not", null)
+    .execute();
 
   for (const derivative of candidates) {
     await processDerivativeCandidate({
-      prisma,
+      db,
       now,
       retentionCutoff,
       derivative,

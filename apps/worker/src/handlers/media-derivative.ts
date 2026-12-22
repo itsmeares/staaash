@@ -1,7 +1,7 @@
 import path from "node:path";
 import { access, mkdir, rm, stat } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 import { StorageAdmissionCancelledError } from "@staaash/db/storage-transactions";
 import { photoPreviewSource } from "@staaash/config/media-types";
@@ -57,42 +57,6 @@ import {
   readCardPictureInThread,
 } from "../model-picture-thread.js";
 
-type FileRecord = {
-  id: string;
-  ownerUserId: string;
-  mimeType: string;
-  sizeBytes: bigint;
-  storageKey: string;
-  deletedAt: Date | null;
-  storageRevision: number;
-};
-
-type SystemSettingsRecord = {
-  mediaThumbnailsEnabled: boolean;
-  mediaPreviewEnabled: boolean;
-  mediaPreviewThresholdBytes: bigint;
-  mediaPreviewMaxHeight: number;
-  mediaPreviewCrf: number;
-};
-
-type PrismaClient = {
-  file: {
-    findUnique(args: object): Promise<FileRecord | null>;
-  };
-  systemSettings: {
-    findUnique(args: object): Promise<SystemSettingsRecord | null>;
-  };
-  mediaDerivative: {
-    findUnique(args: object): Promise<{
-      id: string;
-      status: string;
-      storageRevision?: number;
-    } | null>;
-    upsert(args: object): Promise<{ id: string; status: string }>;
-    update(args: object): Promise<{ id: string; status: string }>;
-  };
-};
-
 type MediaDerivativeGeneratePayload = {
   fileId: string;
   kind: string;
@@ -118,7 +82,7 @@ const parsePayload = (payloadJson: unknown): MediaDerivativeGeneratePayload => {
   };
 };
 
-const DEFAULT_SETTINGS: SystemSettingsRecord = {
+const DEFAULT_SETTINGS = {
   mediaThumbnailsEnabled: true,
   mediaPreviewEnabled: true,
   mediaPreviewThresholdBytes: 367001600n,
@@ -144,19 +108,20 @@ export const handleMediaDerivativeGenerate = async (
     );
   }
 
-  const prisma = getPrisma() as unknown as PrismaClient;
+  const db = getDb();
 
-  const rawSettings = await prisma.systemSettings.findUnique({
-    where: { id: "singleton" },
-    select: {
-      mediaThumbnailsEnabled: true,
-      mediaPreviewEnabled: true,
-      mediaPreviewThresholdBytes: true,
-      mediaPreviewMaxHeight: true,
-      mediaPreviewCrf: true,
-    } as object,
-  });
-  const settings: SystemSettingsRecord = rawSettings ?? DEFAULT_SETTINGS;
+  const rawSettings = await db
+    .selectFrom("SystemSettings")
+    .select([
+      "mediaThumbnailsEnabled",
+      "mediaPreviewEnabled",
+      "mediaPreviewThresholdBytes",
+      "mediaPreviewMaxHeight",
+      "mediaPreviewCrf",
+    ])
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
+  const settings = rawSettings ?? DEFAULT_SETTINGS;
 
   const isThumbnail = payload.kind === DERIVATIVE_KIND_THUMBNAIL;
   const isPhoto = payload.kind === DERIVATIVE_KIND_PHOTO;
@@ -170,18 +135,19 @@ export const handleMediaDerivativeGenerate = async (
     return;
   }
 
-  const file = await prisma.file.findUnique({
-    where: { id: payload.fileId },
-    select: {
-      id: true,
-      ownerUserId: true,
-      mimeType: true,
-      sizeBytes: true,
-      storageKey: true,
-      deletedAt: true,
-      storageRevision: true,
-    } as object,
-  });
+  const file = await db
+    .selectFrom("File")
+    .select([
+      "id",
+      "ownerUserId",
+      "mimeType",
+      "sizeBytes",
+      "storageKey",
+      "deletedAt",
+      "storageRevision",
+    ])
+    .where("id", "=", payload.fileId)
+    .executeTakeFirst();
 
   if (!file || file.deletedAt !== null) {
     throw new Error(`File ${payload.fileId} not found or deleted.`);
@@ -219,10 +185,13 @@ export const handleMediaDerivativeGenerate = async (
   if (
     payload.reason === "unplayable" &&
     (
-      await prisma.mediaDerivative.findUnique({
-        where: { fileId_kind_profile: { fileId: file.id, kind, profile } },
-        select: { status: true },
-      })
+      await db
+        .selectFrom("MediaDerivative")
+        .select("status")
+        .where("fileId", "=", file.id)
+        .where("kind", "=", kind)
+        .where("profile", "=", profile)
+        .executeTakeFirst()
     )?.status === DERIVATIVE_STATUS_READY
   ) {
     return;
@@ -244,10 +213,20 @@ export const handleMediaDerivativeGenerate = async (
   );
   const publishMutationId = `derivative-publish-${derivative.id}-${job.id}`;
 
-  await (getPrisma() as unknown as PrismaClient).mediaDerivative.update({
-    where: { id: derivative.id },
-    data: { status: DERIVATIVE_STATUS_PROCESSING, error: null } as object,
-  });
+  await db
+    .updateTable("MediaDerivative")
+    .set({ status: DERIVATIVE_STATUS_PROCESSING, error: null })
+    .where("id", "=", derivative.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const readStatus = async () =>
+    (
+      await db
+        .selectFrom("MediaDerivative")
+        .select("status")
+        .where("id", "=", derivative.id)
+        .executeTakeFirst()
+    )?.status;
 
   const inputPath = safeResolveStoragePath(
     storagePaths.filesRoot,
@@ -292,13 +271,9 @@ export const handleMediaDerivativeGenerate = async (
       return;
     }
 
-    void (getPrisma() as unknown as PrismaClient).mediaDerivative
-      .findUnique({
-        where: { id: derivative.id },
-        select: { status: true } as object,
-      })
-      .then((current) => {
-        if (current?.status === DERIVATIVE_STATUS_STALE) {
+    void readStatus()
+      .then((status) => {
+        if (status === DERIVATIVE_STATUS_STALE) {
           cancelledByAdmin = true;
           controller.abort();
         }
@@ -439,13 +414,7 @@ export const handleMediaDerivativeGenerate = async (
       : null;
 
   // Guard: admin may have marked stale while we were processing.
-  const current = await (
-    getPrisma() as unknown as PrismaClient
-  ).mediaDerivative.findUnique({
-    where: { id: derivative.id },
-    select: { status: true } as object,
-  });
-  if (current?.status === DERIVATIVE_STATUS_STALE) {
+  if ((await readStatus()) === DERIVATIVE_STATUS_STALE) {
     await rm(tmpPath, { force: true });
     return;
   }

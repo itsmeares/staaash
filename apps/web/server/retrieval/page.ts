@@ -1,4 +1,4 @@
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { prismaFilesRepository } from "@/server/files/repository";
 import {
   buildFilePathLabel,
@@ -44,7 +44,7 @@ export async function hydrateRetrievalPage(
     .filter((item) => item.kind === "folder")
     .map((item) => item.id);
   const repo = prismaFilesRepository;
-  const db = getPrisma();
+  const db = getDb();
   const [
     filesRoot,
     files,
@@ -60,14 +60,30 @@ export async function hydrateRetrievalPage(
       includeDeleted: true,
       includeMissing: true,
     }),
-    db.favoriteFile.findMany({ where: { userId, fileId: { in: fileIds } } }),
-    db.favoriteFolder.findMany({
-      where: { userId, folderId: { in: folderIds } },
-    }),
-    db.recentFile.findMany({ where: { userId, fileId: { in: fileIds } } }),
-    db.recentFolder.findMany({
-      where: { userId, folderId: { in: folderIds } },
-    }),
+    db
+      .selectFrom("FavoriteFile")
+      .selectAll()
+      .where("userId", "=", userId)
+      .where("fileId", "in", fileIds)
+      .execute(),
+    db
+      .selectFrom("FavoriteFolder")
+      .selectAll()
+      .where("userId", "=", userId)
+      .where("folderId", "in", folderIds)
+      .execute(),
+    db
+      .selectFrom("RecentFile")
+      .selectAll()
+      .where("userId", "=", userId)
+      .where("fileId", "in", fileIds)
+      .execute(),
+    db
+      .selectFrom("RecentFolder")
+      .selectAll()
+      .where("userId", "=", userId)
+      .where("folderId", "in", folderIds)
+      .execute(),
     getStorageMutationStateMap("file", fileIds),
     getStorageMutationStateMap("folder", folderIds),
   ]);

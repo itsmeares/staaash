@@ -10,7 +10,7 @@ import { listWorkerInstances } from "@staaash/db/jobs";
 import { readLatestRestoreReconciliationRun } from "@staaash/db/reconciliation";
 import { getStorageMutationHealth } from "@staaash/db/storage-mutations";
 import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { describeStorageAccessError } from "@staaash/config";
 
 import { formatBytes } from "@/lib/format-bytes";
@@ -291,10 +291,11 @@ const readStorageMutationHealthProbe = async () => {
 
 const readStorageProtocolProbe = async () => {
   try {
-    const instance = await getPrisma().instance.findUnique({
-      where: { id: "singleton" },
-      select: { storageProtocolVersion: true },
-    });
+    const instance = await getDb()
+      .selectFrom("Instance")
+      .select("storageProtocolVersion")
+      .where("id", "=", "singleton")
+      .executeTakeFirst();
     // Before first-run setup there is no instance and nothing to recover.
     return {
       ready: !instance || instance.storageProtocolVersion === 2,

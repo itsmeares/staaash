@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 
 import { canAccessPrivateNamespace } from "@/server/access";
 import { FilesError } from "@/server/files/errors";
@@ -79,20 +79,23 @@ export const openTicketFileId = (
 
 /** The person's own file, outside Trash, for opening on a computer. */
 export const findFileToOpen = async (actor: FilesActor, fileId: string) => {
-  const file = await getPrisma().file.findFirst({
-    where: { id: fileId, deletedAt: null },
-    select: {
-      id: true,
-      ownerUserId: true,
-      folderId: true,
-      originalName: true,
-      mimeType: true,
-      sizeBytes: true,
-      contentChecksum: true,
-      storageRevision: true,
-      folder: { select: { locked: true } },
-    },
-  });
+  const file = await getDb()
+    .selectFrom("File")
+    .leftJoin("Folder", "Folder.id", "File.folderId")
+    .select([
+      "File.id",
+      "File.ownerUserId",
+      "File.folderId",
+      "File.originalName",
+      "File.mimeType",
+      "File.sizeBytes",
+      "File.contentChecksum",
+      "File.storageRevision",
+      "Folder.locked",
+    ])
+    .where("File.id", "=", fileId)
+    .where("File.deletedAt", "is", null)
+    .executeTakeFirst();
   if (
     !file ||
     !canAccessPrivateNamespace({
@@ -101,5 +104,5 @@ export const findFileToOpen = async (actor: FilesActor, fileId: string) => {
     })
   )
     throw new FilesError("FILE_NOT_FOUND");
-  return { ...file, locked: file.folder?.locked ?? false };
+  return { ...file, locked: file.locked ?? false };
 };

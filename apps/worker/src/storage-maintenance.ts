@@ -10,6 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { z } from "zod";
+import type { Db } from "@staaash/db/client";
 import {
   normalizeOptionalEnvValue,
   resolveUploadStagingRetentionHours,
@@ -62,15 +63,6 @@ type WorkerPendingDeleteRecord = {
   quarantineBlobPath: string;
   quarantineManifestPath: string;
   createdAt: string;
-};
-
-type PendingDeleteClient = {
-  file: {
-    findUnique(args: {
-      where: { id: string };
-      select: { id: true; storageKey: true };
-    }): Promise<{ id: string; storageKey: string } | null>;
-  };
 };
 
 const pendingDeleteRecordSchema = z.object({
@@ -380,7 +372,7 @@ const recoverPendingDeleteManifest = async ({
   manifestPath: string;
   pendingDeleteRoot: string;
   filesRoot: string;
-  client: PendingDeleteClient;
+  client: Db;
 }) => {
   const parsedRecord = await readPendingDeleteRecord(manifestPath);
   if (!parsedRecord) return;
@@ -391,10 +383,11 @@ const recoverPendingDeleteManifest = async ({
     record: parsedRecord,
   });
   if (!record) return;
-  const fileRecord = await client.file.findUnique({
-    where: { id: record.fileId },
-    select: { id: true, storageKey: true },
-  });
+  const fileRecord = await client
+    .selectFrom("File")
+    .select("storageKey")
+    .where("id", "=", record.fileId)
+    .executeTakeFirst();
   if (!fileRecord) {
     await recoverDeletedPendingDelete(record);
     return;
@@ -411,13 +404,9 @@ export const recoverPendingDeletes = async ({
 }: {
   filesRoot?: string;
   pendingDeleteRoot: string;
-  client?: PendingDeleteClient;
+  client?: Db;
 }) => {
-  const activeClient =
-    client ??
-    ((
-      await import("@staaash/db/client")
-    ).getPrisma() as unknown as PendingDeleteClient);
+  const activeClient = client ?? (await import("@staaash/db/client")).getDb();
   await mkdir(pendingDeleteRoot, { recursive: true });
   const directory = await opendir(pendingDeleteRoot);
 

@@ -119,6 +119,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await sql(`DELETE FROM "BackgroundJob"`);
+  await sql(`DELETE FROM "SystemSettings"`);
 });
 
 it("makes a zip, keeps its history, and deletes it when it expires", async () => {
@@ -312,10 +313,6 @@ it("makes previews and deletes only the old ones nobody shares", async () => {
     [daysAgo(60).toISOString()],
   );
 
-  await queue("media.derivative.cleanup");
-  await runJobs();
-  expect(await rows("BackgroundJob", `"lastError" IS NOT NULL`)).toEqual([]);
-
   const left = async (kind: string) => {
     const kept = await rows(
       "MediaDerivative",
@@ -326,6 +323,21 @@ it("makes previews and deletes only the old ones nobody shares", async () => {
       .filter(([, video]) => kept.some((item) => item.fileId === video.id))
       .map(([name]) => name);
   };
+  const cleanUp = async (retentionDays: number) => {
+    await sql(
+      `INSERT INTO "SystemSettings" (id, "mediaPreviewRetentionDays", "updatedAt") VALUES ('singleton', $1, now())
+       ON CONFLICT (id) DO UPDATE SET "mediaPreviewRetentionDays" = $1`,
+      [retentionDays],
+    );
+    await queue("media.derivative.cleanup");
+    await runJobs();
+    expect(await rows("BackgroundJob", `"lastError" IS NOT NULL`)).toEqual([]);
+  };
+
+  // 0 keeps every copy.
+  await cleanUp(0);
+  expect(await left("preview")).toEqual(Object.keys(videos));
+  await cleanUp(14);
   expect(await left("preview")).toEqual(["viewed", "shared", "inSharedFolder"]);
   expect(await left("thumbnail")).toEqual(Object.keys(videos));
   expect(await exists(storageKey)).toBe(false);
@@ -413,7 +425,6 @@ it("deletes old trash and keeps the rest", async () => {
   expect(await exists(oldKey)).toBe(false);
   expect(await exists(newKey)).toBe(true);
   expect(await exists(kept.storageKey as string)).toBe(true);
-  await sql(`DELETE FROM "SystemSettings"`);
 });
 
 it("removes temporary files only when no job still needs them", async () => {

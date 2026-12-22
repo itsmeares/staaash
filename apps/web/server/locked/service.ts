@@ -8,6 +8,40 @@ import { claimTry, clearTries, readRetryAt } from "@/server/auth/wrong-tries";
 import { filesService } from "@/server/files/service";
 import { isLockedOpen, type Session } from "@/server/http/core";
 
+/** Which of a person's files and folders are in Locked, or were trashed from it. */
+export const findLockedIds = async (ownerUserId: string, ids: string[]) => {
+  const [files, folders] = await Promise.all([
+    getDb()
+      .selectFrom("File")
+      .leftJoin("Folder", "Folder.id", "File.folderId")
+      .leftJoin("TrashEntry", "TrashEntry.id", "File.trashEntryId")
+      .select("File.id")
+      .where("File.id", "in", ids)
+      .where("File.ownerUserId", "=", ownerUserId)
+      .where((eb) =>
+        eb.or([
+          eb("Folder.locked", "=", true),
+          eb("TrashEntry.locked", "=", true),
+        ]),
+      )
+      .execute(),
+    getDb()
+      .selectFrom("Folder")
+      .leftJoin("TrashEntry", "TrashEntry.id", "Folder.trashEntryId")
+      .select("Folder.id")
+      .where("Folder.id", "in", ids)
+      .where("Folder.ownerUserId", "=", ownerUserId)
+      .where((eb) =>
+        eb.or([
+          eb("Folder.locked", "=", true),
+          eb("TrashEntry.locked", "=", true),
+        ]),
+      )
+      .execute(),
+  ]);
+  return [...files, ...folders].map((item) => item.id);
+};
+
 /** Locked closes after this long without a click or key press. */
 const LOCKED_OPEN_MS = 15 * 60_000;
 /** How long after signing in again on Forgot PIN this browser may pick a PIN. */

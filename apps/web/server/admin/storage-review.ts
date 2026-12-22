@@ -1,5 +1,5 @@
 import { hideLockedPaths } from "@staaash/config/file-names";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import {
   applyStorageReviewChoice,
   executeReviewedStorageMutation,
@@ -32,19 +32,16 @@ const inspectInBackground = (mutationId: string) => {
 export const getStorageChangeView = async (mutationId: string) => {
   const review = await readStorageReview(mutationId);
   if (!review) return null;
-  const people = await getPrisma().user.findMany({
-    where: {
-      id: {
-        in: [
-          review.ownerUserId,
-          ...review.review.fixes.flatMap((fix) =>
-            fix.byUserId ? [fix.byUserId] : [],
-          ),
-        ],
-      },
-    },
-    select: { id: true, displayName: true, email: true },
-  });
+  const people = await getDb()
+    .selectFrom("User")
+    .select(["id", "displayName", "email"])
+    .where("id", "in", [
+      review.ownerUserId,
+      ...review.review.fixes.flatMap((fix) =>
+        fix.byUserId ? [fix.byUserId] : [],
+      ),
+    ])
+    .execute();
   const nameOf = (userId: string | null) => {
     const person = people.find((candidate) => candidate.id === userId);
     return person ? person.displayName || person.email : null;

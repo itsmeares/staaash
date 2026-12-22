@@ -18,6 +18,7 @@ export default defineConfig({
   pack: {
     entry: {
       client: "src/client.ts",
+      "fake-pool": "src/fake-pool.ts",
       "database-url": "src/database-url.ts",
       jobs: "src/jobs.ts",
       health: "src/health.ts",
