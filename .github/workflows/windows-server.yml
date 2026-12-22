@@ -25,11 +25,17 @@ jobs:
     name: Build Windows server installer
     timeout-minutes: 30
     runs-on: ubuntu-26.04
+    outputs:
+      logs_update: ${{ steps.migrator.outputs.found }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Look for Staaash's own migrator
+        id: migrator
+        if: hashFiles('packages/db/src/migrate.ts') != ''
+        run: echo "found=true" >> "$GITHUB_OUTPUT"
       - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
         if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         with:
@@ -73,6 +79,8 @@ jobs:
       - name: Install, reinstall over it, uninstall, and update v2.2.2
         if: steps.download.outcome == 'success'
         shell: pwsh
+        env:
+          LOGS_UPDATE: ${{ needs.installer.outputs.logs_update }}
         run: |
           $ErrorActionPreference = "Stop"
           $installer = (Get-ChildItem installer\Staaash-Server-*.exe).FullName
@@ -129,8 +137,9 @@ jobs:
           }
           $before = Add-File "before.txt"
           Install-Staaash $installer $data
+          # Older tags update the database with Prisma, which logs other words.
           $updated = Get-ChildItem "$data\logs" -Recurse -Filter *.log | Select-String "The database is up to date"
-          if (-not $updated) { throw "The new version did not update the database." }
+          if ($env:LOGS_UPDATE -and -not $updated) { throw "The new version did not update the database." }
           # The session from before the update still works.
           $after = (Invoke-RestMethod "$web/api/views/files/$folder" -WebSession $session).listing.files
           if ($after.id -ne $before.id) { throw "The update lost the file." }

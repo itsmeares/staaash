@@ -13,6 +13,8 @@ const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required.");
 
 const [flag, name] = process.argv.slice(2);
+if (flag && !["--reset", "--rolled-back"].includes(flag))
+  throw new Error(`Unknown option: ${flag}`);
 if (flag === "--reset") {
   const client = new Client({ connectionString });
   await client.connect();
