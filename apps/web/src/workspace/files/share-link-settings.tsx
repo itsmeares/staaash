@@ -196,7 +196,9 @@ function PasswordLine({ links, link }: LinkProps) {
             if (on) setTyping(true);
             else {
               done();
-              if (link.hasPassword) void links.setPassword(link.id, null);
+              // One still being saved would come back on without this.
+              if (link.hasPassword || links.busy)
+                void links.setPassword(link.id, null);
             }
           }}
         />
@@ -307,8 +309,8 @@ function UploadLines({
             units={BYTES}
             value={limit}
             onChange={setLimit}
-            onCommit={() => {
-              const next = limit === "" ? null : Number(limit);
+            onCommit={(value) => {
+              const next = value === "" ? null : Number(value);
               if (next !== link.uploadLimitBytes && (next === null || next > 0))
                 void links.update(link.id, { uploadLimitBytes: next });
             }}

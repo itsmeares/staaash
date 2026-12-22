@@ -98,10 +98,12 @@ function AccessIcon({ access, off }: { access: ShareAccess; off?: boolean }) {
 
 function AccessMenu({
   value,
+  busy,
   onPick,
   render,
 }: {
   value: ShareAccess;
+  busy: boolean;
   onPick: (value: ShareAccess) => void;
   render: ReactElement;
 }) {
@@ -118,7 +120,13 @@ function AccessMenu({
           onValueChange={(next) => onPick(next as ShareAccess)}
         >
           {ACCESS_VALUES.map((access) => (
-            <MenuRadioItem closeOnClick key={access} value={access}>
+            // Whether a pick needs a warning depends on the change before it.
+            <MenuRadioItem
+              closeOnClick
+              disabled={busy}
+              key={access}
+              value={access}
+            >
               <AccessText access={access} />
             </MenuRadioItem>
           ))}
@@ -400,6 +408,7 @@ function LinkRow({
   const accessMenu = (variant: "ghost-muted" | "outline") =>
     links.folder ? (
       <AccessMenu
+        busy={links.busy}
         render={<Button size="sm" variant={variant} />}
         value={access}
         onPick={pick}

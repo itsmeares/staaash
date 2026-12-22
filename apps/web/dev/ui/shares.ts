@@ -209,6 +209,7 @@ function updateLink(share: Share, body: unknown) {
       access: access.optional(),
     })
     .parse(body);
+  const link = linkSettings.parse(body);
   if (next !== share.access) {
     // Like the server, senders never see the folder at their address.
     if (share.access === "upload") share.token = crypto.randomUUID();
@@ -216,7 +217,7 @@ function updateLink(share: Share, body: unknown) {
       share.senderName = defaultSenderName(next);
     share.access = next;
   }
-  Object.assign(share, settings, linkSettings.parse(body));
+  Object.assign(share, settings, link);
 }
 export function mountShares(app: Hono<PreviewEnv>) {
   app.post("/api/shares", async (c) => {

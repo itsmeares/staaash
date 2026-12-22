@@ -41,7 +41,7 @@ export function UnitField({
   units: Unit[];
   onChange: (value: string) => void;
   /** Saves right away, for forms without a Save button. */
-  onCommit?: () => void;
+  onCommit?: (value: string) => void;
   invalid?: boolean;
   /** Shown when empty, e.g. "No limit". Without it the field is required. */
   placeholder?: string;
@@ -60,11 +60,14 @@ export function UnitField({
 
   const emit = (nextText: string, nextUnit: Unit) => {
     const number = Number(nextText);
+    let next = value;
     if (nextText.trim() === "") {
-      if (placeholder) onChange("");
+      if (placeholder) next = "";
     } else if (Number.isFinite(number)) {
-      onChange(String(Math.round(number * nextUnit.factor)));
+      next = String(Math.round(number * nextUnit.factor));
     }
+    if (next !== value) onChange(next);
+    return next;
   };
 
   return (
@@ -82,7 +85,7 @@ export function UnitField({
         inputMode="decimal"
         placeholder={placeholder}
         value={text}
-        onBlur={onCommit}
+        onBlur={() => onCommit?.(value)}
         onChange={(event) => {
           setText(event.target.value);
           emit(event.target.value, unit);
@@ -90,7 +93,7 @@ export function UnitField({
         onKeyDown={(event) => {
           if (event.key === "Enter" && onCommit) {
             event.preventDefault();
-            onCommit();
+            onCommit(value);
           }
         }}
       />
@@ -100,8 +103,7 @@ export function UnitField({
           onValueChange={(label) => {
             const next = units.find((entry) => entry.label === label) ?? unit;
             setUnit(next);
-            emit(text, next);
-            onCommit?.();
+            onCommit?.(emit(text, next));
           }}
         >
           <SelectTrigger

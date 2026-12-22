@@ -5,6 +5,7 @@ import {
   type ShareSenderName,
 } from "@staaash/db/client";
 
+import { ShareError } from "./errors";
 import type { StoredShareLink } from "./types";
 
 const shareLinkSelect = {
@@ -63,6 +64,8 @@ type SaveShareForTargetParams = UploadLinkColumns & {
 
 type UpdateShareParams = Partial<UploadLinkColumns> & {
   id: string;
+  /** Saves only while the link still has this access. */
+  whileAccess?: ShareAccess;
   tokenLookupKey?: string;
   tokenHash?: string;
   passwordHash?: string | null;
@@ -185,14 +188,15 @@ const createPrismaSharingRepository = (
         revokedAt: params.revokedAt ?? null,
       };
 
+      const { createdByUserId, targetType } = params;
       const target =
-        params.targetType === "file"
-          ? { fileId: params.fileId }
-          : { folderId: params.folderId };
+        targetType === "file"
+          ? { createdByUserId, targetType, fileId: params.fileId }
+          : { createdByUserId, targetType, folderId: params.folderId };
 
       return client.$transaction(async (tx) => {
         // Two requests at once must not both find no link to replace.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`share-link:${params.fileId ?? params.folderId}`}, 0))`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`share-link:${target.fileId ?? target.folderId}`}, 0))`;
         const existing = params.replaceNewest
           ? await tx.shareLink.findFirst({
               where: target,
@@ -217,10 +221,7 @@ const createPrismaSharingRepository = (
             })
           : await tx.shareLink.create({
               data: {
-                createdByUserId: params.createdByUserId,
-                targetType: params.targetType,
-                fileId: params.fileId ?? null,
-                folderId: params.folderId ?? null,
+                ...target,
                 ...settings,
               },
               select: shareLinkSelect,
@@ -230,13 +231,14 @@ const createPrismaSharingRepository = (
       });
     },
 
-    async updateShare({ id, ...data }) {
+    async updateShare({ id, whileAccess, ...data }) {
       // A field left out, or undefined, stays as it is.
-      const shareLink = await getClient().shareLink.update({
-        where: { id },
+      const [shareLink] = await getClient().shareLink.updateManyAndReturn({
+        where: { id, access: whileAccess },
         data,
         select: shareLinkSelect,
       });
+      if (!shareLink) throw new ShareError("SHARE_CHANGED");
 
       return toStoredShareLink(shareLink);
     },

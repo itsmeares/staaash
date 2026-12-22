@@ -119,6 +119,7 @@ const toLinkItem = (
   share: ShareLinkSummary,
   now: Date,
   timeZone: string,
+  view: "list" | "grid",
 ): LinkItem => {
   const target = share.target;
   const isFile = target.targetType === "file";
@@ -147,6 +148,13 @@ const toLinkItem = (
         </span>
         <span className="hidden @xl/list:inline">
           {share.label ?? folderOf(share)}
+          {share.access !== "view" && share.receivedFiles > 0 ? (
+            // The widest list has its own column for this.
+            <span className={cn(view === "list" && "@4xl/list:hidden")}>
+              {" · "}
+              {receivedText(share, now, timeZone)}
+            </span>
+          ) : null}
         </span>
       </>
     ),
@@ -320,7 +328,7 @@ function LinkList({
         })
       }
       head={head}
-      items={shares.map((share) => toLinkItem(share, now, timeZone))}
+      items={shares.map((share) => toLinkItem(share, now, timeZone, view))}
       label={label}
       quickActions={({ data }) => (
         <LinkQuickAction share={data} onDelete={() => onRemove([data])} />

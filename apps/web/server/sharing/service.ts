@@ -1123,8 +1123,9 @@ export const createSharingService = ({
         replaceNewest: !addLink,
         createdByUserId: actorUserId,
         targetType,
-        fileId: fileId ?? null,
-        folderId: folderId ?? null,
+        // Only the item checked above; a request may name another one too.
+        fileId: file?.id ?? null,
+        folderId: folder?.id ?? null,
         tokenLookupKey: issued.tokenLookupKey,
         tokenHash: issued.tokenHash,
         passwordHash,
@@ -1256,6 +1257,8 @@ export const createSharingService = ({
         share.access === "upload" ? await issueTokenPair(base) : null;
       const updated = await repository.updateShare({
         id: share.id,
+        // The address was chosen for the access read above.
+        whileAccess: share.access,
         expiresAt,
         downloadDisabled,
         access,

@@ -10,7 +10,8 @@ import { filesService } from "@/server/files/service";
 import { app } from "@/server/http/app";
 import { getStoragePath } from "@/server/storage";
 
-import { sharingService } from "./service";
+import { prismaSharingRepository } from "./repository";
+import { createSharingService, sharingService } from "./service";
 
 const db = getPrisma();
 const json = { "content-type": "application/json" };
@@ -502,6 +503,73 @@ it("makes one link when two old scripts create the first one at once", async () 
     ),
   );
   expect(await db.shareLink.count({ where: { folderId: drop.id } })).toBe(1);
+});
+
+it("never opens an address that became upload only during another change", async () => {
+  const base = await setup({});
+  const added = await addLink(base, { access: "view" });
+  const change = (
+    service: typeof sharingService,
+    access: "upload" | "view_upload",
+  ) =>
+    service.updateShare({
+      actorUserId: base.owner.id,
+      actorRole: "member",
+      shareId: added.share.id,
+      expiresAt: added.share.expiresAt,
+      downloadDisabled: false,
+      access,
+    });
+  // The link turns upload only after this change has read it.
+  const late = createSharingService({
+    repo: {
+      ...prismaSharingRepository,
+      findShareById: async (id) => {
+        const share = await prismaSharingRepository.findShareById(id);
+        await change(sharingService, "upload");
+        return share;
+      },
+    },
+  });
+  await expect(change(late, "view_upload")).rejects.toMatchObject({
+    code: "SHARE_CHANGED",
+  });
+  const page = await app.request(`/s/${added.token}/view`);
+  expect(await page.json()).toMatchObject({ resolution: { kind: "upload" } });
+});
+
+it("replaces only the owner's own link, whatever else a request names", async () => {
+  const mine = await setup({});
+  const other = await setup({});
+  const replaced = await addLink(mine, {
+    addLink: false,
+    fileId: other.shareId,
+  });
+  expect(replaced.share).toMatchObject({ id: mine.shareId, fileId: null });
+  // A link an older version saved with someone else's folder next to its own.
+  const file = await db.file.create({
+    data: {
+      ownerUserId: other.owner.id,
+      folderId: other.root.id,
+      originalName: "Own.txt",
+      storageKey: `files/${other.owner.storageId}/Own.txt`,
+      mimeType: "text/plain",
+      sizeBytes: 1,
+    },
+  });
+  await db.shareLink.create({
+    data: {
+      createdByUserId: other.owner.id,
+      targetType: "file",
+      fileId: file.id,
+      folderId: mine.inbox.id,
+      tokenLookupKey: randomUUID(),
+      tokenHash: randomUUID(),
+      expiresAt: replaced.share.expiresAt,
+    },
+  });
+  const again = await addLink(mine, { addLink: false });
+  expect(again.share.id).toBe(mine.shareId);
 });
 
 it("refuses uploads through a view link", async () => {
