@@ -49,15 +49,5 @@ vi.mock("@staaash/db/client", async (importOriginal) => {
     ...original,
     getDb: () => db,
     getStorageDb: () => db,
-    getPrisma: () => ({
-      systemSettings: {
-        findUnique: vi.fn().mockResolvedValue(defaultSystemSettings),
-        create: vi.fn().mockResolvedValue(defaultSystemSettings),
-      },
-      instance: {
-        findUnique: vi.fn().mockResolvedValue(null),
-        update: vi.fn().mockResolvedValue(null),
-      },
-    }),
   };
 });

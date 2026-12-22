@@ -63,9 +63,7 @@ export default defineConfig(async ({ command, mode }) => {
       ...(ui && { port: 3002, proxy: undefined }),
     },
     build: { outDir: "dist/client" },
-    // The server bundles everything but pg, which loads at runtime with
-    // require. Installing @prisma/client would also pull in the Prisma CLI and
-    // its tools as optional peers.
+    // The server bundles everything but pg, which loads at runtime with require.
     pack: {
       entry: ["server/main.ts", "server/prepare-database.ts"],
       noExternal: (id) => !/^pg(\/|$)/.test(id),

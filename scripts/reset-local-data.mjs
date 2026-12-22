@@ -65,41 +65,12 @@ for (const targetPath of resetTargets) {
   console.log(`Deleted ${path.relative(repoRoot, targetPath)}`);
 }
 
-const resetCommand =
-  "pnpm --filter @staaash/db exec prisma db push --force-reset";
-const childProcessEnv = {
-  ...process.env,
-  ...envValues,
-};
-
-if (process.platform === "win32") {
-  execFileSync(
-    process.env.ComSpec ?? "cmd.exe",
-    ["/d", "/s", "/c", resetCommand],
-    {
-      cwd: repoRoot,
-      stdio: "inherit",
-      env: childProcessEnv,
-    },
-  );
-} else {
-  execFileSync(
-    "pnpm",
-    [
-      "--filter",
-      "@staaash/db",
-      "exec",
-      "prisma",
-      "db",
-      "push",
-      "--force-reset",
-    ],
-    {
-      cwd: repoRoot,
-      stdio: "inherit",
-      env: childProcessEnv,
-    },
-  );
-}
+execFileSync("pnpm", ["db:migrate", "--reset"], {
+  cwd: repoRoot,
+  stdio: "inherit",
+  env: { ...process.env, ...envValues },
+  // On Windows pnpm is a script that only a shell can start.
+  shell: process.platform === "win32",
+});
 
 console.log("Local data reset complete.");

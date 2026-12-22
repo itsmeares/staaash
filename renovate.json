@@ -81,11 +81,6 @@
     },
     {
       "matchManagers": ["npm"],
-      "matchPackageNames": ["@prisma/client", "@prisma/adapter-pg", "prisma"],
-      "groupName": "Prisma"
-    },
-    {
-      "matchManagers": ["npm"],
       "matchPackageNames": ["tailwindcss", "@tailwindcss/vite"],
       "groupName": "Tailwind CSS"
     },

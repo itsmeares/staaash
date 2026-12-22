@@ -40,7 +40,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y nsis
       - name: Build the app
         if: hashFiles('scripts/windows/staaash-server.nsi') != ''
-        run: vp run db:generate && vp run build
+        run: vp run build
       - name: Setup script tests
         if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         run: node --test scripts/windows/setup.test.mjs
@@ -141,9 +141,9 @@ jobs:
           & "$bin\pg_ctl.exe" start -D "$env:RUNNER_TEMP\pgdata" -o "-p 5432 -c listen_addresses=127.0.0.1" -l "$env:RUNNER_TEMP\pg.log" -w
           $env:PGPASSWORD = "test-only-password"
           & "$bin\createdb.exe" -h 127.0.0.1 -U test staaash_test
-      - name: Generate Prisma client and build shared packages
+      - name: Build shared packages
         if: hashFiles('scripts/windows/staaash-server.nsi') != ''
-        run: vp run db:generate && vp run build:deps
+        run: vp run build:deps
       - name: Storage executor tests
         if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         run: vp run --filter @staaash/db test src/storage-mutation-executor.test.ts

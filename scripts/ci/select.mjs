@@ -49,7 +49,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       ...new Set(
         Array.from(
           lock.matchAll(
-            /^  ['"]?((?:@prisma\/[^@\s'"]+|kysely|pg(?:-[a-z-]+)?|prisma|next)@[^('\s:"]+)/gm,
+            /^  ['"]?((?:kysely|pg(?:-[a-z-]+)?|next)@[^('\s:"]+)/gm,
           ),
           (match) => match[1],
         ),
@@ -58,7 +58,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       .sort((left, right) => left.localeCompare(right))
       .join("\n");
   const buildChanged =
-    ["build", "db:generate", "web:build", "worker:build"].some(
+    ["build", "web:build", "worker:build"].some(
       (name) => rootBefore.scripts?.[name] !== rootAfter.scripts?.[name],
     ) ||
     (files.includes("pnpm-lock.yaml") &&
@@ -75,9 +75,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const before = readPackage(base, file).dependencies ?? {};
       const after = readPackage("HEAD", file).dependencies ?? {};
       return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-        .filter((name) =>
-          /^(?:@prisma\/|prisma$|kysely$|pg$|next$|tsx$|@staaash\/)/.test(name),
-        )
+        .filter((name) => /^(?:kysely$|pg$|next$|tsx$|@staaash\/)/.test(name))
         .some((name) => before[name] !== after[name]);
     });
   const result = selectSuites(files, {

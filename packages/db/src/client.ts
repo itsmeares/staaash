@@ -1,9 +1,7 @@
-import { PrismaPg } from "@prisma/adapter-pg";
 import { Kysely, PostgresDialect, type RawBuilder } from "kysely";
 import { Pool, TypeOverrides, types } from "pg";
 
 import type { DB } from "./generated/database";
-import { Prisma, PrismaClient } from "./generated/prisma/client";
 import { safeFilters } from "./safe-filters";
 
 /** A connection to the database, or one of its transactions. */
@@ -32,8 +30,8 @@ typeParsers.setTypeParser(types.builtins.INT8, BigInt);
 // An idle app still queries every few seconds through the worker's timers.
 // With pg's 10 s idle timeout the pools opened about 10 new connections a
 // minute, each one a new PostgreSQL process. At 60 s it is about one.
-// Prisma sends and reads every time as UTC without saying so, but a Windows
-// install's initdb takes the computer's zone. So each session asks for UTC.
+// A Windows install's initdb takes the computer's zone. Each session asks for
+// UTC, so SQL that casts a time to text or a day means the same everywhere.
 // The tables are in "public", even when the user has a schema of its own.
 const createPool = (
   connectionString: string,
@@ -96,9 +94,6 @@ function createDatabase() {
     storageDb: createDb(
       createPool(connectionString, { max: 3, waitMs: STORAGE_WAIT_MS }),
     ),
-    prisma: new PrismaClient({
-      adapter: new PrismaPg(pool, { disposeExternalPool: true }),
-    }),
   };
 }
 
@@ -116,10 +111,6 @@ export const getDb = () => getDatabase().db;
 
 /** Three connections of its own, so storage changes never wait behind pages. */
 export const getStorageDb = () => getDatabase().storageDb;
-
-export function getPrisma(): PrismaClient {
-  return getDatabase().prisma;
-}
 
 export function getPostgresPool(): Pool {
   return getDatabase().pool;
@@ -139,19 +130,10 @@ export type {
   Updateable,
 } from "kysely";
 export { toJson, type JsonValue } from "./json";
-export { Prisma };
 export type { PoolClient as PostgresPoolClient } from "pg";
 export type {
-  File,
   FileStorageStatus,
-  Folder,
-  PrismaClient,
-  Session,
   ShareAccess,
-  ShareLink,
   ShareSenderName,
   ShareTargetType,
-  SystemSettings,
-  User,
-  UserPreference,
-} from "./generated/prisma/client";
+} from "./generated/database";

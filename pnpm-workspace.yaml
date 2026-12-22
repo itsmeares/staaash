@@ -14,30 +14,22 @@ overrides:
   # GHSA-g3hv-75wg-m249 is only fixed in 11. The build tools that pull these in
   # use only minimatch(), Minimatch and match(), which 11 keeps.
   minimatch@>=7.0.0 <11.0.1: 11.0.10
-  deepmerge-ts: 8.0.2
-  # @prisma/config pins effect 3.20.0; GHSA-7589-6fvf-x4pw is fixed in 3.22.1.
-  effect: 3.22.1
   esbuild@>=0.17.0 <0.28.1: ^0.28.2
   esbuild@>=0.27.3 <0.28.1: ^0.28.2
   fast-uri: 4.2.4
-  find-my-way: 9.10.2
   hono: 4.13.23
   ip-address: 10.7.7
-  mysql2: 3.26.1
   postcss: 8.5.34
   # electron-builder 26 still asks for tar 7; its security fixes are in 8 only.
   tar: 8.1.5
-  valibot: 1.6.0
   # Same vite-plus-core version that the vite-plus catalog version depends on.
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.0
 allowBuilds:
-  "@prisma/engines": true
   "@parcel/watcher": false
   electron: true
   electron-winstaller: false
   esbuild: true
   msw: true
-  prisma: true
   workerd: true
 catalog:
   vitest: 5.1.2

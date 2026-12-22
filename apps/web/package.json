@@ -39,8 +39,6 @@
     "@hono/zod-openapi": "^1.6.4",
     "@modelcontextprotocol/server": "^2.5.0",
     "@playwright/test": "^1.66.0",
-    "@prisma/adapter-pg": "^7.10.1",
-    "@prisma/client": "^7.10.1",
     "@staaash/config": "workspace:*",
     "@staaash/db": "workspace:*",
     "@staaash/ui": "workspace:*",

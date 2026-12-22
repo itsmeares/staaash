@@ -19,7 +19,7 @@ FROM base AS build
 WORKDIR /app
 COPY --from=install /app /app
 COPY . .
-RUN pnpm run db:generate && pnpm build && \
+RUN pnpm build && \
     pnpm --filter web deploy --prod --legacy /deploy/web && \
     pnpm --filter worker deploy --prod --legacy /deploy/worker && \
     cp -r apps/worker/dist /deploy/worker/dist

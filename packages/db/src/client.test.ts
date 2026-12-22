@@ -4,13 +4,13 @@ const originalDatabaseUrl = process.env.DATABASE_URL;
 const originalNodeEnv = process.env.NODE_ENV;
 const dummyDatabaseUrl = "postgresql://staaash:staaash@localhost:5432/staaash";
 
-const globalForPrisma = globalThis as typeof globalThis & {
+const globalForDatabase = globalThis as typeof globalThis & {
   __staaashDatabase?: {
     uploadPool: {
       end(): Promise<void>;
     };
-    prisma: {
-      $disconnect(): Promise<void>;
+    db: {
+      destroy(): Promise<void>;
     };
   };
 };
@@ -29,14 +29,14 @@ const restoreEnv = () => {
   }
 };
 
-const clearGlobalPrisma = async () => {
-  if (!globalForPrisma.__staaashDatabase) {
+const clearGlobalDatabase = async () => {
+  if (!globalForDatabase.__staaashDatabase) {
     return;
   }
 
-  await globalForPrisma.__staaashDatabase.uploadPool.end();
-  await globalForPrisma.__staaashDatabase.prisma.$disconnect();
-  delete globalForPrisma.__staaashDatabase;
+  await globalForDatabase.__staaashDatabase.uploadPool.end();
+  await globalForDatabase.__staaashDatabase.db.destroy();
+  delete globalForDatabase.__staaashDatabase;
 };
 
 const loadClientModule = async () => {
@@ -45,18 +45,18 @@ const loadClientModule = async () => {
 };
 
 afterEach(async () => {
-  await clearGlobalPrisma();
+  await clearGlobalDatabase();
   restoreEnv();
   vi.resetModules();
 });
 
-describe("getPrisma", () => {
+describe("getDb", () => {
   it("does not throw when the module is imported without DATABASE_URL", async () => {
     delete process.env.DATABASE_URL;
     process.env.NODE_ENV = "test";
 
     await expect(loadClientModule()).resolves.toMatchObject({
-      getPrisma: expect.any(Function),
+      getDb: expect.any(Function),
     });
   });
 
@@ -64,9 +64,9 @@ describe("getPrisma", () => {
     delete process.env.DATABASE_URL;
     process.env.NODE_ENV = "test";
 
-    const { getPrisma } = await loadClientModule();
+    const { getDb } = await loadClientModule();
 
-    expect(() => getPrisma()).toThrow(
+    expect(() => getDb()).toThrow(
       "DATABASE_URL is required before using the database.",
     );
   });
@@ -75,17 +75,8 @@ describe("getPrisma", () => {
     process.env.DATABASE_URL = dummyDatabaseUrl;
     process.env.NODE_ENV = "production";
 
-    const {
-      getDb,
-      getPostgresPool,
-      getPrisma,
-      getStorageDb,
-      getUploadPostgresPool,
-    } = await loadClientModule();
-    const first = getPrisma();
-    const second = getPrisma();
-
-    expect(first).toBe(second);
+    const { getDb, getPostgresPool, getStorageDb, getUploadPostgresPool } =
+      await loadClientModule();
     expect(getPostgresPool()).toBe(getPostgresPool());
     expect(getUploadPostgresPool()).toBe(getUploadPostgresPool());
     expect(getUploadPostgresPool()).not.toBe(getPostgresPool());
@@ -93,14 +84,14 @@ describe("getPrisma", () => {
     expect(getStorageDb()).not.toBe(getDb());
 
     await getUploadPostgresPool().end();
-    await first.$disconnect();
+    await getDb().destroy();
   });
 
   it("keeps running when an idle connection dies, as on a PostgreSQL restart", async () => {
     process.env.DATABASE_URL = dummyDatabaseUrl;
     process.env.NODE_ENV = "production";
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { getPostgresPool, getPrisma, getUploadPostgresPool } =
+    const { getDb, getPostgresPool, getUploadPostgresPool } =
       await loadClientModule();
     const closed = new Error(
       "terminating connection due to administrator command",
@@ -109,7 +100,7 @@ describe("getPrisma", () => {
     expect(() => getPostgresPool().emit("error", closed)).not.toThrow();
     warn.mockRestore();
     await getUploadPostgresPool().end();
-    await getPrisma().$disconnect();
+    await getDb().destroy();
   });
 
   it("reuses the global cached instance in non-production across module reloads", async () => {
@@ -117,17 +108,17 @@ describe("getPrisma", () => {
     process.env.NODE_ENV = "development";
 
     const firstModule = await loadClientModule();
-    const first = firstModule.getPrisma();
+    const first = firstModule.getDb();
     const firstPool = firstModule.getPostgresPool();
     const firstUploadPool = firstModule.getUploadPostgresPool();
     const secondModule = await loadClientModule();
-    const second = secondModule.getPrisma();
+    const second = secondModule.getDb();
 
     expect(second).toBe(first);
     expect(secondModule.getPostgresPool()).toBe(firstPool);
     expect(secondModule.getUploadPostgresPool()).toBe(firstUploadPool);
     expect(secondModule.getStorageDb()).toBe(firstModule.getStorageDb());
 
-    await first.$disconnect();
+    await first.destroy();
   });
 });
