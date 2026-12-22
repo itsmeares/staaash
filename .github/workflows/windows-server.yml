@@ -110,6 +110,7 @@ jobs:
           $data = "C:\staaash-ci-old"
           $old = "$env:RUNNER_TEMP\staaash-2.2.2.exe"
           Invoke-WebRequest https://github.com/itsmeares/staaash/releases/download/v2.2.2/Staaash-Server-2.2.2-win-x64.exe -OutFile $old
+          if ((Get-FileHash $old).Hash -ne "daa0d145bdbee07bc942266e3df0a6adf0079d5eefee0fed07cb919f0ad0eb4a") { throw "The v2.2.2 installer is not the one that was released." }
           Install-Staaash $old $data
           $web = "http://127.0.0.1:2113"
           $headers = @{ Origin = $web }
