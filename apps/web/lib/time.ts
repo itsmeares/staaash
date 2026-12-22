@@ -74,7 +74,7 @@ export function formatDateTime(
 }
 
 /** "29 Oct" this year, "29 Oct 2025" in another year. */
-function formatShortDate(value: DateInput, now: Date, timeZone: string) {
+export function formatShortDate(value: DateInput, now: Date, timeZone: string) {
   const year = (at: DateInput) =>
     formatter({ year: "numeric", timeZone }).format(toDate(at));
   return dayFirst(value, timeZone, year(value) !== year(now));

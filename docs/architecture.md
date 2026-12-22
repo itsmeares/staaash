@@ -132,6 +132,9 @@ with a reason that beats the one given.
    Why: a half-finished upload never counts as a file and never breaks quota.
 8. Share links bind to files or folders by stable IDs.
    Why: renaming or moving an item keeps its links working.
+   An item can have many links. A link that stops being upload only gets a new
+   address in the same write.
+   Why: people who could only send files never see the folder.
 9. Search is case-insensitive, accent-insensitive, and path-token aware, for
    names and for words inside files.
    Why: people search for a name, or a line they remember, the way they

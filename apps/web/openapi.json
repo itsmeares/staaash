@@ -1126,9 +1126,17 @@
             "type": "string",
             "enum": [
               "view",
+              "view_upload",
               "upload"
             ],
-            "description": "`upload` takes files into the folder and never shows what is in it."
+            "description": "`view` shows the item. `view_upload` shows a folder and takes files into it. `upload` takes files into a folder and never shows what is in it."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The owner's own name for the link. Visitors never see it."
           },
           "uploadTitle": {
             "type": [
@@ -1191,6 +1199,7 @@
           "hasPassword",
           "downloadDisabled",
           "access",
+          "label",
           "uploadTitle",
           "uploadNote",
           "senderName",
@@ -8135,7 +8144,7 @@
         "tags": [
           "Shares"
         ],
-        "summary": "Create a public link to a file or folder, or reissue a link with a new token.",
+        "summary": "Create a public link to a file or folder, or reissue a link with a new token. `create` replaces the item's newest link, whose address stops working. `add` keeps every link and makes one more.",
         "requestBody": {
           "required": true,
           "content": {
@@ -8164,13 +8173,21 @@
                   {
                     "type": "object",
                     "properties": {
+                      "label": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 60,
+                        "description": "The owner's own name for the link. Empty removes it."
+                      },
                       "uploadTitle": {
                         "type": [
                           "string",
                           "null"
                         ],
                         "maxLength": 120,
-                        "description": "Shown instead of the folder name. Empty shows the name."
+                        "description": "Shown instead of the folder name on an `upload` link. Empty shows the name."
                       },
                       "uploadNote": {
                         "type": [
@@ -8186,7 +8203,7 @@
                           "optional",
                           "required"
                         ],
-                        "description": "Whether senders give a name. Their files go into a folder with it."
+                        "description": "Whether senders give a name. Their files go into a folder with it. Left out, a `view_upload` link does not ask."
                       },
                       "uploadLimitBytes": {
                         "type": [
@@ -8199,7 +8216,8 @@
                       "mode": {
                         "type": "string",
                         "enum": [
-                          "create"
+                          "create",
+                          "add"
                         ],
                         "default": "create"
                       },
@@ -8238,10 +8256,11 @@
                         "type": "string",
                         "enum": [
                           "view",
+                          "view_upload",
                           "upload"
                         ],
                         "default": "view",
-                        "description": "A folder's link either shows it or takes uploads. Creating it again with the other access makes a new address."
+                        "description": "`view` shows the item. `view_upload` shows a folder and takes files into it. `upload` takes files into a folder and never shows what is in it."
                       }
                     },
                     "required": [
@@ -8358,7 +8377,7 @@
         "tags": [
           "Shares"
         ],
-        "summary": "Change when a link expires, whether it allows downloads, and an upload link's settings.",
+        "summary": "Change what a link does, when it expires, whether it allows downloads, its name, and how it takes files. A link that stops being `upload` gets a new address, answered as `shareUrl`, and the old one stops working.",
         "parameters": [
           {
             "schema": {
@@ -8376,13 +8395,21 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 60,
+                    "description": "The owner's own name for the link. Empty removes it."
+                  },
                   "uploadTitle": {
                     "type": [
                       "string",
                       "null"
                     ],
                     "maxLength": 120,
-                    "description": "Shown instead of the folder name. Empty shows the name."
+                    "description": "Shown instead of the folder name on an `upload` link. Empty shows the name."
                   },
                   "uploadNote": {
                     "type": [
@@ -8398,7 +8425,7 @@
                       "optional",
                       "required"
                     ],
-                    "description": "Whether senders give a name. Their files go into a folder with it."
+                    "description": "Whether senders give a name. Their files go into a folder with it. Left out, a `view_upload` link does not ask."
                   },
                   "uploadLimitBytes": {
                     "type": [
@@ -8418,6 +8445,15 @@
                   "downloadDisabled": {
                     "type": "boolean",
                     "default": false
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "view",
+                      "view_upload",
+                      "upload"
+                    ],
+                    "description": "Left out, the link keeps doing what it does."
                   }
                 },
                 "required": [
@@ -9203,6 +9239,120 @@
         }
       }
     },
+    "/s/{token}/files/{fileId}/derivative": {
+      "get": {
+        "tags": [
+          "Public links"
+        ],
+        "summary": "Whether the preview of a photo or video in a shared folder is ready: a smaller video copy, or the JPEG of a photo the browser cannot draw (RAW, HEIC, TIFF).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "fileId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string"
+                    },
+                    "generatedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "generatedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or inaccessible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy or recovering. Retry after the Retry-After delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/s/{token}/video-copy": {
       "get": {
         "tags": [
@@ -9775,7 +9925,7 @@
         "tags": [
           "Public links"
         ],
-        "summary": "Start sending files through an upload link. Answers the folder to send them to, and creates the folders a folder upload needs. Send an Idempotency-Key: a retry with the same key reuses the folders the first try made.",
+        "summary": "Start sending files through a link that takes them. Answers the folder to send them to, and creates the folders a folder upload needs. Send an Idempotency-Key: a retry with the same key reuses the folders the first try made.",
         "parameters": [
           {
             "schema": {
@@ -9801,6 +9951,11 @@
                     "maxLength": 200,
                     "default": null,
                     "description": "The sender's name, when the link asks for one. Their files go into a folder with this name."
+                  },
+                  "folderId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The folder inside the link to send to. Left out, files go to the link's own folder."
                   },
                   "paths": {
                     "type": "array",
@@ -9924,7 +10079,7 @@
         "tags": [
           "Public links"
         ],
-        "summary": "Start one file through an upload link. Send its chunks with PATCH, then complete it. Send an Idempotency-Key: a retry with the same key and body answers the same upload.",
+        "summary": "Start one file through a link that takes files. Send its chunks with PATCH, then complete it. Send an Idempotency-Key: a retry with the same key and body answers the same upload.",
         "parameters": [
           {
             "schema": {

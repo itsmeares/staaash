@@ -34,6 +34,7 @@ enum ShareTargetType {
 
 enum ShareAccess {
   view
+  view_upload
   upload
 }
 
@@ -293,7 +294,7 @@ model Folder {
   files       File[]
   favorites   FavoriteFolder[]
   recents     RecentFolder[]
-  shareLink   ShareLink?       @relation("ShareLinkFolder")
+  shareLinks  ShareLink[]      @relation("ShareLinkFolder")
   trashEntry  TrashEntry?      @relation(fields: [trashEntryId], references: [id], onDelete: SetNull)
 
   @@unique([ownerUserId, parentId, name], where: raw("\"deletedAt\" IS NULL"))
@@ -334,7 +335,7 @@ model File {
   folder                  Folder?           @relation(fields: [folderId], references: [id], onDelete: SetNull)
   favorites               FavoriteFile[]
   recents                 RecentFile[]
-  shareLink               ShareLink?        @relation("ShareLinkFile")
+  shareLinks              ShareLink[]       @relation("ShareLinkFile")
   derivatives             MediaDerivative[]
   text                    FileText?
   committedUploadSessions UploadSession[]   @relation("UploadSessionCommittedFile")
@@ -459,8 +460,11 @@ model ShareLink {
   tokenHash        String          @unique
   passwordHash     String?
   downloadDisabled Boolean         @default(false)
-  /// Upload links take files into a folder and never show what is in it.
+  /// `upload` takes files into a folder and never shows what is in it;
+  /// `view_upload` does both.
   access           ShareAccess     @default(view)
+  /// The owner's own name for the link. Visitors never see it.
+  label            String?
   uploadTitle      String?
   uploadNote       String?
   senderName       ShareSenderName @default(optional)
@@ -478,8 +482,8 @@ model ShareLink {
   folder           Folder?         @relation("ShareLinkFolder", fields: [folderId], references: [id], onDelete: Cascade)
   uploadSessions   UploadSession[]
 
-  @@unique([fileId])
-  @@unique([folderId])
+  @@index([fileId])
+  @@index([folderId])
   @@index([createdByUserId, revokedAt, expiresAt])
 }
 

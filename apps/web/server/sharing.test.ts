@@ -62,6 +62,7 @@ const lockedFileResolution: Extract<PublicShareResolution, { kind: "file" }> = {
     hasPassword: true,
     downloadDisabled: false,
     access: "view",
+    label: null,
     uploadTitle: null,
     uploadNote: null,
     senderName: "optional",
@@ -120,6 +121,7 @@ const lockedFolderResolution: PublicShareResolution = {
     hasPassword: true,
     downloadDisabled: false,
     access: "view",
+    label: null,
     uploadTitle: null,
     uploadNote: null,
     senderName: "optional",
@@ -410,7 +412,7 @@ describe("folder public link behavior", () => {
         safeInlineMimeType: null,
         previewComing: false,
       });
-      expect(failed).toContain("This photo has no preview.");
+      expect(failed).toContain("This photo has no preview");
       expect(failed).not.toContain("Reload");
       expect(await render({ safeInlineMimeType: "image/jpeg" })).toContain(
         `<img alt="${name}" src="/s/token/content?v=0"`,

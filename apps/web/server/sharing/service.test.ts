@@ -197,12 +197,6 @@ const createFakeSharingRepository = () => {
     async findShareById(shareId) {
       return state.find((share) => share.id === shareId) ?? null;
     },
-    async findShareByFileId(fileId) {
-      return state.find((share) => share.fileId === fileId) ?? null;
-    },
-    async findShareByFolderId(folderId) {
-      return state.find((share) => share.folderId === folderId) ?? null;
-    },
     async findShareByTokenHash(tokenHash) {
       return state.find((share) => share.tokenHash === tokenHash) ?? null;
     },
@@ -217,10 +211,15 @@ const createFakeSharingRepository = () => {
       );
     },
     async saveShareForTarget(params) {
-      const existing =
-        params.targetType === "file"
-          ? state.find((share) => share.fileId === params.fileId)
-          : state.find((share) => share.folderId === params.folderId);
+      const existing = params.replaceNewest
+        ? [...state]
+            .reverse()
+            .find((share) =>
+              params.targetType === "file"
+                ? share.fileId === params.fileId
+                : share.folderId === params.folderId,
+            )
+        : undefined;
 
       if (existing) {
         existing.tokenLookupKey = params.tokenLookupKey;
@@ -228,6 +227,7 @@ const createFakeSharingRepository = () => {
         existing.passwordHash = params.passwordHash;
         existing.downloadDisabled = params.downloadDisabled;
         existing.access = params.access;
+        existing.label = params.label ?? existing.label;
         existing.uploadTitle = params.uploadTitle;
         existing.uploadNote = params.uploadNote;
         existing.senderName = params.senderName;
@@ -252,6 +252,7 @@ const createFakeSharingRepository = () => {
         passwordHash: params.passwordHash,
         downloadDisabled: params.downloadDisabled,
         access: params.access,
+        label: params.label ?? null,
         uploadTitle: params.uploadTitle,
         uploadNote: params.uploadNote,
         senderName: params.senderName,
@@ -305,6 +306,8 @@ const createFakeSharingRepository = () => {
         share,
         Object.fromEntries(
           Object.entries({
+            access: params.access,
+            label: params.label,
             uploadTitle: params.uploadTitle,
             uploadNote: params.uploadNote,
             senderName: params.senderName,
@@ -937,7 +940,99 @@ describe("sharing service", () => {
     ).rejects.toMatchObject({ code: "SHARE_ACCESS_DENIED" });
   });
 
-  it("fails closed when a visible shared-folder member is recovering", async () => {
+  it("gives a link that stops being upload only a new address and keeps the rest", async () => {
+    const service = createSharingService({
+      repo: createFakeSharingRepository().repo,
+      filesRepo: fakeFilesRepo,
+      now: () => fixedNow,
+    });
+    const owner = { actorUserId: "user-1", actorRole: "member" } as const;
+    const created = await service.createOrReissueShare({
+      ...owner,
+      targetType: "folder",
+      folderId: sharedFolder.id,
+      access: "upload",
+      label: " Fitters ",
+      password: "secret-pass",
+      senderName: "required",
+      expiresAt: addDays(5),
+    });
+    const change = (access: "view" | "view_upload" | "upload") =>
+      service.updateShare({
+        ...owner,
+        shareId: created.share.id,
+        expiresAt: addDays(5),
+        downloadDisabled: false,
+        access,
+      });
+
+    const opened = await change("view_upload");
+    expect(opened.share).toMatchObject({
+      id: created.share.id,
+      access: "view_upload",
+      label: "Fitters",
+      senderName: "required",
+      passwordHash: expect.any(String),
+    });
+    const newToken = new URL(opened.shareUrl!).pathname.split("/").pop()!;
+    expect(newToken).not.toBe(created.token);
+    await expect(
+      service.resolvePublicShare({ token: created.token }),
+    ).rejects.toMatchObject({ code: "SHARE_NOT_FOUND" });
+    expect(await service.resolvePublicShare({ token: newToken })).toMatchObject(
+      {
+        kind: "folder",
+        access: { isUnlocked: false },
+        listing: { files: [] },
+      },
+    );
+
+    // Every other change keeps the address people already have.
+    for (const access of ["view", "view_upload", "upload"] as const) {
+      expect((await change(access)).shareUrl).toBeUndefined();
+      expect(
+        await service.resolvePublicShareContext({ token: newToken }),
+      ).toMatchObject({ share: { access } });
+    }
+  });
+
+  it("does not ask for a name when a link starts showing the folder too", async () => {
+    const service = createSharingService({
+      repo: createFakeSharingRepository().repo,
+      filesRepo: fakeFilesRepo,
+      now: () => fixedNow,
+    });
+    const owner = { actorUserId: "user-1", actorRole: "member" } as const;
+    const { share } = await service.createOrReissueShare({
+      ...owner,
+      targetType: "folder",
+      folderId: sharedFolder.id,
+    });
+    const settings = {
+      ...owner,
+      shareId: share.id,
+      expiresAt: addDays(5),
+      downloadDisabled: false,
+    };
+    expect(
+      (await service.updateShare({ ...settings, access: "view_upload" })).share
+        .senderName,
+    ).toBe("off");
+    const { share: fileShare } = await service.createOrReissueShare({
+      ...owner,
+      targetType: "file",
+      fileId: sharedFile.id,
+    });
+    await expect(
+      service.updateShare({
+        ...settings,
+        shareId: fileShare.id,
+        access: "view_upload",
+      }),
+    ).rejects.toMatchObject({ code: "SHARE_INVALID" });
+  });
+
+  it("lists a shared folder while one of its files is still being saved", async () => {
     const sharingRepo = createFakeSharingRepository();
     const service = createSharingService({
       repo: sharingRepo.repo,
@@ -967,6 +1062,25 @@ describe("sharing service", () => {
           : new Map(),
     );
 
+    expect(
+      await service.resolvePublicShare({ token: created.token }),
+    ).toMatchObject({
+      kind: "folder",
+      listing: { files: [{ id: sharedFile.id }] },
+    });
+
+    // The folder itself, in the middle of a change, still waits.
+    storageMutationMocks.getStorageMutationStateMap.mockImplementation(
+      async (entityType: string) =>
+        entityType === "folder"
+          ? new Map([
+              [
+                sharedFolder.id,
+                { id: "mutation-1", kind: "folder_move", status: "retrying" },
+              ],
+            ])
+          : new Map(),
+    );
     await expect(
       service.resolvePublicShare({ token: created.token }),
     ).rejects.toMatchObject({

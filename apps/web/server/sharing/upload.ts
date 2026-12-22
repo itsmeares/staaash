@@ -26,8 +26,8 @@ import { sharingService } from "./service";
 import type { StoredShareLink } from "./types";
 
 // A visitor's upload runs as the link owner's own upload: same staging,
-// checksum, journal and storage limit. The visitor never names the folder
-// or the final file name, and never reads anything back.
+// checksum, journal and storage limit. The visitor never picks the final file
+// name, and an upload only link never lets them read anything back.
 
 type LinkAccess = { token: string; shareAccessCookieValue: string | null };
 
@@ -136,20 +136,26 @@ const createTopFolders = async (
 };
 
 /**
- * The folder a visitor's files go to: the link's folder, or a folder named
- * after the sender inside it. Sent folders get created there.
+ * The folder a visitor's files go to: the link's folder or the one they have
+ * open inside it, or a folder named after the sender in there. Sent folders
+ * get created there.
  */
 export const prepareVisitorUpload = async ({
   senderName,
+  folderId: into,
   paths,
   idempotencyKey,
   ...link
 }: LinkAccess & {
   senderName?: string | null;
+  folderId?: string;
   paths: string[];
   idempotencyKey: string;
 }) => {
-  const { share, rootFolder } = await sharingService.resolveUploadTarget(link);
+  const { share, targetFolder } = await sharingService.resolveUploadTarget({
+    ...link,
+    folderId: into,
+  });
   const name = share.senderName === "off" ? null : cleanSenderName(senderName);
   if (share.senderName === "required" && !name)
     throw new ShareError("SHARE_SENDER_NAME_REQUIRED");
@@ -159,11 +165,11 @@ export const prepareVisitorUpload = async ({
     ? (
         await filesService.ensureFolderPaths({
           ...actor,
-          parentId: rootFolder.id,
+          parentId: targetFolder.id,
           paths: [name],
         })
       ).folders[0]!.folderId
-    : rootFolder.id;
+    : targetFolder.id;
   if (paths.length === 0) return { folderId, folders: [] };
 
   const renamed = await createTopFolders(actor, folderId, paths, (part) =>

@@ -292,6 +292,7 @@ function mountLinkUploads(app: Hono<PreviewEnv>) {
       .object({
         senderName: z.string().max(200).nullable().default(null),
         paths: z.array(z.string().min(1)).default([]),
+        folderId: z.string().optional(),
       })
       .parse(await jsonBody(c.req.raw));
     const senderName =
@@ -304,10 +305,14 @@ function mountLinkUploads(app: Hono<PreviewEnv>) {
       );
     return c.json(
       asOwner(state, share, () => {
+        const opened =
+          body.folderId === undefined || share.access === "upload"
+            ? share.targetId
+            : linkFolder(state, share, body.folderId).id;
         const folderId =
           share.senderName !== "off" && senderName
-            ? ensurePath(state, share.targetId, senderName)
-            : share.targetId;
+            ? ensurePath(state, opened, senderName)
+            : opened;
         const taken = state.folders
           .filter((f) => f.parentId === folderId && !f.deletedAt)
           .map((f) => f.name);

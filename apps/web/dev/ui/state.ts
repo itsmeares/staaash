@@ -471,6 +471,7 @@ function seedDemoExtras(
   ] as const)
     state.shares.push({
       ...viewLink,
+      label: key === "renovation" ? "Family" : null,
       id: id(`share-${key}`),
       token,
       ownerId,
@@ -483,6 +484,27 @@ function seedDemoExtras(
       createdAt: daysAgo(10),
       updatedAt: daysAgo(10),
     });
+  state.shares.push({
+    ...viewLink,
+    id: id("share-builders"),
+    token: "builders",
+    ownerId,
+    targetId: id("renovation"),
+    targetType: "folder",
+    password: null,
+    downloadDisabled: false,
+    expiresAt: daysAgo(-30),
+    revokedAt: null,
+    createdAt: daysAgo(9),
+    updatedAt: daysAgo(9),
+    access: "view_upload",
+    label: "Builders",
+    uploadNote: "Add photos of the site and any new quotes here.",
+    senderName: "off",
+    receivedFiles: 12,
+    receivedBytes: 96_300_000,
+    lastReceivedAt: daysAgo(1),
+  });
   state.shares.push({
     ...viewLink,
     id: id("share-plans"),
@@ -686,6 +708,23 @@ function seedShares(state: State, user: User) {
     updatedAt: timestamp,
     access: "upload",
   });
+  state.shares.push({
+    ...viewLink,
+    id: `${user.id}-share-view-upload`,
+    token: `${user.id}-view-upload`,
+    ownerId: user.id,
+    targetId: `${user.id}-documents`,
+    targetType: "folder",
+    password: null,
+    downloadDisabled: false,
+    expiresAt: "2036-10-29T12:00:00.000Z",
+    revokedAt: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    access: "view_upload",
+    label: "Family",
+    senderName: "off",
+  });
 }
 export type State = ReturnType<typeof createState>;
 export type PreviewEnv = {
@@ -708,9 +747,10 @@ export type Share = {
   revokedAt: string | null;
   createdAt: string;
   updatedAt: string;
-} & UploadLinkFields;
-type UploadLinkFields = {
-  access: "view" | "upload";
+} & LinkFields;
+type LinkFields = {
+  access: "view" | "view_upload" | "upload";
+  label: string | null;
   uploadTitle: string | null;
   uploadNote: string | null;
   senderName: "off" | "optional" | "required";
@@ -719,8 +759,9 @@ type UploadLinkFields = {
   receivedBytes: number;
   lastReceivedAt: string | null;
 };
-export const viewLink: UploadLinkFields = {
+export const viewLink: LinkFields = {
   access: "view",
+  label: null,
   uploadTitle: null,
   uploadNote: null,
   senderName: "optional",

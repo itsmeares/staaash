@@ -336,7 +336,7 @@ export type FileWhereInput = {
   folder?: Prisma.XOR<Prisma.FolderNullableScalarRelationFilter, Prisma.FolderWhereInput> | null
   favorites?: Prisma.FavoriteFileListRelationFilter
   recents?: Prisma.RecentFileListRelationFilter
-  shareLink?: Prisma.XOR<Prisma.ShareLinkNullableScalarRelationFilter, Prisma.ShareLinkWhereInput> | null
+  shareLinks?: Prisma.ShareLinkListRelationFilter
   derivatives?: Prisma.MediaDerivativeListRelationFilter
   text?: Prisma.XOR<Prisma.FileTextNullableScalarRelationFilter, Prisma.FileTextWhereInput> | null
   committedUploadSessions?: Prisma.UploadSessionListRelationFilter
@@ -368,7 +368,7 @@ export type FileOrderByWithRelationInput = {
   folder?: Prisma.FolderOrderByWithRelationInput
   favorites?: Prisma.FavoriteFileOrderByRelationAggregateInput
   recents?: Prisma.RecentFileOrderByRelationAggregateInput
-  shareLink?: Prisma.ShareLinkOrderByWithRelationInput
+  shareLinks?: Prisma.ShareLinkOrderByRelationAggregateInput
   derivatives?: Prisma.MediaDerivativeOrderByRelationAggregateInput
   text?: Prisma.FileTextOrderByWithRelationInput
   committedUploadSessions?: Prisma.UploadSessionOrderByRelationAggregateInput
@@ -403,7 +403,7 @@ export type FileWhereUniqueInput = Prisma.AtLeast<{
   folder?: Prisma.XOR<Prisma.FolderNullableScalarRelationFilter, Prisma.FolderWhereInput> | null
   favorites?: Prisma.FavoriteFileListRelationFilter
   recents?: Prisma.RecentFileListRelationFilter
-  shareLink?: Prisma.XOR<Prisma.ShareLinkNullableScalarRelationFilter, Prisma.ShareLinkWhereInput> | null
+  shareLinks?: Prisma.ShareLinkListRelationFilter
   derivatives?: Prisma.MediaDerivativeListRelationFilter
   text?: Prisma.XOR<Prisma.FileTextNullableScalarRelationFilter, Prisma.FileTextWhereInput> | null
   committedUploadSessions?: Prisma.UploadSessionListRelationFilter
@@ -484,7 +484,7 @@ export type FileCreateInput = {
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutCommittedFileInput
@@ -514,7 +514,7 @@ export type FileUncheckedCreateInput = {
   modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextUncheckedCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedCreateNestedManyWithoutCommittedFileInput
@@ -542,7 +542,7 @@ export type FileUpdateInput = {
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUpdateManyWithoutCommittedFileNestedInput
@@ -572,7 +572,7 @@ export type FileUncheckedUpdateInput = {
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUncheckedUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutCommittedFileNestedInput
@@ -868,20 +868,20 @@ export type FileUpdateOneRequiredWithoutRecentsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.FileUpdateToOneWithWhereWithoutRecentsInput, Prisma.FileUpdateWithoutRecentsInput>, Prisma.FileUncheckedUpdateWithoutRecentsInput>
 }
 
-export type FileCreateNestedOneWithoutShareLinkInput = {
-  create?: Prisma.XOR<Prisma.FileCreateWithoutShareLinkInput, Prisma.FileUncheckedCreateWithoutShareLinkInput>
-  connectOrCreate?: Prisma.FileCreateOrConnectWithoutShareLinkInput
+export type FileCreateNestedOneWithoutShareLinksInput = {
+  create?: Prisma.XOR<Prisma.FileCreateWithoutShareLinksInput, Prisma.FileUncheckedCreateWithoutShareLinksInput>
+  connectOrCreate?: Prisma.FileCreateOrConnectWithoutShareLinksInput
   connect?: Prisma.FileWhereUniqueInput
 }
 
-export type FileUpdateOneWithoutShareLinkNestedInput = {
-  create?: Prisma.XOR<Prisma.FileCreateWithoutShareLinkInput, Prisma.FileUncheckedCreateWithoutShareLinkInput>
-  connectOrCreate?: Prisma.FileCreateOrConnectWithoutShareLinkInput
-  upsert?: Prisma.FileUpsertWithoutShareLinkInput
+export type FileUpdateOneWithoutShareLinksNestedInput = {
+  create?: Prisma.XOR<Prisma.FileCreateWithoutShareLinksInput, Prisma.FileUncheckedCreateWithoutShareLinksInput>
+  connectOrCreate?: Prisma.FileCreateOrConnectWithoutShareLinksInput
+  upsert?: Prisma.FileUpsertWithoutShareLinksInput
   disconnect?: Prisma.FileWhereInput | boolean
   delete?: Prisma.FileWhereInput | boolean
   connect?: Prisma.FileWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.FileUpdateToOneWithWhereWithoutShareLinkInput, Prisma.FileUpdateWithoutShareLinkInput>, Prisma.FileUncheckedUpdateWithoutShareLinkInput>
+  update?: Prisma.XOR<Prisma.XOR<Prisma.FileUpdateToOneWithWhereWithoutShareLinksInput, Prisma.FileUpdateWithoutShareLinksInput>, Prisma.FileUncheckedUpdateWithoutShareLinksInput>
 }
 
 export type FileCreateNestedOneWithoutTextInput = {
@@ -990,7 +990,7 @@ export type FileCreateWithoutOwnerInput = {
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutCommittedFileInput
@@ -1019,7 +1019,7 @@ export type FileUncheckedCreateWithoutOwnerInput = {
   modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextUncheckedCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedCreateNestedManyWithoutCommittedFileInput
@@ -1097,7 +1097,7 @@ export type FileCreateWithoutFolderInput = {
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutCommittedFileInput
@@ -1126,7 +1126,7 @@ export type FileUncheckedCreateWithoutFolderInput = {
   modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextUncheckedCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedCreateNestedManyWithoutCommittedFileInput
@@ -1180,7 +1180,7 @@ export type FileCreateWithoutVersionsInput = {
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutCommittedFileInput
@@ -1209,7 +1209,7 @@ export type FileUncheckedCreateWithoutVersionsInput = {
   modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextUncheckedCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedCreateNestedManyWithoutCommittedFileInput
@@ -1252,7 +1252,7 @@ export type FileUpdateWithoutVersionsInput = {
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUpdateManyWithoutCommittedFileNestedInput
@@ -1281,7 +1281,7 @@ export type FileUncheckedUpdateWithoutVersionsInput = {
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUncheckedUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutCommittedFileNestedInput
@@ -1307,7 +1307,7 @@ export type FileCreateWithoutFavoritesInput = {
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutCommittedFileInput
@@ -1336,7 +1336,7 @@ export type FileUncheckedCreateWithoutFavoritesInput = {
   updatedAt?: Date | string
   modifiedAt?: Date | string
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextUncheckedCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedCreateNestedManyWithoutCommittedFileInput
@@ -1379,7 +1379,7 @@ export type FileUpdateWithoutFavoritesInput = {
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUpdateManyWithoutCommittedFileNestedInput
@@ -1408,7 +1408,7 @@ export type FileUncheckedUpdateWithoutFavoritesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUncheckedUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutCommittedFileNestedInput
@@ -1435,7 +1435,7 @@ export type FileCreateWithoutRecentsInput = {
   owner: Prisma.UserCreateNestedOneWithoutFilesInput
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutCommittedFileInput
@@ -1464,7 +1464,7 @@ export type FileUncheckedCreateWithoutRecentsInput = {
   updatedAt?: Date | string
   modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextUncheckedCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedCreateNestedManyWithoutCommittedFileInput
@@ -1507,7 +1507,7 @@ export type FileUpdateWithoutRecentsInput = {
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUpdateManyWithoutCommittedFileNestedInput
@@ -1536,14 +1536,14 @@ export type FileUncheckedUpdateWithoutRecentsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUncheckedUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutCommittedFileNestedInput
   versions?: Prisma.FileVersionUncheckedUpdateManyWithoutFileNestedInput
 }
 
-export type FileCreateWithoutShareLinkInput = {
+export type FileCreateWithoutShareLinksInput = {
   id?: string
   originalName: string
   searchName?: string
@@ -1571,7 +1571,7 @@ export type FileCreateWithoutShareLinkInput = {
   versions?: Prisma.FileVersionCreateNestedManyWithoutFileInput
 }
 
-export type FileUncheckedCreateWithoutShareLinkInput = {
+export type FileUncheckedCreateWithoutShareLinksInput = {
   id?: string
   ownerUserId: string
   folderId?: string | null
@@ -1599,23 +1599,23 @@ export type FileUncheckedCreateWithoutShareLinkInput = {
   versions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutFileInput
 }
 
-export type FileCreateOrConnectWithoutShareLinkInput = {
+export type FileCreateOrConnectWithoutShareLinksInput = {
   where: Prisma.FileWhereUniqueInput
-  create: Prisma.XOR<Prisma.FileCreateWithoutShareLinkInput, Prisma.FileUncheckedCreateWithoutShareLinkInput>
+  create: Prisma.XOR<Prisma.FileCreateWithoutShareLinksInput, Prisma.FileUncheckedCreateWithoutShareLinksInput>
 }
 
-export type FileUpsertWithoutShareLinkInput = {
-  update: Prisma.XOR<Prisma.FileUpdateWithoutShareLinkInput, Prisma.FileUncheckedUpdateWithoutShareLinkInput>
-  create: Prisma.XOR<Prisma.FileCreateWithoutShareLinkInput, Prisma.FileUncheckedCreateWithoutShareLinkInput>
+export type FileUpsertWithoutShareLinksInput = {
+  update: Prisma.XOR<Prisma.FileUpdateWithoutShareLinksInput, Prisma.FileUncheckedUpdateWithoutShareLinksInput>
+  create: Prisma.XOR<Prisma.FileCreateWithoutShareLinksInput, Prisma.FileUncheckedCreateWithoutShareLinksInput>
   where?: Prisma.FileWhereInput
 }
 
-export type FileUpdateToOneWithWhereWithoutShareLinkInput = {
+export type FileUpdateToOneWithWhereWithoutShareLinksInput = {
   where?: Prisma.FileWhereInput
-  data: Prisma.XOR<Prisma.FileUpdateWithoutShareLinkInput, Prisma.FileUncheckedUpdateWithoutShareLinkInput>
+  data: Prisma.XOR<Prisma.FileUpdateWithoutShareLinksInput, Prisma.FileUncheckedUpdateWithoutShareLinksInput>
 }
 
-export type FileUpdateWithoutShareLinkInput = {
+export type FileUpdateWithoutShareLinksInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   originalName?: Prisma.StringFieldUpdateOperationsInput | string
   searchName?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1643,7 +1643,7 @@ export type FileUpdateWithoutShareLinkInput = {
   versions?: Prisma.FileVersionUpdateManyWithoutFileNestedInput
 }
 
-export type FileUncheckedUpdateWithoutShareLinkInput = {
+export type FileUncheckedUpdateWithoutShareLinksInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   ownerUserId?: Prisma.StringFieldUpdateOperationsInput | string
   folderId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1692,7 +1692,7 @@ export type FileCreateWithoutTextInput = {
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeCreateNestedManyWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutCommittedFileInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFilesInput
@@ -1721,7 +1721,7 @@ export type FileUncheckedCreateWithoutTextInput = {
   modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedCreateNestedManyWithoutCommittedFileInput
   versions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutFileInput
@@ -1764,7 +1764,7 @@ export type FileUpdateWithoutTextInput = {
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUpdateManyWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUpdateManyWithoutCommittedFileNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFilesNestedInput
@@ -1793,7 +1793,7 @@ export type FileUncheckedUpdateWithoutTextInput = {
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutCommittedFileNestedInput
   versions?: Prisma.FileVersionUncheckedUpdateManyWithoutFileNestedInput
@@ -1820,7 +1820,7 @@ export type FileCreateWithoutDerivativesInput = {
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutCommittedFileInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFilesInput
@@ -1849,7 +1849,7 @@ export type FileUncheckedCreateWithoutDerivativesInput = {
   modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextUncheckedCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedCreateNestedManyWithoutCommittedFileInput
   versions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutFileInput
@@ -1892,7 +1892,7 @@ export type FileUpdateWithoutDerivativesInput = {
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUpdateManyWithoutCommittedFileNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFilesNestedInput
@@ -1921,7 +1921,7 @@ export type FileUncheckedUpdateWithoutDerivativesInput = {
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUncheckedUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutCommittedFileNestedInput
   versions?: Prisma.FileVersionUncheckedUpdateManyWithoutFileNestedInput
@@ -1948,7 +1948,7 @@ export type FileCreateWithoutCommittedUploadSessionsInput = {
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextCreateNestedOneWithoutFileInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFilesInput
@@ -1977,7 +1977,7 @@ export type FileUncheckedCreateWithoutCommittedUploadSessionsInput = {
   modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextUncheckedCreateNestedOneWithoutFileInput
   versions?: Prisma.FileVersionUncheckedCreateNestedManyWithoutFileInput
@@ -2020,7 +2020,7 @@ export type FileUpdateWithoutCommittedUploadSessionsInput = {
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUpdateOneWithoutFileNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFilesNestedInput
@@ -2049,7 +2049,7 @@ export type FileUncheckedUpdateWithoutCommittedUploadSessionsInput = {
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUncheckedUpdateOneWithoutFileNestedInput
   versions?: Prisma.FileVersionUncheckedUpdateManyWithoutFileNestedInput
@@ -2076,7 +2076,7 @@ export type FileCreateWithoutTrashEntryInput = {
   folder?: Prisma.FolderCreateNestedOneWithoutFilesInput
   favorites?: Prisma.FavoriteFileCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionCreateNestedManyWithoutCommittedFileInput
@@ -2104,7 +2104,7 @@ export type FileUncheckedCreateWithoutTrashEntryInput = {
   modifiedAt?: Date | string
   favorites?: Prisma.FavoriteFileUncheckedCreateNestedManyWithoutFileInput
   recents?: Prisma.RecentFileUncheckedCreateNestedManyWithoutFileInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFileInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFileInput
   derivatives?: Prisma.MediaDerivativeUncheckedCreateNestedManyWithoutFileInput
   text?: Prisma.FileTextUncheckedCreateNestedOneWithoutFileInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedCreateNestedManyWithoutCommittedFileInput
@@ -2178,7 +2178,7 @@ export type FileUpdateWithoutOwnerInput = {
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUpdateManyWithoutCommittedFileNestedInput
@@ -2207,7 +2207,7 @@ export type FileUncheckedUpdateWithoutOwnerInput = {
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUncheckedUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutCommittedFileNestedInput
@@ -2276,7 +2276,7 @@ export type FileUpdateWithoutFolderInput = {
   owner?: Prisma.UserUpdateOneRequiredWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUpdateManyWithoutCommittedFileNestedInput
@@ -2305,7 +2305,7 @@ export type FileUncheckedUpdateWithoutFolderInput = {
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUncheckedUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutCommittedFileNestedInput
@@ -2375,7 +2375,7 @@ export type FileUpdateWithoutTrashEntryInput = {
   folder?: Prisma.FolderUpdateOneWithoutFilesNestedInput
   favorites?: Prisma.FavoriteFileUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUpdateManyWithoutCommittedFileNestedInput
@@ -2403,7 +2403,7 @@ export type FileUncheckedUpdateWithoutTrashEntryInput = {
   modifiedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   favorites?: Prisma.FavoriteFileUncheckedUpdateManyWithoutFileNestedInput
   recents?: Prisma.RecentFileUncheckedUpdateManyWithoutFileNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFileNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFileNestedInput
   derivatives?: Prisma.MediaDerivativeUncheckedUpdateManyWithoutFileNestedInput
   text?: Prisma.FileTextUncheckedUpdateOneWithoutFileNestedInput
   committedUploadSessions?: Prisma.UploadSessionUncheckedUpdateManyWithoutCommittedFileNestedInput
@@ -2439,6 +2439,7 @@ export type FileUncheckedUpdateManyWithoutTrashEntryInput = {
 export type FileCountOutputType = {
   favorites: number
   recents: number
+  shareLinks: number
   derivatives: number
   committedUploadSessions: number
   versions: number
@@ -2447,6 +2448,7 @@ export type FileCountOutputType = {
 export type FileCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   favorites?: boolean | FileCountOutputTypeCountFavoritesArgs
   recents?: boolean | FileCountOutputTypeCountRecentsArgs
+  shareLinks?: boolean | FileCountOutputTypeCountShareLinksArgs
   derivatives?: boolean | FileCountOutputTypeCountDerivativesArgs
   committedUploadSessions?: boolean | FileCountOutputTypeCountCommittedUploadSessionsArgs
   versions?: boolean | FileCountOutputTypeCountVersionsArgs
@@ -2474,6 +2476,13 @@ export type FileCountOutputTypeCountFavoritesArgs<ExtArgs extends runtime.Types.
  */
 export type FileCountOutputTypeCountRecentsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.RecentFileWhereInput
+}
+
+/**
+ * FileCountOutputType without action
+ */
+export type FileCountOutputTypeCountShareLinksArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ShareLinkWhereInput
 }
 
 /**
@@ -2522,7 +2531,7 @@ export type FileSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   folder?: boolean | Prisma.File$folderArgs<ExtArgs>
   favorites?: boolean | Prisma.File$favoritesArgs<ExtArgs>
   recents?: boolean | Prisma.File$recentsArgs<ExtArgs>
-  shareLink?: boolean | Prisma.File$shareLinkArgs<ExtArgs>
+  shareLinks?: boolean | Prisma.File$shareLinksArgs<ExtArgs>
   derivatives?: boolean | Prisma.File$derivativesArgs<ExtArgs>
   text?: boolean | Prisma.File$textArgs<ExtArgs>
   committedUploadSessions?: boolean | Prisma.File$committedUploadSessionsArgs<ExtArgs>
@@ -2609,7 +2618,7 @@ export type FileInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   folder?: boolean | Prisma.File$folderArgs<ExtArgs>
   favorites?: boolean | Prisma.File$favoritesArgs<ExtArgs>
   recents?: boolean | Prisma.File$recentsArgs<ExtArgs>
-  shareLink?: boolean | Prisma.File$shareLinkArgs<ExtArgs>
+  shareLinks?: boolean | Prisma.File$shareLinksArgs<ExtArgs>
   derivatives?: boolean | Prisma.File$derivativesArgs<ExtArgs>
   text?: boolean | Prisma.File$textArgs<ExtArgs>
   committedUploadSessions?: boolean | Prisma.File$committedUploadSessionsArgs<ExtArgs>
@@ -2635,7 +2644,7 @@ export type $FilePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     folder: Prisma.$FolderPayload<ExtArgs> | null
     favorites: Prisma.$FavoriteFilePayload<ExtArgs>[]
     recents: Prisma.$RecentFilePayload<ExtArgs>[]
-    shareLink: Prisma.$ShareLinkPayload<ExtArgs> | null
+    shareLinks: Prisma.$ShareLinkPayload<ExtArgs>[]
     derivatives: Prisma.$MediaDerivativePayload<ExtArgs>[]
     text: Prisma.$FileTextPayload<ExtArgs> | null
     committedUploadSessions: Prisma.$UploadSessionPayload<ExtArgs>[]
@@ -3071,7 +3080,7 @@ export interface Prisma__FileClient<T, Null = never, ExtArgs extends runtime.Typ
   folder<T extends Prisma.File$folderArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$folderArgs<ExtArgs>>): Prisma.Prisma__FolderClient<runtime.Types.Result.GetResult<Prisma.$FolderPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   favorites<T extends Prisma.File$favoritesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$favoritesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FavoriteFilePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   recents<T extends Prisma.File$recentsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$recentsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$RecentFilePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
-  shareLink<T extends Prisma.File$shareLinkArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$shareLinkArgs<ExtArgs>>): Prisma.Prisma__ShareLinkClient<runtime.Types.Result.GetResult<Prisma.$ShareLinkPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  shareLinks<T extends Prisma.File$shareLinksArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$shareLinksArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ShareLinkPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   derivatives<T extends Prisma.File$derivativesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$derivativesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MediaDerivativePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   text<T extends Prisma.File$textArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$textArgs<ExtArgs>>): Prisma.Prisma__FileTextClient<runtime.Types.Result.GetResult<Prisma.$FileTextPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   committedUploadSessions<T extends Prisma.File$committedUploadSessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.File$committedUploadSessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$UploadSessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -3593,9 +3602,9 @@ export type File$recentsArgs<ExtArgs extends runtime.Types.Extensions.InternalAr
 }
 
 /**
- * File.shareLink
+ * File.shareLinks
  */
-export type File$shareLinkArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+export type File$shareLinksArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   /**
    * Select specific fields to fetch from the ShareLink
    */
@@ -3609,6 +3618,11 @@ export type File$shareLinkArgs<ExtArgs extends runtime.Types.Extensions.Internal
    */
   include?: Prisma.ShareLinkInclude<ExtArgs> | null
   where?: Prisma.ShareLinkWhereInput
+  orderBy?: Prisma.ShareLinkOrderByWithRelationInput | Prisma.ShareLinkOrderByWithRelationInput[]
+  cursor?: Prisma.ShareLinkWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ShareLinkScalarFieldEnum | Prisma.ShareLinkScalarFieldEnum[]
 }
 
 /**

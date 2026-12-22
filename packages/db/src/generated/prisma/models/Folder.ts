@@ -306,7 +306,7 @@ export type FolderWhereInput = {
   files?: Prisma.FileListRelationFilter
   favorites?: Prisma.FavoriteFolderListRelationFilter
   recents?: Prisma.RecentFolderListRelationFilter
-  shareLink?: Prisma.XOR<Prisma.ShareLinkNullableScalarRelationFilter, Prisma.ShareLinkWhereInput> | null
+  shareLinks?: Prisma.ShareLinkListRelationFilter
   trashEntry?: Prisma.XOR<Prisma.TrashEntryNullableScalarRelationFilter, Prisma.TrashEntryWhereInput> | null
 }
 
@@ -332,7 +332,7 @@ export type FolderOrderByWithRelationInput = {
   files?: Prisma.FileOrderByRelationAggregateInput
   favorites?: Prisma.FavoriteFolderOrderByRelationAggregateInput
   recents?: Prisma.RecentFolderOrderByRelationAggregateInput
-  shareLink?: Prisma.ShareLinkOrderByWithRelationInput
+  shareLinks?: Prisma.ShareLinkOrderByRelationAggregateInput
   trashEntry?: Prisma.TrashEntryOrderByWithRelationInput
 }
 
@@ -362,7 +362,7 @@ export type FolderWhereUniqueInput = Prisma.AtLeast<{
   files?: Prisma.FileListRelationFilter
   favorites?: Prisma.FavoriteFolderListRelationFilter
   recents?: Prisma.RecentFolderListRelationFilter
-  shareLink?: Prisma.XOR<Prisma.ShareLinkNullableScalarRelationFilter, Prisma.ShareLinkWhereInput> | null
+  shareLinks?: Prisma.ShareLinkListRelationFilter
   trashEntry?: Prisma.XOR<Prisma.TrashEntryNullableScalarRelationFilter, Prisma.TrashEntryWhereInput> | null
 }, "id" | "ownerUserId_parentId_name" | "ownerUserId">
 
@@ -429,7 +429,7 @@ export type FolderCreateInput = {
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFolderInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFoldersInput
 }
 
@@ -453,7 +453,7 @@ export type FolderUncheckedCreateInput = {
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type FolderUpdateInput = {
@@ -475,7 +475,7 @@ export type FolderUpdateInput = {
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFolderNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFoldersNestedInput
 }
 
@@ -499,7 +499,7 @@ export type FolderUncheckedUpdateInput = {
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type FolderCreateManyInput = {
@@ -787,20 +787,20 @@ export type FolderUpdateOneRequiredWithoutRecentsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.FolderUpdateToOneWithWhereWithoutRecentsInput, Prisma.FolderUpdateWithoutRecentsInput>, Prisma.FolderUncheckedUpdateWithoutRecentsInput>
 }
 
-export type FolderCreateNestedOneWithoutShareLinkInput = {
-  create?: Prisma.XOR<Prisma.FolderCreateWithoutShareLinkInput, Prisma.FolderUncheckedCreateWithoutShareLinkInput>
-  connectOrCreate?: Prisma.FolderCreateOrConnectWithoutShareLinkInput
+export type FolderCreateNestedOneWithoutShareLinksInput = {
+  create?: Prisma.XOR<Prisma.FolderCreateWithoutShareLinksInput, Prisma.FolderUncheckedCreateWithoutShareLinksInput>
+  connectOrCreate?: Prisma.FolderCreateOrConnectWithoutShareLinksInput
   connect?: Prisma.FolderWhereUniqueInput
 }
 
-export type FolderUpdateOneWithoutShareLinkNestedInput = {
-  create?: Prisma.XOR<Prisma.FolderCreateWithoutShareLinkInput, Prisma.FolderUncheckedCreateWithoutShareLinkInput>
-  connectOrCreate?: Prisma.FolderCreateOrConnectWithoutShareLinkInput
-  upsert?: Prisma.FolderUpsertWithoutShareLinkInput
+export type FolderUpdateOneWithoutShareLinksNestedInput = {
+  create?: Prisma.XOR<Prisma.FolderCreateWithoutShareLinksInput, Prisma.FolderUncheckedCreateWithoutShareLinksInput>
+  connectOrCreate?: Prisma.FolderCreateOrConnectWithoutShareLinksInput
+  upsert?: Prisma.FolderUpsertWithoutShareLinksInput
   disconnect?: Prisma.FolderWhereInput | boolean
   delete?: Prisma.FolderWhereInput | boolean
   connect?: Prisma.FolderWhereUniqueInput
-  update?: Prisma.XOR<Prisma.XOR<Prisma.FolderUpdateToOneWithWhereWithoutShareLinkInput, Prisma.FolderUpdateWithoutShareLinkInput>, Prisma.FolderUncheckedUpdateWithoutShareLinkInput>
+  update?: Prisma.XOR<Prisma.XOR<Prisma.FolderUpdateToOneWithWhereWithoutShareLinksInput, Prisma.FolderUpdateWithoutShareLinksInput>, Prisma.FolderUncheckedUpdateWithoutShareLinksInput>
 }
 
 export type FolderCreateNestedManyWithoutTrashEntryInput = {
@@ -863,7 +863,7 @@ export type FolderCreateWithoutOwnerInput = {
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFolderInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFoldersInput
 }
 
@@ -886,7 +886,7 @@ export type FolderUncheckedCreateWithoutOwnerInput = {
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type FolderCreateOrConnectWithoutOwnerInput = {
@@ -954,7 +954,7 @@ export type FolderCreateWithoutChildrenInput = {
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFolderInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFoldersInput
 }
 
@@ -977,7 +977,7 @@ export type FolderUncheckedCreateWithoutChildrenInput = {
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type FolderCreateOrConnectWithoutChildrenInput = {
@@ -1003,7 +1003,7 @@ export type FolderCreateWithoutParentInput = {
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFolderInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFoldersInput
 }
 
@@ -1026,7 +1026,7 @@ export type FolderUncheckedCreateWithoutParentInput = {
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type FolderCreateOrConnectWithoutParentInput = {
@@ -1068,7 +1068,7 @@ export type FolderUpdateWithoutChildrenInput = {
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFolderNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFoldersNestedInput
 }
 
@@ -1091,7 +1091,7 @@ export type FolderUncheckedUpdateWithoutChildrenInput = {
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type FolderUpsertWithWhereUniqueWithoutParentInput = {
@@ -1128,7 +1128,7 @@ export type FolderCreateWithoutFilesInput = {
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
   favorites?: Prisma.FavoriteFolderCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFolderInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFoldersInput
 }
 
@@ -1151,7 +1151,7 @@ export type FolderUncheckedCreateWithoutFilesInput = {
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type FolderCreateOrConnectWithoutFilesInput = {
@@ -1188,7 +1188,7 @@ export type FolderUpdateWithoutFilesInput = {
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
   favorites?: Prisma.FavoriteFolderUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFolderNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFoldersNestedInput
 }
 
@@ -1211,7 +1211,7 @@ export type FolderUncheckedUpdateWithoutFilesInput = {
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type FolderCreateWithoutFavoritesInput = {
@@ -1232,7 +1232,7 @@ export type FolderCreateWithoutFavoritesInput = {
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFolderInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFoldersInput
 }
 
@@ -1255,7 +1255,7 @@ export type FolderUncheckedCreateWithoutFavoritesInput = {
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type FolderCreateOrConnectWithoutFavoritesInput = {
@@ -1292,7 +1292,7 @@ export type FolderUpdateWithoutFavoritesInput = {
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFolderNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFoldersNestedInput
 }
 
@@ -1315,7 +1315,7 @@ export type FolderUncheckedUpdateWithoutFavoritesInput = {
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type FolderCreateWithoutRecentsInput = {
@@ -1336,7 +1336,7 @@ export type FolderCreateWithoutRecentsInput = {
   children?: Prisma.FolderCreateNestedManyWithoutParentInput
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFolderInput
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFoldersInput
 }
 
@@ -1359,7 +1359,7 @@ export type FolderUncheckedCreateWithoutRecentsInput = {
   children?: Prisma.FolderUncheckedCreateNestedManyWithoutParentInput
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type FolderCreateOrConnectWithoutRecentsInput = {
@@ -1396,7 +1396,7 @@ export type FolderUpdateWithoutRecentsInput = {
   children?: Prisma.FolderUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFolderNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFoldersNestedInput
 }
 
@@ -1419,10 +1419,10 @@ export type FolderUncheckedUpdateWithoutRecentsInput = {
   children?: Prisma.FolderUncheckedUpdateManyWithoutParentNestedInput
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFolderNestedInput
 }
 
-export type FolderCreateWithoutShareLinkInput = {
+export type FolderCreateWithoutShareLinksInput = {
   id?: string
   name: string
   isFilesRoot?: boolean
@@ -1444,7 +1444,7 @@ export type FolderCreateWithoutShareLinkInput = {
   trashEntry?: Prisma.TrashEntryCreateNestedOneWithoutFoldersInput
 }
 
-export type FolderUncheckedCreateWithoutShareLinkInput = {
+export type FolderUncheckedCreateWithoutShareLinksInput = {
   id?: string
   ownerUserId: string
   parentId?: string | null
@@ -1466,23 +1466,23 @@ export type FolderUncheckedCreateWithoutShareLinkInput = {
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
 }
 
-export type FolderCreateOrConnectWithoutShareLinkInput = {
+export type FolderCreateOrConnectWithoutShareLinksInput = {
   where: Prisma.FolderWhereUniqueInput
-  create: Prisma.XOR<Prisma.FolderCreateWithoutShareLinkInput, Prisma.FolderUncheckedCreateWithoutShareLinkInput>
+  create: Prisma.XOR<Prisma.FolderCreateWithoutShareLinksInput, Prisma.FolderUncheckedCreateWithoutShareLinksInput>
 }
 
-export type FolderUpsertWithoutShareLinkInput = {
-  update: Prisma.XOR<Prisma.FolderUpdateWithoutShareLinkInput, Prisma.FolderUncheckedUpdateWithoutShareLinkInput>
-  create: Prisma.XOR<Prisma.FolderCreateWithoutShareLinkInput, Prisma.FolderUncheckedCreateWithoutShareLinkInput>
+export type FolderUpsertWithoutShareLinksInput = {
+  update: Prisma.XOR<Prisma.FolderUpdateWithoutShareLinksInput, Prisma.FolderUncheckedUpdateWithoutShareLinksInput>
+  create: Prisma.XOR<Prisma.FolderCreateWithoutShareLinksInput, Prisma.FolderUncheckedCreateWithoutShareLinksInput>
   where?: Prisma.FolderWhereInput
 }
 
-export type FolderUpdateToOneWithWhereWithoutShareLinkInput = {
+export type FolderUpdateToOneWithWhereWithoutShareLinksInput = {
   where?: Prisma.FolderWhereInput
-  data: Prisma.XOR<Prisma.FolderUpdateWithoutShareLinkInput, Prisma.FolderUncheckedUpdateWithoutShareLinkInput>
+  data: Prisma.XOR<Prisma.FolderUpdateWithoutShareLinksInput, Prisma.FolderUncheckedUpdateWithoutShareLinksInput>
 }
 
-export type FolderUpdateWithoutShareLinkInput = {
+export type FolderUpdateWithoutShareLinksInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   isFilesRoot?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1504,7 +1504,7 @@ export type FolderUpdateWithoutShareLinkInput = {
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFoldersNestedInput
 }
 
-export type FolderUncheckedUpdateWithoutShareLinkInput = {
+export type FolderUncheckedUpdateWithoutShareLinksInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   ownerUserId?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1545,7 +1545,7 @@ export type FolderCreateWithoutTrashEntryInput = {
   files?: Prisma.FileCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkCreateNestedManyWithoutFolderInput
 }
 
 export type FolderUncheckedCreateWithoutTrashEntryInput = {
@@ -1567,7 +1567,7 @@ export type FolderUncheckedCreateWithoutTrashEntryInput = {
   files?: Prisma.FileUncheckedCreateNestedManyWithoutFolderInput
   favorites?: Prisma.FavoriteFolderUncheckedCreateNestedManyWithoutFolderInput
   recents?: Prisma.RecentFolderUncheckedCreateNestedManyWithoutFolderInput
-  shareLink?: Prisma.ShareLinkUncheckedCreateNestedOneWithoutFolderInput
+  shareLinks?: Prisma.ShareLinkUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type FolderCreateOrConnectWithoutTrashEntryInput = {
@@ -1631,7 +1631,7 @@ export type FolderUpdateWithoutOwnerInput = {
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFolderNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFoldersNestedInput
 }
 
@@ -1654,7 +1654,7 @@ export type FolderUncheckedUpdateWithoutOwnerInput = {
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type FolderUncheckedUpdateManyWithoutOwnerInput = {
@@ -1709,7 +1709,7 @@ export type FolderUpdateWithoutParentInput = {
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFolderNestedInput
   trashEntry?: Prisma.TrashEntryUpdateOneWithoutFoldersNestedInput
 }
 
@@ -1732,7 +1732,7 @@ export type FolderUncheckedUpdateWithoutParentInput = {
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type FolderUncheckedUpdateManyWithoutParentInput = {
@@ -1788,7 +1788,7 @@ export type FolderUpdateWithoutTrashEntryInput = {
   files?: Prisma.FileUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUpdateManyWithoutFolderNestedInput
 }
 
 export type FolderUncheckedUpdateWithoutTrashEntryInput = {
@@ -1810,7 +1810,7 @@ export type FolderUncheckedUpdateWithoutTrashEntryInput = {
   files?: Prisma.FileUncheckedUpdateManyWithoutFolderNestedInput
   favorites?: Prisma.FavoriteFolderUncheckedUpdateManyWithoutFolderNestedInput
   recents?: Prisma.RecentFolderUncheckedUpdateManyWithoutFolderNestedInput
-  shareLink?: Prisma.ShareLinkUncheckedUpdateOneWithoutFolderNestedInput
+  shareLinks?: Prisma.ShareLinkUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type FolderUncheckedUpdateManyWithoutTrashEntryInput = {
@@ -1840,6 +1840,7 @@ export type FolderCountOutputType = {
   files: number
   favorites: number
   recents: number
+  shareLinks: number
 }
 
 export type FolderCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1847,6 +1848,7 @@ export type FolderCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions
   files?: boolean | FolderCountOutputTypeCountFilesArgs
   favorites?: boolean | FolderCountOutputTypeCountFavoritesArgs
   recents?: boolean | FolderCountOutputTypeCountRecentsArgs
+  shareLinks?: boolean | FolderCountOutputTypeCountShareLinksArgs
 }
 
 /**
@@ -1887,6 +1889,13 @@ export type FolderCountOutputTypeCountRecentsArgs<ExtArgs extends runtime.Types.
   where?: Prisma.RecentFolderWhereInput
 }
 
+/**
+ * FolderCountOutputType without action
+ */
+export type FolderCountOutputTypeCountShareLinksArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ShareLinkWhereInput
+}
+
 
 export type FolderSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1910,7 +1919,7 @@ export type FolderSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   files?: boolean | Prisma.Folder$filesArgs<ExtArgs>
   favorites?: boolean | Prisma.Folder$favoritesArgs<ExtArgs>
   recents?: boolean | Prisma.Folder$recentsArgs<ExtArgs>
-  shareLink?: boolean | Prisma.Folder$shareLinkArgs<ExtArgs>
+  shareLinks?: boolean | Prisma.Folder$shareLinksArgs<ExtArgs>
   trashEntry?: boolean | Prisma.Folder$trashEntryArgs<ExtArgs>
   _count?: boolean | Prisma.FolderCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["folder"]>
@@ -1983,7 +1992,7 @@ export type FolderInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   files?: boolean | Prisma.Folder$filesArgs<ExtArgs>
   favorites?: boolean | Prisma.Folder$favoritesArgs<ExtArgs>
   recents?: boolean | Prisma.Folder$recentsArgs<ExtArgs>
-  shareLink?: boolean | Prisma.Folder$shareLinkArgs<ExtArgs>
+  shareLinks?: boolean | Prisma.Folder$shareLinksArgs<ExtArgs>
   trashEntry?: boolean | Prisma.Folder$trashEntryArgs<ExtArgs>
   _count?: boolean | Prisma.FolderCountOutputTypeDefaultArgs<ExtArgs>
 }
@@ -2007,7 +2016,7 @@ export type $FolderPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
     files: Prisma.$FilePayload<ExtArgs>[]
     favorites: Prisma.$FavoriteFolderPayload<ExtArgs>[]
     recents: Prisma.$RecentFolderPayload<ExtArgs>[]
-    shareLink: Prisma.$ShareLinkPayload<ExtArgs> | null
+    shareLinks: Prisma.$ShareLinkPayload<ExtArgs>[]
     trashEntry: Prisma.$TrashEntryPayload<ExtArgs> | null
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
@@ -2443,7 +2452,7 @@ export interface Prisma__FolderClient<T, Null = never, ExtArgs extends runtime.T
   files<T extends Prisma.Folder$filesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Folder$filesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FilePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   favorites<T extends Prisma.Folder$favoritesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Folder$favoritesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FavoriteFolderPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   recents<T extends Prisma.Folder$recentsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Folder$recentsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$RecentFolderPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
-  shareLink<T extends Prisma.Folder$shareLinkArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Folder$shareLinkArgs<ExtArgs>>): Prisma.Prisma__ShareLinkClient<runtime.Types.Result.GetResult<Prisma.$ShareLinkPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  shareLinks<T extends Prisma.Folder$shareLinksArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Folder$shareLinksArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ShareLinkPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   trashEntry<T extends Prisma.Folder$trashEntryArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Folder$trashEntryArgs<ExtArgs>>): Prisma.Prisma__TrashEntryClient<runtime.Types.Result.GetResult<Prisma.$TrashEntryPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
@@ -3005,9 +3014,9 @@ export type Folder$recentsArgs<ExtArgs extends runtime.Types.Extensions.Internal
 }
 
 /**
- * Folder.shareLink
+ * Folder.shareLinks
  */
-export type Folder$shareLinkArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+export type Folder$shareLinksArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   /**
    * Select specific fields to fetch from the ShareLink
    */
@@ -3021,6 +3030,11 @@ export type Folder$shareLinkArgs<ExtArgs extends runtime.Types.Extensions.Intern
    */
   include?: Prisma.ShareLinkInclude<ExtArgs> | null
   where?: Prisma.ShareLinkWhereInput
+  orderBy?: Prisma.ShareLinkOrderByWithRelationInput | Prisma.ShareLinkOrderByWithRelationInput[]
+  cursor?: Prisma.ShareLinkWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ShareLinkScalarFieldEnum | Prisma.ShareLinkScalarFieldEnum[]
 }
 
 /**

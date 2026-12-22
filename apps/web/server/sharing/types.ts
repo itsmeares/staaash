@@ -26,6 +26,8 @@ export type StoredShareLink = {
   passwordHash: string | null;
   downloadDisabled: boolean;
   access: ShareAccess;
+  /** The owner's own name for the link. */
+  label: string | null;
   uploadTitle: string | null;
   uploadNote: string | null;
   senderName: ShareSenderName;
@@ -39,8 +41,9 @@ export type StoredShareLink = {
   updatedAt: Date;
 };
 
-/** What the owner sets on an upload link. */
+/** What the owner sets on a link that takes files, and its name. */
 export type UploadLinkSettings = {
+  label?: string | null;
   uploadTitle?: string | null;
   uploadNote?: string | null;
   senderName?: ShareSenderName;
@@ -83,6 +86,8 @@ export type ShareLinkSummary = {
   hasPassword: boolean;
   downloadDisabled: boolean;
   access: ShareAccess;
+  /** The owner's own name for the link. */
+  label: string | null;
   uploadTitle: string | null;
   uploadNote: string | null;
   senderName: ShareSenderName;
@@ -154,10 +159,11 @@ export type PublicShareFilePreview = {
   previewComing?: boolean;
 };
 
+/** Every link of each item in a folder, oldest first. */
 export type ShareFilesLookup = {
-  currentFolderShare: ShareLinkSummary | null;
-  sharesByFolderId: Record<string, ShareLinkSummary>;
-  sharesByFileId: Record<string, ShareLinkSummary>;
+  currentFolderShares: ShareLinkSummary[];
+  sharesByFolderId: Record<string, ShareLinkSummary[]>;
+  sharesByFileId: Record<string, ShareLinkSummary[]>;
 };
 
 export type ShareDownloadResult = {

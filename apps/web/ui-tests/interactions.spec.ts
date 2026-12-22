@@ -261,7 +261,7 @@ test("opens file details, rename, move, and sharing controls", async ({
     })
     .click();
   await page
-    .getByRole("menuitem", { name: "Manage link", exact: true })
+    .getByRole("menuitem", { name: "Manage links", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
@@ -452,13 +452,12 @@ test("unlocks a nested public file and renders the actual image", async ({
   await page.goto("/s/owner-locked-folder/files/owner-photo-1");
   await page.getByLabel("Password", { exact: true }).fill("preview-password");
   await page.getByRole("button", { name: "Open", exact: true }).click();
-  await expect(
-    page.getByRole("link", { name: "Back to folder", exact: true }),
-  ).toBeVisible();
+  const viewer = page.getByRole("dialog");
+  await expect(viewer).toBeVisible();
   await expect
     .poll(() =>
-      page
-        .locator("main img")
+      viewer
+        .locator("img")
         .evaluateAll((images) =>
           images.some(
             (image) =>

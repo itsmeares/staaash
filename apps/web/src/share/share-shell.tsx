@@ -1,53 +1,35 @@
-import { appPath } from "@/lib/app-path";
-import type React from "react";
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { DriveGlyph } from "@staaash/ui/drive-glyph";
-import { cn } from "@staaash/ui/utils";
-
+import { ShortDate } from "@/components/time-provider";
+import { appPath } from "@/lib/app-path";
 import { entryQuery } from "@/src/queries";
 import { Transfers } from "@/src/workspace/transfers";
+import { DriveGlyph } from "@staaash/ui/drive-glyph";
+import { cn } from "@staaash/ui/utils";
 
 export const useInstanceName = () =>
   useQuery(entryQuery).data?.instanceName ?? "Staaash";
 
-/**
- * Every public page: the drive's name on top, the content, and a quiet
- * footer. Visitors see the drive, not an app chrome.
- */
-export function ShareShell({
-  children,
-  width = "wide",
-  label = "Shared with you",
-}: {
-  children: React.ReactNode;
-  width?: "narrow" | "wide";
-  /** A word on the right of the header; null leaves it out. */
-  label?: string | null;
-}) {
+/** The drive's name, on top of every page behind a link. */
+function Brand() {
   const name = useInstanceName();
   return (
+    <span className="flex min-w-0 items-center gap-2.5 font-heading text-lg font-medium">
+      <DriveGlyph className="w-7" />
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
+/** A page with one thing in its middle: a message, or a place to send files. */
+export function ShareShell({ children }: { children: ReactNode }) {
+  return (
     <div className="flex min-h-dvh flex-col bg-background">
-      <header className="mx-auto flex w-full max-w-6xl items-center gap-2.5 px-5 py-4">
-        <DriveGlyph />
-        <span className="min-w-0 truncate font-heading text-lg font-medium">
-          {name}
-        </span>
-        {label ? (
-          <span className="ms-auto text-meta text-muted-foreground">
-            {label}
-          </span>
-        ) : null}
-        {typeof window !== "undefined" && window.staaashDownloads ? (
-          <Transfers />
-        ) : null}
+      <header className="px-5 py-4 sm:px-6">
+        <Brand />
       </header>
-      <main
-        className={cn(
-          "mx-auto grid w-full flex-1 content-start gap-5 px-5 pt-4 pb-12",
-          width === "narrow" ? "max-w-md" : "max-w-6xl",
-        )}
-      >
+      <main className="mx-auto grid w-full max-w-xl flex-1 content-center gap-6 px-4 pb-16">
         {children}
       </main>
       <footer className="pb-6 text-center text-label text-muted-foreground">
@@ -56,6 +38,85 @@ export function ShareShell({
           Staaash
         </a>
       </footer>
+    </div>
+  );
+}
+
+/**
+ * A shared folder or file, laid out like the drive's own pages: a bar, then
+ * the title with what a visitor can do. A folder sits on a panel; one file
+ * stands on the page itself and fills the window.
+ */
+export function PanelShell({
+  above,
+  title,
+  meta,
+  note,
+  actions,
+  expiresAt,
+  status,
+  variant = "folder",
+  children,
+}: {
+  above?: ReactNode;
+  title: string;
+  meta: string;
+  note?: ReactNode;
+  actions: ReactNode;
+  expiresAt: Date | string;
+  /** What is being sent, at the end of the bar. */
+  status?: ReactNode;
+  variant?: "folder" | "file";
+  children: ReactNode;
+}) {
+  const file = variant === "file";
+  return (
+    <div
+      className={cn(
+        "flex flex-col bg-background",
+        // As wide as a 16:9 video that fills the height left for it, so the
+        // name, the file and Download share their edges.
+        file
+          ? "mx-auto h-dvh min-h-144 w-full sm:max-w-[max(44rem,calc((100dvh-10.25rem)*16/9+3rem))]"
+          : "min-h-dvh",
+      )}
+    >
+      <header
+        className={cn(
+          "sticky top-0 z-30 flex min-h-16 shrink-0 items-center gap-3 bg-background sm:px-6",
+          file ? "px-4" : "px-5",
+        )}
+      >
+        <Brand />
+        <span className="ms-auto shrink-0 text-label text-muted-foreground">
+          Open until <ShortDate value={expiresAt} />
+        </span>
+        {typeof window !== "undefined" && window.staaashDownloads ? (
+          <Transfers />
+        ) : null}
+        {status}
+      </header>
+      <main
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-4 px-4 sm:px-6",
+          file
+            ? "pt-1 pb-4 sm:pb-6"
+            : "rounded-t-3xl border border-b-0 border-border bg-card pt-5 pb-10 sm:mx-3",
+        )}
+      >
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+          <div className="grid min-w-0 gap-1">
+            {above}
+            <h1 className="m-0 font-heading text-2xl font-semibold break-words">
+              {title}
+            </h1>
+            <p className="m-0 text-meta text-muted-foreground">{meta}</p>
+            {note}
+          </div>
+          <div className="flex items-center gap-2 max-sm:w-full">{actions}</div>
+        </div>
+        {children}
+      </main>
     </div>
   );
 }

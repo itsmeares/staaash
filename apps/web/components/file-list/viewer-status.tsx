@@ -83,12 +83,22 @@ export function PreparingPhoto({
 export function ViewerNotice({
   title,
   downloadHref,
+  pictureUrl,
 }: {
   title: string;
+  /** The file's thumbnail, for a file that is only held back. */
+  pictureUrl?: string | null;
   downloadHref?: string | null;
 }) {
   return (
     <div className="grid max-w-sm justify-items-center gap-3 text-center">
+      {pictureUrl ? (
+        <img
+          alt=""
+          className="aspect-3/2 w-full rounded-xl object-cover"
+          src={pictureUrl}
+        />
+      ) : null}
       <p className="m-0 text-body font-medium text-white">{title}</p>
       {downloadHref ? (
         <>

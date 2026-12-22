@@ -1,5 +1,4 @@
 import { appPath } from "@/lib/app-path";
-import { previewStatusUrl } from "@/lib/media-preview-status";
 import {
   ChevronLeft,
   ChevronRight,
@@ -137,6 +136,10 @@ const keyUsedInside = (event: KeyboardEvent) =>
     event.target instanceof Element &&
     event.target.closest("[data-text-viewer], input") !== null);
 
+/** A file's other addresses sit beside /content, which may carry ?v= or #t=. */
+const beside = (contentUrl: string, name: string) =>
+  contentUrl.replace(/\/content(?:[?#].*)?$/, `/${name}`);
+
 const noSubscription = () => () => {};
 
 const reducedMotion = () =>
@@ -162,7 +165,10 @@ export function MediaViewer({
   loadMore,
   edit,
   openOnComputer,
+  blocked,
 }: {
+  /** Why this file can't be shown, on a link that holds something back. */
+  blocked?: (file: ViewerFile) => string | null;
   /** The person's own files: text files can be edited and saved. */
   edit?: {
     /** Opens this file straight in the editor. */
@@ -231,7 +237,7 @@ export function MediaViewer({
   }
   const firstTryFailed = failed === `${fileId}:first`;
   const status = usePreviewStatus(
-    previewStatusUrl(fileId),
+    beside(file?.contentUrl ?? "", "derivative"),
     needsPreview && failed?.startsWith(`${fileId}:`) === true,
   );
   const attempt = needsPreview && status === "ready" ? "ready" : "first";
@@ -305,7 +311,8 @@ export function MediaViewer({
   };
 
   const href = file.contentUrl;
-  const download = downloadHref?.(file.id);
+  const download = downloadHref?.(file.id) ?? null;
+  const reason = blocked?.(file) ?? null;
   const imageStatus =
     needsPreview && firstTryFailed && isPreviewComing(status) ? (
       <PreparingPhoto thumbnailUrl={file.thumbnailUrl} />
@@ -375,7 +382,7 @@ export function MediaViewer({
         downloadHref={download}
         key={file.id}
         src={href}
-        statusUrl={`/api/files/files/${file.id}/video-copy`}
+        statusUrl={beside(href, "video-copy")}
       />
     ) : file.viewerKind === "audio" ? (
       <AudioPlayer
@@ -426,7 +433,9 @@ export function MediaViewer({
   if (!inBrowser) return null;
   const office =
     officeCopy ??
-    (file.viewerKind === "office" || editingPdf === file.id ? file : null);
+    (!reason && (file.viewerKind === "office" || editingPdf === file.id)
+      ? file
+      : null);
   if (office) {
     const own = edit && !office.locked;
     return createPortal(
@@ -524,7 +533,15 @@ export function MediaViewer({
           if (event.target === event.currentTarget) onClose();
         }}
       >
-        {content}
+        {reason ? (
+          <ViewerNotice
+            downloadHref={download}
+            pictureUrl={file.thumbnailUrl}
+            title={reason}
+          />
+        ) : (
+          content
+        )}
         {changed ? (
           // On the dark viewer in both themes, solid over a photo.
           <div className="dark absolute inset-x-4 top-0 z-20 flex justify-center">

@@ -97,7 +97,7 @@ export function ProgressRing({ value }: { value: number }) {
 }
 
 /** The photo itself while it uploads; the type icon for everything else. */
-function UploadThumb({
+export function UploadThumb({
   file,
   className = "size-8 rounded-md",
 }: {

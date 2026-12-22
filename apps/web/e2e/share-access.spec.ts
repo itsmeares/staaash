@@ -35,9 +35,7 @@ test("a password and turning the link off decide who opens a shared folder", asy
   await dialog.getByRole("switch", { name: "Password" }).click();
   await dialog.getByPlaceholder("At least 4 characters").fill("open-sesame");
   await dialog.getByRole("button", { name: "Set", exact: true }).click();
-  await expect(
-    dialog.getByText("Visitors need the password to open it."),
-  ).toBeVisible();
+  await expect(dialog.getByText("with password")).toBeVisible();
 
   // Each visitor is a fresh browser: no account, no unlock cookie.
   const visitor = await browser.newPage();
@@ -59,9 +57,7 @@ test("a password and turning the link off decide who opens a shared folder", asy
   await expect(visitor.getByText("inside.txt")).toBeVisible();
 
   await dialog.getByRole("switch", { name: "Password" }).click();
-  await expect(
-    dialog.getByText("Visitors need the password to open it."),
-  ).toHaveCount(0);
+  await expect(dialog.getByText("with password")).toHaveCount(0);
   const second = await browser.newPage();
   await second.goto(url);
   await expect(second.getByText("inside.txt")).toBeVisible();

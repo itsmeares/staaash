@@ -34,7 +34,7 @@ const prepare = createRoute({
   path: "/s/{token}/uploads/prepare",
   tags: ["Public links"],
   summary:
-    "Start sending files through an upload link. Answers the folder to send them to, and creates the folders a folder upload needs. Send an Idempotency-Key: a retry with the same key reuses the folders the first try made.",
+    "Start sending files through a link that takes them. Answers the folder to send them to, and creates the folders a folder upload needs. Send an Idempotency-Key: a retry with the same key reuses the folders the first try made.",
   request: {
     params: TokenParams,
     body: jsonBody(
@@ -42,6 +42,10 @@ const prepare = createRoute({
         senderName: z.string().max(200).nullable().default(null).openapi({
           description:
             "The sender's name, when the link asks for one. Their files go into a folder with this name.",
+        }),
+        folderId: z.string().trim().min(1).optional().openapi({
+          description:
+            "The folder inside the link to send to. Left out, files go to the link's own folder.",
         }),
         paths: z
           .array(z.string().min(1).max(4096))
@@ -71,7 +75,7 @@ const start = createRoute({
   path: "/s/{token}/uploads",
   tags: ["Public links"],
   summary:
-    "Start one file through an upload link. Send its chunks with PATCH, then complete it. Send an Idempotency-Key: a retry with the same key and body answers the same upload.",
+    "Start one file through a link that takes files. Send its chunks with PATCH, then complete it. Send an Idempotency-Key: a retry with the same key and body answers the same upload.",
   request: {
     params: TokenParams,
     body: jsonBody(

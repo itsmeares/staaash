@@ -205,7 +205,7 @@ test.describe("clipboard uploads", () => {
       .getByRole("button", { name: "Actions for Coast.jpg", exact: true })
       .click();
     await page
-      .getByRole("menuitem", { name: "Manage link", exact: true })
+      .getByRole("menuitem", { name: "Manage links", exact: true })
       .click();
     await expect(page.getByRole("dialog")).toBeVisible();
     expect(await pasteFiles(page)).toBe(false);

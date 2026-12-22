@@ -98,6 +98,17 @@ export const ownedItems = (state: State, deleted = false, locked = false) => {
       (deleted || !isDeleted(state, item)),
   );
 };
+const groupShares = (
+  shares: ReturnType<typeof shareView>[],
+  key: "folderId" | "fileId",
+) => {
+  const byId: Record<string, typeof shares> = {};
+  for (const share of shares) {
+    const id = share[key];
+    if (id) (byId[id] ??= []).push(share);
+  }
+  return byId;
+};
 export function shareStatus(state: State, share: Share) {
   if (share.revokedAt) return "revoked" as const;
   if (Date.parse(share.expiresAt) <= Date.now()) return "expired" as const;
@@ -139,6 +150,7 @@ export function shareView(state: State, share: Share, origin: string) {
     createdAt: share.createdAt,
     updatedAt: share.updatedAt,
     access: share.access,
+    label: share.label ?? null,
     uploadTitle: share.uploadTitle,
     uploadNote: share.uploadNote,
     senderName: share.senderName,
@@ -240,13 +252,9 @@ export function filesView(
       ),
     },
     shareLookup: {
-      currentFolderShare: shares.find((s) => s.folderId === folder.id) ?? null,
-      sharesByFolderId: Object.fromEntries(
-        shares.filter((s) => s.folderId).map((s) => [s.folderId!, s]),
-      ),
-      sharesByFileId: Object.fromEntries(
-        shares.filter((s) => s.fileId).map((s) => [s.fileId!, s]),
-      ),
+      currentFolderShares: shares.filter((s) => s.folderId === folder.id),
+      sharesByFolderId: groupShares(shares, "folderId"),
+      sharesByFileId: groupShares(shares, "fileId"),
     },
     showFolderPreviews: user.prefs.showFolderPreviews,
     favoriteFileIds: files.filter((f) => f.favorite).map((f) => f.id),

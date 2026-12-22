@@ -52,13 +52,12 @@ test("visitors send files through an upload-only link without seeing the folder"
   const files = visitor.locator('input[type="file"]:not([webkitdirectory])');
   const file = { name: "report.txt", mimeType: "text/plain" };
   await files.setInputFiles({ ...file, buffer: sent });
-  await expect(visitor.getByText("All sent")).toBeVisible();
+  const done = visitor.getByRole("listitem").filter({ hasText: "Sent" });
+  await expect(done).toHaveCount(1);
   await expectNoSeriousA11yViolations(visitor);
   // A taken name gets a free one instead of replacing the first file.
   await files.setInputFiles({ ...file, buffer: Buffer.from("Second copy.") });
-  await expect(
-    visitor.getByRole("listitem").filter({ hasText: "Sent" }),
-  ).toHaveCount(2);
+  await expect(done).toHaveCount(2);
   await expect(visitor.getByText("private.txt")).toHaveCount(0);
 
   // The share window stays open in the first tab.
@@ -75,4 +74,91 @@ test("visitors send files through an upload-only link without seeing the folder"
   await visitor.reload();
   await expect(visitor.getByRole("heading")).toContainText("doesn't work");
   await expect(visitor.locator('input[type="file"]')).toHaveCount(0);
+});
+
+test("visitors of a view and upload link browse the folder and add files to it", async ({
+  page,
+  browser,
+}) => {
+  const folderName = `Album ${Date.now()}`;
+  const text = (name: string, body: string) => ({
+    name,
+    mimeType: "text/plain",
+    buffer: Buffer.from(body),
+  });
+  await signIn(page, getMemberCredentials());
+  await makeFolder(page, folderName);
+  await openFolder(page, folderName);
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles(text("welcome.txt", "Hello from the owner."));
+  await expect(
+    page.getByRole("row").filter({ hasText: "welcome.txt" }),
+  ).toBeVisible();
+  await makeFolder(page, "Day two");
+  await page.goto("/files");
+  const { dialog, url } = await createShareLink(
+    page,
+    folderName,
+    "View and upload",
+  );
+
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(url);
+  const contents = visitor.getByRole("grid", {
+    name: "Shared folder contents",
+  });
+  await expect(contents.getByText("welcome.txt")).toBeVisible();
+  await expectNoSeriousA11yViolations(visitor);
+
+  // A file opens over the folder at its own address, and Back closes it.
+  await contents.getByText("welcome.txt").click();
+  await expect(visitor).toHaveURL(/\/files\/[^/]+$/);
+  await expect(visitor.getByText("Hello from the owner.")).toBeVisible();
+  await visitor.reload();
+  await expect(visitor.getByText("Hello from the owner.")).toBeVisible();
+  await visitor.goBack();
+  await expect(visitor).toHaveURL(url);
+
+  // Files go to the folder that is open.
+  await contents.getByText("Day two").click();
+  await expect(visitor.getByRole("heading", { name: "Day two" })).toBeVisible();
+  await visitor
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles(text("photo-notes.txt", "Taken on day two."));
+  await expect(contents.getByText("photo-notes.txt")).toBeVisible();
+
+  const drive = await page.context().newPage();
+  await drive.goto("/files");
+  await openFolder(drive, folderName);
+  await openFolder(drive, "Day two");
+  expect(await downloadBytes(drive, "photo-notes.txt")).toEqual(
+    Buffer.from("Taken on day two."),
+  );
+
+  // Only sending from now on: the same address stops showing the folder.
+  const pick = async (access: string) => {
+    await dialog.getByRole("button", { name: /^People can/ }).click();
+    await page.getByRole("menuitemradio", { name: access }).click();
+  };
+  await pick("Upload only");
+  await expect(
+    dialog.getByRole("button", { name: /Upload only/ }),
+  ).toBeVisible();
+  await visitor.goto(url);
+  await expect(visitor.getByText("Drop files or folders")).toBeVisible();
+  await expect(visitor.getByText("welcome.txt")).toHaveCount(0);
+
+  // Back to showing it takes a new address, so senders stay out.
+  await pick("View and upload");
+  await expect(dialog.getByText("The link will change.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Change link" }).click();
+  const link = dialog.getByRole("textbox", { name: "Link", exact: true });
+  await expect(link).not.toHaveValue(url);
+  await visitor.reload();
+  await expect(visitor.getByRole("heading")).toContainText("doesn't work");
+  await visitor.goto(await link.inputValue());
+  await expect(contents.getByText("welcome.txt")).toBeVisible();
 });

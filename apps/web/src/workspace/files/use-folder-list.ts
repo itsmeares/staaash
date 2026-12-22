@@ -38,7 +38,7 @@ function batchFlags(
   const shared = items.filter((item) => item.share !== null);
   return {
     shareLookup: {
-      currentFolderShare: initial.currentFolderShare,
+      currentFolderShares: initial.currentFolderShares,
       sharesByFolderId: Object.fromEntries(
         shared
           .filter((item) => item.kind === "folder")

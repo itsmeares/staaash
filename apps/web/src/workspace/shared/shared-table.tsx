@@ -7,18 +7,10 @@ import {
   type ListLoading,
 } from "@/components/file-list/list-loading";
 import { loadShares, selectShares } from "../list-actions";
-import {
-  ChevronRight,
-  ClipboardCopy,
-  Eye,
-  Inbox,
-  Link2,
-  Lock,
-  Trash2,
-} from "lucide-react";
+import { ChevronRight, ClipboardCopy, Link2, Lock, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { receivedText, ShareDialog } from "@/src/workspace/files/share-dialog";
+import { accessLabel, ShareDialog } from "@/src/workspace/files/share-dialog";
 import type { DashboardContextMenuGroup } from "@/src/dashboard-context-menu";
 import { confirmAction } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
@@ -39,7 +31,11 @@ import {
 } from "@/components/file-list/file-list";
 import { useListSelection } from "@/components/file-list/use-list-selection";
 import { useViewMode } from "@/components/file-list/use-view-mode";
-import { formatDayMonth, formatTimeUntil } from "@/lib/time";
+import {
+  formatDayMonth,
+  formatRelativeTime,
+  formatTimeUntil,
+} from "@/lib/time";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@staaash/ui/utils";
 import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
@@ -92,17 +88,31 @@ const stoppedLabel = (share: ShareLinkSummary, timeZone: string) => {
   return "Unavailable";
 };
 
-/** The phone's line under the name: "Expires in 4 weeks · password". */
+/** What a link has taken in: "12 files, last 2 hours ago". */
+const receivedText = (
+  { receivedFiles, lastReceivedAt }: ShareLinkSummary,
+  now: Date,
+  timeZone: string,
+) =>
+  receivedFiles && lastReceivedAt
+    ? `${receivedFiles} ${receivedFiles === 1 ? "file" : "files"}, last ${formatRelativeTime(lastReceivedAt, now, timeZone, "long").toLowerCase()}`
+    : "Nothing yet";
+
+/** The phone's line under the name: "Client, Upload only, 4 weeks left". */
 const linkNote = (share: ShareLinkSummary, now: Date, timeZone: string) =>
   share.status === "active"
     ? [
-        `Expires in ${formatTimeUntil(share.expiresAt, now)}`,
-        share.access === "upload" ? "upload only" : null,
+        share.label,
+        accessLabel(share.access),
+        share.downloadDisabled ? "no downloads" : null,
         share.hasPassword ? "password" : null,
-        share.downloadDisabled ? "view only" : null,
+        `${formatTimeUntil(share.expiresAt, now)} left`.replaceAll(
+          " ",
+          "\u00a0",
+        ),
       ]
         .filter(Boolean)
-        .join(" · ")
+        .join(", ")
     : stoppedLabel(share, timeZone);
 
 const toLinkItem = (
@@ -129,16 +139,14 @@ const toLinkItem = (
       <>
         <span
           className={cn(
-            "@xl/list:hidden",
+            "whitespace-normal @xl/list:hidden",
             isLive && soon(share, now) && "text-warning-foreground",
           )}
         >
           {linkNote(share, now, timeZone)}
         </span>
         <span className="hidden @xl/list:inline">
-          {share.access === "upload"
-            ? receivedText(share, now, timeZone)
-            : folderOf(share)}
+          {share.label ?? folderOf(share)}
         </span>
       </>
     ),
@@ -209,6 +217,28 @@ const linkColumns = (
   timeZone: string,
 ): FileListColumn<LinkItem>[] => [
   {
+    key: "access",
+    label: "People can",
+    width: "12rem",
+    render: ({ data }) => (
+      <span className="inline-flex items-center text-foreground/80 [&_svg]:size-3.5 [&_svg]:text-muted-foreground">
+        {accessLabel(data.access)}
+        {data.downloadDisabled ? ", no downloads" : null}
+        {data.hasPassword ? (
+          <Lock aria-label="Password" className="ms-1.5" role="img" />
+        ) : null}
+      </span>
+    ),
+  },
+  {
+    key: "received",
+    label: "Received",
+    width: "13rem",
+    priority: "wide",
+    render: ({ data }) =>
+      data.access === "view" ? "" : receivedText(data, now, timeZone),
+  },
+  {
     key: "expires",
     label: "Expires",
     width: "8rem",
@@ -221,23 +251,6 @@ const linkColumns = (
       ) : (
         stoppedLabel(data, timeZone)
       ),
-  },
-  {
-    key: "marks",
-    label: "",
-    width: "4rem",
-    align: "end",
-    render: ({ data }) => (
-      <span className="inline-flex gap-1.5 [&_svg]:size-3.5">
-        {data.access === "upload" ? (
-          <Inbox aria-label="Upload only" role="img" />
-        ) : null}
-        {data.hasPassword ? <Lock aria-label="Password" role="img" /> : null}
-        {data.downloadDisabled ? (
-          <Eye aria-label="View only" role="img" />
-        ) : null}
-      </span>
-    ),
   },
 ];
 
@@ -449,7 +462,8 @@ export function SharedLinks({
           name={manage.target.name}
           targetType={manage.target.targetType}
           targetId={manage.target.id}
-          initialShare={manage}
+          initialShares={[manage]}
+          only
           onClose={() => {
             setManage(null);
             void refresh();
