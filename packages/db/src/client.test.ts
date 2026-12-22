@@ -71,7 +71,7 @@ describe("getPrisma", () => {
     const { getPrisma } = await loadClientModule();
 
     expect(() => getPrisma()).toThrow(
-      "DATABASE_URL is required before calling getPrisma().",
+      "DATABASE_URL is required before using the database.",
     );
   });
 
@@ -80,8 +80,10 @@ describe("getPrisma", () => {
     process.env.NODE_ENV = "production";
 
     const {
+      getDb,
       getPostgresPool,
       getPrisma,
+      getStorageDb,
       getStoragePrisma,
       getUploadPostgresPool,
     } = await loadClientModule();
@@ -94,6 +96,8 @@ describe("getPrisma", () => {
     expect(getUploadPostgresPool()).not.toBe(getPostgresPool());
     expect(getStoragePrisma()).toBe(getStoragePrisma());
     expect(getStoragePrisma()).not.toBe(first);
+    expect(getDb()).toBe(getDb());
+    expect(getStorageDb()).not.toBe(getDb());
 
     await getStoragePrisma().$disconnect();
     await getUploadPostgresPool().end();
@@ -140,20 +144,5 @@ describe("getPrisma", () => {
     );
 
     await first.$disconnect();
-  });
-
-  it("adds the storage pool to an older development cache without replacing the general client", async () => {
-    process.env.DATABASE_URL = dummyDatabaseUrl;
-    process.env.NODE_ENV = "development";
-    const firstModule = await loadClientModule();
-    const first = firstModule.getPrisma();
-    const storage = firstModule.getStoragePrisma();
-    await storage.$disconnect();
-    Reflect.deleteProperty(globalForPrisma.__staaashDatabase!, "storagePrisma");
-    const reloaded = await loadClientModule();
-    expect(reloaded.getPrisma()).toBe(first);
-    expect(reloaded.getStoragePrisma()).toBeDefined();
-    expect(reloaded.getStoragePrisma()).not.toBe(storage);
-    expect(reloaded.getStoragePrisma()).toBe(reloaded.getStoragePrisma());
   });
 });

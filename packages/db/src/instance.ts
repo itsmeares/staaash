@@ -1,4 +1,4 @@
-import { getPrisma } from "./client";
+import { getDb, sql, toJson } from "./client";
 
 /** Postgres channel notified when a check or a settings save changes the update state. */
 export const UPDATE_STATE_CHANGED_CHANNEL = "staaash_update_state_changed";
@@ -19,50 +19,26 @@ export type InstanceUpdateState = {
   updateReleases: UpdateRelease[];
 };
 
-type InstanceRow = {
-  lastUpdateCheckAt: Date | null;
-  updateCheckError: string | null;
-  updateReleases: unknown;
-};
-
-type InstanceClient = {
-  instance: {
-    findUnique(args: object): Promise<InstanceRow | null>;
-    updateMany(args: object): Promise<unknown>;
-  };
-  $executeRawUnsafe?: (query: string, ...values: unknown[]) => Promise<unknown>;
-};
-
 const isRelease = (value: unknown): value is UpdateRelease =>
   typeof value === "object" &&
   value !== null &&
   typeof (value as UpdateRelease).version === "string" &&
   typeof (value as UpdateRelease).notes === "string";
 
-export const readInstanceUpdateState = async (
-  client?: InstanceClient,
-): Promise<InstanceUpdateState> => {
-  const activeClient = client ?? (getPrisma() as unknown as InstanceClient);
-  const row = (await activeClient.instance.findUnique({
-    where: { id: "singleton" },
-    select: {
-      lastUpdateCheckAt: true,
-      updateCheckError: true,
-      updateReleases: true,
-    },
-  })) ?? {
-    lastUpdateCheckAt: null,
-    updateCheckError: null,
-    updateReleases: [],
+export const readInstanceUpdateState =
+  async (): Promise<InstanceUpdateState> => {
+    const row = await getDb()
+      .selectFrom("Instance")
+      .select(["lastUpdateCheckAt", "updateCheckError", "updateReleases"])
+      .where("id", "=", "singleton")
+      .executeTakeFirst();
+    const releases: unknown = row?.updateReleases;
+    return {
+      lastUpdateCheckAt: row?.lastUpdateCheckAt ?? null,
+      updateCheckError: row?.updateCheckError ?? null,
+      updateReleases: Array.isArray(releases) ? releases.filter(isRelease) : [],
+    };
   };
-  return {
-    lastUpdateCheckAt: row.lastUpdateCheckAt,
-    updateCheckError: row.updateCheckError,
-    updateReleases: Array.isArray(row.updateReleases)
-      ? row.updateReleases.filter(isRelease)
-      : [],
-  };
-};
 
 /**
  * Stores a check result and tells listening web processes. A failed check
@@ -72,32 +48,26 @@ export const writeInstanceUpdateCheck = async (
   result:
     | { checkedAt: Date; releases: UpdateRelease[] }
     | { checkedAt: Date; error: string },
-  client?: InstanceClient,
 ): Promise<void> => {
-  const activeClient = client ?? (getPrisma() as unknown as InstanceClient);
-  await activeClient.instance.updateMany({
-    where: { id: "singleton" },
-    data:
-      "error" in result
-        ? {
-            lastUpdateCheckAt: result.checkedAt,
-            updateCheckError: result.error,
-          }
+  await getDb()
+    .updateTable("Instance")
+    .set({
+      lastUpdateCheckAt: result.checkedAt,
+      ...("error" in result
+        ? { updateCheckError: result.error }
         : {
-            lastUpdateCheckAt: result.checkedAt,
             updateCheckError: null,
-            updateReleases: result.releases,
-          },
-  });
-  await notifyUpdateStateChanged(activeClient);
+            updateReleases: toJson(result.releases),
+          }),
+    })
+    .where("id", "=", "singleton")
+    .execute();
+  await notifyUpdateStateChanged();
 };
 
 /** Tells listening web processes to resend the update state to open pages. */
-export const notifyUpdateStateChanged = async (client?: InstanceClient) => {
-  const activeClient = client ?? (getPrisma() as unknown as InstanceClient);
-  await activeClient
-    .$executeRawUnsafe?.(
-      `SELECT pg_notify('${UPDATE_STATE_CHANGED_CHANNEL}', '')`,
-    )
+export const notifyUpdateStateChanged = async () => {
+  await sql`SELECT pg_notify(${UPDATE_STATE_CHANGED_CHANNEL}, '')`
+    .execute(getDb())
     .catch(() => undefined);
 };
