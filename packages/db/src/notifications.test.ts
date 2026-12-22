@@ -15,7 +15,8 @@ type FakeClient = EventEmitter & {
 };
 
 const mocks = vi.hoisted(() => ({ clients: [] as FakeClient[] }));
-vi.mock("pg", () => ({
+vi.mock("pg", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("pg")>()),
   Client: class {
     constructor() {
       const client = mocks.clients.shift();

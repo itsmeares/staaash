@@ -98,13 +98,15 @@
   },
   "scripts": {
     "build": "vp pack",
-    "db:generate": "prisma generate"
+    "db:generate": "prisma generate",
+    "db:schema": "vp pack && node scripts/schema.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "pg": "^8.23.1",
-    "@staaash/config": "workspace:*"
+    "@staaash/config": "workspace:*",
+    "kysely": "^0.29.10",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

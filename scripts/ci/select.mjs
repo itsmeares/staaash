@@ -49,7 +49,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       ...new Set(
         Array.from(
           lock.matchAll(
-            /^  ['"]?((?:@prisma\/[^@\s'"]+|pg(?:-[a-z-]+)?|prisma|next)@[^('\s:"]+)/gm,
+            /^  ['"]?((?:@prisma\/[^@\s'"]+|kysely|pg(?:-[a-z-]+)?|prisma|next)@[^('\s:"]+)/gm,
           ),
           (match) => match[1],
         ),
@@ -76,7 +76,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const after = readPackage("HEAD", file).dependencies ?? {};
       return [...new Set([...Object.keys(before), ...Object.keys(after)])]
         .filter((name) =>
-          /^(?:@prisma\/|prisma$|pg$|next$|tsx$|@staaash\/)/.test(name),
+          /^(?:@prisma\/|prisma$|kysely$|pg$|next$|tsx$|@staaash\/)/.test(name),
         )
         .some((name) => before[name] !== after[name]);
     });

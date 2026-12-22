@@ -34,7 +34,7 @@
     "apps/web/vitest.postgres.setup.ts",
   ],
   "ignorePatterns": [
-    "packages/db/src/generated/prisma/**",
+    "packages/db/src/generated/**",
     "apps/web/e2e/**",
     "apps/web/system/**",
     "apps/web/brand/**",

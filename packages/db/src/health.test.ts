@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 // A client whose connection drops during the query. Like pg, it rejects the
 // query and emits "error" from the socket callback, outside any promise, so
 // with no listener the process would crash.
-vi.mock("pg", () => ({
+vi.mock("pg", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("pg")>()),
   Client: class extends EventEmitter {
     async connect() {}
     query() {
