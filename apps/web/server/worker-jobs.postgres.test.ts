@@ -101,7 +101,8 @@ const runDueJobs = async () => {
 /** Also runs the jobs a failure put back for later. */
 const runJobs = async () => {
   await sql(
-    `UPDATE "BackgroundJob" SET "runAt" = now() WHERE status = 'queued' AND "attemptCount" > 0`,
+    // A second back: the column rounds up to a millisecond, which is not due yet.
+    `UPDATE "BackgroundJob" SET "runAt" = now() - interval '1 second' WHERE status = 'queued' AND "attemptCount" > 0`,
   );
   await runDueJobs();
 };
