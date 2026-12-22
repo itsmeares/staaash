@@ -1,0 +1,124 @@
+import { setTimeout as delay } from "node:timers/promises";
+
+import { getPostgresPool } from "@staaash/db/client";
+import { runStorageTransaction } from "@staaash/db/storage-transactions";
+import { beforeAll, beforeEach, expect, it } from "vite-plus/test";
+
+import { createInstance, insert, row, sql } from "./plain-sql.test-helper";
+
+// Whatever ends a transaction, nothing of it stays, the caller gets the right
+// answer, and the next one works. Vitest fails the run when a lost connection
+// escapes as an uncaught error, which would stop the server.
+
+const unavailable = { code: "STORAGE_TRANSACTION_UNAVAILABLE", status: 503 };
+const busy = { code: "STORAGE_ADMISSION_BUSY", status: 503 };
+
+type Tx = Parameters<Parameters<typeof runStorageTransaction>[0]>[0];
+
+const rename = (tx: Tx) =>
+  tx.instance.update({ where: { id: "singleton" }, data: { name: "Changed" } });
+
+const name = async () => (await row("Instance", "singleton"))!.name;
+
+beforeAll(() => createInstance());
+
+beforeEach(async () => {
+  await sql(`UPDATE "Instance" SET name = 'Test drive'`);
+});
+
+const expectWorking = async () => {
+  expect(await name()).toBe("Test drive");
+  // Every connection of the pool, so a broken one that went back shows up.
+  await Promise.all(
+    Array.from({ length: 3 }, () =>
+      runStorageTransaction((tx) => tx.instance.count()),
+    ),
+  );
+  await runStorageTransaction(rename);
+  expect(await name()).toBe("Changed");
+};
+
+it("stops work that takes too long between two queries", async () => {
+  await expect(
+    runStorageTransaction(async (tx) => {
+      await rename(tx);
+      await delay(5_500);
+      await rename(tx);
+    }),
+  ).rejects.toMatchObject(unavailable);
+  await expectWorking();
+});
+
+it("stops one query that takes too long", async () => {
+  await expect(
+    runStorageTransaction(async (tx) => {
+      await rename(tx);
+      await tx.$executeRaw`SELECT pg_sleep(20)`;
+    }),
+  ).rejects.toMatchObject(unavailable);
+  await expectWorking();
+});
+
+it("survives PostgreSQL closing the connection in the middle", async () => {
+  await expect(
+    runStorageTransaction(async (tx) => {
+      await rename(tx);
+      const [{ pid }] = await tx.$queryRaw<
+        [{ pid: number }]
+      >`SELECT pg_backend_pid() AS pid`;
+      await sql("SELECT pg_terminate_backend($1)", [pid]);
+      await delay(100);
+      await rename(tx);
+    }),
+  ).rejects.toThrow();
+  await expectWorking();
+});
+
+it("says busy when another change holds the row", async () => {
+  const other = await getPostgresPool().connect();
+  try {
+    await other.query("BEGIN");
+    await other.query(`SELECT 1 FROM "Instance" FOR UPDATE`);
+    await expect(runStorageTransaction(rename)).rejects.toMatchObject(busy);
+  } finally {
+    await other.query("ROLLBACK");
+    other.release();
+  }
+  await expectWorking();
+});
+
+it("undoes everything and passes on the caller's own error", async () => {
+  const error = new Error("changed my mind");
+  await expect(
+    runStorageTransaction(async (tx) => {
+      await rename(tx);
+      throw error;
+    }),
+  ).rejects.toBe(error);
+  await expectWorking();
+});
+
+it("undoes everything when the database refuses a row", async () => {
+  await insert("SystemSettings", { id: "singleton" });
+  await expect(
+    runStorageTransaction(async (tx) => {
+      await rename(tx);
+      await tx.systemSettings.create({ data: { id: "singleton" } });
+    }),
+  ).rejects.toMatchObject({ code: "P2002" });
+  await expectWorking();
+});
+
+it("stops when the person cancelled", async () => {
+  const stop = new AbortController();
+  await expect(
+    runStorageTransaction(
+      async (tx) => {
+        await rename(tx);
+        stop.abort();
+      },
+      { signal: stop.signal },
+    ),
+  ).rejects.toMatchObject({ code: "UPLOAD_CANCELLED", status: 499 });
+  await expectWorking();
+});

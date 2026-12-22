@@ -38,6 +38,7 @@
     "apps/web/e2e/**",
     "apps/web/system/**",
     "apps/web/brand/**",
+    "apps/web/**/*.test-helper.ts",
     "!.agents/**",
     // Bundled by prepare.mjs against the pinned editor source, where its
     // imports resolve.
