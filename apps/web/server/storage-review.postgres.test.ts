@@ -45,6 +45,8 @@ import {
   it,
 } from "vite-plus/test";
 
+import { filesService } from "@/server/files/service";
+
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
 import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
 
@@ -361,6 +363,16 @@ const autoFix = async () => {
 beforeAll(async () => {
   assertTestIsolation();
   await mkdir(storageRoot(), { recursive: true });
+  await db.instance.upsert({
+    where: { id: "singleton" },
+    create: {
+      id: "singleton",
+      name: "Test drive",
+      authSecret: "test-only",
+      storageProtocolVersion: 2,
+    },
+    update: { storageProtocolVersion: 2 },
+  });
 });
 
 beforeEach(async () => {
@@ -860,6 +872,145 @@ describe("storage review", () => {
       },
     ]);
   });
+
+  // The change was planned, then these landed in the folder, then it took its
+  // locks and the server stopped before the first step.
+  describe.each(["renameFolder", "moveFolder", "trashFolder"] as const)(
+    "%s of a folder that got new items just before",
+    (change) => {
+      const stopChange = async () => {
+        const drive = await createDrive();
+        const folderId = drive.source.id;
+        const bytes = Buffer.from(`known-${randomUUID()}`);
+        const addFile = async (parentId: string, relative: string) => {
+          await writeAt(drive.key(relative), bytes);
+          return db.file.create({
+            data: {
+              ownerUserId: drive.user.id,
+              folderId: parentId,
+              originalName: path.basename(relative),
+              storageKey: drive.key(relative),
+              mimeType: "text/plain",
+              sizeBytes: BigInt(bytes.length),
+              contentChecksum: checksumOf(bytes),
+            },
+          });
+        };
+        await addFile(folderId, "Source/planned.txt");
+        let mutationId = "";
+        const crash = new Error("The server stopped.");
+        await expect(
+          filesService[change]({
+            actorRole: "member",
+            actorUserId: drive.user.id,
+            folderId,
+            name: "Renamed",
+            destinationFolderId: drive.destination.id,
+            onStorageMutationPrepared: (id) => {
+              mutationId = id;
+              throw crash;
+            },
+          }),
+        ).rejects.toBe(crash);
+        const late = await addFile(folderId, "Source/late.txt");
+        const inner = await db.folder.create({
+          data: {
+            ownerUserId: drive.user.id,
+            parentId: folderId,
+            name: "Inner",
+          },
+        });
+        const deep = await addFile(inner.id, "Source/Inner/deep.txt");
+        await db.storageMutation.update({
+          where: { id: mutationId },
+          data: { attemptCount: 1 },
+        });
+        await executeReviewedStorageMutation({
+          mutationId,
+          filesRoot: storageRoot(),
+          leaseOwner: `test:${randomUUID()}`,
+        }).catch(() => null);
+        expect(await statusOf(mutationId)).toBe("recovery_required");
+        return { drive, folderId, mutationId, bytes, late, inner, deep };
+      };
+      const filesBelow = async (stopped: { drive: Drive }) =>
+        db.file.findMany({
+          where: { ownerUserId: stopped.drive.user.id },
+          select: { id: true, storageKey: true, deletedAt: true },
+          orderBy: { originalName: "asc" },
+        });
+
+      it("goes back with every file when the owner picks Undo", async () => {
+        const stopped = await stopChange();
+        const before = await filesBelow(stopped);
+
+        await choose(stopped.mutationId, "undo", stopped.drive.user.id);
+
+        expect(await statusOf(stopped.mutationId)).toBe("aborted");
+        expect(await filesBelow(stopped)).toEqual(before);
+        for (const { storageKey } of before) {
+          await expectBytes(storageKey, stopped.bytes);
+        }
+      });
+
+      it("finishes with every file when the owner picks Keep", async () => {
+        const stopped = await stopChange();
+
+        await choose(stopped.mutationId, "keep", stopped.drive.user.id);
+
+        expect(await statusOf(stopped.mutationId)).toBe("succeeded");
+        const files = await filesBelow(stopped);
+        expect(files).toHaveLength(3);
+        const trashed = change === "trashFolder";
+        for (const { storageKey, deletedAt } of files) {
+          await expectBytes(storageKey, stopped.bytes);
+          expect(storageKey.startsWith(stopped.drive.key("Source/"))).toBe(
+            false,
+          );
+          expect(deletedAt !== null).toBe(trashed);
+        }
+        const folders = await db.folder.findMany({
+          where: { id: { in: [stopped.folderId, stopped.inner.id] } },
+        });
+        expect(new Set(folders.map((row) => row.trashEntryId)).size).toBe(1);
+        expect(folders.every((row) => !!row.deletedAt === trashed)).toBe(true);
+        await expect(
+          db.folder.count({
+            where: { name: "Inner", parentId: stopped.folderId },
+          }),
+        ).resolves.toBe(1);
+
+        // The way back out of the trash.
+        if (!trashed) return;
+        await filesService.restoreFolder({
+          actorRole: "member",
+          actorUserId: stopped.drive.user.id,
+          folderId: stopped.folderId,
+        });
+        const restored = await filesBelow(stopped);
+        expect(restored).toHaveLength(3);
+        for (const { storageKey, deletedAt } of restored) {
+          await expectBytes(storageKey, stopped.bytes);
+          expect(deletedAt).toBeNull();
+        }
+      });
+
+      it.runIf(change === "trashFolder")(
+        "can be deleted for good after the owner picks Keep",
+        async () => {
+          const stopped = await stopChange();
+          await choose(stopped.mutationId, "keep", stopped.drive.user.id);
+
+          await filesService.clearTrash({
+            actorRole: "member",
+            actorUserId: stopped.drive.user.id,
+          });
+
+          expect(await filesBelow(stopped)).toEqual([]);
+        },
+      );
+    },
+  );
 
   it("keeps a large moved folder whose file changed after the move", async () => {
     const drive = await createDrive();

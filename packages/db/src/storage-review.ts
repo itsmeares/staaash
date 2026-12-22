@@ -1581,6 +1581,78 @@ const revisionAfterOperations = (
       operation.action === "update" && operation.entityId === entityId,
   ).length;
 
+type LateEntity = StorageMutationEntityInput & {
+  entityType: "file" | "folder";
+};
+
+/**
+ * Files and folders that landed in the folder after its change was planned and
+ * before it held its locks. The plan does not list them, but they have rows.
+ */
+const lateItemEntities = async (
+  mutation: Mutation,
+  rootId: string,
+  sourceKey: string,
+): Promise<LateEntity[]> => {
+  const listed = new Set(mutation.entities.map((entity) => entity.entityId));
+  const folders = await folderTree(rootId);
+  const files = await getPrisma().file.findMany({
+    where: {
+      folderId: { in: folders.map((folder) => folder.id) },
+      deletedAt: null,
+      storageKey: { startsWith: `${sourceKey}/` },
+    },
+    select: { id: true, storageRevision: true, storageKey: true },
+  });
+  const entity = (
+    entityType: "file" | "folder",
+    row: { id: string; storageRevision: number },
+    beforeJson: Prisma.InputJsonValue,
+  ): LateEntity[] =>
+    listed.has(row.id)
+      ? []
+      : [
+          {
+            entityType,
+            entityId: row.id,
+            preRevision: row.storageRevision,
+            postRevision: row.storageRevision + 1,
+            beforeJson,
+            afterJson: null,
+          },
+        ];
+  return [
+    ...folders.flatMap((folder) =>
+      folder.deletedAt
+        ? []
+        : entity("folder", folder, {
+            parentId: folder.parentId,
+            name: folder.name,
+          }),
+    ),
+    ...files.flatMap((file) =>
+      entity("file", file, { storageKey: file.storageKey }),
+    ),
+  ];
+};
+
+/** What moving the folder to trash sets on everything inside it. */
+const trashDataOf = (
+  mutation: Mutation,
+  rootId: string,
+): Record<string, string> => {
+  const update = operationsOf(mutation).find(
+    (operation) =>
+      operation.action === "update" && operation.entityId === rootId,
+  );
+  const { deletedAt, trashEntryId } = jsonOf(
+    update?.action === "update" ? update.data : null,
+  );
+  return typeof deletedAt === "string" && typeof trashEntryId === "string"
+    ? { deletedAt, trashEntryId }
+    : {};
+};
+
 /**
  * Describes the item as it is on disk now: new size and checksum for a file;
  * for a folder, rows for files that appeared, new sizes for files that
@@ -1597,8 +1669,10 @@ const refreshItem = async (
 ): Promise<RefreshResult | null> => {
   const { mutation } = context;
   const captured = await captureStorageNode(context.filesRoot, itemKey);
-  const bulkUpdates = kept ? await bulkUpdateCounts(mutation.id) : new Map();
-  const revisionOf = (entity: ItemEntity) =>
+  const bulkUpdates = kept
+    ? await bulkUpdateCounts(mutation.id)
+    : new Map<string, number>();
+  const revisionOf = (entity: Pick<ItemEntity, "entityId" | "preRevision">) =>
     entity.preRevision +
     (kept
       ? revisionAfterOperations(mutation, bulkUpdates, entity.entityId)
@@ -1638,8 +1712,10 @@ const refreshItem = async (
   }
   const root = itemEntityOf(mutation, step);
   if (!root || root.entityType !== "folder" || !step.sourceKey) return null;
+  const late = await lateItemEntities(mutation, root.entityId, step.sourceKey);
+  const members = [...mutation.entities, ...late];
   const folders = new Map(
-    mutation.entities
+    members
       .filter((entity) => entity.entityType === "folder")
       .map((entity) => [entity.entityId, entity]),
   );
@@ -1656,7 +1732,7 @@ const refreshItem = async (
     const relative = relativeOf(id);
     if (relative !== null) folderIdByRelative.set(relative, id);
   }
-  const files = mutation.entities.filter((entity) => {
+  const files = members.filter((entity) => {
     const key = jsonOf(entity.beforeJson).storageKey;
     return (
       entity.entityType === "file" &&
@@ -1682,7 +1758,27 @@ const refreshItem = async (
   );
   const creates: StorageMetadataOperation[] = [];
   const updates: StorageMetadataOperation[] = [];
-  const entities: StorageMutationEntityInput[] = [];
+  const entities: StorageMutationEntityInput[] = [...late];
+  if (kept) {
+    const trashed = trashDataOf(mutation, root.entityId);
+    for (const { entityType, entityId, preRevision, beforeJson } of late) {
+      const key = jsonOf(beforeJson).storageKey;
+      const data = {
+        ...trashed,
+        ...(typeof key === "string"
+          ? { storageKey: `${finalKey}${key.slice(step.sourceKey.length)}` }
+          : {}),
+      };
+      updates.push({
+        action: "update",
+        entityType,
+        entityId,
+        preRevision,
+        data,
+      });
+      bulkUpdates.set(entityId, 1);
+    }
+  }
   const seen = new Set<string>();
   const idFor = (relative: string) =>
     stableId(`${mutation.id}:refresh:${finalKey}:${relative}`);
@@ -1796,6 +1892,9 @@ const deleteOperation = (
 
 type TreeFolder = {
   id: string;
+  parentId: string | null;
+  name: string;
+  deletedAt: Date | null;
   storageRevision: number;
   trashEntryId: string | null;
   depth: number;
@@ -1804,13 +1903,13 @@ type TreeFolder = {
 const folderTree = (rootId: string) =>
   getPrisma().$queryRaw<TreeFolder[]>`
     WITH RECURSIVE tree AS (
-      SELECT id, "storageRevision", "trashEntryId", 0 AS depth
+      SELECT id, "parentId", name, "deletedAt", "storageRevision", "trashEntryId", 0 AS depth
         FROM "Folder" WHERE id = ${rootId}
       UNION ALL
-      SELECT f.id, f."storageRevision", f."trashEntryId", tree.depth + 1
+      SELECT f.id, f."parentId", f.name, f."deletedAt", f."storageRevision", f."trashEntryId", tree.depth + 1
         FROM "Folder" f JOIN tree ON f."parentId" = tree.id
     )
-    SELECT id, "storageRevision", "trashEntryId", depth FROM tree`;
+    SELECT * FROM tree`;
 
 const keepsVersions = async (fileIds: string[]) =>
   fileIds.length > 0 &&
@@ -1991,11 +2090,22 @@ const planStepRewrite = async (
       true,
     );
     if (!refresh) return null;
+    const { treeManifestDigest } =
+      refresh.stepPatch as Partial<StorageMutationStepInput>;
     return {
       ...keep,
       patch: { stepId: step.id, data: refresh.stepPatch },
       operations: [
-        ...withoutEarlierRefresh(mutation, step.targetKey!),
+        ...withoutEarlierRefresh(mutation, step.targetKey!).map((operation) =>
+          // Restore and delete check the item in the trash against this digest.
+          operation.action === "create_trash_entry" &&
+          operation.data.storageRootKey === step.targetKey
+            ? {
+                ...operation,
+                data: { ...operation.data, treeManifestDigest },
+              }
+            : operation,
+        ),
         ...refresh.operations,
       ],
       entities: refresh.entities,
@@ -2229,7 +2339,8 @@ const applyStepRewrite = async ({
           entityId: entity.entityId,
           preRevision: entity.preRevision,
           postRevision: entity.postRevision,
-          beforeJson: Prisma.JsonNull,
+          beforeJson: (entity.beforeJson ??
+            Prisma.JsonNull) as Prisma.InputJsonValue,
           afterJson: (entity.afterJson ??
             Prisma.JsonNull) as Prisma.InputJsonValue,
         })),
