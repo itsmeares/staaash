@@ -44,14 +44,34 @@ it("sends the reviewed SQL for storage changes and restore checks", async () => 
       ],
     });
 
+  // Filters on a status or a kind send it as a value, not as part of the SQL.
+  const showWords = (text: string, values: unknown[] = []) =>
+    text.startsWith("insert")
+      ? text
+      : text.replace(/\$(\d+)/g, (place, number) => {
+          const value = values[Number(number) - 1];
+          const isWord = (word: unknown) =>
+            typeof word === "string" && /^[a-z_]+$/.test(word);
+          return isWord(value) ||
+            (Array.isArray(value) && value.length > 0 && value.every(isWord))
+            ? JSON.stringify(value)
+            : place;
+        });
   const sent = new Set<string>();
   const original = Client.prototype.query;
   const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function (
     this: Client,
     ...args: unknown[]
   ) {
-    const [query] = args as [string | { text: string }];
-    sent.add(typeof query === "string" ? query : query.text);
+    const [query, values] = args as [
+      string | { text: string; values?: unknown[] },
+      unknown[]?,
+    ];
+    sent.add(
+      typeof query === "string"
+        ? showWords(query, values)
+        : showWords(query.text, query.values),
+    );
     return Reflect.apply(original, this, args);
   });
 

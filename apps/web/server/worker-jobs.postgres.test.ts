@@ -119,6 +119,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await sql(`DELETE FROM "BackgroundJob"`);
+  await sql(`DELETE FROM "SystemSettings"`);
 });
 
 it("makes a zip, keeps its history, and deletes it when it expires", async () => {
@@ -337,7 +338,6 @@ it("makes previews and deletes only the old ones nobody shares", async () => {
   await cleanUp(0);
   expect(await left("preview")).toEqual(Object.keys(videos));
   await cleanUp(14);
-  await sql(`DELETE FROM "SystemSettings"`);
   expect(await left("preview")).toEqual(["viewed", "shared", "inSharedFolder"]);
   expect(await left("thumbnail")).toEqual(Object.keys(videos));
   expect(await exists(storageKey)).toBe(false);
@@ -425,7 +425,6 @@ it("deletes old trash and keeps the rest", async () => {
   expect(await exists(oldKey)).toBe(false);
   expect(await exists(newKey)).toBe(true);
   expect(await exists(kept.storageKey as string)).toBe(true);
-  await sql(`DELETE FROM "SystemSettings"`);
 });
 
 it("removes temporary files only when no job still needs them", async () => {

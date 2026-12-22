@@ -18,9 +18,9 @@ SELECT 1 FROM "StorageUsedKey" WHERE key IN (SELECT md5(k)::uuid FROM unnest($1:
 
 SELECT pg_advisory_xact_lock($1);
 
-SELECT pg_notify($1, $2);
+SELECT pg_notify("staaash_job_state_changed", $2);
 
-SELECT pg_notify($1, $2);
+SELECT pg_notify("storage_changes", $2);
 
 SELECT pg_try_advisory_xact_lock( hashtext($1) ) AS acquired;
 
@@ -76,7 +76,7 @@ begin;
 
 commit;
 
-delete from "StorageMutation" where "status" = $1 and "updatedAt" < $2;
+delete from "StorageMutation" where "status" = "preparing" and "updatedAt" < $2;
 
 delete from "TrashEntry" where "id" = $1;
 
@@ -106,17 +106,17 @@ select "File"."id", "File"."folderId", "Folder"."locked" as "folderLocked", "Tra
 
 select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."id" = $1;
 
-select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."id" = $1 and "File"."storageStatus" = $2;
+select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."id" = $1 and "File"."storageStatus" = "available";
 
-select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."ownerUserId" = $1 and "File"."folderId" = $2 and "File"."originalName" = $3 and "File"."deletedAt" is null and "File"."storageStatus" = $4 and "File"."id" != $5 order by "File"."createdAt" limit $6;
+select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."ownerUserId" = $1 and "File"."folderId" = $2 and "File"."originalName" = $3 and "File"."deletedAt" is null and "File"."storageStatus" = "available" and "File"."id" != $5 order by "File"."createdAt" limit $6;
 
-select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."ownerUserId" = $1 and "File"."folderId" = $2 and "File"."originalName" = $3 and "File"."deletedAt" is null and "File"."storageStatus" = $4 order by "File"."createdAt" limit $5;
+select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."ownerUserId" = $1 and "File"."folderId" = $2 and "File"."originalName" = $3 and "File"."deletedAt" is null and "File"."storageStatus" = "available" order by "File"."createdAt" limit $5;
 
 select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."ownerUserId" = $1 and "File"."folderId" = any($2) and "File"."deletedAt" is null order by "File"."folderId", "File"."originalName", "File"."createdAt";
 
 select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."ownerUserId" = $1 and "File"."folderId" = any($2) order by "File"."folderId", "File"."originalName", "File"."createdAt";
 
-select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."ownerUserId" = $1 and "File"."id" = any($2) and "File"."deletedAt" is null and "File"."storageStatus" = $3;
+select "File"."id", "File"."ownerUserId", "owner"."storageId" as "ownerStorageId", "File"."folderId", "parent"."locked" as "inLocked", "trash"."locked" as "trashedFromLocked", "File"."originalName", "File"."storageKey", "File"."storageStatus", "File"."storageCheckedAt", "File"."storageMissingAt", "File"."mimeType", "File"."sizeBytes", "File"."contentChecksum", "File"."clientModifiedAt", "File"."deletedAt", "File"."storageRevision", "File"."trashEntryId", "File"."createdAt", "File"."updatedAt", "File"."modifiedAt" from "File" inner join "User" as "owner" on "owner"."id" = "File"."ownerUserId" left join "Folder" as "parent" on "parent"."id" = "File"."folderId" left join "TrashEntry" as "trash" on "trash"."id" = "File"."trashEntryId" where "File"."ownerUserId" = $1 and "File"."id" = any($2) and "File"."deletedAt" is null and "File"."storageStatus" = "available";
 
 select "File"."id", "File"."storageKey", "File"."contentChecksum", "File"."storageRevision", coalesce("Folder"."locked" OR "TrashEntry"."locked", false) as "locked" from "File" left join "Folder" on "Folder"."id" = "File"."folderId" left join "TrashEntry" on "TrashEntry"."id" = "File"."trashEntryId";
 
@@ -132,15 +132,23 @@ select "Folder"."id", "Folder"."ownerUserId", "owner"."storageId" as "ownerStora
 
 select "Folder"."id", "Folder"."parentId", "Folder"."name", "Folder"."locked", "TrashEntry"."locked" as "trashLocked", "Folder"."deletedAt", "Folder"."storageRevision" from "Folder" left join "TrashEntry" on "TrashEntry"."id" = "Folder"."trashEntryId" where "Folder"."id" = any($1) and "Folder"."isFilesRoot" = $2;
 
-select "entity"."entityId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "entity"."entityType" = any($1) and "mutation"."status" = any($2);
+select "entity"."entityId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "entity"."entityType" = any(["file","version"]) and "mutation"."status" = any(["preparing","prepared","running","retrying","metadata_committed","finalizing","recovery_required"]);
 
-select "entity"."entityId", "mutation"."id", "kind", "status" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "entity"."entityType" = $1 and "entity"."entityId" = any($2) and "mutation"."status" = any($3);
+select "entity"."entityId", "mutation"."id", "kind", "status" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "entity"."entityType" = "file" and "entity"."entityId" = any($2) and "mutation"."status" = any(["prepared","running","retrying","metadata_committed","finalizing","recovery_required"]);
 
-select "entity"."mutationId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "mutation"."status" = $1 and ("entity"."entityType" = $2 and "entity"."entityId" = any($3)) limit $4;
+select "entity"."entityId", "mutation"."id", "kind", "status" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "entity"."entityType" = "folder" and "entity"."entityId" = any($2) and "mutation"."status" = any(["prepared","running","retrying","metadata_committed","finalizing","recovery_required"]);
 
-select "entity"."mutationId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "mutation"."status" = $1 and (("entity"."entityType" = $2 and "entity"."entityId" = any($3)) or ("entity"."entityType" = $4 and "entity"."entityId" = any($5))) limit $6;
+select "entity"."mutationId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "mutation"."status" = "recovery_required" and ("entity"."entityType" = "file" and "entity"."entityId" = any($3)) limit $4;
 
-select "entityType", "entityId" from "StorageMutationEntity" where "mutationId" = $1 and "entityType" = any($2);
+select "entity"."mutationId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "mutation"."status" = "recovery_required" and ("entity"."entityType" = "folder" and "entity"."entityId" = any($3)) limit $4;
+
+select "entity"."mutationId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "mutation"."status" = "recovery_required" and (("entity"."entityType" = "file" and "entity"."entityId" = any($3)) or ("entity"."entityType" = "folder" and "entity"."entityId" = any($5))) limit $6;
+
+select "entity"."mutationId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "mutation"."status" = "recovery_required" and (("entity"."entityType" = "folder" and "entity"."entityId" = any($3)) or ("entity"."entityType" = "file" and "entity"."entityId" = any($5))) limit $6;
+
+select "entity"."mutationId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "mutation"."status" = "recovery_required" and (("entity"."entityType" = "version" and "entity"."entityId" = any($3)) or ("entity"."entityType" = "file" and "entity"."entityId" = any($5))) limit $6;
+
+select "entityType", "entityId" from "StorageMutationEntity" where "mutationId" = $1 and "entityType" = any(["file","folder"]);
 
 select "id" from "TrashEntry" where "storageRootKey" = any($1) limit $2;
 
@@ -152,9 +160,9 @@ select "id", "fileId", "storageKey", "sizeBytes", "contentChecksum", "storageRev
 
 select "id", "folderId", "originalName", "deletedAt" from "File" where "ownerUserId" = $1 and "id" = any($2);
 
-select "id", "kind", "ownerUserId" from "StorageMutation" where "status" = $1;
+select "id", "kind", "ownerUserId" from "StorageMutation" where "status" = "recovery_required";
 
-select "id", "kind", "status", "ownerUserId", exists (select "held"."id" from "StorageMutationResource" as "held" where "held"."mutationId" = "mutation"."id" and "held"."resourceKey" = $1 and "held"."releasedAt" is null) as "global" from "StorageMutation" as "mutation" where "kind" = $2 and "status" = $3 and ("ownerUserId" = any($4) or exists (select "held"."id" from "StorageMutationResource" as "held" where "held"."mutationId" = "mutation"."id" and "held"."resourceKey" = $5 and "held"."releasedAt" is null));
+select "id", "kind", "status", "ownerUserId", exists (select "held"."id" from "StorageMutationResource" as "held" where "held"."mutationId" = "mutation"."id" and "held"."resourceKey" = $1 and "held"."releasedAt" is null) as "global" from "StorageMutation" as "mutation" where "kind" = "legacy_recovery" and "status" = "recovery_required" and ("ownerUserId" = any($4) or exists (select "held"."id" from "StorageMutationResource" as "held" where "held"."mutationId" = "mutation"."id" and "held"."resourceKey" = $5 and "held"."releasedAt" is null));
 
 select "id", "parentId", "name", "deletedAt" from "Folder" where "ownerUserId" = $1 and "id" = any($2);
 
@@ -166,11 +174,11 @@ select "id", "storageRevision" from "FileVersion" where "id" = any($1);
 
 select "id", "storageRevision" from "Folder" where "id" = any($1);
 
-select "kind", "dedupeKey" from "BackgroundJob" where "kind" = any($1) and "status" = any($2);
+select "kind", "dedupeKey" from "BackgroundJob" where "kind" = any($1) and "status" = any(["queued","running"]);
 
 select "mutation"."kind", "mutation"."status", "mutation"."ownerUserId", "mutation"."idempotencyKey", "mutation"."requestHash", "mutation"."resultJson" from "StorageMutation" as "mutation" where "idempotencyKey" = any($1);
 
-select "mutation"."kind", "mutation"."status", "mutation"."ownerUserId", "mutation"."idempotencyKey", "mutation"."requestHash", "mutation"."resultJson", "entity"."entityId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "entity"."entityType" = $1 and "entity"."entityId" = any($2) and "mutation"."kind" = $3 and "mutation"."ownerUserId" = $4;
+select "mutation"."kind", "mutation"."status", "mutation"."ownerUserId", "mutation"."idempotencyKey", "mutation"."requestHash", "mutation"."resultJson", "entity"."entityId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "entity"."entityType" = "file" and "entity"."entityId" = any($2) and "mutation"."kind" = "upload_create" and "mutation"."ownerUserId" = $4;
 
 select "mutationId" from "StorageMutationResource" where "releasedAt" is null and "mutationId" <> all($1) and "resourceKey" = $2 limit $3;
 
@@ -180,23 +188,23 @@ select "ownerUserId" from "File" where "id" = $1;
 
 select "ownerUserId" from "Folder" where "id" = $1;
 
-select "step"."action", "step"."expectedNodeType", "step"."sourceKey", "step"."targetKey" from "StorageMutationStep" as "step" inner join "StorageMutation" as "mutation" on "mutation"."id" = "step"."mutationId" where "mutation"."status" = any($1);
+select "step"."action", "step"."expectedNodeType", "step"."sourceKey", "step"."targetKey" from "StorageMutationStep" as "step" inner join "StorageMutation" as "mutation" on "mutation"."id" = "step"."mutationId" where "mutation"."status" = any(["prepared","running","retrying","metadata_committed","finalizing","recovery_required"]);
 
 select "storageKey" from "ZipArchive" where "storageKey" is not null;
 
-select "storageProtocolVersion" from "Instance" where "id" = $1;
+select "storageProtocolVersion" from "Instance" where "id" = "singleton";
 
 select "storageRootKey", "treeManifestDigest", "layoutVersion" from "TrashEntry" where "id" = $1;
 
-select "tmpPath" from "UploadSession" where "stagingReleasedAt" is null and "status" = any($1);
+select "tmpPath" from "UploadSession" where "stagingReleasedAt" is null and "status" = any(["allocating","created","receiving","committing"]);
 
-select * from "BackgroundJob" where "kind" = $1 and ("status" = $2 or ("status" = $3 and ("leaseExpiresAt" >= $4 or ("leaseExpiresAt" is null and "lockedAt" >= $5)))) and "queueName" = $6 and "runAt" <= $7 order by "runAt", "id" limit $8;
+select * from "BackgroundJob" where "kind" = $1 and ("status" = "queued" or ("status" = "running" and ("leaseExpiresAt" >= $4 or ("leaseExpiresAt" is null and "lockedAt" >= $5)))) and "queueName" = "default" and "runAt" <= $7 order by "runAt", "id" limit $8;
 
 select * from "StorageMutation" where "id" = $1;
 
 select * from "StorageMutation" where "idempotencyKey" = $1;
 
-select * from "StorageMutation" where (("status" = any($1) and "nextAttemptAt" <= $2) or ("status" = $3 and "updatedAt" <= $4) or ("status" = $5 and "leaseExpiresAt" <= $6) or "status" = any($7)) order by "nextAttemptAt", "createdAt" limit $8;
+select * from "StorageMutation" where (("status" = any(["prepared","retrying"]) and "nextAttemptAt" <= $2) or ("status" = "prepared" and "updatedAt" <= $4) or ("status" = "running" and "leaseExpiresAt" <= $6) or "status" = any(["metadata_committed","finalizing"])) order by "nextAttemptAt", "createdAt" limit $8;
 
 select * from "StorageMutationEntity" where "mutationId" = any($1);
 
@@ -204,32 +212,32 @@ select * from "StorageMutationResource" where "mutationId" = any($1);
 
 select * from "StorageMutationStep" where "mutationId" = any($1) order by "ordinal";
 
-select * from "SystemSettings" where "id" = $1;
+select * from "SystemSettings" where "id" = "singleton";
 
 start transaction isolation level serializable;
 
-update "File" set "storageStatus" = $1, "storageCheckedAt" = $2, "storageMissingAt" = $3 where "id" = any($4);
+update "File" set "storageStatus" = "missing", "storageCheckedAt" = $2, "storageMissingAt" = $3 where "id" = any($4);
 
-update "RestoreReconciliationRun" set "status" = $1, "completedAt" = $2, "missingOriginalCount" = $3, "orphanedStorageCount" = $4, "detailsJson" = $5, "lastError" = $6 where "backgroundJobId" = $7 returning *;
+update "RestoreReconciliationRun" set "status" = "running", "startedAt" = $2, "completedAt" = $3, "lastError" = $4 where "backgroundJobId" = $5 returning *;
 
-update "RestoreReconciliationRun" set "status" = $1, "startedAt" = $2, "completedAt" = $3, "lastError" = $4 where "backgroundJobId" = $5 returning *;
+update "RestoreReconciliationRun" set "status" = "succeeded", "completedAt" = $2, "missingOriginalCount" = $3, "orphanedStorageCount" = $4, "detailsJson" = $5, "lastError" = $6 where "backgroundJobId" = $7 returning *;
 
-update "StorageMutation" set "leaseExpiresAt" = $1 where "id" = $2 and "leaseOwner" = $3 and "leaseToken" = $4 and "status" = any($5) and "leaseExpiresAt" > $6;
+update "StorageMutation" set "leaseExpiresAt" = $1 where "id" = $2 and "leaseOwner" = $3 and "leaseToken" = $4 and "status" = any(["running","metadata_committed","finalizing"]) and "leaseExpiresAt" > $6;
 
 update "StorageMutation" set "reservedBytes" = $1 where "id" = $2 and "reservedBytes" is not null;
 
-update "StorageMutation" set "resultJson" = $1 where "idempotencyKey" = $2 and "status" = $3;
+update "StorageMutation" set "resultJson" = $1 where "idempotencyKey" = $2 and "status" = "succeeded";
 
-update "StorageMutation" set "status" = $1 where "id" = $2;
+update "StorageMutation" set "status" = "finalizing" where "id" = $2 and "leaseOwner" = $3 and "leaseToken" = $4 and "status" = "metadata_committed" and "leaseExpiresAt" > $6;
 
-update "StorageMutation" set "status" = $1 where "id" = $2 and "leaseOwner" = $3 and "leaseToken" = $4 and "status" = $5 and "leaseExpiresAt" > $6;
+update "StorageMutation" set "status" = "metadata_committed", "metadataCommittedAt" = $2, "resultJson" = $3 where "id" = $4 and "leaseOwner" = $5 and "leaseToken" = $6 and "status" = "running" and "leaseExpiresAt" > $8;
 
-update "StorageMutation" set "status" = $1, "metadataCommittedAt" = $2, "resultJson" = $3 where "id" = $4 and "leaseOwner" = $5 and "leaseToken" = $6 and "status" = $7 and "leaseExpiresAt" > $8;
+update "StorageMutation" set "status" = "prepared" where "id" = $2;
 
-update "StorageMutation" set "status" = $1, "resultJson" = $2, "completedAt" = $3, "intentJson" = $4, "leaseOwner" = $5, "leaseExpiresAt" = $6, "lastError" = $7 where "id" = $8 and "leaseOwner" = $9 and "leaseToken" = $10 and "leaseExpiresAt" > $11;
+update "StorageMutation" set "status" = "succeeded", "resultJson" = $2, "completedAt" = $3, "intentJson" = $4, "leaseOwner" = $5, "leaseExpiresAt" = $6, "lastError" = $7 where "id" = $8 and "leaseOwner" = $9 and "leaseToken" = $10 and "leaseExpiresAt" > $11;
 
 update "StorageMutationResource" set "fenceToken" = $1 where "mutationId" = $2 and "releasedAt" is null;
 
 update "StorageMutationResource" set "releasedAt" = $1 where "mutationId" = $2 and "releasedAt" is null;
 
-update "StorageMutationStep" set "status" = $1, "appliedAt" = $2, "attemptCount" = "attemptCount" + $3, "lastError" = $4 where "id" = any($5) and "mutationId" = $6;
+update "StorageMutationStep" set "status" = "applied", "appliedAt" = $2, "attemptCount" = "attemptCount" + $3, "lastError" = $4 where "id" = any($5) and "mutationId" = $6;
