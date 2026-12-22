@@ -80,6 +80,25 @@ it("runs each file once when servers start at the same moment", async () => {
   expect(await history()).toEqual(["1_one true false", "2_two true false"]);
 });
 
+it("starts without waiting when nothing is left to do", async () => {
+  await runMigrations(databaseUrl, [one]);
+  const other = new Client({ connectionString: databaseUrl });
+  await other.connect();
+  try {
+    await other.query("SELECT pg_advisory_lock(72707369)");
+    expect(await runMigrations(databaseUrl, [one])).toEqual([]);
+  } finally {
+    await other.end();
+  }
+});
+
+it("keeps to the public schema when the user has one of its own", async () => {
+  await runMigrations(databaseUrl, [one]);
+  await query(`CREATE SCHEMA AUTHORIZATION CURRENT_USER`);
+  expect(await runMigrations(databaseUrl, [one, two])).toEqual(["2_two"]);
+  expect(await tables()).toEqual(["one", "two"]);
+});
+
 it("saves nothing of a file that fails, and finishes once it is fixed", async () => {
   await expect(runMigrations(databaseUrl, [one, broken])).rejects.toMatchObject(
     {

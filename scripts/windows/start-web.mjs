@@ -9,7 +9,7 @@ const serverDir = path.join(appDir, "web", "dist", "server");
 
 const migrate = spawnSync(
   process.execPath,
-  [path.join(serverDir, "prepare-database.mjs")],
+  [...process.execArgv, path.join(serverDir, "prepare-database.mjs")],
   { stdio: "inherit", windowsHide: true },
 );
 if (migrate.status !== 0) {

@@ -26,7 +26,7 @@ const CREATE_HISTORY = `
 
 export class MigrationError extends Error {}
 
-const withLock = async <T>(
+const withConnection = async <T>(
   databaseUrl: string,
   work: (client: Client) => Promise<T>,
 ) => {
@@ -39,24 +39,27 @@ const withLock = async <T>(
   client.on("error", () => {});
   await client.connect();
   try {
-    // Columns without a zone store UTC, whatever zone the server is in. A time
-    // limit set for this user must not stop a large drive's update halfway.
+    // Columns without a zone store UTC, whatever zone the server is in. The
+    // tables are in "public", even when this user has a schema of its own. A
+    // time limit set for the user must not stop a large drive's update halfway.
     await client.query(
-      "SET TimeZone TO 'UTC'; SET statement_timeout TO 0; SET lock_timeout TO 0; SET transaction_timeout TO 0",
+      "SET TimeZone TO 'UTC'; SET search_path TO public; SET statement_timeout TO 0; SET lock_timeout TO 0; SET transaction_timeout TO 0",
     );
-    const { rows } = await client.query<{ locked: boolean }>(
-      "SELECT pg_try_advisory_lock($1) AS locked",
-      [LOCK_ID],
-    );
-    if (!rows[0]!.locked) {
-      console.info("[startup] Waiting for another update of this database.");
-      await client.query("SELECT pg_advisory_lock($1)", [LOCK_ID]);
-    }
     return await work(client);
   } finally {
     // Closing the connection also frees the lock.
     await client.end().catch(() => {});
   }
+};
+
+const takeLock = async (client: Client) => {
+  const { rows } = await client.query<{ locked: boolean }>(
+    "SELECT pg_try_advisory_lock($1) AS locked",
+    [LOCK_ID],
+  );
+  if (rows[0]!.locked) return;
+  console.info("[startup] Waiting for another update of this database.");
+  await client.query("SELECT pg_advisory_lock($1)", [LOCK_ID]);
 };
 
 // Some older files open and close a transaction of their own. Inside this one
@@ -66,29 +69,46 @@ const withoutOwnTransaction = (sql: string) =>
     ? sql.replace(/^\s*BEGIN;/, "").replace(/COMMIT;\s*$/, "")
     : sql;
 
-const assertUsable = async (client: Client) => {
-  const { rows } = await client.query<{ history: boolean; used: boolean }>(
-    `SELECT to_regclass('"_prisma_migrations"') IS NOT NULL AS history,
-            EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema()) AS used`,
+const createHistory = async (client: Client) => {
+  const { rows } = await client.query<{ used: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public') AS used`,
   );
-  if (!rows[0]!.history && rows[0]!.used)
+  if (rows[0]!.used)
     throw new MigrationError(
       "This database already has tables that Staaash did not make. Give Staaash an empty database of its own.",
     );
+  await client.query(CREATE_HISTORY);
 };
 
-const assertNoneFailed = async (client: Client) => {
-  const { rows } = await client.query<{ name: string; logs: string | null }>(
-    `SELECT migration_name AS name, logs FROM "_prisma_migrations"
-      WHERE finished_at IS NULL AND rolled_back_at IS NULL
+type Applied = { name: string; finished: boolean; logs: string | null };
+
+/** Null when Staaash never used this database. */
+const readHistory = async (client: Client) => {
+  const { rows } = await client.query<{ exists: boolean }>(
+    `SELECT to_regclass('"_prisma_migrations"') IS NOT NULL AS exists`,
+  );
+  if (!rows[0]!.exists) return null;
+  const history = await client.query<Applied>(
+    `SELECT migration_name AS name, finished_at IS NOT NULL AS finished, logs
+       FROM "_prisma_migrations" WHERE rolled_back_at IS NULL
       ORDER BY started_at`,
   );
-  const [failed] = rows;
+  return history.rows;
+};
+
+// The same Node and settings that are running now, in the container or on Windows.
+const settleCommand = (name: string) =>
+  [process.execPath, ...process.execArgv, process.argv[1]]
+    .map((part) => `"${part}"`)
+    .join(" ") + ` --rolled-back ${name}`;
+
+const assertNoneFailed = (history: Applied[]) => {
+  const failed = history.find((row) => !row.finished);
   if (!failed) return;
   throw new MigrationError(
     `An earlier version stopped in the middle of the database update ${failed.name}, so Staaash cannot tell if it was saved.${
       failed.logs ? `\n${failed.logs.trim()}\n` : " "
-    }Restore the backup from before that update. If you know that nothing of it was saved, run "node dist/server/prepare-database.mjs --rolled-back ${failed.name}" in the web container and start again.`,
+    }Restore the backup from before that update. If you know that nothing of it was saved, run this where the web server runs and start again:\n${settleCommand(failed.name)}`,
   );
 };
 
@@ -120,16 +140,21 @@ export const runMigrations = (
   databaseUrl: string,
   migrations = __STAAASH_MIGRATION_FILES__,
 ) =>
-  withLock(databaseUrl, async (client) => {
-    await assertUsable(client);
-    await client.query(CREATE_HISTORY);
-    await assertNoneFailed(client);
-    const { rows } = await client.query<{ name: string }>(
-      `SELECT migration_name AS name FROM "_prisma_migrations"
-        WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`,
-    );
-    const applied = new Set(rows.map(({ name }) => name));
-    const waiting = migrations.filter(({ name }) => !applied.has(name));
+  withConnection(databaseUrl, async (client) => {
+    const notIn = (history: Applied[]) => {
+      const applied = new Set(history.map(({ name }) => name));
+      return migrations.filter(({ name }) => !applied.has(name));
+    };
+    // A start with nothing to do needs no lock, so it never waits for one.
+    let history = await readHistory(client);
+    const isDone = history?.every((row) => row.finished);
+    if (!history || !isDone || notIn(history).length) {
+      await takeLock(client);
+      history = await readHistory(client);
+      if (!history) await createHistory(client);
+    }
+    assertNoneFailed(history ?? []);
+    const waiting = notIn(history ?? []);
     for (const [index, migration] of waiting.entries()) {
       console.info(
         `[startup] Updating the database, ${index + 1} of ${waiting.length}: ${migration.name}`,
@@ -146,7 +171,8 @@ export const resolveFailedMigration = (
   name: string,
   outcome: "applied" | "rolled-back",
 ) =>
-  withLock(databaseUrl, async (client) => {
+  withConnection(databaseUrl, async (client) => {
+    await takeLock(client);
     const { rowCount } = await client.query(
       `UPDATE "_prisma_migrations" SET
          finished_at = CASE WHEN $2 THEN now() END,
