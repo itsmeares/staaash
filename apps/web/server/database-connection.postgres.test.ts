@@ -1,5 +1,11 @@
-import { getDb, getStorageDb, sql, toJson } from "@staaash/db/client";
-import { afterAll, beforeAll, expect, it } from "vite-plus/test";
+import {
+  getDb,
+  getStorageDb,
+  getUploadPostgresPool,
+  sql,
+  toJson,
+} from "@staaash/db/client";
+import { afterAll, beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { createInstance, createOwner, row } from "./plain-sql.test-helper";
 
@@ -66,6 +72,17 @@ it("gives up waiting when every storage connection is busy", async () => {
   }
   await expect(sql`SELECT 1`.execute(storage)).resolves.toBeDefined();
 }, 15_000);
+
+it("lets an upload part wait while slow ones hold every connection", async () => {
+  const pool = getUploadPostgresPool();
+  const busy = await Promise.all([1, 2, 3].map(() => pool.connect()));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const next = pool.connect();
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  vi.useRealTimers();
+  for (const client of busy) client.release();
+  (await next).release();
+});
 
 it("adds up sizes past what a JavaScript number can hold", async () => {
   const { rows } = await sql<{

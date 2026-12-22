@@ -34,13 +34,15 @@ typeParsers.setTypeParser(types.builtins.INT8, BigInt);
 // The tables are in "public", even when the user has a schema of its own.
 const createPool = (
   connectionString: string,
-  { max, waitMs }: { max?: number; waitMs: number },
+  { max, waitMs }: { max?: number; waitMs?: number },
 ) => {
   const pool = new Pool({
     connectionString,
     options: "-c jit=off -c TimeZone=UTC -c search_path=public",
     idleTimeoutMillis: 60_000,
-    // Without a limit a request waits for a free connection forever.
+    // Without a limit a request waits for a free connection forever. Only an
+    // upload part does: the parts before it hold theirs while their bytes
+    // arrive, which takes minutes on a slow line.
     connectionTimeoutMillis: waitMs,
     max,
     types: typeParsers,
@@ -86,10 +88,7 @@ function createDatabase() {
   const storage = { max: 3, waitMs: STORAGE_WAIT_MS };
   return {
     pool,
-    uploadPool: createPool(connectionString, {
-      max: 3,
-      waitMs: GENERAL_WAIT_MS,
-    }),
+    uploadPool: createPool(connectionString, { max: 3 }),
     db: createKysely(pool),
     storageDb: createKysely(createPool(connectionString, storage)),
     prisma: new PrismaClient({
