@@ -4,10 +4,11 @@ import path from "node:path";
 import { Client } from "pg";
 import { beforeAll, describe, expect, inject, it } from "vite-plus/test";
 import {
+  getDb,
   getPostgresPool,
-  getPrisma,
   getStorageDb,
   sql,
+  toJson,
 } from "@staaash/db/client";
 import {
   prepareStorageMutation,
@@ -25,21 +26,26 @@ import {
 } from "@staaash/db/storage-transactions";
 import { filesService } from "./files/service";
 import { buildInstanceHealthSummary } from "./health";
+import { countRows } from "./count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const createOwner = async (limit: bigint | null = null) => {
-  const owner = await db.user.create({
-    data: {
+  const owner = await db
+    .insertInto("User")
+    .values({
       id: randomUUID(),
       email: `${randomUUID()}@admission.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
       storageLimitBytes: limit,
-    },
-  });
-  const folder = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   return { owner, folder };
 };
 const input = (ownerUserId: string, id = randomUUID()) => ({
@@ -68,12 +74,13 @@ const input = (ownerUserId: string, id = randomUUID()) => ({
   ],
 });
 const rowCounts = async (id: string) =>
-  Promise.all([
-    db.storageMutation.count({ where: { id } }),
-    db.storageMutationStep.count({ where: { mutationId: id } }),
-    db.storageMutationEntity.count({ where: { mutationId: id } }),
-    db.storageMutationResource.count({ where: { mutationId: id } }),
-  ]);
+  sql<{ count: bigint }>`
+    SELECT count(*) FROM "StorageMutation" WHERE id = ${id}
+    UNION ALL SELECT count(*) FROM "StorageMutationStep" WHERE "mutationId" = ${id}
+    UNION ALL SELECT count(*) FROM "StorageMutationEntity" WHERE "mutationId" = ${id}
+    UNION ALL SELECT count(*) FROM "StorageMutationResource" WHERE "mutationId" = ${id}`
+    .execute(db)
+    .then(({ rows }) => rows.map((row) => Number(row.count)));
 const lockOwner = async (id: string) => {
   const lock = new Client({ connectionString: inject("postgresDatabaseUrl") });
   await lock.connect();
@@ -108,20 +115,22 @@ const upload = (
   });
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Admission regression",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
-  await db.systemSettings.upsert({
-    where: { id: "singleton" },
-    create: { id: "singleton" },
-    update: {},
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
+  await db
+    .insertInto("SystemSettings")
+    .values({ id: "singleton" })
+    .onConflict((conflict) => conflict.column("id").doNothing())
+    .execute();
 });
 
 describe("readiness and operational history", () => {
@@ -130,15 +139,17 @@ describe("readiness and operational history", () => {
     "staging.cleanup",
     "unknown.future.job",
   ])("keeps %s failure visible without removing traffic", async (kind) => {
-    const job = await db.backgroundJob.create({
-      data: {
+    const job = await db
+      .insertInto("BackgroundJob")
+      .values({
         kind,
         status: "dead",
-        payloadJson: {},
+        payloadJson: toJson({}),
         attemptCount: 5,
         maxAttempts: 5,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     try {
       const queue = await getQueueBacklogSummary(inject("postgresDatabaseUrl"));
       const summary = buildInstanceHealthSummary({
@@ -178,25 +189,35 @@ describe("readiness and operational history", () => {
         queue: { status: "error", dead: 1, probeStatus: "healthy" },
       });
     } finally {
-      await db.backgroundJob.delete({ where: { id: job.id } });
+      await db
+        .deleteFrom("BackgroundJob")
+        .where("id", "=", job.id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
     }
   });
 
   it("leaves a failed download zip out of the instance health", async () => {
-    const job = await db.backgroundJob.create({
-      data: {
+    const job = await db
+      .insertInto("BackgroundJob")
+      .values({
         kind: "zip.archive.generate",
         status: "dead",
-        payloadJson: {},
+        payloadJson: toJson({}),
         attemptCount: 5,
         maxAttempts: 5,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     try {
       const queue = await getQueueBacklogSummary(inject("postgresDatabaseUrl"));
       expect(queue).toMatchObject({ dead: 0, failed: 0, status: "healthy" });
     } finally {
-      await db.backgroundJob.delete({ where: { id: job.id } });
+      await db
+        .deleteFrom("BackgroundJob")
+        .where("id", "=", job.id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
     }
   });
 });
@@ -232,27 +253,37 @@ describe("storage admission on real PostgreSQL", () => {
         ),
       ).toBe(2);
       expect(result.uploadedFiles).toHaveLength(1);
-      const file = await db.file.findUniqueOrThrow({
-        where: { id: result.uploadedFiles[0].id },
-      });
+      const file = await db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", result.uploadedFiles[0].id)
+        .executeTakeFirstOrThrow();
       expect(
         await readFile(
           path.join(inject("postgresStorageRoot"), file.storageKey),
           "utf8",
         ),
       ).toBe("original bytes");
-      const journal = await db.storageMutation.findUniqueOrThrow({
-        where: { idempotencyKey: `${key}:0` },
-        include: { steps: true },
-      });
+      const journal = await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("idempotencyKey", "=", `${key}:0`)
+        .executeTakeFirstOrThrow();
+      const steps = await db
+        .selectFrom("StorageMutationStep")
+        .select("attemptCount")
+        .where("mutationId", "=", journal.id)
+        .execute();
       expect(journal).toMatchObject({
         status: "succeeded",
         attemptCount: 1,
         reservedBytes: null,
       });
-      expect(journal.steps.map((step) => step.attemptCount)).toEqual([1]);
+      expect(steps.map((step) => step.attemptCount)).toEqual([1]);
       expect(
-        await db.file.count({ where: { ownerUserId: fixture.owner.id } }),
+        await countRows(
+          db.selectFrom("File").where("ownerUserId", "=", fixture.owner.id),
+        ),
       ).toBe(1);
       const replay = await upload(fixture, key);
       expect(replay.uploadedFiles[0].id).toBe(file.id);
@@ -304,13 +335,13 @@ describe("storage admission on real PostgreSQL", () => {
         { ordinal: 0, bytes: 9_007_199_254_740_993n },
         { ordinal: 1, bytes: 9_007_199_254_740_993n },
       ]);
-      const rows = await db.$queryRaw<
-        Array<{ entityId: string; sqlNull: boolean; jsonNull: boolean }>
-      >`
+      const rows = (
+        await sql<{ entityId: string; sqlNull: boolean; jsonNull: boolean }>`
         SELECT "entityId", "beforeJson" IS NULL AS "sqlNull",
           COALESCE("beforeJson" = 'null'::jsonb, false) AS "jsonNull"
         FROM "StorageMutationEntity" WHERE "mutationId" = ${plan.id}
-      `;
+      `.execute(db)
+      ).rows;
       expect(
         rows.find((row) => row.entityId === plan.entities[0].entityId),
       ).toMatchObject({ sqlNull: false, jsonNull: true });
@@ -318,7 +349,11 @@ describe("storage admission on real PostgreSQL", () => {
         rows.find((row) => row.entityId !== plan.entities[0].entityId),
       ).toMatchObject({ sqlNull: true, jsonNull: false });
     } finally {
-      await db.storageMutation.delete({ where: { id: plan.id } });
+      await db
+        .deleteFrom("StorageMutation")
+        .where("id", "=", plan.id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
     }
   });
 
@@ -418,9 +453,11 @@ describe("storage admission on real PostgreSQL", () => {
       const key = randomUUID();
       const result = await upload(fixture, key);
       expect(result.uploadedFiles).toHaveLength(1);
-      const stored = await db.file.findUniqueOrThrow({
-        where: { id: result.uploadedFiles[0].id },
-      });
+      const stored = await db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", result.uploadedFiles[0].id)
+        .executeTakeFirstOrThrow();
       expect(
         await readFile(
           path.join(inject("postgresStorageRoot"), stored.storageKey),
@@ -431,18 +468,25 @@ describe("storage admission on real PostgreSQL", () => {
         createHash("sha256").update("original bytes").digest("hex"),
       );
       expect(
-        await db.storageMutation.count({
-          where: { idempotencyKey: `${key}:0` },
-        }),
+        await countRows(
+          db
+            .selectFrom("StorageMutation")
+            .where("idempotencyKey", "=", `${key}:0`),
+        ),
       ).toBe(1);
       expect(
-        await db.storageMutationResource.count({
-          where: {
-            releasedAt: null,
-            mutation: { ownerUserId: fixture.owner.id },
-          },
-        }),
-      ).toBe(0);
+        await db
+          .selectFrom("StorageMutationResource")
+          .innerJoin(
+            "StorageMutation",
+            "StorageMutation.id",
+            "StorageMutationResource.mutationId",
+          )
+          .select("StorageMutation.id")
+          .where("StorageMutationResource.releasedAt", "is", null)
+          .where("StorageMutation.ownerUserId", "=", fixture.owner.id)
+          .execute(),
+      ).toEqual([]);
       const replay = await upload(fixture, key);
       expect(replay.uploadedFiles[0].id).toBe(stored.id);
     } finally {
@@ -462,12 +506,16 @@ describe("storage admission on real PostgreSQL", () => {
       );
       expect(Date.now() - start).toBeLessThan(6500);
       expect(
-        await db.file.count({ where: { ownerUserId: fixture.owner.id } }),
+        await countRows(
+          db.selectFrom("File").where("ownerUserId", "=", fixture.owner.id),
+        ),
       ).toBe(0);
       expect(
-        await db.storageMutation.count({
-          where: { ownerUserId: fixture.owner.id },
-        }),
+        await countRows(
+          db
+            .selectFrom("StorageMutation")
+            .where("ownerUserId", "=", fixture.owner.id),
+        ),
       ).toBe(0);
       expect(await readdir(tmp, { recursive: true })).toEqual(before);
     } finally {
@@ -484,12 +532,16 @@ describe("storage admission on real PostgreSQL", () => {
         upload(fixture, randomUUID(), controller.signal),
       ).rejects.toBeInstanceOf(StorageAdmissionCancelledError);
       expect(
-        await db.file.count({ where: { ownerUserId: fixture.owner.id } }),
+        await countRows(
+          db.selectFrom("File").where("ownerUserId", "=", fixture.owner.id),
+        ),
       ).toBe(0);
       expect(
-        await db.storageMutation.count({
-          where: { ownerUserId: fixture.owner.id },
-        }),
+        await countRows(
+          db
+            .selectFrom("StorageMutation")
+            .where("ownerUserId", "=", fixture.owner.id),
+        ),
       ).toBe(0);
     } finally {
       clearTimeout(timer);
@@ -509,19 +561,20 @@ describe("storage admission on real PostgreSQL", () => {
         expect(result.reason.code).toBe("USER_STORAGE_QUOTA_EXCEEDED");
     expect(
       (
-        await db.file.aggregate({
-          where: { ownerUserId: fixture.owner.id },
-          _sum: { sizeBytes: true },
-        })
-      )._sum.sizeBytes,
+        await db
+          .selectFrom("File")
+          .select(sql<bigint>`sum("sizeBytes")::bigint`.as("bytes"))
+          .where("ownerUserId", "=", fixture.owner.id)
+          .executeTakeFirstOrThrow()
+      ).bytes,
     ).toBe(42n);
     expect(
-      await db.storageMutation.count({
-        where: {
-          ownerUserId: fixture.owner.id,
-          status: { notIn: ["succeeded", "aborted"] },
-        },
-      }),
+      await countRows(
+        db
+          .selectFrom("StorageMutation")
+          .where("ownerUserId", "=", fixture.owner.id)
+          .where("status", "not in", ["succeeded", "aborted"]),
+      ),
     ).toBe(0);
   }, 15000);
   it.each(["StorageMutation", "StorageMutationStep", "StorageMutationEntity"])(
@@ -529,22 +582,24 @@ describe("storage admission on real PostgreSQL", () => {
     async (table) => {
       const { owner } = await createOwner();
       const plan = input(owner.id);
-      await db.$executeRawUnsafe(
-        "CREATE FUNCTION admission_delay() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(5.5); RETURN NEW; END $$",
-      );
-      await db.$executeRawUnsafe(
-        `CREATE TRIGGER admission_delay BEFORE INSERT ON "${table}" FOR EACH ROW EXECUTE FUNCTION admission_delay()`,
-      );
+      await sql
+        .raw(
+          "CREATE FUNCTION admission_delay() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(5.5); RETURN NEW; END $$",
+        )
+        .execute(db);
+      await sql
+        .raw(
+          `CREATE TRIGGER admission_delay BEFORE INSERT ON "${table}" FOR EACH ROW EXECUTE FUNCTION admission_delay()`,
+        )
+        .execute(db);
       try {
         await expect(prepareStorageMutation(plan)).rejects.toBeInstanceOf(
           StorageTransactionUnavailableError,
         );
         expect(await rowCounts(plan.id)).toEqual([0, 0, 0, 0]);
       } finally {
-        await db.$executeRawUnsafe(
-          `DROP TRIGGER admission_delay ON "${table}"`,
-        );
-        await db.$executeRawUnsafe("DROP FUNCTION admission_delay()");
+        await sql.raw(`DROP TRIGGER admission_delay ON "${table}"`).execute(db);
+        await sql.raw("DROP FUNCTION admission_delay()").execute(db);
       }
     },
     10000,
@@ -552,22 +607,26 @@ describe("storage admission on real PostgreSQL", () => {
   it("saves nothing when the connection ends between the change and its steps", async () => {
     const { owner } = await createOwner();
     const plan = input(owner.id);
-    await db.$executeRawUnsafe(
-      "CREATE FUNCTION end_connection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NEW; END $$",
-    );
-    await db.$executeRawUnsafe(
-      'CREATE TRIGGER end_connection BEFORE INSERT ON "StorageMutation" FOR EACH ROW EXECUTE FUNCTION end_connection()',
-    );
+    await sql
+      .raw(
+        "CREATE FUNCTION end_connection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NEW; END $$",
+      )
+      .execute(db);
+    await sql
+      .raw(
+        'CREATE TRIGGER end_connection BEFORE INSERT ON "StorageMutation" FOR EACH ROW EXECUTE FUNCTION end_connection()',
+      )
+      .execute(db);
     try {
       await expect(prepareStorageMutation(plan)).rejects.toBeInstanceOf(
         StorageTransactionUnavailableError,
       );
       expect(await rowCounts(plan.id)).toEqual([0, 0, 0, 0]);
     } finally {
-      await db.$executeRawUnsafe(
-        'DROP TRIGGER end_connection ON "StorageMutation"',
-      );
-      await db.$executeRawUnsafe("DROP FUNCTION end_connection()");
+      await sql
+        .raw('DROP TRIGGER end_connection ON "StorageMutation"')
+        .execute(db);
+      await sql.raw("DROP FUNCTION end_connection()").execute(db);
     }
   }, 5000);
   it("gives admitted metadata work its own transaction budget", async () => {
@@ -600,12 +659,20 @@ describe("storage admission on real PostgreSQL", () => {
 
     expect(result.name).toBe("Renamed");
     expect(
-      await db.folder.findUnique({ where: { id: folder.id } }),
+      await db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("id", "=", folder.id)
+        .executeTakeFirst(),
     ).toMatchObject({
       name: "Renamed",
     });
     expect(
-      await db.storageMutation.findUnique({ where: { id: plan.id } }),
+      await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("id", "=", plan.id)
+        .executeTakeFirst(),
     ).toMatchObject({
       status: "metadata_committed",
       reservedBytes: null,
@@ -697,7 +764,11 @@ describe("storage admission on real PostgreSQL", () => {
     await commit;
     await Promise.all(waiting);
     expect(
-      await db.storageMutation.findUnique({ where: { id: plan.id } }),
+      await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("id", "=", plan.id)
+        .executeTakeFirst(),
     ).toMatchObject({ status: "metadata_committed" });
   }, 10000);
   it("bounds the entire transaction across multiple individually short queries", async () => {
@@ -710,7 +781,7 @@ describe("storage admission on real PostgreSQL", () => {
         { deadline: Date.now() + 1200 },
       ),
     ).rejects.toBeInstanceOf(StorageTransactionUnavailableError);
-    expect(await db.user.count()).toBeGreaterThan(0);
+    expect(await countRows(db.selectFrom("User"))).toBeGreaterThan(0);
   }, 8000);
   it("lets admitted work finish after the waiting deadline", async () => {
     await expect(
@@ -756,7 +827,11 @@ describe("storage admission on real PostgreSQL", () => {
     });
     expect(dependentWriteReached).toBe(false);
     expect(
-      await db.folder.findUnique({ where: { id: folder.id } }),
+      await db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("id", "=", folder.id)
+        .executeTakeFirst(),
     ).toMatchObject({
       name: "Files",
     });

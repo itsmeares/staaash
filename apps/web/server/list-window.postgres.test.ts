@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql, toJson } from "@staaash/db/client";
 import { getListWindow } from "./list-window";
 import { getRetrievalPage } from "./retrieval/page";
 import { getSearchPage } from "./retrieval/search-page";
@@ -17,21 +17,27 @@ import {
   prepareSearchCandidate,
 } from "./search";
 
-const db = getPrisma();
+const db = getDb();
 async function fixture() {
-  const user = await db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@list.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: user.id, name: "Files", isFilesRoot: true },
-  });
-  const folder = await db.folder.create({
-    data: { ownerUserId: user.id, name: "Café photos", parentId: root.id },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Café photos", parentId: root.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const names = [
     "File 10.txt",
     "File 2.txt",
@@ -44,24 +50,31 @@ async function fixture() {
     "ΟΣ.txt",
     "padded.txt \t",
   ];
-  await db.file.createMany({
-    data: Array.from({ length: 233 }, (_, n) => ({
-      id: `${user.id}-${n}`,
-      ownerUserId: user.id,
-      folderId: folder.id,
-      originalName: names[n] ?? `File ${n}.txt`,
-      storageKey: randomUUID(),
-      sizeBytes: BigInt(n),
-      mimeType: n === 3 ? "application/pdf" : "text/plain",
-      createdAt: new Date(2026, 0, 1, 0, n),
-      updatedAt: new Date(2026, 0, 1, 0, n),
-    })),
-  });
+  await db
+    .insertInto("File")
+    .values(
+      Array.from({ length: 233 }, (_, n) => ({
+        id: `${user.id}-${n}`,
+        ownerUserId: user.id,
+        folderId: folder.id,
+        originalName: names[n] ?? `File ${n}.txt`,
+        storageKey: randomUUID(),
+        sizeBytes: BigInt(n),
+        mimeType: n === 3 ? "application/pdf" : "text/plain",
+        createdAt: new Date(2026, 0, 1, 0, n),
+        updatedAt: new Date(2026, 0, 1, 0, n),
+      })),
+    )
+    .execute();
   return {
     user,
     root,
     folder,
-    files: await db.file.findMany({ where: { ownerUserId: user.id } }),
+    files: await db
+      .selectFrom("File")
+      .selectAll()
+      .where("ownerUserId", "=", user.id)
+      .execute(),
   };
 }
 
@@ -113,24 +126,30 @@ it("pages the complete natural order, applies filters before the limit, and keep
 
 it("hydrates only the requested favorite and activity window, including trash in activity", async () => {
   const { user, files } = await fixture();
-  await db.favoriteFile.createMany({
-    data: files.map((file) => ({ userId: user.id, fileId: file.id })),
-  });
-  await db.recentFile.createMany({
-    data: files.map((file) => ({
-      userId: user.id,
-      fileId: file.id,
-      lastInteractedAt: file.createdAt,
-      lastAction: "uploaded",
-    })),
-  });
+  await db
+    .insertInto("FavoriteFile")
+    .values(files.map((file) => ({ userId: user.id, fileId: file.id })))
+    .execute();
+  await db
+    .insertInto("RecentFile")
+    .values(
+      files.map((file) => ({
+        userId: user.id,
+        fileId: file.id,
+        lastInteractedAt: file.createdAt,
+        lastAction: "uploaded",
+      })),
+    )
+    .execute();
   const newest = [...files].sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
   )[0]!;
-  await db.file.update({
-    where: { id: newest.id },
-    data: { deletedAt: new Date() },
-  });
+  await db
+    .updateTable("File")
+    .set({ deletedAt: new Date() })
+    .where("id", "=", newest.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const recent = await getRetrievalPage(user.id, "recent", { limit: 8 });
   expect(recent.items).toHaveLength(8);
   expect(recent.total).toBe(233);
@@ -148,14 +167,16 @@ it("hydrates only the requested favorite and activity window, including trash in
   expect(favorites.items.every((item) => item.isFavorite)).toBe(true);
 
   // A file with no viewer links to the real download route.
-  await db.file.update({
-    where: { id: newest.id },
-    data: {
+  await db
+    .updateTable("File")
+    .set({
       originalName: "setup.exe",
       mimeType: "application/octet-stream",
       deletedAt: null,
-    },
-  });
+    })
+    .where("id", "=", newest.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const [opaque] = (await getRetrievalPage(user.id, "recent", { limit: 1 }))
     .items;
   expect(opaque).toMatchObject({
@@ -196,9 +217,13 @@ it("keeps search matching and rank order across page boundaries", async () => {
     "οσ",
     "padded.txt",
   ]) {
-    const nameCandidates = await db.$queryRaw<
-      { id: string }[]
-    >`SELECT id FROM "File" WHERE "ownerUserId"=${user.id} AND "searchName" LIKE ('%' || unaccent(lower(${query})) || '%')`;
+    const nameCandidates = (
+      await sql<{
+        id: string;
+      }>`SELECT id FROM "File" WHERE "ownerUserId"=${user.id} AND "searchName" LIKE ('%' || unaccent(lower(${query})) || '%')`.execute(
+        db,
+      )
+    ).rows;
     const ids = new Set(nameCandidates.map((row) => row.id));
     const expected = candidates
       .filter(
@@ -228,14 +253,17 @@ it("keeps search matching and rank order across page boundaries", async () => {
 
 it("counts a complete upload burst without sending every member, and resolves all its actions", async () => {
   const { user, files } = await fixture();
-  await db.recentFile.createMany({
-    data: files.map((file) => ({
-      userId: user.id,
-      fileId: file.id,
-      lastInteractedAt: file.createdAt,
-      lastAction: "uploaded",
-    })),
-  });
+  await db
+    .insertInto("RecentFile")
+    .values(
+      files.map((file) => ({
+        userId: user.id,
+        fileId: file.id,
+        lastInteractedAt: file.createdAt,
+        lastAction: "uploaded",
+      })),
+    )
+    .execute();
   const page = await getActivityPage(user.id);
   expect(page.total).toBe(1);
   expect(page.items).toHaveLength(1);
@@ -251,7 +279,7 @@ it("counts a complete upload burst without sending every member, and resolves al
   expect(filtered.total).toBe(1);
   expect(filtered.items[0]?.batch).toBeUndefined();
   const head = page.items[0]!.batchAnchor!;
-  await db.recentFile.deleteMany({ where: { fileId: head } });
+  await db.deleteFrom("RecentFile").where("fileId", "=", head).execute();
   await expect(
     resolveActivitySelection(user.id, {}, [page.items[0]!.id]),
   ).rejects.toThrow("Activity changed");
@@ -259,14 +287,17 @@ it("counts a complete upload burst without sending every member, and resolves al
 
 it("keeps equal-date activity order and selection across load boundaries", async () => {
   const { user, files } = await fixture();
-  await db.recentFile.createMany({
-    data: files.map((file) => ({
-      userId: user.id,
-      fileId: file.id,
-      lastInteractedAt: new Date("2026-01-01T12:00:00Z"),
-      lastAction: "uploaded",
-    })),
-  });
+  await db
+    .insertInto("RecentFile")
+    .values(
+      files.map((file) => ({
+        userId: user.id,
+        fileId: file.id,
+        lastInteractedAt: new Date("2026-01-01T12:00:00Z"),
+        lastAction: "uploaded",
+      })),
+    )
+    .execute();
   const complete = await getListWindow({
     userId: user.id,
     scope: "recent",
@@ -288,8 +319,9 @@ it("keeps equal-date activity order and selection across load boundaries", async
 
 it("keeps complete folder Details counts across batches and filters", async () => {
   const { user, folder, files } = await fixture();
-  await db.folder.createMany({
-    data: [
+  await db
+    .insertInto("Folder")
+    .values([
       { ownerUserId: user.id, name: "Child", parentId: folder.id },
       {
         ownerUserId: user.id,
@@ -297,28 +329,36 @@ it("keeps complete folder Details counts across batches and filters", async () =
         parentId: folder.id,
         deletedAt: new Date(),
       },
-    ],
-  });
-  await db.file.update({
-    where: { id: files[0]!.id },
-    data: { storageStatus: "missing" },
-  });
-  await db.file.update({
-    where: { id: files[1]!.id },
-    data: { deletedAt: new Date() },
-  });
-  const previousInstance = await db.instance.findUnique({
-    where: { id: "singleton" },
-  });
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+    ])
+    .execute();
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing" })
+    .where("id", "=", files[0]!.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .updateTable("File")
+    .set({ deletedAt: new Date() })
+    .where("id", "=", files[1]!.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const previousInstance = await db
+    .selectFrom("Instance")
+    .selectAll()
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "List regression",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
   try {
     const service = createFilesService();
     for (const query of [
@@ -340,14 +380,20 @@ it("keeps complete folder Details counts across batches and filters", async () =
     }
   } finally {
     if (previousInstance) {
-      await db.instance.update({
-        where: { id: "singleton" },
-        data: {
+      await db
+        .updateTable("Instance")
+        .set({
           storageProtocolVersion: previousInstance.storageProtocolVersion,
-        },
-      });
+        })
+        .where("id", "=", "singleton")
+        .returning("id")
+        .executeTakeFirstOrThrow();
     } else {
-      await db.instance.delete({ where: { id: "singleton" } });
+      await db
+        .deleteFrom("Instance")
+        .where("id", "=", "singleton")
+        .returning("id")
+        .executeTakeFirstOrThrow();
     }
   }
 });
@@ -387,22 +433,26 @@ it("keeps recovering files out of quick search and the viewer without hiding pri
     scope: "folder" as const,
     folderId: folder.id,
   };
-  const mutation = await db.storageMutation.create({
-    data: {
+  const mutation = await db
+    .insertInto("StorageMutation")
+    .values({
       ownerUserId: user.id,
       kind: "move_file",
       status: "running",
-      intentJson: {},
-      entities: {
-        create: {
-          entityType: "file",
-          entityId: file.id,
-          preRevision: 0,
-          postRevision: 1,
-        },
-      },
-    },
-  });
+      intentJson: toJson({}),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("StorageMutationEntity")
+    .values({
+      mutationId: mutation.id,
+      entityType: "file",
+      entityId: file.id,
+      preRevision: 0,
+      postRevision: 1,
+    })
+    .execute();
   expect((await getListWindow(options)).total).toBe(233);
   expect(
     (await getListWindow({ ...options, query: { usableOnly: true } })).total,
@@ -411,18 +461,22 @@ it("keeps recovering files out of quick search and the viewer without hiding pri
     usableOnly: true,
   });
   expect(quick.items.some((item) => item.id === file.id)).toBe(false);
-  await db.storageMutation.update({
-    where: { id: mutation.id },
-    data: { status: "succeeded" },
-  });
-  const recovery = await db.storageMutation.create({
-    data: {
+  await db
+    .updateTable("StorageMutation")
+    .set({ status: "succeeded" })
+    .where("id", "=", mutation.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const recovery = await db
+    .insertInto("StorageMutation")
+    .values({
       ownerUserId: user.id,
       kind: "legacy_recovery",
       status: "recovery_required",
-      intentJson: {},
-    },
-  });
+      intentJson: toJson({}),
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   try {
     expect(
       (
@@ -443,13 +497,14 @@ it("keeps recovering files out of quick search and the viewer without hiding pri
         )
       ).total,
     ).toBe(233);
-    await db.storageMutationResource.create({
-      data: {
+    await db
+      .insertInto("StorageMutationResource")
+      .values({
         mutationId: recovery.id,
         resourceKey: "storage:global-recovery",
         fenceToken: 1n,
-      },
-    });
+      })
+      .execute();
     expect(
       (
         await getViewerWindow(
@@ -458,10 +513,11 @@ it("keeps recovering files out of quick search and the viewer without hiding pri
         )
       ).total,
     ).toBe(0);
-    await db.storageMutationResource.updateMany({
-      where: { mutationId: recovery.id },
-      data: { releasedAt: new Date() },
-    });
+    await db
+      .updateTable("StorageMutationResource")
+      .set({ releasedAt: new Date() })
+      .where("mutationId", "=", recovery.id)
+      .execute();
     expect(
       (
         await getViewerWindow(
@@ -471,13 +527,16 @@ it("keeps recovering files out of quick search and the viewer without hiding pri
       ).total,
     ).toBe(233);
   } finally {
-    await db.storageMutationResource.updateMany({
-      where: { mutationId: recovery.id },
-      data: { releasedAt: new Date() },
-    });
-    await db.storageMutation.update({
-      where: { id: recovery.id },
-      data: { status: "succeeded" },
-    });
+    await db
+      .updateTable("StorageMutationResource")
+      .set({ releasedAt: new Date() })
+      .where("mutationId", "=", recovery.id)
+      .execute();
+    await db
+      .updateTable("StorageMutation")
+      .set({ status: "succeeded" })
+      .where("id", "=", recovery.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
   }
 });

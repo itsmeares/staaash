@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import { beforeAll, expect, it } from "vite-plus/test";
 
@@ -10,38 +10,48 @@ import { SESSION_COOKIE_NAME } from "../auth/session";
 import { app } from "../http/app";
 import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
+import { countRows } from "../count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 /** A person with a browser session and one text file. */
 const drive = async () => {
   const id = randomUUID();
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@save.test`,
       storageId: id,
       passwordHash: "test-only",
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: id, onboardingCompletedAt: new Date() })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   const { sessionToken } = await authService.createSession(id, {});
   const place = async (
@@ -54,8 +64,9 @@ const drive = async () => {
     const storageKey = `${dir}/${name}`;
     const bytes = Buffer.from(content);
     await writeFile(getStoragePath(storageKey), bytes);
-    return db.file.create({
-      data: {
+    return db
+      .insertInto("File")
+      .values({
         ownerUserId: id,
         folderId,
         originalName: name,
@@ -63,8 +74,9 @@ const drive = async () => {
         mimeType: "text/plain",
         sizeBytes: bytes.length,
         contentChecksum: createHash("sha256").update(bytes).digest("hex"),
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   };
   const call = (
     pathname: string,
@@ -120,7 +132,11 @@ const drive = async () => {
 };
 
 const onDisk = async (fileId: string) => {
-  const file = await db.file.findUniqueOrThrow({ where: { id: fileId } });
+  const file = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", fileId)
+    .executeTakeFirstOrThrow();
   return readFile(getStoragePath(file.storageKey), "utf8");
 };
 
@@ -150,7 +166,9 @@ it("answers a save sent again with its first answer, so a lost reply can be foun
     storageRevision: firstFile.storageRevision,
   });
   expect(await onDisk(file.id)).toBe("second\n");
-  expect(await db.fileVersion.count({ where: { fileId: file.id } })).toBe(1);
+  expect(
+    await countRows(db.selectFrom("FileVersion").where("fileId", "=", file.id)),
+  ).toBe(1);
 });
 
 it("saves over the read revision and keeps the old text as a version", async () => {
@@ -165,12 +183,16 @@ it("saves over the read revision and keeps the old text as a version", async () 
   expect(saved).toMatchObject({ id: file.id, sizeBytes: 7 });
   expect(saved.storageRevision).toBeGreaterThan(file.storageRevision);
   expect(await onDisk(file.id)).toBe("second\n");
-  expect(await db.fileVersion.count({ where: { fileId: file.id } })).toBe(1);
   expect(
-    await db.recentFile.findUnique({
-      where: { userId_fileId: { userId: owner.id, fileId: file.id } },
-      select: { lastAction: true },
-    }),
+    await countRows(db.selectFrom("FileVersion").where("fileId", "=", file.id)),
+  ).toBe(1);
+  expect(
+    await db
+      .selectFrom("RecentFile")
+      .select("lastAction")
+      .where("userId", "=", owner.id)
+      .where("fileId", "=", file.id)
+      .executeTakeFirst(),
   ).toEqual({ lastAction: "edited" });
 });
 
@@ -178,10 +200,12 @@ it("keeps one version per editor sitting, and the first until deleted", async ()
   const owner = await drive();
   const file = await owner.place("notes.txt", "first\n");
   const versionsOf = async () => {
-    const versions = await db.fileVersion.findMany({
-      where: { fileId: file.id },
-      orderBy: { createdAt: "desc" },
-    });
+    const versions = await db
+      .selectFrom("FileVersion")
+      .selectAll()
+      .where("fileId", "=", file.id)
+      .orderBy("createdAt", "desc")
+      .execute();
     return Promise.all(
       versions.map(async (version) => ({
         text: await readFile(getStoragePath(version.storageKey), "utf8"),
@@ -222,20 +246,25 @@ it("adds a version every half hour of a long editor sitting", async () => {
     "all-day",
   );
   revision = await owner.edit(file.id, revision, "noon\n", "all-day");
-  expect(await db.fileVersion.count({ where: { fileId: file.id } })).toBe(1);
+  expect(
+    await countRows(db.selectFrom("FileVersion").where("fileId", "=", file.id)),
+  ).toBe(1);
 
   // The sitting's version is from more than half an hour ago.
-  await db.fileVersion.updateMany({
-    where: { fileId: file.id },
-    data: { createdAt: new Date(Date.now() - 31 * 60_000) },
-  });
+  await db
+    .updateTable("FileVersion")
+    .set({ createdAt: new Date(Date.now() - 31 * 60_000) })
+    .where("fileId", "=", file.id)
+    .execute();
   revision = await owner.edit(file.id, revision, "evening\n", "all-day");
   await owner.edit(file.id, revision, "night\n", "all-day");
 
-  const versions = await db.fileVersion.findMany({
-    where: { fileId: file.id },
-    orderBy: { createdAt: "desc" },
-  });
+  const versions = await db
+    .selectFrom("FileVersion")
+    .selectAll()
+    .where("fileId", "=", file.id)
+    .orderBy("createdAt", "desc")
+    .execute();
   expect(
     await Promise.all(
       versions.map(async (version) => [
@@ -289,16 +318,23 @@ it("makes no new file when the file left its name before the save landed", async
     }),
   ).rejects.toMatchObject({ code: "REVISION_MISMATCH" });
   expect(
-    await db.file.count({ where: { ownerUserId: owner.id, deletedAt: null } }),
+    await countRows(
+      db
+        .selectFrom("File")
+        .where("ownerUserId", "=", owner.id)
+        .where("deletedAt", "is", null),
+    ),
   ).toBe(1);
   expect(await onDisk(file.id)).toBe("first\n");
 });
 
 it("points a stale save at where the file went when another file took its name", async () => {
   const owner = await drive();
-  const moved = await db.folder.create({
-    data: { ownerUserId: owner.id, parentId: owner.root.id, name: "Moved" },
-  });
+  const moved = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, parentId: owner.root.id, name: "Moved" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   // Read as Files/notes.txt; then it moved and another file took the name.
   const file = await owner.place(
     "notes.txt",
@@ -329,10 +365,12 @@ it("points a stale save at where the file went when another file took its name",
     code: "REVISION_MISMATCH",
     details: { parentId: moved.id },
   });
-  await db.file.update({
-    where: { id: file.id },
-    data: { deletedAt: new Date() },
-  });
+  await db
+    .updateTable("File")
+    .set({ deletedAt: new Date() })
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expect(save()).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
   expect(await onDisk(other.id)).toBe("other\n");
   expect(await onDisk(file.id)).toBe("first\n");
@@ -343,9 +381,12 @@ it("hides where the file went when it moved into a closed Locked", async () => {
   expect((await owner.post("/api/locked/pin", { pin: "246810" })).status).toBe(
     200,
   );
-  const lockedRoot = await db.folder.findFirstOrThrow({
-    where: { ownerUserId: owner.id, isLockedRoot: true },
-  });
+  const lockedRoot = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("ownerUserId", "=", owner.id)
+    .where("isLockedRoot", "=", true)
+    .executeTakeFirstOrThrow();
   // Read in Files, then moved into Locked before the save landed.
   const file = await owner.place(
     "secret.txt",
@@ -379,10 +420,12 @@ it("does not save into a trashed file or another person's file", async () => {
   const owner = await drive();
   const other = await drive();
   const trashed = await owner.place("old.txt", "old\n");
-  await db.file.update({
-    where: { id: trashed.id },
-    data: { deletedAt: new Date() },
-  });
+  await db
+    .updateTable("File")
+    .set({ deletedAt: new Date() })
+    .where("id", "=", trashed.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const theirs = await other.place("theirs.txt", "theirs\n");
 
   expect(
@@ -399,9 +442,12 @@ it("saves in Locked only while Locked is open", async () => {
   expect((await owner.post("/api/locked/pin", { pin: "246810" })).status).toBe(
     200,
   );
-  const lockedRoot = await db.folder.findFirstOrThrow({
-    where: { ownerUserId: owner.id, isLockedRoot: true },
-  });
+  const lockedRoot = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("ownerUserId", "=", owner.id)
+    .where("isLockedRoot", "=", true)
+    .executeTakeFirstOrThrow();
   const file = await owner.place(
     "secret.txt",
     "secret\n",
@@ -412,7 +458,11 @@ it("saves in Locked only while Locked is open", async () => {
     (await owner.save(file.id, file.storageRevision, "open\n")).status,
   ).toBe(200);
   expect((await owner.post("/api/locked/lock")).status).toBe(200);
-  const opened = await db.file.findUniqueOrThrow({ where: { id: file.id } });
+  const opened = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", file.id)
+    .executeTakeFirstOrThrow();
 
   const response = await owner.save(file.id, opened.storageRevision, "x");
   expect(response.status).toBe(403);

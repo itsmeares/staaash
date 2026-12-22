@@ -16,17 +16,17 @@ const resetPostgresState = async () => {
     databaseName: inject("postgresDatabaseName"),
   });
 
-  const { getPrisma } = await import("@staaash/db/client");
-  const db = getPrisma();
-  await db.uploadChunk.deleteMany();
-  await db.uploadSession.deleteMany();
-  await db.storageMutation.deleteMany();
-  await db.fileVersion.deleteMany();
-  await db.file.deleteMany();
-  await db.folder.deleteMany();
-  await db.session.deleteMany();
-  await db.user.deleteMany();
-  await db.instance.deleteMany();
+  const { getDb } = await import("@staaash/db/client");
+  const db = getDb();
+  await db.deleteFrom("UploadChunk").execute();
+  await db.deleteFrom("UploadSession").execute();
+  await db.deleteFrom("StorageMutation").execute();
+  await db.deleteFrom("FileVersion").execute();
+  await db.deleteFrom("File").execute();
+  await db.deleteFrom("Folder").execute();
+  await db.deleteFrom("Session").execute();
+  await db.deleteFrom("User").execute();
+  await db.deleteFrom("Instance").execute();
 };
 
 describe("bootstrap sessions", () => {
@@ -48,12 +48,16 @@ describe("bootstrap sessions", () => {
   });
 
   it("keeps the bootstrap session valid after startup prewarming and restart", async () => {
-    const { getPrisma } = await import("@staaash/db/client");
-    const db = getPrisma();
+    const { getDb } = await import("@staaash/db/client");
+    const db = getDb();
 
     expect(
-      await db.instance.findUnique({ where: { id: "singleton" } }),
-    ).toBeNull();
+      await db
+        .selectFrom("Instance")
+        .selectAll()
+        .where("id", "=", "singleton")
+        .executeTakeFirst(),
+    ).toBeUndefined();
 
     const { startup } = await import("@/server/startup");
     await startup();

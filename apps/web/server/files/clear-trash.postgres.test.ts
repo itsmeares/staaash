@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import {
   claimStorageMutation,
   prepareStorageMutationParent,
@@ -11,36 +11,42 @@ import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mu
 import { getStoragePath, getStorageRoot } from "../storage";
 import { startClearTrash, toClearTrashOperationResponse } from "./clear-trash";
 import { createFilesService } from "./service";
+import { countRows } from "../count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const createOwner = async () => {
   const id = randomUUID();
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@clear-trash.test`,
       storageId: id,
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}/Old`), { recursive: true });
   return { id, root, actor: { actorUserId: id, actorRole: "member" as const } };
 };
@@ -52,8 +58,9 @@ const createStoredFile = async (
 ) => {
   const bytes = Buffer.from(`bytes of ${storageKey}`);
   await writeFile(getStoragePath(storageKey), bytes);
-  return db.file.create({
-    data: {
+  return db
+    .insertInto("File")
+    .values({
       ownerUserId,
       folderId,
       originalName: path.basename(storageKey),
@@ -61,8 +68,9 @@ const createStoredFile = async (
       mimeType: "text/plain",
       sizeBytes: bytes.length,
       contentChecksum: createHash("sha256").update(bytes).digest("hex"),
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 };
 
 const runWorkerTrashLane = async () => {
@@ -81,9 +89,11 @@ const runWorkerTrashLane = async () => {
 
 it("empties the trash in the worker and reports progress", async () => {
   const { id, root, actor } = await createOwner();
-  const folder = await db.folder.create({
-    data: { ownerUserId: id, parentId: root.id, name: "Old" },
-  });
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, parentId: root.id, name: "Old" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await createStoredFile(id, folder.id, `files/${id}/Old/a.txt`);
   const loose = await createStoredFile(id, root.id, `files/${id}/loose.txt`);
   const kept = await createStoredFile(id, root.id, `files/${id}/kept.txt`);
@@ -103,9 +113,11 @@ it("empties the trash in the worker and reports progress", async () => {
 
   await runWorkerTrashLane();
 
-  const parent = await db.storageMutation.findUniqueOrThrow({
-    where: { id: started.operationId },
-  });
+  const parent = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("id", "=", started.operationId)
+    .executeTakeFirstOrThrow();
   expect(toClearTrashOperationResponse(parent)).toEqual({
     operationId: started.operationId,
     status: "succeeded",
@@ -113,12 +125,21 @@ it("empties the trash in the worker and reports progress", async () => {
     doneCount: 2,
     response: { deletedFolderCount: 1, deletedFileCount: 2 },
   });
+  expect(
+    await countRows(
+      db
+        .selectFrom("File")
+        .where("ownerUserId", "=", id)
+        .where("deletedAt", "is not", null),
+    ),
+  ).toBe(0);
   await expect(
-    db.file.count({ where: { ownerUserId: id, deletedAt: { not: null } } }),
-  ).resolves.toBe(0);
-  await expect(
-    db.folder.findUnique({ where: { id: folder.id } }),
-  ).resolves.toBeNull();
+    db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("id", "=", folder.id)
+      .executeTakeFirst(),
+  ).resolves.toBeUndefined();
   await expect(
     access(getStoragePath(kept.storageKey)),
   ).resolves.toBeUndefined();
@@ -161,9 +182,11 @@ it("counts finished items while the run is under way", () => {
 
 it("counts items another cleanup deleted before the worker got to them", async () => {
   const { id, root, actor } = await createOwner();
-  const folder = await db.folder.create({
-    data: { ownerUserId: id, parentId: root.id, name: "Old" },
-  });
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, parentId: root.id, name: "Old" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await createStoredFile(id, folder.id, `files/${id}/Old/a.txt`);
   await createStoredFile(id, folder.id, `files/${id}/Old/b.txt`);
   const loose = await createStoredFile(id, root.id, `files/${id}/loose.txt`);
@@ -171,19 +194,22 @@ it("counts items another cleanup deleted before the worker got to them", async (
   await service.trashFile({ ...actor, fileId: loose.id });
   const started = await startClearTrash(actor, randomUUID());
   // The run holds the items' locks, so this is a cleanup that finished first.
-  await db.storageMutationResource.updateMany({
-    where: { mutationId: started.operationId },
-    data: { releasedAt: new Date() },
-  });
+  await db
+    .updateTable("StorageMutationResource")
+    .set({ releasedAt: new Date() })
+    .where("mutationId", "=", started.operationId)
+    .execute();
   await service.clearTrash(actor);
 
   await runWorkerTrashLane();
 
   expect(
     toClearTrashOperationResponse(
-      await db.storageMutation.findUniqueOrThrow({
-        where: { id: started.operationId },
-      }),
+      await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("id", "=", started.operationId)
+        .executeTakeFirstOrThrow(),
     ),
   ).toMatchObject({
     status: "succeeded",

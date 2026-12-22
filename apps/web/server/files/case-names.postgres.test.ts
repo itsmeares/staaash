@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
 import { prepareStorageMutation } from "@staaash/db/storage-mutations";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { getStoragePath, getStorageRoot } from "../storage";
 import { createFilesService } from "./service";
+import { countRows } from "../count-rows.test-helper";
 
 // `gate.size` folder creations wait for each other after their name checks,
 // so each request has checked before any of them creates its folder.
@@ -51,35 +52,40 @@ vi.mock("@staaash/db/storage-mutation-executor", async (importOriginal) => {
   };
 });
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const drive = async () => {
   const id = randomUUID();
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@case-names.test`,
       storageId: id,
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   return { id, rootId: root.id };
 };
@@ -99,13 +105,18 @@ const createAtOnce = async (
       }),
     ),
   );
-  const rows = await db.folder.findMany({
-    where: { ownerUserId: id, isFilesRoot: false },
-    select: { name: true },
-  });
-  const stuck = await db.storageMutation.count({
-    where: { ownerUserId: id, status: "recovery_required" },
-  });
+  const rows = await db
+    .selectFrom("Folder")
+    .select("name")
+    .where("ownerUserId", "=", id)
+    .where("isFilesRoot", "=", false)
+    .execute();
+  const stuck = await countRows(
+    db
+      .selectFrom("StorageMutation")
+      .where("ownerUserId", "=", id)
+      .where("status", "=", "recovery_required"),
+  );
   return {
     created: results.filter((result) => result.status === "fulfilled").length,
     rows: rows.map((row) => row.name),
@@ -190,10 +201,11 @@ it("locks a path and a spelling of it that differs only in case as one path", as
     code: "STORAGE_MUTATION_IN_PROGRESS",
   });
   // A lock taken by an older version keeps the spelling it was given.
-  await db.storageMutationResource.updateMany({
-    where: { mutationId: mutation.id },
-    data: { resourceKey: `owner:${id}/files/${id}/Report` },
-  });
+  await db
+    .updateTable("StorageMutationResource")
+    .set({ resourceKey: `owner:${id}/files/${id}/Report` })
+    .where("mutationId", "=", mutation.id)
+    .execute();
   await expect(prepareMkdir("report/Inside")).rejects.toMatchObject({
     code: "STORAGE_MUTATION_IN_PROGRESS",
   });
@@ -201,9 +213,10 @@ it("locks a path and a spelling of it that differs only in case as one path", as
 
 it("refuses a new name that matches an existing one in another case when the disk ignores case", async () => {
   const { id, rootId } = await drive();
-  await db.folder.create({
-    data: { ownerUserId: id, parentId: rootId, name: "Foo" },
-  });
+  await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, parentId: rootId, name: "Foo" })
+    .execute();
   const prepareCreate = (namesIgnoreCase: boolean) => {
     const folderId = randomUUID();
     return prepareStorageMutation({

@@ -1,5 +1,5 @@
 import { getDb } from "@staaash/db/client";
-import { prismaFilesRepository } from "@/server/files/repository";
+import { filesRepository } from "@/server/files/repository";
 import {
   buildFilePathLabel,
   buildFolderMap,
@@ -43,7 +43,7 @@ export async function hydrateRetrievalPage(
   const folderIds = window.items
     .filter((item) => item.kind === "folder")
     .map((item) => item.id);
-  const repo = prismaFilesRepository;
+  const repo = filesRepository;
   const db = getDb();
   const [
     filesRoot,

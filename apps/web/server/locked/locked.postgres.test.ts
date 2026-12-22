@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { getPrisma, getDb } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import {
   currentStorageChangeCursor,
   readStorageChanges,
@@ -25,23 +25,26 @@ import { isLockedOpen } from "../http/core";
 import { getSearchPage } from "../retrieval/search-page";
 import { getStoragePath, getStorageRoot } from "../storage";
 import { lockedService } from "./service";
+import { countRows } from "../count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 const PIN = "246810";
 const PASSWORD = "correct horse battery";
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const storagePaths = () => {
@@ -62,8 +65,9 @@ const placeFile = async (
 ) => {
   const bytes = Buffer.from(`bytes of ${storageKey}`);
   await writeFile(getStoragePath(storageKey), bytes);
-  return db.file.create({
-    data: {
+  return db
+    .insertInto("File")
+    .values({
       ownerUserId,
       folderId,
       originalName: storageKey.split("/").at(-1)!,
@@ -71,25 +75,34 @@ const placeFile = async (
       mimeType: "text/plain",
       sizeBytes: bytes.length,
       contentChecksum: createHash("sha256").update(bytes).digest("hex"),
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 };
 
 /** A person with a browser session, a PIN, and one file in Locked/Secret. */
 const lockedDrive = async () => {
   const id = randomUUID();
-  const user = await db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@locked.test`,
       storageId: id,
       passwordHash: await authCrypto.hashPassword(PASSWORD),
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: id, onboardingCompletedAt: new Date() })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   const { sessionToken } = await authService.createSession(user.id, {});
   const call = (
@@ -120,12 +133,17 @@ const lockedDrive = async () => {
   expect((await call("/api/locked/pin", "POST", { pin: PIN })).status).toBe(
     200,
   );
-  const lockedRoot = await db.folder.findFirstOrThrow({
-    where: { ownerUserId: id, isLockedRoot: true },
-  });
-  const secret = await db.folder.create({
-    data: { ownerUserId: id, name: "Secret", parentId: lockedRoot.id },
-  });
+  const lockedRoot = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("ownerUserId", "=", id)
+    .where("isLockedRoot", "=", true)
+    .executeTakeFirstOrThrow();
+  const secret = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Secret", parentId: lockedRoot.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}/.staaash-locked/Secret`));
   const file = await placeFile(
     id,
@@ -153,11 +171,12 @@ it("marks everything under Locked, and only that, as it moves in and out", async
   ).folder;
   const lockedOf = async (...ids: string[]) =>
     (
-      await db.folder.findMany({
-        where: { id: { in: ids } },
-        orderBy: { name: "asc" },
-        select: { name: true, locked: true },
-      })
+      await db
+        .selectFrom("Folder")
+        .select(["name", "locked"])
+        .where("id", "in", ids)
+        .orderBy("name")
+        .execute()
     ).map(({ name, locked }) => `${name}:${locked}`);
 
   await service.moveFolder({
@@ -184,11 +203,17 @@ it("marks everything under Locked, and only that, as it moves in and out", async
   ]);
 
   // Only the tree sets the mark; a direct write keeps it.
-  await db.folder.updateMany({
-    where: { id: { in: [secret.id, outer.id] } },
-    data: { locked: false },
-  });
-  await db.folder.update({ where: { id: inner.id }, data: { locked: true } });
+  await db
+    .updateTable("Folder")
+    .set({ locked: false })
+    .where("id", "in", [secret.id, outer.id])
+    .execute();
+  await db
+    .updateTable("Folder")
+    .set({ locked: true })
+    .where("id", "=", inner.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await lockedOf(secret.id, outer.id, inner.id)).toEqual([
     "Inner:false",
     "Outer:false",
@@ -292,7 +317,9 @@ it("refuses every file and folder route for a Locked item while Locked is closed
   expect(
     (await call(`/api/files/files/${file.id}/opened`, "POST")).status,
   ).toBe(204);
-  expect(await db.recentFile.count({ where: { fileId: file.id } })).toBe(0);
+  expect(
+    await countRows(db.selectFrom("RecentFile").where("fileId", "=", file.id)),
+  ).toBe(0);
 
   // An upload into Locked can start, but only finishes while Locked is open.
   const upload = async (name: string) => {
@@ -320,10 +347,12 @@ it("refuses every file and folder route for a Locked item while Locked is closed
   expect(await upload("while-open.txt")).toBe("201 ");
   expect(
     (
-      await db.file.findMany({
-        where: { folderId: secret.id },
-        orderBy: { originalName: "asc" },
-      })
+      await db
+        .selectFrom("File")
+        .selectAll()
+        .where("folderId", "=", secret.id)
+        .orderBy("originalName")
+        .execute()
     ).map((row) => row.originalName),
   ).toEqual(["plan.txt", "while-open.txt"]);
 });
@@ -411,10 +440,12 @@ it("waits after five wrong tries, even when tries arrive together", async () => 
   await lockedService.unlock(await session(), PIN, afterWait);
   expect(isLockedOpen(await session(), afterWait)).toBe(true);
   expect(
-    await db.passwordTry.findUnique({
-      where: { key: `locked:${(await session()).user.id}` },
-    }),
-  ).toBeNull();
+    await db
+      .selectFrom("PasswordTry")
+      .selectAll()
+      .where("key", "=", `locked:${(await session()).user.id}`)
+      .executeTakeFirst(),
+  ).toBeUndefined();
 });
 
 it("never opens Locked for a desktop device or a key", async () => {
@@ -504,19 +535,21 @@ it("moves into Locked with a new name, forgets links and favorites, and tells de
     root.id,
     `files/${user.id}/notes.txt`,
   );
-  await db.favoriteFile.create({
-    data: { userId: user.id, fileId: outside.id },
-  });
-  await db.shareLink.create({
-    data: {
+  await db
+    .insertInto("FavoriteFile")
+    .values({ userId: user.id, fileId: outside.id })
+    .execute();
+  await db
+    .insertInto("ShareLink")
+    .values({
       createdByUserId: user.id,
       targetType: "file",
       fileId: outside.id,
       tokenHash: randomUUID(),
       tokenLookupKey: randomUUID(),
       expiresAt: new Date(Date.now() + 86_400_000),
-    },
-  });
+    })
+    .execute();
   expect((await call("/api/locked/lock", "POST")).status).toBe(200);
   const cursor = await currentStorageChangeCursor(getDb());
 
@@ -531,7 +564,11 @@ it("moves into Locked with a new name, forgets links and favorites, and tells de
     kinds: ["batch_move"],
   });
 
-  const moved = await db.file.findUniqueOrThrow({ where: { id: outside.id } });
+  const moved = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", outside.id)
+    .executeTakeFirstOrThrow();
   expect(moved).toMatchObject({
     folderId: lockedRoot.id,
     originalName: "notes (1).txt",
@@ -540,10 +577,16 @@ it("moves into Locked with a new name, forgets links and favorites, and tells de
   expect(await readFile(getStoragePath(moved.storageKey), "utf8")).toBe(
     `bytes of files/${user.id}/notes.txt`,
   );
-  expect(await db.favoriteFile.count({ where: { fileId: outside.id } })).toBe(
-    0,
-  );
-  expect(await db.shareLink.count({ where: { fileId: outside.id } })).toBe(0);
+  expect(
+    await countRows(
+      db.selectFrom("FavoriteFile").where("fileId", "=", outside.id),
+    ),
+  ).toBe(0);
+  expect(
+    await countRows(
+      db.selectFrom("ShareLink").where("fileId", "=", outside.id),
+    ),
+  ).toBe(0);
   expect(
     (await changesFor(user.id, cursor)).map(({ kind, path, reason }) => ({
       kind,
@@ -605,19 +648,22 @@ it("keeps Locked's trash apart and restores into Locked when the old folder is g
 
   await service.restoreFile({ ...open, fileId: file.id });
   expect(
-    await db.file.findUniqueOrThrow({
-      where: { id: file.id },
-      select: { folderId: true, deletedAt: true },
-    }),
+    await db
+      .selectFrom("File")
+      .select(["folderId", "deletedAt"])
+      .where("id", "=", file.id)
+      .executeTakeFirstOrThrow(),
   ).toEqual({ folderId: lockedRoot.id, deletedAt: null });
 });
 
 it("keeps names out of the change feed when Locked's trash empties", async () => {
   const { secret, actor } = await lockedDrive();
   const id = actor.actorUserId;
-  const inner = await db.folder.create({
-    data: { ownerUserId: id, name: "Diary", parentId: secret.id },
-  });
+  const inner = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Diary", parentId: secret.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}/.staaash-locked/Secret/Diary`));
   await placeFile(
     id,
@@ -638,21 +684,25 @@ it("keeps names out of the change feed when Locked's trash empties", async () =>
   ).rejects.toMatchObject({ code: "LOCKED" });
 
   expect(
-    await db.folder.count({ where: { id: { in: [inner.id, secret.id] } } }),
+    await countRows(
+      db.selectFrom("Folder").where("id", "in", [inner.id, secret.id]),
+    ),
   ).toBe(0);
   expect(await changesFor(id, cursor)).toEqual([]);
 });
 
 it("lets the owner clear a member's PIN, signs their browsers out, and they see when", async () => {
   const { user, session, call } = await lockedDrive();
-  const device = await db.session.create({
-    data: {
+  const device = await db
+    .insertInto("Session")
+    .values({
       userId: user.id,
       tokenHash: randomUUID(),
       expiresAt: new Date(Date.now() + 86_400_000),
       deviceName: "Laptop",
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const clearedAt = new Date();
   await lockedService.clearPin(randomUUID(), user.id, clearedAt);
 
@@ -662,13 +712,16 @@ it("lets the owner clear a member's PIN, signs their browsers out, and they see 
     (await call("/api/locked/pin", "POST", { pin: "975310" })).status,
   ).toBe(401);
   expect(
-    await db.session.findUniqueOrThrow({
-      where: { id: device.id },
-      select: { revokedAt: true },
-    }),
+    await db
+      .selectFrom("Session")
+      .select("revokedAt")
+      .where("id", "=", device.id)
+      .executeTakeFirstOrThrow(),
   ).toEqual({ revokedAt: null });
   // The files stay.
-  expect(await db.file.count({ where: { ownerUserId: user.id } })).toBe(1);
+  expect(
+    await countRows(db.selectFrom("File").where("ownerUserId", "=", user.id)),
+  ).toBe(1);
 
   const { sessionToken } = await authService.createSession(user.id, {});
   const fresh = async () => (await getRequestSession(sessionToken))!;
@@ -688,14 +741,16 @@ it("lets the owner clear a member's PIN, signs their browsers out, and they see 
 it("resets the PIN after signing in again with the provider, once, in that browser only", async () => {
   const { user, session, call } = await lockedDrive();
   const identity = { issuer: "https://id.example.com", subject: user.id };
-  await db.user.update({
-    where: { id: user.id },
-    data: {
+  await db
+    .updateTable("User")
+    .set({
       passwordHash: null,
       oidcIssuer: identity.issuer,
       oidcSubject: identity.subject,
-    },
-  });
+    })
+    .where("id", "=", user.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const { sessionToken: otherToken } = await authService.createSession(
     user.id,
     {},
@@ -736,18 +791,22 @@ it("resets the PIN after signing in again with the provider, once, in that brows
 it("gives the sign-in window only with no password, and a new PIN ends it elsewhere", async () => {
   const { user, session } = await lockedDrive();
   const identity = { issuer: "https://id.example.com", subject: user.id };
-  await db.user.update({
-    where: { id: user.id },
-    data: { oidcIssuer: identity.issuer, oidcSubject: identity.subject },
-  });
+  await db
+    .updateTable("User")
+    .set({ oidcIssuer: identity.issuer, oidcSubject: identity.subject })
+    .where("id", "=", user.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expect(
     lockedService.allowReset(await session(), identity),
   ).rejects.toMatchObject({ code: "OIDC_USE_PASSWORD" });
 
-  await db.user.update({
-    where: { id: user.id },
-    data: { passwordHash: null },
-  });
+  await db
+    .updateTable("User")
+    .set({ passwordHash: null })
+    .where("id", "=", user.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const { sessionToken: otherToken } = await authService.createSession(
     user.id,
     {},
@@ -766,10 +825,12 @@ it("gives the sign-in window only with no password, and a new PIN ends it elsewh
 it("resets by signing in again while passwords are off, and by password once they are back on", async () => {
   const { user, session } = await lockedDrive();
   const identity = { issuer: "https://id.example.com", subject: user.id };
-  await db.user.update({
-    where: { id: user.id },
-    data: { oidcIssuer: identity.issuer, oidcSubject: identity.subject },
-  });
+  await db
+    .updateTable("User")
+    .set({ oidcIssuer: identity.issuer, oidcSubject: identity.subject })
+    .where("id", "=", user.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const before = env.oidc;
   const passwordLogin = (on: boolean) => {
     env.oidc = { providerName: "SSO", passwordLogin: on } as OidcEnv;
@@ -814,10 +875,12 @@ it("never downloads a zip made before its file moved into Locked", async () => {
   const storageKey = `archives/${archiveId}.zip`;
   await mkdir(getStoragePath("archives"), { recursive: true });
   await writeFile(getStoragePath(storageKey), "zip bytes");
-  await db.zipArchive.update({
-    where: { id: archiveId },
-    data: { status: "ready", storageKey, sizeBytes: 9n },
-  });
+  await db
+    .updateTable("ZipArchive")
+    .set({ status: "ready", storageKey, sizeBytes: 9n })
+    .where("id", "=", archiveId)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const download = () => call(`/api/files/archives/${archiveId}/download`);
   expect((await download()).status).toBe(200);
 
@@ -837,10 +900,12 @@ it("never downloads a zip made before its file moved into Locked", async () => {
 
 it("never lets the owner clear their own PIN, even with no password", async () => {
   const { user } = await lockedDrive();
-  await db.user.update({
-    where: { id: user.id },
-    data: { passwordHash: null },
-  });
+  await db
+    .updateTable("User")
+    .set({ passwordHash: null })
+    .where("id", "=", user.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expect(lockedService.clearPin(user.id, user.id)).rejects.toMatchObject({
     code: "LOCKED_OWN_PIN",
   });
@@ -894,14 +959,19 @@ it("never shows a Locked name or id outside Locked", async () => {
     folderId: null,
     endsInDays: null,
   });
-  const owner = await db.user.create({
-    data: {
+  const owner = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@locked.test`,
       storageId: randomUUID(),
       isOwner: true,
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: owner.id, onboardingCompletedAt: new Date() })
+    .execute();
   const { sessionToken: ownerToken } = await authService.createSession(
     owner.id,
     {},

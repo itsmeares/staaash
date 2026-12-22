@@ -135,6 +135,7 @@ export type {
   InferResult,
   Insertable,
   Selectable,
+  SelectQueryBuilder,
   Updateable,
 } from "kysely";
 export { toJson, type JsonValue } from "./json";

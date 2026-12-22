@@ -964,7 +964,7 @@ export const createFilesService = ({
     activeReplaceResumableStorageUpload = replaceResumableStorageUpload,
 }: CreateFilesServiceOptions = {}) => {
   const resolveRepo = async (): Promise<FilesRepository> =>
-    repo ?? (await import("./repository")).prismaFilesRepository;
+    repo ?? (await import("./repository")).filesRepository;
   const coordinateStorageMutation = async <T>(
     options: Parameters<typeof withStorageLocks<T>>[0],
   ) => (repo ? withStorageLocks(options) : options.callback());

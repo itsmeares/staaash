@@ -21,7 +21,7 @@ import {
 import { sharingService } from "@/server/sharing/service";
 import { queueCardPicture } from "@/server/sharing/chat-media";
 import { createRangeResponseFromPath } from "@/server/downloads/range-response";
-import { prismaFilesRepository } from "@/server/files/repository";
+import { filesRepository } from "@/server/files/repository";
 import { ShareError, isShareError } from "@/server/sharing/errors";
 import type { ShareDownloadResult } from "@/server/sharing/types";
 import {
@@ -43,7 +43,7 @@ export const createFileDownloadResponse = async (
     {
       checksum: file.contentChecksum,
       onMissingStorageObject: () =>
-        prismaFilesRepository.markFileStorageMissing(file.id),
+        filesRepository.markFileStorageMissing(file.id),
     },
   );
   if (!response) {

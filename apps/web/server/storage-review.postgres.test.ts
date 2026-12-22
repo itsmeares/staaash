@@ -12,7 +12,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { getPrisma, type JsonValue } from "@staaash/db/client";
+import { getDb, type JsonValue, toJson } from "@staaash/db/client";
 import {
   applyStorageMutationIntentMetadata,
   prepareStorageMutation,
@@ -50,8 +50,9 @@ import { filesService } from "@/server/files/service";
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
 import { getStorageChangeView } from "./admin/storage-review";
 import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
+import { countRows } from "./count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const storageRoot = () => inject("postgresStorageRoot");
 const storagePaths = () => ({
   filesRoot: storageRoot(),
@@ -88,30 +89,37 @@ const intent = (
 
 const statusOf = async (mutationId: string) =>
   (
-    await db.storageMutation.findUniqueOrThrow({
-      where: { id: mutationId },
-      select: { status: true },
-    })
+    await db
+      .selectFrom("StorageMutation")
+      .select("status")
+      .where("id", "=", mutationId)
+      .executeTakeFirstOrThrow()
   ).status;
 
 const createDrive = async () => {
   const id = randomUUID();
-  const user = await db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@review.test`,
       storageId: `storage-${id}`,
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: user.id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const [source, destination] = await Promise.all(
     ["Source", "Destination"].map((name) =>
-      db.folder.create({
-        data: { ownerUserId: user.id, parentId: root.id, name },
-      }),
+      db
+        .insertInto("Folder")
+        .values({ ownerUserId: user.id, parentId: root.id, name })
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     ),
   );
   await mkdir(storagePath(`files/${user.storageId}/Source`), {
@@ -153,20 +161,23 @@ const stopFolderMove = async (
   arrange: (keys: { source: string; target: string }) => Promise<void>,
   { bulk = false } = {},
 ) => {
-  const tree = await db.folder.create({
-    data: {
+  const tree = await db
+    .insertInto("Folder")
+    .values({
       ownerUserId: drive.user.id,
       parentId: drive.source.id,
       name: "Tree",
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const bytes = Buffer.from(`tree-${tree.id}`);
   const checksum = checksumOf(bytes);
   const source = drive.key("Source/Tree");
   const target = drive.key("Destination/Tree");
   await writeAt(`${source}/child.bin`, bytes);
-  const file = await db.file.create({
-    data: {
+  const file = await db
+    .insertInto("File")
+    .values({
       ownerUserId: drive.user.id,
       folderId: tree.id,
       originalName: "child.bin",
@@ -174,8 +185,9 @@ const stopFolderMove = async (
       mimeType: "application/octet-stream",
       sizeBytes: BigInt(bytes.length),
       contentChecksum: checksum,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const treeUpdate: StorageMetadataOperation = {
     action: "update",
     entityType: "folder",
@@ -268,8 +280,9 @@ const stopFileMove = async (
   const source = drive.key("Source/move.bin");
   const target = drive.key("Destination/move.bin");
   await writeAt(source, bytes);
-  const file = await db.file.create({
-    data: {
+  const file = await db
+    .insertInto("File")
+    .values({
       ownerUserId: drive.user.id,
       folderId: drive.source.id,
       originalName: "move.bin",
@@ -277,8 +290,9 @@ const stopFileMove = async (
       mimeType: "application/octet-stream",
       sizeBytes: BigInt(bytes.length),
       contentChecksum: checksum,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const intentJson = intent([
     {
       action: "update",
@@ -322,12 +336,18 @@ const stopFileMove = async (
 
 const recoveredCopiesIn = (folderId: string) =>
   Promise.all([
-    db.folder.findMany({
-      where: { parentId: folderId, name: { contains: "(recovered, " } },
-    }),
-    db.file.findMany({
-      where: { folderId, originalName: { contains: "(recovered, " } },
-    }),
+    db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("parentId", "=", folderId)
+      .where("name", "like", "%(recovered, %")
+      .execute(),
+    db
+      .selectFrom("File")
+      .selectAll()
+      .where("folderId", "=", folderId)
+      .where("originalName", "like", "%(recovered, %")
+      .execute(),
   ]).then(([folders, files]) => ({ folders, files }));
 
 /** The owner opens the review page, then picks a choice. */
@@ -364,29 +384,31 @@ const autoFix = async () => {
 beforeAll(async () => {
   assertTestIsolation();
   await mkdir(storageRoot(), { recursive: true });
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 beforeEach(async () => {
   assertTestIsolation();
-  await db.storageMutation.deleteMany();
-  await db.user.deleteMany();
+  await db.deleteFrom("StorageMutation").execute();
+  await db.deleteFrom("User").execute();
   for (const entry of await readdir(storageRoot())) {
     await rm(path.join(storageRoot(), entry), { recursive: true, force: true });
   }
 });
 
 afterAll(async () => {
-  await db.$disconnect();
+  await db.destroy();
 });
 
 describe("storage review", () => {
@@ -403,7 +425,11 @@ describe("storage review", () => {
     await expectMissing(stopped.source);
     await expectBytes(`${stopped.target}/child.bin`, stopped.bytes);
     await expect(
-      db.folder.findUniqueOrThrow({ where: { id: stopped.tree.id } }),
+      db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("id", "=", stopped.tree.id)
+        .executeTakeFirstOrThrow(),
     ).resolves.toMatchObject({ parentId: drive.destination.id });
     const review = await readStorageReview(stopped.mutationId);
     expect(review?.review.fixes).toEqual([
@@ -430,10 +456,12 @@ describe("storage review", () => {
       await writeAt(`${source}/notes.txt`, extra);
     });
     // A kept copy may put the person over their limit; it is still their file.
-    await db.user.update({
-      where: { id: drive.user.id },
-      data: { storageLimitBytes: 1n },
-    });
+    await db
+      .updateTable("User")
+      .set({ storageLimitBytes: 1n })
+      .where("id", "=", drive.user.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
 
     await autoFix();
 
@@ -446,7 +474,11 @@ describe("storage review", () => {
     await expectMissing(stopped.source);
     await expectBytes(drive.key(`Source/${copy.name}/notes.txt`), extra);
     await expect(
-      db.file.findFirstOrThrow({ where: { folderId: copy.id } }),
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("folderId", "=", copy.id)
+        .executeTakeFirstOrThrow(),
     ).resolves.toMatchObject({
       originalName: "notes.txt",
       storageKey: drive.key(`Source/${copy.name}/notes.txt`),
@@ -484,7 +516,11 @@ describe("storage review", () => {
     await expectMissing(stopped.source);
     await expectBytes(stopped.target, stopped.bytes);
     await expect(
-      db.file.findUniqueOrThrow({ where: { id: stopped.file.id } }),
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", stopped.file.id)
+        .executeTakeFirstOrThrow(),
     ).resolves.toMatchObject({ storageKey: stopped.target });
     const { files } = await recoveredCopiesIn(drive.destination.id);
     expect(files).toHaveLength(1);
@@ -542,9 +578,11 @@ describe("storage review", () => {
     const waiting = await stopFileMove(drive, async ({ target }) => {
       await writeAt(target, Buffer.from("in the way"));
     });
-    const { recoveryRequiredAt } = await db.storageMutation.findUniqueOrThrow({
-      where: { id: waiting.mutationId },
-    });
+    const { recoveryRequiredAt } = await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", waiting.mutationId)
+      .executeTakeFirstOrThrow();
     await prepareStorageMutation({
       kind: "storage_review_keep",
       ownerUserId: drive.user.id,
@@ -657,10 +695,12 @@ describe("storage review", () => {
         targetKey: key,
       })),
     });
-    await db.storageMutation.update({
-      where: { id: mutation.id },
-      data: { status: "recovery_required", recoveryRequiredAt: new Date() },
-    });
+    await db
+      .updateTable("StorageMutation")
+      .set({ status: "recovery_required", recoveryRequiredAt: new Date() })
+      .where("id", "=", mutation.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     const check = () =>
       refreshStorageReviewInspection({
         mutationId: mutation.id,
@@ -723,7 +763,11 @@ describe("storage review", () => {
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
     await expect(
-      db.file.findUniqueOrThrow({ where: { id: stopped.file.id } }),
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", stopped.file.id)
+        .executeTakeFirstOrThrow(),
     ).resolves.toMatchObject({
       storageKey: `${stopped.target}/child.bin`,
       sizeBytes: BigInt(newer.length),
@@ -743,10 +787,12 @@ describe("storage review", () => {
   it("shows the owner no names from inside Locked", async () => {
     const drive = await createDrive();
     // The trigger marks Source and the tree made inside it as Locked.
-    await db.folder.update({
-      where: { id: drive.source.id },
-      data: { isLockedRoot: true },
-    });
+    await db
+      .updateTable("Folder")
+      .set({ isLockedRoot: true })
+      .where("id", "=", drive.source.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     const stopped = await stopFolderMove(drive, async ({ source, target }) => {
       await rename(storagePath(source), storagePath(target));
       await writeFile(storagePath(`${target}/child.bin`), Buffer.from("new"));
@@ -783,10 +829,18 @@ describe("storage review", () => {
 
     expect(await statusOf(stopped.mutationId)).toBe("aborted");
     await expect(
-      db.folder.findUniqueOrThrow({ where: { id: stopped.tree.id } }),
+      db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("id", "=", stopped.tree.id)
+        .executeTakeFirstOrThrow(),
     ).resolves.toMatchObject({ parentId: drive.source.id });
     await expect(
-      db.file.findUniqueOrThrow({ where: { id: stopped.file.id } }),
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", stopped.file.id)
+        .executeTakeFirstOrThrow(),
     ).resolves.toMatchObject({
       storageKey: `${stopped.source}/child.bin`,
       contentChecksum: checksumOf(older),
@@ -812,7 +866,11 @@ describe("storage review", () => {
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
     await expect(
-      db.file.findUniqueOrThrow({ where: { id: stopped.file.id } }),
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", stopped.file.id)
+        .executeTakeFirstOrThrow(),
     ).resolves.toMatchObject({
       folderId: drive.destination.id,
       storageKey: stopped.target,
@@ -853,15 +911,19 @@ describe("storage review", () => {
     await choose(stopped.mutationId, "keep", drive.user.id);
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
-    const inner = await db.folder.findFirstOrThrow({
-      where: { parentId: stopped.tree.id, name: "Inner" },
-    });
+    const inner = await db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("parentId", "=", stopped.tree.id)
+      .where("name", "=", "Inner")
+      .executeTakeFirstOrThrow();
     await expect(
-      db.file.findMany({
-        where: { folderId: inner.id },
-        select: { originalName: true, storageKey: true },
-        orderBy: { originalName: "asc" },
-      }),
+      db
+        .selectFrom("File")
+        .select(["originalName", "storageKey"])
+        .where("folderId", "=", inner.id)
+        .orderBy("originalName")
+        .execute(),
     ).resolves.toEqual([
       {
         originalName: "first.txt",
@@ -885,8 +947,9 @@ describe("storage review", () => {
         const bytes = Buffer.from(`known-${randomUUID()}`);
         const addFile = async (parentId: string, relative: string) => {
           await writeAt(drive.key(relative), bytes);
-          return db.file.create({
-            data: {
+          await db
+            .insertInto("File")
+            .values({
               ownerUserId: drive.user.id,
               folderId: parentId,
               originalName: path.basename(relative),
@@ -894,8 +957,8 @@ describe("storage review", () => {
               mimeType: "text/plain",
               sizeBytes: BigInt(bytes.length),
               contentChecksum: checksumOf(bytes),
-            },
-          });
+            })
+            .execute();
         };
         await addFile(folderId, "Source/planned.txt");
         let mutationId = "";
@@ -913,33 +976,37 @@ describe("storage review", () => {
             },
           }),
         ).rejects.toBe(crash);
-        const late = await addFile(folderId, "Source/late.txt");
-        const inner = await db.folder.create({
-          data: {
+        await addFile(folderId, "Source/late.txt");
+        const inner = await db
+          .insertInto("Folder")
+          .values({
             ownerUserId: drive.user.id,
             parentId: folderId,
             name: "Inner",
-          },
-        });
-        const deep = await addFile(inner.id, "Source/Inner/deep.txt");
-        await db.storageMutation.update({
-          where: { id: mutationId },
-          data: { attemptCount: 1 },
-        });
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        await addFile(inner.id, "Source/Inner/deep.txt");
+        await db
+          .updateTable("StorageMutation")
+          .set({ attemptCount: 1 })
+          .where("id", "=", mutationId)
+          .execute();
         await executeReviewedStorageMutation({
           mutationId,
           filesRoot: storageRoot(),
           leaseOwner: `test:${randomUUID()}`,
         }).catch(() => null);
         expect(await statusOf(mutationId)).toBe("recovery_required");
-        return { drive, folderId, mutationId, bytes, late, inner, deep };
+        return { drive, folderId, mutationId, bytes, inner };
       };
       const filesBelow = async (stopped: { drive: Drive }) =>
-        db.file.findMany({
-          where: { ownerUserId: stopped.drive.user.id },
-          select: { id: true, storageKey: true, deletedAt: true },
-          orderBy: { originalName: "asc" },
-        });
+        db
+          .selectFrom("File")
+          .select(["id", "storageKey", "deletedAt"])
+          .where("ownerUserId", "=", stopped.drive.user.id)
+          .orderBy("originalName")
+          .execute();
 
       it("goes back with every file when the owner picks Undo", async () => {
         const stopped = await stopChange();
@@ -970,15 +1037,20 @@ describe("storage review", () => {
           );
           expect(deletedAt !== null).toBe(trashed);
         }
-        const folders = await db.folder.findMany({
-          where: { id: { in: [stopped.folderId, stopped.inner.id] } },
-        });
+        const folders = await db
+          .selectFrom("Folder")
+          .select(["trashEntryId", "deletedAt"])
+          .where("id", "in", [stopped.folderId, stopped.inner.id])
+          .execute();
         expect(new Set(folders.map((row) => row.trashEntryId)).size).toBe(1);
         expect(folders.every((row) => !!row.deletedAt === trashed)).toBe(true);
         await expect(
-          db.folder.count({
-            where: { name: "Inner", parentId: stopped.folderId },
-          }),
+          countRows(
+            db
+              .selectFrom("Folder")
+              .where("name", "=", "Inner")
+              .where("parentId", "=", stopped.folderId),
+          ),
         ).resolves.toBe(1);
 
         // The way back out of the trash.
@@ -1029,7 +1101,11 @@ describe("storage review", () => {
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
     await expect(
-      db.file.findUniqueOrThrow({ where: { id: stopped.file.id } }),
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", stopped.file.id)
+        .executeTakeFirstOrThrow(),
     ).resolves.toMatchObject({
       storageKey: `${stopped.target}/child.bin`,
       sizeBytes: BigInt(changed.length),
@@ -1051,13 +1127,19 @@ describe("storage review", () => {
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
     await expect(
-      db.file.findUnique({ where: { id: stopped.file.id } }),
-    ).resolves.toBeNull();
-    await expect(
-      db.storageMutationOperation.count({
-        where: { mutationId: stopped.mutationId },
-      }),
-    ).resolves.toBe(0);
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", stopped.file.id)
+        .executeTakeFirst(),
+    ).resolves.toBeUndefined();
+    expect(
+      await countRows(
+        db
+          .selectFrom("StorageMutationOperation")
+          .where("mutationId", "=", stopped.mutationId),
+      ),
+    ).toBe(0);
   });
 
   it("removes a file that is in neither place only when the owner chooses it", async () => {
@@ -1079,25 +1161,33 @@ describe("storage review", () => {
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
     await expect(
-      db.file.findUnique({ where: { id: stopped.file.id } }),
-    ).resolves.toBeNull();
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", stopped.file.id)
+        .executeTakeFirst(),
+    ).resolves.toBeUndefined();
   });
 
   it("removes a lost folder with everything inside, and nothing else", async () => {
     const drive = await createDrive();
     let inner = "";
     const stopped = await stopFolderMove(drive, async ({ source }) => {
-      const tree = await db.folder.findFirstOrThrow({
-        where: { name: "Tree" },
-      });
+      const tree = await db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("name", "=", "Tree")
+        .executeTakeFirstOrThrow();
       inner = (
-        await db.folder.create({
-          data: {
+        await db
+          .insertInto("Folder")
+          .values({
             ownerUserId: drive.user.id,
             parentId: tree.id,
             name: "Inner",
-          },
-        })
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow()
       ).id;
       await rm(storagePath(source), { recursive: true });
     });
@@ -1105,14 +1195,24 @@ describe("storage review", () => {
     await choose(stopped.mutationId, "remove", drive.user.id);
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
+    expect(
+      await countRows(
+        db.selectFrom("Folder").where("id", "in", [stopped.tree.id, inner]),
+      ),
+    ).toBe(0);
     await expect(
-      db.folder.count({ where: { id: { in: [stopped.tree.id, inner] } } }),
-    ).resolves.toBe(0);
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", stopped.file.id)
+        .executeTakeFirst(),
+    ).resolves.toBeUndefined();
     await expect(
-      db.file.findUnique({ where: { id: stopped.file.id } }),
-    ).resolves.toBeNull();
-    await expect(
-      db.folder.findUniqueOrThrow({ where: { id: drive.destination.id } }),
+      db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("id", "=", drive.destination.id)
+        .executeTakeFirstOrThrow(),
     ).resolves.toMatchObject({ parentId: drive.root.id, deletedAt: null });
   });
 
@@ -1233,8 +1333,9 @@ describe("storage review", () => {
     const sourceKey = `.trash/${drive.user.storageId}/files/old.bin`;
     const quarantineKey = `tmp/quarantine/${mutationId}/blob`;
     await writeAt(sourceKey, bytes);
-    const file = await db.file.create({
-      data: {
+    const file = await db
+      .insertInto("File")
+      .values({
         ownerUserId: drive.user.id,
         folderId: drive.root.id,
         originalName: "old.bin",
@@ -1243,8 +1344,9 @@ describe("storage review", () => {
         sizeBytes: BigInt(bytes.length),
         contentChecksum: checksumOf(bytes),
         deletedAt: new Date(),
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     const intentJson = intent([
       {
         action: "delete",
@@ -1476,8 +1578,9 @@ describe("storage review", () => {
         const bytes = Buffer.from(`${name}-${randomUUID()}`);
         const source = drive.key(`Source/${name}`);
         await writeAt(source, bytes);
-        const file = await db.file.create({
-          data: {
+        const file = await db
+          .insertInto("File")
+          .values({
             ownerUserId: drive.user.id,
             folderId: drive.source.id,
             originalName: name,
@@ -1485,8 +1588,9 @@ describe("storage review", () => {
             mimeType: "application/octet-stream",
             sizeBytes: BigInt(bytes.length),
             contentChecksum: checksumOf(bytes),
-          },
-        });
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
         return {
           file,
           bytes,
@@ -1690,7 +1794,10 @@ describe("review steps", () => {
     await step.run();
 
     await expect(
-      db.storageMutation.findFirstOrThrow({ select: { status: true } }),
+      db
+        .selectFrom("StorageMutation")
+        .select("status")
+        .executeTakeFirstOrThrow(),
     ).resolves.toEqual({ status: "succeeded" });
     await expectMissing(step.source);
     await expectBytes(step.target, bytes);
@@ -1701,9 +1808,11 @@ describe("review steps", () => {
     const stopped = await stopFileMove(drive, async ({ target }) => {
       await writeAt(target, Buffer.from("in the way"));
     });
-    const { recoveryRequiredAt } = await db.storageMutation.findUniqueOrThrow({
-      where: { id: stopped.mutationId },
-    });
+    const { recoveryRequiredAt } = await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", stopped.mutationId)
+      .executeTakeFirstOrThrow();
     const borrow = () =>
       prepareStorageMutation({
         kind: "storage_review_keep",
@@ -1723,21 +1832,25 @@ describe("review steps", () => {
         sharedWithStoppedAt: recoveryRequiredAt,
       });
 
-    await db.storageMutation.update({
-      where: { id: stopped.mutationId },
-      data: { status: "retrying" },
-    });
+    await db
+      .updateTable("StorageMutation")
+      .set({ status: "retrying" })
+      .where("id", "=", stopped.mutationId)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     await expect(borrow()).rejects.toMatchObject({
       code: "STORAGE_MUTATION_IN_PROGRESS",
     });
     // It resumed and stopped again: a plan made for the first stop is stale.
-    await db.storageMutation.update({
-      where: { id: stopped.mutationId },
-      data: {
+    await db
+      .updateTable("StorageMutation")
+      .set({
         status: "recovery_required",
         recoveryRequiredAt: new Date(recoveryRequiredAt!.getTime() + 1_000),
-      },
-    });
+      })
+      .where("id", "=", stopped.mutationId)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     await expect(borrow()).rejects.toMatchObject({
       code: "STORAGE_MUTATION_IN_PROGRESS",
     });
@@ -1762,19 +1875,23 @@ describe("review steps", () => {
     const child = await stopFileMove(drive, async ({ target }) => {
       await writeAt(target, Buffer.from("in the way"));
     });
-    const parent = await db.storageMutation.create({
-      data: {
+    const parent = await db
+      .insertInto("StorageMutation")
+      .values({
         kind: "batch_move",
         status: "recovery_required",
         ownerUserId: drive.user.id,
-        intentJson: { version: 1, metadataOperations: [] },
+        intentJson: toJson({ version: 1, metadataOperations: [] }),
         lastError: "An item stopped.",
-      },
-    });
-    await db.storageMutation.update({
-      where: { id: child.mutationId },
-      data: { parentId: parent.id },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await db
+      .updateTable("StorageMutation")
+      .set({ parentId: parent.id })
+      .where("id", "=", child.mutationId)
+      .returning("id")
+      .executeTakeFirstOrThrow();
 
     expect(
       await refreshStorageReviewInspection({
@@ -1787,7 +1904,11 @@ describe("review steps", () => {
 
     expect(await statusOf(child.mutationId)).toBe("succeeded");
     expect(
-      await db.storageMutation.findUniqueOrThrow({ where: { id: parent.id } }),
+      await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("id", "=", parent.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({ status: "retrying", lastError: null });
   });
 
@@ -1795,8 +1916,9 @@ describe("review steps", () => {
     const drive = await createDrive();
     const bytes = Buffer.from("gone");
     const sourceKey = `.trash/${drive.user.storageId}/files/gone.bin`;
-    const file = await db.file.create({
-      data: {
+    const file = await db
+      .insertInto("File")
+      .values({
         ownerUserId: drive.user.id,
         folderId: drive.root.id,
         originalName: "gone.bin",
@@ -1805,8 +1927,9 @@ describe("review steps", () => {
         sizeBytes: BigInt(bytes.length),
         contentChecksum: checksumOf(bytes),
         deletedAt: new Date(),
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     const intentJson = intent([
       {
         action: "delete",
@@ -1841,7 +1964,13 @@ describe("review steps", () => {
     await choose(mutationId, "finish", drive.user.id);
 
     expect(await statusOf(mutationId)).toBe("succeeded");
-    expect(await db.file.findUnique({ where: { id: file.id } })).toBeNull();
+    expect(
+      await db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", file.id)
+        .executeTakeFirst(),
+    ).toBeUndefined();
   });
 
   it("does a step again when the disk lost it", async () => {
@@ -1851,8 +1980,9 @@ describe("review steps", () => {
         const bytes = Buffer.from(`${name}-${randomUUID()}`);
         const source = drive.key(`Source/${name}`);
         await writeAt(source, bytes);
-        const file = await db.file.create({
-          data: {
+        const file = await db
+          .insertInto("File")
+          .values({
             ownerUserId: drive.user.id,
             folderId: drive.source.id,
             originalName: name,
@@ -1860,8 +1990,9 @@ describe("review steps", () => {
             mimeType: "application/octet-stream",
             sizeBytes: BigInt(bytes.length),
             contentChecksum: checksumOf(bytes),
-          },
-        });
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
         return {
           file,
           bytes,

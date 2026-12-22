@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
 
 import { authService } from "../auth/service";
@@ -10,38 +10,48 @@ import { app } from "../http/app";
 import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 const OLD = new Date("2020-01-01T00:00:00Z");
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 // Files / A / B, and Files / C beside A.
 const drive = async () => {
   const id = randomUUID();
-  const user = await db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@folder-dates.test`,
       storageId: id,
       passwordHash: "test-only",
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: id, onboardingCompletedAt: new Date() })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   const actor = { actorUserId: id, actorRole: "member" as const };
   const make = async (parentId: string, name: string) =>
@@ -68,12 +78,15 @@ const drive = async () => {
   const ids = { root: root.id, a: a.id, b: b.id, c: c.id };
   // Moves every date back, then reports which folders moved forward.
   const age = () =>
-    db.$executeRaw`UPDATE "Folder" SET "modifiedAt" = ${OLD} WHERE "ownerUserId" = ${id}`;
+    sql`UPDATE "Folder" SET "modifiedAt" = ${OLD} WHERE "ownerUserId" = ${id}`.execute(
+      db,
+    );
   const fresh = async () => {
-    const rows = await db.folder.findMany({
-      where: { id: { in: Object.values(ids) } },
-      select: { id: true, modifiedAt: true },
-    });
+    const rows = await db
+      .selectFrom("Folder")
+      .select(["id", "modifiedAt"])
+      .where("id", "in", Object.values(ids))
+      .execute();
     return Object.entries(ids)
       .filter(([, folderId]) =>
         rows.some((row) => row.id === folderId && row.modifiedAt > OLD),
@@ -95,14 +108,21 @@ it("moves every folder above an uploaded or replaced file, and only those", asyn
   expect(await fresh()).toEqual(["a", "b", "root"]);
 
   await age();
-  await db.file.update({ where: { id: file.id }, data: { sizeBytes: 99n } });
+  await db
+    .updateTable("File")
+    .set({ sizeBytes: 99n })
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await fresh()).toEqual(["a", "b", "root"]);
 
   await age();
-  await db.file.update({
-    where: { id: file.id },
-    data: { mimeType: "text/markdown" },
-  });
+  await db
+    .updateTable("File")
+    .set({ mimeType: "text/markdown" })
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await fresh()).toEqual(["a", "b", "root"]);
 });
 
@@ -221,10 +241,12 @@ it("does not move dates on trashed folders", async () => {
   const file = await upload(ids.b, "inside.txt", "text");
   await service.trashFolder({ ...actor, folderId: ids.a });
   await age();
-  await db.file.update({
-    where: { id: file.id },
-    data: { originalName: "renamed-in-trash.txt" },
-  });
+  await db
+    .updateTable("File")
+    .set({ originalName: "renamed-in-trash.txt" })
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await fresh()).toEqual([]);
 });
 
@@ -232,21 +254,24 @@ it("writes UTC dates when the database session uses another time zone", async ()
   const { user, ids, age } = await drive();
   await age();
   const before = Date.now();
-  await db.$transaction(async (tx) => {
-    await tx.$executeRaw`SET LOCAL TIME ZONE 'Pacific/Honolulu'`;
-    await tx.file.create({
-      data: {
+  await db.transaction().execute(async (tx) => {
+    await sql`SET LOCAL TIME ZONE 'Pacific/Honolulu'`.execute(tx);
+    await tx
+      .insertInto("File")
+      .values({
         ownerUserId: user.id,
         folderId: ids.b,
         originalName: "hawaii.txt",
         storageKey: randomUUID(),
         mimeType: "text/plain",
         sizeBytes: 1n,
-      },
-    });
+      })
+      .execute();
   });
-  const { modifiedAt } = await db.folder.findUniqueOrThrow({
-    where: { id: ids.b },
-  });
+  const { modifiedAt } = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("id", "=", ids.b)
+    .executeTakeFirstOrThrow();
   expect(Math.abs(modifiedAt.getTime() - before)).toBeLessThan(60_000);
 });

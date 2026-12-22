@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql, toJson } from "@staaash/db/client";
 import { pruneOldRecords } from "../../worker/src/handlers/staging-cleanup.js";
 import { MEDIA_DERIVATIVE_GENERATE_JOB_KIND } from "@staaash/db/jobs";
 import {
@@ -9,8 +9,9 @@ import {
   DERIVATIVE_PROFILE_OF,
 } from "@staaash/db/media-derivatives";
 import { getPrivatePreviewStatus } from "./files/derivative-status";
+import { countRows } from "./count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const DAY = 86_400_000;
 const now = new Date();
 const daysAgo = (days: number) => new Date(now.getTime() - days * DAY);
@@ -20,15 +21,21 @@ const createJob = async (
   status: "succeeded" | "cancelled" | "failed" | "dead" | "queued",
   ageDays: number,
 ) => {
-  const job = await db.backgroundJob.create({
-    data: {
-      kind,
-      status,
-      payloadJson: {},
-      events: { create: [{ type: "queued" }, { type: status }] },
-    },
-  });
-  await db.$executeRaw`UPDATE "BackgroundJob" SET "updatedAt" = ${daysAgo(ageDays)} WHERE id = ${job.id}`;
+  const job = await db
+    .insertInto("BackgroundJob")
+    .values({ kind, status, payloadJson: toJson({}) })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("BackgroundJobEvent")
+    .values([
+      { jobId: job.id, type: "queued" },
+      { jobId: job.id, type: status },
+    ])
+    .execute();
+  await sql`UPDATE "BackgroundJob" SET "updatedAt" = ${daysAgo(ageDays)} WHERE id = ${job.id}`.execute(
+    db,
+  );
   return job.id;
 };
 
@@ -46,10 +53,11 @@ it("deletes finished runs but keeps failures, recent runs and the last run of a 
 
   await pruneOldRecords(now);
 
-  const left = await db.backgroundJob.findMany({
-    where: { kind: { in: [kind, loneKind] } },
-    select: { id: true },
-  });
+  const left = await db
+    .selectFrom("BackgroundJob")
+    .select("id")
+    .where("kind", "in", [kind, loneKind])
+    .execute();
   expect(left.map((job) => job.id).sort()).toEqual(
     [
       recentSucceeded,
@@ -61,26 +69,31 @@ it("deletes finished runs but keeps failures, recent runs and the last run of a 
     ].sort(),
   );
   expect(
-    await db.backgroundJobEvent.count({
-      where: { jobId: { in: [oldSucceeded, oldCancelled] } },
-    }),
+    await countRows(
+      db
+        .selectFrom("BackgroundJobEvent")
+        .where("jobId", "in", [oldSucceeded, oldCancelled]),
+    ),
   ).toBe(0);
 });
 
 it("deletes sign-ins that no longer work, unless an open app window needs them", async () => {
   const id = randomUUID();
-  await db.user.create({
-    data: { id, email: `${id}@old-records.test`, storageId: id },
-  });
+  await db
+    .insertInto("User")
+    .values({ id, email: `${id}@old-records.test`, storageId: id })
+    .execute();
   const session = (name: string, data: object = {}) =>
-    db.session.create({
-      data: {
+    db
+      .insertInto("Session")
+      .values({
         userId: id,
         tokenHash: `${id}:${name}`,
         expiresAt: new Date(now.getTime() + DAY),
         ...data,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const active = await session("active");
   await session("revoked", { revokedAt: daysAgo(1) });
   await session("expired", { expiresAt: daysAgo(1) });
@@ -91,10 +104,11 @@ it("deletes sign-ins that no longer work, unless an open app window needs them",
 
   await pruneOldRecords(now);
 
-  const left = await db.session.findMany({
-    where: { userId: id },
-    select: { id: true },
-  });
+  const left = await db
+    .selectFrom("Session")
+    .select("id")
+    .where("userId", "=", id)
+    .execute();
   expect(left.map((row) => row.id).sort()).toEqual(
     [active.id, expiredDevice.id, appWindow.id].sort(),
   );
@@ -105,14 +119,17 @@ it("keeps the newest restore checks and live workers", async () => {
     status: "succeeded" as const,
     createdAt: new Date(now.getTime() + (i + 1) * 1000),
   }));
-  await db.restoreReconciliationRun.createMany({ data: runs });
-  const running = await db.restoreReconciliationRun.create({
-    data: { status: "running", createdAt: daysAgo(400) },
-  });
+  await db.insertInto("RestoreReconciliationRun").values(runs).execute();
+  const running = await db
+    .insertInto("RestoreReconciliationRun")
+    .values({ status: "running", createdAt: daysAgo(400) })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const gone = randomUUID();
   const live = randomUUID();
-  await db.workerInstance.createMany({
-    data: [
+  await db
+    .insertInto("WorkerInstance")
+    .values([
       {
         id: gone,
         hostname: "old",
@@ -127,42 +144,47 @@ it("keeps the newest restore checks and live workers", async () => {
         status: "running",
         lastHeartbeatAt: now,
       },
-    ],
-  });
+    ])
+    .execute();
 
   await pruneOldRecords(now);
 
-  const left = await db.restoreReconciliationRun.findMany({
-    orderBy: { createdAt: "asc" },
-    select: { id: true, createdAt: true },
-  });
+  const left = await db
+    .selectFrom("RestoreReconciliationRun")
+    .select(["id", "createdAt"])
+    .orderBy("createdAt")
+    .execute();
   expect(left.map((run) => run.id)).toContain(running.id);
   expect(left.filter((run) => run.id !== running.id)).toHaveLength(20);
   expect(left.at(-20)?.createdAt).toEqual(runs[5]!.createdAt);
   expect(
     (
-      await db.workerInstance.findMany({
-        where: { id: { in: [gone, live] } },
-        select: { id: true },
-      })
+      await db
+        .selectFrom("WorkerInstance")
+        .select("id")
+        .where("id", "in", [gone, live])
+        .execute()
     ).map((worker) => worker.id),
   ).toEqual([live]);
 });
 
 it("keeps a working preview ready after its successful run is pruned", async () => {
   const id = randomUUID();
-  await db.user.create({
-    data: { id, email: `${id}@old-records.test`, storageId: id },
-  });
-  const file = await db.file.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({ id, email: `${id}@old-records.test`, storageId: id })
+    .execute();
+  const file = await db
+    .insertInto("File")
+    .values({
       ownerUserId: id,
       originalName: "clip.mp4",
       storageKey: `files/${id}/clip.mp4`,
       mimeType: "video/mp4",
       sizeBytes: 1n,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const profile = DERIVATIVE_PROFILE_OF[DERIVATIVE_KIND_PREVIEW];
   const dedupeKey = buildDerivativeDedupeKey(
     file.id,
@@ -170,33 +192,38 @@ it("keeps a working preview ready after its successful run is pruned", async () 
     profile,
   );
   const job = (status: "dead" | "queued", createdAt: Date) =>
-    db.backgroundJob.create({
-      data: {
+    db
+      .insertInto("BackgroundJob")
+      .values({
         kind: MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
         status,
         dedupeKey,
-        payloadJson: {},
+        payloadJson: toJson({}),
         createdAt,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   // Two tries gave up; a retry of the first one worked, and its run is gone.
   const first = await job("dead", daysAgo(10));
   await job("dead", daysAgo(9));
-  await db.mediaDerivative.create({
-    data: {
+  await db
+    .insertInto("MediaDerivative")
+    .values({
       fileId: file.id,
       kind: DERIVATIVE_KIND_PREVIEW,
       profile,
       status: "ready",
       generatedAt: first.createdAt,
-    },
-  });
+    })
+    .execute();
   expect((await getPrivatePreviewStatus(file.id)).status).toBe("ready");
 
   // An admin retries the first run again; it keeps its old start time.
-  await db.backgroundJob.update({
-    where: { id: first.id },
-    data: { status: "queued" },
-  });
+  await db
+    .updateTable("BackgroundJob")
+    .set({ status: "queued" })
+    .where("id", "=", first.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect((await getPrivatePreviewStatus(file.id)).status).toBe("queued");
 });

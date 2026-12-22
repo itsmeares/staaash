@@ -2,37 +2,45 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { expect, inject, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { getSearchPage } from "@/server/retrieval/search-page";
 import {
   getSearchMatchKind,
   normalizeSearchText,
   prepareSearchCandidate,
 } from "@/server/search";
-import { createPrismaFilesRepository } from "./repository";
+import { createFilesRepository } from "./repository";
 
 it("keeps indexed candidates complete for literal normalized name matching across writes", async () => {
-  const db = getPrisma();
-  const owner = await db.user.create({
-    data: {
+  const db = getDb();
+  const owner = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@search.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
-  const other = await db.user.create({
-    data: {
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const other = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@search.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Files", isFilesRoot: true },
-  });
-  const folder = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Finance", parentId: root.id },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Finance", parentId: root.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   for (const [index, name] of [
     "Résumé.TXT",
     "resume-notes.txt",
@@ -45,34 +53,36 @@ it("keeps indexed candidates complete for literal normalized name matching acros
     "ＡＢＣ.txt",
     "e\u0301cho.txt",
   ].entries()) {
-    await db.file.create({
-      data: {
+    await db
+      .insertInto("File")
+      .values({
         ownerUserId: owner.id,
         folderId: index % 2 ? folder.id : null,
         originalName: name,
         storageKey: randomUUID(),
         mimeType: "text/plain",
         sizeBytes: 1,
-      },
-    });
+      })
+      .execute();
   }
   for (const overrides of [
     { ownerUserId: other.id },
     { deletedAt: new Date() },
     { storageStatus: "missing" as const },
   ]) {
-    await db.file.create({
-      data: {
+    await db
+      .insertInto("File")
+      .values({
         ownerUserId: owner.id,
         originalName: "Résumé.TXT",
         storageKey: randomUUID(),
         mimeType: "text/plain",
         sizeBytes: 1,
         ...overrides,
-      },
-    });
+      })
+      .execute();
   }
-  const repository = createPrismaFilesRepository();
+  const repository = createFilesRepository();
   const search = async (query: string) =>
     (await getSearchPage(owner.id, query)).items.filter(
       (item) => item.kind === "file",
@@ -94,13 +104,15 @@ it("keeps indexed candidates complete for literal normalized name matching acros
     "ＡＢＣ",
     "e\u0301",
   ]) {
-    const candidates = await db.$queryRaw<
-      { id: string; originalName: string; folderId: string | null }[]
-    >`
+    const candidates = (
+      await sql<{ id: string; originalName: string; folderId: string | null }>`
       SELECT id, "originalName", "folderId" FROM "File" WHERE "ownerUserId" = ${owner.id}
       AND "deletedAt" IS NULL AND "storageStatus" = 'available'
       AND (strpos(unaccent(lower("originalName")), unaccent(lower(${query}))) > 0
-        OR ("folderId" = ${folder.id} AND position(staaash_list_search_text(${query}) in staaash_list_search_text(${folder.name})) > 0))`;
+        OR ("folderId" = ${folder.id} AND position(staaash_list_search_text(${query}) in staaash_list_search_text(${folder.name})) > 0))`.execute(
+        db,
+      )
+    ).rows;
     const expected = candidates.filter((file) =>
       getSearchMatchKind(
         normalizeSearchText(query),
@@ -114,34 +126,42 @@ it("keeps indexed candidates complete for literal normalized name matching acros
       expected.map((file) => file.id).sort(),
     );
   }
-  const renamed = await db.file.findFirstOrThrow({
-    where: {
-      ownerUserId: owner.id,
-      originalName: "Résumé.TXT",
-      deletedAt: null,
-      storageStatus: "available",
-    },
-  });
-  await db.file.update({
-    where: { id: renamed.id },
-    data: { originalName: "Café.txt", searchName: "forged" },
-  });
+  const renamed = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("ownerUserId", "=", owner.id)
+    .where("originalName", "=", "Résumé.TXT")
+    .where("deletedAt", "is", null)
+    .where("storageStatus", "=", "available")
+    .executeTakeFirstOrThrow();
+  await db
+    .updateTable("File")
+    .set({ originalName: "Café.txt", searchName: "forged" })
+    .where("id", "=", renamed.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect((await search("cafe")).map((file) => file.id)).toEqual([renamed.id]);
   expect(await search("forged")).toEqual([]);
-  await db.file.update({
-    where: { id: renamed.id },
-    data: { deletedAt: new Date() },
-  });
+  await db
+    .updateTable("File")
+    .set({ deletedAt: new Date() })
+    .where("id", "=", renamed.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await search("cafe")).toEqual([]);
-  await db.file.update({
-    where: { id: renamed.id },
-    data: { deletedAt: null, storageStatus: "missing" },
-  });
+  await db
+    .updateTable("File")
+    .set({ deletedAt: null, storageStatus: "missing" })
+    .where("id", "=", renamed.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await search("cafe")).toEqual([]);
-  await db.file.update({
-    where: { id: renamed.id },
-    data: { storageStatus: "available", folderId: folder.id },
-  });
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "available", folderId: folder.id })
+    .where("id", "=", renamed.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect((await search("cafe")).map((file) => file.id)).toEqual([renamed.id]);
   expect(
     await repository.listFilesByIds(other.id, [renamed.id], {

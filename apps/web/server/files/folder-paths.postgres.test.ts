@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, stat } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { getStoragePath, getStorageRoot } from "../storage";
-import { prismaFilesRepository } from "./repository";
+import { filesRepository } from "./repository";
 import { createFilesService } from "./service";
+import { countRows } from "../count-rows.test-helper";
 
 // Runs once, after a request planned its folders and before it creates them.
 const beforeFolderCreate = vi.hoisted(() => ({
@@ -28,35 +29,40 @@ vi.mock("@/server/durable-storage-mutation", async (importOriginal) => {
   return { ...original, runDurableStorageMutation };
 });
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const drive = async () => {
   const id = randomUUID();
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@folder-paths.test`,
       storageId: id,
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   return { id, rootId: root.id };
 };
@@ -75,10 +81,19 @@ const ensure = (
   });
 
 const createMutations = (ownerUserId: string) =>
-  db.storageMutation.findMany({
-    where: { ownerUserId, kind: "folder_create" },
-    select: { status: true, _count: { select: { steps: true } } },
-  });
+  db
+    .selectFrom("StorageMutation")
+    .select((eb) => [
+      "status",
+      eb
+        .selectFrom("StorageMutationStep")
+        .select((step) => step.fn.countAll<bigint>().as("count"))
+        .whereRef("mutationId", "=", "StorageMutation.id")
+        .as("steps"),
+    ])
+    .where("ownerUserId", "=", ownerUserId)
+    .where("kind", "=", "folder_create")
+    .execute();
 
 const isDirectory = async (storageKey: string) =>
   (await stat(getStoragePath(storageKey))).isDirectory();
@@ -99,10 +114,12 @@ it(
     const result = await ensure(owner, paths);
 
     expect(result.folders.map((folder) => folder.path)).toEqual(paths);
-    const folders = await db.folder.findMany({
-      where: { ownerUserId: owner.id, isFilesRoot: false },
-      select: { id: true, name: true, parentId: true },
-    });
+    const folders = await db
+      .selectFrom("Folder")
+      .select(["id", "name", "parentId"])
+      .where("ownerUserId", "=", owner.id)
+      .where("isFilesRoot", "=", false)
+      .execute();
     expect(folders).toHaveLength(256);
     const album = folders.find((folder) => folder.name === "Album")!;
     expect(album.parentId).toBe(owner.rootId);
@@ -121,7 +138,7 @@ it(
       true,
     );
     expect(
-      mutations.reduce((total, mutation) => total + mutation._count.steps, 0),
+      mutations.reduce((total, mutation) => total + Number(mutation.steps), 0),
     ).toBe(256);
   },
 );
@@ -136,9 +153,14 @@ it("creates only what is missing and returns the same folders when asked again",
 
   expect(again).toEqual(first);
   expect(more.folders[1]).toEqual(first.folders[1]);
-  await expect(
-    db.folder.count({ where: { ownerUserId: owner.id, isFilesRoot: false } }),
-  ).resolves.toBe(4);
+  expect(
+    await countRows(
+      db
+        .selectFrom("Folder")
+        .where("ownerUserId", "=", owner.id)
+        .where("isFilesRoot", "=", false),
+    ),
+  ).toBe(4);
   await expect(createMutations(owner.id)).resolves.toHaveLength(2);
   await expect(isDirectory(`files/${owner.id}/Trip/Photos/Raw`)).resolves.toBe(
     true,
@@ -165,9 +187,14 @@ it("refuses a path that runs through a file and creates nothing", async () => {
   await expect(
     ensure(owner, ["Fresh/One", "Report/Inside"]),
   ).rejects.toMatchObject({ code: "FOLDER_NAME_CONFLICT" });
-  await expect(
-    db.folder.count({ where: { ownerUserId: owner.id, isFilesRoot: false } }),
-  ).resolves.toBe(0);
+  expect(
+    await countRows(
+      db
+        .selectFrom("Folder")
+        .where("ownerUserId", "=", owner.id)
+        .where("isFilesRoot", "=", false),
+    ),
+  ).toBe(0);
 });
 
 it("treats names that differ only in case as the disk does", async () => {
@@ -190,9 +217,14 @@ it("treats names that differ only in case as the disk does", async () => {
         : { status: "fulfilled" },
     );
   }
-  await expect(
-    db.folder.count({ where: { ownerUserId: owner.id, isFilesRoot: false } }),
-  ).resolves.toBe(ignoresCase ? 1 : 6);
+  expect(
+    await countRows(
+      db
+        .selectFrom("Folder")
+        .where("ownerUserId", "=", owner.id)
+        .where("isFilesRoot", "=", false),
+    ),
+  ).toBe(ignoresCase ? 1 : 6);
 });
 
 it(
@@ -221,14 +253,22 @@ it(
     }
     const again = await ensure(owner, paths, key);
     expect(again.folders).toHaveLength(30);
-    await expect(
-      db.folder.count({ where: { ownerUserId: owner.id, isFilesRoot: false } }),
-    ).resolves.toBe(31);
-    await expect(
-      db.storageMutation.count({
-        where: { ownerUserId: owner.id, status: "recovery_required" },
-      }),
-    ).resolves.toBe(0);
+    expect(
+      await countRows(
+        db
+          .selectFrom("Folder")
+          .where("ownerUserId", "=", owner.id)
+          .where("isFilesRoot", "=", false),
+      ),
+    ).toBe(31);
+    expect(
+      await countRows(
+        db
+          .selectFrom("StorageMutation")
+          .where("ownerUserId", "=", owner.id)
+          .where("status", "=", "recovery_required"),
+      ),
+    ).toBe(0);
   },
 );
 
@@ -252,11 +292,14 @@ it("creates the path again when its folder was renamed since the first request",
   await expect(isDirectory(`files/${owner.id}/Trip/Pictures`)).resolves.toBe(
     true,
   );
-  await expect(
-    db.storageMutation.count({
-      where: { ownerUserId: owner.id, status: "recovery_required" },
-    }),
-  ).resolves.toBe(0);
+  expect(
+    await countRows(
+      db
+        .selectFrom("StorageMutation")
+        .where("ownerUserId", "=", owner.id)
+        .where("status", "=", "recovery_required"),
+    ),
+  ).toBe(0);
 });
 
 it(
@@ -290,9 +333,14 @@ it(
     await expect(isDirectory(`files/${owner.id}/Moved/Inner`)).resolves.toBe(
       true,
     );
-    await expect(
-      db.folder.count({ where: { ownerUserId: owner.id, isFilesRoot: false } }),
-    ).resolves.toBe(2);
+    expect(
+      await countRows(
+        db
+          .selectFrom("Folder")
+          .where("ownerUserId", "=", owner.id)
+          .where("isFilesRoot", "=", false),
+      ),
+    ).toBe(2);
     const again = await ensure({ id: owner.id, rootId: folders[1]!.folderId }, [
       "A",
       "B",
@@ -313,13 +361,12 @@ it(
     const owner = await drive();
     const { folders } = await ensure(owner, ["Outer", "Outer/Inner"]);
     const [outer] = folders;
-    const listChildFolders = prismaFilesRepository.listChildFolders.bind(
-      prismaFilesRepository,
-    );
+    const listChildFolders =
+      filesRepository.listChildFolders.bind(filesRepository);
     // Outer is already read with its old name when the planner lists its
     // children, so Inner comes back with the revision the rename gave it.
     const spy = vi
-      .spyOn(prismaFilesRepository, "listChildFolders")
+      .spyOn(filesRepository, "listChildFolders")
       .mockImplementation(async (ownerUserId, parentId, options) => {
         if (parentId === outer!.folderId) {
           spy.mockRestore();

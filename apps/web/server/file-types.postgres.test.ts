@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getDb, getPrisma, sql } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { resolveViewerKind } from "@staaash/config/media-types";
 import { fileMimeTypeSql } from "./file-types";
 import { getListWindow } from "./list-window";
@@ -11,21 +11,21 @@ import { stageUpload } from "./uploads";
 import { getSystemSettings } from "./settings";
 
 it("agrees on photos known by name across SQL, lists, activity, and storage", async () => {
-  const db = getPrisma();
-  const user = await db.user.create({
-    data: {
+  const db = getDb();
+  const user = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@types.test`,
       storageId: randomUUID(),
       passwordHash: "fake",
-    },
-  });
-  const folder = await db.folder.create({
-    data: {
-      ownerUserId: user.id,
-      name: "Files",
-      isFilesRoot: true,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const entries = [
     ["photo.HEIC", "application/octet-stream"],
     ["photo.HeIf", ""],
@@ -52,16 +52,18 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
       resolveViewerKind(mimeType, name) === "image",
     );
     created.push(
-      await db.file.create({
-        data: {
+      await db
+        .insertInto("File")
+        .values({
           ownerUserId: user.id,
           folderId: folder.id,
           originalName: name,
           mimeType,
           storageKey: `${user.storageId}/${name}`,
           sizeBytes: 10n,
-        },
-      }),
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     );
   }
   const imageIds = created
@@ -85,14 +87,17 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
   expect([...first.items, ...rest.items].map((file) => file.id).sort()).toEqual(
     imageIds.sort(),
   );
-  await db.recentFile.createMany({
-    data: imageIds.map((fileId) => ({
-      userId: user.id,
-      fileId,
-      lastAction: "uploaded",
-      lastInteractedAt: new Date("2026-11-01T12:00:00Z"),
-    })),
-  });
+  await db
+    .insertInto("RecentFile")
+    .values(
+      imageIds.map((fileId) => ({
+        userId: user.id,
+        fileId,
+        lastAction: "uploaded",
+        lastInteractedAt: new Date("2026-11-01T12:00:00Z"),
+      })),
+    )
+    .execute();
   const activity = await getActivityPage(user.id);
   expect(activity.items).toHaveLength(1);
   expect(activity.items[0]!.batchNoun).toBe("photos");
@@ -100,8 +105,13 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
   const storage = await getStorageBreakdown(user.id);
   expect(storage.byKind.photos).toBe(imageIds.length * 10);
   expect(
-    (await db.file.findUniqueOrThrow({ where: { id: created[0]!.id } }))
-      .mimeType,
+    (
+      await db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", created[0]!.id)
+        .executeTakeFirstOrThrow()
+    ).mimeType,
   ).toBe("application/octet-stream");
 
   await getSystemSettings();
@@ -130,17 +140,21 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
 });
 
 it("finds 3D files and G-code by name for the type filter and the viewer", async () => {
-  const db = getPrisma();
-  const user = await db.user.create({
-    data: {
+  const db = getDb();
+  const user = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@types.test`,
       storageId: randomUUID(),
       passwordHash: "fake",
-    },
-  });
-  const folder = await db.folder.create({
-    data: { ownerUserId: user.id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const entries = [
     ["bracket.STL", "application/vnd.ms-pki.stl"],
     ["plate.3mf", "application/octet-stream"],
@@ -154,16 +168,18 @@ it("finds 3D files and G-code by name for the type filter and the viewer", async
   ] as const;
   const ids = new Map<string, string>();
   for (const [name, mimeType] of entries) {
-    const file = await db.file.create({
-      data: {
+    const file = await db
+      .insertInto("File")
+      .values({
         ownerUserId: user.id,
         folderId: folder.id,
         originalName: name,
         mimeType,
         storageKey: `${user.storageId}/${name}`,
         sizeBytes: 10n,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     ids.set(name, file.id);
   }
   const list = async (query: object) =>
@@ -193,17 +209,21 @@ it("finds 3D files and G-code by name for the type filter and the viewer", async
 });
 
 it("opens office files by name in the viewer, whatever type they arrived with", async () => {
-  const db = getPrisma();
-  const user = await db.user.create({
-    data: {
+  const db = getDb();
+  const user = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@types.test`,
       storageId: randomUUID(),
       passwordHash: "fake",
-    },
-  });
-  const folder = await db.folder.create({
-    data: { ownerUserId: user.id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const entries = [
     ["Budget.XLSX", "application/octet-stream"],
     ["lease.doc", "application/msword"],
@@ -217,16 +237,18 @@ it("opens office files by name in the viewer, whatever type they arrived with", 
   ] as const;
   const ids = new Map<string, string>();
   for (const [name, mimeType] of entries) {
-    const file = await db.file.create({
-      data: {
+    const file = await db
+      .insertInto("File")
+      .values({
         ownerUserId: user.id,
         folderId: folder.id,
         originalName: name,
         mimeType,
         storageKey: `${user.storageId}/${name}`,
         sizeBytes: 10n,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     ids.set(name, file.id);
   }
   const viewerList = (
@@ -261,17 +283,21 @@ it("opens office files by name in the viewer, whatever type they arrived with", 
 });
 
 it("finds config and data files by name for the type filter and the viewer", async () => {
-  const db = getPrisma();
-  const user = await db.user.create({
-    data: {
+  const db = getDb();
+  const user = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@types.test`,
       storageId: randomUUID(),
       passwordHash: "fake",
-    },
-  });
-  const folder = await db.folder.create({
-    data: { ownerUserId: user.id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const entries = [
     ["app.cfg", "application/octet-stream"],
     ["data.json", "application/json"],
@@ -282,16 +308,18 @@ it("finds config and data files by name for the type filter and the viewer", asy
   ] as const;
   const names = new Map<string, string>();
   for (const [name, mimeType] of entries) {
-    const file = await db.file.create({
-      data: {
+    const file = await db
+      .insertInto("File")
+      .values({
         ownerUserId: user.id,
         folderId: folder.id,
         originalName: name,
         mimeType,
         storageKey: `${user.storageId}/${name}`,
         sizeBytes: 10n,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     names.set(file.id, name);
   }
   const list = async (query: object) =>

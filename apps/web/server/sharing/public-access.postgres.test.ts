@@ -2,51 +2,65 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it, vi } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
-import { createPrismaFilesRepository } from "@/server/files/repository";
+import { getDb, toJson } from "@staaash/db/client";
+import { createFilesRepository } from "@/server/files/repository";
 import { createSharingService } from "./service";
 import { createSharedFolderArchive } from "./archive";
 
 it("serves complete scoped shares and archives, and fails closed across access changes", async () => {
-  const db = getPrisma();
-  const owner = await db.user.create({
-    data: {
+  const db = getDb();
+  const owner = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@public.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Files", isFilesRoot: true },
-  });
-  const shared = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Shared", parentId: root.id },
-  });
-  const deep = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Deep", parentId: shared.id },
-  });
-  const empty = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Empty", parentId: deep.id },
-  });
-  const privateFolder = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Private", parentId: root.id },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const shared = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Shared", parentId: root.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const deep = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Deep", parentId: shared.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const empty = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Empty", parentId: deep.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const privateFolder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Private", parentId: root.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const bytes = Buffer.from("public fake bytes");
   const storageKey = `files/${owner.storageId}/Shared/Deep/target.txt`;
-  const file = await db.file.create({
-    data: {
+  const file = await db
+    .insertInto("File")
+    .values({
       ownerUserId: owner.id,
       folderId: deep.id,
       originalName: "target.txt",
       storageKey,
       mimeType: "text/plain",
       sizeBytes: bytes.length,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const filePath = path.join(process.env.UPLOAD_LOCATION!, storageKey);
   await mkdir(path.dirname(filePath), { recursive: true });
   await writeFile(filePath, bytes);
-  const repository = createPrismaFilesRepository();
+  const repository = createFilesRepository();
   const service = createSharingService({ filesRepo: repository });
   const created = await service.createOrReissueShare({
     actorUserId: owner.id,
@@ -77,24 +91,28 @@ it("serves complete scoped shares and archives, and fails closed across access c
     downloadDisabled: false,
     hasPassword: false,
   });
-  const other = await db.user.create({
-    data: {
+  const other = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@public.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const foreignKey = `files/${other.storageId}/foreign.txt`;
-  const foreign = await db.file.create({
-    data: {
+  const foreign = await db
+    .insertInto("File")
+    .values({
       ownerUserId: other.id,
       folderId: deep.id,
       originalName: "foreign.txt",
       storageKey: foreignKey,
       mimeType: "text/plain",
       sizeBytes: 1,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const foreignPath = path.join(process.env.UPLOAD_LOCATION!, foreignKey);
   await mkdir(path.dirname(foreignPath), { recursive: true });
   await writeFile(foreignPath, "f");
@@ -121,10 +139,12 @@ it("serves complete scoped shares and archives, and fails closed across access c
     expect(zip.includes(Buffer.from(name))).toBe(true);
   expect(zip.includes(Buffer.from("Private"))).toBe(false);
   expect(zip.includes(Buffer.from("foreign.txt"))).toBe(false);
-  await db.shareLink.update({
-    where: { id: created.share.id },
-    data: { downloadDisabled: true },
-  });
+  await db
+    .updateTable("ShareLink")
+    .set({ downloadDisabled: true })
+    .where("id", "=", created.share.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await service.getSharedNestedFileContent(input)).toMatchObject({
     downloadDisabled: true,
   });
@@ -134,26 +154,32 @@ it("serves complete scoped shares and archives, and fails closed across access c
   await expect(
     service.createFolderArchive({ token: created.token }),
   ).rejects.toMatchObject({ code: "SHARE_DOWNLOAD_DISABLED" });
-  await db.shareLink.update({
-    where: { id: created.share.id },
-    data: { downloadDisabled: false },
-  });
-  const mutation = await db.storageMutation.create({
-    data: {
+  await db
+    .updateTable("ShareLink")
+    .set({ downloadDisabled: false })
+    .where("id", "=", created.share.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const mutation = await db
+    .insertInto("StorageMutation")
+    .values({
       ownerUserId: owner.id,
       kind: "move",
       status: "recovery_required",
-      intentJson: {},
-      entities: {
-        create: {
-          entityType: "file",
-          entityId: file.id,
-          preRevision: 0,
-          postRevision: 1,
-        },
-      },
-    },
-  });
+      intentJson: toJson({}),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("StorageMutationEntity")
+    .values({
+      mutationId: mutation.id,
+      entityType: "file",
+      entityId: file.id,
+      preRevision: 0,
+      postRevision: 1,
+    })
+    .execute();
   await expect(
     service.getSharedNestedFileDownload(input),
   ).rejects.toMatchObject({
@@ -183,22 +209,33 @@ it("serves complete scoped shares and archives, and fails closed across access c
     code: "STORAGE_RECOVERY_REQUIRED",
     mutationId: mutation.id,
   });
-  await db.storageMutation.update({
-    where: { id: mutation.id },
-    data: { status: "aborted" },
-  });
-  await db.file.update({
-    where: { id: file.id },
-    data: { folderId: privateFolder.id },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ status: "aborted" })
+    .where("id", "=", mutation.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .updateTable("File")
+    .set({ folderId: privateFolder.id })
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expect(service.getSharedNestedFileContent(input)).rejects.toMatchObject(
     { code: "SHARE_ACCESS_DENIED" },
   );
-  await db.file.update({ where: { id: file.id }, data: { folderId: deep.id } });
-  await db.folder.update({
-    where: { id: deep.id },
-    data: { deletedAt: new Date() },
-  });
+  await db
+    .updateTable("File")
+    .set({ folderId: deep.id })
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await db
+    .updateTable("Folder")
+    .set({ deletedAt: new Date() })
+    .where("id", "=", deep.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expect(service.getSharedNestedFileContent(input)).rejects.toMatchObject(
     { code: "SHARE_ACCESS_DENIED" },
   );
@@ -208,10 +245,12 @@ it("serves complete scoped shares and archives, and fails closed across access c
       requestedFolderId: empty.id,
     }),
   ).rejects.toMatchObject({ code: "SHARE_ACCESS_DENIED" });
-  await db.shareLink.update({
-    where: { id: created.share.id },
-    data: { revokedAt: new Date() },
-  });
+  await db
+    .updateTable("ShareLink")
+    .set({ revokedAt: new Date() })
+    .where("id", "=", created.share.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expect(service.getSharedNestedFileContent(input)).rejects.toMatchObject(
     { code: "SHARE_INVALID" },
   );

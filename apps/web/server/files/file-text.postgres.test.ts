@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import {
   findFileText,
   findFileToScan,
@@ -12,26 +12,31 @@ import {
 } from "@staaash/db/file-text";
 import { getSearchPage } from "@/server/retrieval/search-page";
 
-const db = getPrisma();
+const db = getDb();
 
 const drive = async () => {
-  const owner = await db.user.create({
-    data: {
+  const owner = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@text.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const add = async (
     originalName: string,
     text?: string,
     overrides: Record<string, unknown> = {},
   ) => {
-    const file = await db.file.create({
-      data: {
+    const file = await db
+      .insertInto("File")
+      .values({
         ownerUserId: owner.id,
         folderId: root.id,
         originalName,
@@ -40,8 +45,9 @@ const drive = async () => {
         sizeBytes: 10,
         contentChecksum: randomUUID(),
         ...overrides,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     if (text !== undefined) {
       await saveFileText(file, {
         status: "ready",
@@ -63,10 +69,12 @@ it("finds files by the words inside them, after name matches", async () => {
   );
   const named = await add("Fatura notes.pdf", "nothing here");
   const changed = await add("old.pdf", "fatura from before");
-  await db.file.update({
-    where: { id: changed.id },
-    data: { contentChecksum: "new bytes", sizeBytes: 11 },
-  });
+  await db
+    .updateTable("File")
+    .set({ contentChecksum: "new bytes", sizeBytes: 11n })
+    .where("id", "=", changed.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const other = await drive();
   await other.add("theirs.pdf", "fatura of someone else");
 
@@ -198,10 +206,12 @@ it("queues wanted and unread files, then scans, and counts progress", async () =
   ).toMatchObject({ id: unread.id, ocrDone: 1, ocrLanguages: ["eng"] });
 
   // A scan saved for bytes the file no longer has is dropped.
-  await db.file.update({
-    where: { id: read.id },
-    data: { contentChecksum: "replaced" },
-  });
+  await db
+    .updateTable("File")
+    .set({ contentChecksum: "replaced" })
+    .where("id", "=", read.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await saveScannedPage(
     { ...read, contentChecksum: "stale" },
     {
@@ -220,7 +230,12 @@ it("queues wanted and unread files, then scans, and counts progress", async () =
   // there is not this file's text.
   const moved = await add("moved.pdf");
   for (const { id } of [moved, unread]) {
-    await db.file.update({ where: { id }, data: { storageKey: randomUUID() } });
+    await db
+      .updateTable("File")
+      .set({ storageKey: randomUUID() })
+      .where("id", "=", id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
   }
   const ghost = {
     status: "ready" as const,

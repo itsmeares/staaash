@@ -4,7 +4,7 @@ import { open } from "node:fs/promises";
 
 import { nodeBodyStream } from "@/server/downloads/body-stream";
 import { getStoragePath } from "@/server/storage";
-import { prismaFilesRepository } from "@/server/files/repository";
+import { filesRepository } from "@/server/files/repository";
 import type { StoredFile } from "@/server/files/types";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
 import {
@@ -166,7 +166,7 @@ const isMissingStorageObject = (error: unknown) => {
 // bytes of the revision the caller read, and a missing path is really missing.
 const assertRecordCurrent = async (file: StoredFile) => {
   await assertStorageEntityReadable("file", file.id);
-  const current = await prismaFilesRepository.findFileById(file.id);
+  const current = await filesRepository.findFileById(file.id);
   if ((current?.storageRevision ?? 0) !== (file.storageRevision ?? 0)) {
     throw new MediaContentError(
       503,
@@ -201,7 +201,7 @@ export const createInlineOriginalContentResponse = async ({
     if (isMissingStorageObject(error)) {
       // A move can take the file away mid-read. That is not a missing file.
       await assertRecordCurrent(file);
-      await prismaFilesRepository.markFileStorageMissing(file.id);
+      await filesRepository.markFileStorageMissing(file.id);
     }
 
     throw new MediaContentError(404, "File content is unavailable.");

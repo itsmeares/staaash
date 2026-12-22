@@ -340,7 +340,7 @@ const insertUser = async (tx: Db, values: Insertable<Database["User"]>) => {
   return toAuthUser(user);
 };
 
-const createPrismaAuthRepository = (): AuthRepository => {
+const createAuthRepository = (): AuthRepository => {
   return {
     async getSetupState() {
       const [instance, owner] = await Promise.all([
@@ -767,4 +767,4 @@ const createPrismaAuthRepository = (): AuthRepository => {
   };
 };
 
-export const prismaAuthRepository = createPrismaAuthRepository();
+export const authRepository = createAuthRepository();

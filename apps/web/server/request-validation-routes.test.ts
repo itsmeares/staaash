@@ -131,7 +131,7 @@ vi.mock("@/server/uploads/session-service", async (importOriginal) => ({
 }));
 vi.mock("@/server/files/repository", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/files/repository")>()),
-  prismaFilesRepository: { findFileById: vi.fn(), findFolderById: vi.fn() },
+  filesRepository: { findFileById: vi.fn(), findFolderById: vi.fn() },
   findArchiveSelectionItems: vi.fn(),
 }));
 vi.mock("@staaash/db/jobs", async (importOriginal) => ({

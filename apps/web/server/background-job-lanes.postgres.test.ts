@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, toJson } from "@staaash/db/client";
 import {
   claimDueBackgroundJob,
   registerWorkerInstance,
@@ -9,23 +9,27 @@ import {
   cancelBackgroundJob,
   retryBackgroundJob,
 } from "@staaash/db/jobs";
+import { countRows } from "./count-rows.test-helper";
 
 it("keeps archive lanes separate through competing claims, expiry and retry", async () => {
-  const db = getPrisma();
+  const db = getDb();
   const queueName = randomUUID();
   const now = new Date();
   const ids = ["large", "small", "cleanup", "future"].map(() => randomUUID());
   const [large, small, cleanup, future] = ids;
-  await db.backgroundJob.createMany({
-    data: ids.map((id, i) => ({
-      id,
-      queueName,
-      kind: i === 2 ? "zip.archive.cleanup" : "zip.archive.generate",
-      priority: i === 0 ? 0 : 1,
-      payloadJson: {},
-      runAt: new Date(now.getTime() + (i === 3 ? 60_000 : -1000)),
-    })),
-  });
+  await db
+    .insertInto("BackgroundJob")
+    .values(
+      ids.map((id, i) => ({
+        id,
+        queueName,
+        kind: i === 2 ? "zip.archive.cleanup" : "zip.archive.generate",
+        priority: i === 0 ? 0 : 1,
+        payloadJson: toJson({}),
+        runAt: new Date(now.getTime() + (i === 3 ? 60_000 : -1000)),
+      })),
+    )
+    .execute();
   const workers = [randomUUID(), randomUUID(), randomUUID()];
   for (const id of workers) {
     await registerWorkerInstance({ id, hostname: "test", pid: 1 });
@@ -72,10 +76,12 @@ it("keeps archive lanes separate through competing claims, expiry and retry", as
     (await claimDueBackgroundJob({ workerId: workers[2], queueName, now }))?.id,
   ).toBe(large);
 
-  await db.backgroundJob.update({
-    where: { id: small },
-    data: { leaseExpiresAt: new Date(now.getTime() - 1) },
-  });
+  await db
+    .updateTable("BackgroundJob")
+    .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
+    .where("id", "=", small)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const reclaimed = await claimDueBackgroundJob({
     workerId: workers[1],
     lane: "small-archive",
@@ -102,13 +108,18 @@ it("keeps archive lanes separate through competing claims, expiry and retry", as
     )?.id,
   ).toBe(small);
   expect(
-    (await db.backgroundJob.findUniqueOrThrow({ where: { id: future } }))
-      .attemptCount,
+    (
+      await db
+        .selectFrom("BackgroundJob")
+        .selectAll()
+        .where("id", "=", future)
+        .executeTakeFirstOrThrow()
+    ).attemptCount,
   ).toBe(0);
 });
 
 it("keeps small media exclusive, including queued jobs, malformed payloads and expired owners", async () => {
-  const db = getPrisma();
+  const db = getDb();
   const queueName = randomUUID();
   const now = new Date();
   const payloads = [
@@ -120,15 +131,18 @@ it("keeps small media exclusive, including queued jobs, malformed payloads and e
     { kind: null },
   ];
   const ids = payloads.map(() => randomUUID());
-  await db.backgroundJob.createMany({
-    data: payloads.map((payloadJson, i) => ({
-      id: ids[i],
-      queueName,
-      kind: "media.derivative.generate",
-      payloadJson,
-      runAt: new Date(now.getTime() - 1000 + i),
-    })),
-  });
+  await db
+    .insertInto("BackgroundJob")
+    .values(
+      payloads.map((payloadJson, i) => ({
+        id: ids[i],
+        queueName,
+        kind: "media.derivative.generate",
+        payloadJson: toJson(payloadJson),
+        runAt: new Date(now.getTime() - 1000 + i),
+      })),
+    )
+    .execute();
   const workers = [randomUUID(), randomUUID()];
   for (const id of workers)
     await registerWorkerInstance({ id, hostname: "test", pid: 1 });
@@ -186,14 +200,16 @@ it("keeps small media exclusive, including queued jobs, malformed payloads and e
     });
   }
   expect(general).toEqual(ids.slice(2));
-  await db.backgroundJob.update({
-    where: { id: ids[0] },
-    data: {
+  await db
+    .updateTable("BackgroundJob")
+    .set({
       status: "running",
       lockedBy: workers[0],
       leaseExpiresAt: new Date(now.getTime() - 1),
-    },
-  });
+    })
+    .where("id", "=", ids[0])
+    .returning("id")
+    .executeTakeFirstOrThrow();
   remaining = await claimDueBackgroundJob({
     workerId: workers[1],
     lane: "small-media",
@@ -223,7 +239,7 @@ it("keeps small media exclusive, including queued jobs, malformed payloads and e
 
 it("queues thumbnail bursts without losing jobs or duplicating a shared request", async () => {
   const { ensureBackgroundJobScheduled } = await import("@staaash/db/jobs");
-  const db = getPrisma();
+  const db = getDb();
   const queueName = randomUUID();
   for (let batch = 0; batch < 4; batch++) {
     const jobs = await Promise.all(
@@ -261,63 +277,81 @@ it("queues thumbnail bursts without losing jobs or duplicating a shared request"
     ),
   );
   expect(new Set(same.map(({ job }) => job.id)).size).toBe(1);
-  expect(await db.backgroundJob.count({ where: { queueName } })).toBe(21);
+  expect(
+    await countRows(
+      db.selectFrom("BackgroundJob").where("queueName", "=", queueName),
+    ),
+  ).toBe(21);
 });
 
 it("marks a zip failed when its job is cancelled, so asking again queues it", async () => {
-  const db = getPrisma();
+  const db = getDb();
   const userId = randomUUID();
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id: userId,
       email: `${userId}@jobs.test`,
       storageId: userId,
       passwordHash: "test-only",
-    },
-  });
+    })
+    .execute();
   const archive = (key: string) =>
-    db.zipArchive.create({
-      data: {
+    db
+      .insertInto("ZipArchive")
+      .values({
         userId,
         contentKey: `${userId}:${key}`,
-        idsJson: [],
+        idsJson: toJson([]),
         status: "queued",
         expiresAt: new Date(Date.now() + 86_400_000),
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const [cancelled, other] = [await archive("a"), await archive("b")];
-  const job = await db.backgroundJob.create({
-    data: {
+  const job = await db
+    .insertInto("BackgroundJob")
+    .values({
       queueName: randomUUID(),
       kind: "zip.archive.generate",
-      payloadJson: { archiveId: cancelled.id },
-    },
-  });
+      payloadJson: toJson({ archiveId: cancelled.id }),
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
   await cancelBackgroundJob({ jobId: job.id, actorUserId: "test-owner" });
 
   const status = async (id: string) =>
-    (await db.zipArchive.findUniqueOrThrow({ where: { id } })).status;
+    (
+      await db
+        .selectFrom("ZipArchive")
+        .selectAll()
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow()
+    ).status;
   expect(await status(cancelled.id)).toBe("failed");
   expect(await status(other.id)).toBe("queued");
 });
 
 it("gives reading file text its own lane", async () => {
-  const db = getPrisma();
+  const db = getDb();
   const queueName = randomUUID();
   const now = new Date();
   const [text, cleanup] = [randomUUID(), randomUUID()];
-  await db.backgroundJob.createMany({
-    data: [
-      { id: text, kind: "file.text.read" },
-      { id: cleanup, kind: "staging.cleanup" },
-    ].map((job) => ({
-      ...job,
-      queueName,
-      payloadJson: {},
-      runAt: new Date(now.getTime() - 1000),
-    })),
-  });
+  await db
+    .insertInto("BackgroundJob")
+    .values(
+      [
+        { id: text, kind: "file.text.read" },
+        { id: cleanup, kind: "staging.cleanup" },
+      ].map((job) => ({
+        ...job,
+        queueName,
+        payloadJson: toJson({}),
+        runAt: new Date(now.getTime() - 1000),
+      })),
+    )
+    .execute();
   const workerId = randomUUID();
   await registerWorkerInstance({ id: workerId, hostname: "test", pid: 1 });
 

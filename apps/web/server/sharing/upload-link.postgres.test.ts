@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { StorageMutationConflictError } from "@staaash/db/storage-mutations";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 
@@ -10,25 +10,28 @@ import { filesService } from "@/server/files/service";
 import { app } from "@/server/http/app";
 import { getStoragePath } from "@/server/storage";
 
-import { prismaSharingRepository } from "./repository";
+import { sharingRepository } from "./repository";
 import { createSharingService, sharingService } from "./service";
+import { countRows } from "../count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const json = { "content-type": "application/json" };
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Upload link test",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
   // Other files in this run leave tight upload limits behind.
-  await db.systemSettings.deleteMany();
-  await db.systemSettings.create({ data: { id: "singleton" } });
+  await db.deleteFrom("SystemSettings").execute();
+  await db.insertInto("SystemSettings").values({ id: "singleton" }).execute();
 });
 
 const setup = async (settings: {
@@ -36,20 +39,26 @@ const setup = async (settings: {
   uploadLimitBytes?: number | null;
 }) => {
   const id = randomUUID();
-  const owner = await db.user.create({
-    data: {
+  const owner = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@upload-link.test`,
       storageId: id,
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Files", isFilesRoot: true },
-  });
-  const inbox = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Inbox", parentId: root.id },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const inbox = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Inbox", parentId: root.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${owner.storageId}/Inbox`), {
     recursive: true,
   });
@@ -110,10 +119,13 @@ const send = async (
 };
 
 const filesIn = (folderId: string) =>
-  db.file.findMany({
-    where: { folderId, deletedAt: null },
-    orderBy: { createdAt: "asc" },
-  });
+  db
+    .selectFrom("File")
+    .selectAll()
+    .where("folderId", "=", folderId)
+    .where("deletedAt", "is", null)
+    .orderBy("createdAt")
+    .execute();
 
 it("puts a visitor's files in a folder named after them, and never overwrites", async () => {
   const { owner, inbox, token, shareId } = await setup({
@@ -129,9 +141,11 @@ it("puts a visitor's files in a folder named after them, and never overwrites", 
   const prepared = await prepare(token, " Kim / Lee ");
   expect(prepared.status).toBe(200);
   const { folderId } = (await prepared.json()) as { folderId: string };
-  const senderFolder = await db.folder.findUniqueOrThrow({
-    where: { id: folderId },
-  });
+  const senderFolder = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("id", "=", folderId)
+    .executeTakeFirstOrThrow();
   expect(senderFolder).toMatchObject({ name: "Kim - Lee", parentId: inbox.id });
 
   const first = await send(token, folderId, "quote.txt");
@@ -155,7 +169,11 @@ it("puts a visitor's files in a folder named after them, and never overwrites", 
       ),
     ).resolves.toEqual(bytes);
 
-  const link = await db.shareLink.findUniqueOrThrow({ where: { id: shareId } });
+  const link = await db
+    .selectFrom("ShareLink")
+    .selectAll()
+    .where("id", "=", shareId)
+    .executeTakeFirstOrThrow();
   expect(link.receivedFiles).toBe(2);
   expect(link.receivedBytes).toBe(
     BigInt(first.bytes.length + second.bytes.length),
@@ -165,9 +183,10 @@ it("puts a visitor's files in a folder named after them, and never overwrites", 
 
 it("gives a sent folder a free name instead of merging it", async () => {
   const { owner, inbox, token } = await setup({ senderName: "off" });
-  await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Scans", parentId: inbox.id },
-  });
+  await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Scans", parentId: inbox.id })
+    .execute();
 
   const prepared = await post(`/s/${token}/uploads/prepare`, {
     senderName: "ignored",
@@ -179,22 +198,27 @@ it("gives a sent folder a free name instead of merging it", async () => {
     folders: Array<{ path: string; folderId: string }>;
   };
   expect(folderId).toBe(inbox.id);
-  const top = await db.folder.findUniqueOrThrow({
-    where: { id: folders[0]!.folderId },
-  });
+  const top = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("id", "=", folders[0]!.folderId)
+    .executeTakeFirstOrThrow();
   expect(top.parentId).toBe(inbox.id);
   expect(top.name).not.toBe("Scans");
-  const nested = await db.folder.findUniqueOrThrow({
-    where: { id: folders[1]!.folderId },
-  });
+  const nested = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("id", "=", folders[1]!.folderId)
+    .executeTakeFirstOrThrow();
   expect(nested).toMatchObject({ name: "2026", parentId: top.id });
 });
 
 it("gives a retried prepare the folders its first try made", async () => {
   const { owner, inbox, token } = await setup({ senderName: "off" });
-  await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Scans", parentId: inbox.id },
-  });
+  await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Scans", parentId: inbox.id })
+    .execute();
   const prepareWith = async (key: string) => {
     const response = await app.request(`/s/${token}/uploads/prepare`, {
       method: "POST",
@@ -207,14 +231,18 @@ it("gives a retried prepare the folders its first try made", async () => {
 
   const first = await prepareWith("lost-reply");
   expect(await prepareWith("lost-reply")).toEqual(first);
-  const sent = await db.folder.findMany({
-    where: { parentId: inbox.id },
-    orderBy: { name: "asc" },
-  });
+  const sent = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("parentId", "=", inbox.id)
+    .orderBy("name")
+    .execute();
   expect(sent.map(({ name }) => name)).toEqual(["Scans", "Scans (1)"]);
 
   expect(await prepareWith("another-send")).not.toEqual(first);
-  expect(await db.folder.count({ where: { parentId: inbox.id } })).toBe(3);
+  expect(
+    await countRows(db.selectFrom("Folder").where("parentId", "=", inbox.id)),
+  ).toBe(3);
 });
 
 it("gives a prepare retried while the first still runs one set of folders", async () => {
@@ -247,7 +275,11 @@ it("gives a prepare retried while the first still runs one set of folders", asyn
     spy.mockRestore();
   }
 
-  const sent = await db.folder.findMany({ where: { parentId: inbox.id } });
+  const sent = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("parentId", "=", inbox.id)
+    .execute();
   expect(sent.map(({ name }) => name)).toEqual(["Scans"]);
 });
 
@@ -284,9 +316,11 @@ it("gives a retried start the same upload and holds the link's room once", async
   });
 
   // The same key through another of the owner's links is another upload.
-  const drop = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Drop", parentId: root.id },
-  });
+  const drop = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Drop", parentId: root.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${owner.storageId}/Drop`), {
     recursive: true,
   });
@@ -307,16 +341,18 @@ it("gives a retried start the same upload and holds the link's room once", async
 
 it("shows a visitor nothing that is in the folder", async () => {
   const { owner, inbox, token } = await setup({});
-  const kept = await db.file.create({
-    data: {
+  const kept = await db
+    .insertInto("File")
+    .values({
       ownerUserId: owner.id,
       folderId: inbox.id,
       originalName: "private.txt",
       storageKey: `files/${owner.storageId}/Inbox/private.txt`,
       mimeType: "text/plain",
       sizeBytes: 1,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
   const view = await app.request(`/s/${token}/view?folderId=${inbox.id}`);
   const body = await view.text();
@@ -371,10 +407,12 @@ it("tells a visitor the link's owner is out of storage, not them", async () => {
   const { folderId } = (await (await prepare(token, null)).json()) as {
     folderId: string;
   };
-  await db.user.update({
-    where: { id: owner.id },
-    data: { storageLimitBytes: 10n },
-  });
+  await db
+    .updateTable("User")
+    .set({ storageLimitBytes: 10n })
+    .where("id", "=", owner.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
 
   const refused = await start(token, folderId, "big.txt", 11);
   expect(refused.status).toBe(413);
@@ -417,9 +455,11 @@ it("shows the folder and takes files into the open subfolder on one link", async
     access: "view_upload",
     uploadNote: "Drawings, please",
   });
-  const plans = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Plans", parentId: inbox.id },
-  });
+  const plans = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Plans", parentId: inbox.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${owner.storageId}/Inbox/Plans`), {
     recursive: true,
   });
@@ -447,7 +487,11 @@ it("shows the folder and takes files into the open subfolder on one link", async
   const read = await app.request(`/s/${token}/files/${file!.id}/content`);
   expect(Buffer.from(await read.arrayBuffer())).toEqual(bytes);
   expect(
-    await db.shareLink.findUniqueOrThrow({ where: { id: share.id } }),
+    await db
+      .selectFrom("ShareLink")
+      .selectAll()
+      .where("id", "=", share.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ receivedFiles: 1 });
 
   // Nothing outside the shared folder, and nothing beyond adding files.
@@ -456,7 +500,9 @@ it("shows the folder and takes files into the open subfolder on one link", async
     paths: ["Sneaky"],
   });
   expect(outside.status).toBe(403);
-  expect(await db.folder.count({ where: { name: "Sneaky" } })).toBe(0);
+  expect(
+    await countRows(db.selectFrom("Folder").where("name", "=", "Sneaky")),
+  ).toBe(0);
 });
 
 it("keeps a folder's other links when one is added, replaced or turned off", async () => {
@@ -494,15 +540,19 @@ it("keeps a folder's other links when one is added, replaced or turned off", asy
 
 it("makes one link when two old scripts create the first one at once", async () => {
   const { owner, root } = await setup({});
-  const drop = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Drop", parentId: root.id },
-  });
+  const drop = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Drop", parentId: root.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await Promise.all(
     [1, 2, 3].map(() =>
       addLink({ owner, inbox: drop }, { addLink: false, access: "view" }),
     ),
   );
-  expect(await db.shareLink.count({ where: { folderId: drop.id } })).toBe(1);
+  expect(
+    await countRows(db.selectFrom("ShareLink").where("folderId", "=", drop.id)),
+  ).toBe(1);
 });
 
 it("never opens an address that became upload only during another change", async () => {
@@ -523,9 +573,9 @@ it("never opens an address that became upload only during another change", async
   // The link turns upload only after this change has read it.
   const late = createSharingService({
     repo: {
-      ...prismaSharingRepository,
+      ...sharingRepository,
       findShareById: async (id) => {
-        const share = await prismaSharingRepository.findShareById(id);
+        const share = await sharingRepository.findShareById(id);
         await change(sharingService, "upload");
         return share;
       },
@@ -547,18 +597,21 @@ it("replaces only the owner's own link, whatever else a request names", async ()
   });
   expect(replaced.share).toMatchObject({ id: mine.shareId, fileId: null });
   // A link an older version saved with someone else's folder next to its own.
-  const file = await db.file.create({
-    data: {
+  const file = await db
+    .insertInto("File")
+    .values({
       ownerUserId: other.owner.id,
       folderId: other.root.id,
       originalName: "Own.txt",
       storageKey: `files/${other.owner.storageId}/Own.txt`,
       mimeType: "text/plain",
       sizeBytes: 1,
-    },
-  });
-  await db.shareLink.create({
-    data: {
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("ShareLink")
+    .values({
       createdByUserId: other.owner.id,
       targetType: "file",
       fileId: file.id,
@@ -566,8 +619,8 @@ it("replaces only the owner's own link, whatever else a request names", async ()
       tokenLookupKey: randomUUID(),
       tokenHash: randomUUID(),
       expiresAt: replaced.share.expiresAt,
-    },
-  });
+    })
+    .execute();
   const again = await addLink(mine, { addLink: false });
   expect(again.share.id).toBe(mine.shareId);
 });
@@ -592,7 +645,12 @@ it("refuses to finish an upload whose folder was moved out of the link", async (
   const { folderId } = (await prepared.json()) as { folderId: string };
 
   const { done } = await send(token, folderId, "late.txt", () =>
-    db.folder.update({ where: { id: folderId }, data: { parentId: root.id } }),
+    db
+      .updateTable("Folder")
+      .set({ parentId: root.id })
+      .where("id", "=", folderId)
+      .returningAll()
+      .executeTakeFirstOrThrow(),
   );
 
   expect(done.status).toBe(403);

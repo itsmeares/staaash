@@ -332,7 +332,7 @@ const inFolderOrder = (files: ReturnType<typeof selectFiles>) =>
 
 // Exported for its tests.
 // fallow-ignore-next-line unused-export
-export const createPrismaFilesRepository = (
+export const createFilesRepository = (
   // A disk that ignores case cannot hold names that differ only in case.
   namesIgnoreCase = async () =>
     (await assertStorageFilesystemSupported(getStorageRoot())).ignoresCase,
@@ -688,4 +688,4 @@ export const createPrismaFilesRepository = (
   };
 };
 
-export const prismaFilesRepository = createPrismaFilesRepository();
+export const filesRepository = createFilesRepository();

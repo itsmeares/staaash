@@ -1,22 +1,25 @@
 import { randomUUID } from "node:crypto";
-import { getPrisma, getDb, type Db, sql } from "@staaash/db/client";
+import { type Db, getDb, sql } from "@staaash/db/client";
 import {
   prepareStorageMutation,
   type StorageMetadataOperation,
 } from "@staaash/db/storage-mutations";
 import { expect, it } from "vite-plus/test";
+import { countRows } from "../count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const createOwner = async () => {
   const id = randomUUID();
-  return db.user.create({
-    data: {
+  return db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@namespace.test`,
       storageId: id,
       passwordHash: "test-only",
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 };
 const prepare = (
   ownerUserId: string,
@@ -52,21 +55,25 @@ it.each(["unrelated", "destination", "root"])(
   "checks names without reading files in the %s",
   async (location) => {
     const owner = await createOwner();
-    const unrelated = await db.folder.create({
-      data: { ownerUserId: owner.id, name: "Unrelated" },
-    });
-    const target = await db.folder.create({
-      data: { ownerUserId: owner.id, name: "Target" },
-    });
+    const unrelated = await db
+      .insertInto("Folder")
+      .values({ ownerUserId: owner.id, name: "Unrelated" })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const target = await db
+      .insertInto("Folder")
+      .values({ ownerUserId: owner.id, name: "Target" })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     const parentId = location === "root" ? null : target.id;
     const populatedFolder = location === "unrelated" ? unrelated.id : parentId;
-    await db.$executeRaw`
+    await sql`
       INSERT INTO "File" (id, "ownerUserId", "folderId", "originalName", "storageKey", "mimeType", "sizeBytes", "updatedAt")
       SELECT ${owner.id} || '-' || n, ${owner.id}, ${populatedFolder}, 'existing-' || n || '.txt',
         ${owner.id} || '/existing-' || n, 'text/plain', 1, NOW()
       FROM generate_series(1, 100000) n
-    `;
-    await db.$executeRaw`ANALYZE "File"`;
+    `.execute(db);
+    await sql`ANALYZE "File"`.execute(db);
     try {
       await prepareStorageMutation(
         {
@@ -103,7 +110,7 @@ it.each(["unrelated", "destination", "root"])(
         },
       );
     } finally {
-      await db.file.deleteMany({ where: { ownerUserId: owner.id } });
+      await db.deleteFrom("File").where("ownerUserId", "=", owner.id).execute();
     }
   },
   60000,
@@ -113,12 +120,15 @@ it.each([null, "folder"])(
   "rejects the last conflicting target in a batch with parent %s",
   async (parent) => {
     const owner = await createOwner();
-    const folder = await db.folder.create({
-      data: { ownerUserId: owner.id, name: "Destination" },
-    });
+    const folder = await db
+      .insertInto("Folder")
+      .values({ ownerUserId: owner.id, name: "Destination" })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     const parentId = parent ? folder.id : null;
-    const existing = await db.file.create({
-      data: {
+    const existing = await db
+      .insertInto("File")
+      .values({
         ownerUserId: owner.id,
         folderId: parentId,
         originalName: "Taken",
@@ -126,8 +136,9 @@ it.each([null, "folder"])(
         mimeType: "text/plain",
         sizeBytes: 1,
         storageStatus: "missing",
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     const targets = Array.from({ length: 130 }, (_, n) =>
       createFile(owner.id, parentId, `Free ${n}`),
     );
@@ -136,17 +147,26 @@ it.each([null, "folder"])(
       code: "STORAGE_MUTATION_IN_PROGRESS",
     });
     expect(
-      await db.storageMutation.count({ where: { ownerUserId: owner.id } }),
+      await countRows(
+        db.selectFrom("StorageMutation").where("ownerUserId", "=", owner.id),
+      ),
     ).toBe(0);
-    await db.file.delete({ where: { id: existing.id } });
-    await db.folder.create({
-      data: { ownerUserId: owner.id, parentId, name: "Taken" },
-    });
+    await db
+      .deleteFrom("File")
+      .where("id", "=", existing.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("Folder")
+      .values({ ownerUserId: owner.id, parentId, name: "Taken" })
+      .execute();
     await expect(prepare(owner.id, targets)).rejects.toMatchObject({
       code: "STORAGE_MUTATION_IN_PROGRESS",
     });
     expect(
-      await db.storageMutation.count({ where: { ownerUserId: owner.id } }),
+      await countRows(
+        db.selectFrom("StorageMutation").where("ownerUserId", "=", owner.id),
+      ),
     ).toBe(0);
   },
 );
@@ -154,21 +174,26 @@ it.each([null, "folder"])(
 it("allows unchanged self names and ignores another owner, another parent and trash", async () => {
   const owner = await createOwner();
   const other = await createOwner();
-  const folder = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Destination" },
-  });
-  const file = await db.file.create({
-    data: {
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Destination" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const file = await db
+    .insertInto("File")
+    .values({
       ownerUserId: owner.id,
       folderId: folder.id,
       originalName: "Self",
       storageKey: randomUUID(),
       mimeType: "text/plain",
       sizeBytes: 1,
-    },
-  });
-  await db.file.createMany({
-    data: [
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("File")
+    .values([
       {
         ownerUserId: other.id,
         folderId: folder.id,
@@ -194,8 +219,8 @@ it("allows unchanged self names and ignores another owner, another parent and tr
         sizeBytes: 1,
         deletedAt: new Date(),
       },
-    ],
-  });
+    ])
+    .execute();
   const prepared = await prepare(owner.id, [
     {
       action: "update",
@@ -230,6 +255,8 @@ it("rejects duplicate names across planned file and folder targets and mismatche
     prepare(owner.id, [createFile(other.id, null, "Private")]),
   ).rejects.toMatchObject({ code: "STORAGE_MUTATION_IN_PROGRESS" });
   expect(
-    await db.storageMutation.count({ where: { ownerUserId: owner.id } }),
+    await countRows(
+      db.selectFrom("StorageMutation").where("ownerUserId", "=", owner.id),
+    ),
   ).toBe(0);
 });

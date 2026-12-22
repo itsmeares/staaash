@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { Client } from "pg";
 import { afterAll, expect, inject, it } from "vite-plus/test";
 
@@ -40,32 +40,40 @@ afterAll(async () => {
 });
 
 it("lists a share that expires in an hour as active on a non-UTC server", async () => {
-  const db = getPrisma();
+  const db = getDb();
   const id = randomUUID();
-  const owner = await db.user.create({
-    data: {
+  const owner = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@timezone.test`,
       storageId: id,
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Files", isFilesRoot: true },
-  });
-  const folder = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Shared", parentId: root.id },
-  });
-  const share = await db.shareLink.create({
-    data: {
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Shared", parentId: root.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const share = await db
+    .insertInto("ShareLink")
+    .values({
       createdByUserId: owner.id,
       targetType: "folder",
       folderId: folder.id,
       tokenHash: randomUUID(),
       tokenLookupKey: randomUUID(),
       expiresAt: new Date(Date.now() + 3_600_000),
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
   // A Windows install can leave the database in the computer's zone. New app
   // connections must still read NOW() in UTC, or this active share looks

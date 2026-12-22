@@ -1,42 +1,48 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
 
 import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
+import { countRows } from "../count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const drive = async (storageLimitBytes: bigint | null = null) => {
   const id = randomUUID();
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@upload-groups.test`,
       storageId: id,
       passwordHash: "test-only",
       storageLimitBytes,
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   return { id, rootId: root.id };
 };
@@ -69,11 +75,29 @@ const upload = (
     })),
   });
 
-const uploadMutations = (ownerUserId: string) =>
-  db.storageMutation.findMany({
-    where: { ownerUserId, kind: "upload_create" },
-    include: { steps: true, entities: true },
-  });
+const uploadMutations = async (ownerUserId: string) => {
+  const mutations = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("ownerUserId", "=", ownerUserId)
+    .where("kind", "=", "upload_create")
+    .execute();
+  return Promise.all(
+    mutations.map(async (mutation) => ({
+      ...mutation,
+      steps: await db
+        .selectFrom("StorageMutationStep")
+        .selectAll()
+        .where("mutationId", "=", mutation.id)
+        .execute(),
+      entities: await db
+        .selectFrom("StorageMutationEntity")
+        .selectAll()
+        .where("mutationId", "=", mutation.id)
+        .execute(),
+    })),
+  );
+};
 
 const leftInStaging = async (names: string[]) => {
   const staged = await readdir(getStoragePath("tmp")).catch(() => []);
@@ -162,6 +186,8 @@ it("refuses the whole group over quota and keeps nothing staged", async () => {
     ),
   ).rejects.toMatchObject({ code: "USER_STORAGE_QUOTA_EXCEEDED" });
 
-  expect(await db.file.count({ where: { ownerUserId: user.id } })).toBe(0);
+  expect(
+    await countRows(db.selectFrom("File").where("ownerUserId", "=", user.id)),
+  ).toBe(0);
   expect(await leftInStaging(names)).toEqual([]);
 });

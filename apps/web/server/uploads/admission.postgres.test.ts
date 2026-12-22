@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 
-import { getPostgresPool, getPrisma } from "@staaash/db/client";
+import { getDb, getPostgresPool } from "@staaash/db/client";
 import {
   OPEN_SESSION_LIMITS,
   TERMINAL_BACKLOG_LIMITS,
@@ -35,7 +35,7 @@ import { createUploadDeadline } from "@/server/uploads";
 import { app } from "@/server/http/app";
 import { FilesError, ResumableCompletionError } from "@/server/files/errors";
 import {
-  createPrismaFilesRepository,
+  createFilesRepository,
   type FilesRepository,
 } from "@/server/files/repository";
 import { createFilesService } from "@/server/files/service";
@@ -62,12 +62,13 @@ import {
 } from "@/server/uploads/session-service";
 import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
 import { cleanupUploadSessionLifecycle } from "../../../worker/src/handlers/staging-cleanup.js";
+import { countRows } from "../count-rows.test-helper";
 
 vi.mock("@/server/auth/guards", () => ({
   getRequestSession: vi.fn(),
 }));
 
-const db = getPrisma();
+const db = getDb();
 const storageRoot = getStorageRoot();
 const tmpRoot = path.join(storageRoot, "tmp");
 const fixedNow = new Date("2030-07-20T12:00:00.000Z");
@@ -98,15 +99,17 @@ const assertTestIsolation = () => {
 
 const createUser = async (storageLimitBytes: bigint | null = null) => {
   const id = randomUUID();
-  return db.user.create({
-    data: {
+  return db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@upl-01.test`,
       storageId: `storage-${id}`,
       passwordHash: "test-only",
       storageLimitBytes,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 };
 
 const setLimits = async ({
@@ -118,14 +121,16 @@ const setLimits = async ({
   perUserBytes?: bigint;
   instanceBytes?: bigint;
 } = {}) =>
-  db.systemSettings.update({
-    where: { id: "singleton" },
-    data: {
+  db
+    .updateTable("SystemSettings")
+    .set({
       maxUploadBytes,
       resumableMaxReservedBytesPerUser: perUserBytes,
       resumableMaxReservedBytesInstance: instanceBytes,
-    },
-  });
+    })
+    .where("id", "=", "singleton")
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
 const reserve = async ({
   ownerUserId,
@@ -194,8 +199,9 @@ const createTerminalSession = async ({
   const id = randomUUID();
   const tmpPath = path.join(tmpRoot, `${id}.upload`);
   if (withFile) await writeFile(tmpPath, Buffer.alloc(sizeBytes, 1));
-  await db.uploadSession.create({
-    data: {
+  await db
+    .insertInto("UploadSession")
+    .values({
       id,
       ownerUserId,
       folderId: null,
@@ -211,18 +217,19 @@ const createTerminalSession = async ({
       expiresAt: terminalAt,
       terminalAt,
       stagingReleasedAt,
-      chunks: withChunk
-        ? {
-            create: {
-              chunkIndex: 0,
-              startByte: 0n,
-              endByte: BigInt(sizeBytes - 1),
-              sizeBytes: BigInt(sizeBytes),
-            },
-          }
-        : undefined,
-    },
-  });
+    })
+    .execute();
+  if (withChunk)
+    await db
+      .insertInto("UploadChunk")
+      .values({
+        sessionId: id,
+        chunkIndex: 0,
+        startByte: 0n,
+        endByte: BigInt(sizeBytes - 1),
+        sizeBytes: BigInt(sizeBytes),
+      })
+      .execute();
   return { id, tmpPath };
 };
 
@@ -260,21 +267,27 @@ const seedSessions = async ({
       stagingReleasedAt: terminalAt,
     };
   });
-  await db.uploadSession.createMany({ data: rows });
-  if (withChunk) {
-    await db.uploadChunk.createMany({
-      data: rows.map((row) => ({
-        sessionId: row.id,
-        chunkIndex: 0,
-        startByte: 0n,
-        endByte: 0n,
-        sizeBytes: 1n,
-      })),
-    });
+  // One statement takes at most 65,535 values.
+  while (rows.length > 0) {
+    const batch = rows.splice(0, 1_000);
+    await db.insertInto("UploadSession").values(batch).execute();
+    if (!withChunk) continue;
+    await db
+      .insertInto("UploadChunk")
+      .values(
+        batch.map((row) => ({
+          sessionId: row.id,
+          chunkIndex: 0,
+          startByte: 0n,
+          endByte: 0n,
+          sizeBytes: 1n,
+        })),
+      )
+      .execute();
   }
 };
 
-const filesRepo = createPrismaFilesRepository();
+const filesRepo = createFilesRepository();
 
 const getCommittedTarget = async ({
   ownerUserId,
@@ -386,43 +399,46 @@ const runCleanup = (
 beforeAll(async () => {
   assertTestIsolation();
   await mkdir(tmpRoot, { recursive: true });
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    update: { storageProtocolVersion: 2 },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "PostgreSQL test",
       storageProtocolVersion: 2,
-    },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 beforeEach(async () => {
   assertTestIsolation();
   vi.clearAllMocks();
-  await db.uploadChunk.deleteMany();
-  await db.uploadSession.deleteMany();
-  await db.storageMutation.deleteMany();
-  await db.fileVersion.deleteMany();
-  await db.file.deleteMany();
-  await db.folder.deleteMany();
-  await db.session.deleteMany();
-  await db.user.deleteMany();
-  await db.systemSettings.deleteMany();
-  await db.systemSettings.create({
-    data: {
+  await db.deleteFrom("UploadChunk").execute();
+  await db.deleteFrom("UploadSession").execute();
+  await db.deleteFrom("StorageMutation").execute();
+  await db.deleteFrom("FileVersion").execute();
+  await db.deleteFrom("File").execute();
+  await db.deleteFrom("Folder").execute();
+  await db.deleteFrom("Session").execute();
+  await db.deleteFrom("User").execute();
+  await db.deleteFrom("SystemSettings").execute();
+  await db
+    .insertInto("SystemSettings")
+    .values({
       id: "singleton",
       maxUploadBytes: 1_000n,
       resumableMaxReservedBytesPerUser: 1_000n,
       resumableMaxReservedBytesInstance: 10_000n,
-    },
-  });
+    })
+    .execute();
   await rm(tmpRoot, { recursive: true, force: true });
   await mkdir(tmpRoot, { recursive: true });
 });
 
 afterAll(async () => {
-  await db.$disconnect();
+  await db.destroy();
 });
 
 describe("UPL-01 PostgreSQL admission control", () => {
@@ -430,10 +446,12 @@ describe("UPL-01 PostgreSQL admission control", () => {
     "applies saved limits without restarting and keeps admitted uploads finishable for %s",
     async (role) => {
       const owner = await createUser();
-      await db.user.update({
-        where: { id: owner.id },
-        data: { isOwner: true },
-      });
+      await db
+        .updateTable("User")
+        .set({ isOwner: true })
+        .where("id", "=", owner.id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
       const uploader = role === "owner" ? owner : await createUser();
       const folder = await filesRepo.ensureFilesRoot(uploader.id);
       const authenticate = (id: string, isOwner: boolean) =>
@@ -446,9 +464,11 @@ describe("UPL-01 PostgreSQL admission control", () => {
         uploadTimeoutMinutes: string,
       ) => {
         authenticate(owner.id, true);
-        const current = await db.systemSettings.findUniqueOrThrow({
-          where: { id: "singleton" },
-        });
+        const current = await db
+          .selectFrom("SystemSettings")
+          .selectAll()
+          .where("id", "=", "singleton")
+          .executeTakeFirstOrThrow();
         const response = await app.request("/api/admin/settings", {
           method: "PUT",
           headers,
@@ -518,14 +538,19 @@ describe("UPL-01 PostgreSQL admission control", () => {
         },
       );
       expect(completed.status).toBe(201);
-      const file = await db.file.findFirstOrThrow({
-        where: { ownerUserId: uploader.id, originalName: "larger.bin" },
-      });
+      const file = await db
+        .selectFrom("File")
+        .selectAll()
+        .where("ownerUserId", "=", uploader.id)
+        .where("originalName", "=", "larger.bin")
+        .executeTakeFirstOrThrow();
       expect(await readFile(getStoragePath(file.storageKey))).toEqual(bytes);
       expect(
-        await db.uploadSession.count({
-          where: { originalName: "refused.bin" },
-        }),
+        await countRows(
+          db
+            .selectFrom("UploadSession")
+            .where("originalName", "=", "refused.bin"),
+        ),
       ).toBe(0);
     },
   );
@@ -558,10 +583,12 @@ describe("UPL-01 PostgreSQL admission control", () => {
       reserve({ ownerUserId: firstUser.id, sizeBytes: 10 }),
     ]);
     expect(
-      await db.uploadSession.count({ where: { ownerUserId: firstUser.id } }),
+      await countRows(
+        db.selectFrom("UploadSession").where("ownerUserId", "=", firstUser.id),
+      ),
     ).toBe(OPEN_SESSION_LIMITS.perUser);
 
-    await db.uploadSession.deleteMany();
+    await db.deleteFrom("UploadSession").execute();
     const others = await Promise.all(
       Array.from(
         {
@@ -580,7 +607,9 @@ describe("UPL-01 PostgreSQL admission control", () => {
       reserve({ ownerUserId: firstUser.id, sizeBytes: 10 }),
       reserve({ ownerUserId: secondUser.id, sizeBytes: 10 }),
     ]);
-    expect(await db.uploadSession.count()).toBe(OPEN_SESSION_LIMITS.instance);
+    expect(await countRows(db.selectFrom("UploadSession"))).toBe(
+      OPEN_SESSION_LIMITS.instance,
+    );
   });
 
   it("serializes the final per-user and instance staged-byte capacity", async () => {
@@ -597,13 +626,14 @@ describe("UPL-01 PostgreSQL admission control", () => {
       reserve({ ownerUserId: firstUser.id, sizeBytes: 60 }),
     ]);
     expect(
-      await db.uploadSession.aggregate({
-        where: { ownerUserId: firstUser.id },
-        _sum: { totalSizeBytes: true },
-      }),
-    ).toMatchObject({ _sum: { totalSizeBytes: 60n } });
+      await db
+        .selectFrom("UploadSession")
+        .select("totalSizeBytes")
+        .where("ownerUserId", "=", firstUser.id)
+        .execute(),
+    ).toEqual([{ totalSizeBytes: 60n }]);
 
-    await db.uploadSession.deleteMany();
+    await db.deleteFrom("UploadSession").execute();
     await setLimits({
       maxUploadBytes: 100n,
       perUserBytes: 100n,
@@ -613,10 +643,9 @@ describe("UPL-01 PostgreSQL admission control", () => {
       reserve({ ownerUserId: firstUser.id, sizeBytes: 60 }),
       reserve({ ownerUserId: secondUser.id, sizeBytes: 60 }),
     ]);
-    const total = await db.uploadSession.aggregate({
-      _sum: { totalSizeBytes: true },
-    });
-    expect(total._sum.totalSizeBytes).toBe(60n);
+    expect(
+      await db.selectFrom("UploadSession").select("totalSizeBytes").execute(),
+    ).toEqual([{ totalSizeBytes: 60n }]);
   });
 
   it("admits exact boundaries and rejects the next byte", async () => {
@@ -635,7 +664,7 @@ describe("UPL-01 PostgreSQL admission control", () => {
       "RESUMABLE_USER_RESERVED_BYTES_LIMIT_EXCEEDED",
     );
 
-    await db.uploadSession.deleteMany();
+    await db.deleteFrom("UploadSession").execute();
     await expectAdmissionCode(
       reserve({ ownerUserId: user.id, sizeBytes: 101 }),
       "UPLOAD_SIZE_LIMIT_EXCEEDED",
@@ -719,7 +748,10 @@ describe("UPL-01 PostgreSQL admission control", () => {
       ),
     ).rejects.toHaveProperty("code", "EACCES");
 
-    const session = await db.uploadSession.findFirstOrThrow();
+    const session = await db
+      .selectFrom("UploadSession")
+      .selectAll()
+      .executeTakeFirstOrThrow();
     expect(session).toMatchObject({
       status: "failed",
       stagingReleasedAt: expect.any(Date),
@@ -759,7 +791,7 @@ describe("UPL-01 PostgreSQL admission control", () => {
     for (const result of results) {
       if (result.status === "fulfilled") expect(result.value.id).toBe(first.id);
     }
-    expect(await db.uploadSession.count()).toBe(1);
+    expect(await countRows(db.selectFrom("UploadSession"))).toBe(1);
     await expect(getUserStorageUsed(user.id)).resolves.toMatchObject({
       reservedBytes: 60n,
     });
@@ -829,7 +861,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     await runCleanup({ now: fixedNow });
 
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "expired",
       terminalAt: fixedNow,
@@ -845,10 +881,12 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       name: "live.bin",
     });
     const quiet = new Date(Date.now() - 60 * 60 * 1000);
-    await db.uploadSession.update({
-      where: { id: session.id },
-      data: { updatedAt: quiet },
-    });
+    await db
+      .updateTable("UploadSession")
+      .set({ updatedAt: quiet })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     const stop = keepSessionCommitAlive(session.id, user.id);
     try {
       await vi.advanceTimersByTimeAsync(UPLOAD_COMMIT_HEARTBEAT_MS);
@@ -856,9 +894,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
         .poll(
           async () =>
             (
-              await db.uploadSession.findUniqueOrThrow({
-                where: { id: session.id },
-              })
+              await db
+                .selectFrom("UploadSession")
+                .selectAll()
+                .where("id", "=", session.id)
+                .executeTakeFirstOrThrow()
             ).updatedAt.getTime() > quiet.getTime(),
         )
         .toBe(true);
@@ -868,7 +908,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     }
     await runCleanup({ now: new Date() });
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({ status: "committing" });
   });
 
@@ -878,14 +922,18 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       ownerUserId: user.id,
       name: "handed-over.bin",
     });
-    const { expiresAt: older } = await db.uploadSession.findUniqueOrThrow({
-      where: { id: session.id },
-    });
+    const { expiresAt: older } = await db
+      .selectFrom("UploadSession")
+      .selectAll()
+      .where("id", "=", session.id)
+      .executeTakeFirstOrThrow();
     // Cleanup put the quiet commit back, and the device began again.
-    await db.uploadSession.update({
-      where: { id: session.id },
-      data: { status: "receiving" },
-    });
+    await db
+      .updateTable("UploadSession")
+      .set({ status: "receiving" })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     const newer = await beginSessionCommit({
       id: session.id,
       ownerUserId: user.id,
@@ -918,13 +966,21 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       }),
     ).resolves.toBe(false);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({ status: "committing", expiresAt: newer });
     await expect(access(session.tmpPath)).resolves.toBeUndefined();
 
     await expect(fail(newer)).resolves.toBe(true);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({ status: "failed" });
     await expect(access(session.tmpPath)).rejects.toThrow();
   });
@@ -937,13 +993,15 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       name: "recover.bin",
       bytes,
     });
-    await db.uploadSession.update({
-      where: { id: session.id },
-      data: {
+    await db
+      .updateTable("UploadSession")
+      .set({
         expiresAt: futureExpiry,
         updatedAt: new Date(fixedNow.getTime() - UPLOAD_COMMIT_STALE_MS),
-      },
-    });
+      })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
 
     const warnings = await runCleanup({ now: fixedNow });
 
@@ -951,7 +1009,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       `${session.id}: Recovered stale committing session: original staging file is present.`,
     ]);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "receiving",
       terminalAt: null,
@@ -962,7 +1024,9 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     });
     expect(await readFile(session.tmpPath)).toEqual(bytes);
     expect(
-      await db.uploadChunk.count({ where: { sessionId: session.id } }),
+      await countRows(
+        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
+      ),
     ).toBe(1);
   });
 
@@ -1000,15 +1064,21 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     });
     const backupPath = `${targetPath}.backup-${session.id}`;
     await rename(targetPath, backupPath);
-    await db.uploadSession.update({
-      where: { id: session.id },
-      data: { expiresAt: new Date(fixedNow.getTime() - 1) },
-    });
+    await db
+      .updateTable("UploadSession")
+      .set({ expiresAt: new Date(fixedNow.getTime() - 1) })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
 
     const expectedWarning = `${session.id}: Commit outcome ambiguous: replacement storage state requires reconciliation.`;
     expect(await runCleanup({ now: fixedNow })).toEqual([expectedWarning]);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "committing",
       terminalAt: null,
@@ -1036,7 +1106,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       expectedWarning,
     ]);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "committing",
       terminalAt: null,
@@ -1079,15 +1153,21 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     await rename(targetPath, backupPath);
     await rename(session.tmpPath, targetPath);
     await rename(targetPath, session.tmpPath);
-    await db.uploadSession.update({
-      where: { id: session.id },
-      data: { expiresAt: new Date(fixedNow.getTime() - 1) },
-    });
+    await db
+      .updateTable("UploadSession")
+      .set({ expiresAt: new Date(fixedNow.getTime() - 1) })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
 
     const expectedWarning = `${session.id}: Commit outcome ambiguous: replacement storage state requires reconciliation.`;
     expect(await runCleanup({ now: fixedNow })).toEqual([expectedWarning]);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "committing",
       terminalAt: null,
@@ -1109,7 +1189,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       }),
     ).toEqual([expectedWarning]);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "committing",
       terminalAt: null,
@@ -1134,18 +1218,22 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     const unknownTarget = path.join(storageRoot, "unknown", "ambiguous.bin");
     await mkdir(path.dirname(unknownTarget), { recursive: true });
     await rename(session.tmpPath, unknownTarget);
-    await db.uploadSession.update({
-      where: { id: session.id },
-      data: { expiresAt: new Date(fixedNow.getTime() - 1) },
-    });
+    await db
+      .updateTable("UploadSession")
+      .set({ expiresAt: new Date(fixedNow.getTime() - 1) })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
 
     const warnings = await runCleanup({ now: fixedNow });
     expect(warnings).toEqual([
       `${session.id}: Commit outcome ambiguous: original staging path is missing.`,
     ]);
-    const retained = await db.uploadSession.findUniqueOrThrow({
-      where: { id: session.id },
-    });
+    const retained = await db
+      .selectFrom("UploadSession")
+      .selectAll()
+      .where("id", "=", session.id)
+      .executeTakeFirstOrThrow();
     expect(retained).toMatchObject({
       status: "committing",
       terminalAt: null,
@@ -1168,8 +1256,12 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       now: new Date(fixedNow.getTime() + UPLOAD_TERMINAL_RETENTION_MS * 2),
     });
     expect(
-      await db.uploadSession.findUnique({ where: { id: session.id } }),
-    ).not.toBeNull();
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirst(),
+    ).toBeDefined();
     await expect(access(unknownTarget)).resolves.toBeUndefined();
   });
 
@@ -1214,14 +1306,20 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     expect(await readFile(session.tmpPath)).toEqual(bytes);
     await expect(access(targetPath)).rejects.toBeDefined();
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "receiving",
       stagingReleasedAt: null,
       committedFileId: null,
     });
     expect(
-      await db.uploadChunk.count({ where: { sessionId: session.id } }),
+      await countRows(
+        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
+      ),
     ).toBe(1);
 
     await beginSessionCommit({
@@ -1236,14 +1334,20 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     expect(await readFile(targetPath)).toEqual(bytes);
     await expect(access(session.tmpPath)).rejects.toBeDefined();
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "completed",
       stagingReleasedAt: expect.any(Date),
       committedFileId: expect.any(String),
     });
     expect(
-      await db.uploadChunk.count({ where: { sessionId: session.id } }),
+      await countRows(
+        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
+      ),
     ).toBe(0);
   });
 
@@ -1300,7 +1404,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     await expect(access(session.tmpPath)).rejects.toBeDefined();
     expect(await readFile(targetPath)).toEqual(bytes);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "committing",
       stagingReleasedAt: null,
@@ -1370,17 +1478,27 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     expect(await readFile(session.tmpPath)).toEqual(newBytes);
     expect(await readFile(targetPath)).toEqual(oldBytes);
     expect(
-      await db.file.findUniqueOrThrow({ where: { id: existing.id } }),
+      await db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", existing.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({ sizeBytes: BigInt(oldBytes.length) });
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "receiving",
       stagingReleasedAt: null,
       committedFileId: null,
     });
     expect(
-      await db.uploadChunk.count({ where: { sessionId: session.id } }),
+      await countRows(
+        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
+      ),
     ).toBe(1);
   });
 
@@ -1399,10 +1517,12 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       fixedNow,
     );
     await writeFile(session.tmpPath, Buffer.alloc(10, 1));
-    await db.uploadSession.update({
-      where: { id: session.id },
-      data: { receivedBytes: 10n, status: "receiving" },
-    });
+    await db
+      .updateTable("UploadSession")
+      .set({ receivedBytes: 10n, status: "receiving" })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     await beginSessionCommit({
       id: session.id,
       ownerUserId: user.id,
@@ -1435,7 +1555,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     });
 
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "completed",
       committedFileId: fileId,
@@ -1483,14 +1607,20 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     });
 
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "cancelled",
       terminalAt: expect.any(Date),
       stagingReleasedAt: expect.any(Date),
     });
     expect(
-      await db.uploadChunk.count({ where: { sessionId: session.id } }),
+      await countRows(
+        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
+      ),
     ).toBe(0);
     await expect(access(session.tmpPath)).rejects.toBeDefined();
   });
@@ -1511,7 +1641,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     ).resolves.toBe(false);
 
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({ status: "committing", stagingReleasedAt: null });
     expect(await readFile(session.tmpPath)).toEqual(Buffer.from("0123456789"));
   });
@@ -1569,10 +1703,16 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     await expect(Promise.all([first, duplicate])).resolves.toEqual([5, 5]);
     expect(duplicateWriter).not.toHaveBeenCalled();
     expect(
-      await db.uploadChunk.count({ where: { sessionId: session.id } }),
+      await countRows(
+        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
+      ),
     ).toBe(1);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({ receivedBytes: 5n });
   });
 
@@ -1637,10 +1777,16 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     await upload;
     await cancellation;
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: session.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", session.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({ status: "cancelled" });
     expect(
-      await db.uploadChunk.count({ where: { sessionId: session.id } }),
+      await countRows(
+        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
+      ),
     ).toBe(0);
     await expect(access(session.tmpPath)).rejects.toBeDefined();
   });
@@ -1659,19 +1805,23 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     );
 
     await runCleanup({ now: fixedNow });
-    expect(await db.uploadSession.count()).toBe(4);
-    expect(await db.uploadChunk.count()).toBe(0);
+    expect(await countRows(db.selectFrom("UploadSession"))).toBe(4);
+    expect(await countRows(db.selectFrom("UploadChunk"))).toBe(0);
     for (const session of sessions) {
       await expect(access(session.tmpPath)).rejects.toBeDefined();
     }
     expect(
-      await db.uploadSession.count({ where: { stagingReleasedAt: fixedNow } }),
+      await countRows(
+        db
+          .selectFrom("UploadSession")
+          .where("stagingReleasedAt", "=", fixedNow),
+      ),
     ).toBe(4);
 
     await runCleanup({
       now: new Date(fixedNow.getTime() + UPLOAD_TERMINAL_RETENTION_MS + 1),
     });
-    expect(await db.uploadSession.count()).toBe(0);
+    expect(await countRows(db.selectFrom("UploadSession"))).toBe(0);
   });
 
   it("preserves a valid active session and it accepts the next chunk", async () => {
@@ -1737,7 +1887,9 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       Buffer.concat([Buffer.alloc(5, 1), Buffer.alloc(5, 2)]),
     );
     expect(
-      await db.uploadChunk.count({ where: { sessionId: session.id } }),
+      await countRows(
+        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
+      ),
     ).toBe(2);
   });
 
@@ -1766,7 +1918,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     });
     expect(warnings).toHaveLength(1);
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: failed.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", failed.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       stagingReleasedAt: null,
       cleanupAttemptCount: 1,
@@ -1783,7 +1939,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       },
     });
     expect(
-      await db.uploadSession.findUniqueOrThrow({ where: { id: failed.id } }),
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", failed.id)
+        .executeTakeFirstOrThrow(),
     ).toMatchObject({
       stagingReleasedAt: null,
       cleanupAttemptCount: 2,
@@ -1798,11 +1958,18 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       "RESUMABLE_USER_RESERVED_BYTES_LIMIT_EXCEEDED",
     );
 
-    await db.uploadSession.deleteMany({ where: { status: "allocating" } });
+    await db
+      .deleteFrom("UploadSession")
+      .where("status", "=", "allocating")
+      .execute();
     await runCleanup({ now: fixedNow });
     expect(
-      await db.uploadSession.findUnique({ where: { id: failed.id } }),
-    ).toBeNull();
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", failed.id)
+        .executeTakeFirst(),
+    ).toBeUndefined();
     await expect(access(failed.tmpPath)).rejects.toBeDefined();
   });
 
@@ -1839,17 +2006,28 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       "terminal rows: simulated database deletion failure",
     ]);
     expect(
-      await db.uploadSession.findUnique({ where: { id: overdue.id } }),
-    ).not.toBeNull();
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", overdue.id)
+        .executeTakeFirst(),
+    ).toBeDefined();
     await expect(
       reserve({ ownerUserId: user.id, sizeBytes: 10 }),
     ).resolves.toBeDefined();
 
-    await db.uploadSession.deleteMany({ where: { status: "allocating" } });
+    await db
+      .deleteFrom("UploadSession")
+      .where("status", "=", "allocating")
+      .execute();
     await runCleanup({ now: fixedNow });
     expect(
-      await db.uploadSession.findUnique({ where: { id: overdue.id } }),
-    ).toBeNull();
+      await db
+        .selectFrom("UploadSession")
+        .selectAll()
+        .where("id", "=", overdue.id)
+        .executeTakeFirst(),
+    ).toBeUndefined();
   });
 
   it("backpressures only at a systemic bounded backlog and resumes after recovery", async () => {
@@ -1881,13 +2059,15 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       reserve({ ownerUserId: firstUser.id, sizeBytes: 1 }),
       "UPLOAD_INSTANCE_SESSION_BACKLOG_LIMIT_EXCEEDED",
     );
-    expect(await db.uploadChunk.count()).toBe(TERMINAL_BACKLOG_LIMITS.instance);
+    expect(await countRows(db.selectFrom("UploadChunk"))).toBe(
+      TERMINAL_BACKLOG_LIMITS.instance,
+    );
 
     // Each cleanup run takes one batch.
-    while ((await db.uploadSession.count()) > 0) {
+    while ((await countRows(db.selectFrom("UploadSession"))) > 0) {
       await runCleanup({ now: fixedNow });
     }
-    expect(await db.uploadChunk.count()).toBe(0);
+    expect(await countRows(db.selectFrom("UploadChunk"))).toBe(0);
     await expect(
       reserve({ ownerUserId: firstUser.id, sizeBytes: 1 }),
     ).resolves.toBeDefined();
@@ -1901,19 +2081,23 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       instanceBytes: 1_000n,
     });
     const session = await reserve({ ownerUserId: user.id, sizeBytes: 80 });
-    await db.uploadSession.update({
-      where: { id: session.id },
-      data: { status: "created" },
-    });
+    await db
+      .updateTable("UploadSession")
+      .set({ status: "created" })
+      .where("id", "=", session.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     await setLimits({
       maxUploadBytes: 50n,
       perUserBytes: 50n,
       instanceBytes: 1_000n,
     });
-    await db.user.update({
-      where: { id: user.id },
-      data: { storageLimitBytes: 50n },
-    });
+    await db
+      .updateTable("User")
+      .set({ storageLimitBytes: 50n })
+      .where("id", "=", user.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
 
     await beginSessionCommit({
       id: session.id,
