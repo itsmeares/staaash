@@ -128,6 +128,8 @@ jobs:
           }
           $before = Add-File "before.txt"
           Install-Staaash $installer $data
+          $updated = Get-ChildItem "$data\logs" -Recurse -Filter *.log | Select-String "The database is up to date"
+          if (-not $updated) { throw "The new version did not update the database." }
           # The session from before the update still works.
           $after = (Invoke-RestMethod "$web/api/views/files/$folder" -WebSession $session).listing.files
           if ($after.id -ne $before.id) { throw "The update lost the file." }
