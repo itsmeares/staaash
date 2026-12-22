@@ -26,7 +26,7 @@ import { getTextReading } from "@/server/file-text";
 import { downloadPrivateFile } from "@/server/files/download";
 import { runFolderChange } from "@/server/files/folder-operation";
 import { buildFolderMap } from "@/server/files/path-labels";
-import { prismaFilesRepository as repo } from "@/server/files/repository";
+import { filesRepository as repo } from "@/server/files/repository";
 import { filesService } from "@/server/files/service";
 import type {
   FileSummary,

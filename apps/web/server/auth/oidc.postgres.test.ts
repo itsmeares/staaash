@@ -3,7 +3,7 @@ import { afterEach, describe, expect, inject, it } from "vite-plus/test";
 import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
 
 import type { OidcEnv } from "@/lib/env";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 
 const oidc = {
   issuer: "https://id.example.com",
@@ -18,19 +18,20 @@ const reset = async () => {
     databaseUrl: inject("postgresDatabaseUrl"),
     databaseName: inject("postgresDatabaseName"),
   });
-  const userId = { in: created.splice(0) };
-  await getPrisma().deviceAuthCode.deleteMany({ where: { userId } });
-  await getPrisma().user.deleteMany({ where: { id: userId } });
+  const userIds = created.splice(0);
+  await getDb()
+    .deleteFrom("DeviceAuthCode")
+    .where("userId", "in", userIds)
+    .execute();
+  await getDb().deleteFrom("User").where("id", "in", userIds).execute();
 };
 
 const createUser = async (email: string) => {
-  const user = await getPrisma().user.create({
-    data: {
-      email,
-      storageId: email.split("@")[0]!,
-      passwordHash: null,
-    },
-  });
+  const user = await getDb()
+    .insertInto("User")
+    .values({ email, storageId: email.split("@")[0]!, passwordHash: null })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   created.push(user.id);
   return user;
 };
@@ -60,11 +61,11 @@ describe("single sign-on invite links", () => {
   it("ends an invite link when the account connects another way", async () => {
     const { issueOidcInvite, redeemOidcInvite } =
       await import("@/server/auth/oidc");
-    const { prismaAuthRepository } = await import("@/server/auth/repository");
+    const { authRepository } = await import("@/server/auth/repository");
     const user = await createUser("oidc-invite-settings@example.com");
     const invite = await issueOidcInvite(oidc, user.id);
 
-    await prismaAuthRepository.setOidcLink(user.id, {
+    await authRepository.setOidcLink(user.id, {
       issuer: oidc.issuer,
       subject: "settings-connect",
     });

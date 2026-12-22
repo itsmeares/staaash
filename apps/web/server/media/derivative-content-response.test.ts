@@ -65,7 +65,7 @@ vi.mock("@/server/storage", () => ({
 }));
 
 vi.mock("@/server/files/repository", () => ({
-  prismaFilesRepository: {
+  filesRepository: {
     markFileStorageMissing: mocks.markFileStorageMissing,
     findFileById: async () => ({}),
   },

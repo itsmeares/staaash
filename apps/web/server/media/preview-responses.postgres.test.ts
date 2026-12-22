@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { beforeAll, expect, it } from "vite-plus/test";
 
-import { prismaFilesRepository } from "../files/repository";
+import { filesRepository } from "../files/repository";
 import {
   createInstance,
   createOwner,
@@ -40,7 +40,7 @@ const store = async (name: string, mimeType: string) => {
   const { id } = await createStoredFile(owner, owner.rootId, name, {
     mimeType,
   });
-  return (await prismaFilesRepository.findFileById(id))!;
+  return (await filesRepository.findFileById(id))!;
 };
 
 const addPreview = async (

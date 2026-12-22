@@ -193,7 +193,7 @@ export const createAuthService = ({
   };
 
   const resolveRepo = async (): Promise<AuthRepository> =>
-    repo ?? (await import("./repository")).prismaAuthRepository;
+    repo ?? (await import("./repository")).authRepository;
 
   const resolveSettings = async () => {
     const s = await getSystemSettings();

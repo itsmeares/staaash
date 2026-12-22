@@ -3,7 +3,7 @@ import { access, mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { accountDeleteDedupeKey } from "@staaash/db/account-deletion";
-import { getDb, getPrisma } from "@staaash/db/client";
+import { getDb, toJson } from "@staaash/db/client";
 import {
   calculateTreeManifestDigest,
   claimAndExecuteStorageMutation,
@@ -23,16 +23,17 @@ import { beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { handleAccountDelete } from "../../../worker/src/handlers/account-delete.js";
 import { authService } from "../auth/service";
-import { createPrismaFilesRepository } from "../files/repository";
+import { createFilesRepository } from "../files/repository";
 import { createFilesService } from "../files/service";
 import { createSharingService } from "../sharing/service";
 import { getAccountRemovalView } from "./account-removal";
 import { getStoragePath, getStorageRoot } from "../storage";
+import { countRows } from "../count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const files = createFilesService();
 const sharing = createSharingService({
-  filesRepo: createPrismaFilesRepository(),
+  filesRepo: createFilesRepository(),
 });
 
 const storagePaths = () => {
@@ -55,43 +56,55 @@ const exists = (storageKey: string) =>
 let ownerId: string;
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
   ownerId = (
-    (await db.user.findFirst({ where: { isOwner: true } })) ??
-    (await db.user.create({
-      data: {
+    (await db
+      .selectFrom("User")
+      .selectAll()
+      .where("isOwner", "=", true)
+      .executeTakeFirst()) ??
+    (await db
+      .insertInto("User")
+      .values({
         email: `${randomUUID()}@owner.test`,
         storageId: randomUUID(),
         passwordHash: "test-only",
         isOwner: true,
         isAdmin: true,
-      },
-    }))
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow())
   ).id;
 });
 
 const createPerson = async () => {
   const id = randomUUID();
-  const user = await db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@people.test`,
       storageId: id,
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   await mkdir(getStoragePath(`.trash/${id}`), { recursive: true });
   const actor = { actorUserId: id, actorRole: "member" as const };
@@ -113,23 +126,33 @@ const createPerson = async () => {
 };
 
 const fileNamed = (ownerUserId: string, originalName: string) =>
-  db.file.findFirstOrThrow({ where: { ownerUserId, originalName } });
+  db
+    .selectFrom("File")
+    .selectAll()
+    .where("ownerUserId", "=", ownerUserId)
+    .where("originalName", "=", originalName)
+    .executeTakeFirstOrThrow();
 
 const runDeleteJob = async (userId: string) => {
-  const job = await db.backgroundJob.findFirstOrThrow({
-    where: { dedupeKey: accountDeleteDedupeKey(userId), status: "queued" },
-    orderBy: { createdAt: "desc" },
-  });
+  const job = await db
+    .selectFrom("BackgroundJob")
+    .selectAll()
+    .where("dedupeKey", "=", accountDeleteDedupeKey(userId))
+    .where("status", "=", "queued")
+    .orderBy("createdAt", "desc")
+    .executeTakeFirstOrThrow();
   await handleAccountDelete(
     job as unknown as BackgroundJobRecord,
     storagePaths(),
     { signal: new AbortController().signal },
   );
   // What the job runner does when a handler returns.
-  await db.backgroundJob.update({
-    where: { id: job.id },
-    data: { status: "succeeded" },
-  });
+  await db
+    .updateTable("BackgroundJob")
+    .set({ status: "succeeded" })
+    .where("id", "=", job.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   return job;
 };
 
@@ -139,16 +162,28 @@ const turnOffAndDelete = async (user: { id: string; email: string }) => {
 };
 
 const rowsLeft = async (userId: string) => ({
-  users: await db.user.count({ where: { id: userId } }),
-  files: await db.file.count({ where: { ownerUserId: userId } }),
-  folders: await db.folder.count({ where: { ownerUserId: userId } }),
-  versions: await db.fileVersion.count({ where: { ownerUserId: userId } }),
-  shares: await db.shareLink.count({ where: { createdByUserId: userId } }),
-  changes: await db.storageChange.count({ where: { ownerUserId: userId } }),
-  mutations: await db.storageMutation.count({
-    where: { ownerUserId: userId },
-  }),
-  archives: await db.zipArchive.count({ where: { userId } }),
+  users: await countRows(db.selectFrom("User").where("id", "=", userId)),
+  files: await countRows(
+    db.selectFrom("File").where("ownerUserId", "=", userId),
+  ),
+  folders: await countRows(
+    db.selectFrom("Folder").where("ownerUserId", "=", userId),
+  ),
+  versions: await countRows(
+    db.selectFrom("FileVersion").where("ownerUserId", "=", userId),
+  ),
+  shares: await countRows(
+    db.selectFrom("ShareLink").where("createdByUserId", "=", userId),
+  ),
+  changes: await countRows(
+    db.selectFrom("StorageChange").where("ownerUserId", "=", userId),
+  ),
+  mutations: await countRows(
+    db.selectFrom("StorageMutation").where("ownerUserId", "=", userId),
+  ),
+  archives: await countRows(
+    db.selectFrom("ZipArchive").where("userId", "=", userId),
+  ),
 });
 
 const NONE = {
@@ -173,37 +208,45 @@ it("removes every byte and row of a deleted account and leaves others alone", as
   const old = await fileNamed(person.user.id, "old.txt");
   const keep = await fileNamed(other.user.id, "keep.txt");
   await files.trashFile({ ...person.actor, fileId: old.id });
-  const trashed = await db.file.findUniqueOrThrow({ where: { id: old.id } });
-  const version = await db.fileVersion.findFirstOrThrow({
-    where: { fileId: notes.id },
-  });
+  const trashed = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", old.id)
+    .executeTakeFirstOrThrow();
+  const version = await db
+    .selectFrom("FileVersion")
+    .selectAll()
+    .where("fileId", "=", notes.id)
+    .executeTakeFirstOrThrow();
   const thumbKey = `derivatives/${person.user.id}/${notes.id}/thumb-480.jpg`;
   await mkdir(path.dirname(getStoragePath(thumbKey)), { recursive: true });
   await writeFile(getStoragePath(thumbKey), "fake thumbnail");
-  await db.mediaDerivative.create({
-    data: {
+  await db
+    .insertInto("MediaDerivative")
+    .values({
       fileId: notes.id,
       kind: "thumbnail",
       profile: "thumb-480",
       status: "ready",
       storageKey: thumbKey,
-    },
-  });
+    })
+    .execute();
   const archiveId = randomUUID();
   const archiveKey = `archives/${archiveId}.zip`;
   await mkdir(path.dirname(getStoragePath(archiveKey)), { recursive: true });
   await writeFile(getStoragePath(archiveKey), "fake zip");
-  await db.zipArchive.create({
-    data: {
+  await db
+    .insertInto("ZipArchive")
+    .values({
       id: archiveId,
       userId: person.user.id,
       contentKey: randomUUID(),
-      idsJson: [notes.id],
+      idsJson: toJson([notes.id]),
       status: "ready",
       storageKey: archiveKey,
       expiresAt: new Date(Date.now() + 60_000),
-    },
-  });
+    })
+    .execute();
   const share = await sharing.createOrReissueShare({
     ...person.actor,
     targetType: "file",
@@ -248,8 +291,9 @@ it("drops an unfinished upload itself and leaves other people's uploads alone", 
     const tmpPath = path.join(storagePaths().tmpRoot, `${randomUUID()}.part`);
     await mkdir(path.dirname(tmpPath), { recursive: true });
     await writeFile(tmpPath, "half an upload");
-    const session = await db.uploadSession.create({
-      data: {
+    const session = await db
+      .insertInto("UploadSession")
+      .values({
         ownerUserId: owner.user.id,
         folderId: owner.root.id,
         originalName: "big.bin",
@@ -260,8 +304,9 @@ it("drops an unfinished upload itself and leaves other people's uploads alone", 
         conflictStrategy: "fail",
         status: "receiving",
         expiresAt,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     return { id: session.id, tmpPath };
   };
   const mine = await halfUpload(person, new Date(Date.now() + 60 * 60_000));
@@ -274,7 +319,11 @@ it("drops an unfinished upload itself and leaves other people's uploads alone", 
   await expect(access(mine.tmpPath)).rejects.toThrow();
   // Expired, but only the scheduled cleanup may end it.
   await expect(
-    db.uploadSession.findUniqueOrThrow({ where: { id: theirs.id } }),
+    db
+      .selectFrom("UploadSession")
+      .selectAll()
+      .where("id", "=", theirs.id)
+      .executeTakeFirstOrThrow(),
   ).resolves.toMatchObject({ status: "receiving", stagingReleasedAt: null });
   await expect(access(theirs.tmpPath)).resolves.toBeUndefined();
 });
@@ -290,18 +339,31 @@ it("stops before deleting anything on a file it has no record of", async () => {
   await runDeleteJob(person.user.id);
 
   expect(
-    await db.user.findUniqueOrThrow({ where: { id: person.user.id } }),
+    await db
+      .selectFrom("User")
+      .selectAll()
+      .where("id", "=", person.user.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ deleteStopJson: { reason: "unknown_files", files: 1 } });
   expect(await exists(known.storageKey)).toBe(true);
   expect(await exists(stray)).toBe(true);
 
   await authService.keepAccount(ownerId, person.user.id);
   expect(
-    await db.user.findUniqueOrThrow({ where: { id: person.user.id } }),
+    await db
+      .selectFrom("User")
+      .selectAll()
+      .where("id", "=", person.user.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ deletingAt: null, deleteStopJson: null });
   expect(
-    (await db.user.findUniqueOrThrow({ where: { id: person.user.id } }))
-      .disabledAt,
+    (
+      await db
+        .selectFrom("User")
+        .selectAll()
+        .where("id", "=", person.user.id)
+        .executeTakeFirstOrThrow()
+    ).disabledAt,
   ).not.toBeNull();
 
   await authService.deleteUser(ownerId, person.user.id, person.user.email);
@@ -330,15 +392,17 @@ it("finishes from where it stopped after a crash between bytes and rows", async 
   await person.upload("a.txt", "a");
   const file = await fileNamed(person.user.id, "a.txt");
   await turnOffAndDelete(person.user);
-  const deleteFrom = getDb().deleteFrom.bind(getDb());
-  const crash = vi.spyOn(getDb(), "deleteFrom").mockImplementation((table) => {
+  const deleteFrom = db.deleteFrom.bind(db);
+  const crash = vi.spyOn(db, "deleteFrom").mockImplementation((table) => {
     if (table === "User") throw new Error("Worker stopped.");
     return deleteFrom(table);
   });
 
-  const job = await db.backgroundJob.findFirstOrThrow({
-    where: { dedupeKey: accountDeleteDedupeKey(person.user.id) },
-  });
+  const job = await db
+    .selectFrom("BackgroundJob")
+    .selectAll()
+    .where("dedupeKey", "=", accountDeleteDedupeKey(person.user.id))
+    .executeTakeFirstOrThrow();
   const run = () =>
     handleAccountDelete(job as unknown as BackgroundJobRecord, storagePaths(), {
       signal: new AbortController().signal,
@@ -356,21 +420,27 @@ it("waits for the owner when one of the person's changes stopped for review", as
   const person = await createPerson();
   await person.upload("a.txt", "a");
   const file = await fileNamed(person.user.id, "a.txt");
-  const stopped = await db.storageMutation.create({
-    data: {
+  const stopped = await db
+    .insertInto("StorageMutation")
+    .values({
       kind: "file_rename",
       status: "recovery_required",
       ownerUserId: person.user.id,
-      intentJson: { version: 1, metadataOperations: [] },
+      intentJson: toJson({ version: 1, metadataOperations: [] }),
       recoveryRequiredAt: new Date(),
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
   await turnOffAndDelete(person.user);
   await runDeleteJob(person.user.id);
 
   expect(
-    await db.user.findUniqueOrThrow({ where: { id: person.user.id } }),
+    await db
+      .selectFrom("User")
+      .selectAll()
+      .where("id", "=", person.user.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({
     deleteStopJson: { reason: "review", mutationId: stopped.id },
   });
@@ -379,10 +449,12 @@ it("waits for the owner when one of the person's changes stopped for review", as
     authService.keepAccount(ownerId, person.user.id),
   ).rejects.toMatchObject({ code: "DELETE_RUNNING" });
 
-  await db.storageMutation.update({
-    where: { id: stopped.id },
-    data: { status: "aborted" },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ status: "aborted" })
+    .where("id", "=", stopped.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await authService.resumeDelete(ownerId, person.user.id, {
     includeUnknown: false,
   });
@@ -395,30 +467,46 @@ it("signs out a session that slipped in while the account was turned off", async
   const person = await createPerson();
   await authService.turnOffUser(ownerId, person.user.id);
   // A sign-in that passed its check just before the turn-off committed.
-  const late = await db.session.create({
-    data: {
+  const late = await db
+    .insertInto("Session")
+    .values({
       userId: person.user.id,
       tokenHash: randomUUID(),
       expiresAt: new Date(Date.now() + 60_000),
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
   await authService.turnOnUser(ownerId, person.user.id);
 
   expect(
-    (await db.session.findUniqueOrThrow({ where: { id: late.id } })).revokedAt,
+    (
+      await db
+        .selectFrom("Session")
+        .selectAll()
+        .where("id", "=", late.id)
+        .executeTakeFirstOrThrow()
+    ).revokedAt,
   ).not.toBeNull();
   // Pressing Turn on again leaves a sign-in made since then alone.
-  const fresh = await db.session.create({
-    data: {
+  const fresh = await db
+    .insertInto("Session")
+    .values({
       userId: person.user.id,
       tokenHash: randomUUID(),
       expiresAt: new Date(Date.now() + 60_000),
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await authService.turnOnUser(ownerId, person.user.id);
   expect(
-    (await db.session.findUniqueOrThrow({ where: { id: fresh.id } })).revokedAt,
+    (
+      await db
+        .selectFrom("Session")
+        .selectAll()
+        .where("id", "=", fresh.id)
+        .executeTakeFirstOrThrow()
+    ).revokedAt,
   ).toBeNull();
 });
 
@@ -454,20 +542,27 @@ it("asks the owner to wait while an earlier delete attempt is still finishing", 
   const person = await createPerson();
   await turnOffAndDelete(person.user);
   // The attempt has written its stop but not yet been marked done.
-  await db.backgroundJob.updateMany({
-    where: { dedupeKey: accountDeleteDedupeKey(person.user.id) },
-    data: { status: "running", lockedAt: new Date() },
-  });
-  await db.user.update({
-    where: { id: person.user.id },
-    data: { deleteStopJson: { reason: "unknown_files", files: 1 } },
-  });
+  await db
+    .updateTable("BackgroundJob")
+    .set({ status: "running", lockedAt: new Date() })
+    .where("dedupeKey", "=", accountDeleteDedupeKey(person.user.id))
+    .execute();
+  await db
+    .updateTable("User")
+    .set({ deleteStopJson: toJson({ reason: "unknown_files", files: 1 }) })
+    .where("id", "=", person.user.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
 
   await expect(
     authService.resumeDelete(ownerId, person.user.id, { includeUnknown: true }),
   ).rejects.toMatchObject({ code: "DELETE_RUNNING" });
   expect(
-    await db.user.findUniqueOrThrow({ where: { id: person.user.id } }),
+    await db
+      .selectFrom("User")
+      .selectAll()
+      .where("id", "=", person.user.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ deleteStopJson: { reason: "unknown_files", files: 1 } });
 });
 
@@ -475,10 +570,11 @@ it("shows a delete whose job was cancelled as stopped", async () => {
   const person = await createPerson();
   await turnOffAndDelete(person.user);
   const setJob = (status: "cancelled" | "succeeded") =>
-    db.backgroundJob.updateMany({
-      where: { dedupeKey: accountDeleteDedupeKey(person.user.id) },
-      data: { status },
-    });
+    db
+      .updateTable("BackgroundJob")
+      .set({ status })
+      .where("dedupeKey", "=", accountDeleteDedupeKey(person.user.id))
+      .execute();
   const view = async () =>
     getAccountRemovalView(await authService.getUser(ownerId, person.user.id));
 
@@ -542,14 +638,18 @@ const stopDeleteOnChangedTrash = async () => {
       leaseOwner: `test:${randomUUID()}`,
       commitMetadata: async () => null,
     }).catch(() => undefined);
-    const { status } = await db.storageMutation.findUniqueOrThrow({
-      where: { id: mutation.id },
-    });
+    const { status } = await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", mutation.id)
+      .executeTakeFirstOrThrow();
     if (status === "recovery_required") break;
-    await db.storageMutation.update({
-      where: { id: mutation.id },
-      data: { leaseExpiresAt: new Date(0), nextAttemptAt: new Date(0) },
-    });
+    await db
+      .updateTable("StorageMutation")
+      .set({ leaseExpiresAt: new Date(0), nextAttemptAt: new Date(0) })
+      .where("id", "=", mutation.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
   }
   expect(await exists(planned[0]!.moved)).toBe(true);
   const inspect = async () =>
@@ -592,7 +692,11 @@ it("lets the owner undo a delete that stopped on a folder that changed", async (
 
   // Put back before it deleted anything, so the next attempt plans again.
   expect(
-    await db.storageMutation.findUniqueOrThrow({ where: { id: mutation.id } }),
+    await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", mutation.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ status: "aborted" });
   expect(await exists(`${roots[1]}/stray.bin`)).toBe(true);
   expect(

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { saveFileText } from "@staaash/db/file-text";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -10,39 +10,49 @@ import { createFilesService } from "@/server/files/service";
 import { createApp } from "@/server/http/core";
 import { mcpRoutes } from "@/server/http/routes/mcp";
 import { getStoragePath } from "@/server/storage";
+import { countRows } from "./count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const files = createFilesService();
 const app = createApp().route("/", mcpRoutes);
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 /** A drive with /Trips/plan.md and /Work/secret.txt. */
 const drive = async () => {
   const id = randomUUID();
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@mcp.test`,
       storageId: id,
       passwordHash: "test-only",
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: id, onboardingCompletedAt: new Date() })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   const actor = { actorUserId: id, actorRole: "member" as const };
   const { folders } = await files.ensureFolderPaths({
@@ -164,9 +174,12 @@ describe("MCP", () => {
   it("reads a PDF by its pages, waiting for the worker to read it first", async () => {
     const { id } = await drive();
     const token = await key(id);
-    const root = await db.folder.findFirstOrThrow({
-      where: { ownerUserId: id, isFilesRoot: true },
-    });
+    const root = await db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("ownerUserId", "=", id)
+      .where("isFilesRoot", "=", true)
+      .executeTakeFirstOrThrow();
     await files.uploadFiles({
       actorUserId: id,
       actorRole: "member",
@@ -181,9 +194,12 @@ describe("MCP", () => {
         },
       ],
     });
-    const pdf = await db.file.findFirstOrThrow({
-      where: { ownerUserId: id, originalName: "bill.pdf" },
-    });
+    const pdf = await db
+      .selectFrom("File")
+      .selectAll()
+      .where("ownerUserId", "=", id)
+      .where("originalName", "=", "bill.pdf")
+      .executeTakeFirstOrThrow();
 
     const started = Date.now();
     const reading = tool(token, "read_file", { path: "/bill.pdf" });
@@ -215,9 +231,12 @@ describe("MCP", () => {
   it("finds a folder key's recent files behind many newer ones elsewhere", async () => {
     const { id, trips, work } = await drive();
     const token = await key(id, { folderId: trips });
-    const plan = await db.file.findFirstOrThrow({
-      where: { ownerUserId: id, folderId: trips },
-    });
+    const plan = await db
+      .selectFrom("File")
+      .selectAll()
+      .where("ownerUserId", "=", id)
+      .where("folderId", "=", trips)
+      .executeTakeFirstOrThrow();
     const elsewhere = Array.from({ length: 520 }, (_, index) => ({
       id: randomUUID(),
       ownerUserId: id,
@@ -227,10 +246,11 @@ describe("MCP", () => {
       mimeType: "text/plain",
       sizeBytes: 1,
     }));
-    await db.file.createMany({ data: elsewhere });
+    await db.insertInto("File").values(elsewhere).execute();
     const now = Date.now();
-    await db.recentFile.createMany({
-      data: [
+    await db
+      .insertInto("RecentFile")
+      .values([
         {
           userId: id,
           fileId: plan.id,
@@ -241,8 +261,8 @@ describe("MCP", () => {
           fileId: file.id,
           lastInteractedAt: new Date(now - index * 1000),
         })),
-      ],
-    });
+      ])
+      .execute();
 
     const recent = json((await tool(token, "search")).text);
     expect(recent.results).toEqual([
@@ -253,46 +273,62 @@ describe("MCP", () => {
   it("leaves Locked out of recent items, even ones opened while it was open", async () => {
     const { id, trips } = await drive();
     const token = await key(id);
-    const filesRoot = await db.folder.findFirstOrThrow({
-      where: { ownerUserId: id, isFilesRoot: true },
-    });
-    const lockedRoot = await db.folder.create({
-      data: {
+    const filesRoot = await db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("ownerUserId", "=", id)
+      .where("isFilesRoot", "=", true)
+      .executeTakeFirstOrThrow();
+    const lockedRoot = await db
+      .insertInto("Folder")
+      .values({
         ownerUserId: id,
         name: ".staaash-locked",
         parentId: filesRoot.id,
         isLockedRoot: true,
-      },
-    });
-    const hidden = await db.folder.create({
-      data: { ownerUserId: id, name: "Hidden", parentId: lockedRoot.id },
-    });
-    const diary = await db.file.create({
-      data: {
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const hidden = await db
+      .insertInto("Folder")
+      .values({ ownerUserId: id, name: "Hidden", parentId: lockedRoot.id })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const diary = await db
+      .insertInto("File")
+      .values({
         ownerUserId: id,
         folderId: hidden.id,
         originalName: "diary.txt",
         storageKey: randomUUID(),
         mimeType: "text/plain",
         sizeBytes: 1,
-      },
-    });
-    const plan = await db.file.findFirstOrThrow({
-      where: { ownerUserId: id, folderId: trips },
-    });
-    await db.recentFile.createMany({
-      data: [
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const plan = await db
+      .selectFrom("File")
+      .selectAll()
+      .where("ownerUserId", "=", id)
+      .where("folderId", "=", trips)
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("RecentFile")
+      .values([
         { userId: id, fileId: plan.id, lastInteractedAt: new Date() },
         { userId: id, fileId: diary.id, lastInteractedAt: new Date() },
-      ],
-    });
-    await db.recentFolder.createMany({
-      data: [lockedRoot, hidden].map((folder) => ({
-        userId: id,
-        folderId: folder.id,
-        lastInteractedAt: new Date(),
-      })),
-    });
+      ])
+      .execute();
+    await db
+      .insertInto("RecentFolder")
+      .values(
+        [lockedRoot, hidden].map((folder) => ({
+          userId: id,
+          folderId: folder.id,
+          lastInteractedAt: new Date(),
+        })),
+      )
+      .execute();
 
     const recent = json((await tool(token, "search")).text);
     expect(recent.results).toEqual([
@@ -303,16 +339,19 @@ describe("MCP", () => {
   it("lists a big folder a page at a time", async () => {
     const { id, work } = await drive();
     const token = await key(id);
-    await db.file.createMany({
-      data: Array.from({ length: 201 }, (_, index) => ({
-        ownerUserId: id,
-        folderId: work,
-        originalName: `log-${String(index).padStart(3, "0")}.txt`,
-        storageKey: randomUUID(),
-        mimeType: "text/plain",
-        sizeBytes: 1,
-      })),
-    });
+    await db
+      .insertInto("File")
+      .values(
+        Array.from({ length: 201 }, (_, index) => ({
+          ownerUserId: id,
+          folderId: work,
+          originalName: `log-${String(index).padStart(3, "0")}.txt`,
+          storageKey: randomUUID(),
+          mimeType: "text/plain",
+          sizeBytes: 1,
+        })),
+      )
+      .execute();
     const first = json(
       (await tool(token, "list_folder", { path: "/Work" })).text,
     );
@@ -432,16 +471,20 @@ describe("MCP", () => {
     expect((await tool(token, "read_file", { path: "/plan.md" })).text).toBe(
       "Day 1: the hills",
     );
-    const plans = await db.file.findMany({
-      where: { ownerUserId: id, folderId: trips },
-      select: { id: true, originalName: true },
-    });
+    const plans = await db
+      .selectFrom("File")
+      .select(["id", "originalName"])
+      .where("ownerUserId", "=", id)
+      .where("folderId", "=", trips)
+      .execute();
     expect(plans).toEqual([
       expect.objectContaining({ originalName: "plan.md" }),
     ]);
-    await expect(
-      db.fileVersion.count({ where: { fileId: plans[0]!.id } }),
-    ).resolves.toBe(1);
+    expect(
+      await countRows(
+        db.selectFrom("FileVersion").where("fileId", "=", plans[0]!.id),
+      ),
+    ).toBe(1);
   });
 
   it("makes folders, moves, renames, and trashes inside the folder", async () => {
@@ -527,22 +570,29 @@ describe("MCP", () => {
     });
 
     // Once in Locked, the folder can't take a key and its name never shows.
-    const lockedRoot = await db.folder.create({
-      data: {
+    const lockedRoot = await db
+      .insertInto("Folder")
+      .values({
         ownerUserId: mine.id,
         parentId: (
-          await db.folder.findFirstOrThrow({
-            where: { ownerUserId: mine.id, isFilesRoot: true },
-          })
+          await db
+            .selectFrom("Folder")
+            .selectAll()
+            .where("ownerUserId", "=", mine.id)
+            .where("isFilesRoot", "=", true)
+            .executeTakeFirstOrThrow()
         ).id,
         name: ".staaash-locked",
         isLockedRoot: true,
-      },
-    });
-    await db.folder.update({
-      where: { id: mine.trips },
-      data: { parentId: lockedRoot.id },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await db
+      .updateTable("Folder")
+      .set({ parentId: lockedRoot.id })
+      .where("id", "=", mine.trips)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     await expect(make("ai", mine.trips)).rejects.toMatchObject({
       code: "KEY_FOLDER_INVALID",
     });

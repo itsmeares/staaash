@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, stat } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
+import { countRows } from "../count-rows.test-helper";
 
 // Runs once, after a request planned its paths and before the journal admits it.
 const beforeAdmission = vi.hoisted(() => ({
@@ -27,20 +28,22 @@ vi.mock("@/server/durable-storage-mutation", async (importOriginal) => {
   return { ...original, runDurableStorageMutation };
 });
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const exists = (storageKey: string) =>
@@ -53,17 +56,20 @@ const exists = (storageKey: string) =>
 const driveWithRenameBefore = async (kind: string) => {
   const id = randomUUID();
   const actor = { actorUserId: id, actorRole: "member" as const };
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@stale-parent.test`,
       storageId: id,
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   const outer = await service.createFolder({
     ...actor,
@@ -116,9 +122,11 @@ it(
     });
 
     await expect(exists(`files/${drive.id}/Outer`)).resolves.toBe(false);
-    await expect(
-      db.file.count({ where: { ownerUserId: drive.id } }),
-    ).resolves.toBe(0);
+    expect(
+      await countRows(
+        db.selectFrom("File").where("ownerUserId", "=", drive.id),
+      ),
+    ).toBe(0);
     await upload(drive, "doc.txt");
     await expect(exists(`files/${drive.id}/Moved/Inner/doc.txt`)).resolves.toBe(
       true,
@@ -158,9 +166,11 @@ const driveWithFile = async () => {
   const rename = beforeAdmission.run;
   beforeAdmission.run = null;
   await upload(drive, "doc.txt");
-  const file = await db.file.findFirstOrThrow({
-    where: { ownerUserId: drive.id },
-  });
+  const file = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("ownerUserId", "=", drive.id)
+    .executeTakeFirstOrThrow();
   const renameBefore = (kind: string) => {
     beforeAdmission.kind = kind;
     beforeAdmission.run = rename;
@@ -232,18 +242,26 @@ it(
 
     // A folder listed as an entity reads as busy until that mutation ends, so
     // uploads into one folder would block each other and the folder's own view.
-    await expect(
-      db.storageMutationEntity.count({
-        where: {
-          entityId: drive.innerId,
-          mutation: { kind: "upload_create" },
-        },
-      }),
-    ).resolves.toBe(0);
-    await expect(
-      db.file.count({
-        where: { ownerUserId: drive.id, folderId: drive.innerId },
-      }),
-    ).resolves.toBe(9);
+    expect(
+      await db
+        .selectFrom("StorageMutationEntity")
+        .innerJoin(
+          "StorageMutation",
+          "StorageMutation.id",
+          "StorageMutationEntity.mutationId",
+        )
+        .select("StorageMutation.id")
+        .where("StorageMutationEntity.entityId", "=", drive.innerId)
+        .where("StorageMutation.kind", "=", "upload_create")
+        .execute(),
+    ).toEqual([]);
+    expect(
+      await countRows(
+        db
+          .selectFrom("File")
+          .where("ownerUserId", "=", drive.id)
+          .where("folderId", "=", drive.innerId),
+      ),
+    ).toBe(9);
   },
 );

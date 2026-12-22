@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
-import { getPrisma, type Prisma } from "@staaash/db/client";
+import { getDb, type JsonValue, sql, toJson } from "@staaash/db/client";
 import { findStoredMediaDerivatives } from "@staaash/db/media-derivatives";
 import {
   calculateTreeManifestDigest,
@@ -34,6 +34,7 @@ import { createFilesService } from "./service";
 import { authService } from "../auth/service";
 import { SESSION_COOKIE_NAME } from "../auth/session";
 import { app } from "../http/app";
+import { countRows } from "../count-rows.test-helper";
 
 const faults = vi.hoisted(() => ({
   boundary: undefined as undefined | ((boundary: string) => Promise<void>),
@@ -55,20 +56,22 @@ vi.mock("@staaash/db/storage-mutation-executor", async (importOriginal) => {
   };
 });
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const storagePaths = () => {
@@ -84,18 +87,25 @@ const storagePaths = () => {
 
 const createOwner = async () => {
   const id = randomUUID();
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@large-folder.test`,
       storageId: id,
       passwordHash: "test-only",
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: id, onboardingCompletedAt: new Date() })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   return { id, root, actor: { actorUserId: id, actorRole: "member" as const } };
 };
@@ -111,16 +121,18 @@ const seedLargeFolder = async (
   filesPerSubfolder = FILES_PER_SUBFOLDER,
 ) => {
   const checksum = createHash("sha256").update(bytes).digest("hex");
-  const folder = await db.folder.create({
-    data: { ownerUserId, name: "Big", parentId: rootId },
-  });
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId, name: "Big", parentId: rootId })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const subfolders = Array.from({ length: SUBFOLDERS }, (_, index) => ({
     id: randomUUID(),
     ownerUserId,
     name: `part-${index}`,
     parentId: folder.id,
   }));
-  await db.folder.createMany({ data: subfolders });
+  await db.insertInto("Folder").values(subfolders).execute();
   const files = subfolders.flatMap((subfolder) =>
     Array.from({ length: filesPerSubfolder }, (_, index) => ({
       id: randomUUID(),
@@ -133,7 +145,7 @@ const seedLargeFolder = async (
       contentChecksum: checksum,
     })),
   );
-  await db.file.createMany({ data: files });
+  await db.insertInto("File").values(files).execute();
   for (const subfolder of subfolders) {
     await mkdir(getStoragePath(`files/${ownerUserId}/Big/${subfolder.name}`), {
       recursive: true,
@@ -156,16 +168,20 @@ const exists = (storageKey: string) =>
   );
 
 const changesOf = (mutationId: string) =>
-  db.storageChange.findMany({
-    where: { mutationId },
-    select: { kind: true, itemType: true, itemId: true },
-  });
+  db
+    .selectFrom("StorageChange")
+    .select(["kind", "itemType", "itemId"])
+    .where("mutationId", "=", mutationId)
+    .execute();
 
 const latestMutation = (ownerUserId: string, kind: string) =>
-  db.storageMutation.findFirstOrThrow({
-    where: { ownerUserId, kind },
-    orderBy: { createdAt: "desc" },
-  });
+  db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("ownerUserId", "=", ownerUserId)
+    .where("kind", "=", kind)
+    .orderBy("createdAt", "desc")
+    .executeTakeFirstOrThrow();
 
 it("trashes, restores, renames and deletes a folder of 1,531 items a chunk at a time", async () => {
   const { id, root, actor } = await createOwner();
@@ -180,20 +196,30 @@ it("trashes, restores, renames and deletes a folder of 1,531 items a chunk at a 
   expect(await changesOf(trash.id)).toEqual([
     { kind: "trashed", itemType: "folder", itemId: folder.id },
   ]);
-  const trashed = await db.file.findUniqueOrThrow({ where: { id: sample.id } });
+  const trashed = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", sample.id)
+    .executeTakeFirstOrThrow();
   expect(trashed.deletedAt).not.toBeNull();
   expect(await exists(sample.storageKey)).toBe(false);
   expect(await readFile(getStoragePath(trashed.storageKey))).toEqual(bytes);
   expect(
-    await db.$queryRaw<Array<{ count: bigint }>>`
+    (
+      await sql<{ count: bigint }>`
       SELECT count(*) FROM "StorageMutationEntity"
       WHERE "mutationId" = ${trash.id}
-        AND ("beforeJson" <> 'null'::jsonb OR "afterJson" <> 'null'::jsonb)`,
+        AND ("beforeJson" <> 'null'::jsonb OR "afterJson" <> 'null'::jsonb)`.execute(
+        db,
+      )
+    ).rows,
   ).toEqual([{ count: 0n }]);
   expect(
-    await db.storageMutationOperation.count({
-      where: { mutationId: trash.id },
-    }),
+    await countRows(
+      db
+        .selectFrom("StorageMutationOperation")
+        .where("mutationId", "=", trash.id),
+    ),
   ).toBe(0);
 
   await service.restoreFolder({ ...actor, folderId: folder.id });
@@ -203,7 +229,12 @@ it("trashes, restores, renames and deletes a folder of 1,531 items a chunk at a 
     { kind: "restored", itemType: "folder", itemId: folder.id },
   ]);
   expect(
-    await db.file.count({ where: { ownerUserId: id, deletedAt: null } }),
+    await countRows(
+      db
+        .selectFrom("File")
+        .where("ownerUserId", "=", id)
+        .where("deletedAt", "is", null),
+    ),
   ).toBe(files.length);
   expect(await readFile(getStoragePath(sample.storageKey))).toEqual(bytes);
 
@@ -215,13 +246,23 @@ it("trashes, restores, renames and deletes a folder of 1,531 items a chunk at a 
   ]);
   const renamedKey = sample.storageKey.replace("/Big/", "/Bigger/");
   expect(
-    (await db.file.findUniqueOrThrow({ where: { id: sample.id } })).storageKey,
+    (
+      await db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", sample.id)
+        .executeTakeFirstOrThrow()
+    ).storageKey,
   ).toBe(renamedKey);
   expect(await readFile(getStoragePath(renamedKey))).toEqual(bytes);
 
   await service.trashFolder({ ...actor, folderId: folder.id });
   const trashRoot = (
-    await db.trashEntry.findFirstOrThrow({ where: { rootEntityId: folder.id } })
+    await db
+      .selectFrom("TrashEntry")
+      .selectAll()
+      .where("rootEntityId", "=", folder.id)
+      .executeTakeFirstOrThrow()
   ).storageRootKey!;
   await service.clearTrash(actor);
   const purge = await latestMutation(id, "folder_purge");
@@ -229,8 +270,12 @@ it("trashes, restores, renames and deletes a folder of 1,531 items a chunk at a 
   expect(await changesOf(purge.id)).toEqual([
     { kind: "deleted", itemType: "folder", itemId: folder.id },
   ]);
-  expect(await db.file.count({ where: { ownerUserId: id } })).toBe(0);
-  expect(await db.folder.count({ where: { ownerUserId: id } })).toBe(1);
+  expect(
+    await countRows(db.selectFrom("File").where("ownerUserId", "=", id)),
+  ).toBe(0);
+  expect(
+    await countRows(db.selectFrom("Folder").where("ownerUserId", "=", id)),
+  ).toBe(1);
   expect(await exists(trashRoot)).toBe(false);
 }, 120_000);
 
@@ -253,7 +298,9 @@ it("empties a trashed folder of 1,531 items in the worker", async () => {
   expect(await changesOf(purge.id)).toEqual([
     { kind: "deleted", itemType: "folder", itemId: folder.id },
   ]);
-  expect(await db.file.count({ where: { ownerUserId: id } })).toBe(0);
+  expect(
+    await countRows(db.selectFrom("File").where("ownerUserId", "=", id)),
+  ).toBe(0);
 }, 120_000);
 
 // A rename journaled by hand, so the test can stop it between chunks.
@@ -350,9 +397,11 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
       },
     }),
   ).rejects.toBeInstanceOf(StorageMutationAbruptInterruptionError);
-  const stopped = await db.storageMutation.findUniqueOrThrow({
-    where: { id: mutation.id },
-  });
+  const stopped = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("id", "=", mutation.id)
+    .executeTakeFirstOrThrow();
   expect(stopped).toMatchObject({
     status: "running",
     metadataCommittedAt: null,
@@ -365,13 +414,21 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
       .metadataOperations,
   ).toHaveLength(1);
   expect(
-    await db.storageMutationOperation.count({
-      where: { mutationId: mutation.id },
-    }),
+    await countRows(
+      db
+        .selectFrom("StorageMutationOperation")
+        .where("mutationId", "=", mutation.id),
+    ),
   ).toBe(1530);
   // Half the rows already point at the new path; nobody can read them yet.
   expect(
-    (await db.file.findUniqueOrThrow({ where: { id: sample.id } })).storageKey,
+    (
+      await db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", sample.id)
+        .executeTakeFirstOrThrow()
+    ).storageKey,
   ).toBe(movedKey);
   await expect(
     assertStorageEntityReadable("file", sample.id),
@@ -390,9 +447,11 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
     expect(response.status).toBe(503);
     expect(response.headers.get("X-Storage-Mutation-Id")).toBe(mutation.id);
   }
-  const unrelated = await db.folder.create({
-    data: { ownerUserId: id, parentId: root.id, name: "Quiet" },
-  });
+  const unrelated = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, parentId: root.id, name: "Quiet" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   expect(
     (
       await app.request(`/api/sync/snapshot?folderId=${unrelated.id}`, {
@@ -414,10 +473,12 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
 
   // Out of attempts, a failed attempt would normally roll back and abort.
   // Here the bytes must stay where the committed rows point.
-  await db.storageMutation.update({
-    where: { id: mutation.id },
-    data: { leaseExpiresAt: new Date(0), attemptCount: 20 },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ leaseExpiresAt: new Date(0), attemptCount: 20 })
+    .where("id", "=", mutation.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const claimed = await claimStorageMutation({
     id: mutation.id,
     leaseOwner: "out-of-attempts",
@@ -437,30 +498,51 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
     }),
   ).rejects.toThrow("disk hiccup");
   expect(
-    await db.storageMutation.findUniqueOrThrow({ where: { id: mutation.id } }),
+    await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", mutation.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ status: "retrying" });
   expect(await readFile(getStoragePath(movedKey))).toEqual(bytes);
 
-  await db.storageMutation.update({
-    where: { id: mutation.id },
-    data: { nextAttemptAt: new Date(0) },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ nextAttemptAt: new Date(0) })
+    .where("id", "=", mutation.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await recoverStorageMutations({ storagePaths: storagePaths() });
   expect(
-    await db.storageMutation.findUniqueOrThrow({ where: { id: mutation.id } }),
+    await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", mutation.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ status: "succeeded", metadataOperationsApplied: 1530 });
   expect(
-    await db.storageMutationOperation.count({
-      where: { mutationId: mutation.id },
-    }),
+    await countRows(
+      db
+        .selectFrom("StorageMutationOperation")
+        .where("mutationId", "=", mutation.id),
+    ),
   ).toBe(0);
   expect(
-    await db.file.count({
-      where: { ownerUserId: id, storageKey: { startsWith: `${targetKey}/` } },
-    }),
+    await countRows(
+      db
+        .selectFrom("File")
+        .where("ownerUserId", "=", id)
+        .where("storageKey", "like", `${targetKey}/%`),
+    ),
   ).toBe(files.length);
   expect(
-    (await db.folder.findUniqueOrThrow({ where: { id: folder.id } })).name,
+    (
+      await db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("id", "=", folder.id)
+        .executeTakeFirstOrThrow()
+    ).name,
   ).toBe("Renamed");
   expect(
     (await app.request(`/api/sync/snapshot?folderId=${folder.id}`, { headers }))
@@ -493,9 +575,17 @@ it("leaves nothing behind when a chunked preparation is refused", async () => {
       entities,
     }),
   ).rejects.toBeInstanceOf(StorageMutationConflictError);
-  expect(await db.storageMutation.count({ where: { id: mutationId } })).toBe(0);
   expect(
-    await db.storageMutationResource.count({ where: { mutationId } }),
+    await countRows(
+      db.selectFrom("StorageMutation").where("id", "=", mutationId),
+    ),
+  ).toBe(0);
+  expect(
+    await countRows(
+      db
+        .selectFrom("StorageMutationResource")
+        .where("mutationId", "=", mutationId),
+    ),
   ).toBe(0);
   // The folder is free for the next change.
   await service.renameFolder({
@@ -508,28 +598,37 @@ it("leaves nothing behind when a chunked preparation is refused", async () => {
 
 it("discards a preparation whose request stopped, and frees its locks", async () => {
   const { id } = await createOwner();
-  const prepare = (mutationId: string, idempotencyKey: string, name = "Big") =>
-    db.storageMutation.create({
-      data: {
+  const prepare = async (
+    mutationId: string,
+    idempotencyKey: string,
+    name = "Big",
+  ) => {
+    await db
+      .insertInto("StorageMutation")
+      .values({
         id: mutationId,
         kind: "folder_trash",
         status: "preparing",
         ownerUserId: id,
         idempotencyKey,
         requestHash: "hash",
-        intentJson: { version: 1, metadataOperations: [] },
-        resources: {
-          create: {
-            resourceKey: `owner:${id}/files/${id}/${name}`,
-            fenceToken: 0,
-          },
-        },
-      },
-    });
+        intentJson: toJson({ version: 1, metadataOperations: [] }),
+      })
+      .execute();
+    await db
+      .insertInto("StorageMutationResource")
+      .values({
+        mutationId,
+        resourceKey: `owner:${id}/files/${id}/${name}`,
+        fenceToken: 0n,
+      })
+      .execute();
+    return { id: mutationId, idempotencyKey };
+  };
   const stale = await prepare(randomUUID(), randomUUID());
-  await db.$executeRaw`
+  await sql`
     UPDATE "StorageMutation" SET "updatedAt" = now() - interval '2 minutes'
-    WHERE id = ${stale.id}`;
+    WHERE id = ${stale.id}`.execute(db);
 
   // A retry of the same request starts over instead of waiting on it.
   const { mutation, replayed } = await prepareStorageMutation({
@@ -547,17 +646,29 @@ it("discards a preparation whose request stopped, and frees its locks", async ()
 
   const other = await prepare(randomUUID(), randomUUID(), "Other");
   const fresh = await prepare(randomUUID(), randomUUID(), "Fresh");
-  await db.$executeRaw`
+  await sql`
     UPDATE "StorageMutation" SET "updatedAt" = now() - interval '2 minutes'
-    WHERE id = ${other.id}`;
+    WHERE id = ${other.id}`.execute(db);
   expect(await discardStalePreparingStorageMutations()).toBeGreaterThanOrEqual(
     1,
   );
-  expect(await db.storageMutation.count({ where: { id: other.id } })).toBe(0);
   expect(
-    await db.storageMutationResource.count({ where: { mutationId: other.id } }),
+    await countRows(
+      db.selectFrom("StorageMutation").where("id", "=", other.id),
+    ),
   ).toBe(0);
-  expect(await db.storageMutation.count({ where: { id: fresh.id } })).toBe(1);
+  expect(
+    await countRows(
+      db
+        .selectFrom("StorageMutationResource")
+        .where("mutationId", "=", other.id),
+    ),
+  ).toBe(0);
+  expect(
+    await countRows(
+      db.selectFrom("StorageMutation").where("id", "=", fresh.id),
+    ),
+  ).toBe(1);
 });
 
 const settled = async (operationId: string, ownerUserId: string) => {
@@ -591,7 +702,11 @@ it("runs a large folder change in the background and reports how far it got", as
   expect(started.totalCount).toBe(totalCount);
   expect(["queued", "running", "succeeded"]).toContain(started.status);
   expect(
-    await db.storageMutation.findUniqueOrThrow({ where: { id: operationId } }),
+    await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", operationId)
+      .executeTakeFirstOrThrow(),
   ).not.toMatchObject({ status: "preparing" });
   // A retry of the request follows the change already under way.
   const retried = await startFolderOperation({
@@ -613,10 +728,20 @@ it("runs a large folder change in the background and reports how far it got", as
     response: { folder: { id: folder.id } },
   });
   expect(
-    await db.storageMutation.findUniqueOrThrow({ where: { id: operationId } }),
+    await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", operationId)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ kind: "folder_trash", status: "succeeded" });
   expect(
-    (await db.folder.findUniqueOrThrow({ where: { id: folder.id } })).deletedAt,
+    (
+      await db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("id", "=", folder.id)
+        .executeTakeFirstOrThrow()
+    ).deletedAt,
   ).not.toBeNull();
   // Another account cannot see it.
   expect(await readFolderOperation(operationId, randomUUID())).toBeNull();
@@ -625,9 +750,10 @@ it("runs a large folder change in the background and reports how far it got", as
 it("refuses an invalid change before accepting it in the background", async () => {
   const { id, root, actor } = await createOwner();
   const { folder } = await seedLargeFolder(id, root.id);
-  await db.folder.create({
-    data: { ownerUserId: id, name: "Taken", parentId: root.id },
-  });
+  await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Taken", parentId: root.id })
+    .execute();
   await expect(
     startFolderOperation({
       ownerUserId: id,
@@ -640,11 +766,19 @@ it("refuses an invalid change before accepting it in the background", async () =
         }),
     }),
   ).rejects.toMatchObject({ status: 409 });
-  expect(await db.storageMutation.count({ where: { ownerUserId: id } })).toBe(
-    0,
-  );
   expect(
-    (await db.folder.findUniqueOrThrow({ where: { id: folder.id } })).name,
+    await countRows(
+      db.selectFrom("StorageMutation").where("ownerUserId", "=", id),
+    ),
+  ).toBe(0);
+  expect(
+    (
+      await db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("id", "=", folder.id)
+        .executeTakeFirstOrThrow()
+    ).name,
   ).toBe("Big");
 }, 120_000);
 
@@ -667,15 +801,19 @@ it("keeps an accepted operation after the web request stops before execution", a
   void started.then(() => {
     accepted = true;
   });
-  await db.storageMutation.count({ where: { ownerUserId: id } });
+  await countRows(
+    db.selectFrom("StorageMutation").where("ownerUserId", "=", id),
+  );
   expect(accepted).toBe(false);
   finishPlanning();
   const operation = await started;
   expect(operation.status).toBe("queued");
   expect(
-    await db.storageMutation.findUniqueOrThrow({
-      where: { id: operation.operationId },
-    }),
+    await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", operation.operationId)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ status: "prepared" });
   vi.resetModules();
   const fresh = await import("./folder-operation");
@@ -683,15 +821,21 @@ it("keeps an accepted operation after the web request stops before execution", a
     await fresh.readFolderOperation(operation.operationId, id),
   ).toMatchObject({ status: "queued" });
   // The worker takes over once the request had its time to run the change.
-  await db.storageMutation.update({
-    where: { id: operation.operationId },
-    data: { updatedAt: new Date(Date.now() - 60_000) },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ updatedAt: new Date(Date.now() - 60_000) })
+    .where("id", "=", operation.operationId)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await recoverStorageMutations({ storagePaths: storagePaths() });
   expect(
     await fresh.readFolderOperation(operation.operationId, id),
   ).toMatchObject({ status: "succeeded" });
-  const file = await db.file.findFirstOrThrow({ where: { ownerUserId: id } });
+  const file = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("ownerUserId", "=", id)
+    .executeTakeFirstOrThrow();
   expect(await readFile(getStoragePath(file.storageKey))).toEqual(bytes);
 }, 120_000);
 
@@ -750,11 +894,17 @@ it("checks the full request when a background rename or move is retried", async 
   });
   await settled(move.operationId, id);
   expect(
-    await db.folder.findUniqueOrThrow({ where: { id: folder.id } }),
+    await db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("id", "=", folder.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ name: "First", parentId: destinations[0]!.id });
-  const saved = await db.file.findUniqueOrThrow({
-    where: { id: files[0]!.id },
-  });
+  const saved = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", files[0]!.id)
+    .executeTakeFirstOrThrow();
   expect(await readFile(getStoragePath(saved.storageKey))).toEqual(bytes);
 }, 120_000);
 
@@ -767,13 +917,20 @@ it("refuses sync snapshots of subfolders already deleted by a commit chunk", asy
   faults.boundary = async (boundary) => {
     if (boundary !== "metadata_chunk_applied") return;
     checked = true;
-    const child = await db.folder.findUniqueOrThrow({
-      where: { id: subfolders[0]!.id },
-    });
+    const child = await db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("id", "=", subfolders[0]!.id)
+      .executeTakeFirstOrThrow();
     expect(child.deletedAt).not.toBeNull();
     expect(
-      (await db.folder.findUniqueOrThrow({ where: { id: folder.id } }))
-        .deletedAt,
+      (
+        await db
+          .selectFrom("Folder")
+          .selectAll()
+          .where("id", "=", folder.id)
+          .executeTakeFirstOrThrow()
+      ).deletedAt,
     ).toBeNull();
     for (const folderId of [root.id, folder.id, child.id]) {
       const response = await app.request(
@@ -796,10 +953,12 @@ it("refuses sync snapshots of subfolders already deleted by a commit chunk", asy
     faults.boundary = undefined;
   }
   const mutation = await latestMutation(id, "folder_trash");
-  await db.storageMutation.update({
-    where: { id: mutation.id },
-    data: { leaseExpiresAt: new Date(0) },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ leaseExpiresAt: new Date(0) })
+    .where("id", "=", mutation.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await recoverStorageMutations({ storagePaths: storagePaths() });
   expect((await latestMutation(id, "folder_trash")).status).toBe("succeeded");
   expect(
@@ -871,10 +1030,22 @@ it("counts active members and restore membership without separate trash entries"
   expect(await countFolderTreeItems(id, parent.id)).toBe(2);
   expect((await request("restore")).status).toBe(200);
   expect(
-    (await db.folder.findUniqueOrThrow({ where: { id: folder.id } })).deletedAt,
+    (
+      await db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("id", "=", folder.id)
+        .executeTakeFirstOrThrow()
+    ).deletedAt,
   ).not.toBeNull();
   expect(
-    (await db.file.findUniqueOrThrow({ where: { id: separateId } })).deletedAt,
+    (
+      await db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", separateId)
+        .executeTakeFirstOrThrow()
+    ).deletedAt,
   ).not.toBeNull();
 }, 120_000);
 
@@ -916,10 +1087,12 @@ it("keeps a partial restore asynchronous when the accepted request is retried", 
   } finally {
     faults.boundary = undefined;
   }
-  await db.storageMutation.update({
-    where: { id: operationId! },
-    data: { leaseExpiresAt: new Date(0) },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ leaseExpiresAt: new Date(0) })
+    .where("id", "=", operationId!)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await recoverStorageMutations({ storagePaths: storagePaths() });
   expect(await readFolderOperation(operationId!, id)).toMatchObject({
     status: "succeeded",
@@ -973,12 +1146,19 @@ it("finishes a large change while another connection holds its row for a moment"
     await holder.end();
   }
   expect(
-    await db.storageMutation.findUniqueOrThrow({ where: { id: mutation.id } }),
+    await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", mutation.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ status: "succeeded" });
   expect(
-    await db.file.count({
-      where: { ownerUserId: id, storageKey: { startsWith: `${targetKey}/` } },
-    }),
+    await countRows(
+      db
+        .selectFrom("File")
+        .where("ownerUserId", "=", id)
+        .where("storageKey", "like", `${targetKey}/%`),
+    ),
   ).toBe(files.length);
 }, 120_000);
 
@@ -1011,42 +1191,53 @@ it("moves a change stopped by v2.0.0 into operation rows, and it resumes at the 
   ).rejects.toBeInstanceOf(StorageMutationAbruptInterruptionError);
 
   // Put the change back the way v2.0.0 stored it: one list and its range.
-  const stopped = await db.storageMutation.findUniqueOrThrow({
-    where: { id: mutation.id },
-    include: { operations: { orderBy: { ordinal: "asc" } } },
-  });
+  const stopped = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("id", "=", mutation.id)
+    .executeTakeFirstOrThrow();
+  const stoppedOperations = await db
+    .selectFrom("StorageMutationOperation")
+    .selectAll()
+    .where("mutationId", "=", mutation.id)
+    .orderBy("ordinal")
+    .execute();
   expect(stopped.metadataOperationsApplied).toBe(
     2 * STORAGE_MUTATION_CHUNK_SIZE,
   );
   const { bulkOperationCount, metadataOperations, ...intent } =
     stopped.intentJson as {
       bulkOperationCount: number;
-      metadataOperations: Prisma.InputJsonValue[];
+      metadataOperations: JsonValue[];
     };
-  await db.storageMutation.update({
-    where: { id: mutation.id },
-    data: {
-      intentJson: {
+  await db
+    .updateTable("StorageMutation")
+    .set({
+      intentJson: toJson({
         ...intent,
         metadataOperations: [
-          ...stopped.operations.map(
-            (row) => row.operation as Prisma.InputJsonValue,
-          ),
+          ...stoppedOperations.map((row) => row.operation as JsonValue),
           ...metadataOperations,
         ],
         bulkOperationsEnd: bulkOperationCount,
-      },
-    },
-  });
+      }),
+    })
+    .where("id", "=", mutation.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   // A small plan never used its range, a broken one must stay broken, and a
   // finished one is never read again.
-  const legacy = (
-    intentJson: Prisma.InputJsonValue,
-    status = "recovery_required",
-  ) =>
-    db.storageMutation.create({
-      data: { kind: "folder_rename", status, ownerUserId: id, intentJson },
-    });
+  const legacy = (intentJson: JsonValue, status = "recovery_required") =>
+    db
+      .insertInto("StorageMutation")
+      .values({
+        kind: "folder_rename",
+        status,
+        ownerUserId: id,
+        intentJson: toJson(intentJson),
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const small = await legacy({
     version: 1,
     metadataOperations: [{ action: "delete_trash_entry", entityId: "a" }],
@@ -1076,9 +1267,11 @@ it("moves a change stopped by v2.0.0 into operation rows, and it resumes at the 
   const migration = await readFile(operationRowsMigration, "utf8");
   await runSql(`DROP TABLE "StorageMutationOperation";\n${migration}`);
 
-  const migrated = await db.storageMutation.findUniqueOrThrow({
-    where: { id: mutation.id },
-  });
+  const migrated = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("id", "=", mutation.id)
+    .executeTakeFirstOrThrow();
   expect(migrated.intentJson).toMatchObject({
     bulkOperationCount: 2130,
     metadataOperations: metadataOperations,
@@ -1086,82 +1279,121 @@ it("moves a change stopped by v2.0.0 into operation rows, and it resumes at the 
   expect(migrated.intentJson).not.toHaveProperty("bulkOperationsEnd");
   expect(
     (
-      await db.storageMutationOperation.findMany({
-        where: { mutationId: mutation.id },
-        orderBy: { ordinal: "asc" },
-      })
+      await db
+        .selectFrom("StorageMutationOperation")
+        .selectAll()
+        .where("mutationId", "=", mutation.id)
+        .orderBy("ordinal")
+        .execute()
     ).map((row) => row.operation),
-  ).toEqual(stopped.operations.map((row) => row.operation));
+  ).toEqual(stoppedOperations.map((row) => row.operation));
   expect(
-    (await db.storageMutation.findUniqueOrThrow({ where: { id: small.id } }))
-      .intentJson,
+    (
+      await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("id", "=", small.id)
+        .executeTakeFirstOrThrow()
+    ).intentJson,
   ).toEqual({
     version: 1,
     metadataOperations: [{ action: "delete_trash_entry", entityId: "a" }],
   });
   expect(
-    (await db.storageMutation.findUniqueOrThrow({ where: { id: broken.id } }))
-      .intentJson,
+    (
+      await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("id", "=", broken.id)
+        .executeTakeFirstOrThrow()
+    ).intentJson,
   ).toMatchObject({ bulkOperationsEnd: "later" });
   expect(
-    (await db.storageMutation.findUniqueOrThrow({ where: { id: notAList.id } }))
-      .intentJson,
+    (
+      await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("id", "=", notAList.id)
+        .executeTakeFirstOrThrow()
+    ).intentJson,
   ).toEqual({ version: 1, metadataOperations: {}, bulkOperationsEnd: 1 });
   expect(
-    (await db.storageMutation.findUniqueOrThrow({ where: { id: finished.id } }))
-      .intentJson,
+    (
+      await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("id", "=", finished.id)
+        .executeTakeFirstOrThrow()
+    ).intentJson,
   ).toEqual(finishedIntent);
   const others = [small.id, broken.id, notAList.id, finished.id];
   expect(
-    await db.storageMutationOperation.count({
-      where: { mutationId: { in: others } },
-    }),
+    await countRows(
+      db
+        .selectFrom("StorageMutationOperation")
+        .where("mutationId", "in", others),
+    ),
   ).toBe(0);
-  await db.storageMutation.deleteMany({ where: { id: { in: others } } });
+  await db.deleteFrom("StorageMutation").where("id", "in", others).execute();
 
   // A chunk applied twice would fail its revision check and stop for review.
-  await db.storageMutation.update({
-    where: { id: mutation.id },
-    data: { leaseExpiresAt: new Date(0) },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ leaseExpiresAt: new Date(0) })
+    .where("id", "=", mutation.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await recoverStorageMutations({ storagePaths: storagePaths() });
   expect(
-    await db.storageMutation.findUniqueOrThrow({ where: { id: mutation.id } }),
+    await db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("id", "=", mutation.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ status: "succeeded", metadataOperationsApplied: 2130 });
   expect(
-    await db.file.count({
-      where: { ownerUserId: id, storageKey: { startsWith: `${targetKey}/` } },
-    }),
+    await countRows(
+      db
+        .selectFrom("File")
+        .where("ownerUserId", "=", id)
+        .where("storageKey", "like", `${targetKey}/%`),
+    ),
   ).toBe(files.length);
   expect(
-    await db.storageMutationOperation.count({
-      where: { mutationId: mutation.id },
-    }),
+    await countRows(
+      db
+        .selectFrom("StorageMutationOperation")
+        .where("mutationId", "=", mutation.id),
+    ),
   ).toBe(0);
 }, 120_000);
 
 it("finds stored previews among more files than PostgreSQL takes as separate values", async () => {
   const { id, root } = await createOwner();
-  const file = await db.file.create({
-    data: {
+  const file = await db
+    .insertInto("File")
+    .values({
       ownerUserId: id,
       folderId: root.id,
       originalName: "photo.jpg",
       storageKey: `files/${id}/photo.jpg`,
       mimeType: "image/jpeg",
       sizeBytes: 3,
-    },
-  });
-  const derivative = await db.mediaDerivative.create({
-    data: {
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const derivative = await db
+    .insertInto("MediaDerivative")
+    .values({
       fileId: file.id,
       kind: "thumbnail",
       profile: "thumb-480",
       status: "ready",
       storageKey: `derivatives/${file.id}.webp`,
       sizeBytes: 2,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const ids = Array.from({ length: 40_000 }, () => randomUUID());
   expect(await findStoredMediaDerivatives([...ids, file.id])).toEqual([
     {

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
 
 import { SESSION_COOKIE_NAME } from "./auth/session";
@@ -9,41 +9,52 @@ import { authService } from "./auth/service";
 import { app } from "./http/app";
 import { getStoragePath } from "./storage";
 
-const db = getPrisma();
+const db = getDb();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 /** A person with a browser, a desktop app, and notes.txt in Files. */
 const drive = async () => {
   const id = randomUUID();
-  const user = await db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@open.test`,
       storageId: id,
       passwordHash: "test-only",
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: id, onboardingCompletedAt: new Date() })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   const bytes = Buffer.from("notes");
   await writeFile(getStoragePath(`files/${id}/notes.txt`), bytes);
-  const file = await db.file.create({
-    data: {
+  const file = await db
+    .insertInto("File")
+    .values({
       ownerUserId: id,
       folderId: root.id,
       originalName: "notes.txt",
@@ -51,8 +62,9 @@ const drive = async () => {
       mimeType: "text/plain",
       sizeBytes: bytes.length,
       contentChecksum: createHash("sha256").update(bytes).digest("hex"),
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const browser = (await authService.createSession(id, {})).sessionToken;
   const device = (await authService.createSession(id, { deviceName: "Laptop" }))
     .sessionToken;
@@ -127,13 +139,18 @@ it("never opens a file in Locked on the desktop", async () => {
   expect(
     (await me.fromBrowser("/api/locked/pin", { pin: "482913" })).status,
   ).toBe(200);
-  const lockedRoot = await db.folder.findFirstOrThrow({
-    where: { ownerUserId: me.user.id, isLockedRoot: true },
-  });
-  await db.file.update({
-    where: { id: me.file.id },
-    data: { folderId: lockedRoot.id },
-  });
+  const lockedRoot = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("ownerUserId", "=", me.user.id)
+    .where("isLockedRoot", "=", true)
+    .executeTakeFirstOrThrow();
+  await db
+    .updateTable("File")
+    .set({ folderId: lockedRoot.id })
+    .where("id", "=", me.file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
 
   // Locked is open in this browser, and the ticket still says no.
   // Open or closed, the answer is the same and asks for no PIN.

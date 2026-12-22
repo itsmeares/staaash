@@ -92,7 +92,7 @@ export type SharingRepository = {
   deleteShare(shareId: string): Promise<void>;
 };
 
-const createPrismaSharingRepository = (): SharingRepository => {
+const createSharingRepository = (): SharingRepository => {
   return {
     async findShareById(shareId) {
       const shareLink = await getDb()
@@ -230,4 +230,4 @@ const createPrismaSharingRepository = (): SharingRepository => {
   };
 };
 
-export const prismaSharingRepository = createPrismaSharingRepository();
+export const sharingRepository = createSharingRepository();

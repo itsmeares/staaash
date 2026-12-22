@@ -111,7 +111,7 @@ export const createRetrievalService = ({
   now = () => new Date(),
 }: CreateRetrievalServiceOptions = {}) => {
   const resolveRepo = async (): Promise<RetrievalRepository> =>
-    repo ?? (await import("./repository")).prismaRetrievalRepository;
+    repo ?? (await import("./repository")).retrievalRepository;
 
   return {
     async setFileFavorite({

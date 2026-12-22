@@ -1,6 +1,6 @@
 import { privateViewerFiles } from "@/lib/private-viewer";
 import { getListWindow, type ListQuery } from "@/server/list-window";
-import { prismaFilesRepository } from "./repository";
+import { filesRepository } from "./repository";
 
 export async function getViewerWindow(
   {
@@ -27,7 +27,7 @@ export async function getViewerWindow(
       limit: 30,
     },
   });
-  const files = await prismaFilesRepository.listFilesByIds(
+  const files = await filesRepository.listFilesByIds(
     userId,
     page.items.map((item) => item.id),
   );

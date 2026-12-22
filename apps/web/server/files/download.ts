@@ -3,7 +3,7 @@ import { open } from "node:fs/promises";
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { createRangeResponseFromHandle } from "@/server/downloads/range-response";
 import { FilesError } from "@/server/files/errors";
-import { prismaFilesRepository } from "@/server/files/repository";
+import { filesRepository } from "@/server/files/repository";
 import { keepLockedOutOfCache } from "@/server/files/viewer";
 import { actorOf, type Session } from "@/server/http/core";
 import { recordFileAccessBestEffort } from "@/server/retrieval/recent-tracking";
@@ -32,7 +32,7 @@ export const downloadPrivateFile = async ({
   session: Session;
   fileId: string;
 }) => {
-  const file = await prismaFilesRepository.findFileById(fileId);
+  const file = await filesRepository.findFileById(fileId);
 
   if (!file || file.deletedAt) {
     throw new FilesError("FILE_NOT_FOUND");
@@ -58,7 +58,7 @@ export const downloadPrivateFile = async ({
     fileHandle = await open(storagePath, "r");
   } catch (openError) {
     if (isMissingStorageObject(openError)) {
-      await prismaFilesRepository.markFileStorageMissing(file.id);
+      await filesRepository.markFileStorageMissing(file.id);
     }
 
     if (isFileUnreadable(openError)) {

@@ -1,34 +1,45 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, toJson } from "@staaash/db/client";
 import { dismissBackgroundJob, retryBackgroundJob } from "@staaash/db/jobs";
+import { countRows } from "../count-rows.test-helper";
 
 it("dismisses once under concurrent requests and preserves the job in history", async () => {
-  const db = getPrisma();
+  const db = getDb();
   const id = randomUUID();
-  await db.backgroundJob.create({
-    data: {
+  await db
+    .insertInto("BackgroundJob")
+    .values({
       id,
       kind: "media.derivative.generate",
       status: "dead",
-      payloadJson: {},
+      payloadJson: toJson({}),
       lastError: "Original failure",
-    },
-  });
+    })
+    .execute();
   const results = await Promise.all(
     Array.from({ length: 4 }, () =>
       dismissBackgroundJob({ jobId: id, actorUserId: "test-owner" }),
     ),
   );
   expect(results.filter((result) => result.actionApplied)).toHaveLength(1);
-  expect(await db.backgroundJob.findUnique({ where: { id } })).toMatchObject({
+  expect(
+    await db
+      .selectFrom("BackgroundJob")
+      .selectAll()
+      .where("id", "=", id)
+      .executeTakeFirst(),
+  ).toMatchObject({
     status: "cancelled",
     lastError: "Original failure",
   });
   expect(
-    await db.backgroundJobEvent.count({
-      where: { jobId: id, type: "dismissed" },
-    }),
+    await countRows(
+      db
+        .selectFrom("BackgroundJobEvent")
+        .where("jobId", "=", id)
+        .where("type", "=", "dismissed"),
+    ),
   ).toBe(1);
   expect(
     await retryBackgroundJob({

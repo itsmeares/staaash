@@ -1,43 +1,54 @@
 import { getRetrievalPage } from "./page";
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
-import { prismaFilesRepository } from "@/server/files/repository";
+import { getDb, toJson } from "@staaash/db/client";
+import { filesRepository } from "@/server/files/repository";
 import { createSharingService } from "@/server/sharing/service";
 
 it("keeps sparse retrieval and owned-share results complete without loading unrelated metadata", async () => {
-  const db = getPrisma();
+  const db = getDb();
   const date = new Date("2026-01-01T00:00:00Z");
   const user = () =>
-    db.user.create({
-      data: {
+    db
+      .insertInto("User")
+      .values({
         email: `${randomUUID()}@lookup.test`,
         storageId: randomUUID(),
         passwordHash: "test-only",
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const owner = await user();
   const other = await user();
-  const root = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Files", isFilesRoot: true },
-  });
-  const parent = await db.folder.create({
-    data: { ownerUserId: owner.id, parentId: root.id, name: "Projects" },
-  });
-  const deep = await db.folder.create({
-    data: { ownerUserId: owner.id, parentId: parent.id, name: "Deep" },
-  });
-  const removed = await db.folder.create({
-    data: {
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const parent = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, parentId: root.id, name: "Projects" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const deep = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, parentId: parent.id, name: "Deep" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const removed = await db
+    .insertInto("Folder")
+    .values({
       ownerUserId: owner.id,
       parentId: root.id,
       name: "Trash",
       deletedAt: date,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const file = (name: string, extra = {}) =>
-    db.file.create({
-      data: {
+    db
+      .insertInto("File")
+      .values({
         ownerUserId: owner.id,
         folderId: deep.id,
         originalName: name,
@@ -47,8 +58,9 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
         createdAt: date,
         updatedAt: date,
         ...extra,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const alpha = await file("Álpha.txt");
   const beta = await file("beta.txt");
   const missing = await file("missing.txt", { storageStatus: "missing" });
@@ -59,30 +71,35 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
   });
   await file("unrelated.txt");
   for (const item of [alpha, beta, missing, deleted, foreign, underDeleted]) {
-    await db.favoriteFile.create({
-      data: {
+    await db
+      .insertInto("FavoriteFile")
+      .values({
         userId: owner.id,
         fileId: item.id,
         createdAt: date,
         quickAccessPinnedAt: item.id === beta.id ? date : null,
-      },
-    });
-    await db.recentFile.create({
-      data: { userId: owner.id, fileId: item.id, lastInteractedAt: date },
-    });
+      })
+      .execute();
+    await db
+      .insertInto("RecentFile")
+      .values({ userId: owner.id, fileId: item.id, lastInteractedAt: date })
+      .execute();
   }
   for (const item of [root, deep, removed]) {
-    await db.favoriteFolder.create({
-      data: { userId: owner.id, folderId: item.id, createdAt: date },
-    });
-    await db.recentFolder.create({
-      data: { userId: owner.id, folderId: item.id, lastInteractedAt: date },
-    });
+    await db
+      .insertInto("FavoriteFolder")
+      .values({ userId: owner.id, folderId: item.id, createdAt: date })
+      .execute();
+    await db
+      .insertInto("RecentFolder")
+      .values({ userId: owner.id, folderId: item.id, lastInteractedAt: date })
+      .execute();
   }
   const shares = await Promise.all(
     [alpha, missing, deleted, foreign].map((item) =>
-      db.shareLink.create({
-        data: {
+      db
+        .insertInto("ShareLink")
+        .values({
           createdByUserId: owner.id,
           targetType: "file",
           fileId: item.id,
@@ -91,25 +108,28 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
           expiresAt: new Date("2027-01-01"),
           createdAt: date,
           updatedAt: date,
-        },
-      }),
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     ),
   );
-  const folderShare = await db.shareLink.create({
-    data: {
+  const folderShare = await db
+    .insertInto("ShareLink")
+    .values({
       createdByUserId: owner.id,
       targetType: "folder",
       folderId: deep.id,
       tokenLookupKey: randomUUID(),
       tokenHash: randomUUID(),
       expiresAt: new Date("2027-01-01"),
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const fileReads = vi
-    .spyOn(prismaFilesRepository, "listFilesByOwner")
+    .spyOn(filesRepository, "listFilesByOwner")
     .mockRejectedValue(new Error("Unrelated owner files"));
   const folderReads = vi
-    .spyOn(prismaFilesRepository, "listFoldersByOwner")
+    .spyOn(filesRepository, "listFoldersByOwner")
     .mockRejectedValue(new Error("Unrelated owner folders"));
   try {
     const favorites = (await getRetrievalPage(owner.id, "favorites")).items;
@@ -171,7 +191,7 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
     );
     expect(
       (
-        await prismaFilesRepository.listFilesByIds(owner.id, [
+        await filesRepository.listFilesByIds(owner.id, [
           ...unrelatedIds,
           foreign.id,
           alpha.id,
@@ -191,53 +211,72 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
       "Unavailable file",
     );
     expect(Object.keys(largeLookup.sharesByFolderId)).toEqual([deep.id]);
-    const mutation = await db.storageMutation.create({
-      data: {
+    const mutation = await db
+      .insertInto("StorageMutation")
+      .values({
         ownerUserId: owner.id,
         kind: "move",
         status: "recovery_required",
-        intentJson: {},
-        entities: {
-          create: {
-            entityType: "file",
-            entityId: alpha.id,
-            preRevision: 0,
-            postRevision: 1,
-          },
-        },
-      },
-    });
+        intentJson: toJson({}),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("StorageMutationEntity")
+      .values({
+        mutationId: mutation.id,
+        entityType: "file",
+        entityId: alpha.id,
+        preRevision: 0,
+        postRevision: 1,
+      })
+      .execute();
     expect(
       (await getRetrievalPage(owner.id, "recent")).items.find(
         (item) => item.id === alpha.id,
       )?.storageMutation?.id,
     ).toBe(mutation.id);
-    await db.storageMutation.update({
-      where: { id: mutation.id },
-      data: { status: "aborted" },
-    });
-    await db.folder.update({
-      where: { id: deep.id },
-      data: { name: "Renamed" },
-    });
+    await db
+      .updateTable("StorageMutation")
+      .set({ status: "aborted" })
+      .where("id", "=", mutation.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .updateTable("Folder")
+      .set({ name: "Renamed" })
+      .where("id", "=", deep.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     expect(
       (await getRetrievalPage(owner.id, "favorites")).items.find(
         (item) => item.id === alpha.id,
       )?.pathLabel,
     ).toBe("Files / Projects / Renamed / Álpha.txt");
-    await db.file.update({
-      where: { id: alpha.id },
-      data: { folderId: root.id },
-    });
+    await db
+      .updateTable("File")
+      .set({ folderId: root.id })
+      .where("id", "=", alpha.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     expect(
       (await sharing.listOwnedShares(actor)).active.find(
         (share) => share.fileId === alpha.id,
       )?.target.pathLabel,
     ).toBe("Files / Álpha.txt");
-    await db.favoriteFile.deleteMany({ where: { userId: owner.id } });
-    await db.favoriteFolder.deleteMany({ where: { userId: owner.id } });
-    await db.recentFile.deleteMany({ where: { userId: owner.id } });
-    await db.recentFolder.deleteMany({ where: { userId: owner.id } });
+    await db
+      .deleteFrom("FavoriteFile")
+      .where("userId", "=", owner.id)
+      .execute();
+    await db
+      .deleteFrom("FavoriteFolder")
+      .where("userId", "=", owner.id)
+      .execute();
+    await db.deleteFrom("RecentFile").where("userId", "=", owner.id).execute();
+    await db
+      .deleteFrom("RecentFolder")
+      .where("userId", "=", owner.id)
+      .execute();
     expect((await getRetrievalPage(owner.id, "favorites")).items).toEqual([]);
     expect((await getRetrievalPage(owner.id, "recent")).items).toEqual([]);
     expect(fileReads).not.toHaveBeenCalled();

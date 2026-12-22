@@ -1,43 +1,50 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS } from "@staaash/db/storage-mutation-executor";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
-import { prismaFilesRepository } from "./repository";
+import { filesRepository } from "./repository";
 import { createFilesService } from "./service";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { getStoragePath, getStorageRoot } from "../storage";
+import { countRows } from "../count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const createOwner = async () => {
   const id = randomUUID();
-  const user = await db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@folders.test`,
       storageId: id,
       passwordHash: "test-only",
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   return {
     user,
@@ -48,19 +55,21 @@ const createOwner = async () => {
 
 it("keeps every byte and separate trash entry through scoped folder changes in a large library", async () => {
   const { user, root, actor } = await createOwner();
-  const unrelated = await db.folder.create({
-    data: { ownerUserId: user.id, name: "Unrelated", parentId: root.id },
-  });
-  await db.$executeRaw`
+  const unrelated = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Unrelated", parentId: root.id })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await sql`
     INSERT INTO "File" (id, "ownerUserId", "folderId", "originalName", "storageKey", "mimeType", "sizeBytes", "updatedAt")
     SELECT ${user.id} || '-' || n, ${user.id}, ${unrelated.id}, n || '.txt', ${`files/${user.id}/Unrelated/`} || n || '.txt', 'text/plain', 1, NOW()
     FROM generate_series(1, 100000) n
-  `;
+  `.execute(db);
   const broadFolders = vi
-    .spyOn(prismaFilesRepository, "listFoldersByOwner")
+    .spyOn(filesRepository, "listFoldersByOwner")
     .mockRejectedValue(new Error("Unrelated folders must not be loaded"));
   const broadFiles = vi
-    .spyOn(prismaFilesRepository, "listFilesByOwner")
+    .spyOn(filesRepository, "listFilesByOwner")
     .mockRejectedValue(new Error("Unrelated files must not be loaded"));
   try {
     const outer = (
@@ -92,17 +101,19 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
       sizeBytes: bytes.length,
       contentChecksum: checksum,
     }));
-    await db.file.createMany({ data: files });
+    await db.insertInto("File").values(files).execute();
     for (const file of files)
       await writeFile(getStoragePath(file.storageKey), bytes);
-    const innerFile = await db.file.create({
-      data: {
+    const innerFile = await db
+      .insertInto("File")
+      .values({
         ...files[0],
         id: randomUUID(),
         folderId: inner.id,
         storageKey: `files/${user.id}/Outer/Inner/0.txt`,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     await writeFile(getStoragePath(innerFile.storageKey), bytes);
     await service.trashFile({ ...actor, fileId: files[0].id });
     await service.trashFolder({ ...actor, folderId: inner.id });
@@ -119,18 +130,30 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
     await service.trashFolder({ ...actor, folderId: outer.id });
     await service.restoreFolder({ ...actor, folderId: outer.id });
     expect(
-      (await db.file.findUniqueOrThrow({ where: { id: files[0].id } }))
-        .deletedAt,
+      (
+        await db
+          .selectFrom("File")
+          .selectAll()
+          .where("id", "=", files[0].id)
+          .executeTakeFirstOrThrow()
+      ).deletedAt,
     ).not.toBeNull();
     expect(
-      (await db.folder.findUniqueOrThrow({ where: { id: inner.id } }))
-        .deletedAt,
+      (
+        await db
+          .selectFrom("Folder")
+          .selectAll()
+          .where("id", "=", inner.id)
+          .executeTakeFirstOrThrow()
+      ).deletedAt,
     ).not.toBeNull();
     await service.restoreFolder({ ...actor, folderId: inner.id });
     await service.restoreFile({ ...actor, fileId: files[0].id });
-    const restored = await db.file.findMany({
-      where: { id: { in: [...files.map(({ id }) => id), innerFile.id] } },
-    });
+    const restored = await db
+      .selectFrom("File")
+      .selectAll()
+      .where("id", "in", [...files.map(({ id }) => id), innerFile.id])
+      .execute();
     expect(restored).toHaveLength(131);
     for (const file of restored) {
       expect(file.deletedAt).toBeNull();
@@ -141,19 +164,28 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
       expect(file.contentChecksum).toBe(checksum);
     }
     expect(
-      (await db.folder.findUniqueOrThrow({ where: { id: target.id } }))
-        .treeSizeBytes,
+      (
+        await db
+          .selectFrom("Folder")
+          .selectAll()
+          .where("id", "=", target.id)
+          .executeTakeFirstOrThrow()
+      ).treeSizeBytes,
     ).toBe(BigInt(131 * bytes.length));
-    expect(await db.file.count({ where: { folderId: unrelated.id } })).toBe(
-      100000,
-    );
+    expect(
+      await countRows(
+        db.selectFrom("File").where("folderId", "=", unrelated.id),
+      ),
+    ).toBe(100000);
     await service.trashFolder({ ...actor, folderId: outer.id });
     const purge = await service.clearTrash(actor);
     expect(purge.deletedFileCount).toBe(131);
     expect(purge.deletedFolderCount).toBe(2);
-    expect(await db.file.count({ where: { folderId: unrelated.id } })).toBe(
-      100000,
-    );
+    expect(
+      await countRows(
+        db.selectFrom("File").where("folderId", "=", unrelated.id),
+      ),
+    ).toBe(100000);
     const wide = (
       await service.createFolder({ ...actor, parentId: root.id, name: "Wide" })
     ).folder;
@@ -163,7 +195,7 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
       parentId: wide.id,
       name: `Empty ${index}`,
     }));
-    await db.folder.createMany({ data: children });
+    await db.insertInto("Folder").values(children).execute();
     for (const child of children)
       await mkdir(getStoragePath(`files/${user.id}/Wide/${child.name}`));
     await service.trashFolder({ ...actor, folderId: wide.id });
@@ -173,19 +205,23 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
     expect(widePurge.deletedFolderCount).toBe(1001);
     expect(widePurge.deletedFileCount).toBe(0);
     expect(
-      await db.folder.count({
-        where: { id: { in: [wide.id, ...children.map(({ id }) => id)] } },
-      }),
+      await countRows(
+        db
+          .selectFrom("Folder")
+          .where("id", "in", [wide.id, ...children.map(({ id }) => id)]),
+      ),
     ).toBe(0);
-    expect(await db.file.count({ where: { folderId: unrelated.id } })).toBe(
-      100000,
-    );
+    expect(
+      await countRows(
+        db.selectFrom("File").where("folderId", "=", unrelated.id),
+      ),
+    ).toBe(100000);
     expect(broadFolders).not.toHaveBeenCalled();
     expect(broadFiles).not.toHaveBeenCalled();
   } finally {
     broadFolders.mockRestore();
     broadFiles.mockRestore();
-    await db.file.deleteMany({ where: { ownerUserId: user.id } });
+    await db.deleteFrom("File").where("ownerUserId", "=", user.id).execute();
   }
 }, 120000);
 
@@ -199,8 +235,9 @@ it("resolves only requested upload names and keeps missing-file and private-acco
       name: "Existing",
     })
   ).folder;
-  await db.file.createMany({
-    data: [
+  await db
+    .insertInto("File")
+    .values([
       {
         ownerUserId: user.id,
         folderId: root.id,
@@ -218,13 +255,13 @@ it("resolves only requested upload names and keeps missing-file and private-acco
         mimeType: "text/plain",
         sizeBytes: 1,
       },
-    ],
-  });
+    ])
+    .execute();
   const broadFolders = vi
-    .spyOn(prismaFilesRepository, "listFoldersByOwner")
+    .spyOn(filesRepository, "listFoldersByOwner")
     .mockRejectedValue(new Error("Unrelated folders"));
   const broadFiles = vi
-    .spyOn(prismaFilesRepository, "listFilesByOwner")
+    .spyOn(filesRepository, "listFilesByOwner")
     .mockRejectedValue(new Error("Unrelated files"));
   try {
     const result = await service.ensureFolderPaths({
@@ -249,9 +286,11 @@ it("resolves only requested upload names and keeps missing-file and private-acco
         paths: ["No access"],
       }),
     ).rejects.toMatchObject({ code: "FOLDER_NOT_FOUND" });
-    const child = await db.folder.findUniqueOrThrow({
-      where: { id: result.folders[0].folderId },
-    });
+    const child = await db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("id", "=", result.folders[0].folderId)
+      .executeTakeFirstOrThrow();
     expect(child.parentId).toBe(existing.id);
     await expect(
       readFile(path.join(getStoragePath(`files/${user.id}`), "Blocked")),
@@ -281,16 +320,20 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
     sizeBytes: bytes.length,
     contentChecksum: createHash("sha256").update(bytes).digest("hex"),
   }));
-  await db.file.createMany({ data: files });
+  await db.insertInto("File").values(files).execute();
   for (const file of files)
     await writeFile(getStoragePath(file.storageKey), bytes);
   await service.trashFolder({ ...actor, folderId: outer.id });
   const fileIds = files.map(({ id }) => id);
   const trashedKeys = (
-    await db.file.findMany({ where: { id: { in: fileIds } } })
+    await db.selectFrom("File").selectAll().where("id", "in", fileIds).execute()
   ).map(({ storageKey }) => storageKey);
   const expectStillTrashed = async () => {
-    const current = await db.file.findMany({ where: { id: { in: fileIds } } });
+    const current = await db
+      .selectFrom("File")
+      .selectAll()
+      .where("id", "in", fileIds)
+      .execute();
     expect(current.map(({ storageKey }) => storageKey).sort()).toEqual(
       [...trashedKeys].sort(),
     );
@@ -299,48 +342,64 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
       expect(await readFile(getStoragePath(file.storageKey))).toEqual(bytes);
     }
     expect(
-      (await db.folder.findUniqueOrThrow({ where: { id: outer.id } }))
-        .deletedAt,
+      (
+        await db
+          .selectFrom("Folder")
+          .selectAll()
+          .where("id", "=", outer.id)
+          .executeTakeFirstOrThrow()
+      ).deletedAt,
     ).not.toBeNull();
     await expect(
       readFile(getStoragePath(`files/${user.id}/Outer/1.txt`)),
     ).rejects.toMatchObject({ code: "ENOENT" });
   };
   const latestRestore = () =>
-    db.storageMutation.findFirstOrThrow({
-      where: { ownerUserId: user.id, kind: "folder_restore" },
-      orderBy: { createdAt: "desc" },
-    });
+    db
+      .selectFrom("StorageMutation")
+      .selectAll()
+      .where("ownerUserId", "=", user.id)
+      .where("kind", "=", "folder_restore")
+      .orderBy("createdAt", "desc")
+      .executeTakeFirstOrThrow();
   const suffix = user.id.replaceAll("-", "_");
   // Fail the metadata commit after the restore has moved bytes on disk.
-  await db.$executeRawUnsafe(`
+  await sql
+    .raw(`
     CREATE FUNCTION fail_restore_${suffix}() RETURNS trigger AS $$
     BEGIN RAISE EXCEPTION 'forced restore failure'; END $$ LANGUAGE plpgsql
-  `);
-  await db.$executeRawUnsafe(`
+  `)
+    .execute(db);
+  await sql
+    .raw(`
     CREATE TRIGGER fail_restore_${suffix} BEFORE UPDATE ON "Folder"
     FOR EACH ROW WHEN (OLD.id = '${outer.id}' AND OLD."deletedAt" IS NOT NULL
       AND NEW."deletedAt" IS NULL)
     EXECUTE FUNCTION fail_restore_${suffix}()
-  `);
+  `)
+    .execute(db);
   try {
     // The request itself rolls back once the attempt cap is reached.
-    await db.$executeRawUnsafe(`
+    await sql
+      .raw(`
       CREATE FUNCTION last_attempt_${suffix}() RETURNS trigger AS $$
       BEGIN NEW."attemptCount" := ${STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1};
       RETURN NEW; END $$ LANGUAGE plpgsql
-    `);
-    await db.$executeRawUnsafe(`
+    `)
+      .execute(db);
+    await sql
+      .raw(`
       CREATE TRIGGER last_attempt_${suffix} BEFORE INSERT ON "StorageMutation"
       FOR EACH ROW WHEN (NEW."ownerUserId" = '${user.id}')
       EXECUTE FUNCTION last_attempt_${suffix}()
-    `);
+    `)
+      .execute(db);
     await expect(
       service.restoreFolder({ ...actor, folderId: outer.id }),
     ).rejects.toBeDefined();
-    await db.$executeRawUnsafe(
-      `DROP TRIGGER last_attempt_${suffix} ON "StorageMutation"`,
-    );
+    await sql
+      .raw(`DROP TRIGGER last_attempt_${suffix} ON "StorageMutation"`)
+      .execute(db);
     expect((await latestRestore()).status).toBe("aborted");
     await expectStillTrashed();
 
@@ -350,14 +409,16 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
     ).rejects.toBeDefined();
     const pending = await latestRestore();
     expect(pending.status).toBe("retrying");
-    await db.storageMutation.update({
-      where: { id: pending.id },
-      data: {
+    await db
+      .updateTable("StorageMutation")
+      .set({
         attemptCount: STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1,
         leaseExpiresAt: new Date(0),
         nextAttemptAt: new Date(0),
-      },
-    });
+      })
+      .where("id", "=", pending.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
     const storageRoot = getStorageRoot();
     await recoverStorageMutations({
       storagePaths: {
@@ -371,22 +432,26 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
     expect((await latestRestore()).status).toBe("aborted");
     await expectStillTrashed();
   } finally {
-    await db.$executeRawUnsafe(
-      `DROP TRIGGER IF EXISTS last_attempt_${suffix} ON "StorageMutation"`,
-    );
-    await db.$executeRawUnsafe(
-      `DROP TRIGGER IF EXISTS fail_restore_${suffix} ON "Folder"`,
-    );
-    await db.$executeRawUnsafe(
-      `DROP FUNCTION IF EXISTS last_attempt_${suffix}, fail_restore_${suffix}`,
-    );
+    await sql
+      .raw(`DROP TRIGGER IF EXISTS last_attempt_${suffix} ON "StorageMutation"`)
+      .execute(db);
+    await sql
+      .raw(`DROP TRIGGER IF EXISTS fail_restore_${suffix} ON "Folder"`)
+      .execute(db);
+    await sql
+      .raw(
+        `DROP FUNCTION IF EXISTS last_attempt_${suffix}, fail_restore_${suffix}`,
+      )
+      .execute(db);
   }
 
   await service.restoreFolder({ ...actor, folderId: outer.id });
   for (const file of files) {
-    const restored = await db.file.findUniqueOrThrow({
-      where: { id: file.id },
-    });
+    const restored = await db
+      .selectFrom("File")
+      .selectAll()
+      .where("id", "=", file.id)
+      .executeTakeFirstOrThrow();
     expect(restored).toMatchObject({
       deletedAt: null,
       storageKey: file.storageKey,
@@ -402,10 +467,12 @@ it("names the request's own unfinished move to trash when it is sent again", asy
   ).folder;
   const idempotencyKey = randomUUID();
   await service.trashFolder({ ...actor, folderId: folder.id, idempotencyKey });
-  const mutation = await db.storageMutation.update({
-    where: { idempotencyKey },
-    data: { status: "metadata_committed" },
-  });
+  const mutation = await db
+    .updateTable("StorageMutation")
+    .set({ status: "metadata_committed" })
+    .where("idempotencyKey", "=", idempotencyKey)
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
   await expect(
     service.trashFolder({ ...actor, folderId: folder.id, idempotencyKey }),
@@ -415,10 +482,12 @@ it("names the request's own unfinished move to trash when it is sent again", asy
     details: { mutationKind: "folder_trash" },
   });
 
-  await db.storageMutation.update({
-    where: { id: mutation.id },
-    data: { status: "recovery_required" },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ status: "recovery_required" })
+    .where("id", "=", mutation.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expect(
     service.trashFolder({ ...actor, folderId: folder.id, idempotencyKey }),
   ).rejects.toMatchObject({

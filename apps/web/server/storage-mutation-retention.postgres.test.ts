@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir } from "node:fs/promises";
 import { beforeAll, expect, it } from "vite-plus/test";
-import { getPrisma, Prisma } from "@staaash/db/client";
+import {
+  getDb,
+  type Database,
+  type Insertable,
+  sql,
+  toJson,
+} from "@staaash/db/client";
 import {
   prepareStorageMutation,
   pruneFinishedStorageMutations,
@@ -11,40 +17,50 @@ import { pruneOldRecords } from "../../worker/src/handlers/staging-cleanup.js";
 import { clearTrash, startClearTrash } from "./files/clear-trash";
 import { createFilesService } from "./files/service";
 import { getStoragePath } from "./storage";
+import { countRows } from "./count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 const cutoff = new Date("2020-01-01T00:00:00.000Z");
 const longAgo = new Date("2019-06-01T00:00:00.000Z");
 
 const createMutation = (
   ownerUserId: string,
-  data: Partial<Prisma.StorageMutationUncheckedCreateInput>,
+  data: Partial<Insertable<Database["StorageMutation"]>>,
 ) =>
-  db.storageMutation.create({
-    data: {
+  db
+    .insertInto("StorageMutation")
+    .values({
       kind: "test",
       status: "succeeded",
       ownerUserId,
-      intentJson: {},
-      resultJson: { kept: true },
+      intentJson: toJson({}),
+      resultJson: toJson({ kept: true }),
       completedAt: longAgo,
       ...data,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
 const rowState = async (id: string) => {
-  const [row] = await db.$queryRaw<
-    Array<{ version: string; result: string | null }>
-  >`SELECT xmin::text AS version, jsonb_typeof("resultJson"::jsonb) AS result FROM "StorageMutation" WHERE id = ${id}`;
+  const [row] = (
+    await sql<{
+      version: string;
+      result: string | null;
+    }>`SELECT xmin::text AS version, jsonb_typeof("resultJson"::jsonb) AS result FROM "StorageMutation" WHERE id = ${id}`.execute(
+      db,
+    )
+  ).rows;
   return row;
 };
 
 it("clears each old result once and leaves results that are still needed", async () => {
   const id = randomUUID();
-  const { id: ownerUserId } = await db.user.create({
-    data: { id, email: `${id}@retention.test`, storageId: `storage-${id}` },
-  });
+  const { id: ownerUserId } = await db
+    .insertInto("User")
+    .values({ id, email: `${id}@retention.test`, storageId: `storage-${id}` })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const old = await createMutation(ownerUserId, {});
   const recent = await createMutation(ownerUserId, { completedAt: new Date() });
   const runningParent = await createMutation(ownerUserId, {
@@ -56,7 +72,7 @@ it("clears each old result once and leaves results that are still needed", async
   });
   // Releases before this fix cleared results to a JSON null.
   const clearedBefore = await createMutation(ownerUserId, {
-    resultJson: Prisma.JsonNull,
+    resultJson: toJson(null),
   });
   const clearedBeforeState = await rowState(clearedBefore.id);
 
@@ -73,26 +89,31 @@ it("clears each old result once and leaves results that are still needed", async
 });
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const drive = async () => {
   const id = randomUUID();
-  await db.user.create({
-    data: { id, email: `${id}@retention.test`, storageId: id },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+  await db
+    .insertInto("User")
+    .values({ id, email: `${id}@retention.test`, storageId: id })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   const actor = { actorUserId: id, actorRole: "member" as const };
   return {
@@ -119,12 +140,18 @@ const drive = async () => {
 
 /** Everything a person could see change: the rows, the disk, and the journal. */
 const everything = async (ownerUserId: string) => ({
-  files: await db.file.findMany({
-    where: { ownerUserId },
-    orderBy: { id: "asc" },
-  }),
-  versions: await db.fileVersion.count({ where: { ownerUserId } }),
-  journal: await db.storageMutation.count({ where: { ownerUserId } }),
+  files: await db
+    .selectFrom("File")
+    .selectAll()
+    .where("ownerUserId", "=", ownerUserId)
+    .orderBy("id")
+    .execute(),
+  versions: await countRows(
+    db.selectFrom("FileVersion").where("ownerUserId", "=", ownerUserId),
+  ),
+  journal: await countRows(
+    db.selectFrom("StorageMutation").where("ownerUserId", "=", ownerUserId),
+  ),
   disk: (
     await readdir(getStoragePath(`files/${ownerUserId}`), { recursive: true })
   ).sort(),
@@ -132,12 +159,17 @@ const everything = async (ownerUserId: string) => ({
 });
 
 const deleteRecords = async (ownerUserId: string) => {
-  await db.storageMutation.updateMany({
-    where: { ownerUserId },
-    data: { completedAt: longAgo },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ completedAt: longAgo })
+    .where("ownerUserId", "=", ownerUserId)
+    .execute();
   await pruneFinishedStorageMutations();
-  expect(await db.storageMutation.count({ where: { ownerUserId } })).toBe(0);
+  expect(
+    await countRows(
+      db.selectFrom("StorageMutation").where("ownerUserId", "=", ownerUserId),
+    ),
+  ).toBe(0);
 };
 
 const alreadyUsed = { code: "STORAGE_IDEMPOTENCY_KEY_REUSED", status: 409 };
@@ -189,9 +221,11 @@ it("refuses a late repeat of any file from a group upload", async () => {
   const keys = { "a.txt": randomUUID(), "b.txt": randomUUID() };
   const { uploadedFiles } = await upload(keys);
   // Both files share one record, under the first file's key.
-  expect(await db.storageMutation.count({ where: { ownerUserId: id } })).toBe(
-    1,
-  );
+  expect(
+    await countRows(
+      db.selectFrom("StorageMutation").where("ownerUserId", "=", id),
+    ),
+  ).toBe(1);
   await upload({ "b.txt": randomUUID() }, "replace", "newer");
   await deleteRecords(id);
 
@@ -207,14 +241,16 @@ it("refuses a late repeat of any file from a group upload", async () => {
   await service.trashFile({ ...actor, fileId });
   await service.deleteFile({ ...actor, fileId });
   await expect(upload(second)).rejects.toMatchObject(alreadyUsed);
-  expect(await db.file.count({ where: { id: fileId } })).toBe(0);
+  expect(await countRows(db.selectFrom("File").where("id", "=", fileId))).toBe(
+    0,
+  );
 });
 
 it("keeps every record something may still read, and lets an old job run again", async () => {
   const { id: ownerUserId } = await drive();
   const old = async (
     name: string,
-    data: Partial<Prisma.StorageMutationUncheckedCreateInput> = {},
+    data: Partial<Insertable<Database["StorageMutation"]>> = {},
   ) =>
     createMutation(ownerUserId, {
       id: `${name}:${ownerUserId}`,
@@ -235,7 +271,7 @@ it("keeps every record something may still read, and lets an old job run again",
   await old("recent", { completedAt: new Date() });
   await old("stopped", open);
   await old("reviewed", { reviewedAt: longAgo });
-  await old("review-notes", { reviewJson: {} });
+  await old("review-notes", { reviewJson: toJson({}) });
   await old("review-keep", { kind: "storage_review_keep" });
   await old("user-storage-provision");
   await old("open-batch", { kind: "batch_move", ...open });
@@ -247,8 +283,9 @@ it("keeps every record something may still read, and lets an old job run again",
     completedAt: new Date("2018-01-01"),
   });
   await old("linked");
-  await db.uploadSession.create({
-    data: {
+  await db
+    .insertInto("UploadSession")
+    .values({
       ownerUserId,
       originalName: "a.txt",
       mimeType: "text/plain",
@@ -258,12 +295,16 @@ it("keeps every record something may still read, and lets an old job run again",
       status: "committing",
       expiresAt: longAgo,
       storageMutationId: `linked:${ownerUserId}`,
-    },
-  });
+    })
+    .execute();
 
   await pruneOldRecords();
 
-  const left = await db.storageMutation.findMany({ where: { ownerUserId } });
+  const left = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("ownerUserId", "=", ownerUserId)
+    .execute();
   expect(left.map((row) => row.id.split(":")[0]).sort()).toEqual([
     "linked",
     "open-batch",

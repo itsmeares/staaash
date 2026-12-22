@@ -35,7 +35,7 @@ import { canAccessAdminSurface } from "@/server/access";
 import { toKeyViews } from "@/server/auth/keys";
 import { authService } from "@/server/auth/service";
 import type { AuthUser } from "@/server/auth/types";
-import { prismaFilesRepository } from "@/server/files/repository";
+import { filesRepository } from "@/server/files/repository";
 import { filesService } from "@/server/files/service";
 import { loadFilesViewProps } from "@/server/files/view-props";
 import { getAccessiblePrivateFile } from "@/server/files/viewer";
@@ -380,8 +380,8 @@ const userViews = user
       action: "opened",
     });
     const folder = file.folderId
-      ? await prismaFilesRepository.findFolderById(file.folderId)
-      : await prismaFilesRepository.findFilesRoot!(session.user.id);
+      ? await filesRepository.findFolderById(file.folderId)
+      : await filesRepository.findFilesRoot!(session.user.id);
     const folderId = folder!.id;
     const window = await getViewerWindow(actor, folderId, {}, file.id);
     if (!window.files.some((entry) => entry.id === file.id)) {

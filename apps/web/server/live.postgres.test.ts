@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 
 import { serve } from "@hono/node-server";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { UPDATE_STATE_CHANGED_CHANNEL } from "@staaash/db/instance";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
@@ -13,22 +13,24 @@ import { createFilesService } from "./files/service";
 import { app, sockets } from "./http/app";
 import { getStoragePath } from "./storage";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 let server: ReturnType<typeof serve>;
 let base = "";
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
   server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
   sockets.injectWebSocket(server);
   await new Promise((resolve) => server.once("listening", resolve));
@@ -41,19 +43,27 @@ afterAll(() => {
 
 const createUser = async (owner = false) => {
   const id = randomUUID();
-  const user = await db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@live.test`,
       storageId: id,
       passwordHash: "test-only",
       isOwner: owner,
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: id, onboardingCompletedAt: new Date() })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   const { sessionToken } = await authService.createSession(id, {});
   return {
@@ -137,9 +147,9 @@ it("never sends a member update news or job state, even when asked", async () =>
   const page = await connect(member.token);
   await page.next("changes");
   page.socket.send(JSON.stringify({ type: "jobs", on: true }));
-  await db.$executeRawUnsafe(
-    `SELECT pg_notify('${UPDATE_STATE_CHANGED_CHANNEL}', '')`,
-  );
+  await sql
+    .raw(`SELECT pg_notify('${UPDATE_STATE_CHANGED_CHANNEL}', '')`)
+    .execute(db);
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(page.messages.map((message) => message.type)).toEqual(["changes"]);
   page.socket.close();

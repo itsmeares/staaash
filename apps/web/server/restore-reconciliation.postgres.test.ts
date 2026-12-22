@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, toJson } from "@staaash/db/client";
 import {
   completeRestoreReconciliationRun,
   ensureRestoreReconciliationRun,
@@ -9,12 +9,19 @@ import {
 } from "@staaash/db/reconciliation";
 
 import { insert, sql } from "./plain-sql.test-helper";
+import { countRows } from "./count-rows.test-helper";
 
 it("concurrent API and worker creation keeps one restore check without resetting progress", async () => {
-  const db = getPrisma();
-  const job = await db.backgroundJob.create({
-    data: { kind: "restore.reconcile", payloadJson: {}, runAt: new Date() },
-  });
+  const db = getDb();
+  const job = await db
+    .insertInto("BackgroundJob")
+    .values({
+      kind: "restore.reconcile",
+      payloadJson: toJson({}),
+      runAt: new Date(),
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const runs = await Promise.all(
     Array.from({ length: 8 }, () =>
       ensureRestoreReconciliationRun({
@@ -25,9 +32,11 @@ it("concurrent API and worker creation keeps one restore check without resetting
   );
   expect(new Set(runs.map((run) => run.id)).size).toBe(1);
   expect(
-    await db.restoreReconciliationRun.count({
-      where: { backgroundJobId: job.id },
-    }),
+    await countRows(
+      db
+        .selectFrom("RestoreReconciliationRun")
+        .where("backgroundJobId", "=", job.id),
+    ),
   ).toBe(1);
   await markRestoreReconciliationRunRunning({ backgroundJobId: job.id });
   expect(

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, inject, it } from "vite-plus/test";
 
 import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 
 // Other test files share this database, so only remove what this file made.
 const emails = [
@@ -16,7 +16,7 @@ const reset = async () => {
     databaseUrl: inject("postgresDatabaseUrl"),
     databaseName: inject("postgresDatabaseName"),
   });
-  await getPrisma().user.deleteMany({ where: { email: { in: emails } } });
+  await getDb().deleteFrom("User").where("email", "in", emails).execute();
 };
 
 const newUser = {
@@ -32,8 +32,8 @@ describe("auth repository unique checks", () => {
   afterEach(reset);
 
   it("tells a taken storage folder from a taken email", async () => {
-    const { prismaAuthRepository } = await import("@/server/auth/repository");
-    await prismaAuthRepository.createUser({
+    const { authRepository } = await import("@/server/auth/repository");
+    await authRepository.createUser({
       ...newUser,
       email: "repo-test-pat@one.example",
       storageId: "repo-test-pat",
@@ -41,14 +41,14 @@ describe("auth repository unique checks", () => {
 
     // The service retries with another folder name on this error.
     await expect(
-      prismaAuthRepository.createUser({
+      authRepository.createUser({
         ...newUser,
         email: "repo-test-pat@two.example",
         storageId: "repo-test-pat",
       }),
     ).rejects.toMatchObject({ code: "STORAGE_ID_COLLISION" });
     await expect(
-      prismaAuthRepository.createUser({
+      authRepository.createUser({
         ...newUser,
         email: "repo-test-pat@one.example",
         storageId: "repo-test-pat-2",
@@ -57,38 +57,38 @@ describe("auth repository unique checks", () => {
   });
 
   it("lets one single sign-on identity belong to one account only", async () => {
-    const { prismaAuthRepository } = await import("@/server/auth/repository");
+    const { authRepository } = await import("@/server/auth/repository");
     const identity = { issuer: "https://id.example.com", subject: "sub-1" };
-    await prismaAuthRepository.createUser({
+    await authRepository.createUser({
       ...newUser,
       email: "repo-test-a@example.com",
       storageId: "repo-test-a",
       oidc: identity,
     });
-    const b = await prismaAuthRepository.createUser({
+    const b = await authRepository.createUser({
       ...newUser,
       email: "repo-test-b@example.com",
       storageId: "repo-test-b",
     });
 
     await expect(
-      prismaAuthRepository.setOidcLink(b.id, identity),
+      authRepository.setOidcLink(b.id, identity),
     ).rejects.toMatchObject({ code: "OIDC_ALREADY_LINKED" });
-    await prismaAuthRepository.setOidcLink(b.id, {
+    await authRepository.setOidcLink(b.id, {
       ...identity,
       subject: "sub-2",
     });
     // A second link never replaces the first, even when it races a check.
     await expect(
-      prismaAuthRepository.setOidcLink(b.id, { ...identity, subject: "sub-3" }),
+      authRepository.setOidcLink(b.id, { ...identity, subject: "sub-3" }),
     ).rejects.toMatchObject({ code: "OIDC_ALREADY_LINKED" });
     await expect(
-      prismaAuthRepository.setOidcLink("missing", {
+      authRepository.setOidcLink("missing", {
         ...identity,
         subject: "sub-4",
       }),
     ).rejects.toMatchObject({ code: "USER_NOT_FOUND" });
-    expect(await prismaAuthRepository.findUserByOidc(identity)).toMatchObject({
+    expect(await authRepository.findUserByOidc(identity)).toMatchObject({
       email: "repo-test-a@example.com",
       hasPassword: false,
       oidcLinked: true,

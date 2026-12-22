@@ -1,42 +1,47 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
 
 import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const drive = async (storageLimitBytes: bigint | null = null) => {
   const id = randomUUID();
-  await db.user.create({
-    data: {
+  await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@copy.test`,
       storageId: id,
       passwordHash: "test-only",
       storageLimitBytes,
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   const actor = { actorUserId: id, actorRole: "member" as const };
   const upload = async (
@@ -66,16 +71,28 @@ const drive = async (storageLimitBytes: bigint | null = null) => {
 };
 
 const contentOf = async (fileId: string) => {
-  const file = await db.file.findUniqueOrThrow({ where: { id: fileId } });
+  const file = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", fileId)
+    .executeTakeFirstOrThrow();
   return readFile(getStoragePath(file.storageKey), "utf8");
 };
 
 const namesIn = async (folderId: string) =>
   [
-    ...(await db.folder.findMany({
-      where: { parentId: folderId, deletedAt: null },
-    })),
-    ...(await db.file.findMany({ where: { folderId, deletedAt: null } })),
+    ...(await db
+      .selectFrom("Folder")
+      .selectAll()
+      .where("parentId", "=", folderId)
+      .where("deletedAt", "is", null)
+      .execute()),
+    ...(await db
+      .selectFrom("File")
+      .selectAll()
+      .where("folderId", "=", folderId)
+      .where("deletedAt", "is", null)
+      .execute()),
   ]
     .map((item) => ("originalName" in item ? item.originalName : item.name))
     .sort();
@@ -97,14 +114,21 @@ it("copies a file next to itself with a number, keeping its bytes and date", asy
   expect(await namesIn(rootId)).toEqual(["coast (1).txt", "coast.txt"]);
   expect(await contentOf(copies[0]!.id)).toBe("waves");
   expect(await contentOf(original.id)).toBe("waves");
-  const copy = await db.file.findUniqueOrThrow({
-    where: { id: copies[0]!.id },
-  });
+  const copy = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", copies[0]!.id)
+    .executeTakeFirstOrThrow();
   expect(copy.clientModifiedAt).toEqual(modified);
   // Changing the copy must never change the original.
   expect(copy.storageKey).not.toBe(
-    (await db.file.findUniqueOrThrow({ where: { id: original.id } }))
-      .storageKey,
+    (
+      await db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", original.id)
+        .executeTakeFirstOrThrow()
+    ).storageKey,
   );
 });
 
@@ -128,13 +152,18 @@ it("copies a folder with its subfolders, empty folders and files", async () => {
   ]);
   const copy = copies[0]!.id;
   expect(await namesIn(copy)).toEqual(["Day 1", "plan.txt"]);
-  const copiedDay = await db.folder.findFirstOrThrow({
-    where: { parentId: copy, name: "Day 1" },
-  });
+  const copiedDay = await db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("parentId", "=", copy)
+    .where("name", "=", "Day 1")
+    .executeTakeFirstOrThrow();
   expect(await namesIn(copiedDay.id)).toEqual(["Empty", "photo.txt"]);
-  const photo = await db.file.findFirstOrThrow({
-    where: { folderId: copiedDay.id },
-  });
+  const photo = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("folderId", "=", copiedDay.id)
+    .executeTakeFirstOrThrow();
   expect(await contentOf(photo.id)).toBe("photo");
   expect(await namesIn(trip.id)).toEqual(["Day 1", "plan.txt"]);
 });
@@ -172,9 +201,11 @@ it("refuses to copy a folder into itself", async () => {
 it("stops when the original no longer matches its checksum", async () => {
   const { actor, rootId, upload } = await drive();
   const original = await upload(rootId, "notes.txt", "first");
-  const stored = await db.file.findUniqueOrThrow({
-    where: { id: original.id },
-  });
+  const stored = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", original.id)
+    .executeTakeFirstOrThrow();
   await writeFile(getStoragePath(stored.storageKey), "changed");
   const stagedBefore = await readdir(getStoragePath("tmp"));
 
@@ -193,7 +224,12 @@ it("stops when the original no longer matches its checksum", async () => {
 it("refuses a copy that does not fit the storage limit", async () => {
   const { id, actor, rootId, upload } = await drive();
   const original = await upload(rootId, "big.txt", "0123456789");
-  await db.user.update({ where: { id }, data: { storageLimitBytes: 15n } });
+  await db
+    .updateTable("User")
+    .set({ storageLimitBytes: 15n })
+    .where("id", "=", id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
 
   await expect(
     service.copyItems({
@@ -219,7 +255,11 @@ it("copies into Locked, but never out of it", async () => {
     destinationFolderId: lockedRoot.id,
   });
   expect(
-    await db.file.findUniqueOrThrow({ where: { id: inLocked!.id } }),
+    await db
+      .selectFrom("File")
+      .selectAll()
+      .where("id", "=", inLocked!.id)
+      .executeTakeFirstOrThrow(),
   ).toMatchObject({ folderId: lockedRoot.id });
   expect(await contentOf(inLocked!.id)).toBe("hidden");
 

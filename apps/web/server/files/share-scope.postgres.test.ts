@@ -1,34 +1,40 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getPrisma, getDb } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { readFolderSubtreeIds } from "@staaash/db/folder-tree";
-import { createPrismaFilesRepository } from "./repository";
+import { createFilesRepository } from "./repository";
 
 it("scopes ancestry and archives to the owner, stops cycles, and excludes deleted branches", async () => {
-  const db = getPrisma();
-  const repo = createPrismaFilesRepository();
-  const owner = await db.user.create({
-    data: {
+  const db = getDb();
+  const repo = createFilesRepository();
+  const owner = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@share.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
-  const other = await db.user.create({
-    data: {
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const other = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@share.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const folder = (
     name: string,
     parentId: string | null = null,
     overrides = {},
   ) =>
-    db.folder.create({
-      data: { ownerUserId: owner.id, name, parentId, ...overrides },
-    });
+    db
+      .insertInto("Folder")
+      .values({ ownerUserId: owner.id, name, parentId, ...overrides })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const root = await folder("Files", null, { isFilesRoot: true });
   const shared = await folder("Shared", root.id);
   const child = await folder("Child", shared.id);
@@ -83,8 +89,9 @@ it("scopes ancestry and archives to the owner, stops cycles, and excludes delete
     ),
   ).toEqual(new Set([shared.id, child.id, empty.id, deleted.id, hidden.id]));
   const file = (name: string, folderId: string, overrides = {}) =>
-    db.file.create({
-      data: {
+    db
+      .insertInto("File")
+      .values({
         ownerUserId: owner.id,
         folderId,
         originalName: name,
@@ -92,8 +99,9 @@ it("scopes ancestry and archives to the owner, stops cycles, and excludes delete
         mimeType: "text/plain",
         sizeBytes: 1,
         ...overrides,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const a = await file("a.txt", child.id);
   const b = await file("b.txt", child.id, { storageStatus: "missing" });
   const trashed = await file("deleted.txt", child.id, {
@@ -124,10 +132,12 @@ it("scopes ancestry and archives to the owner, stops cycles, and excludes delete
       await repo.listChildFiles(owner.id, child.id, { includeMissing: true })
     ).map(({ id }) => id),
   ).toEqual([a.id, b.id]);
-  await db.folder.update({
-    where: { id: shared.id },
-    data: { parentId: child.id },
-  });
+  await db
+    .updateTable("Folder")
+    .set({ parentId: child.id })
+    .where("id", "=", shared.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(
     new Set(
       (await repo.listFolderAncestors(owner.id, [child.id])).map(

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
-import { getPrisma, Prisma, getDb } from "@staaash/db/client";
+import { getDb, toJson } from "@staaash/db/client";
 import {
   appendStorageChanges,
   currentStorageChangeCursor,
@@ -24,37 +24,48 @@ import { createFilesService } from "./files/service";
 import { app } from "./http/app";
 import * as plain from "./plain-sql.test-helper";
 import { getStoragePath } from "./storage";
+import { countRows } from "./count-rows.test-helper";
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const createOwner = async () => {
   const id = randomUUID();
-  const user = await db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@sync.test`,
       storageId: id,
       passwordHash: "test-only",
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: id, name: "Files", isFilesRoot: true },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: id, onboardingCompletedAt: new Date() })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   return {
     user,
@@ -71,8 +82,9 @@ const placeFile = async (
 ) => {
   const bytes = Buffer.from(content);
   await writeFile(getStoragePath(storageKey), bytes);
-  return db.file.create({
-    data: {
+  return db
+    .insertInto("File")
+    .values({
       ownerUserId,
       folderId,
       originalName: storageKey.split("/").at(-1)!,
@@ -80,8 +92,9 @@ const placeFile = async (
       mimeType: "text/plain",
       sizeBytes: bytes.length,
       contentChecksum: createHash("sha256").update(bytes).digest("hex"),
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 };
 
 const changesFor = async (ownerUserId: string, after = 0n) =>
@@ -323,7 +336,11 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
     storageRevision: 1,
   });
 
-  const kept = await db.file.findUniqueOrThrow({ where: { id: original.id } });
+  const kept = await db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", original.id)
+    .executeTakeFirstOrThrow();
   expect(kept.storageKey).toBe(original.storageKey);
   expect(kept.contentChecksum).toBe(copy.contentChecksum);
   expect(await readFile(getStoragePath(kept.storageKey), "utf8")).toBe(
@@ -331,11 +348,17 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
   );
 
   await expect(
-    db.file.findUnique({ where: { id: copy.id } }),
-  ).resolves.toBeNull();
-  const version = await db.fileVersion.findFirstOrThrow({
-    where: { fileId: original.id },
-  });
+    db
+      .selectFrom("File")
+      .selectAll()
+      .where("id", "=", copy.id)
+      .executeTakeFirst(),
+  ).resolves.toBeUndefined();
+  const version = await db
+    .selectFrom("FileVersion")
+    .selectAll()
+    .where("fileId", "=", original.id)
+    .executeTakeFirstOrThrow();
   expect(version.contentChecksum).toBe(original.contentChecksum);
   expect(await readFile(getStoragePath(version.storageKey), "utf8")).toBe(
     "server version",
@@ -359,9 +382,11 @@ it("keeps mine only with a conflict copy beside the original", async () => {
     `files/${user.id}/report.txt`,
     "server version",
   );
-  const elsewhere = await db.folder.create({
-    data: { ownerUserId: user.id, parentId: root.id, name: "Elsewhere" },
-  });
+  const elsewhere = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, parentId: root.id, name: "Elsewhere" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${user.id}/Elsewhere`));
   const unrelated = await placeFile(
     user.id,
@@ -389,8 +414,12 @@ it("keeps mine only with a conflict copy beside the original", async () => {
       }),
     ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
     await expect(
-      db.file.findUnique({ where: { id: wrong.id } }),
-    ).resolves.not.toBeNull();
+      db
+        .selectFrom("File")
+        .selectAll()
+        .where("id", "=", wrong.id)
+        .executeTakeFirst(),
+    ).resolves.toBeDefined();
   }
 });
 
@@ -418,10 +447,12 @@ it("answers a retry of a finished change with the item as it is now", async () =
   };
   await service.keepMine(keep);
   // Worker recovery finishes the journal without saving the web reply.
-  await db.storageMutation.update({
-    where: { idempotencyKey: keepKey },
-    data: { resultJson: Prisma.DbNull },
-  });
+  await db
+    .updateTable("StorageMutation")
+    .set({ resultJson: null })
+    .where("idempotencyKey", "=", keepKey)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const cursor = await currentStorageChangeCursor(getDb());
   expect((await service.keepMine(keep)).file).toMatchObject({
     id: original.id,
@@ -438,18 +469,22 @@ it("answers a retry of a finished change with the item as it is now", async () =
   };
   await service.renameFile(rename);
   // The reply saved before the change still has the old revision.
-  const stale = await db.storageMutation.findUniqueOrThrow({
-    where: { idempotencyKey: renameKey },
-  });
+  const stale = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("idempotencyKey", "=", renameKey)
+    .executeTakeFirstOrThrow();
   const staleJson = stale.resultJson as { response: { file: object } };
-  await db.storageMutation.update({
-    where: { id: stale.id },
-    data: {
-      resultJson: {
+  await db
+    .updateTable("StorageMutation")
+    .set({
+      resultJson: toJson({
         response: { file: { ...staleJson.response.file, storageRevision: 1 } },
-      },
-    },
-  });
+      }),
+    })
+    .where("id", "=", stale.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect((await service.renameFile(rename)).file).toMatchObject({
     name: "final.txt",
     storageRevision: 2,
@@ -491,11 +526,13 @@ it("logs an update when a file is replaced by the same bytes", async () => {
 
 it("answers 410 once the cursor is older than the kept log", async () => {
   const { user } = await createOwner();
-  await db.storageChange.updateMany({
-    data: { createdAt: new Date(Date.now() - 100 * 86_400_000) },
-  });
-  const kept = await db.storageChange.create({
-    data: {
+  await db
+    .updateTable("StorageChange")
+    .set({ createdAt: new Date(Date.now() - 100 * 86_400_000) })
+    .execute();
+  const kept = await db
+    .insertInto("StorageChange")
+    .values({
       ownerUserId: user.id,
       kind: "created",
       itemType: "folder",
@@ -503,8 +540,9 @@ it("answers 410 once the cursor is older than the kept log", async () => {
       path: "kept",
       name: "kept",
       storageRevision: 0,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   await pruneStorageChanges(getDb());
   await expect(
     readStorageChanges(getDb(), { ownerUserId: user.id, after: 0n, limit: 10 }),
@@ -594,7 +632,12 @@ it("answers a repeated upload completion with the finished file", async () => {
   expect(await again.json()).toMatchObject({ id: file.id });
   expect((await complete("0".repeat(64))).status).toBe(400);
   expect(
-    await db.file.count({ where: { ownerUserId: user.id, deletedAt: null } }),
+    await countRows(
+      db
+        .selectFrom("File")
+        .where("ownerUserId", "=", user.id)
+        .where("deletedAt", "is", null),
+    ),
   ).toBe(1);
 });
 

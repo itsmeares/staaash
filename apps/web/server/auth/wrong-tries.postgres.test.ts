@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
 
 import { authCrypto } from "@/server/auth/crypto";
@@ -17,33 +17,41 @@ import {
 import { app } from "@/server/http/app";
 import { sharingService } from "@/server/sharing/service";
 
-const db = getPrisma();
+const db = getDb();
 const PASSWORD = "correct horse battery";
 
 beforeAll(async () => {
-  await db.instance.upsert({
-    where: { id: "singleton" },
-    create: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Wrong tries test",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-    update: { storageProtocolVersion: 2 },
-  });
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
 });
 
 const person = async () => {
   const id = randomUUID();
-  return db.user.create({
-    data: {
+  const user = await db
+    .insertInto("User")
+    .values({
       id,
       email: `${id}@wrong-tries.test`,
       storageId: id,
       passwordHash: await authCrypto.hashPassword(PASSWORD),
-      preferences: { create: { onboardingCompletedAt: new Date() } },
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto("UserPreference")
+    .values({ userId: id, onboardingCompletedAt: new Date() })
+    .execute();
+  return user;
 };
 
 const post = (pathname: string, body: unknown, cookie?: string) =>
@@ -108,10 +116,12 @@ it("gives a desktop app's browser window no free tries of its own", async () => 
   const { id, email } = await person();
   const known = knownBrowserCookie(await signIn(email, PASSWORD));
   const device = await authService.createSession(id, {});
-  await db.session.update({
-    where: { id: device.session.id },
-    data: { deviceName: "Laptop" },
-  });
+  await db
+    .updateTable("Session")
+    .set({ deviceName: "Laptop" })
+    .where("id", "=", device.session.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const { code } = await issueWebSessionCode({
     id: device.session.id,
     userId: id,
@@ -177,22 +187,30 @@ it("clears every sign-in wait for one account and no other", async () => {
   await clearSignInTries(userId);
 
   expect(
-    (await db.passwordTry.findMany({ where: { key: { in: keys } } })).map(
-      (row) => row.key,
-    ),
+    (
+      await db
+        .selectFrom("PasswordTry")
+        .selectAll()
+        .where("key", "in", keys)
+        .execute()
+    ).map((row) => row.key),
   ).toEqual([signInTryKey(`${userId}x`)]);
 });
 
 it("makes one link wait after five wrong passwords, and a new password starts over", async () => {
   const owner = await person();
   const actor = { actorUserId: owner.id, actorRole: "member" as const };
-  const root = await db.folder.create({
-    data: { ownerUserId: owner.id, name: "Files", isFilesRoot: true },
-  });
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const link = async (name: string) => {
-    const folder = await db.folder.create({
-      data: { ownerUserId: owner.id, name, parentId: root.id },
-    });
+    const folder = await db
+      .insertInto("Folder")
+      .values({ ownerUserId: owner.id, name, parentId: root.id })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     return sharingService.createOrReissueShare({
       ...actor,
       targetType: "folder",

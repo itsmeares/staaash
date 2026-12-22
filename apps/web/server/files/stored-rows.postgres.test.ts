@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
-import { getPostgresPool, getPrisma } from "@staaash/db/client";
+import { getDb, getPostgresPool } from "@staaash/db/client";
 import { scheduleFileTextRead } from "@staaash/db/file-text";
 import {
   ensureBackgroundJobScheduled,
@@ -20,7 +20,7 @@ import { createFilesService } from "./service";
 // was added, changed, or removed, in every table. Ids and times are replaced by
 // stable names, so only a real difference in what is stored changes the file.
 
-const db = getPrisma();
+const db = getDb();
 const service = createFilesService();
 const CLIENT_DATE = new Date("2020-01-02T03:04:05.678Z");
 
@@ -184,26 +184,30 @@ const actor = { actorUserId: ownerId, actorRole: "member" as const };
 let rootId: string;
 
 beforeAll(async () => {
-  await db.instance.create({
-    data: {
+  await db
+    .insertInto("Instance")
+    .values({
       id: "singleton",
       name: "Test drive",
       authSecret: "test-only",
       storageProtocolVersion: 2,
-    },
-  });
-  await db.user.create({
-    data: {
+    })
+    .execute();
+  await db
+    .insertInto("User")
+    .values({
       id: ownerId,
       email: "person@stored-rows.test",
       storageId: ownerId,
       passwordHash: "test-only",
       storageLimitBytes: 1_000n,
-    },
-  });
-  const root = await db.folder.create({
-    data: { ownerUserId: ownerId, name: "Files", isFilesRoot: true },
-  });
+    })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: ownerId, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   rootId = root.id;
   names.set(ownerId, "<owner>");
   names.set(root.id, "<root>");
@@ -283,9 +287,11 @@ it("stores the same rows for each thing a person does", async () => {
   await record("Upload more than the storage limit", () =>
     upload(["big.txt"], "x".repeat(2_000)).catch(() => undefined),
   );
-  const version = await db.fileVersion.findFirstOrThrow({
-    where: { fileId: a.id },
-  });
+  const version = await db
+    .selectFrom("FileVersion")
+    .selectAll()
+    .where("fileId", "=", a.id)
+    .executeTakeFirstOrThrow();
   await record("Restore an older version", () =>
     service.restoreFileVersion({
       ...actor,

@@ -382,10 +382,9 @@ export const createSharingService = ({
   baseUrl: _baseUrl,
 }: CreateSharingServiceOptions = {}) => {
   const resolveRepo = async (): Promise<SharingRepository> =>
-    repo ?? (await import("./repository")).prismaSharingRepository;
+    repo ?? (await import("./repository")).sharingRepository;
   const resolveFilesRepo = async () =>
-    filesRepo ??
-    (await import("@/server/files/repository")).prismaFilesRepository;
+    filesRepo ?? (await import("@/server/files/repository")).filesRepository;
   const resolveSecretAndBaseUrl = async (callerBaseUrl?: string) => {
     const secret = await getAuthSecret();
     const base = callerBaseUrl ?? _baseUrl ?? "http://localhost:3000";

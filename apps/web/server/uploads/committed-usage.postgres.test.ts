@@ -2,20 +2,22 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { expect, inject, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import { getUserStorageUsed, withUserQuotaWrite } from "@/server/user-storage";
 import { reserveResumableSession } from "./admission";
 
-const db = getPrisma();
+const db = getDb();
 const user = () =>
-  db.user.create({
-    data: {
+  db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@usage.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
 const file = (ownerUserId: string, sizeBytes: bigint) => ({
   ownerUserId,
   sizeBytes,
@@ -25,82 +27,115 @@ const file = (ownerUserId: string, sizeBytes: bigint) => ({
 });
 const stored = async (id: string) =>
   (
-    await db.user.findUniqueOrThrow({
-      where: { id },
-      select: { committedStorageBytes: true },
-    })
+    await db
+      .selectFrom("User")
+      .select("committedStorageBytes")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow()
   ).committedStorageBytes;
 
 it("counts bulk writes, replacements, and owner changes with exact bigint values", async () => {
   const [a, b] = await Promise.all([user(), user()]);
   const first = file(a.id, 9_007_199_254_740_993n);
-  await db.file.createMany({ data: [first, file(a.id, 7n), file(b.id, 11n)] });
+  await db
+    .insertInto("File")
+    .values([first, file(a.id, 7n), file(b.id, 11n)])
+    .execute();
   expect(await stored(a.id)).toBe(9_007_199_254_741_000n);
-  await db.file.update({
-    where: { storageKey: first.storageKey },
-    data: { sizeBytes: 13n, ownerUserId: b.id },
-  });
+  await db
+    .updateTable("File")
+    .set({ sizeBytes: 13n, ownerUserId: b.id })
+    .where("storageKey", "=", first.storageKey)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await stored(a.id)).toBe(7n);
   expect(await stored(b.id)).toBe(24n);
-  await db.file.deleteMany({ where: { ownerUserId: b.id } });
+  await db.deleteFrom("File").where("ownerUserId", "=", b.id).execute();
   expect(await stored(b.id)).toBe(0n);
   await verifyCommittedStorageUsage();
 });
 
 it("keeps trash and missing bytes, without updating the user for name or status changes", async () => {
   const owner = await user();
-  const created = await db.file.create({ data: file(owner.id, 20n) });
+  const created = await db
+    .insertInto("File")
+    .values(file(owner.id, 20n))
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const xmin = () =>
-    db.$queryRaw<
-      Array<{ xmin: string }>
-    >`SELECT xmin::text FROM "User" WHERE id=${owner.id}`;
+    sql<{ xmin: string }>`SELECT xmin::text FROM "User" WHERE id=${owner.id}`
+      .execute(db)
+      .then((result) => result.rows);
   const before = await xmin();
-  await db.file.update({
-    where: { id: created.id },
-    data: {
+  await db
+    .updateTable("File")
+    .set({
       originalName: "new.txt",
       deletedAt: new Date(),
       storageStatus: "missing",
-    },
-  });
+    })
+    .where("id", "=", created.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await xmin()).toEqual(before);
   expect((await getUserStorageUsed(owner.id)).committedBytes).toBe(20n);
-  await db.file.update({
-    where: { id: created.id },
-    data: { deletedAt: null, storageStatus: "available" },
-  });
+  await db
+    .updateTable("File")
+    .set({ deletedAt: null, storageStatus: "available" })
+    .where("id", "=", created.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await stored(owner.id)).toBe(20n);
-  await db.user.delete({ where: { id: owner.id } });
-  expect(await db.file.findUnique({ where: { id: created.id } })).toBeNull();
+  await db
+    .deleteFrom("User")
+    .where("id", "=", owner.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  expect(
+    await db
+      .selectFrom("File")
+      .selectAll()
+      .where("id", "=", created.id)
+      .executeTakeFirst(),
+  ).toBeUndefined();
 });
 
 it("rolls file metadata and usage back together, and rejects forged totals", async () => {
   const owner = await user();
   await expect(
-    db.$transaction(async (tx) => {
-      await tx.file.create({ data: file(owner.id, 15n) });
+    db.transaction().execute(async (tx) => {
+      await tx.insertInto("File").values(file(owner.id, 15n)).execute();
       expect(
-        (await tx.user.findUniqueOrThrow({ where: { id: owner.id } }))
-          .committedStorageBytes,
+        (
+          await tx
+            .selectFrom("User")
+            .selectAll()
+            .where("id", "=", owner.id)
+            .executeTakeFirstOrThrow()
+        ).committedStorageBytes,
       ).toBe(15n);
       throw new Error("rollback");
     }),
   ).rejects.toThrow("rollback");
   expect(await stored(owner.id)).toBe(0n);
   await expect(
-    db.user.update({
-      where: { id: owner.id },
-      data: { committedStorageBytes: 500n },
-    }),
+    db
+      .updateTable("User")
+      .set({ committedStorageBytes: 500n })
+      .where("id", "=", owner.id)
+      .returningAll()
+      .executeTakeFirstOrThrow(),
   ).rejects.toThrow("maintained by file metadata");
 });
 
 it("serializes concurrent quota writes without overshooting", async () => {
   const owner = await user();
-  await db.user.update({
-    where: { id: owner.id },
-    data: { storageLimitBytes: 100n },
-  });
+  await db
+    .updateTable("User")
+    .set({ storageLimitBytes: 100n })
+    .where("id", "=", owner.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   const outcomes = await Promise.allSettled(
     Array.from({ length: 5 }, () =>
       withUserQuotaWrite({
@@ -117,20 +152,26 @@ it("serializes concurrent quota writes without overshooting", async () => {
 });
 
 it("quarantines a mismatched counter and blocks both admission and file growth", async () => {
-  await db.systemSettings.upsert({
-    where: { id: "singleton" },
-    create: { id: "singleton" },
-    update: {},
-  });
+  await db
+    .insertInto("SystemSettings")
+    .values({ id: "singleton" })
+    .onConflict((conflict) => conflict.column("id").doNothing())
+    .execute();
   const owner = await user();
-  await db.file.create({ data: file(owner.id, 10n) });
-  await db.$transaction(async (tx) => {
-    await tx.$executeRaw`ALTER TABLE "User" DISABLE TRIGGER "User_protect_storage_usage"`;
-    await tx.user.update({
-      where: { id: owner.id },
-      data: { committedStorageBytes: 1n },
-    });
-    await tx.$executeRaw`ALTER TABLE "User" ENABLE TRIGGER "User_protect_storage_usage"`;
+  await db.insertInto("File").values(file(owner.id, 10n)).execute();
+  await db.transaction().execute(async (tx) => {
+    await sql`ALTER TABLE "User" DISABLE TRIGGER "User_protect_storage_usage"`.execute(
+      tx,
+    );
+    await tx
+      .updateTable("User")
+      .set({ committedStorageBytes: 1n })
+      .where("id", "=", owner.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await sql`ALTER TABLE "User" ENABLE TRIGGER "User_protect_storage_usage"`.execute(
+      tx,
+    );
   });
   await expect(verifyCommittedStorageUsage()).rejects.toThrow("does not match");
   expect(await stored(owner.id)).toBeNull();
@@ -162,16 +203,26 @@ it("quarantines a mismatched counter and blocks both admission and file growth",
       expiresAt: new Date(Date.now() + 60000),
     }),
   ).rejects.toMatchObject({ code: "UPLOAD_STORAGE_CAPACITY_UNAVAILABLE" });
-  await expect(db.file.create({ data: file(owner.id, 1n) })).rejects.toThrow(
-    "usage is unavailable",
-  );
-  await db.$transaction(async (tx) => {
-    await tx.$executeRaw`ALTER TABLE "User" DISABLE TRIGGER "User_protect_storage_usage"`;
-    await tx.user.update({
-      where: { id: owner.id },
-      data: { committedStorageBytes: 10n },
-    });
-    await tx.$executeRaw`ALTER TABLE "User" ENABLE TRIGGER "User_protect_storage_usage"`;
+  await expect(
+    db
+      .insertInto("File")
+      .values(file(owner.id, 1n))
+      .returningAll()
+      .executeTakeFirstOrThrow(),
+  ).rejects.toThrow("usage is unavailable");
+  await db.transaction().execute(async (tx) => {
+    await sql`ALTER TABLE "User" DISABLE TRIGGER "User_protect_storage_usage"`.execute(
+      tx,
+    );
+    await tx
+      .updateTable("User")
+      .set({ committedStorageBytes: 10n })
+      .where("id", "=", owner.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await sql`ALTER TABLE "User" ENABLE TRIGGER "User_protect_storage_usage"`.execute(
+      tx,
+    );
   });
   await verifyCommittedStorageUsage();
 });

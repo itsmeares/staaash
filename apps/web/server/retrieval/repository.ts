@@ -1,17 +1,17 @@
 import { getDb, sql } from "@staaash/db/client";
 
-import { prismaFilesRepository } from "@/server/files/repository";
+import { filesRepository } from "@/server/files/repository";
 
 import type { RetrievalRepository } from "./types";
 
-const createPrismaRetrievalRepository = (): RetrievalRepository => {
+const createRetrievalRepository = (): RetrievalRepository => {
   return {
     findFolderById(folderId) {
-      return prismaFilesRepository.findFolderById(folderId);
+      return filesRepository.findFolderById(folderId);
     },
 
     findFileById(fileId) {
-      return prismaFilesRepository.findFileById(fileId);
+      return filesRepository.findFileById(fileId);
     },
 
     async upsertFileFavorite({ userId, fileId, createdAt }) {
@@ -128,4 +128,4 @@ const createPrismaRetrievalRepository = (): RetrievalRepository => {
   };
 };
 
-export const prismaRetrievalRepository = createPrismaRetrievalRepository();
+export const retrievalRepository = createRetrievalRepository();

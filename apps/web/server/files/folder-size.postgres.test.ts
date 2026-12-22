@@ -2,69 +2,89 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { expect, inject, it } from "vite-plus/test";
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { rebuildFolderSizeTotals } from "@staaash/db/reconciliation";
 import { getFolderSizeBytes } from "./folder-size";
 
 async function tree() {
-  const db = getPrisma();
-  const user = await db.user.create({
-    data: {
+  const db = getDb();
+  const user = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@tree-size.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const folder = (name: string, parentId: string | null = null) =>
-    db.folder.create({ data: { ownerUserId: user.id, name, parentId } });
+    db
+      .insertInto("Folder")
+      .values({ ownerUserId: user.id, name, parentId })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const root = await folder("Files");
   const left = await folder("Left", root.id);
   const right = await folder("Right", root.id);
   const child = await folder("Child", left.id);
-  const file = await db.file.create({
-    data: {
+  const file = await db
+    .insertInto("File")
+    .values({
       ownerUserId: user.id,
       folderId: child.id,
       originalName: "sample.txt",
       storageKey: randomUUID(),
       mimeType: "text/plain",
       sizeBytes: 20n,
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   return { db, user, root, left, right, child, file };
 }
 
 it("moves complete branch totals and rolls metadata back with the totals", async () => {
   const { db, root, left, right, child, file } = await tree();
-  await db.folder.update({
-    where: { id: child.id },
-    data: { parentId: right.id },
-  });
+  await db
+    .updateTable("Folder")
+    .set({ parentId: right.id })
+    .where("id", "=", child.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await getFolderSizeBytes(left.id)).toBe(0);
   expect(await getFolderSizeBytes(right.id)).toBe(20);
   expect(await getFolderSizeBytes(root.id)).toBe(20);
   await expect(
-    db.$transaction(async (tx) => {
-      await tx.file.update({
-        where: { id: file.id },
-        data: { sizeBytes: 50n },
-      });
-      await tx.folder.update({
-        where: { id: child.id },
-        data: { parentId: left.id },
-      });
+    db.transaction().execute(async (tx) => {
+      await tx
+        .updateTable("File")
+        .set({ sizeBytes: 50n })
+        .where("id", "=", file.id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await tx
+        .updateTable("Folder")
+        .set({ parentId: left.id })
+        .where("id", "=", child.id)
+        .returning("id")
+        .executeTakeFirstOrThrow();
       throw new Error("stop");
     }),
   ).rejects.toThrow("stop");
   expect(await getFolderSizeBytes(right.id)).toBe(20);
   expect(await getFolderSizeBytes(left.id)).toBe(0);
-  await db.file.update({
-    where: { id: file.id },
-    data: { folderId: left.id, sizeBytes: 7n },
-  });
+  await db
+    .updateTable("File")
+    .set({ folderId: left.id, sizeBytes: 7n })
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await getFolderSizeBytes(right.id)).toBe(0);
   expect(await getFolderSizeBytes(root.id)).toBe(7);
-  await db.file.delete({ where: { id: file.id } });
+  await db
+    .deleteFrom("File")
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await getFolderSizeBytes(root.id)).toBe(0);
 });
 
@@ -72,14 +92,20 @@ for (const foldersFirst of [true, false]) {
   it(`keeps exact totals through trash and restore with ${foldersFirst ? "folders" : "files"} written first`, async () => {
     const { db, root, left, child, file } = await tree();
     const write = async (deletedAt: Date | null) =>
-      db.$transaction(async (tx) => {
+      db.transaction().execute(async (tx) => {
         const folders = () =>
-          tx.folder.updateMany({
-            where: { id: { in: [left.id, child.id] } },
-            data: { deletedAt },
-          });
+          tx
+            .updateTable("Folder")
+            .set({ deletedAt })
+            .where("id", "in", [left.id, child.id])
+            .execute();
         const files = () =>
-          tx.file.update({ where: { id: file.id }, data: { deletedAt } });
+          tx
+            .updateTable("File")
+            .set({ deletedAt })
+            .where("id", "=", file.id)
+            .returningAll()
+            .executeTakeFirstOrThrow();
         if (foldersFirst) {
           await folders();
           await files();
@@ -102,32 +128,40 @@ it("keeps parallel file changes exact and ignores name-only and missing-status c
   const { db, user, root, child, file } = await tree();
   await Promise.all(
     Array.from({ length: 12 }, (_, n) =>
-      db.file.create({
-        data: {
+      db
+        .insertInto("File")
+        .values({
           ownerUserId: user.id,
           folderId: child.id,
           originalName: `parallel-${n}.txt`,
           storageKey: randomUUID(),
           mimeType: "text/plain",
           sizeBytes: 3n,
-        },
-      }),
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     ),
   );
   expect(await getFolderSizeBytes(root.id)).toBe(56);
-  await db.file.update({
-    where: { id: file.id },
-    data: { originalName: "renamed.txt" },
-  });
+  await db
+    .updateTable("File")
+    .set({ originalName: "renamed.txt" })
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(await getFolderSizeBytes(root.id)).toBe(56);
-  const before =
-    await db.$queryRaw`SELECT xmin::text FROM "Folder" WHERE id=${root.id}`;
-  await db.file.update({
-    where: { id: file.id },
-    data: { storageStatus: "missing" },
-  });
+  const before = (
+    await sql`SELECT xmin::text FROM "Folder" WHERE id=${root.id}`.execute(db)
+  ).rows;
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing" })
+    .where("id", "=", file.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   expect(
-    await db.$queryRaw`SELECT xmin::text FROM "Folder" WHERE id=${root.id}`,
+    (await sql`SELECT xmin::text FROM "Folder" WHERE id=${root.id}`.execute(db))
+      .rows,
   ).toEqual(before);
   expect(await getFolderSizeBytes(root.id)).toBe(56);
 });
@@ -135,27 +169,36 @@ it("keeps parallel file changes exact and ignores name-only and missing-status c
 it("serializes a hierarchy change with simultaneous uploads", async () => {
   const { db, user, root, left, right, child } = await tree();
   await Promise.all([
-    db.folder.update({ where: { id: child.id }, data: { parentId: right.id } }),
+    db
+      .updateTable("Folder")
+      .set({ parentId: right.id })
+      .where("id", "=", child.id)
+      .returningAll()
+      .executeTakeFirstOrThrow(),
     ...Array.from({ length: 10 }, (_, n) =>
-      db.file.create({
-        data: {
+      db
+        .insertInto("File")
+        .values({
           ownerUserId: user.id,
           folderId: child.id,
           originalName: `racing-${n}.txt`,
           storageKey: randomUUID(),
           mimeType: "text/plain",
           sizeBytes: 4n,
-        },
-      }),
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     ),
   ]);
   expect(await getFolderSizeBytes(root.id)).toBe(60);
   expect(await getFolderSizeBytes(left.id)).toBe(0);
   expect(await getFolderSizeBytes(right.id)).toBe(60);
-  await db.folder.update({
-    where: { id: root.id },
-    data: { treeSizeBytes: 7n },
-  });
+  await db
+    .updateTable("Folder")
+    .set({ treeSizeBytes: 7n })
+    .where("id", "=", root.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await rebuildFolderSizeTotals();
   expect(await getFolderSizeBytes(root.id)).toBe(60);
 });
@@ -278,8 +321,12 @@ it("rebuilds totals while a favorite transaction also changes a file", async () 
     ]);
     expect(await getFolderSizeBytes(root.id)).toBe(21);
     expect(
-      await db.favoriteFolder.findUnique({ where: { id: favoriteId } }),
-    ).not.toBeNull();
+      await db
+        .selectFrom("FavoriteFolder")
+        .selectAll()
+        .where("id", "=", favoriteId)
+        .executeTakeFirst(),
+    ).toBeDefined();
   } finally {
     await Promise.all(
       [writer, rebuilder].map(async (client) => {
@@ -397,29 +444,34 @@ it("backfills old nested metadata without changing revisions or timestamps", asy
 });
 
 it("adds up live files in a folder and every folder below it", async () => {
-  const db = getPrisma();
-  const owner = await db.user.create({
-    data: {
+  const db = getDb();
+  const owner = await db
+    .insertInto("User")
+    .values({
       email: `${randomUUID()}@folder-size.test`,
       storageId: randomUUID(),
       passwordHash: "test-only",
-    },
-  });
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
   const folder = (
     name: string,
     parentId: string | null = null,
     deletedAt: Date | null = null,
   ) =>
-    db.folder.create({
-      data: { ownerUserId: owner.id, name, parentId, deletedAt },
-    });
+    db
+      .insertInto("Folder")
+      .values({ ownerUserId: owner.id, name, parentId, deletedAt })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const file = (
     folderId: string,
     sizeBytes: number,
     deletedAt: Date | null = null,
   ) =>
-    db.file.create({
-      data: {
+    db
+      .insertInto("File")
+      .values({
         ownerUserId: owner.id,
         folderId,
         originalName: `${randomUUID()}.bin`,
@@ -427,8 +479,9 @@ it("adds up live files in a folder and every folder below it", async () => {
         mimeType: "application/octet-stream",
         sizeBytes,
         deletedAt,
-      },
-    });
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
   const photos = await folder("Photos");
   const lisbon = await folder("Lisbon", photos.id);
   const trashed = await folder("Old", photos.id, new Date());
@@ -446,7 +499,8 @@ it("adds up live files in a folder and every folder below it", async () => {
 });
 
 const expectFreshTotals = async (ownerUserId: string) => {
-  const wrong = await getPrisma().$queryRaw<{ id: string }[]>`
+  const wrong = (
+    await sql<{ id: string }>`
     WITH RECURSIVE tree(root_id, id) AS (
       SELECT id, id FROM "Folder" WHERE "ownerUserId" = ${ownerUserId} AND "deletedAt" IS NULL
       UNION
@@ -456,45 +510,61 @@ const expectFreshTotals = async (ownerUserId: string) => {
     )
     SELECT folder.id FROM "Folder" folder LEFT JOIN totals ON totals.root_id = folder.id
     WHERE folder."ownerUserId" = ${ownerUserId} AND folder."treeSizeBytes" <> COALESCE(totals.bytes, 0)
-  `;
+  `.execute(getDb())
+  ).rows;
   expect(wrong).toEqual([]);
 };
 
 it("keeps mixed parent changes and old cycles exact", async () => {
   const { db, user, root, left, right, child } = await tree();
-  await db.$executeRaw`UPDATE "Folder" SET "parentId" = CASE WHEN id = ${child.id} THEN ${right.id} ELSE ${left.id} END WHERE id IN (${child.id}, ${right.id})`;
+  await sql`UPDATE "Folder" SET "parentId" = CASE WHEN id = ${child.id} THEN ${right.id} ELSE ${left.id} END WHERE id IN (${child.id}, ${right.id})`.execute(
+    db,
+  );
   await expectFreshTotals(user.id);
-  await db.folder.update({
-    where: { id: left.id },
-    data: { parentId: child.id },
-  });
+  await db
+    .updateTable("Folder")
+    .set({ parentId: child.id })
+    .where("id", "=", left.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expectFreshTotals(user.id);
-  await db.folder.update({
-    where: { id: child.id },
-    data: { parentId: root.id },
-  });
+  await db
+    .updateTable("Folder")
+    .set({ parentId: root.id })
+    .where("id", "=", child.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expectFreshTotals(user.id);
-  await db.folder.update({
-    where: { id: child.id },
-    data: { parentId: right.id },
-  });
+  await db
+    .updateTable("Folder")
+    .set({ parentId: right.id })
+    .where("id", "=", child.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expectFreshTotals(user.id);
-  await db.folder.delete({ where: { id: left.id } });
+  await db
+    .deleteFrom("Folder")
+    .where("id", "=", left.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expectFreshTotals(user.id);
 });
 
 it("changes folders without reading unrelated files at the root or in another branch", async () => {
   const { db, user, root, left, right, child } = await tree();
-  await db.file.createMany({
-    data: Array.from({ length: 2000 }, (_, index) => ({
-      ownerUserId: user.id,
-      folderId: index < 1000 ? root.id : right.id,
-      originalName: `${index}.txt`,
-      storageKey: randomUUID(),
-      mimeType: "text/plain",
-      sizeBytes: 1,
-    })),
-  });
+  await db
+    .insertInto("File")
+    .values(
+      Array.from({ length: 2000 }, (_, index) => ({
+        ownerUserId: user.id,
+        folderId: index < 1000 ? root.id : right.id,
+        originalName: `${index}.txt`,
+        storageKey: randomUUID(),
+        mimeType: "text/plain",
+        sizeBytes: 1,
+      })),
+    )
+    .execute();
   const client = new Client({
     connectionString: inject("postgresDatabaseUrl"),
   });
@@ -533,41 +603,82 @@ it("changes folders without reading unrelated files at the root or in another br
 it("matches fresh totals after overlapping moves and changes under deleted parents", async () => {
   const { db, user, root, left, right, child, file } = await tree();
   const folders = (ids: string[], deletedAt: Date | null) =>
-    db.folder.updateMany({ where: { id: { in: ids } }, data: { deletedAt } });
+    db
+      .updateTable("Folder")
+      .set({ deletedAt })
+      .where("id", "in", ids)
+      .execute();
   const steps = [
     () => folders([left.id, child.id], new Date()),
     () =>
-      db.file.update({
-        where: { id: file.id },
-        data: { folderId: right.id, sizeBytes: 10n },
-      }),
+      db
+        .updateTable("File")
+        .set({ folderId: right.id, sizeBytes: 10n })
+        .where("id", "=", file.id)
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     () => folders([left.id, child.id], null),
     () =>
-      db.file.update({
-        where: { id: file.id },
-        data: { folderId: child.id, sizeBytes: 99n },
-      }),
+      db
+        .updateTable("File")
+        .set({ folderId: child.id, sizeBytes: 99n })
+        .where("id", "=", file.id)
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     () => folders([left.id], new Date()),
-    () => db.file.update({ where: { id: file.id }, data: { sizeBytes: 5n } }),
     () =>
-      db.folder.update({
-        where: { id: child.id },
-        data: { parentId: right.id },
-      }),
+      db
+        .updateTable("File")
+        .set({ sizeBytes: 5n })
+        .where("id", "=", file.id)
+        .returningAll()
+        .executeTakeFirstOrThrow(),
+    () =>
+      db
+        .updateTable("Folder")
+        .set({ parentId: right.id })
+        .where("id", "=", child.id)
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     () => folders([left.id], null),
     () =>
-      db.file.update({
-        where: { id: file.id },
-        data: { deletedAt: new Date() },
-      }),
+      db
+        .updateTable("File")
+        .set({ deletedAt: new Date() })
+        .where("id", "=", file.id)
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     () => folders([right.id, child.id], new Date()),
-    () => db.file.update({ where: { id: file.id }, data: { deletedAt: null } }),
+    () =>
+      db
+        .updateTable("File")
+        .set({ deletedAt: null })
+        .where("id", "=", file.id)
+        .returningAll()
+        .executeTakeFirstOrThrow(),
     () => folders([right.id, child.id], null),
     () =>
-      db.$executeRaw`UPDATE "Folder" SET "parentId" = CASE WHEN id = ${child.id} THEN ${root.id} ELSE ${left.id} END WHERE id IN (${child.id}, ${right.id})`,
-    () => db.folder.delete({ where: { id: right.id } }),
-    () => db.file.delete({ where: { id: file.id } }),
-    () => db.folder.delete({ where: { id: child.id } }),
+      sql`UPDATE "Folder" SET "parentId" = CASE WHEN id = ${child.id} THEN ${root.id} ELSE ${left.id} END WHERE id IN (${child.id}, ${right.id})`.execute(
+        db,
+      ),
+    () =>
+      db
+        .deleteFrom("Folder")
+        .where("id", "=", right.id)
+        .returningAll()
+        .executeTakeFirstOrThrow(),
+    () =>
+      db
+        .deleteFrom("File")
+        .where("id", "=", file.id)
+        .returningAll()
+        .executeTakeFirstOrThrow(),
+    () =>
+      db
+        .deleteFrom("Folder")
+        .where("id", "=", child.id)
+        .returningAll()
+        .executeTakeFirstOrThrow(),
   ];
   for (const step of steps) {
     await step();
