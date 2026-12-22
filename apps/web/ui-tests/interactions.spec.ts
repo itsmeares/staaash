@@ -446,6 +446,48 @@ test("invites a sample user through the real admin form", async ({ page }) => {
   await expect(row.getByText("Admin", { exact: true })).toBeVisible();
 });
 
+test("saves a size in the unit picked last, with and without a Save button", async ({
+  page,
+}) => {
+  const pickTerabytes = async (form: Locator) => {
+    await form.getByRole("combobox", { name: "Unit" }).click();
+    await page.getByRole("option", { name: "TB" }).click();
+  };
+  const terabyte = 1024 ** 4;
+
+  await page.goto("/admin/users");
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const invite = page.getByRole("dialog");
+  await invite
+    .getByRole("textbox", { name: "Email", exact: true })
+    .fill("browser-limit@staaash.test");
+  await invite
+    .getByRole("textbox", { name: "Password", exact: true })
+    .fill("sample-pass-1234");
+  await invite.getByRole("textbox", { name: "Storage limit" }).fill("1");
+  await pickTerabytes(invite);
+  const invited = page.waitForRequest("**/api/admin/users");
+  await invite.getByRole("button", { name: "Invite", exact: true }).click();
+  expect(Number((await invited).postDataJSON().storageLimitBytes)).toBe(
+    terabyte,
+  );
+
+  await page.goto("/shared");
+  await page.getByText("Family", { exact: true }).first().dblclick();
+  const share = page.getByRole("dialog", { name: /^Share "/ });
+  const limit = share.getByRole("textbox", { name: "Size limit" });
+  if (!(await limit.isVisible()))
+    await share.getByRole("button", { name: "Family" }).first().click();
+  const saved = () => page.waitForRequest(/\/api\/shares\/[^/]+\/update$/);
+  const first = saved();
+  await limit.fill("2");
+  await limit.press("Tab");
+  expect((await first).postDataJSON().uploadLimitBytes).toBe(2 * 1024 ** 3);
+  const second = saved();
+  await pickTerabytes(share);
+  expect((await second).postDataJSON().uploadLimitBytes).toBe(2 * terabyte);
+});
+
 test("unlocks a nested public file and renders the actual image", async ({
   page,
 }) => {

@@ -103,7 +103,8 @@ export function UnitField({
           onValueChange={(label) => {
             const next = units.find((entry) => entry.label === label) ?? unit;
             setUnit(next);
-            onCommit?.(emit(text, next));
+            const saved = emit(text, next);
+            onCommit?.(saved);
           }}
         >
           <SelectTrigger
