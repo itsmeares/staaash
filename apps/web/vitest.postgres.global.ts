@@ -1,10 +1,9 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
+import { runMigrations } from "@staaash/db/migrate";
 import { Client } from "pg";
 
 export const POSTGRES_TEST_DATABASE_PREFIX = "staaash_test_";
@@ -63,69 +62,6 @@ const buildUrls = (baseUrl: string, databaseName: string) => {
     controlUrl: controlUrl.toString(),
     isolatedUrl: isolatedUrl.toString(),
   };
-};
-
-const runPrismaMigrationCommand = async (
-  databaseUrl: string,
-  command: "deploy" | "status",
-) => {
-  const workspaceRoot = fileURLToPath(new URL("../../", import.meta.url));
-  const isWindows = process.platform === "win32";
-  const executable = isWindows ? (process.env.ComSpec ?? "cmd.exe") : "pnpm";
-  const args = isWindows
-    ? [
-        "/d",
-        "/s",
-        "/c",
-        `pnpm --filter @staaash/db exec prisma migrate ${command}`,
-      ]
-    : ["--filter", "@staaash/db", "exec", "prisma", "migrate", command];
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(executable, args, {
-      cwd: workspaceRoot,
-      env: { ...process.env, DATABASE_URL: databaseUrl },
-      stdio: "inherit",
-    });
-    child.once("error", reject);
-    child.once("exit", (code, signal) => {
-      if (code === 0) resolve();
-      else {
-        reject(
-          new Error(
-            `Prisma migrate ${command} failed (${signal ?? `exit ${String(code)}`}).`,
-          ),
-        );
-      }
-    });
-  });
-};
-
-const migrationHistorySnapshot = async (databaseUrl: string) => {
-  const client = new Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
-    const result = await client.query(`
-      SELECT "migration_name", "checksum", "finished_at", "rolled_back_at", "applied_steps_count"
-      FROM "_prisma_migrations"
-      ORDER BY "started_at" ASC, "migration_name" ASC
-    `);
-    return JSON.stringify(result.rows);
-  } finally {
-    await client.end();
-  }
-};
-
-const runMigrations = async (databaseUrl: string) => {
-  await runPrismaMigrationCommand(databaseUrl, "deploy");
-  const firstHistory = await migrationHistorySnapshot(databaseUrl);
-  await runPrismaMigrationCommand(databaseUrl, "deploy");
-  const secondHistory = await migrationHistorySnapshot(databaseUrl);
-  if (secondHistory !== firstHistory) {
-    throw new Error(
-      "Second Prisma migration deploy changed migration history.",
-    );
-  }
-  await runPrismaMigrationCommand(databaseUrl, "status");
 };
 
 const dropGeneratedDatabase = async ({

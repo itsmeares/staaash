@@ -47,7 +47,7 @@ RUN for model in $(awk '{print $2}' /tmp/tessdata.sha256); do \
 FROM node:24.24.0-alpine AS runner
 # Poppler reads PDFs and Tesseract reads scans, for search. LibRaw reads
 # camera RAW photos for their previews.
-RUN apk add --no-cache openssl ffmpeg libraw-tools poppler-utils tesseract-ocr
+RUN apk add --no-cache ffmpeg libraw-tools poppler-utils tesseract-ocr
 COPY --link --from=tessdata /tessdata/ /usr/share/tessdata/
 WORKDIR /app
 ENV NODE_ENV=production
@@ -55,28 +55,16 @@ ENV NODE_ENV=production
 # each after a burst of uploads, with no measurable cost to upload speed.
 ENV NODE_OPTIONS=--max-semi-space-size=2
 
-# Prisma CLI for running migrations on startup — version derived from db package.
-# npm keeps a copy of every download (about 300 MB) that nothing reads after
-# the install, so the same step deletes it.
-COPY --from=install /app/packages/db/package.json /tmp/db-pkg.json
-RUN npm install -g "prisma@$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('/tmp/db-pkg.json','utf8')).devDependencies.prisma)")" --no-fund --no-audit \
-    && npm cache clean --force \
-    && rm /tmp/db-pkg.json
-
 # Web server and the built app it serves (self-contained via pnpm deploy)
 COPY --from=build /deploy/web ./
 COPY --link --from=office-editor /office-editor/ ./dist/office-editor/
 
-# Prisma schema + migrations + config
-COPY --from=build /app/packages/db/prisma ./prisma
-COPY --from=build /app/packages/db/prisma.config.ts ./
-COPY --from=build /app/packages/db/src/database-url.ts ./src/
+# The v2.0.0 compose file updates the database with `prisma migrate deploy`.
+# Remove this command in v3.
+COPY --chmod=755 scripts/prisma-command.sh /usr/local/bin/prisma
 
 # Worker (self-contained via pnpm deploy)
 COPY --from=build /deploy/worker /worker
-
-# prisma.config.ts imports prisma from /app/node_modules.
-RUN ln -sf "$(npm root -g)/prisma" /app/node_modules/prisma
 
 EXPOSE 2113
 # exec hands the server Docker's stop signal; sh would swallow it.

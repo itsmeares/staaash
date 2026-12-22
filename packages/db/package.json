@@ -27,6 +27,10 @@
       "types": "./dist/health.d.ts",
       "default": "./dist/health.js"
     },
+    "./migrate": {
+      "types": "./dist/migrate.d.ts",
+      "default": "./dist/migrate.js"
+    },
     "./instance": {
       "types": "./dist/instance.d.ts",
       "default": "./dist/instance.js"

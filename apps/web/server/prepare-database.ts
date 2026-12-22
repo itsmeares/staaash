@@ -1,10 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Client } from "pg";
 
 import { fillDatabaseUrl } from "@staaash/db/database-url";
-import { areMigrationsApplied } from "@staaash/db/health";
+import { resolveFailedMigration, runMigrations } from "@staaash/db/migrate";
 
 // After a reboot Docker starts every container at once, so the database may
 // still be starting when the server does. Waits until PostgreSQL itself
@@ -36,12 +35,18 @@ while (connectionString) {
   }
 }
 
-// The Prisma CLI takes about 2 s to start even with nothing to apply. Skip it
-// when the database already has this build's migrations, by the same check
-// the worker waits on. Anything else, including an error, runs it.
-if (!(await areMigrationsApplied().catch(() => false))) {
-  const { status } = spawnSync("prisma", ["migrate", "deploy"], {
-    stdio: "inherit",
-  });
-  process.exitCode = status ?? 1;
+const [flag, name = ""] = process.argv.slice(2);
+try {
+  if (!connectionString) throw new Error("DATABASE_URL is not configured.");
+  if (!flag) await runMigrations(connectionString);
+  else if (flag === "--rolled-back" || flag === "--applied")
+    await resolveFailedMigration(
+      connectionString,
+      name,
+      flag === "--applied" ? "applied" : "rolled-back",
+    );
+  else throw new Error(`Unknown option ${flag}.`);
+} catch (error) {
+  console.error("[startup] The database could not be prepared.", error);
+  process.exitCode = 1;
 }

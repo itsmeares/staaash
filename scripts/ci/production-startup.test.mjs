@@ -150,11 +150,7 @@ test(
       /Waiting for database migrations/,
       "the worker to wait",
     );
-    await waitForLog(
-      "staaash",
-      /All migrations have been successfully applied/,
-      "the migrations",
-    );
+    await waitForLog("staaash", /The database is up to date/, "the migrations");
     await waitForLog("staaash", /Staaash is listening/, "the web server");
     await waitForLog(
       "worker",
@@ -192,7 +188,11 @@ test(
     isolated.services.staaash.restart = "no";
     saveConfig();
     compose("up", "-d");
-    await waitForLog("staaash", /P1000/, "the failed migration");
+    await waitForLog(
+      "staaash",
+      /password authentication failed/,
+      "the failed migration",
+    );
     await waitForLog(
       "worker",
       /Waiting for database migrations/,

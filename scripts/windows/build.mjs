@@ -28,11 +28,10 @@ const version = readJson(
 ).version;
 const components = readJson(path.join(here, "components.json"));
 
-// pnpm and npm are .cmd shims on Windows and need cmd.exe, which splits
-// unquoted arguments at spaces.
-const shims = new Set(["pnpm", "npm"]);
+// pnpm is a .cmd shim on Windows and needs cmd.exe, which splits unquoted
+// arguments at spaces.
 const run = (command, args, options = {}) =>
-  process.platform === "win32" && shims.has(command)
+  process.platform === "win32" && command === "pnpm"
     ? execSync([command, ...args.map((arg) => `"${arg}"`)].join(" "), {
         stdio: "inherit",
         ...options,
@@ -120,45 +119,6 @@ cpSync(
   { recursive: true },
 );
 cpSync(path.join(here, "start-web.mjs"), path.join(app, "start-web.mjs"));
-
-// Migrations run with the Prisma CLI the repository was tested with.
-const migrate = path.join(app, "migrate");
-const prismaVersion = readJson(
-  path.join(repo, "packages", "db", "node_modules", "prisma", "package.json"),
-).version;
-mkdirSync(migrate, { recursive: true });
-writeFileSync(
-  path.join(migrate, "package.json"),
-  `${JSON.stringify({ private: true, type: "module" }, null, 2)}\n`,
-);
-run(
-  "npm",
-  [
-    "install",
-    `prisma@${prismaVersion}`,
-    "--no-fund",
-    "--no-audit",
-    "--no-package-lock",
-  ],
-  // Fetch the Windows migration engine even when building on Linux.
-  {
-    cwd: migrate,
-    env: { ...process.env, PRISMA_CLI_BINARY_TARGETS: "windows" },
-  },
-);
-cpSync(
-  path.join(repo, "packages", "db", "prisma"),
-  path.join(migrate, "prisma"),
-  { recursive: true },
-);
-cpSync(
-  path.join(repo, "packages", "db", "prisma.config.ts"),
-  path.join(migrate, "prisma.config.ts"),
-);
-cpSync(
-  path.join(repo, "packages", "db", "src", "database-url.ts"),
-  path.join(migrate, "src", "database-url.ts"),
-);
 
 const setup = path.join(payload, "setup");
 mkdirSync(setup);
