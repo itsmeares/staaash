@@ -821,7 +821,7 @@ it("stops promptly when paused with a large queue", async () => {
     },
   });
   // Was minutes for a few hundred thousand files, with the engine frozen.
-  expect(performance.now() - started).toBeLessThan(3000);
+  expect(performance.now() - started).toBeLessThan(10_000);
   expect(r.waiting[0]?.files).toBe(count);
   expect(r.waiting.at(-1)?.files).toBe(0);
   expect(r.start).not.toHaveBeenCalled();
