@@ -315,7 +315,7 @@ it.each(["queued", "running", "dedupe", "payload", "recent", "ready"])(
         data:
           state === "recent"
             ? { updatedAt: new Date() }
-            : { status: "ready", updatedAt: old },
+            : { status: "ready", updatedAt: older },
       });
     }
     await recoverOrphanedDerivativeGenerations();
