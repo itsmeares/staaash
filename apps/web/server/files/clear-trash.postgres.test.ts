@@ -158,3 +158,35 @@ it("counts finished items while the run is under way", () => {
     doneCount: 1,
   });
 });
+
+it("counts items another cleanup deleted before the worker got to them", async () => {
+  const { id, root, actor } = await createOwner();
+  const folder = await db.folder.create({
+    data: { ownerUserId: id, parentId: root.id, name: "Old" },
+  });
+  await createStoredFile(id, folder.id, `files/${id}/Old/a.txt`);
+  await createStoredFile(id, folder.id, `files/${id}/Old/b.txt`);
+  const loose = await createStoredFile(id, root.id, `files/${id}/loose.txt`);
+  await service.trashFolder({ ...actor, folderId: folder.id });
+  await service.trashFile({ ...actor, fileId: loose.id });
+  const started = await startClearTrash(actor, randomUUID());
+  // The run holds the items' locks, so this is a cleanup that finished first.
+  await db.storageMutationResource.updateMany({
+    where: { mutationId: started.operationId },
+    data: { releasedAt: new Date() },
+  });
+  await service.clearTrash(actor);
+
+  await runWorkerTrashLane();
+
+  expect(
+    toClearTrashOperationResponse(
+      await db.storageMutation.findUniqueOrThrow({
+        where: { id: started.operationId },
+      }),
+    ),
+  ).toMatchObject({
+    status: "succeeded",
+    response: { deletedFolderCount: 1, deletedFileCount: 3 },
+  });
+});

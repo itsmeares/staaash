@@ -48,6 +48,7 @@ import {
 import { filesService } from "@/server/files/service";
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
+import { getStorageChangeView } from "./admin/storage-review";
 import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
 
 const db = getPrisma();
@@ -1754,5 +1755,165 @@ describe("review steps", () => {
     ).rejects.toMatchObject(stop);
 
     await expectBytes(`${root}/c/kept.txt`, bytes);
+  });
+
+  it("goes on with a move of several items once its stopped item is fixed", async () => {
+    const drive = await createDrive();
+    const child = await stopFileMove(drive, async ({ target }) => {
+      await writeAt(target, Buffer.from("in the way"));
+    });
+    const parent = await db.storageMutation.create({
+      data: {
+        kind: "batch_move",
+        status: "recovery_required",
+        ownerUserId: drive.user.id,
+        intentJson: { version: 1, metadataOperations: [] },
+        lastError: "An item stopped.",
+      },
+    });
+    await db.storageMutation.update({
+      where: { id: child.mutationId },
+      data: { parentId: parent.id },
+    });
+
+    expect(
+      await refreshStorageReviewInspection({
+        mutationId: parent.id,
+        filesRoot: storageRoot(),
+      }),
+    ).toMatchObject({ group: "waiting", waitingFor: child.mutationId });
+
+    await choose(child.mutationId, "finish", drive.user.id);
+
+    expect(await statusOf(child.mutationId)).toBe("succeeded");
+    expect(
+      await db.storageMutation.findUniqueOrThrow({ where: { id: parent.id } }),
+    ).toMatchObject({ status: "retrying", lastError: null });
+  });
+
+  it("finishes a permanent delete whose file is already gone", async () => {
+    const drive = await createDrive();
+    const bytes = Buffer.from("gone");
+    const sourceKey = `.trash/${drive.user.storageId}/files/gone.bin`;
+    const file = await db.file.create({
+      data: {
+        ownerUserId: drive.user.id,
+        folderId: drive.root.id,
+        originalName: "gone.bin",
+        storageKey: sourceKey,
+        mimeType: "application/octet-stream",
+        sizeBytes: BigInt(bytes.length),
+        contentChecksum: checksumOf(bytes),
+        deletedAt: new Date(),
+      },
+    });
+    const intentJson = intent([
+      {
+        action: "delete",
+        entityType: "file",
+        entityId: file.id,
+        preRevision: 0,
+      },
+    ]);
+    const mutationId = randomUUID();
+    const quarantineKey = `tmp/quarantine/${mutationId}/blob`;
+    await mkdir(storagePath("tmp/quarantine"), { recursive: true });
+    const expected = {
+      expectedNodeType: "file" as const,
+      expectedSizeBytes: BigInt(bytes.length),
+      expectedChecksum: checksumOf(bytes),
+    };
+    await prepareStorageMutation({
+      id: mutationId,
+      kind: "file_purge",
+      ownerUserId: drive.user.id,
+      idempotencyKey: randomUUID(),
+      requestHash: randomUUID(),
+      intentJson: intentJson as unknown as Prisma.InputJsonValue,
+      steps: [
+        { action: "rename", sourceKey, targetKey: quarantineKey, ...expected },
+        { action: "delete_file", targetKey: quarantineKey, ...expected },
+      ],
+      entities: [],
+    });
+    await expect(run(mutationId, intentJson)).rejects.toMatchObject(stop);
+
+    await choose(mutationId, "finish", drive.user.id);
+
+    expect(await statusOf(mutationId)).toBe("succeeded");
+    expect(await db.file.findUnique({ where: { id: file.id } })).toBeNull();
+  });
+
+  it("does a step again when the disk lost it", async () => {
+    const drive = await createDrive();
+    const files = await Promise.all(
+      ["a.bin", "b.bin"].map(async (name) => {
+        const bytes = Buffer.from(`${name}-${randomUUID()}`);
+        const source = drive.key(`Source/${name}`);
+        await writeAt(source, bytes);
+        const file = await db.file.create({
+          data: {
+            ownerUserId: drive.user.id,
+            folderId: drive.source.id,
+            originalName: name,
+            storageKey: source,
+            mimeType: "application/octet-stream",
+            sizeBytes: BigInt(bytes.length),
+            contentChecksum: checksumOf(bytes),
+          },
+        });
+        return {
+          file,
+          bytes,
+          source,
+          target: drive.key(`Destination/${name}`),
+        };
+      }),
+    );
+    const [a, b] = files as [(typeof files)[0], (typeof files)[0]];
+    const intentJson = intent(
+      files.map(({ file, target }) => ({
+        action: "update" as const,
+        entityType: "file" as const,
+        entityId: file.id,
+        preRevision: 0,
+        data: { folderId: drive.destination.id, storageKey: target },
+      })),
+    );
+    const { mutation } = await prepareStorageMutation({
+      kind: "file_move",
+      ownerUserId: drive.user.id,
+      idempotencyKey: randomUUID(),
+      requestHash: randomUUID(),
+      intentJson: intentJson as unknown as Prisma.InputJsonValue,
+      steps: files.map(({ bytes, source, target }) => ({
+        action: "rename" as const,
+        sourceKey: source,
+        targetKey: target,
+        expectedNodeType: "file" as const,
+        expectedSizeBytes: BigInt(bytes.length),
+        expectedChecksum: checksumOf(bytes),
+      })),
+      entities: [],
+    });
+    await writeAt(b.target, Buffer.from("in the way"));
+    await expect(run(mutation.id, intentJson)).rejects.toMatchObject(stop);
+    await expect
+      .poll(async () => (await getStorageChangeView(mutation.id))?.inspection)
+      .toBeTruthy();
+    expect(await getStorageChangeView(mutation.id)).toMatchObject({
+      status: "recovery_required",
+      ownerName: drive.user.email,
+    });
+    await rename(storagePath(a.target), storagePath(a.source));
+    await choose(mutation.id, "retry", drive.user.id).catch(() => null);
+    await expectBytes(a.target, a.bytes);
+    await choose(mutation.id, "finish", drive.user.id);
+
+    expect(await statusOf(mutation.id)).toBe("succeeded");
+    for (const file of [a, b]) {
+      await expectBytes(file.target, file.bytes);
+      await expectMissing(file.source);
+    }
   });
 });
