@@ -1442,7 +1442,7 @@ export type RestoreReconciliationRunCreateArgs<ExtArgs extends runtime.Types.Ext
   /**
    * The data needed to create a RestoreReconciliationRun.
    */
-  data: Prisma.XOR<Prisma.RestoreReconciliationRunCreateInput, Prisma.RestoreReconciliationRunUncheckedCreateInput>
+  data?: Prisma.XOR<Prisma.RestoreReconciliationRunCreateInput, Prisma.RestoreReconciliationRunUncheckedCreateInput>
 }
 
 /**

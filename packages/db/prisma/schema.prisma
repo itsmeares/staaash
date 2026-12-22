@@ -1,6 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
   previewFeatures = ["partialIndexes"]
   // The default build costs 8 MB more in every process and was no faster:
   // PostgreSQL, not the query compiler, is what Staaash waits on.
@@ -53,53 +53,53 @@ model Instance {
   id                     String    @id @default("singleton")
   name                   String
   authSecret             String?
-  setupCompletedAt       DateTime  @default(now())
-  lastUpdateCheckAt      DateTime?
+  setupCompletedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  lastUpdateCheckAt      DateTime? @db.Timestamptz(3)
   /// Why the last check failed; null after a successful check.
   updateCheckError       String?
   /// Recent releases on the chosen channel, newest first.
   updateReleases         Json?
   storageProtocolVersion Int       @default(2)
-  createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @updatedAt
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @default(now()) @db.Timestamptz(3)
 }
 
 model SystemSettings {
-  id                                 String   @id @default("singleton")
-  sessionMaxAgeDays                  Int      @default(30)
-  maxUploadBytes                     BigInt   @default(10737418240)
-  uploadTimeoutMinutes               Int      @default(60)
-  uploadStagingRetentionHours        Int      @default(2)
-  resumableMaxReservedBytesPerUser   BigInt   @default(21474836480)
-  resumableMaxReservedBytesInstance  BigInt   @default(107374182400)
-  workerHeartbeatMaxAgeSeconds       Int      @default(120)
-  updateCheckEnabled                 Boolean  @default(true)
+  id                                String   @id @default("singleton")
+  sessionMaxAgeDays                 Int      @default(30)
+  maxUploadBytes                    BigInt   @default(10737418240)
+  uploadTimeoutMinutes              Int      @default(60)
+  uploadStagingRetentionHours       Int      @default(2)
+  resumableMaxReservedBytesPerUser  BigInt   @default(21474836480)
+  resumableMaxReservedBytesInstance BigInt   @default(107374182400)
+  workerHeartbeatMaxAgeSeconds      Int      @default(120)
+  updateCheckEnabled                Boolean  @default(true)
   /// "stable" or "rc"; null follows the running version (rc for pre-releases).
-  updateChannel                      String?
-  updateCheckRepository              String   @default("itsmeares/staaash")
-  timeZone                           String   @default("UTC")
-  maintenanceRunTime                 String   @default("02:00")
-  mediaThumbnailsEnabled             Boolean  @default(true)
+  updateChannel                     String?
+  updateCheckRepository             String   @default("itsmeares/staaash")
+  timeZone                          String   @default("UTC")
+  maintenanceRunTime                String   @default("02:00")
+  mediaThumbnailsEnabled            Boolean  @default(true)
   /// Smaller video copies only; thumbnails and posters follow mediaThumbnailsEnabled.
-  mediaPreviewEnabled                Boolean  @default(true)
-  mediaPreviewGenerateOnUpload       Boolean  @default(false)
-  mediaPreviewGenerateOnFirstView    Boolean  @default(true)
-  mediaPreviewGenerateOnShare        Boolean  @default(true)
-  mediaPreviewThresholdBytes         BigInt   @default(367001600)
-  mediaPreviewRetentionDays          Int      @default(14)
-  mediaPreviewMaxHeight              Int      @default(1080)
-  zipArchiveRetentionDays            Int      @default(7)
-  mediaPreviewCrf                    Int      @default(22)
+  mediaPreviewEnabled               Boolean  @default(true)
+  mediaPreviewGenerateOnUpload      Boolean  @default(false)
+  mediaPreviewGenerateOnFirstView   Boolean  @default(true)
+  mediaPreviewGenerateOnShare       Boolean  @default(true)
+  mediaPreviewThresholdBytes        BigInt   @default(367001600)
+  mediaPreviewRetentionDays         Int      @default(14)
+  mediaPreviewMaxHeight             Int      @default(1080)
+  zipArchiveRetentionDays           Int      @default(7)
+  mediaPreviewCrf                   Int      @default(22)
   /// "off", "pdf" (scanned PDF pages) or "all" (also pictures); null picks by the worker's CPU count.
-  ocrMode                            String?
+  ocrMode                           String?
   /// Tesseract language codes used to read scans, such as "eng" or "tur".
-  ocrLanguages                       String[] @default(["eng"])
+  ocrLanguages                      String[] @default(["eng"])
   /// Days an older version of a file is kept after newer content replaced it.
-  fileVersionRetentionDays           Int      @default(30)
+  fileVersionRetentionDays          Int      @default(30)
   /// Days an item stays in the trash before the daily cleanup deletes it for good.
-  trashRetentionDays                 Int      @default(30)
-  createdAt                          DateTime @default(now())
-  updatedAt                          DateTime @updatedAt
+  trashRetentionDays                Int      @default(30)
+  createdAt                         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt                         DateTime @default(now()) @db.Timestamptz(3)
 }
 
 /// Wrong passwords and PINs, counted before each check. One row per account,
@@ -107,12 +107,12 @@ model SystemSettings {
 model PasswordTry {
   key     String    @id
   tries   Int
-  retryAt DateTime?
-  triedAt DateTime
+  retryAt DateTime? @db.Timestamptz(3)
+  triedAt DateTime  @db.Timestamptz(3)
 }
 
 model User {
-  id                              String                     @id @default(cuid())
+  id                              String                     @id @default(dbgenerated("(uuidv7())::text"))
   email                           String                     @unique
   storageId                       String                     @unique
   displayName                     String?
@@ -123,23 +123,23 @@ model User {
   oidcSubject                     String?
   isOwner                         Boolean                    @default(false)
   isAdmin                         Boolean                    @default(false)
-  passwordChangeRequiredAt        DateTime?
-  temporaryPasswordIssuedAt       DateTime?
+  passwordChangeRequiredAt        DateTime?                  @db.Timestamptz(3)
+  temporaryPasswordIssuedAt       DateTime?                  @db.Timestamptz(3)
   temporaryPasswordIssuedByUserId String?
   storageLimitBytes               BigInt?
   committedStorageBytes           BigInt?                    @default(0)
   /// The Locked PIN, hashed like a password. Null until the person sets one.
   lockedPinHash                   String?
   /// When the owner last cleared this person's PIN, so they can be told.
-  lockedPinClearedAt              DateTime?
+  lockedPinClearedAt              DateTime?                  @db.Timestamptz(3)
   /// Turned off by the owner: no sign-in, no session, no share link.
-  disabledAt                      DateTime?
+  disabledAt                      DateTime?                  @db.Timestamptz(3)
   /// The owner confirmed Delete. Only the account delete job writes storage.
-  deletingAt                      DateTime?
+  deletingAt                      DateTime?                  @db.Timestamptz(3)
   /// Why the delete stopped and waits for the owner; null while it runs.
   deleteStopJson                  Json?
-  createdAt                       DateTime                   @default(now())
-  updatedAt                       DateTime                   @updatedAt
+  createdAt                       DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt                       DateTime                   @default(now()) @db.Timestamptz(3)
   sessions                        Session[]
   preferences                     UserPreference?
   folders                         Folder[]                   @relation("FolderOwner")
@@ -161,7 +161,7 @@ model User {
 }
 
 model UserPreference {
-  id                      String    @id @default(cuid())
+  id                      String    @id @default(dbgenerated("(uuidv7())::text"))
   userId                  String    @unique
   theme                   String    @default("system")
   timeZone                String    @default("UTC")
@@ -177,44 +177,44 @@ model UserPreference {
   showPinsInSidebar       Boolean   @default(false)
   /// Locked in the sidebar and the phone's More sheet; off leaves it in Settings.
   showLockedInSidebar     Boolean   @default(true)
-  onboardingCompletedAt   DateTime?
-  createdAt               DateTime  @default(now())
-  updatedAt               DateTime  @updatedAt
+  onboardingCompletedAt   DateTime? @db.Timestamptz(3)
+  createdAt               DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime  @default(now()) @db.Timestamptz(3)
   user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Session {
-  id         String    @id @default(cuid())
-  userId     String
-  tokenHash  String    @unique
-  expiresAt  DateTime
-  revokedAt  DateTime?
-  userAgent  String?
-  ipAddress  String?
-  lastSeenAt DateTime?
+  id               String    @id @default(dbgenerated("(uuidv7())::text"))
+  userId           String
+  tokenHash        String    @unique
+  expiresAt        DateTime  @db.Timestamptz(3)
+  revokedAt        DateTime? @db.Timestamptz(3)
+  userAgent        String?
+  ipAddress        String?
+  lastSeenAt       DateTime? @db.Timestamptz(3)
   /// Set for a desktop device; the session token is its device token.
-  deviceName String?
+  deviceName       String?
   /// A browser session opened by a device's app window; revoking the device ends it.
-  deviceSessionId String?
+  deviceSessionId  String?
   /// Set for an API key: "ai" works only through MCP, "script" on the API too.
   /// A key's name is in deviceName, so the rules that keep devices out of
   /// admin routes keep keys out too.
-  keyUse      String?
-  keyReadOnly Boolean   @default(false)
+  keyUse           String?
+  keyReadOnly      Boolean   @default(false)
   /// An AI key held to this folder. A missing or trashed folder refuses the key.
-  keyFolderId String?
+  keyFolderId      String?
   /// No end date: the key stays valid while it is used at least once a year.
-  keyNoEnd    Boolean   @default(false)
+  keyNoEnd         Boolean   @default(false)
   /// Until when this browser may open Locked. Devices and keys never can.
-  lockedUntil DateTime?
+  lockedUntil      DateTime? @db.Timestamptz(3)
   /// Until when this browser may pick a new Locked PIN, after signing in with
   /// the provider again on Forgot PIN.
-  lockedResetUntil DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  deviceSession  Session?  @relation("DeviceWebSessions", fields: [deviceSessionId], references: [id], onDelete: Cascade)
-  webSessions    Session[] @relation("DeviceWebSessions")
+  lockedResetUntil DateTime? @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @db.Timestamptz(3)
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceSession    Session?  @relation("DeviceWebSessions", fields: [deviceSessionId], references: [id], onDelete: Cascade)
+  webSessions      Session[] @relation("DeviceWebSessions")
 
   @@index([userId, expiresAt])
   @@index([deviceSessionId])
@@ -223,7 +223,7 @@ model Session {
 /// A single-use code: a browser-approved device sign-in, or a device's app
 /// window becoming a browser session. Short-lived and stored hashed.
 model DeviceAuthCode {
-  id            String    @id @default(cuid())
+  id            String    @id @default(dbgenerated("(uuidv7())::text"))
   codeHash      String    @unique
   kind          String
   userId        String
@@ -231,9 +231,9 @@ model DeviceAuthCode {
   codeChallenge String?
   redirectUri   String?
   deviceName    String?
-  expiresAt     DateTime
-  usedAt        DateTime?
-  createdAt     DateTime  @default(now())
+  expiresAt     DateTime  @db.Timestamptz(3)
+  usedAt        DateTime? @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([expiresAt])
 }
@@ -255,47 +255,47 @@ model StorageChange {
   sizeBytes        BigInt?
   contentChecksum  String?
   storageRevision  Int
-  clientModifiedAt DateTime?
+  clientModifiedAt DateTime? @db.Timestamptz(3)
   originDeviceId   String?
   /// "locked" when a "deleted" item went into Locked rather than away.
   reason           String?
-  createdAt        DateTime  @default(now())
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([ownerUserId, seq])
   @@index([createdAt])
 }
 
 model Folder {
-  id          String           @id @default(cuid())
-  ownerUserId String
-  parentId    String?
-  name        String
-  isFilesRoot Boolean          @default(false)
+  id              String           @id @default(dbgenerated("(uuidv7())::text"))
+  ownerUserId     String
+  parentId        String?
+  name            String
+  isFilesRoot     Boolean          @default(false)
   /// The top folder of Locked, a child of the Files root.
-  isLockedRoot Boolean         @default(false)
+  isLockedRoot    Boolean          @default(false)
   /// True for the Locked top folder and everything under it. A trigger keeps
   /// it when folders are created or move; nothing else writes it.
-  locked      Boolean          @default(false)
+  locked          Boolean          @default(false)
   /// A named swatch ("blue") or a custom "#rrggbb"; null is the default gray.
-  color       String?
+  color           String?
   /// A lucide icon name from the folder icon picker; null is the folder icon.
-  icon        String?
-  deletedAt   DateTime?
-  storageRevision Int             @default(0)
-  treeSizeBytes BigInt            @default(0)
-  trashEntryId String?
-  createdAt   DateTime         @default(now())
+  icon            String?
+  deletedAt       DateTime?        @db.Timestamptz(3)
+  storageRevision Int              @default(0)
+  treeSizeBytes   BigInt           @default(0)
+  trashEntryId    String?
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
   /// Moves only when the folder or something inside it really changes.
   /// Triggers keep it, so nothing else writes it.
-  modifiedAt  DateTime         @default(now())
-  owner       User             @relation("FolderOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
-  parent      Folder?          @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
-  children    Folder[]         @relation("FolderHierarchy")
-  files       File[]
-  favorites   FavoriteFolder[]
-  recents     RecentFolder[]
-  shareLinks  ShareLink[]      @relation("ShareLinkFolder")
-  trashEntry  TrashEntry?      @relation(fields: [trashEntryId], references: [id], onDelete: SetNull)
+  modifiedAt      DateTime         @default(now()) @db.Timestamptz(3)
+  owner           User             @relation("FolderOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  parent          Folder?          @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children        Folder[]         @relation("FolderHierarchy")
+  files           File[]
+  favorites       FavoriteFolder[]
+  recents         RecentFolder[]
+  shareLinks      ShareLink[]      @relation("ShareLinkFolder")
+  trashEntry      TrashEntry?      @relation(fields: [trashEntryId], references: [id], onDelete: SetNull)
 
   @@unique([ownerUserId, parentId, name], where: raw("\"deletedAt\" IS NULL"))
   @@unique([ownerUserId], map: "Folder_one_locked_root_key", where: raw("\"isLockedRoot\""))
@@ -307,30 +307,30 @@ model Folder {
 }
 
 model File {
-  id                      String            @id @default(cuid())
+  id                      String            @id @default(dbgenerated("(uuidv7())::text"))
   ownerUserId             String
   folderId                String?
   originalName            String
   searchName              String            @default("")
   storageKey              String            @unique
   storageStatus           FileStorageStatus @default(available)
-  storageCheckedAt        DateTime?
-  storageMissingAt        DateTime?
+  storageCheckedAt        DateTime?         @db.Timestamptz(3)
+  storageMissingAt        DateTime?         @db.Timestamptz(3)
   mimeType                String
   sizeBytes               BigInt
   contentChecksum         String?
   /// The modified time on the uploader's computer, kept across devices.
-  clientModifiedAt        DateTime?
-  deletedAt               DateTime?
+  clientModifiedAt        DateTime?         @db.Timestamptz(3)
+  deletedAt               DateTime?         @db.Timestamptz(3)
   storageRevision         Int               @default(0)
   trashEntryId            String?
-  createdAt               DateTime          @default(now())
+  createdAt               DateTime          @default(now()) @db.Timestamptz(3)
   /// When Staaash last saved this content. Never automatic: status and
   /// background writes are not edits.
-  updatedAt               DateTime          @default(now())
+  updatedAt               DateTime          @default(now()) @db.Timestamptz(3)
   /// The Modified date people see: clientModifiedAt, or updatedAt when no
   /// time was sent. PostgreSQL computes it.
-  modifiedAt              DateTime          @default(dbgenerated())
+  modifiedAt              DateTime          @default(dbgenerated()) @db.Timestamptz(3)
   owner                   User              @relation("FileOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   folder                  Folder?           @relation(fields: [folderId], references: [id], onDelete: SetNull)
   favorites               FavoriteFile[]
@@ -355,19 +355,19 @@ model File {
 /// owner's storage. A purge must delete versions with their file, so the
 /// foreign key refuses to drop them silently.
 model FileVersion {
-  id               String    @id @default(cuid())
+  id               String    @id @default(dbgenerated("(uuidv7())::text"))
   fileId           String
   ownerUserId      String
   storageKey       String    @unique
   mimeType         String
   sizeBytes        BigInt
   contentChecksum  String
-  clientModifiedAt DateTime?
+  clientModifiedAt DateTime? @db.Timestamptz(3)
   /// When this content was saved, before it was replaced.
-  savedAt          DateTime
+  savedAt          DateTime  @db.Timestamptz(3)
   storageRevision  Int       @default(0)
   /// When newer content replaced it; retention counts from here.
-  createdAt        DateTime  @default(now())
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
   /// The browser editor sitting whose first save kept this version. Later
   /// saves from that sitting replace the content without another version.
   editSessionId    String?
@@ -382,11 +382,11 @@ model FileVersion {
 }
 
 model FavoriteFile {
-  id                  String    @id @default(cuid())
+  id                  String    @id @default(dbgenerated("(uuidv7())::text"))
   userId              String
   fileId              String
-  createdAt           DateTime  @default(now())
-  quickAccessPinnedAt DateTime?
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  quickAccessPinnedAt DateTime? @db.Timestamptz(3)
   user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   file                File      @relation(fields: [fileId], references: [id], onDelete: Cascade)
 
@@ -396,11 +396,11 @@ model FavoriteFile {
 }
 
 model FavoriteFolder {
-  id                  String    @id @default(cuid())
+  id                  String    @id @default(dbgenerated("(uuidv7())::text"))
   userId              String
   folderId            String
-  createdAt           DateTime  @default(now())
-  quickAccessPinnedAt DateTime?
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  quickAccessPinnedAt DateTime? @db.Timestamptz(3)
   user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   folder              Folder    @relation(fields: [folderId], references: [id], onDelete: Cascade)
 
@@ -423,10 +423,10 @@ enum RecentAction {
 }
 
 model RecentFile {
-  id               String        @id @default(cuid())
+  id               String        @id @default(dbgenerated("(uuidv7())::text"))
   userId           String
   fileId           String
-  lastInteractedAt DateTime
+  lastInteractedAt DateTime      @db.Timestamptz(3)
   /// Empty for rows recorded before actions were kept.
   lastAction       RecentAction?
   user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -437,10 +437,10 @@ model RecentFile {
 }
 
 model RecentFolder {
-  id               String        @id @default(cuid())
+  id               String        @id @default(dbgenerated("(uuidv7())::text"))
   userId           String
   folderId         String
-  lastInteractedAt DateTime
+  lastInteractedAt DateTime      @db.Timestamptz(3)
   /// Empty for rows recorded before actions were kept.
   lastAction       RecentAction?
   user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -451,7 +451,7 @@ model RecentFolder {
 }
 
 model ShareLink {
-  id               String          @id @default(cuid())
+  id               String          @id @default(dbgenerated("(uuidv7())::text"))
   createdByUserId  String
   targetType       ShareTargetType
   fileId           String?
@@ -472,11 +472,11 @@ model ShareLink {
   /// Kept by the UploadSession trigger, so every commit path counts once.
   receivedFiles    Int             @default(0)
   receivedBytes    BigInt          @default(0)
-  lastReceivedAt   DateTime?
-  expiresAt        DateTime
-  revokedAt        DateTime?
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
+  lastReceivedAt   DateTime?       @db.Timestamptz(3)
+  expiresAt        DateTime        @db.Timestamptz(3)
+  revokedAt        DateTime?       @db.Timestamptz(3)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @default(now()) @db.Timestamptz(3)
   createdBy        User            @relation("ShareLinkCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
   file             File?           @relation("ShareLinkFile", fields: [fileId], references: [id], onDelete: Cascade)
   folder           Folder?         @relation("ShareLinkFolder", fields: [folderId], references: [id], onDelete: Cascade)
@@ -488,7 +488,7 @@ model ShareLink {
 }
 
 model BackgroundJob {
-  id                String               @id @default(cuid())
+  id                String               @id @default(dbgenerated("(uuidv7())::text"))
   kind              String
   queueName         String               @default("default")
   priority          Int                  @default(0)
@@ -496,21 +496,21 @@ model BackgroundJob {
   payloadJson       Json
   progressJson      Json                 @default("{}")
   dedupeKey         String?
-  runAt             DateTime             @default(now())
-  lockedAt          DateTime?
+  runAt             DateTime             @default(now()) @db.Timestamptz(3)
+  lockedAt          DateTime?            @db.Timestamptz(3)
   lockedBy          String?
-  leaseExpiresAt    DateTime?
-  timeoutAt         DateTime?
-  startedAt         DateTime?
-  completedAt       DateTime?
-  cancelledAt       DateTime?
+  leaseExpiresAt    DateTime?            @db.Timestamptz(3)
+  timeoutAt         DateTime?            @db.Timestamptz(3)
+  startedAt         DateTime?            @db.Timestamptz(3)
+  completedAt       DateTime?            @db.Timestamptz(3)
+  cancelledAt       DateTime?            @db.Timestamptz(3)
   cancelledByUserId String?
   attemptCount      Int                  @default(0)
   maxAttempts       Int                  @default(5)
   lastError         String?
   errorCode         String?
-  createdAt         DateTime             @default(now())
-  updatedAt         DateTime             @updatedAt
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @default(now()) @db.Timestamptz(3)
   events            BackgroundJobEvent[]
 
   @@index([status, runAt])
@@ -525,27 +525,27 @@ model WorkerInstance {
   hostname        String
   pid             Int
   version         String?
-  startedAt       DateTime  @default(now())
-  lastHeartbeatAt DateTime  @default(now())
-  stoppedAt       DateTime?
+  startedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  lastHeartbeatAt DateTime  @default(now()) @db.Timestamptz(3)
+  stoppedAt       DateTime? @db.Timestamptz(3)
   status          String
   currentJobId    String?
   metadataJson    Json      @default("{}")
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([status])
   @@index([lastHeartbeatAt])
 }
 
 model BackgroundJobEvent {
-  id           String        @id @default(cuid())
+  id           String        @id @default(dbgenerated("(uuidv7())::text"))
   jobId        String
   type         String
   message      String?
   metadataJson Json          @default("{}")
   workerId     String?
-  createdAt    DateTime      @default(now())
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
   job          BackgroundJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   @@index([jobId, createdAt])
@@ -553,18 +553,18 @@ model BackgroundJobEvent {
 }
 
 model RestoreReconciliationRun {
-  id                   String                      @id @default(cuid())
+  id                   String                      @id @default(dbgenerated("(uuidv7())::text"))
   status               RestoreReconciliationStatus @default(queued)
   triggeredByUserId    String?
   backgroundJobId      String?                     @unique
-  startedAt            DateTime?
-  completedAt          DateTime?
+  startedAt            DateTime?                   @db.Timestamptz(3)
+  completedAt          DateTime?                   @db.Timestamptz(3)
   missingOriginalCount Int                         @default(0)
   orphanedStorageCount Int                         @default(0)
   detailsJson          Json?
   lastError            String?
-  createdAt            DateTime                    @default(now())
-  updatedAt            DateTime                    @updatedAt
+  createdAt            DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                    @default(now()) @db.Timestamptz(3)
   triggeredBy          User?                       @relation("RestoreReconciliationTrigger", fields: [triggeredByUserId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
@@ -583,7 +583,7 @@ enum FileTextStatus {
 /// counts while sourceChecksum and sourceSize match the file, so text from
 /// older content never matches.
 model FileText {
-  fileId         String         @id
+  fileId         String                   @id
   ownerUserId    String
   sourceChecksum String?
   sourceSize     BigInt?
@@ -591,21 +591,21 @@ model FileText {
   /// text, pdf, office, epub, html or image.
   source         String?
   /// PDF pages are separated by form feeds.
-  text           String         @default("")
+  text           String                   @default("")
   /// Set by a trigger from text.
   words          Unsupported("tsvector")?
   /// The text hit the size limit and the rest was left out.
-  truncated      Boolean        @default(false)
+  truncated      Boolean                  @default(false)
   /// PDF pages with no text layer, or [1] for a picture, read by OCR in order.
   ocrPages       Int[]
-  ocrDone        Int            @default(0)
+  ocrDone        Int                      @default(0)
   ocrLanguages   String[]
   /// Why there is no text, such as too-large or encrypted.
   error          String?
   /// Someone is waiting for this file, so the worker reads it first.
-  wantedAt       DateTime?
-  readAt         DateTime       @default(now())
-  file           File           @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  wantedAt       DateTime?                @db.Timestamptz(3)
+  readAt         DateTime                 @default(now()) @db.Timestamptz(3)
+  file           File                     @relation(fields: [fileId], references: [id], onDelete: Cascade)
 
   /// btree_gin lets one index hold the owner and the words, so a common word
   /// does not scan every drive.
@@ -613,7 +613,7 @@ model FileText {
 }
 
 model MediaDerivative {
-  id              String    @id @default(cuid())
+  id              String    @id @default(dbgenerated("(uuidv7())::text"))
   fileId          String
   kind            String
   profile         String
@@ -627,13 +627,13 @@ model MediaDerivative {
   videoCodec      String?
   audioCodec      String?
   error           String?
-  lastViewedAt    DateTime?
-  lastSharedAt    DateTime?
-  generatedAt     DateTime?
+  lastViewedAt    DateTime? @db.Timestamptz(3)
+  lastSharedAt    DateTime? @db.Timestamptz(3)
+  generatedAt     DateTime? @db.Timestamptz(3)
   generationJobId String?
   storageRevision Int       @default(0)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @db.Timestamptz(3)
 
   file File @relation(fields: [fileId], references: [id], onDelete: Cascade)
 
@@ -642,20 +642,20 @@ model MediaDerivative {
 }
 
 model ZipArchive {
-  id         String   @id @default(cuid())
-  userId     String
-  contentKey String   @unique
-  idsJson    Json
-  status     String
-  storageKey String?  @unique
-  fileName   String?
-  sizeBytes  BigInt?
-  fileCount  Int?
-  error      String?
+  id              String   @id @default(dbgenerated("(uuidv7())::text"))
+  userId          String
+  contentKey      String   @unique
+  idsJson         Json
+  status          String
+  storageKey      String?  @unique
+  fileName        String?
+  sizeBytes       BigInt?
+  fileCount       Int?
+  error           String?
   storageRevision Int      @default(0)
-  expiresAt  DateTime
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  expiresAt       DateTime @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -664,41 +664,42 @@ model ZipArchive {
 }
 
 model UploadSession {
-  id                   String        @id @default(cuid())
+  id                   String           @id @default(dbgenerated("(uuidv7())::text"))
   ownerUserId          String
   folderId             String?
   originalName         String
   mimeType             String
   totalSizeBytes       BigInt
-  receivedBytes        BigInt        @default(0)
+  receivedBytes        BigInt           @default(0)
   expectedChecksum     String?
-  protocolVersion      Int           @default(1)
+  protocolVersion      Int              @default(1)
   chunkSizeBytes       BigInt?
-  tmpPath              String        @unique
+  tmpPath              String           @unique
   conflictStrategy     String
-  clientModifiedAt     DateTime?
+  clientModifiedAt     DateTime?        @db.Timestamptz(3)
   status               String
-  expiresAt            DateTime
-  terminalAt           DateTime?
-  stagingReleasedAt    DateTime?
-  cleanupAttemptCount  Int           @default(0)
-  cleanupLastAttemptAt DateTime?
+  expiresAt            DateTime         @db.Timestamptz(3)
+  terminalAt           DateTime?        @db.Timestamptz(3)
+  stagingReleasedAt    DateTime?        @db.Timestamptz(3)
+  cleanupAttemptCount  Int              @default(0)
+  cleanupLastAttemptAt DateTime?        @db.Timestamptz(3)
   cleanupLastError     String?
   committedFileId      String?
-  storageMutationId    String?       @unique
+  storageMutationId    String?          @unique
   /// Set when a visitor sends the file through an upload link.
   shareLinkId          String?
   /// The start request's Idempotency-Key: a retry gets this session back.
   idempotencyKey       String?
   /// What the start request asked for, so a key sent again for another file is refused.
   requestHash          String?
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  createdAt            DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime         @default(now()) @db.Timestamptz(3)
   chunks               UploadChunk[]
-  shareLink            ShareLink?    @relation(fields: [shareLinkId], references: [id], onDelete: SetNull)
-  committedFile        File?         @relation("UploadSessionCommittedFile", fields: [committedFileId], references: [id], onDelete: SetNull)
+  shareLink            ShareLink?       @relation(fields: [shareLinkId], references: [id], onDelete: SetNull)
+  committedFile        File?            @relation("UploadSessionCommittedFile", fields: [committedFileId], references: [id], onDelete: SetNull)
   storageMutation      StorageMutation? @relation(fields: [storageMutationId], references: [id], onDelete: SetNull)
 
+  @@unique([ownerUserId, idempotencyKey])
   @@index([ownerUserId, status, expiresAt])
   @@index([status, expiresAt])
   @@index([shareLinkId, status])
@@ -708,52 +709,51 @@ model UploadSession {
   @@index([ownerUserId], map: "UploadSession_unreleased_owner_idx", where: raw("\"stagingReleasedAt\" IS NULL"))
   @@index([ownerUserId], map: "UploadSession_terminal_owner_idx", where: raw("\"status\" IN ('completed', 'failed', 'cancelled', 'expired')"))
   @@index([committedFileId])
-  @@unique([ownerUserId, idempotencyKey])
 }
 
 model StorageMutation {
-  id                   String                    @id @default(cuid())
-  parentId             String?
-  kind                 String
-  status               String
-  ownerUserId          String
-  idempotencyKey       String?                   @unique
-  requestHash          String?
-  intentJson           Json
-  resultJson           Json?
-  leaseOwner           String?
-  leaseToken           BigInt                    @default(0)
-  leaseExpiresAt       DateTime?
-  attemptCount         Int                       @default(0)
+  id                        String                     @id @default(dbgenerated("(uuidv7())::text"))
+  parentId                  String?
+  kind                      String
+  status                    String
+  ownerUserId               String
+  idempotencyKey            String?                    @unique
+  requestHash               String?
+  intentJson                Json
+  resultJson                Json?
+  leaseOwner                String?
+  leaseToken                BigInt                     @default(0)
+  leaseExpiresAt            DateTime?                  @db.Timestamptz(3)
+  attemptCount              Int                        @default(0)
   /// Claims that a database error rolled back before the mutation ever started.
-  claimFailureCount    Int                       @default(0)
-  lastAttemptAt        DateTime?
-  nextAttemptAt        DateTime?
-  lastError            String?
-  metadataCommittedAt  DateTime?
+  claimFailureCount         Int                        @default(0)
+  lastAttemptAt             DateTime?                  @db.Timestamptz(3)
+  nextAttemptAt             DateTime?                  @db.Timestamptz(3)
+  lastError                 String?
+  metadataCommittedAt       DateTime?                  @db.Timestamptz(3)
   /// Bulk metadata operations committed ahead of the final metadata commit.
-  metadataOperationsApplied Int                  @default(0)
-  completedAt          DateTime?
-  recoveryRequiredAt   DateTime?
+  metadataOperationsApplied Int                        @default(0)
+  completedAt               DateTime?                  @db.Timestamptz(3)
+  recoveryRequiredAt        DateTime?                  @db.Timestamptz(3)
   /// What the last review found on disk and every fix applied to this change.
-  reviewJson           Json?
+  reviewJson                Json?
   /// When a fix last resumed this change after it stopped for review.
-  reviewedAt           DateTime?
+  reviewedAt                DateTime?                  @db.Timestamptz(3)
   /// When the owner of the change saw the notice about copies Staaash kept.
-  reviewNoticeSeenAt   DateTime?
-  reservedBytes        BigInt?
+  reviewNoticeSeenAt        DateTime?                  @db.Timestamptz(3)
+  reservedBytes             BigInt?
   /// The device session that asked for this change, so it can skip its echo.
-  originDeviceId       String?
-  createdAt            DateTime                  @default(now())
-  updatedAt            DateTime                  @updatedAt
-  parent               StorageMutation?          @relation("StorageMutationChildren", fields: [parentId], references: [id], onDelete: SetNull)
-  children             StorageMutation[]         @relation("StorageMutationChildren")
-  owner                User                      @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
-  steps                StorageMutationStep[]
-  entities             StorageMutationEntity[]
-  resources            StorageMutationResource[]
-  operations           StorageMutationOperation[]
-  uploadSessions       UploadSession[]
+  originDeviceId            String?
+  createdAt                 DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime                   @default(now()) @db.Timestamptz(3)
+  parent                    StorageMutation?           @relation("StorageMutationChildren", fields: [parentId], references: [id], onDelete: SetNull)
+  children                  StorageMutation[]          @relation("StorageMutationChildren")
+  owner                     User                       @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  steps                     StorageMutationStep[]
+  entities                  StorageMutationEntity[]
+  resources                 StorageMutationResource[]
+  operations                StorageMutationOperation[]
+  uploadSessions            UploadSession[]
 
   @@index([status, nextAttemptAt])
   @@index([ownerUserId, status])
@@ -770,7 +770,7 @@ model StorageUsedKey {
 }
 
 model StorageMutationStep {
-  id                 String          @id @default(cuid())
+  id                 String          @id @default(dbgenerated("(uuidv7())::text"))
   mutationId         String
   ordinal            Int
   action             String
@@ -784,9 +784,9 @@ model StorageMutationStep {
   status             String          @default("pending")
   attemptCount       Int             @default(0)
   lastError          String?
-  appliedAt          DateTime?
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
+  appliedAt          DateTime?       @db.Timestamptz(3)
+  createdAt          DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime        @default(now()) @db.Timestamptz(3)
   mutation           StorageMutation @relation(fields: [mutationId], references: [id], onDelete: Cascade)
 
   @@unique([mutationId, ordinal])
@@ -794,16 +794,16 @@ model StorageMutationStep {
 }
 
 model StorageMutationEntity {
-  id             String          @id @default(cuid())
-  mutationId     String
-  entityType     String
-  entityId       String
-  preRevision    Int
-  postRevision   Int
-  beforeJson     Json?
-  afterJson      Json?
-  createdAt      DateTime        @default(now())
-  mutation       StorageMutation @relation(fields: [mutationId], references: [id], onDelete: Cascade)
+  id           String          @id @default(dbgenerated("(uuidv7())::text"))
+  mutationId   String
+  entityType   String
+  entityId     String
+  preRevision  Int
+  postRevision Int
+  beforeJson   Json?
+  afterJson    Json?
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  mutation     StorageMutation @relation(fields: [mutationId], references: [id], onDelete: Cascade)
 
   @@unique([mutationId, entityType, entityId])
   @@index([entityType, entityId])
@@ -820,51 +820,51 @@ model StorageMutationOperation {
 }
 
 model StorageMutationResource {
-  id           String          @id @default(cuid())
-  resourceKey  String
-  mutationId   String
-  fenceToken   BigInt
-  acquiredAt   DateTime        @default(now())
-  releasedAt   DateTime?
-  mutation     StorageMutation @relation(fields: [mutationId], references: [id], onDelete: Cascade)
+  id          String          @id @default(dbgenerated("(uuidv7())::text"))
+  resourceKey String
+  mutationId  String
+  fenceToken  BigInt
+  acquiredAt  DateTime        @default(now()) @db.Timestamptz(3)
+  releasedAt  DateTime?       @db.Timestamptz(3)
+  mutation    StorageMutation @relation(fields: [mutationId], references: [id], onDelete: Cascade)
 
   @@index([resourceKey, releasedAt])
   @@index([mutationId])
 }
 
 model TrashEntry {
-  id             String    @id @default(cuid())
-  ownerUserId    String
-  rootKind       String
-  rootEntityId   String
-  deletedAt      DateTime
+  id                 String   @id @default(dbgenerated("(uuidv7())::text"))
+  ownerUserId        String
+  rootKind           String
+  rootEntityId       String
+  deletedAt          DateTime @db.Timestamptz(3)
   /// Migration 20260726000000 enforces uniqueness only for isolated roots;
   /// the partialIndexes preview feature represents the matching PostgreSQL
   /// partial index with a raw where clause.
-  storageRootKey String?
+  storageRootKey     String?
   treeManifestDigest String?
-  layoutVersion  String
+  layoutVersion      String
   /// Trashed from Locked. Kept here because a parent deleted for good clears
   /// the parent link, and the item must still restore into Locked.
-  locked         Boolean   @default(false)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  owner          User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  files          File[]
-  folders        Folder[]
+  locked             Boolean  @default(false)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @default(now()) @db.Timestamptz(3)
+  owner              User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  files              File[]
+  folders            Folder[]
 
   @@unique([rootKind, rootEntityId])
   @@index([ownerUserId, deletedAt])
 }
 
 model UploadChunk {
-  id          String        @id @default(cuid())
+  id          String        @id @default(dbgenerated("(uuidv7())::text"))
   sessionId   String
   chunkIndex  Int
   startByte   BigInt
   endByte     BigInt
   sizeBytes   BigInt
-  completedAt DateTime      @default(now())
+  completedAt DateTime      @default(now()) @db.Timestamptz(3)
   session     UploadSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, chunkIndex])

@@ -566,7 +566,7 @@ it("plans each repeating job once and lists the jobs page by page", async () => 
   const planned = await rows("BackgroundJob");
   expect(new Set(planned.map((job) => job.kind)).size).toBe(planned.length);
   const check = planned.find((job) => job.kind === "update.check")!;
-  expect(new Date(`${String(check.runAt)}Z`).getUTCMinutes()).toBe(20);
+  expect(new Date(String(check.runAt)).getUTCMinutes()).toBe(20);
 
   const [first, second] = planned.map((job) => job.id as string);
   await sql(`UPDATE "BackgroundJob" SET status = 'failed' WHERE id = $1`, [

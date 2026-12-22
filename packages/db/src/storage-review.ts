@@ -2511,8 +2511,7 @@ const workerCandidates = (take: number) =>
       AND (
         seen.i IS NULL
         OR m."recoveryRequiredAt" IS NULL
-        OR (seen.i->>'checkedAt')::timestamptz AT TIME ZONE 'UTC'
-          < m."recoveryRequiredAt"
+        OR (seen.i->>'checkedAt')::timestamptz < m."recoveryRequiredAt"
         OR (
           seen.i->>'auto' IS NOT NULL
           AND NOT EXISTS (

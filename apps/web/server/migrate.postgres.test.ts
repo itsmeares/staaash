@@ -56,6 +56,18 @@ const broken = {
   sql: "CREATE TABLE two (id INT); INSERT INTO two VALUES (1); SELECT 1 / 0;",
 };
 
+const migrationsRoot = new URL(
+  "../../../packages/db/prisma/migrations/",
+  import.meta.url,
+);
+const shipped = readdirSync(migrationsRoot)
+  .filter((name) => /^\d/.test(name))
+  .sort()
+  .map((name) => ({
+    name,
+    sql: readFileSync(new URL(`${name}/migration.sql`, migrationsRoot), "utf8"),
+  }));
+
 const failedPrismaRow = (name: string) =>
   query(`INSERT INTO "_prisma_migrations" (id, checksum, migration_name)
          VALUES ('${randomUUID()}', 'x', '${name}')`);
@@ -146,15 +158,9 @@ it("keeps a file that commits on its own inside its transaction", async () => {
 });
 
 it("ships no file that ends its transaction halfway", () => {
-  const root = new URL(
-    "../../../packages/db/prisma/migrations/",
-    import.meta.url,
-  );
-  const halfway = readdirSync(root).filter((name) => {
-    if (!/^\d/.test(name)) return false;
-    const text = readFileSync(new URL(`${name}/migration.sql`, root), "utf8");
-    const ends = text.match(/^\s*(COMMIT|ROLLBACK|END TRANSACTION)\b.*$/gim);
-    const wrapped = /^\s*BEGIN;[^]*COMMIT;\s*$/.test(text);
+  const halfway = shipped.filter(({ sql }) => {
+    const ends = sql.match(/^\s*(COMMIT|ROLLBACK|END TRANSACTION)\b.*$/gim);
+    const wrapped = /^\s*BEGIN;[^]*COMMIT;\s*$/.test(sql);
     return (ends?.length ?? 0) !== (wrapped ? 1 : 0);
   });
   expect(halfway).toEqual([]);
@@ -199,4 +205,40 @@ it("refuses a database that belongs to something else", async () => {
     "already has tables",
   );
   expect(await tables()).toEqual(["theirs"]);
+});
+
+it("keeps every stored moment when time columns get a zone", async () => {
+  const last = shipped.findIndex(({ name }) =>
+    name.endsWith("_real_times_and_ids"),
+  );
+  await runMigrations(databaseUrl, shipped.slice(0, last));
+  // A PostgreSQL whose own zone is not UTC, as on Windows.
+  await query(`ALTER DATABASE "${database}" SET TimeZone TO 'Asia/Tokyo'`);
+  await query(`
+    INSERT INTO "User" (id, email, "storageId", "passwordHash", "createdAt", "updatedAt", "disabledAt")
+    VALUES ('u', 'u@times.test', 'u', 'x', '2026-03-29 01:30:00.123', '1969-12-31 23:59:59.999', NULL);
+    INSERT INTO "File" (id, "ownerUserId", "originalName", "storageKey", "mimeType", "sizeBytes", "updatedAt", "clientModifiedAt")
+    VALUES ('dated', 'u', 'a', 'files/u/a', 'text/plain', 1, '2026-01-02 03:04:05.006', '2020-10-25 02:30:00.7'),
+           ('undated', 'u', 'b', 'files/u/b', 'text/plain', 1, '2026-01-02 03:04:05.006', NULL)`);
+  await runMigrations(databaseUrl, shipped.slice(0, last + 1));
+
+  expect(
+    await query(`SELECT "createdAt", "updatedAt", "disabledAt" FROM "User"`),
+  ).toEqual([
+    {
+      createdAt: new Date("2026-03-29T01:30:00.123Z"),
+      updatedAt: new Date("1969-12-31T23:59:59.999Z"),
+      disabledAt: null,
+    },
+  ]);
+  expect(
+    await query(`SELECT id, "modifiedAt" FROM "File" ORDER BY id`),
+  ).toEqual([
+    { id: "dated", modifiedAt: new Date("2020-10-25T02:30:00.700Z") },
+    { id: "undated", modifiedAt: new Date("2026-01-02T03:04:05.006Z") },
+  ]);
+  expect(
+    await query(`SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND data_type = 'timestamp without time zone'`),
+  ).toEqual([]);
 });

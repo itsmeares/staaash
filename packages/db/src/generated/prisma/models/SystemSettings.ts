@@ -1812,7 +1812,7 @@ export type SystemSettingsCreateArgs<ExtArgs extends runtime.Types.Extensions.In
   /**
    * The data needed to create a SystemSettings.
    */
-  data: Prisma.XOR<Prisma.SystemSettingsCreateInput, Prisma.SystemSettingsUncheckedCreateInput>
+  data?: Prisma.XOR<Prisma.SystemSettingsCreateInput, Prisma.SystemSettingsUncheckedCreateInput>
 }
 
 /**

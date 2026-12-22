@@ -24,7 +24,9 @@ import { compareSemanticVersions } from "./version.mjs";
 export const POSTGRES_MAJOR = "18";
 const POSTGRES_SERVICE = "StaaashPostgres";
 const FIREWALL_RULE = "Staaash Server";
-const HEALTH_TIMEOUT_MS = 120_000;
+// The first start after an update also updates the database, which can take
+// minutes on a drive with millions of rows.
+const HEALTH_TIMEOUT_MS = 300_000;
 
 // Well-known SIDs work in every Windows language.
 const SID = {
