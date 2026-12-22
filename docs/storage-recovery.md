@@ -224,8 +224,8 @@ batches of 1,000 that each commit alone. These stay:
 - a record that was reviewed, and every `storage_review_keep`;
 - a child whose parent is unfinished, and a parent that still has children;
 - a record an upload session links to;
-- a permanent delete that ended after an unfinished trash run began, because
-  that run reads it to see what is already gone;
+- permanent deletes while any trash run is unfinished, because that run reads
+  them to see what is already gone;
 - the record that an account's folders were made.
 
 `StorageUsedKey` keeps an MD5 of the idempotency key of each deleted request for

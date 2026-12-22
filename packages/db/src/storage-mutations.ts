@@ -3697,7 +3697,7 @@ export const pruneFinishedStorageMutations = async (
   // what is done. Parents go in the batch after their last child.
   for (let batch = 0; batch < MUTATION_PRUNE_MAX_BATCHES; batch += 1) {
     // An unfinished trash run looks for earlier permanent deletes of its items,
-    // so deletes that ended after the oldest such run began stay.
+    // so those records wait until every run has finished.
     const count = await db.$executeRaw`
       WITH doomed AS (
         SELECT m.id, m.kind, m.status, m."parentId", m."idempotencyKey"
@@ -3716,9 +3716,8 @@ export const pruneFinishedStorageMutations = async (
            AND NOT EXISTS (
              SELECT 1 FROM "UploadSession" u WHERE u."storageMutationId" = m.id)
            AND (m.kind NOT IN ('file_purge', 'folder_purge')
-             OR m."completedAt" < (
-               SELECT COALESCE(min(run."createdAt"), 'infinity')
-                 FROM "StorageMutation" run
+             OR NOT EXISTS (
+               SELECT 1 FROM "StorageMutation" run
                 WHERE run.kind IN ('clear_trash', 'trash_retention')
                   AND run.status NOT IN ('succeeded', 'aborted')))
          LIMIT ${MUTATION_PRUNE_BATCH}

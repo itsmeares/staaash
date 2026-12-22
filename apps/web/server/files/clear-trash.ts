@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { getPrisma } from "@staaash/db/client";
 import {
+  assertStorageKeysUnused,
   claimStorageMutation,
   completeStorageMutationParent,
 } from "@staaash/db/storage-mutations";
@@ -285,6 +286,8 @@ export const startClearTrash = async (
     },
     { allowInProgress: true },
   );
+  // A late repeat must not follow a newer run that is not its own.
+  if (!replay) await assertStorageKeysUnused([idempotencyKey]);
   const existing =
     replay ?? (await findUnfinishedClearTrash(actor.actorUserId, requestHash));
   if (existing) return toClearTrashOperationResponse(existing);

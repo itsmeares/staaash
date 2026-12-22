@@ -8,7 +8,7 @@ import {
   pruneSucceededStorageMutationResults,
 } from "@staaash/db/storage-mutations";
 import { pruneOldRecords } from "../../worker/src/handlers/staging-cleanup.js";
-import { clearTrash } from "./files/clear-trash";
+import { clearTrash, startClearTrash } from "./files/clear-trash";
 import { createFilesService } from "./files/service";
 import { getStoragePath } from "./storage";
 
@@ -158,6 +158,10 @@ it("refuses a late repeat of Empty trash instead of deleting newer trash", async
   expect(before.files.map((file) => file.originalName)).toEqual(["new.txt"]);
   await expect(clearTrash(actor, key)).rejects.toMatchObject(alreadyUsed);
   expect(await everything(id)).toEqual(before);
+
+  // Nor does the repeat answer with a newer run that is still going.
+  await startClearTrash(actor, randomUUID());
+  await expect(startClearTrash(actor, key)).rejects.toMatchObject(alreadyUsed);
 });
 
 it("refuses a late repeat of a rename", async () => {
@@ -227,10 +231,6 @@ it("keeps every record something may still read, and lets an old job run again",
   await old("batch", { kind: "batch_move" });
   await old("batch-child", childOf("batch"));
   await old("job", { kind: "trash_retention" });
-  await old("purge-before-run", {
-    kind: "file_purge",
-    completedAt: new Date("2018-01-01"),
-  });
 
   await old("recent", { completedAt: new Date() });
   await old("stopped", open);
@@ -241,7 +241,11 @@ it("keeps every record something may still read, and lets an old job run again",
   await old("open-batch", { kind: "batch_move", ...open });
   await old("open-batch-child", childOf("open-batch"));
   await old("open-trash-run", { kind: "clear_trash", ...open });
-  await old("purge-since-run", { kind: "file_purge" });
+  // It can end just before the run is stored, so its age does not matter.
+  await old("purge-before-run", {
+    kind: "file_purge",
+    completedAt: new Date("2018-01-01"),
+  });
   await old("linked");
   await db.uploadSession.create({
     data: {
@@ -265,7 +269,7 @@ it("keeps every record something may still read, and lets an old job run again",
     "open-batch",
     "open-batch-child",
     "open-trash-run",
-    "purge-since-run",
+    "purge-before-run",
     "recent",
     "review-keep",
     "review-notes",
