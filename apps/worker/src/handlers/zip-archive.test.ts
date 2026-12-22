@@ -16,19 +16,29 @@ import {
   vi,
 } from "vite-plus/test";
 
+type FoundFile = Parameters<
+  typeof import("@staaash/db/archive-selection").describeArchiveSelection
+>[4][number];
+
 const mocks = vi.hoisted(() => ({
   assertWorkerMutationMayStart: vi.fn(),
   findZipArchiveById: vi.fn(),
-  getPrisma: vi.fn(),
+  /** What each table holds. */
+  tables: {} as Parameters<typeof import("@staaash/db/fake-pool").fakePool>[0],
   listBlockingStorageMutationsForEntities: vi.fn(),
   runWorkerStorageMutation: vi.fn(),
   updateZipArchiveFailed: vi.fn(),
   updateZipArchiveProcessing: vi.fn(),
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: mocks.getPrisma,
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  return {
+    ...original,
+    getDb: () => original.createDb(fakePool(mocks.tables)),
+  };
+});
 
 vi.mock("@staaash/db/archive-selection", async (importOriginal) => {
   const original =
@@ -40,18 +50,21 @@ vi.mock("@staaash/db/archive-selection", async (importOriginal) => {
       fileIds: string[],
       folderIds: string[],
     ) => {
-      const db = mocks.getPrisma();
+      const read = async (table: string) =>
+        [await mocks.tables[table]?.("", [])].flat() as FoundFile[];
       return original.describeArchiveSelection(
         userId,
         fileIds,
         folderIds,
-        folderIds.length ? await db.folder.findMany() : [],
-        (await db.file.findMany()).map((file: object) => ({
-          ownerUserId: userId,
-          originalName: "source.txt",
-          sizeBytes: 12n,
-          contentChecksum: "checksum",
-          storageStatus: "available",
+        folderIds.length ? ((await read("Folder")) as never[]) : [],
+        (await read("File")).map((file) => ({
+          ...{
+            ownerUserId: userId,
+            originalName: "source.txt",
+            sizeBytes: 12n,
+            contentChecksum: "checksum",
+            storageStatus: "available",
+          },
           ...file,
         })),
       );
@@ -142,26 +155,23 @@ describe("zip archive handler", () => {
     await writeFile(existingArchivePath, "old archive");
 
     let sourceReads = 0;
-    mocks.getPrisma.mockReturnValue({
-      folder: { findMany: vi.fn(async () => []) },
-      file: {
-        findMany: vi.fn(async () => [
-          {
-            id: "file-1",
-            ownerUserId: "owner-1",
-            folderId: null,
-            originalName: "source.txt",
-            storageKey:
-              ++sourceReads === 1
-                ? "files/owner-1/old-name.txt"
-                : "files/owner-1/source.txt",
-            deletedAt: null,
-            storageRevision: 2,
-          },
-        ]),
-        findUnique: vi.fn(),
-      },
-    });
+    mocks.tables = {
+      Folder: vi.fn(async () => []),
+      File: vi.fn(async () => [
+        {
+          id: "file-1",
+          ownerUserId: "owner-1",
+          folderId: null,
+          originalName: "source.txt",
+          storageKey:
+            ++sourceReads === 1
+              ? "files/owner-1/old-name.txt"
+              : "files/owner-1/source.txt",
+          deletedAt: null,
+          storageRevision: 2,
+        },
+      ]),
+    };
 
     await handleZipArchiveGenerate(createJob(), {
       filesRoot,
@@ -223,14 +233,10 @@ describe("zip archive handler", () => {
     "does not read or publish blocked sources after %s",
     async (stop) => {
       tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-blocked-"));
-      mocks.getPrisma.mockReturnValue({
-        folder: { findMany: vi.fn(async () => []) },
-        file: {
-          findMany: vi.fn(async () => [
-            { id: "file-1", storageKey: "source.txt" },
-          ]),
-        },
-      });
+      mocks.tables = {
+        Folder: vi.fn(async () => []),
+        File: vi.fn(async () => [{ id: "file-1", storageKey: "source.txt" }]),
+      };
       mocks.listBlockingStorageMutationsForEntities.mockResolvedValue([
         { mutation: { id: "source-move" } },
       ]);
@@ -283,18 +289,16 @@ describe("zip archive handler", () => {
   it("preserves completed output when publication admission is cancelled", async () => {
     tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-cancel-"));
     await writeFile(path.join(tempRoot, "source.txt"), "source bytes");
-    mocks.getPrisma.mockReturnValue({
-      file: {
-        findMany: async () => [
-          {
-            id: "file-1",
-            originalName: "source.txt",
-            storageKey: "source.txt",
-            storageRevision: 0,
-          },
-        ],
-      },
-    });
+    mocks.tables = {
+      File: async () => [
+        {
+          id: "file-1",
+          originalName: "source.txt",
+          storageKey: "source.txt",
+          storageRevision: 0,
+        },
+      ],
+    };
     const cancelled = new StorageAdmissionCancelledError();
     mocks.runWorkerStorageMutation.mockRejectedValueOnce(cancelled);
     const storagePaths = {
@@ -322,18 +326,16 @@ describe("zip archive handler", () => {
   it("tells the person the disk is full instead of the raw error", async () => {
     tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-full-"));
     await writeFile(path.join(tempRoot, "source.txt"), "source bytes");
-    mocks.getPrisma.mockReturnValue({
-      file: {
-        findMany: async () => [
-          {
-            id: "file-1",
-            originalName: "source.txt",
-            storageKey: "source.txt",
-            storageRevision: 0,
-          },
-        ],
-      },
-    });
+    mocks.tables = {
+      File: async () => [
+        {
+          id: "file-1",
+          originalName: "source.txt",
+          storageKey: "source.txt",
+          storageRevision: 0,
+        },
+      ],
+    };
     const full = Object.assign(
       new Error("ENOSPC: no space left on device, write"),
       { code: "ENOSPC" },
@@ -404,10 +406,7 @@ describe("zip archive handler", () => {
       for (const file of files) {
         await writeFile(path.join(tempRoot, file.storageKey), file.id);
       }
-      mocks.getPrisma.mockReturnValue({
-        folder: { findMany: async () => folders },
-        file: { findMany: async () => files },
-      });
+      mocks.tables = { Folder: async () => folders, File: async () => files };
       await handleZipArchiveGenerate(createJob(), {
         filesRoot: tempRoot,
         tmpRoot: path.join(tempRoot, "tmp"),
@@ -459,19 +458,17 @@ describe("zip archive handler", () => {
     async ({ name, content, method }) => {
       tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-content-"));
       await writeFile(path.join(tempRoot, name), content);
-      mocks.getPrisma.mockReturnValue({
-        file: {
-          findMany: async () => [
-            {
-              id: "file-1",
-              originalName: name,
-              storageKey: name,
-              folderId: null,
-              storageRevision: 0,
-            },
-          ],
-        },
-      });
+      mocks.tables = {
+        File: async () => [
+          {
+            id: "file-1",
+            originalName: name,
+            storageKey: name,
+            folderId: null,
+            storageRevision: 0,
+          },
+        ],
+      };
       await handleZipArchiveGenerate(createJob(), {
         filesRoot: tempRoot,
         tmpRoot: path.join(tempRoot, "tmp"),
@@ -501,18 +498,16 @@ describe("zip archive handler", () => {
     async (source) => {
       tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-missing-"));
       if (source === "directory") await mkdir(path.join(tempRoot, source));
-      mocks.getPrisma.mockReturnValue({
-        file: {
-          findMany: async () => [
-            {
-              id: "file-1",
-              originalName: source,
-              storageKey: source,
-              storageRevision: 0,
-            },
-          ],
-        },
-      });
+      mocks.tables = {
+        File: async () => [
+          {
+            id: "file-1",
+            originalName: source,
+            storageKey: source,
+            storageRevision: 0,
+          },
+        ],
+      };
       await expect(
         handleZipArchiveGenerate(createJob(), {
           filesRoot: tempRoot,
@@ -561,20 +556,18 @@ describe("zip archive handler", () => {
         contentKey: expected.contentKey,
       });
       let reads = 0;
-      mocks.getPrisma.mockReturnValue({
-        file: {
-          findMany: async () => {
-            reads++;
-            return [
-              {
-                ...source,
-                contentChecksum:
-                  timing === "before" || reads > 1 ? "changed" : "checksum",
-              },
-            ];
-          },
+      mocks.tables = {
+        File: async () => {
+          reads++;
+          return [
+            {
+              ...source,
+              contentChecksum:
+                timing === "before" || reads > 1 ? "changed" : "checksum",
+            },
+          ];
         },
-      });
+      };
       await expect(
         handleZipArchiveGenerate(createJob(), {
           filesRoot: tempRoot,
@@ -618,23 +611,21 @@ describe("zip archive handler", () => {
       idsJson: { fileIds: [], folderIds: ["folder"] },
     });
     let reads = 0;
-    mocks.getPrisma.mockReturnValue({
-      folder: { findMany: async () => [folder] },
-      file: {
-        findMany: async () =>
-          ++reads === 1
-            ? []
-            : [
-                {
-                  id: "new",
-                  folderId: "folder",
-                  originalName: "new.txt",
-                  storageKey: "new.txt",
-                  storageRevision: 0,
-                },
-              ],
-      },
-    });
+    mocks.tables = {
+      Folder: async () => [folder],
+      File: async () =>
+        ++reads === 1
+          ? []
+          : [
+              {
+                id: "new",
+                folderId: "folder",
+                originalName: "new.txt",
+                storageKey: "new.txt",
+                storageRevision: 0,
+              },
+            ],
+    };
     await expect(
       handleZipArchiveGenerate(createJob(), {
         filesRoot: tempRoot,

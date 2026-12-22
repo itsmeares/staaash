@@ -1,4 +1,4 @@
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import {
   buildFileVersionPurge,
   DEFAULT_FILE_VERSION_RETENTION_DAYS,
@@ -22,18 +22,27 @@ const ACTIVE_MUTATION_STATUSES = [
   "metadata_committed",
   "finalizing",
   "recovery_required",
-];
+] as const;
 
 /** Versions another change holds wait for a later run. */
 const withoutBusyVersions = async <T extends { id: string }>(versions: T[]) => {
-  const busy = await getPrisma().storageMutationEntity.findMany({
-    where: {
-      entityType: "version",
-      entityId: { in: versions.map((version) => version.id) },
-      mutation: { status: { in: ACTIVE_MUTATION_STATUSES } },
-    },
-    select: { entityId: true },
-  });
+  if (versions.length === 0) return [];
+  const busy = await getDb()
+    .selectFrom("StorageMutationEntity as entity")
+    .innerJoin(
+      "StorageMutation as mutation",
+      "mutation.id",
+      "entity.mutationId",
+    )
+    .select("entity.entityId")
+    .where("entity.entityType", "=", "version")
+    .where(
+      "entity.entityId",
+      "in",
+      versions.map((version) => version.id),
+    )
+    .where("mutation.status", "in", ACTIVE_MUTATION_STATUSES)
+    .execute();
   const busyIds = new Set(busy.map((row) => row.entityId));
   return versions.filter((version) => !busyIds.has(version.id));
 };
@@ -41,7 +50,7 @@ const withoutBusyVersions = async <T extends { id: string }>(versions: T[]) => {
 /** Versions past the newest MAX_FILE_VERSIONS_PER_FILE of their file; ranked once per run. */
 const findVersionsOverCap = async () =>
   (
-    await getPrisma().$queryRaw<Array<{ id: string }>>`
+    await sql<{ id: string }>`
       SELECT id FROM (
         SELECT id, row_number() OVER (
           PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
@@ -54,8 +63,8 @@ const findVersionsOverCap = async () =>
           HAVING count(*) > ${MAX_FILE_VERSIONS_PER_FILE}
         )
       ) ranked
-      WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE}`
-  ).map((row) => row.id);
+      WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE}`.execute(getDb())
+  ).rows.map((row) => row.id);
 
 /**
  * Of the run's over-cap ids, those still past their file's newest
@@ -65,7 +74,7 @@ const findVersionsOverCap = async () =>
 const stillOverCap = async (ids: string[]) =>
   new Set(
     (
-      await getPrisma().$queryRaw<Array<{ id: string }>>`
+      await sql<{ id: string }>`
         SELECT id FROM (
           SELECT id, row_number() OVER (
             PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
@@ -75,8 +84,10 @@ const stillOverCap = async (ids: string[]) =>
             SELECT "fileId" FROM "FileVersion" WHERE id = ANY(${ids}::text[])
           )
         ) ranked
-        WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE} AND id = ANY(${ids}::text[])`
-    ).map((row) => row.id),
+        WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE} AND id = ANY(${ids}::text[])`.execute(
+        getDb(),
+      )
+    ).rows.map((row) => row.id),
   );
 
 /** Ids past the retention days or over the cap, after the given id. */
@@ -87,14 +98,14 @@ const findExpiredVersionIds = async (
 ) =>
   // One array parameter, so a long over-cap list never hits the bind limit.
   (
-    await getPrisma().$queryRaw<Array<{ id: string }>>`
+    await sql<{ id: string }>`
       SELECT id FROM "FileVersion"
       WHERE ("createdAt" <= ${cutoff} OR id = ANY(${overCap}::text[]))
         AND NOT "keptUntilDeleted"
         AND id > ${after}
       ORDER BY id
-      LIMIT ${PAGE_SIZE}`
-  ).map((row) => row.id);
+      LIMIT ${PAGE_SIZE}`.execute(getDb())
+  ).rows.map((row) => row.id);
 
 /**
  * Deletes older versions that newer content replaced more than the admin's
@@ -106,11 +117,12 @@ export const handleFileVersionRetention = async (
   storagePaths: WorkerStoragePaths,
   { signal }: Pick<JobContext, "signal">,
 ) => {
-  const prisma = getPrisma();
-  const settings = await prisma.systemSettings.findUnique({
-    where: { id: "singleton" },
-    select: { fileVersionRetentionDays: true },
-  });
+  const db = getDb();
+  const settings = await db
+    .selectFrom("SystemSettings")
+    .select("fileVersionRetentionDays")
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
   const days =
     settings?.fileVersionRetentionDays ?? DEFAULT_FILE_VERSION_RETENTION_DAYS;
   const cutoff = new Date(job.createdAt.getTime() - days * DAY_MS);
@@ -123,20 +135,21 @@ export const handleFileVersionRetention = async (
     const ids = await findExpiredVersionIds(cutoff, overCap, after);
     if (ids.length === 0) return { deleted };
     after = ids.at(-1)!;
-    const page = await prisma.fileVersion.findMany({
-      where: { id: { in: ids } },
-      orderBy: { id: "asc" },
-      select: {
-        id: true,
-        createdAt: true,
-        fileId: true,
-        ownerUserId: true,
-        storageKey: true,
-        sizeBytes: true,
-        contentChecksum: true,
-        storageRevision: true,
-      },
-    });
+    const page = await db
+      .selectFrom("FileVersion")
+      .select([
+        "id",
+        "createdAt",
+        "fileId",
+        "ownerUserId",
+        "storageKey",
+        "sizeBytes",
+        "contentChecksum",
+        "storageRevision",
+      ])
+      .where("id", "in", ids)
+      .orderBy("id")
+      .execute();
     const overCapNow = await stillOverCap(
       page
         .filter((version) => version.createdAt > cutoff)

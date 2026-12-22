@@ -4,7 +4,7 @@ import {
   type AdminBackgroundJobListFilters,
   type AdminBackgroundJobListResult,
 } from "@staaash/db/admin";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import {
   ALL_SUPPORTED_JOB_KINDS,
   MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
@@ -141,10 +141,11 @@ const getAdminProblemJobs = async () => {
 export const getAdminJobEvents = async (jobId: string) => {
   const [events, job] = await Promise.all([
     listBackgroundJobEvents({ jobId }),
-    getPrisma().backgroundJob.findUnique({
-      where: { id: jobId },
-      select: { kind: true },
-    }),
+    getDb()
+      .selectFrom("BackgroundJob")
+      .select("kind")
+      .where("id", "=", jobId)
+      .executeTakeFirst(),
   ]);
   if (!job || !isPreviewJob(job)) return events;
   return events.map((event) =>
@@ -324,16 +325,15 @@ const addPreviewOwners = async <
       : undefined;
   const fileIds = items.map(fileIdOf).filter((id): id is string => Boolean(id));
   const files = fileIds.length
-    ? await getPrisma().file.findMany({
-        where: { id: { in: fileIds } },
-        select: {
-          id: true,
-          owner: { select: { displayName: true, email: true } },
-        },
-      })
+    ? await getDb()
+        .selectFrom("File")
+        .innerJoin("User", "User.id", "File.ownerUserId")
+        .select(["File.id", "User.displayName", "User.email"])
+        .where("File.id", "in", fileIds)
+        .execute()
     : [];
   const owners = new Map(
-    files.map((file) => [file.id, file.owner.displayName ?? file.owner.email]),
+    files.map((file) => [file.id, file.displayName ?? file.email]),
   );
   return items.map((job) => {
     if (!isPreviewJob(job)) return { ...job, ownerName: null };
@@ -347,10 +347,12 @@ const addPreviewOwners = async <
 };
 
 export const getAdminProblemJobIds = async (kind: string) => {
-  const jobs = await getPrisma().backgroundJob.findMany({
-    where: { kind, status: { in: ["failed", "dead"] } },
-    select: { id: true },
-    orderBy: { id: "asc" },
-  });
+  const jobs = await getDb()
+    .selectFrom("BackgroundJob")
+    .select("id")
+    .where("kind", "=", kind)
+    .where("status", "in", ["failed", "dead"])
+    .orderBy("id")
+    .execute();
   return jobs.map((job) => job.id);
 };

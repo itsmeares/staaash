@@ -1,22 +1,20 @@
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 
 export const getFolderSizeBytes = async (folderId: string) => {
-  const folder = await getPrisma().folder.findUnique({
-    where: { id: folderId },
-    select: {
-      treeSizeBytes: true,
-      deletedAt: true,
-      isFilesRoot: true,
-      ownerUserId: true,
-    },
-  });
+  const folder = await getDb()
+    .selectFrom("Folder")
+    .select(["treeSizeBytes", "deletedAt", "isFilesRoot", "ownerUserId"])
+    .where("id", "=", folderId)
+    .executeTakeFirst();
   if (!folder || folder.deletedAt) return 0;
   // Files never shows how much Locked holds.
   const locked = folder.isFilesRoot
-    ? await getPrisma().folder.findFirst({
-        where: { ownerUserId: folder.ownerUserId, isLockedRoot: true },
-        select: { treeSizeBytes: true },
-      })
+    ? await getDb()
+        .selectFrom("Folder")
+        .select("treeSizeBytes")
+        .where("ownerUserId", "=", folder.ownerUserId)
+        .where("isLockedRoot", "=", true)
+        .executeTakeFirst()
     : null;
   return Number(folder.treeSizeBytes - (locked?.treeSizeBytes ?? 0n));
 };

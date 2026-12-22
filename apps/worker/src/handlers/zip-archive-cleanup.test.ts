@@ -6,11 +6,12 @@ const mocks = vi.hoisted(() => ({
   settings: vi.fn(),
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({
-    systemSettings: { findUnique: mocks.settings },
-  }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  const db = original.createDb(fakePool({ SystemSettings: mocks.settings }));
+  return { ...original, getDb: () => db };
+});
 
 vi.mock("@staaash/db/zip-archives", () => ({
   findExpiredZipArchives: mocks.findExpiredZipArchives,

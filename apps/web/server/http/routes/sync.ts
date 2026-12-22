@@ -25,6 +25,7 @@ import {
   storageMutation,
 } from "@/server/http/core";
 import { FileMutationSchema, json, jsonBody } from "@/server/http/schemas";
+import { findLockedIds } from "@/server/locked/service";
 
 const HEARTBEAT_MS = 25_000;
 
@@ -315,38 +316,11 @@ export const syncRoutes = router()
   })
   // Only ids the caller sends, so it learns no more than the feed's "locked".
   .openapi(lockedIds, async (c) => {
-    const ownerUserId = c.var.session.user.id;
     const { ids } = c.req.valid("json");
-    const [files, folders] = await Promise.all([
-      getDb()
-        .selectFrom("File")
-        .leftJoin("Folder", "Folder.id", "File.folderId")
-        .leftJoin("TrashEntry", "TrashEntry.id", "File.trashEntryId")
-        .select("File.id")
-        .where("File.id", "in", ids)
-        .where("File.ownerUserId", "=", ownerUserId)
-        .where((eb) =>
-          eb.or([
-            eb("Folder.locked", "=", true),
-            eb("TrashEntry.locked", "=", true),
-          ]),
-        )
-        .execute(),
-      getDb()
-        .selectFrom("Folder")
-        .leftJoin("TrashEntry", "TrashEntry.id", "Folder.trashEntryId")
-        .select("Folder.id")
-        .where("Folder.id", "in", ids)
-        .where("Folder.ownerUserId", "=", ownerUserId)
-        .where((eb) =>
-          eb.or([
-            eb("Folder.locked", "=", true),
-            eb("TrashEntry.locked", "=", true),
-          ]),
-        )
-        .execute(),
-    ]);
-    return c.json({ ids: [...files, ...folders].map((item) => item.id) }, 200);
+    return c.json(
+      { ids: await findLockedIds(c.var.session.user.id, ids) },
+      200,
+    );
   })
   .openapi(keepMine, async (c) =>
     c.json(

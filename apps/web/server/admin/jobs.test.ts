@@ -5,9 +5,8 @@ const mocks = vi.hoisted(() => ({
   lastRuns: vi.fn(),
   summary: vi.fn(),
   files: vi.fn(),
-  targets: vi.fn(),
   events: vi.fn(),
-  findJob: vi.fn(),
+  job: vi.fn(),
 }));
 vi.mock("@staaash/db/admin", async (original) => ({
   ...(await original<typeof import("@staaash/db/admin")>()),
@@ -19,12 +18,14 @@ vi.mock("@staaash/db/jobs", async (original) => ({
   getQueueOperationalSummary: mocks.summary,
   listBackgroundJobEvents: mocks.events,
 }));
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({
-    file: { findMany: mocks.files },
-    backgroundJob: { findMany: mocks.targets, findUnique: mocks.findJob },
-  }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  const db = original.createDb(
+    fakePool({ File: mocks.files, BackgroundJob: mocks.job }),
+  );
+  return { ...original, getDb: () => db };
+});
 
 import {
   getAdminJobEvents,
@@ -62,7 +63,7 @@ describe("admin job data", () => {
     mocks.lastRuns.mockResolvedValue([]);
     mocks.summary.mockResolvedValue({ failed: 0, dead: 2 });
     mocks.files.mockResolvedValue([
-      { id: "file-1", owner: { displayName: "Mia Chen", email: "mia@x.test" } },
+      { id: "file-1", displayName: "Mia Chen", email: "mia@x.test" },
     ]);
   });
 
@@ -93,19 +94,15 @@ describe("admin job data", () => {
   });
 
   it("captures only failed and dead IDs of the selected kind in one database read", async () => {
-    mocks.targets.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+    mocks.job.mockResolvedValue([{ id: "a" }, { id: "b" }]);
     expect(await getAdminProblemJobIds("media.derivative.generate")).toEqual([
       "a",
       "b",
     ]);
-    expect(mocks.targets).toHaveBeenCalledWith({
-      where: {
-        kind: "media.derivative.generate",
-        status: { in: ["failed", "dead"] },
-      },
-      select: { id: true },
-      orderBy: { id: "asc" },
-    });
+    expect(mocks.job).toHaveBeenCalledExactlyOnceWith(expect.any(String), [
+      "media.derivative.generate",
+      ["failed", "dead"],
+    ]);
   });
 
   it("turns preview errors into plain reasons without paths", async () => {
@@ -138,7 +135,7 @@ describe("admin job data", () => {
     ]);
   });
   it("keeps the steps Staaash writes and turns a preview's errors into plain reasons", async () => {
-    mocks.findJob.mockResolvedValue({ kind: "media.derivative.generate" });
+    mocks.job.mockResolvedValue({ kind: "media.derivative.generate" });
     mocks.events.mockResolvedValue([
       { id: "1", type: "started", message: "Job handler started." },
       {

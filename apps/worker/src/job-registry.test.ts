@@ -8,12 +8,12 @@ vi.mock("@staaash/db/jobs", async (importOriginal) => ({
   ensureBackgroundJobScheduled,
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({
-    instance: { findUnique: instanceFindUnique },
-    systemSettings: { findUnique: vi.fn(async () => null) },
-  }),
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  const db = original.createDb(fakePool({ Instance: instanceFindUnique }));
+  return { ...original, getDb: () => db };
+});
 
 const { schedulePeriodicJobs, scheduleNextPeriodicRun, getJobRegistryEntry } =
   await import("./job-registry.js");

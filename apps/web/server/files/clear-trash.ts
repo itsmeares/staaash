@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import {
   assertStorageKeysUnused,
   claimStorageMutation,
@@ -254,16 +254,17 @@ export const toClearTrashOperationResponse = (mutation: {
 };
 
 const findUnfinishedClearTrash = (ownerUserId: string, requestHash: string) =>
-  getPrisma().storageMutation.findFirst({
-    where: {
-      ownerUserId,
-      kind: "clear_trash",
-      requestHash,
-      parentId: null,
-      status: { in: ["prepared", "running", "retrying"] },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+  getDb()
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("ownerUserId", "=", ownerUserId)
+    .where("kind", "=", "clear_trash")
+    .where("requestHash", "=", requestHash)
+    .where("parentId", "is", null)
+    .where("status", "in", ["prepared", "running", "retrying"])
+    .orderBy("createdAt", "desc")
+    .limit(1)
+    .executeTakeFirst();
 
 /**
  * Records Empty trash as one journal parent for the worker to run, so the

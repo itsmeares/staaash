@@ -46,7 +46,7 @@ import {
   getUserTrashRootStorageKey,
   getStorageRoot,
 } from "@/server/storage";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import {
   assertStorageProtocolReady,
   runDurableStorageMutation,
@@ -218,10 +218,12 @@ export const createAuthService = ({
       await ensureUserCommittedStorageDirectories(user.storageId);
       return;
     }
-    const filesRoot = await getPrisma().folder.findFirstOrThrow({
-      where: { ownerUserId: user.id, isFilesRoot: true },
-      select: { id: true, storageRevision: true },
-    });
+    const filesRoot = await getDb()
+      .selectFrom("Folder")
+      .select(["id", "storageRevision"])
+      .where("ownerUserId", "=", user.id)
+      .where("isFilesRoot", "=", true)
+      .executeTakeFirstOrThrow();
     const idempotencyKey = `user-storage-provision:${user.id}`;
     await runOrAwaitProvisioning(idempotencyKey, () =>
       runDurableStorageMutation({
@@ -265,10 +267,11 @@ export const createAuthService = ({
 
   const assertUserStorageProvisioningReady = async () => {
     if (repo) return;
-    const instance = await getPrisma().instance.findUnique({
-      where: { id: "singleton" },
-      select: { storageProtocolVersion: true },
-    });
+    const instance = await getDb()
+      .selectFrom("Instance")
+      .select("storageProtocolVersion")
+      .where("id", "=", "singleton")
+      .executeTakeFirst();
     if (instance) {
       await assertStorageProtocolReady();
     }

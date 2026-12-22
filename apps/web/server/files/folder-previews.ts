@@ -1,4 +1,4 @@
-import { getPrisma, Prisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 
 export type FolderPreviewFile = { id: string; storageRevision: number };
 
@@ -10,9 +10,11 @@ export async function listFolderPreviewFiles(
   folderIds: string[],
 ): Promise<Record<string, FolderPreviewFile[]>> {
   if (folderIds.length === 0) return {};
-  const rows = await getPrisma().$queryRaw<
-    Array<{ folderId: string; fileId: string; storageRevision: number }>
-  >(Prisma.sql`
+  const { rows } = await sql<{
+    folderId: string;
+    fileId: string;
+    storageRevision: number;
+  }>`
     SELECT "folderId", "fileId", "storageRevision" FROM (
       SELECT f."folderId", d."fileId", f."storageRevision",
         ROW_NUMBER() OVER (PARTITION BY f."folderId" ORDER BY f."createdAt" DESC) AS rank
@@ -21,9 +23,9 @@ export async function listFolderPreviewFiles(
       WHERE d.kind = 'thumbnail'
         AND d.status = 'ready'
         AND f."deletedAt" IS NULL
-        AND f."folderId" IN (${Prisma.join(folderIds)})
+        AND f."folderId" = ANY(${folderIds}::text[])
     ) ranked
-    WHERE rank <= 2`);
+    WHERE rank <= 2`.execute(getDb());
   const byFolder: Record<string, FolderPreviewFile[]> = {};
   for (const row of rows)
     (byFolder[row.folderId] ??= []).push({

@@ -1,4 +1,4 @@
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 import { findExpiredZipArchives } from "@staaash/db/zip-archives";
 
@@ -8,29 +8,19 @@ import {
   runWorkerStorageMutation,
 } from "../durable-storage-mutation.js";
 
-type SystemSettingsRecord = {
-  zipArchiveRetentionDays: number;
-};
-
-type PrismaClient = {
-  systemSettings: {
-    findUnique(args: object): Promise<SystemSettingsRecord | null>;
-  };
-};
-
 const DEFAULT_RETENTION_DAYS = 7;
 
 export const handleZipArchiveCleanup = async (
   _job: BackgroundJobRecord,
   storagePaths: WorkerStoragePaths,
 ): Promise<void> => {
-  const prisma = getPrisma() as unknown as PrismaClient;
   const now = new Date();
 
-  const rawSettings = await prisma.systemSettings.findUnique({
-    where: { id: "singleton" },
-    select: { zipArchiveRetentionDays: true } as object,
-  });
+  const rawSettings = await getDb()
+    .selectFrom("SystemSettings")
+    .select("zipArchiveRetentionDays")
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
 
   const retentionDays =
     rawSettings?.zipArchiveRetentionDays ?? DEFAULT_RETENTION_DAYS;

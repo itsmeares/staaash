@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@staaash/db/client", async (importOriginal) => {
   const original = await importOriginal<typeof import("@staaash/db/client")>();
-  const { fakePool } = await import("@/server/fake-pool.test-helper");
+  const { fakePool } = await import("@staaash/db/fake-pool");
   const db = original.createDb(
     fakePool({
       User: mocks.findUnique,

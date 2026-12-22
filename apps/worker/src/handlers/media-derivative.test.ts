@@ -16,7 +16,8 @@ import type { BackgroundJobRecord } from "@staaash/db/jobs";
 const mocks = vi.hoisted(() => ({
   buildDerivativeStorageKey: vi.fn(),
   getFfmpegHealth: vi.fn(),
-  getPrisma: vi.fn(),
+  /** What each table holds. */
+  tables: {} as Parameters<typeof import("@staaash/db/fake-pool").fakePool>[0],
   isStreamCopyCompatible: vi.fn(),
   settleDerivativeIfOwned: vi.fn(),
   markDerivativeReady: vi.fn(),
@@ -36,9 +37,14 @@ const mocks = vi.hoisted(() => ({
   runWorkerStorageMutation: vi.fn(),
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: mocks.getPrisma,
-}));
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  return {
+    ...original,
+    getDb: () => original.createDb(fakePool(mocks.tables)),
+  };
+});
 
 vi.mock("@staaash/db/media-derivatives", async () => ({
   DERIVATIVE_KIND_PHOTO: "photo",
@@ -187,37 +193,27 @@ describe("media derivative handler", () => {
     await writeFile(existingDerivativePath, "old-output", "utf8");
 
     const client = {
-      systemSettings: {
-        findUnique: vi.fn(async () => ({
-          mediaThumbnailsEnabled: true,
-          mediaPreviewEnabled: true,
-          mediaPreviewThresholdBytes: 1n,
-          mediaPreviewMaxHeight: 720,
-          mediaPreviewCrf: 22,
-        })),
-      },
-      file: {
-        findUnique: vi.fn(async () => ({
-          id: "file-1",
-          ownerUserId: "owner-1",
-          mimeType: "video/quicktime",
-          sizeBytes: 10_000n,
-          storageKey: "files/owner-1/clip.mov",
-          deletedAt: null,
-        })),
-      },
-      mediaDerivative: {
-        update: vi.fn(async () => ({
-          id: "derivative-1",
-          status: "processing",
-        })),
-        findUnique: vi.fn(async () => ({
-          id: "derivative-1",
-          status: "processing",
-        })),
-      },
+      SystemSettings: vi.fn(async () => ({
+        mediaThumbnailsEnabled: true,
+        mediaPreviewEnabled: true,
+        mediaPreviewThresholdBytes: 1n,
+        mediaPreviewMaxHeight: 720,
+        mediaPreviewCrf: 22,
+      })),
+      File: vi.fn(async () => ({
+        id: "file-1",
+        ownerUserId: "owner-1",
+        mimeType: "video/quicktime",
+        sizeBytes: 10_000n,
+        storageKey: "files/owner-1/clip.mov",
+        deletedAt: null,
+      })),
+      MediaDerivative: vi.fn(async () => ({
+        id: "derivative-1",
+        status: "processing",
+      })),
     };
-    mocks.getPrisma.mockReturnValue(client);
+    mocks.tables = client;
 
     mocks.runFfprobe.mockImplementation(async (inputPath: string) => {
       if (inputPath.endsWith("derivative-1.mp4.tmp")) {
@@ -323,7 +319,6 @@ describe("media derivative handler", () => {
       }),
     ).resolves.toBeUndefined();
 
-    expect(mocks.getPrisma).not.toHaveBeenCalled();
     expect(mocks.upsertDerivativeQueued).not.toHaveBeenCalled();
     expect(mocks.runWorkerStorageMutation).not.toHaveBeenCalled();
   });
@@ -349,38 +344,28 @@ describe("media derivative handler", () => {
       id: "thumb-derivative-1",
       status: "queued",
     });
-    mocks.getPrisma.mockReturnValue({
-      systemSettings: {
-        findUnique: vi.fn(async () => ({
-          mediaThumbnailsEnabled: true,
-          mediaPreviewEnabled: true,
-          mediaPreviewThresholdBytes: 367_001_600n,
-          mediaPreviewMaxHeight: 720,
-          mediaPreviewCrf: 22,
-          ...switches,
-        })),
-      },
-      file: {
-        findUnique: vi.fn(async () => ({
-          id: "file-1",
-          ownerUserId: "owner-1",
-          mimeType,
-          sizeBytes: 2_000n,
-          storageKey: `files/owner-1/${name}`,
-          deletedAt: null,
-        })),
-      },
-      mediaDerivative: {
-        update: vi.fn(async () => ({
-          id: "thumb-derivative-1",
-          status: "processing",
-        })),
-        findUnique: vi.fn(async () => ({
-          id: "thumb-derivative-1",
-          status: "processing",
-        })),
-      },
-    });
+    mocks.tables = {
+      SystemSettings: vi.fn(async () => ({
+        mediaThumbnailsEnabled: true,
+        mediaPreviewEnabled: true,
+        mediaPreviewThresholdBytes: 367_001_600n,
+        mediaPreviewMaxHeight: 720,
+        mediaPreviewCrf: 22,
+        ...switches,
+      })),
+      File: vi.fn(async () => ({
+        id: "file-1",
+        ownerUserId: "owner-1",
+        mimeType,
+        sizeBytes: 2_000n,
+        storageKey: `files/owner-1/${name}`,
+        deletedAt: null,
+      })),
+      MediaDerivative: vi.fn(async () => ({
+        id: "thumb-derivative-1",
+        status: "processing",
+      })),
+    };
     mocks.runFfprobe.mockResolvedValue({
       streams: [
         { codec_type: "video", codec_name: "mjpeg", width: 480, height: 320 },
@@ -674,18 +659,16 @@ describe("media derivative handler", () => {
 
   it("skips a queued video copy once video copies are turned off", async () => {
     const fileLookup = vi.fn();
-    mocks.getPrisma.mockReturnValue({
-      systemSettings: {
-        findUnique: vi.fn(async () => ({
-          mediaThumbnailsEnabled: true,
-          mediaPreviewEnabled: false,
-          mediaPreviewThresholdBytes: 0n,
-          mediaPreviewMaxHeight: 720,
-          mediaPreviewCrf: 22,
-        })),
-      },
-      file: { findUnique: fileLookup },
-    });
+    mocks.tables = {
+      SystemSettings: vi.fn(async () => ({
+        mediaThumbnailsEnabled: true,
+        mediaPreviewEnabled: false,
+        mediaPreviewThresholdBytes: 0n,
+        mediaPreviewMaxHeight: 720,
+        mediaPreviewCrf: 22,
+      })),
+      File: fileLookup,
+    };
 
     await expect(
       handleMediaDerivativeGenerate(createJob(), {
@@ -710,32 +693,26 @@ describe("media derivative handler", () => {
   ])(
     "copies a small video for a %s request when the copy is %s: %s",
     async (reason, existing, copies) => {
-      mocks.getPrisma.mockReturnValue({
-        mediaDerivative: {
-          findUnique: vi.fn(async () =>
-            existing === "none" ? null : { status: existing },
-          ),
-        },
-        systemSettings: {
-          findUnique: vi.fn(async () => ({
-            mediaThumbnailsEnabled: true,
-            mediaPreviewEnabled: true,
-            mediaPreviewThresholdBytes: 367_001_600n,
-            mediaPreviewMaxHeight: 1080,
-            mediaPreviewCrf: 22,
-          })),
-        },
-        file: {
-          findUnique: vi.fn(async () => ({
-            id: "file-1",
-            ownerUserId: "owner-1",
-            mimeType: "video/quicktime",
-            sizeBytes: 9_000_000n,
-            storageKey: "files/owner-1/clip.mov",
-            deletedAt: null,
-          })),
-        },
-      });
+      mocks.tables = {
+        MediaDerivative: vi.fn(async () =>
+          existing === "none" ? null : { status: existing },
+        ),
+        SystemSettings: vi.fn(async () => ({
+          mediaThumbnailsEnabled: true,
+          mediaPreviewEnabled: true,
+          mediaPreviewThresholdBytes: 367_001_600n,
+          mediaPreviewMaxHeight: 1080,
+          mediaPreviewCrf: 22,
+        })),
+        File: vi.fn(async () => ({
+          id: "file-1",
+          ownerUserId: "owner-1",
+          mimeType: "video/quicktime",
+          sizeBytes: 9_000_000n,
+          storageKey: "files/owner-1/clip.mov",
+          deletedAt: null,
+        })),
+      };
       // An earlier run already published, so a run that gets past the size
       // rule stops there.
       mocks.findStorageMutationByIdempotencyKey.mockResolvedValue({
@@ -1013,29 +990,21 @@ describe("media derivative handler", () => {
     await mkdir(path.dirname(sourcePath), { recursive: true });
     await writeFile(sourcePath, "source", "utf8");
 
-    mocks.getPrisma.mockReturnValue({
-      systemSettings: { findUnique: vi.fn(async () => null) },
-      file: {
-        findUnique: vi.fn(async () => ({
-          id: "file-1",
-          ownerUserId: "owner-1",
-          mimeType: "video/quicktime",
-          sizeBytes: 500_000_000n,
-          storageKey: "files/owner-1/clip.mov",
-          deletedAt: null,
-        })),
-      },
-      mediaDerivative: {
-        update: vi.fn(async () => ({
-          id: "derivative-1",
-          status: "processing",
-        })),
-        findUnique: vi.fn(async () => ({
-          id: "derivative-1",
-          status: "processing",
-        })),
-      },
-    });
+    mocks.tables = {
+      SystemSettings: vi.fn(async () => null),
+      File: vi.fn(async () => ({
+        id: "file-1",
+        ownerUserId: "owner-1",
+        mimeType: "video/quicktime",
+        sizeBytes: 500_000_000n,
+        storageKey: "files/owner-1/clip.mov",
+        deletedAt: null,
+      })),
+      MediaDerivative: vi.fn(async () => ({
+        id: "derivative-1",
+        status: "processing",
+      })),
+    };
     mocks.runFfprobe.mockResolvedValue({
       streams: [{ codec_type: "video", codec_name: "mpeg4", height: 720 }],
       format: {},

@@ -24,7 +24,7 @@ vi.mock("@/server/durable-storage-mutation", () => ({
 
 vi.mock("@staaash/db/client", async (importOriginal) => {
   const original = await importOriginal<typeof import("@staaash/db/client")>();
-  const { fakePool } = await import("@/server/fake-pool.test-helper");
+  const { fakePool } = await import("@staaash/db/fake-pool");
   const db = original.createDb(
     fakePool({
       // Nothing in these moves is in Locked.

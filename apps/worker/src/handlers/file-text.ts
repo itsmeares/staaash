@@ -3,7 +3,7 @@ import os from "node:os";
 import { photoPreviewSource } from "@staaash/config/media-types";
 import { OCR_MODES, automaticOcrMode, scanPlan } from "@staaash/config/ocr";
 import { textSourceOf, type FileTextSource } from "@staaash/config/text";
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import {
   FILE_TEXT_MAX_READ_BYTES,
   findFileToScan,
@@ -48,10 +48,11 @@ export const nextFileTextRunAt = async (now: Date) =>
 
 /** What to scan and in which languages, from the owner's settings now. */
 const readScanPlan = async () => {
-  const settings = await getPrisma().systemSettings.findUnique({
-    where: { id: "singleton" },
-    select: { ocrMode: true, ocrLanguages: true },
-  });
+  const settings = await getDb()
+    .selectFrom("SystemSettings")
+    .select(["ocrMode", "ocrLanguages"])
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
   const saved = OCR_MODES.find((mode) => mode === settings?.ocrMode);
   return scanPlan(
     saved ?? automaticOcrMode(os.availableParallelism()),

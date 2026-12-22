@@ -31,13 +31,9 @@ vi.mock("@/server/storage-read-guard", () => ({
   assertStorageEntityReadable: mocks.assertStorageEntityReadable,
 }));
 
-vi.mock("@staaash/db/client", () => ({
-  getPrisma: () => ({
-    mediaDerivative: { findFirst: mocks.findFirst },
-  }),
-}));
-
 vi.mock("@staaash/db/media-derivatives", async () => ({
+  findDerivative: mocks.findFirst,
+  findReadyDerivative: mocks.findFirst,
   DERIVATIVE_KIND_PHOTO: "photo",
   DERIVATIVE_KIND_PREVIEW: "preview",
   DERIVATIVE_KIND_THUMBNAIL: "thumbnail",
@@ -488,9 +484,11 @@ describe("public derivative content responses", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("image/jpeg");
       expect(response.headers.get("content-disposition")).toMatch(/^inline;/u);
-      expect(mocks.findFirst).toHaveBeenCalledWith({
-        where: { fileId: "video-1", kind: "photo", profile: "photo-jpeg" },
-      });
+      expect(mocks.findFirst).toHaveBeenCalledWith(
+        "video-1",
+        "photo",
+        "photo-jpeg",
+      );
       expect(mocks.getStoragePath).not.toHaveBeenCalledWith("original");
       expect(await response.text()).toBe("0123456789");
     });

@@ -166,10 +166,12 @@ export const handleUpdateCheck = async (
 ): Promise<void> => {
   if (process.env.NODE_ENV !== "production") return;
 
-  const { getPrisma } = await import("@staaash/db/client");
-  const settings = await getPrisma().systemSettings.findUnique({
-    where: { id: "singleton" },
-  });
+  const { getDb } = await import("@staaash/db/client");
+  const settings = await getDb()
+    .selectFrom("SystemSettings")
+    .selectAll()
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
   if (settings && !settings.updateCheckEnabled) return;
 
   const checkedAt = new Date();

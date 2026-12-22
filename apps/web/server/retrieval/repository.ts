@@ -1,72 +1,35 @@
-import { getPrisma } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 
-import {
-  prismaFilesRepository,
-  type FilesRepository,
-} from "@/server/files/repository";
+import { prismaFilesRepository } from "@/server/files/repository";
 
 import type { RetrievalRepository } from "./types";
 
-type RetrievalPrismaClient = Pick<
-  ReturnType<typeof getPrisma>,
-  | "favoriteFile"
-  | "favoriteFolder"
-  | "recentFile"
-  | "recentFolder"
-  | "$executeRaw"
->;
-
-type CreatePrismaRetrievalRepositoryOptions = {
-  client?: RetrievalPrismaClient;
-  filesRepo?: FilesRepository;
-};
-
-const createPrismaRetrievalRepository = ({
-  client,
-  filesRepo,
-}: CreatePrismaRetrievalRepositoryOptions = {}): RetrievalRepository => {
-  const getClient = () =>
-    client ?? (getPrisma() as unknown as RetrievalPrismaClient);
-  const getFilesRepo = () => filesRepo ?? prismaFilesRepository;
-
+const createPrismaRetrievalRepository = (): RetrievalRepository => {
   return {
     findFolderById(folderId) {
-      return getFilesRepo().findFolderById(folderId);
+      return prismaFilesRepository.findFolderById(folderId);
     },
 
     findFileById(fileId) {
-      return getFilesRepo().findFileById(fileId);
+      return prismaFilesRepository.findFileById(fileId);
     },
 
     async upsertFileFavorite({ userId, fileId, createdAt }) {
-      const client = getClient();
-
-      await client.favoriteFile.upsert({
-        where: {
-          userId_fileId: {
-            userId,
-            fileId,
-          },
-        },
-        create: {
-          userId,
-          fileId,
-          createdAt,
-          quickAccessPinnedAt: null,
-        },
-        update: {},
-      });
+      await getDb()
+        .insertInto("FavoriteFile")
+        .values({ userId, fileId, createdAt, quickAccessPinnedAt: null })
+        .onConflict((conflict) =>
+          conflict.columns(["userId", "fileId"]).doNothing(),
+        )
+        .execute();
     },
 
     async deleteFileFavorite({ userId, fileId }) {
-      const client = getClient();
-
-      await client.favoriteFile.deleteMany({
-        where: {
-          userId,
-          fileId,
-        },
-      });
+      await getDb()
+        .deleteFrom("FavoriteFile")
+        .where("userId", "=", userId)
+        .where("fileId", "=", fileId)
+        .execute();
     },
 
     async updateFileFavoriteQuickAccess({
@@ -74,50 +37,32 @@ const createPrismaRetrievalRepository = ({
       fileId,
       quickAccessPinnedAt,
     }) {
-      const client = getClient();
+      const result = await getDb()
+        .updateTable("FavoriteFile")
+        .set({ quickAccessPinnedAt })
+        .where("userId", "=", userId)
+        .where("fileId", "=", fileId)
+        .executeTakeFirst();
 
-      const result = await client.favoriteFile.updateMany({
-        where: {
-          userId,
-          fileId,
-        },
-        data: {
-          quickAccessPinnedAt,
-        },
-      });
-
-      return result.count > 0;
+      return result.numUpdatedRows > 0n;
     },
 
     async upsertFolderFavorite({ userId, folderId, createdAt }) {
-      const client = getClient();
-
-      await client.favoriteFolder.upsert({
-        where: {
-          userId_folderId: {
-            userId,
-            folderId,
-          },
-        },
-        create: {
-          userId,
-          folderId,
-          createdAt,
-          quickAccessPinnedAt: null,
-        },
-        update: {},
-      });
+      await getDb()
+        .insertInto("FavoriteFolder")
+        .values({ userId, folderId, createdAt, quickAccessPinnedAt: null })
+        .onConflict((conflict) =>
+          conflict.columns(["userId", "folderId"]).doNothing(),
+        )
+        .execute();
     },
 
     async deleteFolderFavorite({ userId, folderId }) {
-      const client = getClient();
-
-      await client.favoriteFolder.deleteMany({
-        where: {
-          userId,
-          folderId,
-        },
-      });
+      await getDb()
+        .deleteFrom("FavoriteFolder")
+        .where("userId", "=", userId)
+        .where("folderId", "=", folderId)
+        .execute();
     },
 
     async updateFolderFavoriteQuickAccess({
@@ -125,48 +70,32 @@ const createPrismaRetrievalRepository = ({
       folderId,
       quickAccessPinnedAt,
     }) {
-      const client = getClient();
+      const result = await getDb()
+        .updateTable("FavoriteFolder")
+        .set({ quickAccessPinnedAt })
+        .where("userId", "=", userId)
+        .where("folderId", "=", folderId)
+        .executeTakeFirst();
 
-      const result = await client.favoriteFolder.updateMany({
-        where: {
-          userId,
-          folderId,
-        },
-        data: {
-          quickAccessPinnedAt,
-        },
-      });
-
-      return result.count > 0;
+      return result.numUpdatedRows > 0n;
     },
 
     async upsertRecentFile({ userId, fileId, lastInteractedAt, lastAction }) {
-      const client = getClient();
-
-      await client.recentFile.upsert({
-        where: {
-          userId_fileId: {
-            userId,
-            fileId,
-          },
-        },
-        create: {
-          userId,
-          fileId,
-          lastInteractedAt,
-          lastAction,
-        },
-        update: {
-          lastInteractedAt,
-          lastAction,
-        },
-      });
+      await getDb()
+        .insertInto("RecentFile")
+        .values({ userId, fileId, lastInteractedAt, lastAction })
+        .onConflict((conflict) =>
+          conflict
+            .columns(["userId", "fileId"])
+            .doUpdateSet({ lastInteractedAt, lastAction }),
+        )
+        .execute();
     },
 
     async upsertRecentFiles({ userId, fileIds, lastInteractedAt, lastAction }) {
       // One statement reads each file's current state as it writes: a file
       // deleted or moved into Locked since its upload gets no row.
-      await getClient().$executeRaw`
+      await sql`
         INSERT INTO "RecentFile" ("id", "userId", "fileId", "lastInteractedAt", "lastAction")
         SELECT gen_random_uuid()::text, ${userId}, f."id", ${lastInteractedAt}, ${lastAction}::"RecentAction"
         FROM "File" f
@@ -177,7 +106,7 @@ const createPrismaRetrievalRepository = ({
         ON CONFLICT ("userId", "fileId") DO UPDATE
         SET "lastInteractedAt" = EXCLUDED."lastInteractedAt",
             "lastAction" = EXCLUDED."lastAction"
-      `;
+      `.execute(getDb());
     },
 
     async upsertRecentFolder({
@@ -186,26 +115,15 @@ const createPrismaRetrievalRepository = ({
       lastInteractedAt,
       lastAction,
     }) {
-      const client = getClient();
-
-      await client.recentFolder.upsert({
-        where: {
-          userId_folderId: {
-            userId,
-            folderId,
-          },
-        },
-        create: {
-          userId,
-          folderId,
-          lastInteractedAt,
-          lastAction,
-        },
-        update: {
-          lastInteractedAt,
-          lastAction,
-        },
-      });
+      await getDb()
+        .insertInto("RecentFolder")
+        .values({ userId, folderId, lastInteractedAt, lastAction })
+        .onConflict((conflict) =>
+          conflict
+            .columns(["userId", "folderId"])
+            .doUpdateSet({ lastInteractedAt, lastAction }),
+        )
+        .execute();
     },
   };
 };

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { lstat, readdir, rm } from "node:fs/promises";
 
-import { type Db, getDb, getPrisma, sql } from "@staaash/db/client";
+import { type Db, getDb, sql } from "@staaash/db/client";
 import {
   assertStorageFilesystemSupported,
   EMPTY_TREE_MANIFEST_DIGEST,
@@ -562,7 +562,7 @@ export const finalizeStorageProtocol = async ({
       payloadJson: {},
     } as never,
     storagePaths,
-    getPrisma() as never,
+    { recoverFirst: false },
   );
   const [files, derivatives, archives, steps] = await Promise.all([
     db.selectFrom("File").select(["id", "storageKey"]).execute(),

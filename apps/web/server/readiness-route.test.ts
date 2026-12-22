@@ -14,23 +14,23 @@ const state = vi.hoisted(() => ({
   staleJobs: false,
   error: new Error("Synthetic database/settings unavailable"),
 }));
-vi.mock("@staaash/db/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@staaash/db/client")>()),
-  getPrisma: () => ({
-    systemSettings: {
-      findUnique: vi.fn(async () => {
+vi.mock("@staaash/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  const db = original.createDb(
+    fakePool({
+      SystemSettings: () => {
         if (state.settingsFail) throw state.error;
         return { workerHeartbeatMaxAgeSeconds: 120 };
-      }),
-    },
-    instance: {
-      findUnique: vi.fn(async () => {
+      },
+      Instance: () => {
         if (state.protocolFail) throw state.error;
         return { storageProtocolVersion: 2 };
-      }),
-    },
-  }),
-}));
+      },
+    }),
+  );
+  return { ...original, getDb: () => db };
+});
 vi.mock("@staaash/db/health", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@staaash/db/health")>()),
   probeDatabaseReachability: vi.fn(async () => ({

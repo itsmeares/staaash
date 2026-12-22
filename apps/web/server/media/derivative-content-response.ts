@@ -2,7 +2,6 @@ import { contentDisposition } from "@/server/downloads/content-disposition";
 import { open } from "node:fs/promises";
 
 import { needsPhotoPreview } from "@staaash/config/media-types";
-import { getPrisma } from "@staaash/db/client";
 import {
   DERIVATIVE_KIND_PHOTO,
   DERIVATIVE_KIND_PREVIEW,
@@ -15,7 +14,10 @@ import {
   DERIVATIVE_STATUS_QUEUED,
   DERIVATIVE_STATUS_READY,
   DERIVATIVE_STATUS_STALE,
+  type MediaDerivativeRecord,
   canHaveThumbnail,
+  findDerivative,
+  findReadyDerivative,
   isDerivativeKindEnabled,
   scheduleDerivativeGenerate,
   touchDerivativeViewed,
@@ -34,48 +36,9 @@ import {
 } from "./content-response";
 import { respondWithFile } from "@/server/downloads/range-response";
 
-type DerivativeRow = {
-  id: string;
-  storageKey: string | null;
-  sizeBytes: bigint | null;
-  mimeType: string | null;
-  status: string;
-  lastViewedAt?: Date | null;
-  storageRevision?: number;
-  generatedAt?: Date | null;
-};
-
-type DbClient = {
-  mediaDerivative: {
-    findFirst(args: object): Promise<DerivativeRow | null>;
-  };
-};
-
-const findReadyDerivativeForFile = async (
-  fileId: string,
-): Promise<DerivativeRow | null> => {
-  const db = getPrisma() as unknown as DbClient;
-  return db.mediaDerivative.findFirst({
-    where: {
-      fileId,
-      kind: DERIVATIVE_KIND_PREVIEW,
-      profile: DERIVATIVE_PROFILE_1080P,
-      status: DERIVATIVE_STATUS_READY,
-      storageKey: { not: null },
-    } as object,
-  });
-};
-
-const findDerivativeStatus = async (fileId: string): Promise<string | null> => {
-  const db = getPrisma() as unknown as DbClient;
-  const row = await db.mediaDerivative.findFirst({
-    where: {
-      fileId,
-      kind: DERIVATIVE_KIND_PREVIEW,
-      profile: DERIVATIVE_PROFILE_1080P,
-    } as object,
-  });
-  return row?.status ?? null;
+const findReadyDerivativeForFile = async (fileId: string) => {
+  const copy = await findReadyDerivative(fileId);
+  return copy?.storageKey ? copy : null;
 };
 
 const serveDerivativeBytes = async (
@@ -141,7 +104,7 @@ export const createReadyDerivativeContentResponse = async ({
 }: {
   request: Request;
   derivative: Pick<
-    DerivativeRow,
+    MediaDerivativeRecord,
     "id" | "storageKey" | "sizeBytes" | "mimeType"
   >;
   fileName: string;
@@ -203,14 +166,11 @@ export const createPhotoPreviewResponse = async ({
   file: StoredFile;
 }): Promise<Response> => {
   await assertStorageEntityReadable("file", file.id);
-  const db = getPrisma() as unknown as DbClient;
-  const photo = await db.mediaDerivative.findFirst({
-    where: {
-      fileId: file.id,
-      kind: DERIVATIVE_KIND_PHOTO,
-      profile: DERIVATIVE_PROFILE_PHOTO,
-    } as object,
-  });
+  const photo = await findDerivative(
+    file.id,
+    DERIVATIVE_KIND_PHOTO,
+    DERIVATIVE_PROFILE_PHOTO,
+  );
 
   if (
     photo?.status === DERIVATIVE_STATUS_READY &&
@@ -275,7 +235,7 @@ export const createInlineContentResponse = async ({
 
   const status = derivative
     ? derivative.status
-    : await findDerivativeStatus(file.id);
+    : (await findDerivative(file.id))?.status;
 
   const isActiveJob =
     status === DERIVATIVE_STATUS_QUEUED ||
@@ -328,14 +288,11 @@ export const createThumbnailResponse = async ({
   }
   await assertStorageEntityReadable("file", file.id);
 
-  const db = getPrisma() as unknown as DbClient;
-  const thumbnail = await db.mediaDerivative.findFirst({
-    where: {
-      fileId: file.id,
-      kind: DERIVATIVE_KIND_THUMBNAIL,
-      profile: DERIVATIVE_PROFILE_THUMB,
-    } as object,
-  });
+  const thumbnail = await findDerivative(
+    file.id,
+    DERIVATIVE_KIND_THUMBNAIL,
+    DERIVATIVE_PROFILE_THUMB,
+  );
 
   if (
     thumbnail?.status === DERIVATIVE_STATUS_READY &&

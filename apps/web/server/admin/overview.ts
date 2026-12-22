@@ -1,4 +1,4 @@
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 
 import { authService } from "@/server/auth/service";
 import { getAdminHealthSummary } from "@/server/health";
@@ -21,9 +21,12 @@ export const getAdminOverviewSummary = async (
     getAdminStorageSummary(),
     getUpdateState(),
     authService.listUsers(actorUserId),
-    getPrisma().shareLink.count({
-      where: { revokedAt: null, expiresAt: { gt: now } },
-    }),
+    getDb()
+      .selectFrom("ShareLink")
+      .select((eb) => eb.fn.countAll().as("count"))
+      .where("revokedAt", "is", null)
+      .where("expiresAt", ">", now)
+      .executeTakeFirstOrThrow(),
   ]);
 
   const owners = users.filter((user) => user.isOwner).length;
@@ -78,7 +81,7 @@ export const getAdminOverviewSummary = async (
           ]
         : [];
     }),
-    shareLinks,
+    shareLinks: Number(shareLinks.count),
     jobs: {
       ...health.queue,
       total:

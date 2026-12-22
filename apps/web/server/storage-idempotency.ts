@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { getPrisma } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 
 class InvalidIdempotencyKeyError extends Error {
   readonly code = "INVALID_REQUEST";
@@ -32,10 +32,12 @@ const findStorageMutationId = async (
   ownerUserId: string,
 ) => {
   try {
-    const mutation = await getPrisma().storageMutation.findFirst({
-      where: { idempotencyKey, ownerUserId },
-      select: { id: true },
-    });
+    const mutation = await getDb()
+      .selectFrom("StorageMutation")
+      .select("id")
+      .where("idempotencyKey", "=", idempotencyKey)
+      .where("ownerUserId", "=", ownerUserId)
+      .executeTakeFirst();
     return mutation?.id ?? null;
   } catch {
     // Never replace the original mutation response with observability failure.
