@@ -1,3 +1,6 @@
+import { readdir, rm } from "node:fs/promises";
+import path from "node:path";
+
 import { Client } from "pg";
 import { inject } from "vite-plus/test";
 
@@ -7,8 +10,12 @@ process.env.POSTGRES_TEST_DATABASE_NAME = inject("postgresDatabaseName");
 process.env.UPLOAD_LOCATION = inject("postgresStorageRoot");
 process.env.AUTH_SECRET ??= "postgres-test-placeholder-secret";
 
-// The files share one database. Each starts with empty tables, as a new install
-// does, so rows an earlier file left behind cannot change a result.
+// The files share one database and one storage folder. Each starts with both
+// empty, as a new install does, so nothing an earlier file left behind can
+// change a result.
+const storageRoot = inject("postgresStorageRoot");
+for (const name of await readdir(storageRoot))
+  await rm(path.join(storageRoot, name), { recursive: true });
 const client = new Client({
   connectionString: inject("postgresDatabaseUrl"),
 });

@@ -342,6 +342,7 @@ it("keeps the known releases when an update check fails", async () => {
   expect(saved).toMatchObject({
     lastUpdateCheckAt: checkedAt,
     updateCheckError: null,
+    updateReleases: releases,
   });
   const failedAt = new Date("2026-05-05T03:02:01.000Z");
   await writeInstanceUpdateCheck({ checkedAt: failedAt, error: "offline" });

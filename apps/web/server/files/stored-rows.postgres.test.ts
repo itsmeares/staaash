@@ -79,6 +79,10 @@ const idOf = (row: Row, key: string) =>
 
 const print = (value: unknown) =>
   JSON.stringify(value, (key, item: unknown) => {
+    // One action saves its changes in any order.
+    if (key === "seq") return "<seq>";
+    // Its version depends on how long ago the folder last changed.
+    if (key === "treeManifestDigest") return "<digest>";
     if (typeof item !== "string") return item;
     if (TIME.test(item)) return nameTime(item);
     // Inode numbers and file times of this computer.

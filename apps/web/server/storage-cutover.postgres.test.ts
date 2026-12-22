@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -46,6 +46,9 @@ beforeEach(async () => {
       FROM pg_class
      WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace
        AND relname <> '_prisma_migrations'); END $$`);
+  // A leftover file would stop the next move to the current layout.
+  for (const name of ["files", ".trash", "tmp"])
+    await rm(getStoragePath(name), { recursive: true, force: true });
 });
 
 it("waits while the drive is not set up yet", async () => {
