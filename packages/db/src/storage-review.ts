@@ -2090,11 +2090,22 @@ const planStepRewrite = async (
       true,
     );
     if (!refresh) return null;
+    const { treeManifestDigest } =
+      refresh.stepPatch as Partial<StorageMutationStepInput>;
     return {
       ...keep,
       patch: { stepId: step.id, data: refresh.stepPatch },
       operations: [
-        ...withoutEarlierRefresh(mutation, step.targetKey!),
+        ...withoutEarlierRefresh(mutation, step.targetKey!).map((operation) =>
+          // Restore and delete check the item in the trash against this digest.
+          operation.action === "create_trash_entry" &&
+          operation.data.storageRootKey === step.targetKey
+            ? {
+                ...operation,
+                data: { ...operation.data, treeManifestDigest },
+              }
+            : operation,
+        ),
         ...refresh.operations,
       ],
       entities: refresh.entities,

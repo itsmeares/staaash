@@ -979,7 +979,36 @@ describe("storage review", () => {
             where: { name: "Inner", parentId: stopped.folderId },
           }),
         ).resolves.toBe(1);
+
+        // The way back out of the trash.
+        if (!trashed) return;
+        await filesService.restoreFolder({
+          actorRole: "member",
+          actorUserId: stopped.drive.user.id,
+          folderId: stopped.folderId,
+        });
+        const restored = await filesBelow(stopped);
+        expect(restored).toHaveLength(3);
+        for (const { storageKey, deletedAt } of restored) {
+          await expectBytes(storageKey, stopped.bytes);
+          expect(deletedAt).toBeNull();
+        }
       });
+
+      it.runIf(change === "trashFolder")(
+        "can be deleted for good after the owner picks Keep",
+        async () => {
+          const stopped = await stopChange();
+          await choose(stopped.mutationId, "keep", stopped.drive.user.id);
+
+          await filesService.clearTrash({
+            actorRole: "member",
+            actorUserId: stopped.drive.user.id,
+          });
+
+          expect(await filesBelow(stopped)).toEqual([]);
+        },
+      );
     },
   );
 
