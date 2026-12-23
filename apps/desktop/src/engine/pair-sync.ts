@@ -24,7 +24,7 @@ import {
 } from "./names";
 import type { Action, Excluded, Hold, LocalFile } from "./plan";
 import { conflictCopyName, dirtyFolders, plan } from "./plan";
-import type { RemoteTree } from "./remote";
+import type { RemoteTree, ScopedItem } from "./remote";
 import type { BaseEntry, RemoteItem, Store } from "./store";
 import type { Throttle, UploadMeter } from "./transfer";
 import {
@@ -96,17 +96,26 @@ export type RunningPass = {
 
 /**
  * A backup folder keeps what its server copy took into Locked and never sends
- * it back. A file stays kept while its size, time and inode all match, since
- * a disk reuses inodes; a folder while nothing new is inside it. Anything
- * else at those paths is backed up as usual.
+ * it back. Neither does a folder that starts over after a restore: its records
+ * are gone, so such a file would look like a new one. A file stays kept while
+ * its size, time and inode all match, since a disk reuses inodes; a folder
+ * while nothing new is inside it. Anything else at those paths syncs as usual.
  */
 const keptFromLocked = (
   store: Store,
   pair: { id: string; mode: string },
   entries: LocalEntry[],
+  remote: ScopedItem[],
 ): Excluded[] => {
-  const rows = pair.mode === "upload" ? store.lockedAway(pair.id) : [];
+  let rows = store.lockedAway(pair.id);
   if (rows.length === 0) return [];
+  if (pair.mode !== "upload") {
+    // What still has a record, or is back on the server, syncs as usual.
+    const known = new Set(
+      [...store.baseEntries(pair.id), ...remote].map(({ rel }) => pathKey(rel)),
+    );
+    rows = rows.filter(({ rel }) => !known.has(pathKey(rel)));
+  }
   const here = new Map(entries.map((entry) => [pathKey(entry.rel), entry]));
   const same = new Set(
     rows
@@ -455,6 +464,15 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       ino: local.ino,
     });
 
+  /** An opened copy got another id on the server. It is still the opened one. */
+  const stayOpen = (rel: string, remoteId: string) => {
+    store.markOpened(remoteId, Date.now());
+    store.setLeftOpen(
+      pair.id,
+      store.leftOpen(pair.id).filter((left) => left !== rel),
+    );
+  };
+
   /**
    * Treats a refusal from the server as "look again", and a local disk error
    * (a locked file, no permission, a full disk) as a problem with this one
@@ -609,6 +627,9 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
     },
     link: async (action, rel) => {
       putBase(rel, action.local, action.remote, action.remote.checksum);
+      // The restored drive has the same file under another id.
+      if (store.leftOpen(pair.id).includes(rel))
+        stayOpen(rel, action.remote.id);
       return true;
     },
     forget: async (_action, rel) => {
@@ -768,13 +789,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       putBase(rel, local, item, checksum);
       // A conflict copy, or an edit the server had deleted, is a new file
       // that stays open like the one it came from.
-      if (pair.opened && !action.replace) {
-        store.markOpened(item.id, Date.now());
-        store.setLeftOpen(
-          pair.id,
-          store.leftOpen(pair.id).filter((left) => left !== rel),
-        );
-      }
+      if (pair.opened && !action.replace) stayOpen(rel, item.id);
       finish();
     },
     "keep-mine": async (action, rel, full, sent) => {
@@ -1059,7 +1074,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       skipped,
       excluded: [
         ...scan.excluded.map((each) => ({ side: "local" as const, ...each })),
-        ...keptFromLocked(store, pair, scan.entries),
+        ...keptFromLocked(store, pair, scan.entries, items),
         ...ignored.map((each) => ({
           side: "remote" as const,
           rel: each.rel,

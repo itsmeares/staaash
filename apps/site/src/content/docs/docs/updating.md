@@ -7,7 +7,7 @@ Each Staaash release is built for one exact version of the app. To update, you p
 
 ## Before you update
 
-1. Make a backup of the files and the database. Follow [Backup and Restore](/docs/backup-and-restore/). With scheduled backups, press **Back up now** in admin **Backups** and wait until the new backup is in the list. Do not skip this step.
+1. Make a backup of the files and the database. Follow [Backup and Restore](/docs/backup-and-restore/). With scheduled backups (<mark>Coming in v2.3.0</mark>), press **Back up now** in admin **Backups** and wait until the new backup is in the list. Do not skip this step.
 2. Read the notes of the new release on the [releases page](https://github.com/itsmeares/staaash/releases), or in the app's update notice. Read **⚠️ Upgrade notes** closely. It says when the release changes the database, the compose file or `example.env`. If you skip releases, read the upgrade notes of each one.
 3. Check that the admin Overview shows no problems. See [Admin Guide](/docs/admin-guide/).
 
@@ -53,7 +53,7 @@ On the Windows server installer, run the newer installer instead. See [Windows S
 
 Your old data is safe in your backup. Do not delete the backup until the new version has run well for a few days.
 
-To go back to the old version, you restore the backup you made before the update. Set `STAAASH_VERSION` back to the old tag too.
+To go back to the old version, you restore the backup you made before the update. Set `STAAASH_VERSION` back to the old tag too. A scheduled backup goes into an empty Staaash, so move the `library` and `postgres` folders aside first.
 
 :::caution[Do not only change the version back]
 A new version may have changed the database in a way the old version cannot read.

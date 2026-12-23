@@ -845,7 +845,11 @@ describe("a new snapshot after the change history ran out", () => {
 
 describe("a drive that went back to a backup", () => {
   /** A synced file that is gone from the server's next snapshot. */
-  const syncedBefore = async (restored: boolean, opened = false) => {
+  const syncedBefore = async (
+    restored: boolean,
+    { opened = false, locked = false } = {},
+  ) => {
+    if (locked) inLocked.add("photo-id");
     const pair = { ...pairOf("a"), mode: "two-way" as const, opened };
     await syncOnce([pair]);
     const file = path.join(pair.localPath, "photo.jpg");
@@ -881,11 +885,18 @@ describe("a drive that went back to a backup", () => {
   });
 
   it("still syncs an opened file the backup does not have", async () => {
-    await syncedBefore(true, true);
+    await syncedBefore(true, { opened: true });
     expect(trashed).toEqual([]);
     expect(engine.status().activity).toContainEqual(
       expect.objectContaining({ rel: "photo.jpg", direction: "up" }),
     );
+  });
+
+  it("never sends a file back that the backup has in Locked", async () => {
+    await syncedBefore(true, { locked: true });
+    expect(trashed).toEqual([]);
+    expect(engine.status()).toMatchObject({ state: "idle", issues: [] });
+    expect(engine.status().activity).toEqual([]);
   });
 
   it("still deletes a file that was deleted on the server", async () => {

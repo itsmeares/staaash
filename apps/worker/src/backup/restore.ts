@@ -207,6 +207,11 @@ const copyFiles = async ({
   };
   await makeFolders(library, waiting);
   await folders.flush();
+  // The folders above too: once the database is back, a missing `waiting`
+  // means that all files were moved.
+  const { filesRoot, tmpRoot } = storagePaths;
+  for (const folder of [path.dirname(waiting), tmpRoot, filesRoot])
+    await syncDirectory(folder);
   await report(progress);
 };
 

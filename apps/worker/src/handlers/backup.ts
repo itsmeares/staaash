@@ -67,7 +67,16 @@ const lookNow = async (
     known?.driveId ?? null,
   );
   if (seen.status !== "ready") {
-    await saveSeenBackupDrive({ name: drive.name, ...seen });
+    // A new Staaash can be filled from a drive that can only be read.
+    const backups =
+      seen.status === "missing"
+        ? undefined
+        : await listBackups(drive).catch(() => undefined);
+    await saveSeenBackupDrive({
+      name: drive.name,
+      ...seen,
+      backups: backups?.map(toSummary),
+    });
     return seen;
   }
   const backups = await listBackups(drive);

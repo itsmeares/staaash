@@ -66,7 +66,7 @@ Preview pictures and zip files are not in a backup. Staaash makes them again whe
 
 <mark>Coming in v2.3.0</mark> A backup goes into a new, empty Staaash. A drive you already use never offers it, so it can't write over your files.
 
-1. [Install](/docs/installation/) Staaash of the same version as the backup or a newer one, with an empty `library` folder.
+1. [Install](/docs/installation/) Staaash of the same version as the backup or a newer one, with an empty `library` folder. Stop before step 4 there and don't create an account.
 2. Add the line for the backup drive as above, and run `docker compose up -d`.
 3. Open Staaash. On the welcome page, press **Restore from a backup** instead of making an account.
 4. Pick a backup and press **Restore**.

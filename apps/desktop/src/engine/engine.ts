@@ -750,7 +750,11 @@ export class SyncEngine {
         if (!(error instanceof ApiError) || error.status !== 410) throw error;
         // Too old, or the server was restored to an earlier point: start over.
         if (wentBack(error)) {
-          this.store.startOver(config.pairs.map((pair) => pair.id));
+          // The app leaves the open files out while it moves their folder.
+          this.store.startOver([
+            ...config.pairs.map((pair) => pair.id),
+            OPEN_FILES_PAIR,
+          ]);
         }
         this.store.setMeta("cursor", null);
         this.tree.clear();

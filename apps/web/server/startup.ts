@@ -38,10 +38,10 @@ export const closeForRestore = () => {
 /** Whether a backup is being put back. Costs nothing on a drive in use. */
 export const isRestoring = async () => {
   if (!isClosed) return false;
+  const closing = closings;
   if (await readRestore()) return true;
   // The restored drive has its own secret and quotas.
   reopening ??= (async () => {
-    const closing = closings;
     forgetAuthSecret();
     await checkDrive();
     if (closing === closings) isClosed = false;

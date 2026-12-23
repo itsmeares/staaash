@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -12,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { getPostgresPool } from "@staaash/db/client";
-import { readRestore } from "@staaash/db/restores";
+import { cancelRestore, readRestore, retryRestore } from "@staaash/db/restores";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { waitForFirstUse } from "../../worker/src/backup/first-use.js";
@@ -82,6 +83,9 @@ const DUMP = `
   INSERT INTO "Session" (id, "userId", "tokenHash", "expiresAt", "deviceName") VALUES ('laptop', '${OWNER}', 'l', now() + interval '1 day', 'Laptop');
   INSERT INTO "BackgroundJob" (id, kind, status, "runAt", "payloadJson") VALUES ('was-running', 'backup.run', 'running', now(), '{}');
   INSERT INTO "ZipArchive" ("userId", "contentKey", "idsJson", status, "expiresAt") VALUES ('${OWNER}', 'k', '[]', 'ready', now() + interval '1 day')`;
+
+/** The usual second is too short for the worker on a busy computer. */
+const soon = (check: () => unknown) => vi.waitFor(check, { timeout: 20_000 });
 
 const storagePaths = getWorkerStoragePaths();
 let root: string;
@@ -159,9 +163,7 @@ const stopWorker = async () => {
 };
 const look = async () => {
   void startWorker();
-  await vi.waitFor(async () =>
-    expect((await entry()).found.isLooking).toBe(false),
-  );
+  await soon(async () => expect((await entry()).found.isLooking).toBe(false));
   await stopWorker();
 };
 
@@ -247,13 +249,33 @@ it("fills an empty Staaash with a backup and opens it", async () => {
   ]);
 });
 
+it("restores from a drive that can only be read", async () => {
+  await writeBackup("monday");
+  const disk = path.join(root, "disk");
+  await chmod(disk, 0o555);
+  try {
+    await look();
+    expect((await entry()).found.backups).toHaveLength(1);
+    expect((await ask()).status).toBe(200);
+    await startWorker();
+    expect((await entry()).state).toBe("sign-in");
+  } finally {
+    await chmod(disk, 0o755);
+  }
+});
+
+it("answers a click that comes just after the restore ended", async () => {
+  expect(await retryRestore()).toBeNull();
+  expect(await cancelRestore()).toBe(false);
+});
+
 it("goes on where it stopped, also after the drive is unplugged", async () => {
   const folder = await writeBackup("monday");
   await look();
   await ask();
   tool.fail = true;
   void startWorker();
-  await vi.waitFor(async () =>
+  await soon(async () =>
     expect(await entry()).toMatchObject({
       // Anyone can read this, so not what the program said.
       restore: {
@@ -282,16 +304,11 @@ it("can be stopped, and leaves an empty Staaash behind", async () => {
   await ask();
   tool.fail = true;
   void startWorker();
-  await vi.waitFor(async () =>
-    expect((await readRestore())?.error).toBeTruthy(),
-  );
+  await soon(async () => expect((await readRestore())?.error).toBeTruthy());
 
   expect((await post("/api/restore/stop")).status).toBe(200);
   // The failed step had dropped the tables, so the migrations run again.
-  await vi.waitFor(
-    async () => expect((await entry()).state).toBe("setup"),
-    20_000,
-  );
+  await soon(async () => expect((await entry()).state).toBe("setup"));
 
   expect(await readdir(getStoragePath("tmp"))).not.toContain("restore");
   expect(await readdir(getStoragePath("."))).not.toContain("files");
@@ -325,7 +342,7 @@ it("never writes over files that are there already", async () => {
   await writeFile(old, "only copy");
   await ask();
   void startWorker();
-  await vi.waitFor(async () =>
+  await soon(async () =>
     expect((await readRestore())?.error).toMatch(/empty folder/),
   );
   expect(await readFile(old, "utf8")).toBe("only copy");

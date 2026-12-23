@@ -126,6 +126,15 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
       ["-d"],
       `SELECT pg_advisory_lock(${UPDATE_LOCK}), pg_sleep(600)`,
     );
+    await waitFor(
+      () =>
+        psql(
+          clone,
+          ["-T"],
+          "SELECT 'held' FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE locktype = 'advisory' AND granted AND query LIKE '%pg_sleep(600)' AND pid <> pg_backend_pid()",
+        ).includes("held"),
+      "the lock",
+    );
     await json(visitor, "/api/restore", {
       drive: "disk",
       backup: second.name,

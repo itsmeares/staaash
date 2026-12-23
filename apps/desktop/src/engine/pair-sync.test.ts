@@ -959,3 +959,43 @@ it("backs up a new file put inside a kept folder that went into Locked", async (
     expect.objectContaining({ rel: "box/a.txt" }),
   ]);
 });
+
+it("keeps an opened copy open when the restored drive has the same file", async () => {
+  const r = await rig(["a.txt"]);
+  const { pair } = r.ctx;
+  r.store.setLeftOpen(pair.id, ["a.txt"]);
+  r.tree.set({
+    id: "restored",
+    type: "file",
+    parentId: "root",
+    name: "a.txt",
+    size: 5,
+    checksum: createHash("sha256").update("a.txt").digest("hex"),
+    rev: 1,
+    modifiedAt: null,
+  });
+
+  await syncPair({ ...r.ctx, pair: { ...pair, opened: true } });
+
+  expect(sentNames(r)).toEqual([]);
+  expect(r.store.leftOpen(pair.id)).toEqual([]);
+  expect(r.store.openedFiles().map(({ fileId }) => fileId)).toEqual([
+    "restored",
+  ]);
+});
+
+it("syncs a file again once it is back from Locked after a restore", async () => {
+  const r = await rig(["a.txt"]);
+  await syncPair(r.ctx);
+  const item = r.tree.items.get("remote-a.txt")!;
+  r.store.markLockedAway(["remote-a.txt"]);
+  r.store.deleteBase(r.ctx.pair.id, "a.txt");
+  r.tree.removeSubtree("remote-a.txt");
+  await syncPair(r.ctx);
+  expect(sentNames(r)).toHaveLength(1);
+
+  r.tree.set(item);
+  await syncPair(r.ctx);
+  expect(sentNames(r)).toHaveLength(1);
+  expect(r.store.baseEntries(r.ctx.pair.id)).toHaveLength(1);
+});

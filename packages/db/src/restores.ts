@@ -44,6 +44,12 @@ const isRestoreOpen = async (client: Db) =>
     `.execute(client)
   ).rows[0]!.open;
 
+/** A restore can end between two questions, and its table goes with it. */
+const noneWhenEnded = (error: unknown) => {
+  if ((error as { code?: unknown }).code === "42P01") return { rows: [] };
+  throw error;
+};
+
 /** The restore that was asked for and is not done yet. */
 export const readRestore = async (): Promise<Restore | null> => {
   const db = getDb();
@@ -51,11 +57,7 @@ export const readRestore = async (): Promise<Restore | null> => {
   const { rows } = await sql<{ restore: Restore }>`
     SELECT restore FROM ${STATE}`
     .execute(db)
-    .catch((error: unknown) => {
-      // It ended between the two questions.
-      if ((error as { code?: unknown }).code === "42P01") return { rows: [] };
-      throw error;
-    });
+    .catch(noneWhenEnded);
   return rows[0]?.restore ?? null;
 };
 
@@ -123,7 +125,9 @@ export const updateRestore = async (change: Partial<Restore>) =>
   (
     await sql<{ restore: Restore }>`
       UPDATE ${STATE} SET restore = restore || ${JSON.stringify(change)}::jsonb
-      RETURNING restore`.execute(getDb())
+      RETURNING restore`
+      .execute(getDb())
+      .catch(noneWhenEnded)
   ).rows[0]?.restore ?? null;
 
 export const retryRestore = () => updateRestore({ error: null });
@@ -135,7 +139,9 @@ export const cancelRestore = async () =>
       UPDATE ${STATE} SET restore = restore || '{"cancelled": true}'::jsonb
        WHERE restore->>'step' = 'copying'
           OR (restore->>'step' = 'database' AND restore->>'error' IS NOT NULL)
-      RETURNING 1`.execute(getDb())
+      RETURNING 1`
+      .execute(getDb())
+      .catch(noneWhenEnded)
   ).rows.length > 0;
 
 export const forgetRestore = () =>
