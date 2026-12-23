@@ -176,16 +176,18 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
     });
     await downloaded(memberBack, memberFile.id, theirs);
 
-    // The check that starts by itself after a restore finds nothing wrong.
+    // The check that starts by itself after a restore finds nothing wrong, also
+    // when it meets one of the uploads above.
+    let check;
     await waitFor(async () => {
-      const latestRun = await lastCheck(back);
+      check = await lastCheck(back);
       // The backup may hold one from before.
-      if (latestRun?.id === checkedBefore?.id) return false;
-      if (latestRun?.status !== "succeeded") return false;
-      expect(latestRun.missingOriginalCount).toBe(0);
-      expect(latestRun.orphanedStorageCount).toBe(0);
-      return true;
+      return check?.id !== checkedBefore?.id && check?.status === "succeeded";
     }, "the restore check");
+    expect(check.details).toMatchObject({
+      missingOriginals: [],
+      orphanedStorageKeys: [],
+    });
 
     // And the restored drive can be backed up again.
     const third = await backUp(back);

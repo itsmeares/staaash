@@ -96,27 +96,42 @@ const walkCommittedStorageTree = async (
   }
 };
 
-const collectLiveCapabilityProbeKeys = async (
-  filesRoot: string,
-  now = new Date(),
-) => {
-  const root = path.resolve(filesRoot, "tmp", "capability");
-  try {
-    const entries = await readdir(root, { withFileTypes: true });
-    const keys: string[] = [];
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.startsWith("probe-")) continue;
-      const candidate = path.resolve(root, entry.name);
-      const info = await lstat(candidate);
-      if (now.getTime() - info.mtimeMs <= 60_000) {
-        keys.push(toStorageKey(filesRoot, candidate));
-      }
-    }
-    return keys;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+const ignoreGone =
+  <T>(value: T) =>
+  (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return value;
     throw error;
-  }
+  };
+
+const LIVE_MS = 60_000;
+
+/**
+ * Temporary files someone writes right now and the database does not know:
+ * storage probes, and small uploads, which get a row once they are complete.
+ */
+const collectLiveTempKeys = async (filesRoot: string) => {
+  const live = async (folder: string, isOurs: (name: string) => boolean) => {
+    const root = path.join(filesRoot, "tmp", folder);
+    const entries = await readdir(root, { withFileTypes: true }).catch(
+      ignoreGone([]),
+    );
+    const keys = await Promise.all(
+      entries
+        .filter((entry) => entry.isFile() && isOurs(entry.name))
+        .map(async ({ name }) => {
+          const file = path.join(root, name);
+          const info = await lstat(file).catch(ignoreGone(null));
+          return info && Date.now() - info.mtimeMs <= LIVE_MS
+            ? [toStorageKey(filesRoot, file)]
+            : [];
+        }),
+    );
+    return keys.flat();
+  };
+  return [
+    ...(await live("capability", (name) => name.startsWith("probe-"))),
+    ...(await live("", (name) => name.endsWith(".upload"))),
+  ];
 };
 
 type FoundIssues = {
@@ -356,7 +371,7 @@ const loadReconciliationContext = async (client: Db, filesRoot: string) => {
     mutationFiles,
     activeUploadSessions,
     activeGeneratedJobs,
-    liveCapabilityProbeKeys,
+    liveTempKeys,
   ] = await Promise.all([
     client
       .selectFrom("StorageMutationStep as step")
@@ -412,7 +427,7 @@ const loadReconciliationContext = async (client: Db, filesRoot: string) => {
       ])
       .where("status", "in", ["queued", "running"])
       .execute(),
-    collectLiveCapabilityProbeKeys(filesRoot),
+    collectLiveTempKeys(filesRoot),
   ]);
   const [fileRecords, versionRecords, derivatives, archives] =
     await Promise.all([
@@ -460,7 +475,7 @@ const loadReconciliationContext = async (client: Db, filesRoot: string) => {
     mutationFiles,
     activeUploadSessions,
     activeGeneratedJobs,
-    liveCapabilityProbeKeys,
+    liveTempKeys,
   };
 };
 
@@ -525,7 +540,7 @@ const buildAdditionalKnownStorageKeys = ({
     storagePaths.filesRoot,
     context.activeUploadSessions,
   ),
-  ...context.liveCapabilityProbeKeys,
+  ...context.liveTempKeys,
   ...generatedJobStorageKeys(context.activeGeneratedJobs, context.derivatives),
 ];
 

@@ -1,7 +1,7 @@
 import os from "node:os";
 import { makeJob } from "../job.test-helper.js";
 import path from "node:path";
-import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 
 import { createDb } from "@staaash/db/client";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
@@ -717,10 +717,21 @@ describe("restore reconciliation worker handler", () => {
       "archive-1.zip.tmp",
     );
     const probe = path.join(filesRoot, "tmp", "capability", "probe-current");
-    for (const target of [heartbeatPath, derivativeTemp, archiveTemp, probe]) {
+    const upload = path.join(filesRoot, "tmp", "current.upload");
+    const leftOver = path.join(filesRoot, "tmp", "left-over.upload");
+    for (const target of [
+      heartbeatPath,
+      derivativeTemp,
+      archiveTemp,
+      probe,
+      upload,
+      leftOver,
+    ]) {
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, "live", "utf8");
     }
+    const earlier = new Date(Date.now() - 2 * 60_000);
+    await utimes(leftOver, earlier, earlier);
     const saved = vi.fn();
 
     await handleRestoreReconciliation(
@@ -762,7 +773,9 @@ describe("restore reconciliation worker handler", () => {
 
     expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith({
       backgroundJobId: "job-live-files",
-      details: expect.objectContaining({ orphanedStorageKeys: [] }),
+      details: expect.objectContaining({
+        orphanedStorageKeys: ["tmp/left-over.upload"],
+      }),
     });
     await rm(filesRoot, { recursive: true, force: true });
   });
