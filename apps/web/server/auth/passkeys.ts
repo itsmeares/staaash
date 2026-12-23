@@ -12,7 +12,6 @@ import {
 } from "@simplewebauthn/server";
 import { getDb } from "@staaash/db/client";
 
-import { getAuthSecret } from "@/server/auth/crypto";
 import { AuthError } from "@/server/auth/errors";
 import { getBaseUrl } from "@/server/request";
 
@@ -44,9 +43,13 @@ const addingTo = (userId: string) => `add:${userId}`;
 
 const HEAD_BYTES = 22;
 
-const sign = async (purpose: string, head: Buffer) =>
-  createHmac("sha256", await getAuthSecret())
-    .update(`passkey:${purpose}:`)
+// Gone after a restart, like `spent`. An answer from before it would otherwise
+// work a second time.
+const challengeKey = randomBytes(32);
+
+const sign = (purpose: string, head: Buffer) =>
+  createHmac("sha256", challengeKey)
+    .update(`${purpose}:`)
     .update(head)
     .digest();
 
@@ -55,21 +58,17 @@ const sign = async (purpose: string, head: Buffer) =>
  * its own challenge again without keeping it, so nobody can fill the memory of
  * the server by asking for many.
  */
-const makeChallenge = async (purpose: string, now: Date) => {
+const makeChallenge = (purpose: string, now: Date) => {
   const head = randomBytes(HEAD_BYTES);
   head.writeUIntBE(now.getTime() + ANSWER_MS, 16, 6);
-  return new Uint8Array(Buffer.concat([head, await sign(purpose, head)]));
+  return new Uint8Array(Buffer.concat([head, sign(purpose, head)]));
 };
 
-const isOurChallenge = async (
-  purpose: string,
-  challenge: string,
-  now: Date,
-) => {
+const isOurChallenge = (purpose: string, challenge: string, now: Date) => {
   const bytes = Buffer.from(challenge, "base64url");
   const head = bytes.subarray(0, HEAD_BYTES);
   const signature = bytes.subarray(HEAD_BYTES);
-  const expected = await sign(purpose, head);
+  const expected = sign(purpose, head);
   return (
     signature.length === expected.length &&
     timingSafeEqual(signature, expected) &&
@@ -77,11 +76,7 @@ const isOurChallenge = async (
   );
 };
 
-/**
- * Challenges that signed someone in already, until they run out.
- * shortcut: a restart forgets them, so for 5 minutes an answer stolen from
- * inside HTTPS works again. Keep them in the database if that ever matters.
- */
+/** Challenges that were answered already, until they run out. */
 const spent = new Map<string, number>();
 
 const spend = (challenge: string, now: Date) => {
@@ -138,7 +133,7 @@ export const startPasskey = async (
     userID: new TextEncoder().encode(user.id),
     userName: user.email,
     userDisplayName: user.displayName ?? user.email,
-    challenge: await makeChallenge(addingTo(user.id), now),
+    challenge: makeChallenge(addingTo(user.id), now),
     timeout: ANSWER_MS,
     // One per device is enough.
     excludeCredentials: known.map(({ credentialId, transports }) => ({
@@ -156,37 +151,61 @@ export const startPasskey = async (
 };
 
 export const addPasskey = async (
-  userId: string,
+  { id: sessionId, user: { id: userId } }: { id: string; user: { id: string } },
   response: RegistrationResponseJSON,
   given: PasskeyHost,
   name: string,
   now: Date,
 ) => {
   const host = requireHost(given);
+  let answered = "";
   // The library throws for each thing that does not fit.
   const result = await verifyRegistrationResponse({
     response,
-    expectedChallenge: (challenge) =>
-      isOurChallenge(addingTo(userId), challenge, now),
+    expectedChallenge: (challenge) => {
+      answered = challenge;
+      return isOurChallenge(addingTo(userId), challenge, now);
+    },
     expectedOrigin: host.origins,
     expectedRPID: host.name,
   }).catch(() => null);
-  if (!result?.verified) throw new AuthError("PASSKEY_NOT_ADDED");
+  if (!result?.verified || !spend(answered, now)) {
+    throw new AuthError("PASSKEY_NOT_ADDED");
+  }
   const { credential } = result.registrationInfo;
   const added = await getDb()
-    .insertInto("Passkey")
-    .values({
-      userId,
-      credentialId: credential.id,
-      publicKey: Buffer.from(credential.publicKey).toString("base64url"),
-      counter: credential.counter,
-      transports: credential.transports ?? [],
-      host: host.name,
-      name,
-    })
-    .onConflict((conflict) => conflict.column("credentialId").doNothing())
-    .returning("id")
-    .executeTakeFirst();
+    .transaction()
+    .execute(async (tx) => {
+      // A new password signs this session out and deletes the passkeys. This
+      // waits for one that is halfway, and holds back one that comes now.
+      await tx
+        .selectFrom("User")
+        .select("id")
+        .where("id", "=", userId)
+        .forShare()
+        .execute();
+      const session = await tx
+        .selectFrom("Session")
+        .select("id")
+        .where("id", "=", sessionId)
+        .where("revokedAt", "is", null)
+        .executeTakeFirst();
+      if (!session) return;
+      return tx
+        .insertInto("Passkey")
+        .values({
+          userId,
+          credentialId: credential.id,
+          publicKey: Buffer.from(credential.publicKey).toString("base64url"),
+          counter: credential.counter,
+          transports: credential.transports ?? [],
+          host: host.name,
+          name,
+        })
+        .onConflict((conflict) => conflict.column("credentialId").doNothing())
+        .returning("id")
+        .executeTakeFirst();
+    });
   if (!added) throw new AuthError("PASSKEY_NOT_ADDED");
 };
 
@@ -201,12 +220,12 @@ export const deletePasskey = (userId: string, passkeyId: string) =>
 export const askForPasskey = async (given: PasskeyHost, now = new Date()) =>
   generateAuthenticationOptions({
     rpID: requireHost(given).name,
-    challenge: await makeChallenge(SIGN_IN, now),
+    challenge: makeChallenge(SIGN_IN, now),
     timeout: ANSWER_MS,
     userVerification: "required",
   });
 
-/** Whose passkey this is. Each answer works once. */
+/** The passkey that gave this answer. Each answer works once. */
 export const checkPasskey = async (
   response: AuthenticationResponseJSON,
   given: PasskeyHost,
@@ -246,5 +265,14 @@ export const checkPasskey = async (
     })
     .where("id", "=", passkey.id)
     .execute();
-  return passkey.userId;
+  return passkey;
 };
+
+/** Waits for a delete that is halfway. */
+export const passkeyExists = async (passkeyId: string) =>
+  (await getDb()
+    .selectFrom("Passkey")
+    .select("id")
+    .where("id", "=", passkeyId)
+    .forShare()
+    .executeTakeFirst()) !== undefined;

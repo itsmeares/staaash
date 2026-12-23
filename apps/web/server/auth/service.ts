@@ -19,6 +19,7 @@ import {
   addPasskey,
   checkPasskey,
   deletePasskey,
+  passkeyExists,
   startPasskey,
   type PasskeyHost,
 } from "@/server/auth/passkeys";
@@ -955,7 +956,7 @@ export const createAuthService = ({
       name: string,
     ) {
       requirePasswordUser(session);
-      await addPasskey(session.user.id, response, host, name, now());
+      await addPasskey(session, response, host, name, now());
     },
 
     async deletePasskey(session: AuthSession, passkeyId: string) {
@@ -970,10 +971,17 @@ export const createAuthService = ({
       metadata?: SessionMetadata,
     ): Promise<AuthResult> {
       requirePasswordLogin();
-      const userId = await checkPasskey(response, host, now());
-      const user = await (await resolveRepo()).findUserById(userId);
+      const activeRepo = await resolveRepo();
+      const passkey = await checkPasskey(response, host, now());
+      const user = await activeRepo.findUserById(passkey.userId);
       if (!user) throw new AuthError("PASSKEY_WRONG");
-      return createSessionForUser(user, metadata);
+      const result = await createSessionForUser(user, metadata);
+      // Deleted meanwhile, by its person or by a reset of the password.
+      if (!(await passkeyExists(passkey.id))) {
+        await activeRepo.revokeSessionById(result.session.id, now());
+        throw new AuthError("PASSKEY_WRONG");
+      }
+      return result;
     },
 
     /** For someone who lost both their phone and their recovery codes. */

@@ -5,11 +5,13 @@ import {
   randomUUID,
   sign,
 } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { getDb } from "@staaash/db/client";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { authCrypto } from "@/server/auth/crypto";
+import { listPasskeys } from "@/server/auth/passkeys";
 import { authService } from "@/server/auth/service";
 import { SESSION_COOKIE_NAME } from "@/server/auth/session";
 import { confirmTwoStep, codeAt, startTwoStep } from "@/server/auth/two-step";
@@ -335,4 +337,80 @@ it("says why there are none at a number address", async () => {
     });
     expect([status, body.code]).toEqual([409, "PASSKEY_NEEDS_DOMAIN"]);
   }
+});
+
+/** What a reset by the owner does, stopped just before it is saved. */
+const duringReset = async <T>(userId: string, work: () => Promise<T>) => {
+  let working: Promise<T>;
+  await db.transaction().execute(async (tx) => {
+    await tx
+      .updateTable("User")
+      .set({ passwordChangeRequiredAt: new Date() })
+      .where("id", "=", userId)
+      .execute();
+    await tx.deleteFrom("Passkey").where("userId", "=", userId).execute();
+    await tx
+      .updateTable("Session")
+      .set({ revokedAt: new Date() })
+      .where("userId", "=", userId)
+      .execute();
+    working = work();
+    await Promise.race([working, delay(500)]);
+  });
+  return working!;
+};
+
+it("adds no passkey and signs nobody in while the owner resets the password", async () => {
+  const first = await person();
+  const phone = device();
+  const options = await call("/api/user/passkeys/options", {
+    cookie: first.cookie,
+  });
+  const added = await duringReset(first.id, () =>
+    call("/api/user/passkeys", {
+      cookie: first.cookie,
+      body: { response: phone.make(options.body) },
+    }),
+  );
+  expect(added.status).not.toBe(200);
+  expect(await listPasskeys(first.id)).toEqual([]);
+
+  const second = await person();
+  const known = await add(second.cookie);
+  const asked = await ask();
+  const signedIn = await duringReset(second.id, () => enter(known.use(asked)));
+  expect(signedIn).toMatchObject({ body: { code: "PASSKEY_WRONG" } });
+  const open = await db
+    .selectFrom("Session")
+    .select("id")
+    .where("userId", "=", second.id)
+    .where("revokedAt", "is", null)
+    .execute();
+  expect(open).toEqual([]);
+});
+
+it("does not bring a deleted passkey back with the answer that made it", async () => {
+  const { id, cookie } = await person();
+  const options = await call("/api/user/passkeys/options", { cookie });
+  const body = { response: device().make(options.body) };
+  await call("/api/user/passkeys", { cookie, body });
+  const [passkey] = await listPasskeys(id);
+  await call(`/api/user/passkeys/${passkey!.id}`, { cookie, method: "DELETE" });
+  await call("/api/user/passkeys", { cookie, body });
+  expect(await listPasskeys(id)).toEqual([]);
+});
+
+it("takes no answer from before a restart", async () => {
+  const { cookie } = await person();
+  const phone = await add(cookie);
+  const answer = phone.use(await ask());
+  vi.resetModules();
+  const restarted = await import("@/server/auth/passkeys");
+  await expect(
+    restarted.checkPasskey(
+      answer as never,
+      { name: HOST, origins: [`https://${HOST}`] },
+      new Date(),
+    ),
+  ).rejects.toMatchObject({ code: "PASSKEY_WRONG" });
 });

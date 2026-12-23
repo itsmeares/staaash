@@ -150,8 +150,12 @@ export function PasskeysTile({ passkeys }: { passkeys: Passkey[] }) {
 
   const add = async (password?: string) => {
     const added = await addPasskey(password);
-    // From the tile, a cancel leaves no window behind.
-    setScreen(added ? "list" : (shown) => (shown === "list" ? shown : null));
+    // From the tile, a cancel leaves no window behind. A window that was closed
+    // meanwhile stays closed.
+    setScreen((shown) => {
+      if (shown !== screen) return shown;
+      return added || shown === "list" ? "list" : null;
+    });
     if (added) await refresh();
   };
   const start = () =>
@@ -161,7 +165,7 @@ export function PasskeysTile({ passkeys }: { passkeys: Passkey[] }) {
       } catch (caught) {
         if (!(caught instanceof ApiError) || caught.code !== "PASSWORD_NEEDED")
           throw caught;
-        setScreen("password");
+        setScreen((shown) => (shown === screen ? "password" : shown));
       }
     });
   const remove = async (passkey: Passkey) => {

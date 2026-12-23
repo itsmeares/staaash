@@ -370,8 +370,9 @@ close one.
 - It belongs to one host name. `Passkey.host` keeps it, because the browser
   never uses it anywhere else.
 - The challenge carries its own end time and signature, so the server keeps
-  nothing until someone answers. Each answer signs in once. A challenge for
-  signing in is no good for adding a passkey, or for another person.
+  nothing until someone answers. Each answer works once. A challenge for
+  signing in is no good for adding a passkey, or for another person, and a
+  restart ends all of them.
 - Adding one asks for the password, unless they signed in within the last 10
   minutes.
 - The password stays a way in. With passwords off, passkeys are off too, or

@@ -212,6 +212,11 @@ const replacePassword = (
     .transaction()
     .execute(async (tx) => {
       const user = await updateUserRow(tx, userId, data);
+      // A reset by the owner may be for an account that someone got into, and
+      // they could have added a passkey. Before the sessions: a passkey that is
+      // still there after it signed someone in means that session is found below.
+      if (!keepSessionId)
+        await tx.deleteFrom("Passkey").where("userId", "=", userId).execute();
       let others = tx
         .updateTable("Session")
         .set({ revokedAt: now })
@@ -219,10 +224,6 @@ const replacePassword = (
         .where("revokedAt", "is", null);
       if (keepSessionId) others = others.where("id", "!=", keepSessionId);
       await others.execute();
-      // A reset by the owner may be for an account that someone got into, and
-      // they could have added a passkey.
-      if (!keepSessionId)
-        await tx.deleteFrom("Passkey").where("userId", "=", userId).execute();
       return user;
     });
 
