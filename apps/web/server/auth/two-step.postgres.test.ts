@@ -251,6 +251,46 @@ it("refuses a setup made for someone else, changed, or with a wrong code", async
   expect(await secretOf(two.id)).toBeNull();
 });
 
+it("takes a setup once, and none from before another one or a turn-off", async () => {
+  const { id, email } = await person();
+  const { session } = await signIn(email);
+  const start = async () =>
+    String(
+      (
+        await call("POST", "/api/user/two-step/start", {
+          body: { password: PASSWORD },
+          cookie: session,
+        })
+      ).body.setup,
+    );
+  const secretIn = (setup: string) => setup.split(".")[0]!;
+  const confirm = (setup: string) =>
+    call("POST", "/api/user/two-step/confirm", {
+      body: { setup, code: codeAt(secretIn(setup), slotNow()) },
+      cookie: session,
+    });
+  const forgotten = await start();
+  const setup = await start();
+  const together = await Promise.all([confirm(setup), confirm(setup)]);
+  expect(together.map(({ status }) => status).sort()).toEqual([200, 400]);
+  expect(await secretOf(id)).toBe(secretIn(setup));
+
+  const next = codeAt(secretIn(setup), slotNow() + 1);
+  expect((await signIn(email, next)).status).toBe(200);
+  for (const old of [setup, forgotten]) {
+    expect((await confirm(old)).body.code).toBe("TWO_STEP_SETUP_EXPIRED");
+  }
+  expect((await signIn(email, next)).body.code).toBe("CODE_WRONG");
+
+  const another = await start();
+  await authService.turnOffUserTwoStep((await person(true)).id, id);
+  for (const old of [setup, forgotten, another]) {
+    expect((await confirm(old)).body.code).toBe("TWO_STEP_SETUP_EXPIRED");
+  }
+  expect(await secretOf(id)).toBeNull();
+  expect((await confirm(await start())).status).toBe(200);
+});
+
 it("holds everyone back until it is set up when the owner wants it", async () => {
   const { email } = await person();
   const before = await signIn(email);
@@ -279,6 +319,23 @@ it("holds everyone back until it is set up when the owner wants it", async () =>
     status: 403,
     body: { code: "TWO_STEP_REQUIRED" },
   });
+});
+
+it("holds the owner back from the first-run settings too", async () => {
+  const { email } = await person(true);
+  const { session } = await signIn(email);
+  await requireForEveryone(true);
+  const saved = await call("POST", "/api/auth/onboarding/settings", {
+    body: {
+      mediaPreviewEnabled: false,
+      mediaPreviewGenerateOnUpload: false,
+      mediaPreviewGenerateOnFirstView: false,
+      mediaPreviewGenerateOnShare: false,
+      updateCheckEnabled: false,
+    },
+    cookie: session,
+  });
+  expect(saved.status).toBe(403);
 });
 
 it("leaves desktop apps and single sign-on alone when the owner wants it", async () => {

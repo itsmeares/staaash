@@ -347,9 +347,11 @@ every storage rule above still holds inside Locked.
 - Wrong codes have their own counter, with the same waits as wrong passwords.
   A right password never clears it, or someone who knows the password could
   guess codes without end.
-- The secret is saved only after a code proves that the app has it. It is
-  stored as it is, because the key that would encrypt it is in the same
-  database. Recovery codes are stored as hashes.
+- The secret is saved only after a code proves that the app has it. A setup is
+  signed together with the secret it replaces, so it works once and never
+  after a newer one or a turn-off. The secret is stored as it is, because the
+  key that would encrypt it is in the same database. Recovery codes are stored
+  as hashes.
 - When the owner asks everyone for it, `getRequestSession` refuses a browser session
   of someone without it. Only the entry page and the setup routes accept such
   a session. Sessions made by single sign-on, desktop devices and API keys are

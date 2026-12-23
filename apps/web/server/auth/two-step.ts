@@ -132,9 +132,28 @@ const makeRecoveryCodes = async () => {
   };
 };
 
-const sign = async (userId: string, secret: string, expiresAt: string) =>
+const readSecret = (userId: string) =>
+  getDb()
+    .selectFrom("User")
+    .select(["twoStepSecret", "twoStepLastSlot"])
+    .where("id", "=", userId)
+    .executeTakeFirstOrThrow();
+type Current = Awaited<ReturnType<typeof readSecret>>;
+
+/**
+ * Signed together with what it replaces, so a setup is over once it was used,
+ * another one was, or two-step sign-in was turned off.
+ */
+const sign = async (
+  userId: string,
+  current: Current,
+  secret: string,
+  expiresAt: string,
+) =>
   createHmac("sha256", await getAuthSecret())
-    .update(`two-step:${userId}.${secret}.${expiresAt}`)
+    .update(
+      `two-step:${userId}.${current.twoStepSecret ?? current.twoStepLastSlot}.${secret}.${expiresAt}`,
+    )
     .digest();
 
 /**
@@ -150,9 +169,9 @@ export const startTwoStep = async (
   const bytes = randomBytes(20);
   const secret = bytes.toString("base64url");
   const expiresAt = String(now.getTime() + SETUP_MS);
-  const signature = (await sign(user.id, secret, expiresAt)).toString(
-    "base64url",
-  );
+  const signature = (
+    await sign(user.id, await readSecret(user.id), secret, expiresAt)
+  ).toString("base64url");
   const key = toBase32(bytes);
   // A colon would split the name the app shows.
   const issuer = encodeURIComponent(instanceName.replaceAll(":", " "));
@@ -163,9 +182,14 @@ export const startTwoStep = async (
   };
 };
 
-const openSetup = async (userId: string, setup: string, now: Date) => {
+const openSetup = async (
+  userId: string,
+  current: Current,
+  setup: string,
+  now: Date,
+) => {
   const [secret = "", expiresAt = "", signature = ""] = setup.split(".");
-  const expected = await sign(userId, secret, expiresAt);
+  const expected = await sign(userId, current, secret, expiresAt);
   const actual = Buffer.from(signature, "base64url");
   if (
     actual.length !== expected.length ||
@@ -184,12 +208,13 @@ export const confirmTwoStep = async (
   typed: string,
   now = new Date(),
 ) => {
-  const secret = await openSetup(userId, setup, now);
+  const current = await readSecret(userId);
+  const secret = await openSetup(userId, current, setup, now);
   const code = tidy(typed);
   const slot = isAppCode(code) ? findSlot(secret, code, now) : null;
   if (slot === null) throw new AuthError("CODE_WRONG");
   const { hashes, shown } = await makeRecoveryCodes();
-  await getDb()
+  const { numUpdatedRows } = await getDb()
     .updateTable("User")
     .set({
       twoStepSecret: secret,
@@ -197,8 +222,9 @@ export const confirmTwoStep = async (
       recoveryCodeHashes: hashes,
     })
     .where("id", "=", userId)
-    .returning("id")
-    .executeTakeFirstOrThrow();
+    .where("twoStepSecret", "is not distinct from", current.twoStepSecret)
+    .executeTakeFirst();
+  if (!numUpdatedRows) throw new AuthError("TWO_STEP_SETUP_EXPIRED");
   return shown;
 };
 
@@ -218,10 +244,7 @@ export const renewRecoveryCodes = async (userId: string) => {
 export const turnOffTwoStep = (userId: string) =>
   getDb()
     .updateTable("User")
-    .set({
-      twoStepSecret: null,
-      twoStepLastSlot: null,
-      recoveryCodeHashes: [],
-    })
+    // The last slot stays: it tells a setup from before this apart.
+    .set({ twoStepSecret: null, recoveryCodeHashes: [] })
     .where("id", "=", userId)
     .execute();

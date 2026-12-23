@@ -44,7 +44,7 @@ After five wrong tries, Staaash makes you wait before the next one: 1 minute, th
 
 ## A two-step code is always wrong
 
-<mark>Coming in v2.3.0</mark> The codes depend on the time. When the clock of the phone or the server is more than half a minute off, no code fits. Turn on automatic time on both. Each code works once, so wait for the next one if you just used it. A recovery code works with any clock.
+<mark>Coming in v2.3.0</mark> The codes depend on the time. When the clocks of the phone and the server are too far apart, no code fits. Turn on automatic time on both. Each code works once, so wait for the next one if you just used it. A recovery code works with any clock.
 
 ## The owner lost the phone for two-step sign-in
 

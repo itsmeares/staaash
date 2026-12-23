@@ -105,10 +105,18 @@ export function CodeForm({
         {pending ? "Signing in…" : "Sign in"}
       </Button>
       <div className="flex justify-between">
-        <Button size="sm" type="button" variant="ghost" onClick={onBack}>
+        {/* The answer that is on its way belongs to this field. */}
+        <Button
+          disabled={pending}
+          size="sm"
+          type="button"
+          variant="ghost"
+          onClick={onBack}
+        >
           Back
         </Button>
         <Button
+          disabled={pending}
           size="sm"
           type="button"
           variant="ghost"

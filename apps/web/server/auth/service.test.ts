@@ -362,6 +362,38 @@ describe("auth service", () => {
     expect(signIn.user.email).toBe("owner@example.com");
   });
 
+  it("keeps the password alone out when two-step sign-in turns on meanwhile", async () => {
+    const state: State = { users: [], sessions: [] };
+    const repo = createRepo(state);
+    const service = createAuthService({
+      repo: {
+        ...repo,
+        async findUserByEmail(email) {
+          const before = await repo.findUserByEmail(email);
+          for (const user of state.users) user.twoStepOn = true;
+          return before && { ...before, twoStepOn: false };
+        },
+      },
+      now: () => now,
+      sessionMaxAgeDays: 30,
+    });
+    const account = {
+      email: "owner@example.com",
+      password: "long-owner-password",
+    };
+    await service.bootstrap({ instanceName: "Test Staaash", ...account });
+    const signedInBefore = state.sessions.length;
+
+    await expect(service.signIn(account)).rejects.toMatchObject({
+      code: "CODE_REQUIRED",
+    });
+    expect(
+      state.sessions
+        .slice(signedInBefore)
+        .every(({ revokedAt }) => revokedAt !== null),
+    ).toBe(true);
+  });
+
   it("signs in when storage provisioning is unavailable", async () => {
     const state: State = { users: [], sessions: [] };
     const service = createAuthService({

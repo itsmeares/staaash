@@ -105,7 +105,14 @@ export async function saveSystemSettings(
     await scheduleFileTextRead();
   }
 
-  return { success: true, values: toSettingsValues(parsed.data) };
+  return {
+    success: true,
+    values: toSettingsValues({
+      ...parsed.data,
+      requireTwoStep:
+        settings.requireTwoStep ?? previous?.requireTwoStep ?? false,
+    }),
+  };
 }
 
 export async function saveOwnerOnboardingSettings(

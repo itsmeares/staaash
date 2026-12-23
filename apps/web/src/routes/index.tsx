@@ -32,10 +32,18 @@ function EntryPage() {
     wasRestoring.current = data.state === "restoring";
     if (data.state === "restoring") setIsPicking(false);
   }, [data.state]);
+  // Setup is done by then, but the recovery codes are only shown once.
+  const [showingCodes, setShowingCodes] = useState(false);
 
   if (data.state === "signed-in") {
-    if (data.twoStepDue) {
-      return <TwoStepRequired instanceName={data.instanceName} next={next} />;
+    if (data.twoStepDue || showingCodes) {
+      return (
+        <TwoStepRequired
+          instanceName={data.instanceName}
+          next={next}
+          onCodes={() => setShowingCodes(true)}
+        />
+      );
     }
     return (
       <FirstRun

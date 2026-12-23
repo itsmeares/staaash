@@ -215,6 +215,8 @@ export function SettingsForm({
           typeof value === "string" ? value : "",
         ]),
       );
+      if (!differs(draft, saved, ["requireTwoStep"]))
+        delete json.requireTwoStep;
       const put = async () =>
         // Invalid fields come back as 400 with every field's message.
         (await (

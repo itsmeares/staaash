@@ -13,3 +13,9 @@ ALTER TABLE "SystemSettings"
 -- The provider does its own second step.
 ALTER TABLE "Session"
   ADD COLUMN "viaOidc" BOOLEAN NOT NULL DEFAULT false;
+
+-- Nobody wrote down how the sessions from before this were made. Someone who
+-- has single sign-on is taken to have used it.
+UPDATE "Session" SET "viaOidc" = true
+FROM "User"
+WHERE "User".id = "Session"."userId" AND "User"."oidcSubject" IS NOT NULL;

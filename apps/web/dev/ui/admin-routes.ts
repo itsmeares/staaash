@@ -361,7 +361,13 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
     const { instanceName, ...settings } = parsed.data;
     Object.assign(c.var.state.settings, plain(settings));
     c.var.state.instanceName = instanceName;
-    return c.json({ success: true, values: toSettingsValues(parsed.data) });
+    return c.json({
+      success: true,
+      values: toSettingsValues({
+        ...parsed.data,
+        requireTwoStep: c.var.state.settings.requireTwoStep,
+      }),
+    });
   });
   app.post("/api/admin/users", async (c) => {
     if (requireUser(c.var.state).role !== "owner")

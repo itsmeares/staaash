@@ -48,9 +48,11 @@ const dialogFrame = ({ title, body, action }: TwoStepScreen) => (
 
 /** New recovery codes, after the password. */
 function RenewCodes({
+  onBusy,
   onCodes,
   onDone,
 }: {
+  onBusy: (busy: boolean) => void;
   onCodes: () => void;
   onDone: () => void;
 }) {
@@ -63,6 +65,7 @@ function RenewCodes({
       submitLabel="Make new codes"
       text="Your old recovery codes stop working."
       title="New recovery codes"
+      onBusy={onBusy}
       onPassword={async (password) => {
         const made = await read(
           api.api.user["two-step"]["recovery-codes"].$post({
@@ -86,6 +89,8 @@ export function TwoStepRow({ twoStep }: { twoStep: TwoStep }) {
   const [task, setTask] = useState<Task | null>(null);
   // Set while codes that are only shown once are on the screen.
   const [showingCodes, setShowingCodes] = useState(false);
+  // The answer may hold codes, so nothing closes the dialog before it is here.
+  const [busy, setBusy] = useState(false);
   const close = () => setTask(null);
   const open = (next: Task) => () => {
     setShowingCodes(false);
@@ -130,19 +135,20 @@ export function TwoStepRow({ twoStep }: { twoStep: TwoStep }) {
         disablePointerDismissal={showingCodes}
         open={task !== null}
         onOpenChange={(next) => {
-          if (!next) close();
+          if (!next && !busy) close();
         }}
       >
         <DialogPopup className="sm:max-w-100">
           {task === "setup" ? (
             <TwoStepSetup
               frame={dialogFrame}
+              onBusy={setBusy}
               onCodes={onCodes}
               onDone={close}
             />
           ) : null}
           {task === "codes" ? (
-            <RenewCodes onCodes={onCodes} onDone={close} />
+            <RenewCodes onBusy={setBusy} onCodes={onCodes} onDone={close} />
           ) : null}
           {task === "off" ? (
             <PasswordScreen

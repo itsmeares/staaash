@@ -92,7 +92,7 @@ const authErrorMessages: Record<AuthErrorCode, string> = {
   DELETE_RUNNING: "The delete is still running.",
   CODE_REQUIRED: "Enter the code from your authenticator app.",
   CODE_WRONG: "That code is not right, or it was used already.",
-  TWO_STEP_SETUP_EXPIRED: "This setup took too long. Start again.",
+  TWO_STEP_SETUP_EXPIRED: "This setup is no longer good. Start again.",
   TWO_STEP_OFF: "Two-step sign-in is off.",
   TWO_STEP_REQUIRED:
     "The owner of this drive wants everyone to use two-step sign-in.",

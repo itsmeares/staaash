@@ -540,7 +540,13 @@ export const createAuthService = ({
         await checkSignInCode(user.id, parsed.code, knownBrowser, now());
       }
 
-      return createSessionForUser(user, metadata);
+      const result = await createSessionForUser(user, metadata);
+      // Turned on since the account was read, so nobody asked for the code.
+      if (result.user.twoStepOn && !user.twoStepOn) {
+        await activeRepo.revokeSessionById(result.session.id, now());
+        throw new AuthError("CODE_REQUIRED");
+      }
+      return result;
     },
 
     // Expired, revoked, and device sessions each need their own handling.

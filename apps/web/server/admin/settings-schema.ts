@@ -57,7 +57,12 @@ export const settingsSchema = z
     // Lives on Instance, not SystemSettings; saveSystemSettings writes both.
     instanceName: instanceNameSchema,
     sessionMaxAgeDays: integerSetting(),
-    requireTwoStep: checkboxSetting,
+    // Left out when it was not touched, so a page that was open since before it
+    // was turned on can't turn it off again.
+    requireTwoStep: z
+      .string()
+      .optional()
+      .transform((value) => (value === undefined ? value : value === "on")),
     maxUploadBytes: byteSetting,
     uploadTimeoutMinutes: integerSetting(),
     uploadStagingRetentionHours: integerSetting(),

@@ -18,9 +18,11 @@ const pageFrame = ({ title, body, action }: TwoStepScreen) => (
 export function TwoStepRequired({
   instanceName,
   next,
+  onCodes,
 }: {
   instanceName: string;
   next: string | undefined;
+  onCodes: () => void;
 }) {
   return (
     <EntryShell instanceName={instanceName}>
@@ -28,6 +30,7 @@ export function TwoStepRequired({
         <section className="grid gap-4 p-6 *:min-w-0">
           <TwoStepSetup
             frame={pageFrame}
+            onCodes={onCodes}
             // The entry page knows where to go: the rest of setup, or the drive.
             onDone={() =>
               window.location.assign(

@@ -507,6 +507,7 @@ export const authRoutes = router()
       const session = await anySession(sessionToken(c));
       if (
         session.user.passwordChangeRequiredAt ||
+        session.twoStepDue ||
         !session.user.isOwner ||
         !canAccessAdminSurface(session.user.role)
       ) {

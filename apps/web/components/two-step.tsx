@@ -21,11 +21,12 @@ export type TwoStepScreen = {
 type Frame = (screen: TwoStepScreen) => ReactNode;
 
 /** Runs one request at a time and keeps the reason the last one failed. */
-const useTry = () => {
+const useTry = (onBusy?: (busy: boolean) => void) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attempt = async (run: () => Promise<void>) => {
     setBusy(true);
+    onBusy?.(true);
     setError(null);
     try {
       await run();
@@ -37,6 +38,7 @@ const useTry = () => {
       );
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   };
   return { busy, error, attempt };
@@ -49,6 +51,7 @@ export function PasswordScreen({
   submitLabel,
   destructive = false,
   frame,
+  onBusy,
   onPassword,
 }: {
   title: string;
@@ -56,9 +59,10 @@ export function PasswordScreen({
   submitLabel: string;
   destructive?: boolean;
   frame: Frame;
+  onBusy?: (busy: boolean) => void;
   onPassword: (password: string) => Promise<void>;
 }) {
-  const { busy, error, attempt } = useTry();
+  const { busy, error, attempt } = useTry(onBusy);
   const [password, setPassword] = useState("");
   return (
     <form
@@ -183,13 +187,18 @@ type Setup = { setup: string; key: string; url: string };
 function ScanScreen({
   setup,
   frame,
+  onBusy,
   onCodes,
+  onExpired,
 }: {
   setup: Setup;
   frame: Frame;
+  onBusy?: (busy: boolean) => void;
   onCodes: (codes: string[]) => void;
+  /** This QR code will never work again. */
+  onExpired: (reason: string) => void;
 }) {
-  const { busy, error, attempt } = useTry();
+  const { busy, error, attempt } = useTry(onBusy);
   const [code, setCode] = useState("");
   return (
     <form
@@ -197,12 +206,21 @@ function ScanScreen({
       onSubmit={(event) => {
         event.preventDefault();
         void attempt(async () => {
-          const { recoveryCodes } = await read(
-            api.api.user["two-step"].confirm.$post({
-              json: { setup: setup.setup, code },
-            }),
-          );
-          onCodes(recoveryCodes);
+          try {
+            const { recoveryCodes } = await read(
+              api.api.user["two-step"].confirm.$post({
+                json: { setup: setup.setup, code },
+              }),
+            );
+            onCodes(recoveryCodes);
+          } catch (caught) {
+            if (
+              !(caught instanceof ApiError) ||
+              caught.code !== "TWO_STEP_SETUP_EXPIRED"
+            )
+              throw caught;
+            onExpired(caught.message);
+          }
         });
       }}
     >
@@ -271,10 +289,12 @@ function ScanScreen({
  */
 export function TwoStepSetup({
   frame,
+  onBusy,
   onCodes,
   onDone,
 }: {
   frame: Frame;
+  onBusy?: (busy: boolean) => void;
   /** It is on, and the recovery codes show. */
   onCodes?: () => void;
   onDone: () => void;
@@ -294,7 +314,8 @@ export function TwoStepSetup({
     setStep({ at: "scan", setup });
   };
 
-  useEffect(() => {
+  const begin = () => {
+    setStep({ at: "loading" });
     start().catch((caught: unknown) => {
       setStep(
         caught instanceof ApiError && caught.code === "PASSWORD_NEEDED"
@@ -308,7 +329,8 @@ export function TwoStepSetup({
             },
       );
     });
-  }, []);
+  };
+  useEffect(begin, []);
 
   switch (step.at) {
     case "password":
@@ -325,6 +347,8 @@ export function TwoStepSetup({
         <ScanScreen
           frame={frame}
           setup={step.setup}
+          onBusy={onBusy}
+          onExpired={(message) => setStep({ at: "failed", message })}
           onCodes={(codes) => {
             setStep({ at: "codes", codes });
             onCodes?.();
@@ -349,6 +373,12 @@ export function TwoStepSetup({
           ) : (
             <Spinner className="mx-auto my-12" />
           ),
+        action:
+          step.at === "failed" ? (
+            <Button type="button" onClick={begin}>
+              Start again
+            </Button>
+          ) : undefined,
       });
   }
 }
