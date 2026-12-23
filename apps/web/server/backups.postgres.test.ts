@@ -192,7 +192,7 @@ const direct = (options: Partial<Parameters<typeof backUpToDrive>[0]> = {}) =>
   backUpToDrive({
     drive: { name: "disk", folder: folderOf("disk") },
     filesRoot: storagePaths.filesRoot,
-    readKeep: async () => ({ days: 7, weeks: 4, months: 6 }),
+    readKeep: async () => 7,
     timeZone: "UTC",
     appVersion: "2.3.0",
     signal: new AbortController().signal,
@@ -632,31 +632,37 @@ it("publishes and deletes nothing once it is stopped", async () => {
   await expect(
     direct({
       signal: stop.signal,
-      readKeep: async () => ({ days: 0, weeks: 0, months: 0 }),
+      readKeep: async () => 1,
     }),
   ).rejects.toThrow("stopped");
   expect(await finished("disk")).toHaveLength(1);
 });
 
+it("keeps the newest backups and deletes the oldest", async () => {
+  await mkdir(folderOf("disk"));
+  await createOwner();
+  const keepTwo = { readKeep: async () => 2 };
+  await direct(keepTwo);
+  const [oldest] = await finished("disk");
+  await direct(keepTwo);
+  const [second] = await finished("disk");
+  await direct(keepTwo);
+  const names = (await finished("disk")).map(({ name }) => name);
+  expect(names).toHaveLength(2);
+  expect(names[1]).toBe(second!.name);
+  expect(names).not.toContain(oldest!.name);
+});
+
 it("follows what the owner changes while it runs", async () => {
   await pick("disk", "usb");
-  await sql(`INSERT INTO "SystemSettings" (id, "backupKeepDays", "backupKeepWeeks", "backupKeepMonths")
-    VALUES ('singleton', 0, 0, 0)`);
-  await backUp();
-  // Two days older, so more than one can be kept.
-  const [first] = await finished("disk");
-  const about = path.join(first!.folder, "backup.json");
-  await writeFile(
-    about,
-    JSON.stringify({
-      ...JSON.parse(await readFile(about, "utf8")),
-      finishedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-    }),
+  await sql(
+    `INSERT INTO "SystemSettings" (id, "backupKeep") VALUES ('singleton', 1)`,
   );
+  await backUp();
 
   // While the first drive is filled: keep more, and leave the other drive out.
   dump.before = async () => {
-    await sql(`UPDATE "SystemSettings" SET "backupKeepDays" = 7`);
+    await sql(`UPDATE "SystemSettings" SET "backupKeep" = 7`);
     await sql(`UPDATE "BackupDrive" SET enabled = false WHERE name = 'usb'`);
   };
   const [untouched] = await finished("usb");
@@ -829,7 +835,7 @@ it("copies a file again when its copy on the drive went bad", async () => {
   // Each run reads one part of the copies. All parts, all copies.
   for (let round = 0; round < 28; round += 1)
     await direct({
-      readKeep: async () => ({ days: 400, weeks: 0, months: 0 }),
+      readKeep: async () => 400,
     });
   const [newest] = await finished("disk");
   expect(

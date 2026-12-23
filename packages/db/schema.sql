@@ -1064,13 +1064,9 @@ CREATE TABLE public."SystemSettings" (
     "ocrLanguages" text[] DEFAULT ARRAY['eng'::text],
     "fileVersionRetentionDays" integer DEFAULT 30 NOT NULL,
     "trashRetentionDays" integer DEFAULT 30 NOT NULL,
-    "backupSchedule" text DEFAULT 'daily'::text NOT NULL,
-    "backupWeekdays" integer[] DEFAULT ARRAY[1] NOT NULL,
+    "backupWeekdays" integer[] DEFAULT '{0,1,2,3,4,5,6}'::integer[] NOT NULL,
     "backupRunTime" text DEFAULT '03:00'::text NOT NULL,
-    "backupKeepDays" integer DEFAULT 7 NOT NULL,
-    "backupKeepWeeks" integer DEFAULT 4 NOT NULL,
-    "backupKeepMonths" integer DEFAULT 6 NOT NULL,
-    CONSTRAINT "SystemSettings_backupSchedule_check" CHECK (("backupSchedule" = ANY (ARRAY['daily'::text, 'weekly'::text, 'custom'::text]))),
+    "backupKeep" integer DEFAULT 7 NOT NULL,
     CONSTRAINT "SystemSettings_resumable_byte_limits_check" CHECK ((("resumableMaxReservedBytesPerUser" >= "maxUploadBytes") AND ("resumableMaxReservedBytesInstance" >= "resumableMaxReservedBytesPerUser")))
 );
 

@@ -33,7 +33,6 @@ import {
   type Backup,
   type Drive,
 } from "./drives.js";
-import { backupsToKeep, type KeepRules } from "./retention.js";
 import {
   isBeingMoved,
   listStoredItems,
@@ -427,8 +426,8 @@ export const backUpToDrive = async ({
 }: {
   drive: Drive;
   filesRoot: string;
-  /** Asked once the new backup is complete: a run can take hours. */
-  readKeep: () => Promise<KeepRules>;
+  /** How many to keep. Asked at the end: a run can take hours. */
+  readKeep: () => Promise<number>;
   timeZone: string;
   appVersion: string | null;
   signal: AbortSignal;
@@ -510,10 +509,9 @@ export const backUpToDrive = async ({
 
   // Only after the new one is complete.
   const all = await listBackups(drive);
-  const staying = backupsToKeep(all, await readKeep(), timeZone);
-  for (const backup of [...all].reverse())
+  const keep = Math.max(1, await readKeep());
+  for (const backup of all.slice(keep).reverse())
     // Stopped by the owner: nothing is deleted any more.
-    if (!staying.has(backup) && !signal.aborted)
-      await deleteBackup(drive, backup);
-  return all.filter((backup) => staying.has(backup));
+    if (!signal.aborted) await deleteBackup(drive, backup);
+  return all.slice(0, keep);
 };

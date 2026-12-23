@@ -149,14 +149,7 @@ const backUp = async (
     drive,
     filesRoot: storagePaths.filesRoot,
     timeZone,
-    readKeep: async () => {
-      const settings = await readBackupSettings();
-      return {
-        days: settings.backupKeepDays,
-        weeks: settings.backupKeepWeeks,
-        months: settings.backupKeepMonths,
-      };
-    },
+    readKeep: async () => (await readBackupSettings()).backupKeep,
     appVersion: resolveWorkerVersion(),
     signal: context.signal,
     onProgress: (copiedBytes, totalBytes) => {
@@ -251,8 +244,7 @@ export const nextBackupRunAt = async (now: Date) => {
   return nextWeekdayRunAtUtc({
     timeZone: settings.timeZone,
     localTime: settings.backupRunTime,
-    weekdays:
-      settings.backupSchedule === "daily" ? null : settings.backupWeekdays,
+    weekdays: settings.backupWeekdays,
     now,
   });
 };

@@ -4,7 +4,7 @@ import { nextWeekdayRunAtUtc } from "./schedule.js";
 
 const next = (
   now: string,
-  weekdays: number[] | null,
+  weekdays: number[],
   timeZone = "Europe/London",
   localTime = "03:00",
 ) =>
@@ -15,8 +15,10 @@ const next = (
     localTime,
   }).toISOString();
 
-it("runs every day when no weekday is picked", () => {
-  expect(next("2026-12-23T04:00:00Z", null)).toBe("2026-12-24T03:00:00.000Z");
+it("runs tomorrow when every day is picked", () => {
+  expect(next("2026-12-23T04:00:00Z", [0, 1, 2, 3, 4, 5, 6])).toBe(
+    "2026-12-24T03:00:00.000Z",
+  );
 });
 
 it("waits for the next picked weekday", () => {

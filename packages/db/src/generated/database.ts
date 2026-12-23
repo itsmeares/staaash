@@ -447,11 +447,8 @@ interface StorageUsedKey {
 }
 
 interface SystemSettings {
-  backupKeepDays: Filled<number>;
-  backupKeepMonths: Filled<number>;
-  backupKeepWeeks: Filled<number>;
+  backupKeep: Filled<number>;
   backupRunTime: Filled<string>;
-  backupSchedule: Filled<string>;
   backupWeekdays: Filled<number[]>;
   createdAt: Filled<Time>;
   fileVersionRetentionDays: Filled<number>;

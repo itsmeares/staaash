@@ -29,26 +29,15 @@ export const backupKeepFreeBytes = (totalBytes: bigint) =>
 export const readBackupSettings = async () => {
   const settings = await getDb()
     .selectFrom("SystemSettings")
-    .select([
-      "timeZone",
-      "backupSchedule",
-      "backupWeekdays",
-      "backupRunTime",
-      "backupKeepDays",
-      "backupKeepWeeks",
-      "backupKeepMonths",
-    ])
+    .select(["timeZone", "backupWeekdays", "backupRunTime", "backupKeep"])
     .where("id", "=", "singleton")
     .executeTakeFirst();
   return (
     settings ?? {
       timeZone: "UTC",
-      backupSchedule: "daily",
-      backupWeekdays: [1],
+      backupWeekdays: [0, 1, 2, 3, 4, 5, 6],
       backupRunTime: "03:00",
-      backupKeepDays: 7,
-      backupKeepWeeks: 4,
-      backupKeepMonths: 6,
+      backupKeep: 7,
     }
   );
 };

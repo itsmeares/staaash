@@ -1,13 +1,9 @@
 -- Scheduled backups to other drives. Off until the owner picks a drive.
 ALTER TABLE "SystemSettings"
-  ADD COLUMN "backupSchedule" TEXT NOT NULL DEFAULT 'daily',
-  ADD COLUMN "backupWeekdays" INTEGER[] NOT NULL DEFAULT ARRAY[1],
+  -- 0 is Sunday. All seven is every day.
+  ADD COLUMN "backupWeekdays" INTEGER[] NOT NULL DEFAULT '{0,1,2,3,4,5,6}',
   ADD COLUMN "backupRunTime" TEXT NOT NULL DEFAULT '03:00',
-  ADD COLUMN "backupKeepDays" INTEGER NOT NULL DEFAULT 7,
-  ADD COLUMN "backupKeepWeeks" INTEGER NOT NULL DEFAULT 4,
-  ADD COLUMN "backupKeepMonths" INTEGER NOT NULL DEFAULT 6,
-  ADD CONSTRAINT "SystemSettings_backupSchedule_check"
-    CHECK ("backupSchedule" IN ('daily', 'weekly', 'custom'));
+  ADD COLUMN "backupKeep" INTEGER NOT NULL DEFAULT 7;
 
 -- What the worker last saw on each backup drive. The backups themselves are
 -- described by files on the drive, so a drive still explains itself after this
