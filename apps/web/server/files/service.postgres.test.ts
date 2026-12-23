@@ -1,0 +1,694 @@
+import { createHash, randomUUID } from "node:crypto";
+import { access, mkdir, readFile } from "node:fs/promises";
+import path from "node:path";
+
+import { getDb, sql } from "@staaash/db/client";
+import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+
+import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
+import { countRows } from "../count-rows.test-helper";
+import { whileRefusing } from "../refuse-changes.test-helper";
+import { getStoragePath, getStorageRoot } from "../storage";
+import type { UploadRequestItem } from "../uploads";
+import { filesRepository } from "./repository";
+import { createFilesService } from "./service";
+
+const db = getDb();
+const service = createFilesService();
+
+beforeAll(async () => {
+  await db
+    .insertInto("Instance")
+    .values({
+      id: "singleton",
+      name: "Test drive",
+      authSecret: "test-only",
+      storageProtocolVersion: 2,
+    })
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
+    )
+    .execute();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+const drive = async () => {
+  const id = randomUUID();
+  await db
+    .insertInto("User")
+    .values({
+      id,
+      email: `${id}@files-service.test`,
+      storageId: id,
+      passwordHash: "test-only",
+    })
+    .execute();
+  const actor = { actorUserId: id, actorRole: "member" as const };
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
+  return {
+    id,
+    actor,
+    root,
+    folder: async (name: string, parentId = root.id) =>
+      (await service.createFolder({ ...actor, parentId, name })).folder,
+    upload: (
+      name: string,
+      text: string,
+      folderId = root.id,
+      options: Partial<UploadRequestItem> = {},
+    ) =>
+      service.uploadFiles({
+        ...actor,
+        folderId,
+        idempotencyKey: randomUUID(),
+        items: [
+          {
+            clientKey: name,
+            originalName: name,
+            conflictStrategy: "fail",
+            file: new File([text], name),
+            ...options,
+          },
+        ],
+      }),
+    names: async (folderId = root.id) => {
+      const listing = await service.getFilesListing({ ...actor, folderId });
+      return [...listing.childFolders, ...listing.files]
+        .map((item) => item.name)
+        .sort();
+    },
+  };
+};
+
+type Drive = Awaited<ReturnType<typeof drive>>;
+
+const place = async (
+  owner: Drive,
+  name: string,
+  text: string,
+  folderId?: string,
+) => (await owner.upload(name, text, folderId)).uploadedFiles[0]!;
+
+const fileRow = (id: string) =>
+  db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+
+const onDisk = async (id: string) =>
+  readFile(getStoragePath((await fileRow(id)).storageKey), "utf8");
+
+const isMissing = (storageKey: string) =>
+  access(getStoragePath(storageKey)).then(
+    () => false,
+    () => true,
+  );
+
+/** A file the last storage check did not find. */
+const addMissingFile = (owner: Drive, name: string, trashed = false) =>
+  db
+    .insertInto("File")
+    .values({
+      ownerUserId: owner.id,
+      folderId: owner.root.id,
+      originalName: name,
+      storageKey: `${trashed ? ".trash" : "files"}/${owner.id}/${name}`,
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      storageStatus: "missing",
+      deletedAt: trashed ? new Date() : null,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+it("lists no file whose content is missing", async () => {
+  const owner = await drive();
+  await place(owner, "available.txt", "here");
+  await addMissingFile(owner, "missing.txt");
+
+  await expect(owner.names()).resolves.toEqual(["available.txt"]);
+});
+
+it("lets only the owner set a folder's color and icon", async () => {
+  const owner = await drive();
+  const other = await drive();
+  const folder = await owner.folder("Taxes");
+
+  await expect(
+    service.setFolderAppearance({
+      ...owner.actor,
+      folderId: folder.id,
+      color: "#112233",
+      icon: "Star",
+    }),
+  ).resolves.toMatchObject({ color: "#112233", icon: "Star" });
+  await expect(
+    service.setFolderAppearance({
+      ...other.actor,
+      folderId: folder.id,
+      color: "red",
+    }),
+  ).rejects.toMatchObject({ name: "FilesError" });
+});
+
+it("refuses a new folder where a folder or a file has the name", async () => {
+  const owner = await drive();
+  await owner.folder("Photos");
+  await place(owner, "Plans", "plans");
+
+  for (const name of ["Photos", "Plans"])
+    await expect(owner.folder(name)).rejects.toMatchObject({
+      code: "FOLDER_NAME_CONFLICT",
+    });
+  await expect(owner.names()).resolves.toEqual(["Photos", "Plans"]);
+});
+
+it("makes no folders through the name of a file whose content is missing", async () => {
+  const owner = await drive();
+  await addMissingFile(owner, "Lost");
+
+  await expect(
+    service.ensureFolderPaths({
+      ...owner.actor,
+      parentId: owner.root.id,
+      paths: ["Fine", "Lost/Inside"],
+    }),
+  ).rejects.toMatchObject({ code: "FOLDER_NAME_CONFLICT" });
+  await expect(owner.names()).resolves.toEqual([]);
+});
+
+it("makes no folder for a path that leaves its parent", async () => {
+  const owner = await drive();
+
+  await expect(
+    service.ensureFolderPaths({
+      ...owner.actor,
+      parentId: owner.root.id,
+      paths: ["Fine", "Project/../private"],
+    }),
+  ).rejects.toMatchObject({ code: "FOLDER_NAME_INVALID" });
+  await expect(owner.names()).resolves.toEqual([]);
+});
+
+it("answers each spelling of a folder path with the same folder", async () => {
+  const owner = await drive();
+
+  const { folders } = await service.ensureFolderPaths({
+    ...owner.actor,
+    parentId: owner.root.id,
+    paths: ["Project/src", " Project/src"],
+  });
+
+  expect(folders.map(({ path: asked }) => asked)).toEqual([
+    "Project/src",
+    " Project/src",
+  ]);
+  expect(folders[1]!.folderId).toBe(folders[0]!.folderId);
+  const file = await place(
+    owner,
+    "index.ts",
+    "export {}",
+    folders[0]!.folderId,
+  );
+  expect((await fileRow(file.id)).storageKey).toBe(
+    `files/${owner.id}/Project/src/index.ts`,
+  );
+  await expect(onDisk(file.id)).resolves.toBe("export {}");
+});
+
+it("moves trashed items along when the folder they came from is renamed", async () => {
+  const owner = await drive();
+  const parent = await owner.folder("Parent");
+  const child = await owner.folder("Child", parent.id);
+  const active = await place(owner, "active.txt", "active", child.id);
+  const loose = await place(owner, "loose.txt", "loose", child.id);
+  const tree = await owner.folder("Tree", child.id);
+  const inside = await place(owner, "inside.txt", "inside", tree.id);
+  await service.trashFile({ ...owner.actor, fileId: loose.id });
+  await service.trashFolder({ ...owner.actor, folderId: tree.id });
+
+  await service.renameFolder({
+    ...owner.actor,
+    folderId: parent.id,
+    name: "Renamed",
+  });
+
+  const restoreLocation = {
+    kind: "original-parent",
+    folderId: child.id,
+    pathLabel: "Files / Renamed / Child",
+  };
+  await expect(service.listTrashFolders(owner.actor)).resolves.toMatchObject({
+    files: [
+      {
+        originalPathLabel: "Files / Renamed / Child / loose.txt",
+        restoreLocation,
+      },
+    ],
+    items: [
+      { originalPathLabel: "Files / Renamed / Child / Tree", restoreLocation },
+    ],
+  });
+  await service.restoreFile({ ...owner.actor, fileId: loose.id });
+  await service.restoreFolder({ ...owner.actor, folderId: tree.id });
+  for (const [file, text, name] of [
+    [active, "active", "active.txt"],
+    [loose, "loose", "loose.txt"],
+    [inside, "inside", "Tree/inside.txt"],
+  ] as const) {
+    await expect(fileRow(file.id)).resolves.toMatchObject({
+      storageKey: `files/${owner.id}/Renamed/Child/${name}`,
+      deletedAt: null,
+    });
+    await expect(onDisk(file.id)).resolves.toBe(text);
+  }
+});
+
+it("leaves a trashed folder alone when another folder with its name is renamed", async () => {
+  const owner = await drive();
+  const old = await owner.folder("Parent");
+  const oldFile = await place(owner, "old.txt", "old parent", old.id);
+  await service.trashFolder({ ...owner.actor, folderId: old.id });
+  const parent = await owner.folder("Parent");
+
+  await service.renameFolder({
+    ...owner.actor,
+    folderId: parent.id,
+    name: "Renamed",
+  });
+
+  const trash = await service.listTrashFolders(owner.actor);
+  expect(trash.items.map((item) => item.originalPathLabel)).toEqual([
+    "Files / Parent",
+  ]);
+  await expect(onDisk(oldFile.id)).resolves.toBe("old parent");
+  await expect(
+    service.restoreFolder({ ...owner.actor, folderId: old.id }),
+  ).resolves.toMatchObject({
+    restoredTo: { kind: "original-parent", folderId: owner.root.id },
+  });
+  expect((await fileRow(oldFile.id)).storageKey).toBe(
+    `files/${owner.id}/Parent/old.txt`,
+  );
+  await expect(owner.names()).resolves.toEqual(["Parent", "Renamed"]);
+});
+
+it("renames, moves, trashes, restores, and deletes a file", async () => {
+  const owner = await drive();
+  const archive = await owner.folder("Archive");
+  const file = await place(owner, "notes.txt", "hello world");
+  const target = { ...owner.actor, fileId: file.id };
+
+  const renamed = await service.renameFile({ ...target, name: "renamed.txt" });
+  expect(renamed.file?.name).toBe("renamed.txt");
+  await expect(onDisk(file.id)).resolves.toBe("hello world");
+
+  const moved = await service.moveFile({
+    ...target,
+    destinationFolderId: archive.id,
+  });
+  expect(moved.file?.folderId).toBe(archive.id);
+  await expect(onDisk(file.id)).resolves.toBe("hello world");
+
+  const trashed = await service.trashFile(target);
+  expect(trashed.file?.deletedAt).not.toBeNull();
+  await expect(
+    isMissing(`files/${owner.id}/Archive/renamed.txt`),
+  ).resolves.toBe(true);
+  await expect(onDisk(file.id)).resolves.toBe("hello world");
+
+  const restored = await service.restoreFile(target);
+  expect(restored.file?.folderId).toBe(archive.id);
+  await expect(
+    readFile(getStoragePath(`files/${owner.id}/Archive/renamed.txt`), "utf8"),
+  ).resolves.toBe("hello world");
+
+  await service.trashFile(target);
+  const { storageKey } = await fileRow(file.id);
+  await expect(service.deleteFile(target)).resolves.toMatchObject({
+    deletedFileId: file.id,
+  });
+  await expect(isMissing(storageKey)).resolves.toBe(true);
+  await expect(
+    countRows(db.selectFrom("File").where("id", "=", file.id)),
+  ).resolves.toBe(0);
+});
+
+it("leaves a new file alone when it takes the old name of one deleted right after its rename", async () => {
+  const owner = await drive();
+  const file = await place(owner, "notes.txt", "first");
+  const target = { ...owner.actor, fileId: file.id };
+  const findFileById = filesRepository.findFileById.bind(filesRepository);
+  let reads = 0;
+  let next: { id: string } | undefined;
+  // The rename reads the file before and after; the rest happens in between.
+  const spy = vi
+    .spyOn(filesRepository, "findFileById")
+    .mockImplementation(async (...input) => {
+      reads += 1;
+      if (reads === 2) {
+        spy.mockRestore();
+        await service.trashFile(target);
+        await service.deleteFile(target);
+        next = await place(owner, "notes.txt", "second");
+      }
+      return findFileById(...input);
+    });
+
+  await expect(
+    service.renameFile({ ...target, name: "renamed.txt" }),
+  ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
+
+  await expect(owner.names()).resolves.toEqual(["notes.txt"]);
+  await expect(onDisk(next!.id)).resolves.toBe("second");
+});
+
+it("refuses to restore a trashed file whose content is missing", async () => {
+  const owner = await drive();
+  const file = await addMissingFile(owner, "lost.txt", true);
+
+  await expect(
+    service.restoreFile({ ...owner.actor, fileId: file.id }),
+  ).rejects.toMatchObject({ code: "FILE_CONTENT_MISSING", status: 409 });
+});
+
+it("gives an upload a free name when the person keeps both", async () => {
+  const owner = await drive();
+  const first = await place(owner, "photo.txt", "one");
+
+  const result = await owner.upload("photo.txt", "two", undefined, {
+    conflictStrategy: "safeRename",
+  });
+
+  expect(result.conflicts).toEqual([]);
+  expect(result.uploadedFiles[0]?.name).toBe("photo (1).txt");
+  await expect(onDisk(first.id)).resolves.toBe("one");
+  await expect(onDisk(result.uploadedFiles[0]!.id)).resolves.toBe("two");
+});
+
+it("names the item an upload clashes with", async () => {
+  const owner = await drive();
+  const folder = await owner.folder("Receipts");
+
+  const result = await owner.upload("Receipts", "contents");
+
+  expect(result.uploadedFiles).toEqual([]);
+  expect(result.conflicts).toMatchObject([
+    {
+      clientKey: "Receipts",
+      existingKind: "folder",
+      existingId: folder.id,
+      existingName: "Receipts",
+    },
+  ]);
+});
+
+it("keeps one of two uploads that take the same name at once", async () => {
+  const owner = await drive();
+
+  const results = await Promise.allSettled(
+    ["first", "second"].map((text) => owner.upload("race.txt", text)),
+  );
+
+  const saved = results.flatMap((result) =>
+    result.status === "fulfilled" ? result.value.uploadedFiles : [],
+  );
+  expect(saved).toHaveLength(1);
+  await expect(owner.names()).resolves.toEqual(["race.txt"]);
+  const winner = results.findIndex(
+    (result) =>
+      result.status === "fulfilled" && result.value.uploadedFiles.length > 0,
+  );
+  await expect(onDisk(saved[0]!.id)).resolves.toBe(["first", "second"][winner]);
+});
+
+it.each([
+  { name: "photo.jpg", previews: ["thumbnail"] },
+  { name: "DSC_0001.NEF", previews: ["photo", "thumbnail"] },
+])("queues $previews for a new $name", async ({ name, previews }) => {
+  const owner = await drive();
+  const file = await place(owner, name, "content");
+
+  await vi.waitFor(async () => {
+    const queued = await db
+      .selectFrom("BackgroundJob")
+      .select("payloadJson")
+      .where(sql`"payloadJson" ->> 'fileId'`, "=", file.id)
+      .execute();
+    expect(
+      queued
+        .map(({ payloadJson }) => (payloadJson as { kind: string }).kind)
+        .sort(),
+    ).toEqual(previews);
+  }, 10_000);
+});
+
+it("saves an upload even when its cleanup cannot be scheduled", async () => {
+  const owner = await drive();
+  const error = new Error("Scheduler unavailable");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  const { uploadedFiles } = await createFilesService({
+    scheduleStagingCleanupJob: () => Promise.reject(error),
+  }).uploadFiles({
+    ...owner.actor,
+    folderId: owner.root.id,
+    items: [
+      {
+        clientKey: "saved",
+        originalName: "saved.txt",
+        conflictStrategy: "fail",
+        file: new File(["saved bytes"], "saved.txt"),
+      },
+    ],
+  });
+
+  await expect(onDisk(uploadedFiles[0]!.id)).resolves.toBe("saved bytes");
+  await vi.waitFor(() =>
+    expect(warn).toHaveBeenCalledWith(
+      "[files] Failed to schedule staging cleanup.",
+      error,
+    ),
+  );
+});
+
+it("moves a folder to trash and back with everything in it as one entry", async () => {
+  const owner = await drive();
+  const parent = await owner.folder("Parent");
+  const child = await owner.folder("Z-child", parent.id);
+  const grandchild = await owner.folder("A-grandchild", child.id);
+  const file = await place(owner, "inside.txt", "nested", grandchild.id);
+
+  await service.trashFolder({ ...owner.actor, folderId: parent.id });
+
+  await expect(owner.names()).resolves.toEqual([]);
+  const trash = await service.listTrashFolders(owner.actor);
+  expect(trash.items.map((item) => item.folder.id)).toEqual([parent.id]);
+  expect(trash.files).toEqual([]);
+
+  await expect(
+    service.restoreFolder({ ...owner.actor, folderId: parent.id }),
+  ).resolves.toMatchObject({ restoredTo: { folderId: owner.root.id } });
+  await expect(owner.names()).resolves.toEqual(["Parent"]);
+  await expect(owner.names(parent.id)).resolves.toEqual(["Z-child"]);
+  await expect(owner.names(child.id)).resolves.toEqual(["A-grandchild"]);
+  await expect(owner.names(grandchild.id)).resolves.toEqual(["inside.txt"]);
+  await expect(
+    readFile(
+      getStoragePath(
+        `files/${owner.id}/Parent/Z-child/A-grandchild/inside.txt`,
+      ),
+      "utf8",
+    ),
+  ).resolves.toBe("nested");
+  expect((await fileRow(file.id)).deletedAt).toBeNull();
+});
+
+it("empties the trash and leaves everything else alone", async () => {
+  const owner = await drive();
+  const archive = await owner.folder("Archive");
+  const nested = await place(owner, "nested.txt", "nested", archive.id);
+  const loose = await place(owner, "loose.txt", "loose");
+  const kept = await place(owner, "kept.txt", "kept");
+  await service.trashFile({ ...owner.actor, fileId: loose.id });
+  await service.trashFolder({ ...owner.actor, folderId: archive.id });
+  const trashedKeys = [
+    (await fileRow(nested.id)).storageKey,
+    (await fileRow(loose.id)).storageKey,
+  ];
+
+  await expect(service.clearTrash(owner.actor)).resolves.toEqual({
+    deletedFolderCount: 1,
+    deletedFileCount: 2,
+  });
+
+  await expect(owner.names()).resolves.toEqual(["kept.txt"]);
+  await expect(onDisk(kept.id)).resolves.toBe("kept");
+  const trash = await service.listTrashFolders(owner.actor);
+  expect([...trash.items, ...trash.files]).toEqual([]);
+  for (const key of trashedKeys)
+    await expect(isMissing(key)).resolves.toBe(true);
+});
+
+it("does not empty items restored, or trashed again, since the person pressed it", async () => {
+  const owner = await drive();
+  const back = await owner.folder("Back");
+  const backFile = await place(owner, "back.txt", "back", back.id);
+  const again = await place(owner, "again.txt", "again");
+  await service.trashFolder({ ...owner.actor, folderId: back.id });
+  await service.trashFile({ ...owner.actor, fileId: again.id });
+  const pressed = await service.listTrashFolders(owner.actor);
+  const seen = [
+    ...pressed.files.map((item) => ({ kind: "file" as const, ...item.file })),
+    ...pressed.items.map((item) => ({
+      kind: "folder" as const,
+      ...item.folder,
+    })),
+  ].map(({ kind, id, deletedAt, storageRevision, trashEntryId }) => ({
+    kind,
+    id,
+    deletedAt: deletedAt!.toISOString(),
+    storageRevision: storageRevision!,
+    trashEntryId: trashEntryId!,
+  }));
+  expect(seen).toHaveLength(2);
+  await service.restoreFolder({ ...owner.actor, folderId: back.id });
+  await service.restoreFile({ ...owner.actor, fileId: again.id });
+  await service.trashFile({ ...owner.actor, fileId: again.id });
+
+  await expect(
+    service.clearTrash({
+      ...owner.actor,
+      storageMutationOrderedItems: seen,
+    }),
+  ).resolves.toEqual({ deletedFolderCount: 0, deletedFileCount: 0 });
+
+  await expect(owner.names()).resolves.toEqual(["Back"]);
+  await expect(onDisk(backFile.id)).resolves.toBe("back");
+  const trash = await service.listTrashFolders(owner.actor);
+  expect(trash.files.map((item) => item.file.id)).toEqual([again.id]);
+  await expect(onDisk(again.id)).resolves.toBe("again");
+});
+
+/** What the worker does with the owner's unfinished changes a moment later. */
+const recover = async (owner: Drive) => {
+  await db
+    .updateTable("StorageMutation")
+    .set({ leaseExpiresAt: new Date(0), nextAttemptAt: new Date(0) })
+    .where("ownerUserId", "=", owner.id)
+    .where("status", "=", "retrying")
+    .execute();
+  const filesRoot = getStorageRoot();
+  const tmpRoot = path.join(filesRoot, "tmp");
+  await recoverStorageMutations({
+    storagePaths: {
+      filesRoot,
+      tmpRoot,
+      heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
+      pendingDeleteRoot: path.join(tmpRoot, "pending-delete"),
+      uploadStagingTtlMs: 1,
+    },
+  });
+};
+
+it("finishes a folder rename the database refused, with its trashed items", async () => {
+  const owner = await drive();
+  const parent = await owner.folder("Parent");
+  const active = await place(owner, "active.txt", "active", parent.id);
+  const loose = await place(owner, "loose.txt", "loose", parent.id);
+  await service.trashFile({ ...owner.actor, fileId: loose.id });
+
+  await whileRefusing(
+    { event: "UPDATE", table: "Folder", when: `OLD.id = '${parent.id}'` },
+    async () => {
+      await expect(
+        service.renameFolder({
+          ...owner.actor,
+          folderId: parent.id,
+          name: "Renamed",
+        }),
+      ).rejects.toThrow();
+      await expect(owner.names()).resolves.toEqual(["Parent"]);
+    },
+  );
+  await recover(owner);
+
+  await expect(owner.names()).resolves.toEqual(["Renamed"]);
+  expect((await fileRow(active.id)).storageKey).toBe(
+    `files/${owner.id}/Renamed/active.txt`,
+  );
+  await expect(onDisk(active.id)).resolves.toBe("active");
+  await expect(onDisk(loose.id)).resolves.toBe("loose");
+});
+
+it("finishes a replace the database refused, and keeps the old content as a version", async () => {
+  const owner = await drive();
+  const file = await place(owner, "replace.txt", "before");
+
+  await whileRefusing(
+    { event: "UPDATE", table: "File", when: `OLD.id = '${file.id}'` },
+    async () => {
+      await expect(
+        owner.upload("replace.txt", "after", undefined, {
+          conflictStrategy: "replace",
+        }),
+      ).rejects.toThrow();
+      expect((await fileRow(file.id)).contentChecksum).toBe(
+        createHash("sha256").update("before").digest("hex"),
+      );
+    },
+  );
+  await recover(owner);
+
+  await expect(onDisk(file.id)).resolves.toBe("after");
+  const versions = await db
+    .selectFrom("FileVersion")
+    .select("storageKey")
+    .where("fileId", "=", file.id)
+    .execute();
+  expect(versions).toHaveLength(1);
+  await expect(
+    readFile(getStoragePath(versions[0]!.storageKey), "utf8"),
+  ).resolves.toBe("before");
+});
+
+it("keeps a file's bytes until the database lets go of it, then finishes deleting", async () => {
+  const owner = await drive();
+  const file = await place(owner, "trash-me.txt", "still here");
+  const target = { ...owner.actor, fileId: file.id };
+  await service.trashFile(target);
+
+  const setAside = await whileRefusing(
+    { event: "DELETE", table: "File", when: `OLD.id = '${file.id}'` },
+    async () => {
+      await expect(service.deleteFile(target)).rejects.toThrow();
+      const trash = await service.listTrashFolders(owner.actor);
+      expect(trash.files.map((item) => item.file.id)).toEqual([file.id]);
+      const { targetKey } = await db
+        .selectFrom("StorageMutationStep")
+        .innerJoin("StorageMutation as change", "change.id", "mutationId")
+        .select("targetKey")
+        .where("change.ownerUserId", "=", owner.id)
+        .where("change.kind", "=", "file_purge")
+        .where("action", "=", "rename")
+        .executeTakeFirstOrThrow();
+      await expect(readFile(getStoragePath(targetKey!), "utf8")).resolves.toBe(
+        "still here",
+      );
+      return targetKey!;
+    },
+  );
+  await recover(owner);
+
+  await expect(isMissing(setAside)).resolves.toBe(true);
+  await expect(
+    countRows(db.selectFrom("File").where("id", "=", file.id)),
+  ).resolves.toBe(0);
+});

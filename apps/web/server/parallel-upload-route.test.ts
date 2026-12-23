@@ -20,7 +20,6 @@ import { hashFileWithStat } from "@staaash/db/storage-mutation-executor";
 
 import { getRequestSession } from "@/server/auth/guards";
 import { filesService } from "@/server/files/service";
-import { ResumableCompletionError } from "@/server/files/errors";
 import {
   beginSessionCommit,
   failAndCleanupResumableSession,
@@ -430,7 +429,6 @@ describe("parallel upload route", () => {
       expect.objectContaining({
         uploadSessionId: "session-1",
         contentChecksum: expectedChecksum,
-        commitAttempt: ATTEMPT,
       }),
     );
   });
@@ -518,46 +516,6 @@ describe("parallel upload route", () => {
     );
     expect(failAndCleanupResumableSession).not.toHaveBeenCalled();
     expect(filesService.commitResumableUpload).not.toHaveBeenCalled();
-  });
-
-  it("keeps staging after a safely rolled-back completion failure", async () => {
-    const tmpPath = await createTempUpload(10);
-    const expectedChecksum = "a".repeat(64);
-    vi.mocked(findActiveResumableSession).mockResolvedValue({
-      ...uploadSession(tmpPath, 10),
-      completedChunks: [
-        { chunkIndex: 0, startByte: 0, endByte: 3, sizeBytes: 4 },
-        { chunkIndex: 1, startByte: 4, endByte: 7, sizeBytes: 4 },
-        { chunkIndex: 2, startByte: 8, endByte: 9, sizeBytes: 2 },
-      ],
-    });
-    vi.mocked(hashFileWithStat).mockResolvedValue({
-      checksum: expectedChecksum,
-      fileStat: null,
-    });
-    vi.mocked(filesService.commitResumableUpload).mockRejectedValue(
-      new ResumableCompletionError("RESUMABLE_COMMIT_RETRYABLE"),
-    );
-
-    const response = await app.request(
-      new Request(
-        "http://localhost:3000/api/uploads/sessions/session-1/complete",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            host: "localhost:3000",
-            origin: "http://localhost:3000",
-          },
-          body: JSON.stringify({ expectedChecksum }),
-        },
-      ),
-    );
-
-    expect(response.status).toBe(503);
-    expect(response.headers.get("retry-after")).toBe("1");
-    expect(failAndCleanupResumableSession).not.toHaveBeenCalled();
-    expect(recordResumableCommitRecoveryError).not.toHaveBeenCalled();
   });
 
   it.each([

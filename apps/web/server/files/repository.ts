@@ -118,24 +118,6 @@ type FindFileOptions = {
   includeMissing?: boolean;
 };
 
-type CreateFolderParams = {
-  ownerUserId: string;
-  parentId: string | null;
-  name: string;
-  isFilesRoot?: boolean;
-};
-
-type CreateFileParams = {
-  id?: string;
-  ownerUserId: string;
-  folderId: string | null;
-  name: string;
-  storageKey: string;
-  mimeType: string;
-  sizeBytes: number;
-  contentChecksum: string | null;
-};
-
 type UpdateFolderParams = {
   id: string;
   name?: string;
@@ -143,30 +125,6 @@ type UpdateFolderParams = {
   deletedAt?: Date | null;
   color?: string | null;
   icon?: string | null;
-};
-
-type UpdateFileParams = {
-  id: string;
-  name?: string;
-  folderId?: string | null;
-  storageKey?: string;
-  mimeType?: string;
-  sizeBytes?: number;
-  contentChecksum?: string | null;
-  deletedAt?: Date | null;
-  storageStatus?: "available" | "missing";
-  storageCheckedAt?: Date | null;
-  storageMissingAt?: Date | null;
-};
-
-type UpdateFoldersParams = {
-  ids: string[];
-  deletedAt: Date | null;
-};
-
-type UpdateFilesParams = {
-  ids: string[];
-  deletedAt: Date | null;
 };
 
 const toFolderSummary = ({
@@ -239,11 +197,6 @@ const updateFolderRow = async (
   return readFolder(db, id);
 };
 
-const readFile = async (db: Db, id: string) =>
-  toStoredFile(
-    await selectFiles(db).where("File.id", "=", id).executeTakeFirstOrThrow(),
-  );
-
 export type FilesRepository = {
   findActiveNameConflict(input: {
     ownerUserId: string;
@@ -257,8 +210,8 @@ export type FilesRepository = {
     | null
   >;
   ensureFilesRoot(ownerUserId: string): Promise<FolderSummary>;
-  findFilesRoot?(ownerUserId: string): Promise<FolderSummary | null>;
-  findLockedRoot?(ownerUserId: string): Promise<FolderSummary | null>;
+  findFilesRoot(ownerUserId: string): Promise<FolderSummary | null>;
+  findLockedRoot(ownerUserId: string): Promise<FolderSummary | null>;
   findFolderById(folderId: string): Promise<FolderSummary | null>;
   listFolderAncestors(
     ownerUserId: string,
@@ -305,16 +258,8 @@ export type FilesRepository = {
     fileIds: string[],
     options?: ListFilesOptions,
   ): Promise<StoredFile[]>;
-  createFolder(params: CreateFolderParams): Promise<FolderSummary>;
-  createFile(params: CreateFileParams, transaction?: Db): Promise<StoredFile>;
   updateFolder(params: UpdateFolderParams): Promise<FolderSummary>;
-  updateFile(params: UpdateFileParams, transaction?: Db): Promise<StoredFile>;
-  updateFolders(params: UpdateFoldersParams): Promise<void>;
-  updateFiles(params: UpdateFilesParams): Promise<void>;
   markFileStorageMissing(fileId: string, checkedAt?: Date): Promise<void>;
-  deleteFile(fileId: string): Promise<void>;
-  deleteFiles(fileIds: string[]): Promise<number>;
-  deleteFolders(folderIds: string[]): Promise<number>;
 };
 
 const inTreeOrder = (folders: ReturnType<typeof selectFolders>) =>
@@ -575,70 +520,7 @@ export const createFilesRepository = (
       return (await files.execute()).map(toStoredFile);
     },
 
-    createFolder: ({ ownerUserId, parentId, name, isFilesRoot = false }) =>
-      insertFolder(getDb(), { ownerUserId, parentId, name, isFilesRoot }),
-
-    async createFile(params, db = getDb()) {
-      const { id } = await db
-        .insertInto("File")
-        .values({
-          id: params.id,
-          ownerUserId: params.ownerUserId,
-          folderId: params.folderId,
-          originalName: params.name,
-          storageKey: params.storageKey,
-          mimeType: params.mimeType,
-          sizeBytes: BigInt(params.sizeBytes),
-          contentChecksum: params.contentChecksum,
-          storageStatus: "available",
-          storageCheckedAt: new Date(),
-        })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-
-      return readFile(db, id);
-    },
-
     updateFolder: ({ id, ...data }) => updateFolderRow(getDb(), id, data),
-
-    async updateFile({ id, name, sizeBytes, ...data }, db = getDb()) {
-      await db
-        .updateTable("File")
-        .set({
-          ...data,
-          originalName: name,
-          sizeBytes: sizeBytes === undefined ? undefined : BigInt(sizeBytes),
-        })
-        .where("id", "=", id)
-        .returning("id")
-        .executeTakeFirstOrThrow();
-
-      return readFile(db, id);
-    },
-
-    async updateFolders(params) {
-      if (params.ids.length === 0) {
-        return;
-      }
-
-      await getDb()
-        .updateTable("Folder")
-        .set({ deletedAt: params.deletedAt })
-        .where("id", "in", params.ids)
-        .execute();
-    },
-
-    async updateFiles(params) {
-      if (params.ids.length === 0) {
-        return;
-      }
-
-      await getDb()
-        .updateTable("File")
-        .set({ deletedAt: params.deletedAt })
-        .where("id", "in", params.ids)
-        .execute();
-    },
 
     async markFileStorageMissing(fileId, checkedAt = new Date()) {
       await getDb()
@@ -650,40 +532,6 @@ export const createFilesRepository = (
         })
         .where("id", "=", fileId)
         .execute();
-    },
-
-    async deleteFile(fileId) {
-      await getDb()
-        .deleteFrom("File")
-        .where("id", "=", fileId)
-        .returning("id")
-        .executeTakeFirstOrThrow();
-    },
-
-    async deleteFiles(fileIds) {
-      if (fileIds.length === 0) {
-        return 0;
-      }
-
-      const { numDeletedRows } = await getDb()
-        .deleteFrom("File")
-        .where("id", "in", fileIds)
-        .executeTakeFirst();
-
-      return Number(numDeletedRows);
-    },
-
-    async deleteFolders(folderIds) {
-      if (folderIds.length === 0) {
-        return 0;
-      }
-
-      const { numDeletedRows } = await getDb()
-        .deleteFrom("Folder")
-        .where("id", "in", folderIds)
-        .executeTakeFirst();
-
-      return Number(numDeletedRows);
     },
   };
 };

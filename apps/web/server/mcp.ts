@@ -850,7 +850,6 @@ const registerChanges = (server: McpServer, session: Session) => {
         ...actor,
         parentId: root.id,
         paths: [segments.join("/")],
-        idempotencyKey: randomUUID(),
       });
       const made = folders.at(-1);
       if (made) {

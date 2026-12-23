@@ -70,14 +70,12 @@ const drive = async () => {
 const ensure = (
   { id, rootId }: { id: string; rootId: string },
   paths: string[],
-  idempotencyKey?: string,
 ) =>
   service.ensureFolderPaths({
     actorUserId: id,
     actorRole: "member",
     parentId: rootId,
     paths,
-    idempotencyKey,
   });
 
 const createMutations = (ownerUserId: string) =>
@@ -145,10 +143,9 @@ it(
 
 it("creates only what is missing and returns the same folders when asked again", async () => {
   const owner = await drive();
-  const key = randomUUID();
-  const first = await ensure(owner, ["Trip/Photos", "Trip/Notes"], key);
+  const first = await ensure(owner, ["Trip/Photos", "Trip/Notes"]);
 
-  const again = await ensure(owner, ["Trip/Photos", "Trip/Notes"], key);
+  const again = await ensure(owner, ["Trip/Photos", "Trip/Notes"]);
   const more = await ensure(owner, ["Trip/Photos/Raw", "Trip/Notes"]);
 
   expect(again).toEqual(first);
@@ -232,12 +229,11 @@ it(
   { timeout: 30_000 },
   async () => {
     const owner = await drive();
-    const key = randomUUID();
     const paths = Array.from({ length: 30 }, (_, index) => `Set/Item ${index}`);
 
     const outcomes = await Promise.allSettled([
-      ensure(owner, paths, key),
-      ensure(owner, paths, key),
+      ensure(owner, paths),
+      ensure(owner, paths),
     ]);
 
     expect(outcomes.some((outcome) => outcome.status === "fulfilled")).toBe(
@@ -251,7 +247,7 @@ it(
         });
       }
     }
-    const again = await ensure(owner, paths, key);
+    const again = await ensure(owner, paths);
     expect(again.folders).toHaveLength(30);
     expect(
       await countRows(
@@ -274,8 +270,7 @@ it(
 
 it("creates the path again when its folder was renamed since the first request", async () => {
   const owner = await drive();
-  const key = randomUUID();
-  const first = await ensure(owner, ["Trip/Photos"], key);
+  const first = await ensure(owner, ["Trip/Photos"]);
   await service.renameFolder({
     actorUserId: owner.id,
     actorRole: "member",
@@ -283,7 +278,7 @@ it("creates the path again when its folder was renamed since the first request",
     name: "Pictures",
   });
 
-  const again = await ensure(owner, ["Trip/Photos"], key);
+  const again = await ensure(owner, ["Trip/Photos"]);
 
   expect(again.folders[0]!.folderId).not.toBe(first.folders[0]!.folderId);
   await expect(isDirectory(`files/${owner.id}/Trip/Photos`)).resolves.toBe(

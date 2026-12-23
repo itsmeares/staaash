@@ -734,42 +734,6 @@ const lockCommittingSession = async ({
   if (!rows[0]) throw new Error("UPLOAD_SESSION_NOT_COMMITTING");
 };
 
-export const completeResumableSessionWithFile = async <T>({
-  id,
-  ownerUserId,
-  committedFileId,
-  callback,
-  now = new Date(),
-}: {
-  id: string;
-  ownerUserId: string;
-  committedFileId: string;
-  callback: (tx: Db) => Promise<T>;
-  now?: Date;
-}) =>
-  runUploadTransaction(
-    async (tx) => {
-      await lockCommittingSession({ tx, id, ownerUserId });
-
-      const result = await callback(tx);
-      await tx.deleteFrom("UploadChunk").where("sessionId", "=", id).execute();
-      await tx
-        .updateTable("UploadSession")
-        .set({
-          status: UPLOAD_SESSION_STATUS_COMPLETED,
-          terminalAt: now,
-          stagingReleasedAt: now,
-          committedFileId,
-          cleanupLastError: null,
-        })
-        .where("id", "=", id)
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      return result;
-    },
-    { admitted: true },
-  );
-
 const resumableRecoveryErrorMessage = (error: unknown) =>
   (error instanceof Error ? error.message : "Unknown commit recovery error.")
     .slice(0, 2_000)

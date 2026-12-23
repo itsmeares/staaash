@@ -1334,7 +1334,6 @@ export const filesRoutes = router()
       ...actor,
       parentId: folderId,
       paths,
-      idempotencyKey: c.var.idempotencyKey,
     });
     await trackEnsuredFolderAccess(actor, result.folders);
     return c.json(result, 201);

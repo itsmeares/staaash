@@ -47,6 +47,3 @@ export const TERMINAL_BACKLOG_LIMITS = {
   perUser: OPEN_SESSION_LIMITS.perUser * CLEANUP_WINDOWS_PER_RETENTION,
   instance: OPEN_SESSION_LIMITS.instance * CLEANUP_WINDOWS_PER_RETENTION,
 };
-
-export const isTerminalUploadSessionStatus = (status: string) =>
-  (TERMINAL_UPLOAD_SESSION_STATUSES as readonly string[]).includes(status);

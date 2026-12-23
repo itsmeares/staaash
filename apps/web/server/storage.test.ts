@@ -6,9 +6,6 @@ import { resolveWorkspacePath } from "@staaash/config";
 import {
   getActiveCommittedStorageKey,
   getActiveFolderStorageKey,
-  getPendingDeleteBlobPath,
-  getPendingDeleteManifestPath,
-  getStorageLockPath,
   getTrashedCommittedStorageKey,
   getTrashedFolderStorageKey,
   getUserFilesRootStorageKey,
@@ -59,18 +56,6 @@ describe("storage layout", () => {
 
     expect(resolveWorkspacePath("./.data/files", webStartDir)).toBe(
       resolveWorkspacePath("./.data/files", workerStartDir),
-    );
-  });
-
-  it("builds internal lock and pending-delete paths under tmp", () => {
-    expect(getStorageLockPath("abc123")).toContain(
-      `${path.sep}tmp${path.sep}locks${path.sep}`,
-    );
-    expect(getPendingDeleteBlobPath("op-1")).toContain(
-      `${path.sep}tmp${path.sep}pending-delete${path.sep}op-1.bin`,
-    );
-    expect(getPendingDeleteManifestPath("op-1")).toContain(
-      `${path.sep}tmp${path.sep}pending-delete${path.sep}op-1.json`,
     );
   });
 });

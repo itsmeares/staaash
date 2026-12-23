@@ -4,14 +4,13 @@ import { getListWindow, type ListQuery } from "@/server/list-window";
 // fallow-ignore-file code-duplication
 import { createHash, randomUUID } from "node:crypto";
 import { openAsBlob } from "node:fs";
-import { lstat, mkdir, rm } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 
 import {
   assertStorageAdmissionActive,
   StorageAdmissionBusyError,
   StorageAdmissionCancelledError,
-  storageSqlState,
 } from "@staaash/db/storage-transactions";
 
 import {
@@ -42,15 +41,11 @@ import {
   buildFileVersionStorageKey,
   findFileVersions,
 } from "@staaash/db/file-versions";
-import {
-  assertUserStorageQuotaAvailable,
-  withUserQuotaWrite,
-} from "@/server/user-storage";
+import { assertUserStorageQuotaAvailable } from "@/server/user-storage";
 import {
   assertRevision,
   conflictDetails,
   FilesError,
-  ResumableCompletionError,
   RevisionConflictError,
 } from "@/server/files/errors";
 import {
@@ -79,29 +74,10 @@ import type {
   TrashFolderSummary,
   TrashListing,
 } from "@/server/files/types";
-import {
-  ensureUserCommittedStorageDirectories,
-  getStorageRoot,
-  getStoragePath,
-} from "@/server/storage";
-import {
-  finalizePendingDelete,
-  commitResumableUploadWithLock as commitResumableStorageUpload,
-  getDirectoryMutationLockKey,
-  getEntryMutationLockKey,
-  moveStorageEntriesWithLock,
-  moveStorageEntryWithLock,
-  quarantineDeleteWithLock,
-  rollbackPendingDelete,
-  replaceResumableUploadWithLock as replaceResumableStorageUpload,
-  ResumableStorageCommitError,
-  withStorageLocks,
-} from "@/server/storage-mutations";
+import { getStorageRoot, getStoragePath } from "@/server/storage";
 import {
   createUploadDeadline,
   cleanupStagedUpload,
-  commitStagedUpload,
-  replaceCommittedUpload,
   stageUpload,
 } from "@/server/uploads";
 import type {
@@ -147,11 +123,6 @@ import {
   getStorageMutationStateMap,
 } from "@/server/storage-read-guard";
 import {
-  completeResumableSessionWithFile,
-  recordResumableCommitRecoveryError,
-  restoreResumableSessionAfterCommitRollback,
-} from "@/server/uploads/session-service";
-import {
   buildFilePathLabel,
   buildFolderMap,
   buildFolderPathLabel,
@@ -169,11 +140,8 @@ type EditorSitting = {
 };
 
 type CreateFilesServiceOptions = {
-  repo?: FilesRepository;
   now?: () => Date;
   scheduleStagingCleanupJob?: (runAt: Date) => Promise<void>;
-  commitResumableStorageUpload?: typeof commitResumableStorageUpload;
-  replaceResumableStorageUpload?: typeof replaceResumableStorageUpload;
 };
 
 type DurableRequest = {
@@ -264,11 +232,10 @@ type CopyItemsResult = {
   copies: Array<BatchMoveItem & { name: string }>;
 };
 
-type EnsureFolderPathsInput = FilesActor &
-  DurableRequest & {
-    parentId: string;
-    paths: string[];
-  };
+type EnsureFolderPathsInput = FilesActor & {
+  parentId: string;
+  paths: string[];
+};
 
 type EnsureFolderPathsResult = {
   folders: Array<{
@@ -387,164 +354,6 @@ const foldersUpTo = (
 const folderUploadEntryKey = (folderId: string, name: string) =>
   `${folderId}\u0000${name}`;
 
-const isFolderNameConflict = (error: unknown): error is FilesError =>
-  error instanceof FilesError && error.code === "FOLDER_NAME_CONFLICT";
-
-const recoverFolderUploadConflict = async ({
-  error,
-  activeRepo,
-  ownerUserId,
-  parentId,
-  name,
-}: {
-  error: FilesError;
-  activeRepo: FilesRepository;
-  ownerUserId: string;
-  parentId: string;
-  name: string;
-}) => {
-  const [existingFolders, existingFiles] = await Promise.all([
-    activeRepo.listChildFolders(ownerUserId, parentId, {
-      includeDeleted: false,
-      names: [name],
-    }),
-    activeRepo.listChildFiles(ownerUserId, parentId, {
-      includeDeleted: false,
-      includeMissing: true,
-      names: [name],
-    }),
-  ]);
-  const folder = existingFolders.find((candidate) => candidate.name === name);
-  if (!folder || existingFiles.some((file) => file.name === name)) {
-    throw error;
-  }
-  return folder;
-};
-
-const ensureFolderUploadChild = async ({
-  actorRole,
-  actorUserId,
-  lockedOpen,
-  ownerUserId,
-  parentFolder,
-  parsed,
-  segment,
-  segmentIndex,
-  idempotencyKey,
-  activeRepo,
-  folderByParentAndName,
-  fileKeys,
-  loadChildren,
-  createFolder,
-}: {
-  actorRole: FilesActor["actorRole"];
-  actorUserId: string;
-  lockedOpen?: boolean;
-  ownerUserId: string;
-  parentFolder: FolderSummary;
-  parsed: ParsedFolderUploadPath;
-  segment: string;
-  segmentIndex: number;
-  idempotencyKey?: string | null;
-  activeRepo: FilesRepository;
-  folderByParentAndName: Map<string, FolderSummary>;
-  fileKeys: Set<string>;
-  loadChildren: (parentId: string, parentPath: string) => Promise<void>;
-  createFolder: (input: CreateFolderInput) => Promise<FolderMutationResult>;
-}) => {
-  await loadChildren(
-    parentFolder.id,
-    parsed.segments.slice(0, segmentIndex).join("/"),
-  );
-  const key = folderUploadEntryKey(parentFolder.id, segment);
-  const cachedFolder = folderByParentAndName.get(key);
-  if (cachedFolder) return cachedFolder;
-  if (fileKeys.has(key)) throw new FilesError("FOLDER_NAME_CONFLICT");
-
-  const childIdempotencyKey = idempotencyKey
-    ? deterministicUuid(
-        `folder-upload:${idempotencyKey}:${parsed.segments
-          .slice(0, segmentIndex + 1)
-          .join("/")}`,
-      )
-    : undefined;
-
-  let folder: FolderSummary;
-  try {
-    folder = (
-      await createFolder({
-        actorRole,
-        actorUserId,
-        lockedOpen,
-        parentId: parentFolder.id,
-        name: segment,
-        idempotencyKey: childIdempotencyKey,
-      })
-    ).folder;
-  } catch (error) {
-    if (!isFolderNameConflict(error)) throw error;
-    folder = await recoverFolderUploadConflict({
-      error,
-      activeRepo,
-      ownerUserId,
-      parentId: parentFolder.id,
-      name: segment,
-    });
-  }
-
-  folderByParentAndName.set(key, folder);
-  return folder;
-};
-
-const ensureFolderUploadPath = async ({
-  actorRole,
-  actorUserId,
-  lockedOpen,
-  ownerUserId,
-  targetFolder,
-  parsed,
-  idempotencyKey,
-  activeRepo,
-  folderByParentAndName,
-  fileKeys,
-  loadChildren,
-  createFolder,
-}: {
-  actorRole: FilesActor["actorRole"];
-  actorUserId: string;
-  lockedOpen?: boolean;
-  ownerUserId: string;
-  targetFolder: FolderSummary;
-  parsed: ParsedFolderUploadPath;
-  idempotencyKey?: string | null;
-  activeRepo: FilesRepository;
-  folderByParentAndName: Map<string, FolderSummary>;
-  fileKeys: Set<string>;
-  loadChildren: (parentId: string, parentPath: string) => Promise<void>;
-  createFolder: (input: CreateFolderInput) => Promise<FolderMutationResult>;
-}) => {
-  let parentFolder = targetFolder;
-  for (const [segmentIndex, segment] of parsed.segments.entries()) {
-    parentFolder = await ensureFolderUploadChild({
-      actorRole,
-      actorUserId,
-      lockedOpen,
-      ownerUserId,
-      parentFolder,
-      parsed,
-      segment,
-      segmentIndex,
-      idempotencyKey,
-      activeRepo,
-      folderByParentAndName,
-      fileKeys,
-      loadChildren,
-      createFolder,
-    });
-  }
-  return parentFolder;
-};
-
 type UploadConflictItem = {
   clientKey: string;
   originalName: string;
@@ -576,7 +385,6 @@ type CommitResumableUploadInput = FilesActor & {
   /** With replace: the id of that file, so a newer file of the same name is kept. */
   ifFileId?: string;
   /** The commit attempt a rollback may put back, from `beginSessionCommit`. */
-  commitAttempt?: Date;
 };
 
 /**
@@ -756,44 +564,6 @@ const buildUpdatedFolderMap = ({
   return next;
 };
 
-const createFolderDirectory = async (storageKey: string) => {
-  await mkdir(getStoragePath(storageKey), {
-    recursive: true,
-  });
-};
-
-const removeFolderDirectory = async (storageKey: string) => {
-  await rm(getStoragePath(storageKey), {
-    recursive: true,
-    force: true,
-  });
-};
-
-const moveStorageEntry = async ({
-  fromStorageKey,
-  toStorageKey,
-}: {
-  fromStorageKey: string;
-  toStorageKey: string;
-}) => {
-  if (fromStorageKey === toStorageKey) {
-    return;
-  }
-
-  const fromPath = getStoragePath(fromStorageKey);
-  const toPath = getStoragePath(toStorageKey);
-
-  await moveStorageEntryWithLock({
-    fromPath,
-    toPath,
-    lockKeys: [
-      getEntryMutationLockKey(fromPath),
-      getDirectoryMutationLockKey(fromPath),
-      getDirectoryMutationLockKey(toPath),
-    ],
-  });
-};
-
 const toMetadataJson = (value: unknown) =>
   JSON.parse(
     JSON.stringify(value, (_key, item) =>
@@ -955,19 +725,11 @@ const storageKeyForAbsolutePath = (absolutePath: string) => {
 // Test-only dependency-injection seam.
 // fallow-ignore-next-line unused-export
 export const createFilesService = ({
-  repo,
   now = () => new Date(),
   scheduleStagingCleanupJob,
-  commitResumableStorageUpload:
-    activeCommitResumableStorageUpload = commitResumableStorageUpload,
-  replaceResumableStorageUpload:
-    activeReplaceResumableStorageUpload = replaceResumableStorageUpload,
 }: CreateFilesServiceOptions = {}) => {
   const resolveRepo = async (): Promise<FilesRepository> =>
-    repo ?? (await import("./repository")).filesRepository;
-  const coordinateStorageMutation = async <T>(
-    options: Parameters<typeof withStorageLocks<T>>[0],
-  ) => (repo ? withStorageLocks(options) : options.callback());
+    (await import("./repository")).filesRepository;
 
   const assertDirectMutationReplayIdentity = ({
     prior,
@@ -1047,7 +809,7 @@ export const createFilesService = ({
     requestHashPayload: unknown;
     onPrepared?: (mutationId: string) => void;
   }) => {
-    if (repo || !idempotencyKey) return null;
+    if (!idempotencyKey) return null;
     const prior = await findStorageMutationByIdempotencyKey(idempotencyKey);
     if (!prior) return null;
     assertDirectMutationReplayIdentity({
@@ -1335,7 +1097,7 @@ export const createFilesService = ({
     idempotencyKey: string | null | undefined,
     resultJson: JsonValue,
   ) => {
-    if (!repo && idempotencyKey) {
+    if (idempotencyKey) {
       await getDb()
         .updateTable("StorageMutation")
         .set({ resultJson: toJson(resultJson) })
@@ -1522,13 +1284,6 @@ export const createFilesService = ({
   };
 
   const buildDerivativeInvalidation = async (fileId: string) => {
-    if (repo) {
-      return {
-        operations: [] as StorageMetadataOperation[],
-        steps: [] as StorageMutationStepInput[],
-        entities: [] as StorageMutationEntityInput[],
-      };
-    }
     const derivatives = await getDb()
       .selectFrom("MediaDerivative")
       .select(["id", "storageKey", "sizeBytes", "storageRevision"])
@@ -1717,8 +1472,7 @@ export const createFilesService = ({
     requestHashPayload?: unknown;
     resultJson?: JsonValue;
     guardEntities?: StorageMutationEntityInput[];
-  }): Promise<StoredFile | null> => {
-    if (repo) return null;
+  }): Promise<StoredFile> => {
     const preRevision = file.storageRevision ?? 0;
     const expectedChecksum = await resolveDurableFileFingerprint(file);
     const effectiveData = includeCapturedChecksum({
@@ -1756,9 +1510,12 @@ export const createFilesService = ({
       ],
       details: { entityType: "file", entityId: file.id },
     });
-    return (await resolveRepo()).findFileById(file.id, {
-      includeMissing: true,
-    });
+    const updated = await (
+      await resolveRepo()
+    ).findFileById(file.id, { includeMissing: true });
+    // Another request can delete it for good right after the change.
+    if (!updated) throw new FilesError("FILE_NOT_FOUND");
+    return updated;
   };
 
   type FolderTreeUpdate = {
@@ -1959,8 +1716,7 @@ export const createFilesService = ({
     requestHashPayload?: unknown;
     resultJson?: JsonValue;
     guardEntities?: StorageMutationEntityInput[];
-  }): Promise<FolderSummary | null> => {
-    if (repo) return null;
+  }): Promise<FolderSummary> => {
     const treeManifestDigest = await resolveDurableTreeDigest({
       fromStorageKey,
       toStorageKey,
@@ -2001,30 +1757,19 @@ export const createFilesService = ({
         bulkOperationsEnd,
       },
     });
-    return (await resolveRepo()).findFolderById(rootFolder.id);
+    const updated = await (await resolveRepo()).findFolderById(rootFolder.id);
+    if (!updated) throw new FilesError("FOLDER_NOT_FOUND");
+    return updated;
   };
 
   const ensureFilesRoot = async (ownerUserId: string) => {
     const activeRepo = await resolveRepo();
-    if (!repo) {
-      await assertStorageProtocolReady();
-      const filesRoot = await activeRepo.findFilesRoot?.(ownerUserId);
-      if (!filesRoot) {
-        throw new StorageMutationConflictError("STORAGE_RECOVERY_REQUIRED");
-      }
-      return filesRoot;
-    }
-    const filesRoot = await activeRepo.ensureFilesRoot(ownerUserId);
-    await ensureUserCommittedStorageDirectories(filesRoot.ownerStorageId);
-    await createFolderDirectory(
-      buildFolderStorageKey({
-        folder: filesRoot,
-        folderMap: new Map([[filesRoot.id, filesRoot]]),
-        filesRoot,
-        trashed: false,
-      }),
-    );
 
+    await assertStorageProtocolReady();
+    const filesRoot = await activeRepo.findFilesRoot(ownerUserId);
+    if (!filesRoot) {
+      throw new StorageMutationConflictError("STORAGE_RECOVERY_REQUIRED");
+    }
     return filesRoot;
   };
 
@@ -2038,7 +1783,7 @@ export const createFilesService = ({
       { actorRole, actorUserId, lockedOpen },
       await (await resolveRepo()).findFolderById(folderId),
     );
-    if (!repo) await assertStorageEntityReadable("folder", folder.id);
+    await assertStorageEntityReadable("folder", folder.id);
     return folder;
   };
 
@@ -2053,7 +1798,7 @@ export const createFilesService = ({
       { actorRole, actorUserId, lockedOpen },
       await (await resolveRepo()).findFileById(fileId, { includeMissing }),
     );
-    if (!repo) await assertStorageEntityReadable("file", file.id);
+    await assertStorageEntityReadable("file", file.id);
     return file;
   };
 
@@ -2440,7 +2185,7 @@ export const createFilesService = ({
     ) {
       // Something trashed from Locked goes back to Locked, never into Files.
       const lockedRoot = item.locked
-        ? await (await resolveRepo()).findLockedRoot?.(item.ownerUserId)
+        ? await (await resolveRepo()).findLockedRoot(item.ownerUserId)
         : null;
       if (lockedRoot) {
         return {
@@ -2484,32 +2229,22 @@ export const createFilesService = ({
     const activeRepo = await resolveRepo();
     const window =
       selected ??
-      (repo
-        ? null
-        : await getListWindow({
-            userId: actorUserId,
-            scope: "trash",
-            query,
-            all: !query,
-            locked,
-          }));
-    const ids = window?.items.map((item) => item.id);
-    const files = ids
-      ? await activeRepo.listFilesByIds(actorUserId, ids, {
-          includeDeleted: true,
-          includeMissing: true,
-        })
-      : await activeRepo.listFilesByOwner(actorUserId, {
-          includeDeleted: true,
-        });
-    const folders = ids
-      ? await activeRepo.listFolderAncestors(actorUserId, [
-          ...ids,
-          ...files.flatMap((file) => (file.folderId ? [file.folderId] : [])),
-        ])
-      : await activeRepo.listFoldersByOwner(actorUserId, {
-          includeDeleted: true,
-        });
+      (await getListWindow({
+        userId: actorUserId,
+        scope: "trash",
+        query,
+        all: !query,
+        locked,
+      }));
+    const ids = window.items.map((item) => item.id);
+    const files = await activeRepo.listFilesByIds(actorUserId, ids, {
+      includeDeleted: true,
+      includeMissing: true,
+    });
+    const folders = await activeRepo.listFolderAncestors(actorUserId, [
+      ...ids,
+      ...files.flatMap((file) => (file.folderId ? [file.folderId] : [])),
+    ]);
     return { window, files, folders };
   };
 
@@ -2922,92 +2657,6 @@ export const createFilesService = ({
     return counts;
   };
 
-  const deleteTrashedFolderTree = async ({
-    folder,
-    filesRoot,
-    idempotencyKey,
-    parentId,
-  }: {
-    folder: FolderSummary;
-    filesRoot: FolderSummary;
-    idempotencyKey?: string | null;
-    parentId?: string | null;
-  }): Promise<{ deletedFolderCount: number; deletedFileCount: number }> => {
-    const activeRepo = await resolveRepo();
-    if (!repo) {
-      return purgeDurableFolderTree({
-        folder,
-        activeRepo,
-        idempotencyKey,
-        parentId,
-      });
-    }
-    const allFoldersForKey = await readFolderMap(folder.ownerUserId, [
-      folder.id,
-    ]);
-    const trashedStorageKey = buildFolderStorageKey({
-      folder,
-      folderMap: allFoldersForKey,
-      filesRoot,
-      trashed: true,
-    });
-    const trashedStoragePath = getStoragePath(trashedStorageKey);
-    const lockKeys = [
-      getEntryMutationLockKey(trashedStoragePath),
-      getDirectoryMutationLockKey(trashedStoragePath),
-    ];
-
-    return withStorageLocks({
-      lockKeys,
-      callback: async () => {
-        // Re-fetch to verify the root is still trashed after acquiring locks.
-        const currentFolder = await activeRepo.findFolderById(folder.id);
-
-        if (!currentFolder || currentFolder.deletedAt === null) {
-          // Concurrently restored — skip.
-          return { deletedFolderCount: 0, deletedFileCount: 0 };
-        }
-
-        // Re-collect from live state after revalidation.
-        const descendants = await collectDescendants({
-          ownerUserId: currentFolder.ownerUserId,
-          folderId: currentFolder.id,
-        });
-        const folderIds = new Set([
-          currentFolder.id,
-          ...descendants.map((item) => item.id),
-        ]);
-        const descendantFiles = await collectFilesInFolders({
-          ownerUserId: currentFolder.ownerUserId,
-          folderIds,
-        });
-
-        // Delete only rows that are still present/trashed.
-        const trashedDescendantIds = descendants
-          .filter((d) => d.deletedAt !== null)
-          .map((d) => d.id);
-        const deletedFileCount = await activeRepo.deleteFiles(
-          descendantFiles.map((file) => file.id),
-        );
-        await activeRepo.deleteFolders(trashedDescendantIds);
-        await activeRepo.deleteFolders([currentFolder.id]);
-
-        // Best-effort remove the trashed directory after DB deletion.
-        try {
-          await removeFolderDirectory(trashedStorageKey);
-        } catch {
-          // Once the tree rows are gone, leftover trash storage is operational
-          // residue. Best-effort cleanup avoids reintroducing deleted records.
-        }
-
-        return {
-          deletedFolderCount: 1 + trashedDescendantIds.length,
-          deletedFileCount,
-        };
-      },
-    });
-  };
-
   type ClearTrashPlannedItem = {
     kind: "file" | "folder";
     id: string;
@@ -3203,7 +2852,6 @@ export const createFilesService = ({
     actor,
     childKey,
     parentId,
-    filesRoot,
     deleteFile,
   }: {
     planned: ClearTrashPlannedItem;
@@ -3212,7 +2860,6 @@ export const createFilesService = ({
     actor: FilesActor;
     childKey?: string;
     parentId?: string | null;
-    filesRoot: FolderSummary;
     deleteFile(input: FileLookupInput): Promise<FileMutationResult>;
   }): Promise<ClearTrashChildResult> => {
     if (planned.kind === "file") {
@@ -3238,9 +2885,9 @@ export const createFilesService = ({
     if (!item || !clearTrashIdentityMatches(planned, item.folder)) {
       return skippedClearTrashItem(planned);
     }
-    const counts = await deleteTrashedFolderTree({
+    const counts = await purgeDurableFolderTree({
       folder: item.folder,
-      filesRoot,
+      activeRepo: await resolveRepo(),
       idempotencyKey: childKey,
       parentId,
     });
@@ -3262,7 +2909,6 @@ export const createFilesService = ({
     currentFolders,
     actor,
     lease,
-    filesRoot,
     deleteFile,
   }: {
     orderedItems: ClearTrashPlannedItem[];
@@ -3272,7 +2918,6 @@ export const createFilesService = ({
     currentFolders: Map<string, TrashListing["items"][number]>;
     actor: FilesActor;
     lease: ClearTrashLease;
-    filesRoot: FolderSummary;
     deleteFile(input: FileLookupInput): Promise<FileMutationResult>;
   }): Promise<TrashClearResult> => {
     assertClearTrashPlan(orderedItems);
@@ -3314,7 +2959,6 @@ export const createFilesService = ({
         actor,
         childKey,
         parentId: lease.parentId,
-        filesRoot,
         deleteFile,
       });
       addResult(result, planned);
@@ -3368,9 +3012,8 @@ export const createFilesService = ({
      */
     async ensureLockedRoot(ownerUserId: string) {
       const activeRepo = await resolveRepo();
-      const existing = await activeRepo.findLockedRoot?.(ownerUserId);
+      const existing = await activeRepo.findLockedRoot(ownerUserId);
       if (existing) return existing;
-      if (repo) throw new Error("Locked needs the database repository.");
       const filesRoot = await ensureFilesRoot(ownerUserId);
       if (
         await activeRepo.findActiveNameConflict({
@@ -3447,7 +3090,7 @@ export const createFilesService = ({
         ],
         folderGuards: [folderGuard(filesRoot)],
       });
-      const created = await activeRepo.findLockedRoot?.(ownerUserId);
+      const created = await activeRepo.findLockedRoot(ownerUserId);
       if (!created) throw new Error("Locked was created without metadata.");
       return created;
     },
@@ -3476,17 +3119,15 @@ export const createFilesService = ({
       const activeRepo = await resolveRepo();
       const window =
         selected ??
-        (repo
-          ? null
-          : await getListWindow({
-              userId: actorUserId,
-              scope: "folder",
-              folderId: currentFolder.id,
-              query: { sort: "name", direction: "asc", ...query },
-              locked: currentFolder.locked,
-            }));
-      const ids = window?.items.map((item) => item.id);
-      const order = new Map(ids?.map((id, index) => [id, index]));
+        (await getListWindow({
+          userId: actorUserId,
+          scope: "folder",
+          folderId: currentFolder.id,
+          query: { sort: "name", direction: "asc", ...query },
+          locked: currentFolder.locked,
+        }));
+      const ids = window.items.map((item) => item.id);
+      const order = new Map(ids.map((id, index) => [id, index]));
       const [childFolders, files, counts] = await Promise.all([
         activeRepo.listChildFolders(
           currentFolder.ownerUserId,
@@ -3502,24 +3143,22 @@ export const createFilesService = ({
         }),
         activeRepo.countChildren(currentFolder.ownerUserId, currentFolder.id),
       ]);
-      const folderPreviews = !repo
-        ? await listFolderPreviewFiles(childFolders.map((folder) => folder.id))
-        : {};
-      const [folderMutationStates, fileMutationStates] = !repo
-        ? await Promise.all([
-            getStorageMutationStateMap(
-              "folder",
-              childFolders.map((folder) => folder.id),
-            ),
-            getStorageMutationStateMap(
-              "file",
-              files.map((file) => file.id),
-            ),
-          ])
-        : [new Map(), new Map()];
+      const folderPreviews = await listFolderPreviewFiles(
+        childFolders.map((folder) => folder.id),
+      );
+      const [folderMutationStates, fileMutationStates] = await Promise.all([
+        getStorageMutationStateMap(
+          "folder",
+          childFolders.map((folder) => folder.id),
+        ),
+        getStorageMutationStateMap(
+          "file",
+          files.map((file) => file.id),
+        ),
+      ]);
       return {
         counts,
-        total: window ? window.total : childFolders.length + files.length,
+        total: window.total,
         ownerUserId: currentFolder.ownerUserId,
         currentFolder: currentFolder.isLockedRoot
           ? { ...currentFolder, name: LOCKED_LABEL }
@@ -3574,14 +3213,12 @@ export const createFilesService = ({
       const folderMap = new Map(
         allFolders.map((folder) => [folder.id, folder]),
       );
-      const listed = window
-        ? new Set(window.items.map((item) => item.id))
-        : null;
+      const listed = new Set(window.items.map((item) => item.id));
       const folders = allFolders.filter(
         (folder) =>
           isTrashFolderRoot(folder, folderMap) &&
           folder.locked === locked &&
-          (!listed || listed.has(folder.id)),
+          listed.has(folder.id),
       );
       const retainedFiles = allFiles.filter(
         (file) =>
@@ -3639,21 +3276,19 @@ export const createFilesService = ({
           (b.file.deletedAt?.getTime() ?? 0) -
           (a.file.deletedAt?.getTime() ?? 0),
       );
-      const [folderStates, fileStates] = repo
-        ? [new Map(), new Map()]
-        : await Promise.all([
-            getStorageMutationStateMap(
-              "folder",
-              items.map((item) => item.folder.id),
-            ),
-            getStorageMutationStateMap(
-              "file",
-              files.map((item) => item.file.id),
-            ),
-          ]);
+      const [folderStates, fileStates] = await Promise.all([
+        getStorageMutationStateMap(
+          "folder",
+          items.map((item) => item.folder.id),
+        ),
+        getStorageMutationStateMap(
+          "file",
+          files.map((item) => item.file.id),
+        ),
+      ]);
       return {
-        total: window?.total ?? items.length + files.length,
-        order: window?.items.map((item) => item.id),
+        total: window.total,
+        order: window.items.map((item) => item.id),
         filesRoot,
         items: items.map((item) => ({
           ...item,
@@ -3685,7 +3320,7 @@ export const createFilesService = ({
       locked = false,
     }: FilesActor &
       DurableRequest & { locked?: boolean }): Promise<TrashClearResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const listing = await this.listTrashFolders({
         actorRole,
         actorUserId,
@@ -3734,7 +3369,6 @@ export const createFilesService = ({
           leaseOwner: storageMutationParentLeaseOwner,
           leaseToken: storageMutationParentLeaseToken,
         },
-        filesRoot: listing.filesRoot,
         deleteFile: (input) => this.deleteFile(input),
       });
     },
@@ -3749,14 +3383,14 @@ export const createFilesService = ({
       name,
       idempotencyKey,
     }: CreateFolderInput): Promise<FolderMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const normalizedName = normalizeFolderName(name);
       const requestHashPayload = {
         kind: "folder_create",
         parentId: parentId ?? null,
         name: normalizedName,
       };
-      if (!repo && idempotencyKey) {
+      if (idempotencyKey) {
         const prior = await getDb()
           .selectFrom("StorageMutation")
           .selectAll()
@@ -3834,83 +3468,61 @@ export const createFilesService = ({
         trashed: false,
       });
 
-      if (!repo) {
-        await runDurableStorageMutation({
-          kind: "folder_create",
-          ownerUserId: parentFolder.ownerUserId,
-          idempotencyKey,
-          requestHashPayload,
-          resultJson: serializeFolderMutationResult({
-            folder: {
-              ...virtualFolder,
-              storageRevision: 0,
+      await runDurableStorageMutation({
+        kind: "folder_create",
+        ownerUserId: parentFolder.ownerUserId,
+        idempotencyKey,
+        requestHashPayload,
+        resultJson: serializeFolderMutationResult({
+          folder: {
+            ...virtualFolder,
+            storageRevision: 0,
+          },
+        }),
+        metadataOperations: [
+          {
+            action: "create_folder",
+            data: {
+              id: virtualFolder.id,
+              ownerUserId: parentFolder.ownerUserId,
+              parentId: parentFolder.id,
+              name: normalizedName,
             },
-          }),
-          metadataOperations: [
-            {
-              action: "create_folder",
-              data: {
-                id: virtualFolder.id,
-                ownerUserId: parentFolder.ownerUserId,
-                parentId: parentFolder.id,
-                name: normalizedName,
-              },
-            },
-          ],
-          steps: [
-            {
-              action: "mkdir",
-              targetKey: folderStorageKey,
-              expectedNodeType: "directory",
-              treeManifestDigest: EMPTY_TREE_MANIFEST_DIGEST,
-            },
-          ],
-          entities: [
-            {
-              entityType: "folder",
-              entityId: virtualFolder.id,
-              preRevision: -1,
-              postRevision: 0,
-              beforeJson: null,
-              afterJson: toMetadataJson({
-                parentId: parentFolder.id,
-                name: normalizedName,
-              }),
-            },
-          ],
-          folderGuards: [folderGuard(parentFolder)],
-        });
-        const folder = await activeRepo.findFolderById(virtualFolder.id);
-        if (!folder) {
-          throw new Error("Durable folder create committed without metadata.");
-        }
-        const result = { folder };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFolderMutationResult(result),
-        );
-        return result;
+          },
+        ],
+        steps: [
+          {
+            action: "mkdir",
+            targetKey: folderStorageKey,
+            expectedNodeType: "directory",
+            treeManifestDigest: EMPTY_TREE_MANIFEST_DIGEST,
+          },
+        ],
+        entities: [
+          {
+            entityType: "folder",
+            entityId: virtualFolder.id,
+            preRevision: -1,
+            postRevision: 0,
+            beforeJson: null,
+            afterJson: toMetadataJson({
+              parentId: parentFolder.id,
+              name: normalizedName,
+            }),
+          },
+        ],
+        folderGuards: [folderGuard(parentFolder)],
+      });
+      const folder = await activeRepo.findFolderById(virtualFolder.id);
+      if (!folder) {
+        throw new Error("Durable folder create committed without metadata.");
       }
-
-      await createFolderDirectory(folderStorageKey);
-
-      try {
-        const folder = await activeRepo.createFolder({
-          ownerUserId: parentFolder.ownerUserId,
-          parentId: parentFolder.id,
-          name: normalizedName,
-        });
-
-        return {
-          folder,
-        };
-      } catch (error) {
-        if (storageSqlState(error) === "23505") {
-          throw new FilesError("FOLDER_NAME_CONFLICT");
-        }
-        await removeFolderDirectory(folderStorageKey);
-        throw error;
-      }
+      const result = { folder };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFolderMutationResult(result),
+      );
+      return result;
     },
 
     async ensureFolderPaths({
@@ -3919,7 +3531,6 @@ export const createFilesService = ({
       lockedOpen,
       parentId,
       paths,
-      idempotencyKey,
     }: EnsureFolderPathsInput): Promise<EnsureFolderPathsResult> {
       if (paths.length > MAX_FOLDER_UPLOAD_PATHS) {
         throw new FilesError("FOLDER_NAME_INVALID");
@@ -3970,45 +3581,13 @@ export const createFilesService = ({
         loadedParents.add(parentId);
       };
 
-      if (!repo) {
-        return createMissingFolderPaths({
-          targetFolder,
-          requestedPaths,
-          folderByParentAndName,
-          fileKeys,
-          loadChildren,
-        });
-      }
-
-      const resolvedFolders: EnsureFolderPathsResult["folders"] = [];
-      const resolvedByCanonicalPath = new Map<string, FolderSummary>();
-      for (const parsed of requestedPaths) {
-        let folder = resolvedByCanonicalPath.get(parsed.canonicalPath);
-        if (!folder) {
-          folder = await ensureFolderUploadPath({
-            actorRole,
-            actorUserId,
-            lockedOpen,
-            ownerUserId: targetFolder.ownerUserId,
-            targetFolder,
-            parsed,
-            idempotencyKey,
-            activeRepo,
-            folderByParentAndName,
-            fileKeys,
-            loadChildren,
-            createFolder: (input) => this.createFolder(input),
-          });
-          resolvedByCanonicalPath.set(parsed.canonicalPath, folder);
-        }
-
-        resolvedFolders.push({
-          path: parsed.path,
-          folderId: folder.id,
-        });
-      }
-
-      return { folders: resolvedFolders };
+      return createMissingFolderPaths({
+        targetFolder,
+        requestedPaths,
+        folderByParentAndName,
+        fileKeys,
+        loadChildren,
+      });
     },
 
     // Durable rename keeps validation, intent, and replay ordering explicit.
@@ -4023,7 +3602,7 @@ export const createFilesService = ({
       idempotencyKey,
       onStorageMutationPrepared,
     }: RenameFolderInput): Promise<FolderMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const normalizedName = normalizeFolderName(name);
       const requestHashPayload = {
         kind: "folder_rename",
@@ -4058,7 +3637,6 @@ export const createFilesService = ({
         name: normalizedName,
         excludeFolderId: folder.id,
       });
-      const activeRepo = await resolveRepo();
       const descendants = await collectDescendants({
         ownerUserId: folder.ownerUserId,
         folderId: folder.id,
@@ -4086,8 +3664,6 @@ export const createFilesService = ({
         folderMap: currentFolderMap,
         updatedFolders: [nextFolder],
       });
-      const previousFileStates: Array<Pick<StoredFile, "id" | "storageKey">> =
-        [];
       const activeFromStorageKey = buildFolderStorageKey({
         folder,
         folderMap: currentFolderMap,
@@ -4100,225 +3676,89 @@ export const createFilesService = ({
         filesRoot,
         trashed: false,
       });
-      if (!repo) {
-        const activeFiles = descendantFiles.filter(
-          (descendantFile) => descendantFile.deletedAt === null,
-        );
-        const activeFolders = descendants.filter(
-          (descendant) => descendant.deletedAt === null,
-        );
-        const {
-          digest: expectedTreeManifestDigest,
-          checksums: capturedChecksums,
-        } = await captureFolderTreeManifest({
-          rootStorageKey: activeFromStorageKey,
-          folderStorageKeys: activeFolders.map((descendant) =>
-            buildFolderStorageKey({
-              folder: descendant,
-              folderMap: currentFolderMap,
-              filesRoot,
-              trashed: false,
-            }),
-          ),
-          files: activeFiles,
-        });
-        assertStorageKeysFit(
-          activeFolders.map((descendant) =>
-            buildFolderStorageKey({
-              folder: descendant,
+
+      const activeFiles = descendantFiles.filter(
+        (descendantFile) => descendantFile.deletedAt === null,
+      );
+      const activeFolders = descendants.filter(
+        (descendant) => descendant.deletedAt === null,
+      );
+      const {
+        digest: expectedTreeManifestDigest,
+        checksums: capturedChecksums,
+      } = await captureFolderTreeManifest({
+        rootStorageKey: activeFromStorageKey,
+        folderStorageKeys: activeFolders.map((descendant) =>
+          buildFolderStorageKey({
+            folder: descendant,
+            folderMap: currentFolderMap,
+            filesRoot,
+            trashed: false,
+          }),
+        ),
+        files: activeFiles,
+      });
+      assertStorageKeysFit(
+        activeFolders.map((descendant) =>
+          buildFolderStorageKey({
+            folder: descendant,
+            folderMap: nextFolderMap,
+            filesRoot,
+            trashed: false,
+          }),
+        ),
+      );
+      const durableFolder = await durablyUpdateFolderTree({
+        kind: "folder_rename",
+        onPrepared: onStorageMutationPrepared,
+        idempotencyKey,
+        requestHashPayload,
+        resultJson: serializeFolderMutationResult({
+          folder: {
+            ...folder,
+            name: normalizedName,
+            storageRevision: (folder.storageRevision ?? 0) + 1,
+            updatedAt: now(),
+            modifiedAt: now(),
+          },
+        }),
+        rootFolder: folder,
+        fromStorageKey: activeFromStorageKey,
+        toStorageKey: activeToStorageKey,
+        expectedTreeManifestDigest,
+        folderUpdates: [
+          {
+            folder,
+            data: { name: normalizedName },
+          },
+          ...activeFolders.map((descendant) => ({
+            folder: descendant,
+            data: {},
+          })),
+        ],
+        fileUpdates: activeFiles.map((descendantFile) => ({
+          file: descendantFile,
+          data: {
+            ...(!descendantFile.contentChecksum
+              ? {
+                  contentChecksum: capturedChecksums.get(descendantFile.id),
+                }
+              : {}),
+            storageKey: buildFileStorageKey({
+              file: descendantFile,
               folderMap: nextFolderMap,
               filesRoot,
               trashed: false,
             }),
-          ),
-        );
-        const durableFolder = await durablyUpdateFolderTree({
-          kind: "folder_rename",
-          onPrepared: onStorageMutationPrepared,
-          idempotencyKey,
-          requestHashPayload,
-          resultJson: serializeFolderMutationResult({
-            folder: {
-              ...folder,
-              name: normalizedName,
-              storageRevision: (folder.storageRevision ?? 0) + 1,
-              updatedAt: now(),
-              modifiedAt: now(),
-            },
-          }),
-          rootFolder: folder,
-          fromStorageKey: activeFromStorageKey,
-          toStorageKey: activeToStorageKey,
-          expectedTreeManifestDigest,
-          folderUpdates: [
-            {
-              folder,
-              data: { name: normalizedName },
-            },
-            ...activeFolders.map((descendant) => ({
-              folder: descendant,
-              data: {},
-            })),
-          ],
-          fileUpdates: activeFiles.map((descendantFile) => ({
-            file: descendantFile,
-            data: {
-              ...(!descendantFile.contentChecksum
-                ? {
-                    contentChecksum: capturedChecksums.get(descendantFile.id),
-                  }
-                : {}),
-              storageKey: buildFileStorageKey({
-                file: descendantFile,
-                folderMap: nextFolderMap,
-                filesRoot,
-                trashed: false,
-              }),
-            },
-          })),
-        });
-        if (!durableFolder) throw new Error("Durable folder rename failed.");
-        const result = { folder: durableFolder };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFolderMutationResult(result),
-        );
-        return result;
-      }
-      const storageMoves = [
-        {
-          fromPath: getStoragePath(activeFromStorageKey),
-          toPath: getStoragePath(activeToStorageKey),
-        },
-      ];
-      const topLevelTrashedFolders = descendants.filter((item) => {
-        if (!item.deletedAt) {
-          return false;
-        }
-
-        const parent = item.parentId
-          ? currentFolderMap.get(item.parentId)
-          : null;
-
-        return !parent?.deletedAt;
+          },
+        })),
       });
-      const standaloneTrashedFiles = descendantFiles.filter((item) => {
-        if (!item.deletedAt) {
-          return false;
-        }
-
-        const parent = item.folderId
-          ? currentFolderMap.get(item.folderId)
-          : null;
-
-        return !parent?.deletedAt;
-      });
-
-      for (const trashedFolder of topLevelTrashedFolders) {
-        const trashFromStorageKey = buildFolderStorageKey({
-          folder: trashedFolder,
-          folderMap: currentFolderMap,
-          filesRoot,
-          trashed: true,
-        });
-        const trashToStorageKey = buildFolderStorageKey({
-          folder: trashedFolder,
-          folderMap: nextFolderMap,
-          filesRoot,
-          trashed: true,
-        });
-
-        storageMoves.push({
-          fromPath: getStoragePath(trashFromStorageKey),
-          toPath: getStoragePath(trashToStorageKey),
-        });
-      }
-
-      for (const trashedFile of standaloneTrashedFiles) {
-        const trashToStorageKey = buildFileStorageKey({
-          file: trashedFile,
-          folderMap: nextFolderMap,
-          filesRoot,
-          trashed: true,
-        });
-
-        storageMoves.push({
-          fromPath: getStoragePath(trashedFile.storageKey),
-          toPath: getStoragePath(trashToStorageKey),
-        });
-      }
-
-      return moveStorageEntriesWithLock({
-        entries: storageMoves,
-        lockKeys: storageMoves.flatMap(({ fromPath, toPath }) => [
-          getEntryMutationLockKey(fromPath),
-          getDirectoryMutationLockKey(fromPath),
-          getDirectoryMutationLockKey(toPath),
-        ]),
-        // Builds the metadata for one folder change in one transaction.
-        // fallow-ignore-next-line complexity
-        applyMetadataUpdate: async () => {
-          let folderUpdated = false;
-
-          try {
-            const updatedFolder = await activeRepo.updateFolder({
-              id: folder.id,
-              name: normalizedName,
-            });
-            folderUpdated = true;
-
-            for (const descendantFile of descendantFiles) {
-              const nextStorageKey = buildFileStorageKey({
-                file: descendantFile,
-                folderMap: nextFolderMap,
-                filesRoot,
-                trashed: descendantFile.deletedAt !== null,
-              });
-
-              if (nextStorageKey === descendantFile.storageKey) {
-                continue;
-              }
-
-              previousFileStates.push({
-                id: descendantFile.id,
-                storageKey: descendantFile.storageKey,
-              });
-              await activeRepo.updateFile({
-                id: descendantFile.id,
-                storageKey: nextStorageKey,
-              });
-            }
-
-            return {
-              folder: updatedFolder,
-            };
-          } catch (error) {
-            for (const previousFileState of [...previousFileStates].reverse()) {
-              try {
-                await activeRepo.updateFile({
-                  id: previousFileState.id,
-                  storageKey: previousFileState.storageKey,
-                });
-              } catch {
-                // Preserve the original metadata error.
-              }
-            }
-
-            if (folderUpdated) {
-              try {
-                await activeRepo.updateFolder({
-                  id: folder.id,
-                  name: folder.name,
-                });
-              } catch {
-                // Preserve the original metadata error.
-              }
-            }
-
-            throw error;
-          }
-        },
-      });
+      const result = { folder: durableFolder };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFolderMutationResult(result),
+      );
+      return result;
     },
 
     // Tree CAS and path movement are one ordered recovery protocol.
@@ -4334,7 +3774,7 @@ export const createFilesService = ({
       storageMutationParentId,
       onStorageMutationPrepared,
     }: MoveFolderInput): Promise<FolderMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const requestHashPayload = storageMutationParentId
         ? buildStorageMutationChildRequestHashPayload({
             operation: "batch_move",
@@ -4402,7 +3842,6 @@ export const createFilesService = ({
         name: folder.name,
         excludeFolderId: folder.id,
       });
-      const activeRepo = await resolveRepo();
       const filesRoot = await ensureFilesRoot(folder.ownerUserId);
       const folderIds = new Set([
         folder.id,
@@ -4426,8 +3865,6 @@ export const createFilesService = ({
         folderMap: currentFolderMap,
         updatedFolders: [nextFolder],
       });
-      const previousFileStates: Array<Pick<StoredFile, "id" | "storageKey">> =
-        [];
       const fromStorageKey = buildFolderStorageKey({
         folder,
         folderMap: currentFolderMap,
@@ -4441,147 +3878,89 @@ export const createFilesService = ({
         trashed: false,
       });
 
-      if (!repo) {
-        const activeFiles = descendantFiles.filter(
-          (descendantFile) => descendantFile.deletedAt === null,
-        );
-        const {
-          digest: expectedTreeManifestDigest,
-          checksums: capturedChecksums,
-        } = await captureFolderTreeManifest({
-          rootStorageKey: fromStorageKey,
-          folderStorageKeys: descendants.map((descendant) =>
+      const activeFiles = descendantFiles.filter(
+        (descendantFile) => descendantFile.deletedAt === null,
+      );
+      const {
+        digest: expectedTreeManifestDigest,
+        checksums: capturedChecksums,
+      } = await captureFolderTreeManifest({
+        rootStorageKey: fromStorageKey,
+        folderStorageKeys: descendants.map((descendant) =>
+          buildFolderStorageKey({
+            folder: descendant,
+            folderMap: currentFolderMap,
+            filesRoot,
+            trashed: false,
+          }),
+        ),
+        files: activeFiles,
+      });
+      assertStorageKeysFit(
+        descendants
+          .filter((descendant) => descendant.deletedAt === null)
+          .map((descendant) =>
             buildFolderStorageKey({
               folder: descendant,
-              folderMap: currentFolderMap,
+              folderMap: nextFolderMap,
               filesRoot,
               trashed: false,
             }),
           ),
-          files: activeFiles,
-        });
-        assertStorageKeysFit(
-          descendants
-            .filter((descendant) => descendant.deletedAt === null)
-            .map((descendant) =>
-              buildFolderStorageKey({
-                folder: descendant,
-                folderMap: nextFolderMap,
-                filesRoot,
-                trashed: false,
-              }),
-            ),
-        );
-        const durableFolder = await durablyUpdateFolderTree({
-          kind: "folder_move",
-          onPrepared: onStorageMutationPrepared,
-          idempotencyKey,
-          parentId: storageMutationParentId,
-          requestHashPayload,
-          resultJson: serializeFolderMutationResult({
-            folder: {
-              ...folder,
-              parentId: destinationFolder.id,
-              storageRevision: (folder.storageRevision ?? 0) + 1,
-              updatedAt: now(),
-              modifiedAt: now(),
-            },
-          }),
-          rootFolder: folder,
-          guardEntities: [folderGuardEntity(destinationFolder)],
-          fromStorageKey,
-          toStorageKey,
-          expectedTreeManifestDigest,
-          folderUpdates: [
-            {
-              folder,
-              data: { parentId: destinationFolder.id },
-            },
-            ...descendants.map((descendant) => ({
-              folder: descendant,
-              data: {},
-            })),
-          ],
-          fileUpdates: activeFiles.map((descendantFile) => ({
-            file: descendantFile,
-            data: {
-              ...(!descendantFile.contentChecksum
-                ? {
-                    contentChecksum: capturedChecksums.get(descendantFile.id),
-                  }
-                : {}),
-              storageKey: buildFileStorageKey({
-                file: descendantFile,
-                folderMap: nextFolderMap,
-                filesRoot,
-                trashed: false,
-              }),
-            },
-          })),
-        });
-        if (!durableFolder) throw new Error("Durable folder move failed.");
-        const result = { folder: durableFolder };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFolderMutationResult(result),
-        );
-        return result;
-      }
-
-      await moveStorageEntry({
+      );
+      const durableFolder = await durablyUpdateFolderTree({
+        kind: "folder_move",
+        onPrepared: onStorageMutationPrepared,
+        idempotencyKey,
+        parentId: storageMutationParentId,
+        requestHashPayload,
+        resultJson: serializeFolderMutationResult({
+          folder: {
+            ...folder,
+            parentId: destinationFolder.id,
+            storageRevision: (folder.storageRevision ?? 0) + 1,
+            updatedAt: now(),
+            modifiedAt: now(),
+          },
+        }),
+        rootFolder: folder,
+        guardEntities: [folderGuardEntity(destinationFolder)],
         fromStorageKey,
         toStorageKey,
+        expectedTreeManifestDigest,
+        folderUpdates: [
+          {
+            folder,
+            data: { parentId: destinationFolder.id },
+          },
+          ...descendants.map((descendant) => ({
+            folder: descendant,
+            data: {},
+          })),
+        ],
+        fileUpdates: activeFiles.map((descendantFile) => ({
+          file: descendantFile,
+          data: {
+            ...(!descendantFile.contentChecksum
+              ? {
+                  contentChecksum: capturedChecksums.get(descendantFile.id),
+                }
+              : {}),
+            storageKey: buildFileStorageKey({
+              file: descendantFile,
+              folderMap: nextFolderMap,
+              filesRoot,
+              trashed: false,
+            }),
+          },
+        })),
       });
-
-      try {
-        const updatedFolder = await activeRepo.updateFolder({
-          id: folder.id,
-          parentId: destinationFolder.id,
-        });
-
-        for (const descendantFile of descendantFiles) {
-          const nextStorageKey = buildFileStorageKey({
-            file: descendantFile,
-            folderMap: nextFolderMap,
-            filesRoot,
-            trashed: false,
-          });
-
-          if (nextStorageKey === descendantFile.storageKey) {
-            continue;
-          }
-
-          previousFileStates.push({
-            id: descendantFile.id,
-            storageKey: descendantFile.storageKey,
-          });
-          await activeRepo.updateFile({
-            id: descendantFile.id,
-            storageKey: nextStorageKey,
-          });
-        }
-
-        return {
-          folder: updatedFolder,
-        };
-      } catch (error) {
-        for (const previousFileState of previousFileStates.reverse()) {
-          await activeRepo.updateFile({
-            id: previousFileState.id,
-            storageKey: previousFileState.storageKey,
-          });
-        }
-
-        await activeRepo.updateFolder({
-          id: folder.id,
-          parentId: folder.parentId,
-        });
-        await moveStorageEntry({
-          fromStorageKey: toStorageKey,
-          toStorageKey: fromStorageKey,
-        });
-        throw error;
-      }
+      const result = { folder: durableFolder };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFolderMutationResult(result),
+      );
+      return result;
     },
 
     // Trash membership capture and tree movement are one recovery protocol.
@@ -4595,7 +3974,7 @@ export const createFilesService = ({
       idempotencyKey,
       onStorageMutationPrepared,
     }: FolderLookupInput): Promise<FolderMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const requestHashPayload = { kind: "folder_trash", folderId };
       const replay = await findDirectMutationReplay({
         actorRole,
@@ -4622,7 +4001,7 @@ export const createFilesService = ({
       const descendants = await collectDescendants({
         ownerUserId: folder.ownerUserId,
         folderId: folder.id,
-        includeDeleted: repo ? true : false,
+        includeDeleted: false,
       });
       const folderIds = new Set([
         folder.id,
@@ -4631,18 +4010,14 @@ export const createFilesService = ({
       const descendantFiles = await collectFilesInFolders({
         ownerUserId: folder.ownerUserId,
         folderIds,
-        includeDeleted: repo ? true : false,
+        includeDeleted: false,
       });
-      const activeRepo = await resolveRepo();
       const filesRoot = await ensureFilesRoot(folder.ownerUserId);
       const folderMap = await readFolderMap(
         folder.ownerUserId,
         [folder.id],
         descendants,
       );
-      const previousFileStates: Array<
-        Pick<StoredFile, "id" | "storageKey" | "deletedAt">
-      > = [];
       const fromStorageKey = buildFolderStorageKey({
         folder,
         folderMap,
@@ -4652,153 +4027,83 @@ export const createFilesService = ({
       const trashEntryId = idempotencyKey
         ? deterministicUuid(`folder-trash:${folder.id}:${idempotencyKey}`)
         : randomUUID();
-      const toStorageKey = repo
-        ? buildFolderStorageKey({
-            folder,
-            folderMap,
-            filesRoot,
-            trashed: true,
-          })
-        : buildIsolatedTrashStorageKey({
-            ownerStorageId: folder.ownerStorageId,
-            kind: "folder",
-            name: folder.name,
-            deletedAt,
-            trashEntryId,
-          });
-
-      if (!repo) {
-        const memberFolders = [folder, ...descendants];
-        const { digest: treeManifestDigest, checksums: capturedChecksums } =
-          await captureFolderTreeManifest({
-            rootStorageKey: fromStorageKey,
-            folderStorageKeys: descendants.map((member) =>
-              buildFolderStorageKey({
-                folder: member,
-                folderMap,
-                filesRoot,
-                trashed: false,
-              }),
-            ),
-            files: descendantFiles,
-          });
-        const durableFolder = await durablyUpdateFolderTree({
-          kind: "folder_trash",
-          onPrepared: onStorageMutationPrepared,
-          idempotencyKey,
-          requestHashPayload,
-          resultJson: serializeFolderMutationResult({
-            folder: {
-              ...folder,
-              deletedAt,
-              trashEntryId,
-              storageRevision: (folder.storageRevision ?? 0) + 1,
-            },
-          }),
-          rootFolder: folder,
-          fromStorageKey,
-          toStorageKey,
-          folderUpdates: memberFolders.map((member) => ({
-            folder: member,
-            data: {
-              deletedAt: deletedAt.toISOString(),
-              trashEntryId,
-            },
-          })),
-          fileUpdates: descendantFiles.map((descendantFile) => ({
-            file: descendantFile,
-            data: {
-              ...(!descendantFile.contentChecksum
-                ? {
-                    contentChecksum: capturedChecksums.get(descendantFile.id),
-                  }
-                : {}),
-              deletedAt: deletedAt.toISOString(),
-              trashEntryId,
-              storageKey: path.posix.join(
-                toStorageKey,
-                relativeStorageKeyWithin(
-                  fromStorageKey,
-                  descendantFile.storageKey,
-                ),
-              ),
-            },
-          })),
-          trashEntry: {
-            id: trashEntryId,
-            deletedAt,
-            storageRootKey: toStorageKey,
-            treeManifestDigest,
-          },
-        });
-        if (!durableFolder) throw new Error("Durable folder trash failed.");
-        const result = { folder: durableFolder };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFolderMutationResult(result),
-        );
-        return result;
-      }
-
-      await moveStorageEntry({
-        fromStorageKey,
-        toStorageKey,
+      const toStorageKey = buildIsolatedTrashStorageKey({
+        ownerStorageId: folder.ownerStorageId,
+        kind: "folder",
+        name: folder.name,
+        deletedAt,
+        trashEntryId,
       });
 
-      try {
-        await activeRepo.updateFolders({
-          ids: Array.from(folderIds),
-          deletedAt,
-        });
-
-        for (const descendantFile of descendantFiles) {
-          const trashedStorageKey = buildFileStorageKey({
-            file: descendantFile,
-            folderMap,
-            filesRoot,
-            trashed: true,
-          });
-          previousFileStates.push({
-            id: descendantFile.id,
-            storageKey: descendantFile.storageKey,
-            deletedAt: descendantFile.deletedAt,
-          });
-          await activeRepo.updateFile({
-            id: descendantFile.id,
-            deletedAt,
-            storageKey: trashedStorageKey,
-          });
-        }
-
-        return {
-          folder: assertFolderAccess(
-            {
-              actorRole,
-              actorUserId,
-              lockedOpen,
-            },
-            await activeRepo.findFolderById(folder.id),
+      const memberFolders = [folder, ...descendants];
+      const { digest: treeManifestDigest, checksums: capturedChecksums } =
+        await captureFolderTreeManifest({
+          rootStorageKey: fromStorageKey,
+          folderStorageKeys: descendants.map((member) =>
+            buildFolderStorageKey({
+              folder: member,
+              folderMap,
+              filesRoot,
+              trashed: false,
+            }),
           ),
-        };
-      } catch (error) {
-        for (const previousFileState of previousFileStates.reverse()) {
-          await activeRepo.updateFile({
-            id: previousFileState.id,
-            deletedAt: previousFileState.deletedAt,
-            storageKey: previousFileState.storageKey,
-          });
-        }
-
-        await activeRepo.updateFolders({
-          ids: Array.from(folderIds),
-          deletedAt: null,
+          files: descendantFiles,
         });
-        await moveStorageEntry({
-          fromStorageKey: toStorageKey,
-          toStorageKey: fromStorageKey,
-        });
-        throw error;
-      }
+      const durableFolder = await durablyUpdateFolderTree({
+        kind: "folder_trash",
+        onPrepared: onStorageMutationPrepared,
+        idempotencyKey,
+        requestHashPayload,
+        resultJson: serializeFolderMutationResult({
+          folder: {
+            ...folder,
+            deletedAt,
+            trashEntryId,
+            storageRevision: (folder.storageRevision ?? 0) + 1,
+          },
+        }),
+        rootFolder: folder,
+        fromStorageKey,
+        toStorageKey,
+        folderUpdates: memberFolders.map((member) => ({
+          folder: member,
+          data: {
+            deletedAt: deletedAt.toISOString(),
+            trashEntryId,
+          },
+        })),
+        fileUpdates: descendantFiles.map((descendantFile) => ({
+          file: descendantFile,
+          data: {
+            ...(!descendantFile.contentChecksum
+              ? {
+                  contentChecksum: capturedChecksums.get(descendantFile.id),
+                }
+              : {}),
+            deletedAt: deletedAt.toISOString(),
+            trashEntryId,
+            storageKey: path.posix.join(
+              toStorageKey,
+              relativeStorageKeyWithin(
+                fromStorageKey,
+                descendantFile.storageKey,
+              ),
+            ),
+          },
+        })),
+        trashEntry: {
+          id: trashEntryId,
+          deletedAt,
+          storageRootKey: toStorageKey,
+          treeManifestDigest,
+        },
+      });
+      const result = { folder: durableFolder };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFolderMutationResult(result),
+      );
+      return result;
     },
 
     // Restore membership validation and tree movement are one recovery protocol.
@@ -4811,7 +4116,7 @@ export const createFilesService = ({
       idempotencyKey,
       onStorageMutationPrepared,
     }: FolderLookupInput): Promise<FolderMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const requestHashPayload = { kind: "folder_restore", folderId };
       const replay = await findDirectMutationReplay({
         actorRole,
@@ -4843,13 +4148,11 @@ export const createFilesService = ({
         ownerUserId: folder.ownerUserId,
         folderId: folder.id,
       });
-      const memberDescendants = repo
-        ? descendants
-        : descendants.filter(
-            (descendant) =>
-              descendant.trashEntryId !== undefined &&
-              descendant.trashEntryId === folder.trashEntryId,
-          );
+      const memberDescendants = descendants.filter(
+        (descendant) =>
+          descendant.trashEntryId !== undefined &&
+          descendant.trashEntryId === folder.trashEntryId,
+      );
       const folderIds = new Set([
         folder.id,
         ...memberDescendants.map((descendant) => descendant.id),
@@ -4858,14 +4161,11 @@ export const createFilesService = ({
         ownerUserId: folder.ownerUserId,
         folderIds,
       });
-      const descendantFiles = repo
-        ? collectedFiles
-        : collectedFiles.filter(
-            (file) =>
-              file.trashEntryId !== undefined &&
-              file.trashEntryId === folder.trashEntryId,
-          );
-      const activeRepo = await resolveRepo();
+      const descendantFiles = collectedFiles.filter(
+        (file) =>
+          file.trashEntryId !== undefined &&
+          file.trashEntryId === folder.trashEntryId,
+      );
       const currentFolderMap = await readFolderMap(
         folder.ownerUserId,
         [folder.id, restoreLocation.folderId],
@@ -4880,31 +4180,17 @@ export const createFilesService = ({
         folderMap: currentFolderMap,
         updatedFolders: [nextFolder],
       });
-      const previousFileStates: Array<
-        Pick<StoredFile, "id" | "storageKey" | "deletedAt">
-      > = [];
-      const isolatedTrashEntry =
-        !repo && folder.trashEntryId
-          ? await getDb()
-              .selectFrom("TrashEntry")
-              .select(["storageRootKey", "treeManifestDigest", "layoutVersion"])
-              .where("id", "=", folder.trashEntryId)
-              .executeTakeFirst()
-          : null;
-      if (
-        !repo &&
-        (!isolatedTrashEntry || !isolatedTrashEntry.storageRootKey)
-      ) {
+      const isolatedTrashEntry = folder.trashEntryId
+        ? await getDb()
+            .selectFrom("TrashEntry")
+            .select(["storageRootKey", "treeManifestDigest", "layoutVersion"])
+            .where("id", "=", folder.trashEntryId)
+            .executeTakeFirst()
+        : null;
+      if (!isolatedTrashEntry?.storageRootKey) {
         throw new Error("Folder trash identity requires recovery.");
       }
-      const fromStorageKey =
-        isolatedTrashEntry?.storageRootKey ??
-        buildFolderStorageKey({
-          folder,
-          folderMap: currentFolderMap,
-          filesRoot,
-          trashed: true,
-        });
+      const fromStorageKey = isolatedTrashEntry.storageRootKey;
       const toStorageKey = buildFolderStorageKey({
         folder: nextFolder,
         folderMap: nextFolderMap,
@@ -4912,187 +4198,115 @@ export const createFilesService = ({
         trashed: false,
       });
 
-      if (!repo) {
-        const memberFolders = [folder, ...memberDescendants];
-        assertStorageKeysFit(
-          memberDescendants.map((member) =>
-            buildFolderStorageKey({
-              folder: member,
-              folderMap: nextFolderMap,
-              filesRoot,
-              trashed: false,
-            }),
-          ),
-        );
-        const folderUpdates = memberFolders.map((member) => ({
-          folder: member,
-          data: {
-            ...(member.id === folder.id
-              ? { parentId: restoreLocation.folderId }
-              : {}),
-            deletedAt: null,
-            trashEntryId: null,
-          },
-        }));
-        const fileUpdates: Array<{
-          file: StoredFile;
-          data: Record<string, unknown>;
-        }> = descendantFiles.map((descendantFile) => ({
-          file: descendantFile,
-          data: {
-            deletedAt: null,
-            trashEntryId: null,
-            storageKey: buildFileStorageKey({
-              file: descendantFile,
-              folderMap: nextFolderMap,
-              filesRoot,
-              trashed: false,
-            }),
-          },
-        }));
-        let legacySteps: StorageMutationStepInput[] | undefined;
-        if (isolatedTrashEntry?.layoutVersion === "legacy") {
-          const directorySteps: StorageMutationStepInput[] = memberFolders.map(
-            (member) => ({
-              action: "mkdir",
-              targetKey: buildFolderStorageKey({
-                folder: member.id === folder.id ? nextFolder : member,
-                folderMap: nextFolderMap,
-                filesRoot,
-                trashed: false,
-              }),
-              expectedNodeType: "directory",
-              treeManifestDigest: EMPTY_TREE_MANIFEST_DIGEST,
-            }),
-          );
-          const fileSteps: StorageMutationStepInput[] = [];
-          for (const update of fileUpdates) {
-            const expectedChecksum =
-              update.file.contentChecksum ??
-              (await fingerprintFileIfDeterminable(update.file.storageKey));
-            if (!update.file.contentChecksum && expectedChecksum) {
-              update.data.contentChecksum = expectedChecksum;
-            }
-            fileSteps.push({
-              action: "rename",
-              sourceKey: update.file.storageKey,
-              targetKey: String(update.data.storageKey),
-              expectedNodeType: "file",
-              expectedSizeBytes: BigInt(update.file.sizeBytes),
-              expectedChecksum,
-            });
-          }
-          legacySteps = [...directorySteps, ...fileSteps];
-        }
-        const durableFolder = await durablyUpdateFolderTree({
-          kind: "folder_restore",
-          onPrepared: onStorageMutationPrepared,
-          idempotencyKey,
-          requestHashPayload,
-          resultJson: serializeFolderMutationResult({
-            folder: {
-              ...folder,
-              parentId: restoreLocation.folderId,
-              deletedAt: null,
-              trashEntryId: null,
-              storageRevision: (folder.storageRevision ?? 0) + 1,
-            },
-            restoredTo: restoreLocation,
-          }),
-          rootFolder: folder,
-          fromStorageKey,
-          toStorageKey,
-          folderUpdates,
-          fileUpdates,
-          deleteTrashEntryId: folder.trashEntryId,
-          guardEntities: restoreGuard(restoreLocation, currentFolderMap),
-          expectedTreeManifestDigest:
-            isolatedTrashEntry?.layoutVersion === "isolated"
-              ? (isolatedTrashEntry.treeManifestDigest ??
-                "missing-captured-tree-manifest")
-              : null,
-          stepsOverride: legacySteps,
-        });
-        if (!durableFolder) throw new Error("Durable folder restore failed.");
-        const result = {
-          folder: durableFolder,
-          restoredTo: restoreLocation,
-        };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFolderMutationResult(result),
-        );
-        return result;
-      }
-
-      await moveStorageEntry({
-        fromStorageKey,
-        toStorageKey,
-      });
-
-      try {
-        await activeRepo.updateFolders({
-          ids: memberDescendants.map((descendant) => descendant.id),
-          deletedAt: null,
-        });
-
-        const restoredFolder = await activeRepo.updateFolder({
-          id: folder.id,
-          parentId: restoreLocation.folderId,
-          deletedAt: null,
-        });
-
-        for (const descendantFile of descendantFiles) {
-          const restoredStorageKey = buildFileStorageKey({
-            file: {
-              ownerStorageId: descendantFile.ownerStorageId,
-              folderId: descendantFile.folderId,
-              name: descendantFile.name,
-            },
+      const memberFolders = [folder, ...memberDescendants];
+      assertStorageKeysFit(
+        memberDescendants.map((member) =>
+          buildFolderStorageKey({
+            folder: member,
             folderMap: nextFolderMap,
             filesRoot,
             trashed: false,
-          });
-          previousFileStates.push({
-            id: descendantFile.id,
-            storageKey: descendantFile.storageKey,
-            deletedAt: descendantFile.deletedAt,
-          });
-          await activeRepo.updateFile({
-            id: descendantFile.id,
-            deletedAt: null,
-            storageKey: restoredStorageKey,
+          }),
+        ),
+      );
+      const folderUpdates = memberFolders.map((member) => ({
+        folder: member,
+        data: {
+          ...(member.id === folder.id
+            ? { parentId: restoreLocation.folderId }
+            : {}),
+          deletedAt: null,
+          trashEntryId: null,
+        },
+      }));
+      const fileUpdates: Array<{
+        file: StoredFile;
+        data: Record<string, unknown>;
+      }> = descendantFiles.map((descendantFile) => ({
+        file: descendantFile,
+        data: {
+          deletedAt: null,
+          trashEntryId: null,
+          storageKey: buildFileStorageKey({
+            file: descendantFile,
+            folderMap: nextFolderMap,
+            filesRoot,
+            trashed: false,
+          }),
+        },
+      }));
+      let legacySteps: StorageMutationStepInput[] | undefined;
+      if (isolatedTrashEntry.layoutVersion === "legacy") {
+        const directorySteps: StorageMutationStepInput[] = memberFolders.map(
+          (member) => ({
+            action: "mkdir",
+            targetKey: buildFolderStorageKey({
+              folder: member.id === folder.id ? nextFolder : member,
+              folderMap: nextFolderMap,
+              filesRoot,
+              trashed: false,
+            }),
+            expectedNodeType: "directory",
+            treeManifestDigest: EMPTY_TREE_MANIFEST_DIGEST,
+          }),
+        );
+        const fileSteps: StorageMutationStepInput[] = [];
+        for (const update of fileUpdates) {
+          const expectedChecksum =
+            update.file.contentChecksum ??
+            (await fingerprintFileIfDeterminable(update.file.storageKey));
+          if (!update.file.contentChecksum && expectedChecksum) {
+            update.data.contentChecksum = expectedChecksum;
+          }
+          fileSteps.push({
+            action: "rename",
+            sourceKey: update.file.storageKey,
+            targetKey: String(update.data.storageKey),
+            expectedNodeType: "file",
+            expectedSizeBytes: BigInt(update.file.sizeBytes),
+            expectedChecksum,
           });
         }
-
-        return {
-          folder: restoredFolder,
-          restoredTo: restoreLocation,
-        };
-      } catch (error) {
-        for (const previousFileState of previousFileStates.reverse()) {
-          await activeRepo.updateFile({
-            id: previousFileState.id,
-            deletedAt: previousFileState.deletedAt,
-            storageKey: previousFileState.storageKey,
-          });
-        }
-
-        await activeRepo.updateFolders({
-          ids: memberDescendants.map((descendant) => descendant.id),
-          deletedAt: folder.deletedAt,
-        });
-        await activeRepo.updateFolder({
-          id: folder.id,
-          parentId: folder.parentId,
-          deletedAt: folder.deletedAt,
-        });
-        await moveStorageEntry({
-          fromStorageKey: toStorageKey,
-          toStorageKey: fromStorageKey,
-        });
-        throw error;
+        legacySteps = [...directorySteps, ...fileSteps];
       }
+      const durableFolder = await durablyUpdateFolderTree({
+        kind: "folder_restore",
+        onPrepared: onStorageMutationPrepared,
+        idempotencyKey,
+        requestHashPayload,
+        resultJson: serializeFolderMutationResult({
+          folder: {
+            ...folder,
+            parentId: restoreLocation.folderId,
+            deletedAt: null,
+            trashEntryId: null,
+            storageRevision: (folder.storageRevision ?? 0) + 1,
+          },
+          restoredTo: restoreLocation,
+        }),
+        rootFolder: folder,
+        fromStorageKey,
+        toStorageKey,
+        folderUpdates,
+        fileUpdates,
+        deleteTrashEntryId: folder.trashEntryId,
+        guardEntities: restoreGuard(restoreLocation, currentFolderMap),
+        expectedTreeManifestDigest:
+          isolatedTrashEntry.layoutVersion === "isolated"
+            ? (isolatedTrashEntry.treeManifestDigest ??
+              "missing-captured-tree-manifest")
+            : null,
+        stepsOverride: legacySteps,
+      });
+      const result = {
+        folder: durableFolder,
+        restoredTo: restoreLocation,
+      };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFolderMutationResult(result),
+      );
+      return result;
     },
 
     async renameFile({
@@ -5105,7 +4319,7 @@ export const createFilesService = ({
       storageMutationParentId,
       name,
     }: RenameFileInput): Promise<FileMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const normalizedName = normalizeFileName(name);
       const requestHashPayload = {
         kind: "file_rename",
@@ -5139,7 +4353,6 @@ export const createFilesService = ({
         name: normalizedName,
         excludeFileId: file.id,
       });
-      const activeRepo = await resolveRepo();
       const folderMap = await readFolderMap(file.ownerUserId, [parentId]);
       const nextFile = {
         ...file,
@@ -5170,41 +4383,14 @@ export const createFilesService = ({
           storageKey: nextStorageKey,
         },
       });
-      if (durableRename) {
-        const result = { file: toFileSummary(durableRename) };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFileMutationResult(result),
-        );
-        return result;
-      }
-
-      await moveStorageEntry({
-        fromStorageKey: file.storageKey,
-        toStorageKey: nextStorageKey,
-      });
-
-      try {
-        const updated = await activeRepo.updateFile({
-          id: file.id,
-          name: normalizedName,
-          storageKey: nextStorageKey,
-        });
-
-        return {
-          file: toFileSummary(updated),
-        };
-      } catch (error) {
-        await moveStorageEntry({
-          fromStorageKey: nextStorageKey,
-          toStorageKey: file.storageKey,
-        });
-        throw error;
-      }
+      const result = { file: toFileSummary(durableRename) };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFileMutationResult(result),
+      );
+      return result;
     },
 
-    // File CAS, path movement, and replay handling must remain visibly ordered.
-    // fallow-ignore-next-line complexity
     async moveFile({
       actorRole,
       actorUserId,
@@ -5215,7 +4401,7 @@ export const createFilesService = ({
       idempotencyKey,
       storageMutationParentId,
     }: MoveFileInput): Promise<FileMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const requestHashPayload = storageMutationParentId
         ? buildStorageMutationChildRequestHashPayload({
             operation: "batch_move",
@@ -5265,7 +4451,6 @@ export const createFilesService = ({
         name: file.name,
         excludeFileId: file.id,
       });
-      const activeRepo = await resolveRepo();
       const filesRoot = await ensureFilesRoot(file.ownerUserId);
       const folderMap = await readFolderMap(file.ownerUserId, [
         destinationFolder.id,
@@ -5299,41 +4484,14 @@ export const createFilesService = ({
           storageKey: nextStorageKey,
         },
       });
-      if (durableMove) {
-        const result = { file: toFileSummary(durableMove) };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFileMutationResult(result),
-        );
-        return result;
-      }
-
-      await moveStorageEntry({
-        fromStorageKey: file.storageKey,
-        toStorageKey: nextStorageKey,
-      });
-
-      try {
-        const updated = await activeRepo.updateFile({
-          id: file.id,
-          folderId: destinationFolder.id,
-          storageKey: nextStorageKey,
-        });
-
-        return {
-          file: toFileSummary(updated),
-        };
-      } catch (error) {
-        await moveStorageEntry({
-          fromStorageKey: nextStorageKey,
-          toStorageKey: file.storageKey,
-        });
-        throw error;
-      }
+      const result = { file: toFileSummary(durableMove) };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFileMutationResult(result),
+      );
+      return result;
     },
 
-    // Replay, journal, and legacy paths of one trash action.
-    // fallow-ignore-next-line complexity
     async trashFile({
       actorRole,
       actorUserId,
@@ -5342,7 +4500,7 @@ export const createFilesService = ({
       fileId,
       idempotencyKey,
     }: FileLookupInput): Promise<FileMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const requestHashPayload = { kind: "file_trash", fileId };
       const replay = await findDirectMutationReplay({
         actorRole,
@@ -5362,27 +4520,17 @@ export const createFilesService = ({
         fileId,
       });
       assertRevision(file, ifRevision);
-      const activeRepo = await resolveRepo();
-      const filesRoot = await ensureFilesRoot(file.ownerUserId);
-      const folderMap = await readFolderMap(file.ownerUserId, [file.folderId]);
       const deletedAt = now();
       const trashEntryId = idempotencyKey
         ? deterministicUuid(`file-trash:${file.id}:${idempotencyKey}`)
         : randomUUID();
-      const trashedStorageKey = repo
-        ? buildFileStorageKey({
-            file,
-            folderMap,
-            filesRoot,
-            trashed: true,
-          })
-        : buildIsolatedTrashStorageKey({
-            ownerStorageId: file.ownerStorageId,
-            kind: "file",
-            name: file.name,
-            deletedAt,
-            trashEntryId,
-          });
+      const trashedStorageKey = buildIsolatedTrashStorageKey({
+        ownerStorageId: file.ownerStorageId,
+        kind: "file",
+        name: file.name,
+        deletedAt,
+        trashEntryId,
+      });
 
       const durableTrash = await durablyUpdateFile({
         kind: "file_trash",
@@ -5407,37 +4555,12 @@ export const createFilesService = ({
           storageRootKey: trashedStorageKey,
         },
       });
-      if (durableTrash) {
-        const result = { file: toFileSummary(durableTrash) };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFileMutationResult(result),
-        );
-        return result;
-      }
-
-      await moveStorageEntry({
-        fromStorageKey: file.storageKey,
-        toStorageKey: trashedStorageKey,
-      });
-
-      try {
-        const updated = await activeRepo.updateFile({
-          id: file.id,
-          deletedAt,
-          storageKey: trashedStorageKey,
-        });
-
-        return {
-          file: toFileSummary(updated),
-        };
-      } catch (error) {
-        await moveStorageEntry({
-          fromStorageKey: trashedStorageKey,
-          toStorageKey: file.storageKey,
-        });
-        throw error;
-      }
+      const result = { file: toFileSummary(durableTrash) };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFileMutationResult(result),
+      );
+      return result;
     },
 
     /**
@@ -5459,7 +4582,6 @@ export const createFilesService = ({
       conflictCopyId: string;
       ifRevision: number;
     }): Promise<FileMutationResult> {
-      if (repo) throw new Error("Keep mine needs the storage journal.");
       await assertStorageProtocolReady();
       const requestHashPayload = {
         kind: "file_keep_mine",
@@ -5732,7 +4854,6 @@ export const createFilesService = ({
       versionId: string;
       ifRevision?: number;
     }): Promise<FileMutationResult> {
-      if (repo) throw new Error("Version restore needs the storage journal.");
       await assertStorageProtocolReady();
       const requestHashPayload = {
         kind: "file_version_restore",
@@ -5885,7 +5006,6 @@ export const createFilesService = ({
       versionId,
       idempotencyKey,
     }: FileLookupInput & { versionId: string }) {
-      if (repo) throw new Error("Version delete needs the storage journal.");
       await assertStorageProtocolReady();
       const requestHashPayload = { kind: "version_purge", fileId, versionId };
       const replay = await findDirectMutationReplay({
@@ -5976,7 +5096,6 @@ export const createFilesService = ({
      * page. Versions of Locked files stay unless Locked is open here.
      */
     async deleteAllFileVersions({ actorUserId, lockedOpen }: FilesActor) {
-      if (repo) throw new Error("Version delete needs the storage journal.");
       await assertStorageProtocolReady();
       let versions = getDb()
         .selectFrom("FileVersion as version")
@@ -6027,7 +5146,7 @@ export const createFilesService = ({
       fileId,
       idempotencyKey,
     }: FileLookupInput): Promise<FileMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const requestHashPayload = { kind: "file_restore", fileId };
       const replay = await findDirectMutationReplay({
         actorRole,
@@ -6072,7 +5191,6 @@ export const createFilesService = ({
         name: file.name,
         excludeFileId: file.id,
       });
-      const activeRepo = await resolveRepo();
       const folderMap = await readFolderMap(file.ownerUserId, [
         restoreLocation.folderId,
       ]);
@@ -6109,42 +5227,15 @@ export const createFilesService = ({
         deleteTrashEntryId: file.trashEntryId,
         guardEntities: restoreGuard(restoreLocation, folderMap),
       });
-      if (durableRestore) {
-        const result = {
-          file: toFileSummary(durableRestore),
-          restoredTo: restoreLocation,
-        };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFileMutationResult(result),
-        );
-        return result;
-      }
-
-      await moveStorageEntry({
-        fromStorageKey: file.storageKey,
-        toStorageKey: restoredStorageKey,
-      });
-
-      try {
-        const updated = await activeRepo.updateFile({
-          id: file.id,
-          deletedAt: null,
-          folderId: restoreLocation.folderId,
-          storageKey: restoredStorageKey,
-        });
-
-        return {
-          file: toFileSummary(updated),
-          restoredTo: restoreLocation,
-        };
-      } catch (error) {
-        await moveStorageEntry({
-          fromStorageKey: restoredStorageKey,
-          toStorageKey: file.storageKey,
-        });
-        throw error;
-      }
+      const result = {
+        file: toFileSummary(durableRestore),
+        restoredTo: restoreLocation,
+      };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFileMutationResult(result),
+      );
+      return result;
     },
 
     // Quarantine, metadata deletion, and cleanup are one ordered protocol.
@@ -6157,7 +5248,7 @@ export const createFilesService = ({
       idempotencyKey,
       storageMutationParentId,
     }: FileLookupInput): Promise<FileMutationResult> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const requestHashPayload = storageMutationParentId
         ? buildStorageMutationChildRequestHashPayload({
             operation: "clear_trash",
@@ -6186,163 +5277,119 @@ export const createFilesService = ({
         throw new FilesError("FILE_DELETE_REQUIRES_TRASH");
       }
 
-      const activeRepo = await resolveRepo();
-      if (!repo) {
-        const [derivatives, versions] = await Promise.all([
-          getDb()
-            .selectFrom("MediaDerivative")
-            .select(["id", "storageKey", "sizeBytes", "storageRevision"])
-            .where("fileId", "=", file.id)
-            .where("storageKey", "is not", null)
-            .execute(),
-          findFileVersions([file.id]).then(buildFileVersionPurge),
-        ]);
-        const derivativeSteps: StorageMutationStepInput[] = [];
-        for (const derivative of derivatives) {
-          if (!derivative.storageKey) continue;
-          derivativeSteps.push({
-            action: "delete_file",
-            targetKey: derivative.storageKey,
+      const [derivatives, versions] = await Promise.all([
+        getDb()
+          .selectFrom("MediaDerivative")
+          .select(["id", "storageKey", "sizeBytes", "storageRevision"])
+          .where("fileId", "=", file.id)
+          .where("storageKey", "is not", null)
+          .execute(),
+        findFileVersions([file.id]).then(buildFileVersionPurge),
+      ]);
+      const derivativeSteps: StorageMutationStepInput[] = [];
+      for (const derivative of derivatives) {
+        if (!derivative.storageKey) continue;
+        derivativeSteps.push({
+          action: "delete_file",
+          targetKey: derivative.storageKey,
+          expectedNodeType: "file",
+          expectedSizeBytes: derivative.sizeBytes,
+          expectedChecksum: await fingerprintFileIfDeterminable(
+            derivative.storageKey,
+          ),
+        });
+      }
+      const expectedChecksum =
+        file.contentChecksum ??
+        (await fingerprintFileIfDeterminable(file.storageKey));
+      const quarantineKey = path.posix.join(
+        "tmp",
+        "quarantine",
+        randomUUID(),
+        file.name,
+      );
+      const operations: StorageMetadataOperation[] = [
+        ...versions.operations,
+        ...derivatives.map((derivative): StorageMetadataOperation => ({
+          action: "delete",
+          entityType: "derivative",
+          entityId: derivative.id,
+          preRevision: derivative.storageRevision,
+        })),
+        {
+          action: "delete",
+          entityType: "file",
+          entityId: file.id,
+          preRevision: file.storageRevision ?? 0,
+        },
+      ];
+      if (file.trashEntryId) {
+        operations.push({
+          action: "delete_trash_entry",
+          entityId: file.trashEntryId,
+        });
+      }
+      await runDurableStorageMutation({
+        kind: "file_purge",
+        ownerUserId: file.ownerUserId,
+        idempotencyKey,
+        parentId: storageMutationParentId,
+        requestHashPayload,
+        metadataOperations: operations,
+        steps: [
+          {
+            action: "rename",
+            sourceKey: file.storageKey,
+            targetKey: quarantineKey,
             expectedNodeType: "file",
-            expectedSizeBytes: derivative.sizeBytes,
-            expectedChecksum: await fingerprintFileIfDeterminable(
-              derivative.storageKey,
-            ),
-          });
-        }
-        const expectedChecksum =
-          file.contentChecksum ??
-          (await fingerprintFileIfDeterminable(file.storageKey));
-        const quarantineKey = path.posix.join(
-          "tmp",
-          "quarantine",
-          randomUUID(),
-          file.name,
-        );
-        const operations: StorageMetadataOperation[] = [
-          ...versions.operations,
-          ...derivatives.map((derivative): StorageMetadataOperation => ({
-            action: "delete",
-            entityType: "derivative",
+            expectedSizeBytes: BigInt(file.sizeBytes),
+            expectedChecksum,
+          },
+          {
+            action: "delete_file",
+            targetKey: quarantineKey,
+            expectedNodeType: "file",
+            expectedSizeBytes: BigInt(file.sizeBytes),
+            expectedChecksum,
+          },
+          ...derivativeSteps,
+          ...versions.steps,
+        ],
+        entities: [
+          ...versions.entities,
+          ...derivatives.map((derivative) => ({
+            entityType: "derivative" as const,
             entityId: derivative.id,
             preRevision: derivative.storageRevision,
+            postRevision: derivative.storageRevision + 1,
+            beforeJson: toMetadataJson({
+              storageKey: derivative.storageKey,
+            }),
+            afterJson: null,
           })),
           {
-            action: "delete",
             entityType: "file",
             entityId: file.id,
             preRevision: file.storageRevision ?? 0,
+            postRevision: (file.storageRevision ?? 0) + 1,
+            beforeJson: toMetadataJson({
+              storageKey: file.storageKey,
+              deletedAt: file.deletedAt.toISOString(),
+            }),
+            afterJson: null,
           },
-        ];
-        if (file.trashEntryId) {
-          operations.push({
-            action: "delete_trash_entry",
-            entityId: file.trashEntryId,
-          });
-        }
-        await runDurableStorageMutation({
-          kind: "file_purge",
-          ownerUserId: file.ownerUserId,
-          idempotencyKey,
-          parentId: storageMutationParentId,
-          requestHashPayload,
-          metadataOperations: operations,
-          steps: [
-            {
-              action: "rename",
-              sourceKey: file.storageKey,
-              targetKey: quarantineKey,
-              expectedNodeType: "file",
-              expectedSizeBytes: BigInt(file.sizeBytes),
-              expectedChecksum,
-            },
-            {
-              action: "delete_file",
-              targetKey: quarantineKey,
-              expectedNodeType: "file",
-              expectedSizeBytes: BigInt(file.sizeBytes),
-              expectedChecksum,
-            },
-            ...derivativeSteps,
-            ...versions.steps,
-          ],
-          entities: [
-            ...versions.entities,
-            ...derivatives.map((derivative) => ({
-              entityType: "derivative" as const,
-              entityId: derivative.id,
-              preRevision: derivative.storageRevision,
-              postRevision: derivative.storageRevision + 1,
-              beforeJson: toMetadataJson({
-                storageKey: derivative.storageKey,
-              }),
-              afterJson: null,
-            })),
-            {
-              entityType: "file",
-              entityId: file.id,
-              preRevision: file.storageRevision ?? 0,
-              postRevision: (file.storageRevision ?? 0) + 1,
-              beforeJson: toMetadataJson({
-                storageKey: file.storageKey,
-                deletedAt: file.deletedAt.toISOString(),
-              }),
-              afterJson: null,
-            },
-          ],
-          details: { quarantineKey },
-          resultJson: serializeFileMutationResult({
-            deletedFileId: file.id,
-          }),
-        });
-        const result = { deletedFileId: file.id };
-        await persistDirectMutationReplay(
-          idempotencyKey,
-          serializeFileMutationResult(result),
-        );
-        return result;
-      }
-      const filePath = getStoragePath(file.storageKey);
-      const lockKeys = [
-        getEntryMutationLockKey(filePath),
-        getDirectoryMutationLockKey(filePath),
-      ];
-
-      await withStorageLocks({
-        lockKeys,
-        callback: async () => {
-          const pendingDelete = await quarantineDeleteWithLock({
-            fileId: file.id,
-            originalStorageKey: file.storageKey,
-            originalPath: filePath,
-            lockKeys: [],
-          });
-
-          try {
-            await activeRepo.deleteFile(file.id);
-          } catch (error) {
-            try {
-              await rollbackPendingDelete(pendingDelete);
-            } catch {
-              // Preserve the original repository failure. Pending delete
-              // recovery will reconcile any leftover quarantine state.
-            }
-
-            throw error;
-          }
-
-          try {
-            await finalizePendingDelete(pendingDelete);
-          } catch {
-            // The delete is logically complete once the database row is gone.
-            // Worker recovery handles any leftover quarantine files.
-          }
-        },
+        ],
+        details: { quarantineKey },
+        resultJson: serializeFileMutationResult({
+          deletedFileId: file.id,
+        }),
       });
-
-      return {
-        deletedFileId: file.id,
-      };
+      const result = { deletedFileId: file.id };
+      await persistDirectMutationReplay(
+        idempotencyKey,
+        serializeFileMutationResult(result),
+      );
+      return result;
     },
 
     /**
@@ -6531,7 +5578,7 @@ export const createFilesService = ({
       signal,
     }: UploadFilesInput): Promise<UploadFilesResult> {
       assertStorageAdmissionActive(signal);
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const uploadDeadline = await createUploadDeadline(now().getTime());
       const preStagedUploads = new Map<
         number,
@@ -6577,7 +5624,7 @@ export const createFilesService = ({
             cleanupStagedUpload(stagedFile.tmpPath),
           ),
         );
-      if (!repo && replayKeys.length > 0) {
+      if (replayKeys.length > 0) {
         try {
           for (let at = 0; at < items.length; at += STAGE_AT_ONCE) {
             await stageItems(
@@ -6637,18 +5684,6 @@ export const createFilesService = ({
               folderId,
             })
           : await ensureFilesRoot(actorUserId);
-        if (repo) {
-          await assertUserStorageQuotaAvailable(
-            targetFolder.ownerUserId,
-            items.reduce(
-              (total, item, ordinal) =>
-                replayedUploads.has(ordinal)
-                  ? total
-                  : total + BigInt(item.file.size),
-              0n,
-            ),
-          );
-        }
         activeRepo = await resolveRepo();
         filesRoot = await ensureFilesRoot(targetFolder.ownerUserId);
         folderMap = await readFolderMap(targetFolder.ownerUserId, [
@@ -6658,18 +5693,6 @@ export const createFilesService = ({
         await releasePreStaged();
         throw error;
       }
-      const targetFolderPath = getStoragePath(
-        buildFolderStorageKey({
-          folder: targetFolder,
-          folderMap,
-          filesRoot,
-          trashed: false,
-        }),
-      );
-      const targetFolderLockKeys = [
-        getEntryMutationLockKey(targetFolderPath),
-        getDirectoryMutationLockKey(targetFolderPath),
-      ];
       const uploadedFilesByOrdinal = new Map<number, FileSummary>(
         replayedUploads,
       );
@@ -6688,7 +5711,6 @@ export const createFilesService = ({
       // A rejected durable upload owns nothing: it failed validation or
       // was rolled back to staging and aborted.
       const ownsNothing = (error: unknown) =>
-        repo ||
         error instanceof FilesError ||
         error instanceof RevisionConflictError ||
         error instanceof StorageMutationRejectedError ||
@@ -6878,347 +5900,248 @@ export const createFilesService = ({
           ) {
             await flushPendingCreates();
           }
-          await coordinateStorageMutation({
-            lockKeys: targetFolderLockKeys,
-            deadline: uploadDeadline,
-            // Replacement callback preserves staging and quota-transfer ordering.
-            // fallow-ignore-next-line complexity
-            callback: async () => {
-              const activeConflict = await activeRepo.findActiveNameConflict({
-                ownerUserId: targetFolder.ownerUserId,
-                parentId: targetFolder.id,
-                name: normalizedName,
-              });
-              // Another file holding the name means the target left it too.
-              if (
-                item.replaceOnly &&
-                (activeConflict?.kind !== "file" ||
-                  activeConflict.item.id !== item.ifFileId)
-              ) {
-                await throwReplaceTargetGone(
-                  activeRepo,
-                  { actorRole, actorUserId, lockedOpen },
-                  item.ifFileId,
-                );
-              }
+          const activeConflict = await activeRepo.findActiveNameConflict({
+            ownerUserId: targetFolder.ownerUserId,
+            parentId: targetFolder.id,
+            name: normalizedName,
+          });
+          // Another file holding the name means the target left it too.
+          if (
+            item.replaceOnly &&
+            (activeConflict?.kind !== "file" ||
+              activeConflict.item.id !== item.ifFileId)
+          ) {
+            await throwReplaceTargetGone(
+              activeRepo,
+              { actorRole, actorUserId, lockedOpen },
+              item.ifFileId,
+            );
+          }
 
-              let finalName = normalizedName;
+          let finalName = normalizedName;
 
-              if (activeConflict) {
-                if (
-                  item.conflictStrategy === "replace" &&
-                  activeConflict.kind === "file"
-                ) {
-                  assertRevision(
-                    activeConflict.item,
-                    item.ifRevision,
-                    item.ifFileId,
-                  );
-                  if (!repo) {
-                    const existing = activeConflict.item;
-                    const stagedStorageKey = storageKeyForAbsolutePath(
-                      stagedFile.tmpPath,
-                    );
-                    const operationId = itemIdempotencyKey
-                      ? deterministicUuid(
-                          `upload-replace:${targetFolder.ownerUserId}:${itemIdempotencyKey}`,
-                        )
-                      : randomUUID();
-                    const incomingKey = path.posix.join(
-                      "tmp",
-                      "incoming",
-                      operationId,
-                      existing.name,
-                    );
-                    const oldChecksum =
-                      existing.contentChecksum ??
-                      (await fingerprintFileIfDeterminable(
-                        existing.storageKey,
-                      ));
-                    const replaced = planReplacedContent({
-                      file: existing,
-                      oldChecksum,
-                      newChecksum: stagedFile.actualChecksum,
-                      operationId,
-                      sitting: item.replaceOnly
-                        ? await findEditorSitting(existing.id, item.editSession)
-                        : undefined,
-                    });
-                    // Kept old bytes still count, so only a same-content
-                    // replace frees what the new bytes take.
-                    const addedBytes =
-                      BigInt(stagedFile.sizeBytes) -
-                      BigInt(existing.sizeBytes) +
-                      replaced.keptBytes;
-                    const derivativeInvalidation =
-                      await buildDerivativeInvalidation(existing.id);
-                    await runDurableStorageMutation({
-                      signal,
-                      kind: "upload_replace",
-                      ownerUserId: targetFolder.ownerUserId,
-                      idempotencyKey: itemIdempotencyKey,
-                      reservedBytes: addedBytes > 0n ? addedBytes : 0n,
-                      requestHashPayload: uploadRequestHash(
-                        folderId,
-                        normalizedName,
-                        stagedFile,
-                        item,
-                      ),
-                      metadataOperations: [
-                        {
-                          action: "assert_owner_quota",
-                          ownerUserId: targetFolder.ownerUserId,
-                          additionalBytes: String(addedBytes),
-                        },
-                        ...replaced.operations,
-                        {
-                          action: "update",
-                          entityType: "file",
-                          entityId: existing.id,
-                          preRevision: existing.storageRevision ?? 0,
-                          data: {
-                            mimeType: stagedFile.mimeType,
-                            sizeBytes: String(stagedFile.sizeBytes),
-                            contentChecksum: stagedFile.actualChecksum,
-                            clientModifiedAt:
-                              stagedFile.clientModifiedAt?.toISOString() ??
-                              null,
-                            updatedAt: now().toISOString(),
-                            deletedAt: null,
-                            folderId: targetFolder.id,
-                          },
-                        },
-                        ...derivativeInvalidation.operations,
-                      ],
-                      steps: [
-                        {
-                          action: "rename",
-                          sourceKey: stagedStorageKey,
-                          targetKey: incomingKey,
-                          expectedNodeType: "file",
-                          expectedSizeBytes: BigInt(stagedFile.sizeBytes),
-                          expectedChecksum: stagedFile.actualChecksum,
-                        },
-                        {
-                          action: "rename",
-                          sourceKey: existing.storageKey,
-                          targetKey: replaced.targetKey,
-                          expectedNodeType: "file",
-                          expectedSizeBytes: BigInt(existing.sizeBytes),
-                          expectedChecksum: oldChecksum,
-                        },
-                        {
-                          action: "rename",
-                          sourceKey: incomingKey,
-                          targetKey: existing.storageKey,
-                          expectedNodeType: "file",
-                          expectedSizeBytes: BigInt(stagedFile.sizeBytes),
-                          expectedChecksum: stagedFile.actualChecksum,
-                        },
-                        ...replaced.cleanupSteps,
-                        ...derivativeInvalidation.steps,
-                      ],
-                      entities: [
-                        {
-                          entityType: "file",
-                          entityId: existing.id,
-                          preRevision: existing.storageRevision ?? 0,
-                          postRevision: (existing.storageRevision ?? 0) + 1,
-                          beforeJson: toMetadataJson({
-                            storageKey: existing.storageKey,
-                            sizeBytes: existing.sizeBytes,
-                            contentChecksum: oldChecksum,
-                          }),
-                          afterJson: toMetadataJson({
-                            storageKey: existing.storageKey,
-                            sizeBytes: stagedFile.sizeBytes,
-                            contentChecksum: stagedFile.actualChecksum,
-                          }),
-                        },
-                        ...derivativeInvalidation.entities,
-                      ],
-                      details: {
-                        stagedStorageKey,
-                        incomingKey,
-                        replacedKey: replaced.targetKey,
-                      },
-                      resultJson: serializeFileMutationResult({
-                        file: toFileSummary({
-                          ...existing,
-                          mimeType: stagedFile.mimeType,
-                          sizeBytes: stagedFile.sizeBytes,
-                          clientModifiedAt: stagedFile.clientModifiedAt,
-                          updatedAt: now(),
-                          modifiedAt: stagedFile.clientModifiedAt ?? now(),
-                        }),
-                      }),
-                    });
-                    await cleanupStagedUpload(stagedFile.tmpPath);
-                    const updated = await activeRepo.findFileById(existing.id);
-                    if (!updated) {
-                      throw new Error(
-                        "Durable replacement committed without metadata.",
-                      );
-                    }
-                    const result = { file: toFileSummary(updated) };
-                    await persistDirectMutationReplay(
-                      itemIdempotencyKey,
-                      serializeFileMutationResult(result),
-                    );
-                    uploadedFilesByOrdinal.set(itemOrdinal, result.file);
-                    return;
-                  }
-                  const updated = await replaceCommittedUpload({
-                    stagedFile,
-                    targetPath: getStoragePath(activeConflict.item.storageKey),
-                    deadline: uploadDeadline,
-                    applyMetadataUpdate: () =>
-                      withUserQuotaWrite({
-                        ownerUserId: targetFolder.ownerUserId,
-                        additionalBytes: BigInt(
-                          Math.max(
-                            0,
-                            stagedFile.sizeBytes -
-                              activeConflict.item.sizeBytes,
-                          ),
-                        ),
-                        callback: (tx) =>
-                          activeRepo.updateFile(
-                            {
-                              id: activeConflict.item.id,
-                              name: activeConflict.item.name,
-                              mimeType: stagedFile.mimeType,
-                              sizeBytes: stagedFile.sizeBytes,
-                              contentChecksum: stagedFile.actualChecksum,
-                              deletedAt: null,
-                              folderId: targetFolder.id,
-                            },
-                            tx,
-                          ),
-                      }),
-                  });
+          if (activeConflict) {
+            if (
+              item.conflictStrategy === "replace" &&
+              activeConflict.kind === "file"
+            ) {
+              assertRevision(
+                activeConflict.item,
+                item.ifRevision,
+                item.ifFileId,
+              );
 
-                  uploadedFilesByOrdinal.set(
-                    itemOrdinal,
-                    toFileSummary(updated),
-                  );
-                  return;
-                }
-
-                if (item.conflictStrategy === "safeRename") {
-                  const siblings = await Promise.all([
-                    activeRepo.listChildFolders(
-                      targetFolder.ownerUserId,
-                      targetFolder.id,
-                      {
-                        includeDeleted: false,
-                      },
-                    ),
-                    activeRepo.listChildFiles(
-                      targetFolder.ownerUserId,
-                      targetFolder.id,
-                      {
-                        includeDeleted: false,
-                      },
-                    ),
-                  ]);
-                  finalName = buildSafeRenamedFileName(normalizedName, [
-                    ...siblings[0].map((folder) => folder.name),
-                    ...siblings[1].map((file) => file.name),
-                    ...pendingCreates.map((entry) => entry.name),
-                  ]);
-                } else {
-                  conflicts.push({
-                    clientKey: item.clientKey,
-                    originalName: normalizedName,
-                    conflictStrategy: item.conflictStrategy,
-                    existingKind: activeConflict.kind,
-                    existingId: activeConflict.item.id,
-                    existingName: activeConflict.item.name,
-                  });
-                  await cleanupStagedUpload(stagedFile.tmpPath);
-                  return;
-                }
-              }
-
-              const storageKey = buildFileStorageKey({
-                file: {
-                  ownerStorageId: targetFolder.ownerStorageId,
-                  folderId: targetFolder.id,
-                  name: finalName,
-                },
-                folderMap,
-                filesRoot,
-                trashed: false,
-              });
-              const fileId = itemIdempotencyKey
-                ? uploadCreateFileId(
-                    targetFolder.ownerUserId,
-                    itemIdempotencyKey,
+              const existing = activeConflict.item;
+              const stagedStorageKey = storageKeyForAbsolutePath(
+                stagedFile.tmpPath,
+              );
+              const operationId = itemIdempotencyKey
+                ? deterministicUuid(
+                    `upload-replace:${targetFolder.ownerUserId}:${itemIdempotencyKey}`,
                   )
                 : randomUUID();
-              const targetPath = getStoragePath(storageKey);
-
-              if (!repo) {
-                pendingCreates.push({
-                  ordinal: itemOrdinal,
-                  idempotencyKey: itemIdempotencyKey ?? null,
-                  requestHash: hashDurableStorageRequest(
-                    uploadRequestHash(
-                      folderId,
-                      normalizedName,
-                      stagedFile,
-                      item,
-                    ),
-                  ),
+              const incomingKey = path.posix.join(
+                "tmp",
+                "incoming",
+                operationId,
+                existing.name,
+              );
+              const oldChecksum =
+                existing.contentChecksum ??
+                (await fingerprintFileIfDeterminable(existing.storageKey));
+              const replaced = planReplacedContent({
+                file: existing,
+                oldChecksum,
+                newChecksum: stagedFile.actualChecksum,
+                operationId,
+                sitting: item.replaceOnly
+                  ? await findEditorSitting(existing.id, item.editSession)
+                  : undefined,
+              });
+              // Kept old bytes still count, so only a same-content
+              // replace frees what the new bytes take.
+              const addedBytes =
+                BigInt(stagedFile.sizeBytes) -
+                BigInt(existing.sizeBytes) +
+                replaced.keptBytes;
+              const derivativeInvalidation = await buildDerivativeInvalidation(
+                existing.id,
+              );
+              await runDurableStorageMutation({
+                signal,
+                kind: "upload_replace",
+                ownerUserId: targetFolder.ownerUserId,
+                idempotencyKey: itemIdempotencyKey,
+                reservedBytes: addedBytes > 0n ? addedBytes : 0n,
+                requestHashPayload: uploadRequestHash(
+                  folderId,
+                  normalizedName,
                   stagedFile,
-                  name: finalName,
-                  storageKey,
-                  fileId,
-                });
-                return;
-              }
-
-              try {
-                await commitStagedUpload(stagedFile, targetPath, {
-                  deadline: uploadDeadline,
-                });
-              } catch (error) {
-                await cleanupStagedUpload(stagedFile.tmpPath);
-                throw error;
-              }
-
-              try {
-                const createdFile = await withUserQuotaWrite({
-                  ownerUserId: targetFolder.ownerUserId,
-                  additionalBytes: BigInt(stagedFile.sizeBytes),
-                  callback: (tx) =>
-                    activeRepo.createFile(
-                      {
-                        id: fileId,
-                        ownerUserId: targetFolder.ownerUserId,
-                        folderId: targetFolder.id,
-                        name: finalName,
-                        storageKey,
-                        mimeType: stagedFile.mimeType,
-                        sizeBytes: stagedFile.sizeBytes,
-                        contentChecksum: stagedFile.actualChecksum,
-                      },
-                      tx,
-                    ),
-                });
-
-                uploadedFilesByOrdinal.set(
-                  itemOrdinal,
-                  toFileSummary(createdFile),
+                  item,
+                ),
+                metadataOperations: [
+                  {
+                    action: "assert_owner_quota",
+                    ownerUserId: targetFolder.ownerUserId,
+                    additionalBytes: String(addedBytes),
+                  },
+                  ...replaced.operations,
+                  {
+                    action: "update",
+                    entityType: "file",
+                    entityId: existing.id,
+                    preRevision: existing.storageRevision ?? 0,
+                    data: {
+                      mimeType: stagedFile.mimeType,
+                      sizeBytes: String(stagedFile.sizeBytes),
+                      contentChecksum: stagedFile.actualChecksum,
+                      clientModifiedAt:
+                        stagedFile.clientModifiedAt?.toISOString() ?? null,
+                      updatedAt: now().toISOString(),
+                      deletedAt: null,
+                      folderId: targetFolder.id,
+                    },
+                  },
+                  ...derivativeInvalidation.operations,
+                ],
+                steps: [
+                  {
+                    action: "rename",
+                    sourceKey: stagedStorageKey,
+                    targetKey: incomingKey,
+                    expectedNodeType: "file",
+                    expectedSizeBytes: BigInt(stagedFile.sizeBytes),
+                    expectedChecksum: stagedFile.actualChecksum,
+                  },
+                  {
+                    action: "rename",
+                    sourceKey: existing.storageKey,
+                    targetKey: replaced.targetKey,
+                    expectedNodeType: "file",
+                    expectedSizeBytes: BigInt(existing.sizeBytes),
+                    expectedChecksum: oldChecksum,
+                  },
+                  {
+                    action: "rename",
+                    sourceKey: incomingKey,
+                    targetKey: existing.storageKey,
+                    expectedNodeType: "file",
+                    expectedSizeBytes: BigInt(stagedFile.sizeBytes),
+                    expectedChecksum: stagedFile.actualChecksum,
+                  },
+                  ...replaced.cleanupSteps,
+                  ...derivativeInvalidation.steps,
+                ],
+                entities: [
+                  {
+                    entityType: "file",
+                    entityId: existing.id,
+                    preRevision: existing.storageRevision ?? 0,
+                    postRevision: (existing.storageRevision ?? 0) + 1,
+                    beforeJson: toMetadataJson({
+                      storageKey: existing.storageKey,
+                      sizeBytes: existing.sizeBytes,
+                      contentChecksum: oldChecksum,
+                    }),
+                    afterJson: toMetadataJson({
+                      storageKey: existing.storageKey,
+                      sizeBytes: stagedFile.sizeBytes,
+                      contentChecksum: stagedFile.actualChecksum,
+                    }),
+                  },
+                  ...derivativeInvalidation.entities,
+                ],
+                details: {
+                  stagedStorageKey,
+                  incomingKey,
+                  replacedKey: replaced.targetKey,
+                },
+                resultJson: serializeFileMutationResult({
+                  file: toFileSummary({
+                    ...existing,
+                    mimeType: stagedFile.mimeType,
+                    sizeBytes: stagedFile.sizeBytes,
+                    clientModifiedAt: stagedFile.clientModifiedAt,
+                    updatedAt: now(),
+                    modifiedAt: stagedFile.clientModifiedAt ?? now(),
+                  }),
+                }),
+              });
+              await cleanupStagedUpload(stagedFile.tmpPath);
+              const updated = await activeRepo.findFileById(existing.id);
+              if (!updated) {
+                throw new Error(
+                  "Durable replacement committed without metadata.",
                 );
-              } catch (error) {
-                await rm(targetPath, {
-                  force: true,
-                });
-                throw error;
               }
+              const result = { file: toFileSummary(updated) };
+              await persistDirectMutationReplay(
+                itemIdempotencyKey,
+                serializeFileMutationResult(result),
+              );
+              uploadedFilesByOrdinal.set(itemOrdinal, result.file);
+              continue;
+            }
+
+            if (item.conflictStrategy === "safeRename") {
+              const siblings = await Promise.all([
+                activeRepo.listChildFolders(
+                  targetFolder.ownerUserId,
+                  targetFolder.id,
+                  {
+                    includeDeleted: false,
+                  },
+                ),
+                activeRepo.listChildFiles(
+                  targetFolder.ownerUserId,
+                  targetFolder.id,
+                  {
+                    includeDeleted: false,
+                  },
+                ),
+              ]);
+              finalName = buildSafeRenamedFileName(normalizedName, [
+                ...siblings[0].map((folder) => folder.name),
+                ...siblings[1].map((file) => file.name),
+                ...pendingCreates.map((entry) => entry.name),
+              ]);
+            } else {
+              conflicts.push({
+                clientKey: item.clientKey,
+                originalName: normalizedName,
+                conflictStrategy: item.conflictStrategy,
+                existingKind: activeConflict.kind,
+                existingId: activeConflict.item.id,
+                existingName: activeConflict.item.name,
+              });
+              await cleanupStagedUpload(stagedFile.tmpPath);
+              continue;
+            }
+          }
+
+          const storageKey = buildFileStorageKey({
+            file: {
+              ownerStorageId: targetFolder.ownerStorageId,
+              folderId: targetFolder.id,
+              name: finalName,
             },
+            folderMap,
+            filesRoot,
+            trashed: false,
+          });
+          const fileId = itemIdempotencyKey
+            ? uploadCreateFileId(targetFolder.ownerUserId, itemIdempotencyKey)
+            : randomUUID();
+          pendingCreates.push({
+            ordinal: itemOrdinal,
+            idempotencyKey: itemIdempotencyKey ?? null,
+            requestHash: hashDurableStorageRequest(
+              uploadRequestHash(folderId, normalizedName, stagedFile, item),
+            ),
+            stagedFile,
+            name: finalName,
+            storageKey,
+            fileId,
           });
         } catch (error) {
           if (ownsNothing(error)) {
@@ -7283,70 +6206,67 @@ export const createFilesService = ({
       clientModifiedAt = null,
       ifRevision,
       ifFileId,
-      commitAttempt,
     }: CommitResumableUploadInput): Promise<FileSummary> {
-      if (!repo) await assertStorageProtocolReady();
+      await assertStorageProtocolReady();
       const normalizedName = normalizeFileName(originalName);
       const durableMutationId = `resumable-${uploadSessionId}`;
-      if (!repo) {
-        const prior = await findStorageMutation(durableMutationId);
+
+      const prior = await findStorageMutation(durableMutationId);
+      if (
+        prior &&
+        (prior.ownerUserId !== actorUserId ||
+          !["upload_create", "upload_replace"].includes(prior.kind))
+      ) {
+        throw new FilesError("ACCESS_DENIED");
+      }
+      if (prior) {
+        const linkedSession = await getDb()
+          .selectFrom("UploadSession")
+          .select(["ownerUserId", "storageMutationId"])
+          .where("id", "=", uploadSessionId)
+          .executeTakeFirst();
         if (
-          prior &&
-          (prior.ownerUserId !== actorUserId ||
-            !["upload_create", "upload_replace"].includes(prior.kind))
+          !linkedSession ||
+          linkedSession.ownerUserId !== actorUserId ||
+          linkedSession.storageMutationId !== prior.id
         ) {
           throw new FilesError("ACCESS_DENIED");
         }
-        if (prior) {
-          const linkedSession = await getDb()
-            .selectFrom("UploadSession")
-            .select(["ownerUserId", "storageMutationId"])
-            .where("id", "=", uploadSessionId)
-            .executeTakeFirst();
-          if (
-            !linkedSession ||
-            linkedSession.ownerUserId !== actorUserId ||
-            linkedSession.storageMutationId !== prior.id
-          ) {
-            throw new FilesError("ACCESS_DENIED");
-          }
-        }
-        if (prior?.status === "succeeded") {
-          const committedFileId = (
-            prior.resultJson as { committedFileId?: unknown } | null
-          )?.committedFileId;
-          if (typeof committedFileId !== "string") {
-            throw new Error(
-              "Completed resumable mutation lost retained result.",
-            );
-          }
-          const committed = await (
-            await resolveRepo()
-          ).findFileById(committedFileId);
-          if (!committed) {
-            throw new Error("Completed resumable file metadata is missing.");
-          }
-          return toFileSummary(committed);
-        }
-        if (prior?.status === "aborted") {
-          throw storageMutationRejectionFromResult(prior.resultJson);
-        }
-        if (prior) {
-          throw new StorageMutationConflictError(
-            prior.status === "recovery_required"
-              ? "STORAGE_RECOVERY_REQUIRED"
-              : [
-                    "prepared",
-                    "running",
-                    "retrying",
-                    "metadata_committed",
-                    "finalizing",
-                  ].includes(prior.status)
-                ? "STORAGE_MUTATION_RECOVERING"
-                : "STORAGE_MUTATION_IN_PROGRESS",
-          );
-        }
       }
+      if (prior?.status === "succeeded") {
+        const committedFileId = (
+          prior.resultJson as { committedFileId?: unknown } | null
+        )?.committedFileId;
+        if (typeof committedFileId !== "string") {
+          throw new Error("Completed resumable mutation lost retained result.");
+        }
+        const committed = await (
+          await resolveRepo()
+        ).findFileById(committedFileId);
+        if (!committed) {
+          throw new Error("Completed resumable file metadata is missing.");
+        }
+        return toFileSummary(committed);
+      }
+      if (prior?.status === "aborted") {
+        throw storageMutationRejectionFromResult(prior.resultJson);
+      }
+      if (prior) {
+        throw new StorageMutationConflictError(
+          prior.status === "recovery_required"
+            ? "STORAGE_RECOVERY_REQUIRED"
+            : [
+                  "prepared",
+                  "running",
+                  "retrying",
+                  "metadata_committed",
+                  "finalizing",
+                ].includes(prior.status)
+              ? "STORAGE_MUTATION_RECOVERING"
+              : "STORAGE_MUTATION_IN_PROGRESS",
+        );
+      }
+
       const targetFolder = folderId
         ? await getActiveOwnedFolder({
             actorRole,
@@ -7360,319 +6280,125 @@ export const createFilesService = ({
       const folderMap = await readFolderMap(targetFolder.ownerUserId, [
         targetFolder.id,
       ]);
-      const durableStagedStorageKey = !repo
-        ? storageKeyForAbsolutePath(tmpPath)
-        : null;
+      const stagedStorageKey = storageKeyForAbsolutePath(tmpPath);
       const durableContentChecksum =
-        !repo && !contentChecksum
-          ? await calculateStorageFileChecksum(
-              getStorageRoot(),
-              durableStagedStorageKey!,
-            )
-          : contentChecksum;
-      const targetFolderPath = getStoragePath(
-        buildFolderStorageKey({
-          folder: targetFolder,
-          folderMap,
-          filesRoot,
-          trashed: false,
-        }),
-      );
-      const targetFolderLockKeys = [
-        getEntryMutationLockKey(targetFolderPath),
-        getDirectoryMutationLockKey(targetFolderPath),
-      ];
+        contentChecksum ??
+        (await calculateStorageFileChecksum(
+          getStorageRoot(),
+          stagedStorageKey,
+        ));
 
-      const file = await coordinateStorageMutation({
-        lockKeys: targetFolderLockKeys,
-        // Commit callback preserves session and metadata transaction ordering.
-        // fallow-ignore-next-line complexity
-        callback: async () => {
-          const activeConflict = await activeRepo.findActiveNameConflict({
-            ownerUserId: targetFolder.ownerUserId,
-            parentId: targetFolder.id,
-            name: normalizedName,
-          });
+      // The plan reads the name's owner first and hands both cases to the journal.
+      // fallow-ignore-next-line complexity
+      const commitFile = async () => {
+        const activeConflict = await activeRepo.findActiveNameConflict({
+          ownerUserId: targetFolder.ownerUserId,
+          parentId: targetFolder.id,
+          name: normalizedName,
+        });
 
-          let finalName = normalizedName;
+        let finalName = normalizedName;
 
-          if (activeConflict) {
-            if (
-              conflictStrategy === "replace" &&
-              activeConflict.kind === "file"
-            ) {
-              assertRevision(activeConflict.item, ifRevision, ifFileId);
-              if (!repo) {
-                const existing = activeConflict.item;
-                const stagedStorageKey = durableStagedStorageKey!;
-                const operationId = durableMutationId;
-                const incomingKey = path.posix.join(
-                  "tmp",
-                  "incoming",
-                  operationId,
-                  existing.name,
-                );
-                const oldChecksum =
-                  existing.contentChecksum ??
-                  (await fingerprintFileIfDeterminable(existing.storageKey));
-                const replaced = planReplacedContent({
-                  file: existing,
-                  oldChecksum,
-                  newChecksum: durableContentChecksum,
-                  operationId,
-                });
-                const derivativeInvalidation =
-                  await buildDerivativeInvalidation(existing.id);
-                await runDurableStorageMutation({
-                  kind: "upload_replace",
-                  mutationId: durableMutationId,
-                  ownerUserId: targetFolder.ownerUserId,
-                  idempotencyKey: `resumable:${uploadSessionId}:complete`,
-                  uploadSessionId,
-                  metadataOperations: [
-                    {
-                      action: "update",
-                      entityType: "file",
-                      entityId: existing.id,
-                      preRevision: existing.storageRevision ?? 0,
-                      data: {
-                        mimeType,
-                        sizeBytes: String(totalSizeBytes),
-                        contentChecksum: durableContentChecksum,
-                        clientModifiedAt:
-                          clientModifiedAt?.toISOString() ?? null,
-                        updatedAt: now().toISOString(),
-                        deletedAt: null,
-                        folderId: targetFolder.id,
-                      },
-                    },
-                    {
-                      action: "complete_upload_session",
-                      entityId: uploadSessionId,
-                      ownerUserId: targetFolder.ownerUserId,
-                      committedFileId: existing.id,
-                      completedAt: now().toISOString(),
-                      storageMutationId: durableMutationId,
-                    },
-                    ...replaced.operations,
-                    ...derivativeInvalidation.operations,
-                  ],
-                  steps: [
-                    {
-                      action: "rename",
-                      sourceKey: stagedStorageKey,
-                      targetKey: incomingKey,
-                      expectedNodeType: "file",
-                      expectedSizeBytes: BigInt(totalSizeBytes),
-                      expectedChecksum: durableContentChecksum,
-                      expectedFileStat: stagedFileStat,
-                    },
-                    {
-                      action: "rename",
-                      sourceKey: existing.storageKey,
-                      targetKey: replaced.targetKey,
-                      expectedNodeType: "file",
-                      expectedSizeBytes: BigInt(existing.sizeBytes),
-                      expectedChecksum: oldChecksum,
-                    },
-                    ...derivativeInvalidation.steps,
-                    {
-                      action: "rename",
-                      sourceKey: incomingKey,
-                      targetKey: existing.storageKey,
-                      expectedNodeType: "file",
-                      expectedSizeBytes: BigInt(totalSizeBytes),
-                      expectedChecksum: durableContentChecksum,
-                    },
-                    ...replaced.cleanupSteps,
-                  ],
-                  entities: [
-                    {
-                      entityType: "file",
-                      entityId: existing.id,
-                      preRevision: existing.storageRevision ?? 0,
-                      postRevision: (existing.storageRevision ?? 0) + 1,
-                      beforeJson: toMetadataJson({
-                        sizeBytes: existing.sizeBytes,
-                        contentChecksum: oldChecksum,
-                      }),
-                      afterJson: toMetadataJson({
-                        sizeBytes: totalSizeBytes,
-                        contentChecksum: durableContentChecksum,
-                      }),
-                    },
-                    {
-                      entityType: "upload_session",
-                      entityId: uploadSessionId,
-                      preRevision: 0,
-                      postRevision: 1,
-                      beforeJson: toMetadataJson({ status: "committing" }),
-                      afterJson: toMetadataJson({ status: "completed" }),
-                    },
-                    ...derivativeInvalidation.entities,
-                  ],
-                  details: {
-                    stagedStorageKey,
-                    incomingKey,
-                    replacedKey: replaced.targetKey,
-                  },
-                  requestHashPayload: {
-                    uploadSessionId,
-                    ownerUserId: targetFolder.ownerUserId,
-                    existingFileId: existing.id,
-                    folderId: targetFolder.id,
-                    mimeType,
-                    totalSizeBytes,
-                    contentChecksum: durableContentChecksum,
-                    conflictStrategy,
-                  },
-                  resultJson: { committedFileId: existing.id },
-                });
-                const updated = await activeRepo.findFileById(existing.id);
-                if (!updated) {
-                  throw new Error(
-                    "Durable resumable replacement lost metadata.",
-                  );
-                }
-                return toFileSummary(updated);
-              }
-              try {
-                const updated = await activeReplaceResumableStorageUpload({
-                  stagedPath: tmpPath,
-                  uploadId: randomUUID(),
-                  targetPath: getStoragePath(activeConflict.item.storageKey),
-                  lockKeys: [
-                    getEntryMutationLockKey(tmpPath),
-                    getDirectoryMutationLockKey(tmpPath),
-                    getEntryMutationLockKey(
-                      getStoragePath(activeConflict.item.storageKey),
-                    ),
-                    getDirectoryMutationLockKey(
-                      getStoragePath(activeConflict.item.storageKey),
-                    ),
-                  ],
-                  applyMetadataUpdate: () =>
-                    completeResumableSessionWithFile({
-                      id: uploadSessionId,
-                      ownerUserId: targetFolder.ownerUserId,
-                      committedFileId: activeConflict.item.id,
-                      callback: (tx) =>
-                        activeRepo.updateFile(
-                          {
-                            id: activeConflict.item.id,
-                            name: activeConflict.item.name,
-                            mimeType,
-                            sizeBytes: totalSizeBytes,
-                            contentChecksum,
-                            deletedAt: null,
-                            folderId: targetFolder.id,
-                          },
-                          tx,
-                        ),
-                    }),
-                });
-                return toFileSummary(updated);
-              } catch (error) {
-                return recoverResumableCompletionFailure({
-                  error,
-                  uploadSessionId,
-                  ownerUserId: targetFolder.ownerUserId,
-                  commitAttempt,
-                });
-              }
-            }
+        if (activeConflict) {
+          if (
+            conflictStrategy === "replace" &&
+            activeConflict.kind === "file"
+          ) {
+            assertRevision(activeConflict.item, ifRevision, ifFileId);
 
-            if (conflictStrategy === "safeRename") {
-              const siblings = await Promise.all([
-                activeRepo.listChildFolders(
-                  targetFolder.ownerUserId,
-                  targetFolder.id,
-                  { includeDeleted: false },
-                ),
-                activeRepo.listChildFiles(
-                  targetFolder.ownerUserId,
-                  targetFolder.id,
-                  { includeDeleted: false },
-                ),
-              ]);
-              finalName = buildSafeRenamedFileName(normalizedName, [
-                ...siblings[0].map((f) => f.name),
-                ...siblings[1].map((f) => f.name),
-              ]);
-            } else {
-              throw new FilesError(
-                "FILE_NAME_CONFLICT",
-                undefined,
-                conflictDetails(activeConflict.item),
-              );
-            }
-          }
-
-          const storageKey = buildFileStorageKey({
-            file: {
-              ownerStorageId: targetFolder.ownerStorageId,
-              folderId: targetFolder.id,
-              name: finalName,
-            },
-            folderMap,
-            filesRoot,
-            trashed: false,
-          });
-          const fileId = repo ? randomUUID() : `file-${uploadSessionId}`;
-          const targetPath = getStoragePath(storageKey);
-
-          if (!repo) {
-            const stagedStorageKey = durableStagedStorageKey!;
+            const existing = activeConflict.item;
+            const operationId = durableMutationId;
+            const incomingKey = path.posix.join(
+              "tmp",
+              "incoming",
+              operationId,
+              existing.name,
+            );
+            const oldChecksum =
+              existing.contentChecksum ??
+              (await fingerprintFileIfDeterminable(existing.storageKey));
+            const replaced = planReplacedContent({
+              file: existing,
+              oldChecksum,
+              newChecksum: durableContentChecksum,
+              operationId,
+            });
+            const derivativeInvalidation = await buildDerivativeInvalidation(
+              existing.id,
+            );
             await runDurableStorageMutation({
-              kind: "upload_create",
+              kind: "upload_replace",
               mutationId: durableMutationId,
               ownerUserId: targetFolder.ownerUserId,
               idempotencyKey: `resumable:${uploadSessionId}:complete`,
               uploadSessionId,
               metadataOperations: [
                 {
-                  action: "create_file",
+                  action: "update",
+                  entityType: "file",
+                  entityId: existing.id,
+                  preRevision: existing.storageRevision ?? 0,
                   data: {
-                    id: fileId,
-                    ownerUserId: targetFolder.ownerUserId,
-                    folderId: targetFolder.id,
-                    originalName: finalName,
-                    storageKey,
                     mimeType,
                     sizeBytes: String(totalSizeBytes),
                     contentChecksum: durableContentChecksum,
                     clientModifiedAt: clientModifiedAt?.toISOString() ?? null,
+                    updatedAt: now().toISOString(),
+                    deletedAt: null,
+                    folderId: targetFolder.id,
                   },
                 },
                 {
                   action: "complete_upload_session",
                   entityId: uploadSessionId,
                   ownerUserId: targetFolder.ownerUserId,
-                  committedFileId: fileId,
+                  committedFileId: existing.id,
                   completedAt: now().toISOString(),
                   storageMutationId: durableMutationId,
                 },
+                ...replaced.operations,
+                ...derivativeInvalidation.operations,
               ],
               steps: [
                 {
                   action: "rename",
                   sourceKey: stagedStorageKey,
-                  targetKey: storageKey,
+                  targetKey: incomingKey,
                   expectedNodeType: "file",
                   expectedSizeBytes: BigInt(totalSizeBytes),
                   expectedChecksum: durableContentChecksum,
                   expectedFileStat: stagedFileStat,
                 },
+                {
+                  action: "rename",
+                  sourceKey: existing.storageKey,
+                  targetKey: replaced.targetKey,
+                  expectedNodeType: "file",
+                  expectedSizeBytes: BigInt(existing.sizeBytes),
+                  expectedChecksum: oldChecksum,
+                },
+                ...derivativeInvalidation.steps,
+                {
+                  action: "rename",
+                  sourceKey: incomingKey,
+                  targetKey: existing.storageKey,
+                  expectedNodeType: "file",
+                  expectedSizeBytes: BigInt(totalSizeBytes),
+                  expectedChecksum: durableContentChecksum,
+                },
+                ...replaced.cleanupSteps,
               ],
               entities: [
                 {
                   entityType: "file",
-                  entityId: fileId,
-                  preRevision: -1,
-                  postRevision: 0,
-                  beforeJson: null,
+                  entityId: existing.id,
+                  preRevision: existing.storageRevision ?? 0,
+                  postRevision: (existing.storageRevision ?? 0) + 1,
+                  beforeJson: toMetadataJson({
+                    sizeBytes: existing.sizeBytes,
+                    contentChecksum: oldChecksum,
+                  }),
                   afterJson: toMetadataJson({
-                    storageKey,
                     sizeBytes: totalSizeBytes,
                     contentChecksum: durableContentChecksum,
                   }),
@@ -7685,155 +6411,159 @@ export const createFilesService = ({
                   beforeJson: toMetadataJson({ status: "committing" }),
                   afterJson: toMetadataJson({ status: "completed" }),
                 },
+                ...derivativeInvalidation.entities,
               ],
-              folderGuards: [folderGuard(targetFolder)],
-              details: { stagedStorageKey },
+              details: {
+                stagedStorageKey,
+                incomingKey,
+                replacedKey: replaced.targetKey,
+              },
               requestHashPayload: {
                 uploadSessionId,
                 ownerUserId: targetFolder.ownerUserId,
+                existingFileId: existing.id,
                 folderId: targetFolder.id,
-                finalName,
                 mimeType,
                 totalSizeBytes,
                 contentChecksum: durableContentChecksum,
                 conflictStrategy,
               },
-              resultJson: { committedFileId: fileId },
+              resultJson: { committedFileId: existing.id },
             });
-            const createdFile = await activeRepo.findFileById(fileId);
-            if (!createdFile) {
-              throw new Error(
-                "Durable resumable upload committed without metadata.",
-              );
+            const updated = await activeRepo.findFileById(existing.id);
+            if (!updated) {
+              throw new Error("Durable resumable replacement lost metadata.");
             }
-            return toFileSummary(createdFile);
+            return toFileSummary(updated);
           }
 
-          let createdFile: StoredFile;
-          try {
-            createdFile = await activeCommitResumableStorageUpload({
-              stagedPath: tmpPath,
-              targetPath,
-              lockKeys: [
-                getEntryMutationLockKey(tmpPath),
-                getDirectoryMutationLockKey(tmpPath),
-                getEntryMutationLockKey(targetPath),
-                getDirectoryMutationLockKey(targetPath),
-              ],
-              applyMetadataUpdate: () =>
-                completeResumableSessionWithFile({
-                  id: uploadSessionId,
-                  ownerUserId: targetFolder.ownerUserId,
-                  committedFileId: fileId,
-                  callback: (tx) =>
-                    activeRepo.createFile(
-                      {
-                        id: fileId,
-                        ownerUserId: targetFolder.ownerUserId,
-                        folderId: targetFolder.id,
-                        name: finalName,
-                        storageKey,
-                        mimeType,
-                        sizeBytes: totalSizeBytes,
-                        contentChecksum,
-                      },
-                      tx,
-                    ),
-                }),
-            });
-          } catch (error) {
-            return recoverResumableCompletionFailure({
-              error,
-              uploadSessionId,
+          if (conflictStrategy === "safeRename") {
+            const siblings = await Promise.all([
+              activeRepo.listChildFolders(
+                targetFolder.ownerUserId,
+                targetFolder.id,
+                { includeDeleted: false },
+              ),
+              activeRepo.listChildFiles(
+                targetFolder.ownerUserId,
+                targetFolder.id,
+                { includeDeleted: false },
+              ),
+            ]);
+            finalName = buildSafeRenamedFileName(normalizedName, [
+              ...siblings[0].map((f) => f.name),
+              ...siblings[1].map((f) => f.name),
+            ]);
+          } else {
+            throw new FilesError(
+              "FILE_NAME_CONFLICT",
+              undefined,
+              conflictDetails(activeConflict.item),
+            );
+          }
+        }
+
+        const storageKey = buildFileStorageKey({
+          file: {
+            ownerStorageId: targetFolder.ownerStorageId,
+            folderId: targetFolder.id,
+            name: finalName,
+          },
+          folderMap,
+          filesRoot,
+          trashed: false,
+        });
+        const fileId = `file-${uploadSessionId}`;
+        await runDurableStorageMutation({
+          kind: "upload_create",
+          mutationId: durableMutationId,
+          ownerUserId: targetFolder.ownerUserId,
+          idempotencyKey: `resumable:${uploadSessionId}:complete`,
+          uploadSessionId,
+          metadataOperations: [
+            {
+              action: "create_file",
+              data: {
+                id: fileId,
+                ownerUserId: targetFolder.ownerUserId,
+                folderId: targetFolder.id,
+                originalName: finalName,
+                storageKey,
+                mimeType,
+                sizeBytes: String(totalSizeBytes),
+                contentChecksum: durableContentChecksum,
+                clientModifiedAt: clientModifiedAt?.toISOString() ?? null,
+              },
+            },
+            {
+              action: "complete_upload_session",
+              entityId: uploadSessionId,
               ownerUserId: targetFolder.ownerUserId,
-              commitAttempt,
-            });
-          }
-
-          return toFileSummary(createdFile);
-        },
-      });
+              committedFileId: fileId,
+              completedAt: now().toISOString(),
+              storageMutationId: durableMutationId,
+            },
+          ],
+          steps: [
+            {
+              action: "rename",
+              sourceKey: stagedStorageKey,
+              targetKey: storageKey,
+              expectedNodeType: "file",
+              expectedSizeBytes: BigInt(totalSizeBytes),
+              expectedChecksum: durableContentChecksum,
+              expectedFileStat: stagedFileStat,
+            },
+          ],
+          entities: [
+            {
+              entityType: "file",
+              entityId: fileId,
+              preRevision: -1,
+              postRevision: 0,
+              beforeJson: null,
+              afterJson: toMetadataJson({
+                storageKey,
+                sizeBytes: totalSizeBytes,
+                contentChecksum: durableContentChecksum,
+              }),
+            },
+            {
+              entityType: "upload_session",
+              entityId: uploadSessionId,
+              preRevision: 0,
+              postRevision: 1,
+              beforeJson: toMetadataJson({ status: "committing" }),
+              afterJson: toMetadataJson({ status: "completed" }),
+            },
+          ],
+          folderGuards: [folderGuard(targetFolder)],
+          details: { stagedStorageKey },
+          requestHashPayload: {
+            uploadSessionId,
+            ownerUserId: targetFolder.ownerUserId,
+            folderId: targetFolder.id,
+            finalName,
+            mimeType,
+            totalSizeBytes,
+            contentChecksum: durableContentChecksum,
+            conflictStrategy,
+          },
+          resultJson: { committedFileId: fileId },
+        });
+        const createdFile = await activeRepo.findFileById(fileId);
+        if (!createdFile) {
+          throw new Error(
+            "Durable resumable upload committed without metadata.",
+          );
+        }
+        return toFileSummary(createdFile);
+      };
+      const file = await commitFile();
       scheduleUploadWork([file]);
       return file;
     },
   };
-};
-
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : "Unknown error.";
-
-const resumableRecoveryDiagnostic = (error: unknown) => {
-  if (!(error instanceof ResumableStorageCommitError)) {
-    return new Error(`Commit outcome unknown: ${errorText(error)}`);
-  }
-  const rollback = error.rollbackError
-    ? ` Rollback error: ${errorText(error.rollbackError)}`
-    : "";
-  return new Error(
-    `Commit ${error.outcome}: ${errorText(error.originalError)}${rollback}`,
-  );
-};
-
-const recoverResumableCompletionFailure = async ({
-  error,
-  uploadSessionId,
-  ownerUserId,
-  commitAttempt,
-}: {
-  error: unknown;
-  uploadSessionId: string;
-  ownerUserId: string;
-  commitAttempt?: Date;
-}): Promise<never> => {
-  const diagnostic = resumableRecoveryDiagnostic(error);
-  if (
-    !(error instanceof ResumableStorageCommitError) ||
-    error.outcome === "ambiguous"
-  ) {
-    await recordResumableCommitRecoveryError({
-      id: uploadSessionId,
-      ownerUserId,
-      error: diagnostic,
-    }).catch((recordError) => {
-      console.error(
-        "[uploads] Failed to record ambiguous resumable commit.",
-        recordError,
-      );
-    });
-    throw new ResumableCompletionError("RESUMABLE_COMMIT_AMBIGUOUS", {
-      cause: error,
-    });
-  }
-
-  try {
-    await restoreResumableSessionAfterCommitRollback({
-      id: uploadSessionId,
-      ownerUserId,
-      error: diagnostic,
-      attempt: commitAttempt ?? null,
-    });
-  } catch (restoreError) {
-    const combinedDiagnostic = new Error(
-      `${diagnostic.message} Session restore error: ${errorText(restoreError)}`,
-    );
-    await recordResumableCommitRecoveryError({
-      id: uploadSessionId,
-      ownerUserId,
-      error: combinedDiagnostic,
-    }).catch((recordError) => {
-      console.error(
-        "[uploads] Failed to record resumable session restore ambiguity.",
-        recordError,
-      );
-    });
-    throw new ResumableCompletionError("RESUMABLE_COMMIT_AMBIGUOUS", {
-      cause: restoreError,
-    });
-  }
-
-  throw new ResumableCompletionError("RESUMABLE_COMMIT_RETRYABLE", {
-    cause: error,
-  });
 };
 
 export const filesService = createFilesService();

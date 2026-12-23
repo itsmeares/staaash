@@ -229,8 +229,6 @@ const retryDelayMs = (
   return Math.max(1000, Math.round(baseDelay * (1 + jitterRatio)));
 };
 
-export const calculateBackgroundJobRetryDelayMs = retryDelayMs;
-
 const isSerializableTransactionConflict = (error: unknown) =>
   ["40001", "40P01"].includes(storageSqlState(error) ?? "");
 
