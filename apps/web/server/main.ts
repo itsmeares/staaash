@@ -6,11 +6,12 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Handler } from "hono";
 import { getCookie } from "hono/cookie";
+import { WebSocketServer } from "ws";
 
 import { fillDatabaseUrl } from "@staaash/db/database-url";
 
 import { env } from "@/lib/env";
-import { app, sockets } from "@/server/http/app";
+import { app } from "@/server/http/app";
 import { pageContentSecurityPolicy } from "@/server/http/page-policy";
 import { mountOfficeEditor } from "@/server/office-editor";
 import { getShareBaseUrl } from "@/server/request";
@@ -120,7 +121,8 @@ const fetch = failed
         { status: 500 },
       )
   : app.fetch;
-const server = serve({ fetch, port, hostname }, () => {
+const websocket = { server: new WebSocketServer({ noServer: true }) };
+const server = serve({ fetch, port, hostname, websocket }, () => {
   console.log(`Staaash is listening on http://${hostname}:${port}`);
   if (env.oidc) {
     console.log(
@@ -128,8 +130,6 @@ const server = serve({ fetch, port, hostname }, () => {
     );
   }
 });
-// A server that failed its checks answers every request with that error.
-if (!failed) sockets.injectWebSocket(server);
 
 // Started as the container's first process, Node ignores SIGTERM unless it
 // has a handler, so Docker would wait 10 s and then kill it. Requests still

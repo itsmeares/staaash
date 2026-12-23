@@ -3,7 +3,7 @@ import { OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context, HonoRequest } from "hono";
 import { contextStorage } from "hono/context-storage";
 import { getCookie, setCookie } from "hono/cookie";
-import { createMiddleware } from "hono/factory";
+import { defineMiddleware } from "hono/handler";
 import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
 
@@ -136,7 +136,7 @@ export const isSameOrigin = (request: Request) => {
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** Cookies ride along on cross-site form posts, so writes must come from this origin. */
-const sameOrigin = createMiddleware(async (c, next) => {
+const sameOrigin = defineMiddleware(async (c, next) => {
   // A header token is not sent by the browser on its own, so it cannot be forged cross-site.
   if (
     !SAFE_METHODS.has(c.req.method) &&
@@ -152,7 +152,7 @@ const sameOrigin = createMiddleware(async (c, next) => {
   await next();
 });
 
-const securityHeaders = createMiddleware(async (c, next) => {
+const securityHeaders = defineMiddleware(async (c, next) => {
   await next();
   // The Lax session cookie stops other sites, but an app on the same domain or
   // IP still counts as same-site. Without this it could frame a signed-in drive
@@ -167,7 +167,7 @@ const securityHeaders = createMiddleware(async (c, next) => {
  * A signed-in, onboarded user. A browser opening a file link while signed out
  * goes to sign-in and comes back; API callers get 401.
  */
-export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
+export const requireUser = defineMiddleware<AppEnv>(async (c, next) => {
   const session = await getRequestSession(sessionToken(c));
   // Only device tokens and keys travel in a header; a browser session token does not.
   const misused = session && bearerToken(c.req.raw) && !session.deviceName;
@@ -206,7 +206,7 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
 });
 
 /** Routes only a desktop device calls, with its device token. */
-export const requireDevice = createMiddleware<AppEnv>(async (c, next) => {
+export const requireDevice = defineMiddleware<AppEnv>(async (c, next) => {
   const { deviceName, key } = c.var.session;
   if (!deviceName || key || !bearerToken(c.req.raw)) {
     throw httpError(
@@ -218,7 +218,7 @@ export const requireDevice = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
-export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
+export const requireAdmin = defineMiddleware<AppEnv>(async (c, next) => {
   if (
     c.var.session.deviceName ||
     !canAccessAdminSurface(c.var.session.user.role)
@@ -232,7 +232,7 @@ export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
 export const isOwnerSession = ({ user, deviceName }: Session) =>
   !deviceName && canAccessAdminSurface(user.role) && user.isOwner;
 
-export const requireOwner = createMiddleware<AppEnv>(async (c, next) => {
+export const requireOwner = defineMiddleware<AppEnv>(async (c, next) => {
   if (!isOwnerSession(c.var.session)) {
     throw httpError(403, "OWNER_REQUIRED", "Owner access required.");
   }
@@ -244,7 +244,7 @@ export const requireOwner = createMiddleware<AppEnv>(async (c, next) => {
  * repeating. The response names the journal mutation for support and retries.
  */
 export const storageMutation = (journalKey = (key: string) => key) =>
-  createMiddleware<AppEnv>(async (c, next) => {
+  defineMiddleware<AppEnv>(async (c, next) => {
     const key = readStorageIdempotencyKey(c.req.raw);
     c.set("idempotencyKey", key);
     await next();

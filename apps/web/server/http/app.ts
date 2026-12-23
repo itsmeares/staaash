@@ -1,5 +1,3 @@
-import { createNodeWebSocket } from "@hono/node-ws";
-
 import { adminRoutes } from "@/server/http/routes/admin";
 import { authRoutes } from "@/server/http/routes/auth";
 import { desktopRoutes } from "@/server/http/routes/desktop";
@@ -31,12 +29,8 @@ const app = createApp()
   .route("/", syncRoutes)
   .route("/", adminRoutes)
   .route("/", mcpRoutes)
-  .route("/", viewRoutes);
-
-// A socket's opening request runs through the app, so its routes get the
-// same sign-in and origin checks as any other request.
-const sockets = createNodeWebSocket({ app });
-app.route("/", liveRoutes(sockets.upgradeWebSocket));
+  .route("/", viewRoutes)
+  .route("/", liveRoutes);
 
 export type AppType = typeof app;
-export { app, sockets };
+export { app };

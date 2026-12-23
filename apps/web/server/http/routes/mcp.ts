@@ -1,5 +1,5 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { createMiddleware } from "hono/factory";
+import { defineMiddleware } from "hono/handler";
 
 import { AuthError } from "@/server/auth/errors";
 import {
@@ -12,7 +12,7 @@ import {
 import { createMcpServer } from "@/server/mcp";
 
 /** MCP takes API keys only: never a browser cookie or a desktop device. */
-const requireKey = createMiddleware<AppEnv>(async (c, next) => {
+const requireKey = defineMiddleware<AppEnv>(async (c, next) => {
   if (!c.var.session.key) throw new AuthError("KEY_REQUIRED");
   await next();
 });
