@@ -17,7 +17,7 @@ overrides:
   esbuild@>=0.17.0 <0.28.1: ^0.28.2
   esbuild@>=0.27.3 <0.28.1: ^0.28.2
   fast-uri: 4.2.4
-  hono: 4.13.23
+  hono: 4.13.28
   ip-address: 10.7.7
   postcss: 8.5.34
   # electron-builder 26 still asks for tar 7; its security fixes are in 8 only.
@@ -60,3 +60,4 @@ minimumReleaseAgeExclude:
   - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.8.0"
   - "@voidzero-dev/vite-plus-win32-x64-msvc@1.8.0"
   - vite-plus@1.8.0
+  - hono@4.13.28
