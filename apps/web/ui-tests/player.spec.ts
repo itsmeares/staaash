@@ -180,6 +180,11 @@ test("a song that moves to Locked stops", async ({ page }) => {
     .filter({ hasText: "A quiet morning" })
     .first()
     .click({ button: "right" });
+  // The move goes through, but the answer gets lost on the way.
+  await page.route("**/api/files/move", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
   await page.getByRole("menuitem", { name: "Move to Locked" }).click();
   await page.getByRole("button", { name: "Move to Locked" }).click();
   await expect(mini).toHaveCount(0);
@@ -207,7 +212,9 @@ test("a song in a shared folder gives the system no name", async ({ page }) => {
   expect(await page.evaluate(() => navigator.mediaSession.metadata)).toBe(null);
 });
 
-test("a browser that blocks storage still plays", async ({ page }) => {
+test("a browser that blocks storage still plays, and stays muted", async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     const { getItem } = Storage.prototype;
     Storage.prototype.getItem = function (key) {
@@ -215,6 +222,15 @@ test("a browser that blocks storage still plays", async ({ page }) => {
       return getItem.call(this, key);
     };
   });
+  await open(page, "owner-audio");
+  await page.keyboard.press("m");
+  await expect(page.getByRole("button", { name: "Unmute" })).toBeVisible();
+  await page.keyboard.press("i");
+  const mini = page.getByRole("group", { name: "Mini player" });
+  await expect(mini).toBeVisible();
+  expect(
+    await media(page).evaluate((element: HTMLMediaElement) => element.muted),
+  ).toBe(true);
   await open(page, "owner-film");
   await page.keyboard.press("ArrowRight");
   await expect.poll(async () => (await read(page)).ended).toBe(true);

@@ -96,9 +96,9 @@ export function minimizeSong() {
   if (playing && audio && !cannotPlay(audio)) set({ ...playing, mini: true });
 }
 
-/** Nothing may name a song that is in Locked now, maybe inside a folder. */
-export function stopLockedSong(moved: { id: string; kind: string }[]) {
+/** Nothing may name a song that goes to Locked, maybe inside a folder. */
+export function stopLockedSong(items: { id: string; kind: string }[]) {
   const id = playing?.song.id;
-  if (id && moved.some((item) => item.kind === "folder" || item.id === id))
+  if (id && items.some((item) => item.kind === "folder" || item.id === id))
     stopSong();
 }

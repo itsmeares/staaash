@@ -58,10 +58,11 @@ export async function moveToLocked(
     confirmLabel: "Move to Locked",
   });
   if (!ok) return;
+  // Before the move, which can finish on the server and still fail here.
+  stopLockedSong(items);
   try {
     const moved = reportMoved(items, await submitMove(items, state.rootId));
     dropDrafts(moved);
-    stopLockedSong(moved);
     void refresh();
     if (moved.length > 0) {
       toastManager.add({

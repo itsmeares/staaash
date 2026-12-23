@@ -32,7 +32,8 @@ const VOLUME_KEY = "staaash:volume";
 const MUTED_KEY = "staaash:muted";
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-/** Storage the browser blocks must not stop the player. */
+/** For a browser that blocks storage, which must not stop the player. */
+let lastSound = { volume: 1, muted: false };
 const savedSound = () => {
   try {
     const volume = Number(localStorage.getItem(VOLUME_KEY) ?? 1);
@@ -41,10 +42,11 @@ const savedSound = () => {
       muted: localStorage.getItem(MUTED_KEY) === "1",
     };
   } catch {
-    return { volume: 1, muted: false };
+    return lastSound;
   }
 };
 const saveSound = ({ volume, muted }: HTMLMediaElement) => {
+  lastSound = { volume, muted };
   try {
     localStorage.setItem(VOLUME_KEY, String(volume));
     localStorage.setItem(MUTED_KEY, muted ? "1" : "0");
