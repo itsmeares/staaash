@@ -1066,17 +1066,14 @@ it("shows the owner the drives, the next backup and what failed", async () => {
   expect(planned).not.toBeNull();
 
   // How many to keep has no say in when. A backup that is due stays.
-  await saveBackupSettings({ keepDays: 5 });
+  await saveBackupSettings({ keep: 5 });
   expect((await getBackupsView()).nextRunAt).toEqual(planned);
 
   // A new time replaces the plan that was already made.
   await saveBackupSettings({
-    schedule: "custom",
     weekdays: [1, 4],
     runTime: "12:34",
-    keepDays: 0,
-    keepWeeks: 0,
-    keepMonths: 0,
+    keep: 1,
   });
   expect((await getBackupsView()).nextRunAt).toBeNull();
   await schedulePeriodicJobs();
@@ -1085,12 +1082,11 @@ it("shows the owner the drives, the next backup and what failed", async () => {
   expect([1, 4]).toContain(replanned.getUTCDay());
 
   // A page left open sends only its own change, never an older "keep".
-  await saveBackupSettings({ keepDays: 0, runTime: "12:35" });
+  await saveBackupSettings({ runTime: "12:35" });
   expect((await getBackupsView()).settings).toMatchObject({
-    schedule: "custom",
     weekdays: [1, 4],
     runTime: "12:35",
-    keepWeeks: 0,
+    keep: 1,
   });
 
   await backUp();

@@ -30,12 +30,9 @@ const getBackupSettings = async (): Promise<
 > => {
   const saved = await readBackupSettings();
   return {
-    schedule: saved.backupSchedule as BackupSettings["schedule"],
     weekdays: saved.backupWeekdays,
     runTime: saved.backupRunTime,
-    keepDays: saved.backupKeepDays,
-    keepWeeks: saved.backupKeepWeeks,
-    keepMonths: saved.backupKeepMonths,
+    keep: saved.backupKeep,
     timeZone: saved.timeZone,
   };
 };
@@ -117,12 +114,9 @@ export const getBackupsView = async (now = new Date()) => {
 
 export const saveBackupSettings = async (settings: Partial<BackupSettings>) => {
   const values = {
-    backupSchedule: settings.schedule,
     backupWeekdays: settings.weekdays,
     backupRunTime: settings.runTime,
-    backupKeepDays: settings.keepDays,
-    backupKeepWeeks: settings.keepWeeks,
-    backupKeepMonths: settings.keepMonths,
+    backupKeep: settings.keep,
   };
   await getDb()
     .insertInto("SystemSettings")
@@ -130,8 +124,7 @@ export const saveBackupSettings = async (settings: Partial<BackupSettings>) => {
     .onConflict((conflict) => conflict.column("id").doUpdateSet(values))
     .execute();
   // Not for how many to keep: a backup that is due right now would be skipped.
-  if (settings.schedule || settings.weekdays || settings.runTime)
-    await forgetPlannedBackup();
+  if (settings.weekdays || settings.runTime) await forgetPlannedBackup();
 };
 
 export const setBackupDrive = async (name: string, enabled: boolean) => {

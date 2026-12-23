@@ -59,9 +59,6 @@ export const sampleBackups = (
     [5, 0.2],
     [6, 0.8],
     [7, 0.1],
-    [14, 2.6],
-    [21, 9.4],
-    [45, 214],
   ].map(([days, gb]) => sampleBackup(days!, gb! * GB));
   const failing = scenario === "error";
   if (failing)
@@ -72,12 +69,9 @@ export const sampleBackups = (
   return {
     startedAt: null as number | null,
     settings: {
-      schedule: "daily",
-      weekdays: [1],
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
       runTime: "03:00",
-      keepDays: 7,
-      keepWeeks: 4,
-      keepMonths: 6,
+      keep: 7,
       timeZone: "UTC",
     } as BackupsView["settings"],
     drives:

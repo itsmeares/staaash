@@ -18,25 +18,25 @@ test("the owner turns on a drive, picks days and backs up", async ({
     page.getByRole("switch", { name: "Back up to old-stick" }),
   ).toBeDisabled();
 
-  await page.getByLabel("Back up", { exact: true }).click();
-  await page.getByRole("option", { name: "Days I pick" }).click();
-  await page.getByRole("button", { name: "Monday" }).click();
-  await expect(page.getByText("Pick at least one day.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Discard" })).toBeEnabled();
-  await page.getByRole("button", { name: "Friday" }).click();
+  const when = page.getByLabel("Back up", { exact: true });
+  await when.click();
+  // The first day replaces "Every day", the next ones add to it.
+  await page.getByRole("option", { name: "Monday" }).click();
+  await expect(when).toHaveText("Every Monday");
+  await page.getByRole("option", { name: "Friday" }).click();
+  await page.keyboard.press("Escape");
+  await expect(when).toHaveText("Mon, Fri");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Unsaved changes")).toBeHidden();
   await page.reload();
-  await expect(page.getByRole("button", { name: "Friday" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(when).toHaveText("Mon, Fri");
   // Discard puts the number back in its field too.
-  const daily = page.getByLabel("Daily", { exact: true });
-  await daily.fill("30");
+  const keep = page.getByLabel("Keep the last");
+  await keep.fill("0");
+  await expect(page.getByText("Pick a number from 1 to 365.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
   await page.getByRole("button", { name: "Discard" }).click();
-  await expect(daily).toHaveValue("7");
+  await expect(keep).toHaveValue("7");
 
   await page.getByRole("button", { name: "Back up now" }).click();
   await expect(page.getByText("Backing up to blue-drive")).toBeVisible();
