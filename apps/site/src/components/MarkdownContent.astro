@@ -1,0 +1,52 @@
+---
+// The text of a guide. A click on a screenshot shows it larger, and tables
+// carry their column names so phones can stack them.
+import Default from "@astrojs/starlight/components/MarkdownContent.astro";
+import { Icon } from "@astrojs/starlight/components";
+
+// A short name such as docker-compose.yml moves to the next line in one piece.
+const html = (await Astro.slots.render("default")).replace(
+  /<code dir="auto">(?=[^<]{1,30}<)/g,
+  '<code dir="auto" class="whole">',
+);
+---
+
+<Default><Fragment set:html={html} /></Default>
+
+<dialog class="picture" aria-label="Screenshot">
+  <form method="dialog">
+    <button aria-label="Close"><Icon name="close" size="1.25rem" /></button>
+  </form>
+  <img alt="" />
+</dialog>
+
+<script>
+  const content = document.querySelector(".sl-markdown-content");
+  const dialog = document.querySelector<HTMLDialogElement>("dialog.picture");
+  const large = dialog?.querySelector("img");
+
+  for (const picture of content?.querySelectorAll<HTMLImageElement>("p > img") ?? []) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "zoom";
+    button.setAttribute("aria-label", `Enlarge: ${picture.alt}`);
+    picture.replaceWith(button);
+    button.append(picture);
+    button.addEventListener("click", () => {
+      if (!dialog || !large) return;
+      large.src = picture.src;
+      large.alt = picture.alt;
+      large.width = Number(picture.getAttribute("width"));
+      large.height = Number(picture.getAttribute("height"));
+      dialog.showModal();
+      dialog.scrollTo(0, 0);
+    });
+  }
+  // Anywhere outside the picture closes it, and so does the picture itself.
+  dialog?.addEventListener("click", () => dialog.close());
+
+  for (const table of content?.querySelectorAll("table") ?? []) {
+    const names = [...table.querySelectorAll("th")].map((name) => name.textContent);
+    for (const cell of table.querySelectorAll("td")) cell.dataset.label = names[cell.cellIndex];
+  }
+</script>

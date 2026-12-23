@@ -1,8 +1,10 @@
 ---
 // The docs menu: always open, with a pixel drawing on each section.
-import MobileMenuFooter from "virtual:starlight/components/MobileMenuFooter";
+import ThemeSelect from "virtual:starlight/components/ThemeSelect";
 import type { ComponentProps } from "astro/types";
 
+import { isExternal, links, siteNav } from "../links";
+import ExternalArrow from "./ExternalArrow.astro";
 import PixelIcon from "./landing/PixelIcon.astro";
 
 const icons: Record<string, ComponentProps<typeof PixelIcon>["name"]> = {
@@ -50,4 +52,20 @@ const groups = Astro.locals.starlightRoute.sidebar.filter((entry) => entry.type 
     if (bottom > innerHeight - 96) pane.scrollTop = top - innerHeight / 2;
   })();
 </script>
-<div class="md:sl-hidden"><MobileMenuFooter /></div>
+<div class="menu-end md:sl-hidden">
+  <nav aria-label="Site">
+    {
+      // This menu already is the docs, so it only needs the way to the rest.
+      siteNav
+        .filter((item) => item.href !== links.docs)
+        .concat({ label: "Try the demo", href: links.demo })
+        .map((item) => (
+          <a href={item.href}>
+            {item.label}
+            {isExternal(item.href) && <ExternalArrow />}
+          </a>
+        ))
+    }
+  </nav>
+  <ThemeSelect />
+</div>

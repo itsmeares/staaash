@@ -20,12 +20,12 @@ const description =
   "A free, open-source file drive you run on your own computer. Open any file in the browser, share it with a link, and keep folders in sync.";
 
 const extras = [
-  { title: "Search inside files", text: "Find a document by the words in it, scanned papers too." },
-  { title: "Locked folder", text: "Keep private files behind a PIN." },
-  { title: "Upload links", text: "Let anyone send you files, without an account." },
-  { title: "Older versions", text: "Go back to an earlier save for 30 days." },
-  { title: "Single sign-on", text: "Sign in with Pocket ID, Authentik or Keycloak." },
-  { title: "API keys and MCP", text: "Let scripts and AI apps use your drive." },
+  { title: "Search inside files", text: "Find a document by the words in it, scanned papers too.", href: "/docs/using-the-drive/#words-inside-files" },
+  { title: "Locked folder", text: "Keep private files behind a PIN.", href: "/docs/locked/" },
+  { title: "Upload links", text: "Let anyone send you files, without an account.", href: "/docs/sharing-files/#collect-files" },
+  { title: "Older versions", text: "Go back to an earlier save for 30 days.", href: "/docs/trash-and-versions/#older-versions" },
+  { title: "Single sign-on", text: "Sign in with Pocket ID, Authentik or Keycloak.", href: "/docs/single-sign-on/" },
+  { title: "API keys and MCP", text: "Let scripts and AI apps use your drive.", href: "/docs/api-keys/" },
 ];
 
 // Windows is drawn here; Apple and Linux are from Simple Icons (CC0).
@@ -55,7 +55,7 @@ const heading = "font-heading font-bold tracking-[-0.025em] text-balance text-fo
 const h2 = `${heading} text-[clamp(2.25rem,5vw,4rem)] leading-[1.04] tracking-[-0.035em]`;
 const h3 = `${heading} text-[clamp(1.625rem,2.6vw,2.125rem)] leading-[1.1]`;
 // A short aside under a block: a bold lead, one sentence, and where to read more.
-const note = "mt-5 text-[15px] text-pretty text-muted-foreground";
+const note = "mt-5 text-[15px] text-balance text-muted-foreground";
 const noteLink =
   "font-medium whitespace-nowrap text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-primary";
 const download =
@@ -73,7 +73,7 @@ const download =
             <h1 class:list={[heading, "text-[clamp(3rem,7.4vw,6rem)] leading-[1.02] font-extrabold tracking-[-0.04em]"]}>
               The drive for your homelab
             </h1>
-            <p class="mx-auto mt-6 max-w-[600px] text-lg text-pretty text-muted-foreground md:text-xl">{description}</p>
+            <p class="mx-auto mt-6 max-w-[600px] text-lg text-balance text-muted-foreground md:text-xl">{description}</p>
             <div class="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
               <a href="#get" class={buttonVariants({ size: "xl" })} data-sweep data-umami-event="get-started">Get Staaash</a>
               <a href={links.demo} class={buttonVariants({ variant: "inverse", size: "xl" })} data-umami-event="try-demo">Try the demo</a>
@@ -142,8 +142,10 @@ const download =
           {
             extras.map((extra) => (
               <li>
-                <b class="block font-heading text-xl font-bold tracking-[-0.015em] text-foreground">{extra.title}</b>
-                <span class="mt-1 block text-pretty text-muted-foreground">{extra.text}</span>
+                <a href={extra.href} class="group block rounded-md">
+                  <b class="font-heading text-xl font-bold tracking-[-0.015em] text-foreground underline decoration-foreground/25 decoration-1 underline-offset-[5px] transition-colors group-hover:decoration-primary">{extra.title}</b>
+                  <span class="mt-1.5 block text-balance text-muted-foreground">{extra.text}</span>
+                </a>
               </li>
             ))
           }
@@ -156,17 +158,17 @@ const download =
           <li>
             <PixelIcon name="folder" />
             <h3 class:list={[heading, "mt-6 text-2xl"]}>Normal folders</h3>
-            <p class="mt-2 text-pretty text-muted-foreground">Every file keeps its name and its folder on your disk. Copy the folder and you have everything.</p>
+            <p class="mt-2 text-balance text-muted-foreground">Every file keeps its name and its folder on your disk. Copy the folder and you have everything.</p>
           </li>
           <li>
             <PixelIcon name="shield" />
             <h3 class:list={[heading, "mt-6 text-2xl"]}>Safe through a crash</h3>
-            <p class="mt-2 text-pretty text-muted-foreground">A move or upload never ends half done. If Staaash can't tell what happened, it keeps every file and stops.</p>
+            <p class="mt-2 text-balance text-muted-foreground">A move or upload never ends half done. If Staaash can't tell what happened, it keeps every file and stops.</p>
           </li>
           <li>
             <PixelIcon name="checked" />
             <h3 class:list={[heading, "mt-6 text-2xl"]}>Checked on arrival</h3>
-            <p class="mt-2 text-pretty text-muted-foreground">Every upload is checked before it becomes a file, so a broken one never shows up.</p>
+            <p class="mt-2 text-balance text-muted-foreground">Every upload is checked before it becomes a file, so a broken one never shows up.</p>
           </li>
         </ul>
         <p class:list={[note, "mt-12 text-center md:mt-16"]}>
@@ -226,7 +228,7 @@ const download =
         <PixelField />
         <div class={wrap}>
           <h2 id="closing-title" class:list={[heading, "text-[clamp(2.25rem,5vw,4rem)] leading-[1.05] tracking-[-0.03em]"]}>Try it before you install it</h2>
-          <p class="mx-auto mt-4 max-w-[34em] text-muted-foreground">The demo runs in your browser with sample files. Nothing you upload leaves your computer.</p>
+          <p class="mx-auto mt-4 max-w-[34em] text-balance text-muted-foreground">The demo runs in your browser with sample files. Nothing you upload leaves your computer.</p>
           <div class="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <a href={links.demo} class={buttonVariants({ variant: "inverse", size: "xl" })} data-umami-event="try-demo">Open the demo</a>
             <a href={links.docs} class={buttonVariants({ variant: "outline", size: "xl" })}>Read the docs</a>

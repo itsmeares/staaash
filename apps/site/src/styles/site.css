@@ -193,7 +193,7 @@
   max-width: 34rem;
   color: var(--muted-foreground);
   font-size: 1.0625rem;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .panel-shot,

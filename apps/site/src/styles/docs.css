@@ -164,16 +164,50 @@ h1#_top {
   }
 }
 
+/* The end of the phone menu: the rest of the site, and the theme button. */
+.menu-end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.5rem;
+  padding: 0.75rem 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.menu-end nav {
+  display: flex;
+  gap: 1.25rem;
+}
+.menu-end nav a {
+  padding-block: 0.5rem;
+  color: color-mix(in oklab, var(--foreground) 80%, transparent);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+@media (min-width: 50rem) {
+  .menu-end {
+    display: none;
+  }
+}
+
+/* On phones, "On this page" opens as a panel over the guide. */
+mobile-starlight-toc .dropdown {
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 1rem 1rem;
+  background-color: var(--popover);
+  box-shadow: 0 24px 48px -16px rgb(0 0 0 / 0.45);
+}
+
 /* The title box. */
 .page-title {
   position: relative;
   isolation: isolate;
   display: flex;
   align-items: center;
-  gap: 1.5rem;
+  gap: 1rem;
   min-height: 7.5rem;
   margin-top: 0.5rem;
-  padding: 1.5rem 1.75rem;
+  padding: 1.5rem 1.25rem;
   border-radius: 1.25rem;
   overflow: hidden;
 }
@@ -188,7 +222,8 @@ h1#_top {
 .page-title h1 {
   margin: 0;
   color: var(--foreground);
-  font-size: 2.125rem;
+  /* The longest single word, Troubleshooting, still fits a 320px phone. */
+  font-size: clamp(1.375rem, 7.4vw, 2.125rem);
   letter-spacing: -0.025em;
   line-height: 1.08;
   text-wrap: balance;
@@ -228,6 +263,10 @@ h1#_top {
   opacity: 0.8;
 }
 @media (min-width: 50rem) {
+  .page-title {
+    gap: 1.5rem;
+    padding-inline: 1.75rem;
+  }
   .page-title h1 {
     font-size: 2.75rem;
   }
@@ -248,8 +287,11 @@ h1#_top {
   line-height: 1.6;
   text-wrap: pretty;
 }
-.sl-markdown-content > .sl-heading-wrapper.level-h2 {
+.sl-markdown-content > .sl-heading-wrapper.level-h2:not(:first-child) {
   margin-top: 3rem;
+}
+.sl-markdown-content td:first-child:not(:where(.not-content *)) {
+  min-width: 8rem;
 }
 
 /* Keys look like keys. */
@@ -268,6 +310,31 @@ h1#_top {
   color: var(--foreground);
   font: 500 0.75rem/1 var(--font-sans);
   vertical-align: 0.0625rem;
+}
+
+/* Every character as you type it: "--" stays two dashes. */
+.sl-markdown-content :is(code, pre) {
+  font-variant-ligatures: none;
+}
+
+/* File names, settings and commands inside a sentence sit on a small chip. */
+.sl-markdown-content code:not(:where(pre code, .not-content *)) {
+  padding: 0.125rem 0.3125rem;
+  border-radius: 0.375rem;
+  background-color: color-mix(in oklab, var(--foreground) 9%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.sl-markdown-content code.whole {
+  white-space: nowrap;
+}
+/* In a heading the letters alone say it. */
+.sl-markdown-content :is(h2, h3, h4) code:not(:where(.not-content *)) {
+  padding: 0;
+  background: none;
+  font-size: 0.86em;
+  font-weight: 600;
+  letter-spacing: -0.04em;
 }
 
 /* "Coming in" notes. */
@@ -348,7 +415,12 @@ header.header {
 }
 
 .starlight-aside--caution {
-  --sl-color-asides-text-accent: var(--warning-foreground);
+  /* A little of the text color, so the titles are readable on light boxes. */
+  --sl-color-asides-text-accent: color-mix(
+    in oklab,
+    var(--warning-foreground) 74%,
+    var(--foreground)
+  );
   --sl-color-asides-border: color-mix(
     in oklab,
     var(--warning) 35%,
@@ -358,7 +430,11 @@ header.header {
 }
 
 .starlight-aside--danger {
-  --sl-color-asides-text-accent: var(--destructive-foreground);
+  --sl-color-asides-text-accent: color-mix(
+    in oklab,
+    var(--destructive-foreground) 85%,
+    var(--foreground)
+  );
   --sl-color-asides-border: color-mix(
     in oklab,
     var(--destructive) 35%,
@@ -383,6 +459,134 @@ header.header {
 :root:not(.dark) .sl-markdown-content img[src*="-dark."],
 :root.dark .sl-markdown-content img[src*="-light."] {
   display: none;
+}
+
+/* A click shows a screenshot larger, over the page. */
+.zoom {
+  display: block;
+  width: 100%;
+  margin-block: 1.5rem;
+  padding: 0;
+  border-radius: 0.75rem;
+  cursor: zoom-in;
+}
+.zoom img:not(:where(.not-content *)) {
+  margin: 0;
+}
+.zoom:hover img {
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--primary) 55%, transparent);
+}
+:root:not(.dark) .zoom:has(img[src*="-dark."]),
+:root.dark .zoom:has(img[src*="-light."]) {
+  display: none;
+}
+
+.picture {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 1.5rem;
+  background: transparent;
+  cursor: zoom-out;
+  overflow: auto;
+}
+.picture[open] {
+  display: grid;
+  place-items: center;
+}
+.picture::backdrop {
+  background: rgb(8 7 6 / 0.88);
+}
+:root:has(.picture[open]) {
+  overflow: hidden;
+}
+.picture img {
+  width: auto;
+  max-width: calc(100% - 7rem);
+  height: auto;
+  max-height: calc(100dvh - 3rem);
+  border-radius: 0.75rem;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
+}
+.picture button {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border-radius: 0.625rem;
+  background: rgb(8 7 6 / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
+  color: #fff;
+  cursor: pointer;
+}
+.picture button:hover {
+  background: rgb(48 45 42 / 0.9);
+}
+/* A phone shows it at a readable size, to push around with a finger. */
+@media (max-width: 49.99rem) {
+  .picture {
+    padding: 4.5rem 1rem;
+  }
+  .picture[open] {
+    place-items: center start;
+  }
+  .picture img {
+    max-width: 52rem;
+    max-height: none;
+  }
+}
+
+/* A wide table does not fit a phone, so each row becomes a small block: the
+   first column on top, the others under it. The label comes from the script
+   in MarkdownContent.astro. */
+@media (max-width: 49.99rem) {
+  .sl-markdown-content table:has(th:nth-child(3)) {
+    thead {
+      display: none;
+    }
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+    tr {
+      padding-block: 1rem;
+      border-top: 1px solid var(--border);
+    }
+    td {
+      padding: 0;
+      border: 0;
+    }
+    td + td {
+      margin-top: 0.375rem;
+    }
+    td:first-child {
+      color: var(--foreground);
+      font-weight: 600;
+    }
+    td:nth-child(n + 3)::before {
+      content: attr(data-label);
+      margin-inline-end: 0.5rem;
+      color: var(--muted-foreground);
+      font-size: 0.875rem;
+    }
+  }
+  .sl-markdown-content td code.whole {
+    white-space: normal;
+  }
+  .sl-markdown-content table:has(th:nth-child(4)) td:nth-child(2)::before {
+    content: attr(data-label);
+    margin-inline-end: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+  }
 }
 
 /* The start page's cards, and the next and previous links at the end of each
@@ -506,7 +710,11 @@ header.header {
   .sl-markdown-content {
     line-height: 1.8;
   }
-  .sl-markdown-content > .sl-heading-wrapper.level-h2 {
+  .sl-markdown-content table:not(:where(.not-content *)) {
+    display: table;
+    width: 100%;
+  }
+  .sl-markdown-content > .sl-heading-wrapper.level-h2:not(:first-child) {
     margin-top: 4rem;
   }
 }
@@ -516,6 +724,7 @@ header.header {
 site-search dialog {
   background-color: var(--popover);
   border-color: var(--border);
+  outline: 0;
 }
 
 site-search dialog::backdrop {
@@ -535,6 +744,49 @@ site-search dialog::backdrop {
   --pagefind-ui-border: var(--border);
   --pagefind-ui-tag: var(--muted);
   --pagefind-ui-border-radius: 0.625rem;
+}
+
+/* The box you type in gets a bronze edge, like the app's own fields. */
+#starlight__search .pagefind-ui__search-input {
+  border-radius: 0.75rem;
+  background-color: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+#starlight__search .pagefind-ui__search-input:focus {
+  outline: 2px solid color-mix(in oklab, var(--primary) 70%, transparent);
+  outline-offset: -1px;
+}
+
+/* Each guide found is one card, with its matching parts as rows inside. */
+#starlight__search .pagefind-ui__result-inner {
+  gap: 0;
+  padding-bottom: 0.375rem;
+  border-radius: 0.75rem;
+  background-color: color-mix(in oklab, var(--foreground) 3%, transparent);
+  box-shadow: inset 0 0 0 1px var(--border);
+  overflow: hidden;
+}
+#starlight__search
+  :is(
+    .pagefind-ui__result-inner > .pagefind-ui__result-title,
+    .pagefind-ui__result-nested
+  ) {
+  background-color: transparent;
+  outline-offset: -2px;
+}
+#starlight__search
+  :is(
+    .pagefind-ui__result-inner > .pagefind-ui__result-title,
+    .pagefind-ui__result-nested
+  ):is(:hover, :focus-within) {
+  outline: 0;
+  background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+#starlight__search
+  :is(
+    .pagefind-ui__result-inner > .pagefind-ui__result-title,
+    .pagefind-ui__result-nested
+  ):has(a:focus-visible) {
+  outline: 2px solid var(--primary);
 }
 
 #starlight__search mark {

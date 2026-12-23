@@ -15,7 +15,7 @@ const current = (href: string) => (href === links.docs ? path.startsWith(href) :
 
 <div class="header">
   <div class="title-wrapper sl-flex"><SiteTitle /></div>
-  <div class="sl-flex print:hidden"><Search /></div>
+  <div class="search sl-flex print:hidden"><Search /></div>
   <div class="right-group sl-flex print:hidden">
     <nav aria-label="Site" class="site-nav sl-flex">
       {
@@ -50,6 +50,20 @@ const current = (href: string) => (href === links.docs ? path.startsWith(href) :
     </a>
   </div>
 </div>
+
+<script>
+  // Starlight loads the search box when the page is idle. Someone who opens
+  // search before that gets the cursor as soon as the box is there.
+  const search = document.getElementById("starlight__search");
+  if (search) {
+    new MutationObserver((_, observer) => {
+      const input = search.querySelector("input");
+      if (!input) return;
+      observer.disconnect();
+      if (search.closest("dialog")?.open) input.focus();
+    }).observe(search, { childList: true, subtree: true });
+  }
+</script>
 
 <style>
   @layer starlight.core {
@@ -139,8 +153,16 @@ const current = (href: string) => (href === links.docs ? path.startsWith(href) :
     padding-inline: 0.375rem;
   }
 
+  /* On phones the search and GitHub sit beside the menu button, and the menu
+     holds the other links. */
   @media (max-width: 49.99rem) {
-    .site-nav a:not(:first-child, .github) {
+    .header {
+      gap: 0.25rem;
+    }
+    .search {
+      margin-inline-start: auto;
+    }
+    .site-nav a:not(.github) {
       display: none;
     }
   }

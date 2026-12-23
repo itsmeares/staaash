@@ -62,6 +62,7 @@ export default defineConfig({
       },
       components: {
         Header: "./src/components/DocsHeader.astro",
+        MarkdownContent: "./src/components/MarkdownContent.astro",
         Sidebar: "./src/components/DocsSidebar.astro",
         PageTitle: "./src/components/DocsPageTitle.astro",
         SiteTitle: "./src/components/SiteTitle.astro",
