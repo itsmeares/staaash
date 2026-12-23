@@ -47,6 +47,23 @@ export async function openDemo(page: Page, signIn: boolean) {
     });
 }
 
+/** Opens a file in the viewer, without the focus ring its close button gets. */
+export async function openFile(page: Page, fileId: string) {
+  await page.goto(`/files/view/${fileId}`);
+  await settle(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+}
+
+/** The same in the office editor, once the file is drawn. */
+export async function openOffice(page: Page, fileId: string) {
+  await page.goto(`/files/view/${fileId}`);
+  await expect(page.locator("iframe")).toBeVisible();
+  await expect(page.getByText("Opening…")).toHaveCount(0, { timeout: 90_000 });
+  // The sheet and its charts appear a moment after the editor says it is open.
+  await page.waitForTimeout(4000);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+}
+
 /** Plays muted from a moment, long enough for the video controls to fade. */
 export async function playFrom(page: Page, seconds: number) {
   await page

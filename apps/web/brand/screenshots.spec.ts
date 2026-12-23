@@ -1,5 +1,12 @@
 import { test } from "@playwright/test";
-import { demoShareToken, openDemo, playFrom, settle } from "./demo";
+import {
+  demoShareToken,
+  openDemo,
+  openFile,
+  openOffice,
+  playFrom,
+  settle,
+} from "./demo";
 import { desktopURL, showDesktop } from "./desktop";
 
 const out = (name: string) => `../../design/Screenshots/${name}.jpg`;
@@ -27,22 +34,18 @@ for (const theme of ["dark", "light"] as const) {
       await settle(page);
       await shoot("renovation");
 
-      await page.goto("/files/view/owner-kitchen-idea");
-      await settle(page);
+      await openFile(page, "owner-kitchen-idea");
       await shoot("photo");
 
-      await page.goto("/files/view/owner-beach-sunset");
-      await settle(page);
+      await openFile(page, "owner-beach-sunset");
       await playFrom(page, 1);
       await shoot("video");
 
-      await page.goto("/files/view/owner-taxes");
-      await settle(page);
+      await openFile(page, "owner-taxes");
       await page.waitForTimeout(1500);
       await shoot("pdf");
 
-      await page.goto("/files/view/owner-piano");
-      await settle(page);
+      await openFile(page, "owner-piano");
       await playFrom(page, 0);
       await shoot("audio");
 
@@ -81,6 +84,16 @@ for (const theme of ["dark", "light"] as const) {
       await shoot("upload");
     });
 
+    test.describe("office editor", () => {
+      test.use({ viewport: { width: 1120, height: 700 } });
+
+      test("spreadsheet", async ({ page }) => {
+        await openDemo(page, true);
+        await openOffice(page, "owner-household-budget");
+        await page.screenshot({ path: out(`office-${theme}`), quality: 92 });
+      });
+    });
+
     test("share link", async ({ page }) => {
       await openDemo(page, false);
       await page.goto(`/s/${demoShareToken}`);
@@ -113,6 +126,16 @@ for (const theme of ["dark", "light"] as const) {
         await settle(page);
         await page.screenshot({
           path: out(`share-phone-${theme}`),
+          quality: 92,
+        });
+      });
+
+      test("members", async ({ page }) => {
+        await openDemo(page, true);
+        await page.goto("/admin/users");
+        await settle(page);
+        await page.screenshot({
+          path: out(`members-phone-${theme}`),
           quality: 92,
         });
       });
