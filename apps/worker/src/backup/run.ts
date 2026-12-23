@@ -114,7 +114,10 @@ export const measureBackups = async (backups: Backup[]) => {
   return BigInt(bytes);
 };
 
-const inParallel = async <T>(items: T[], work: (item: T) => Promise<void>) => {
+const inParallel = async <T>(
+  items: T[],
+  work: (item: T) => Promise<unknown>,
+) => {
   const queue = items.values();
   let failed = false;
   // Settled, not raced: nothing may still write once this returns.
@@ -261,15 +264,16 @@ const moved = async ({ storageKey, checksum }: StoredItem) =>
   ).rows[0]!.moved;
 
 /**
- * A change that stopped halfway keeps its files at the paths of its steps,
- * which no row lists. They go along, so the owner can still settle the change
- * after a restore.
+ * What a change that stopped halfway left at the paths of its steps. No row
+ * says where its files are by now, and the next try may not look again, so a
+ * restore has to put them back exactly there.
  */
-const findUnsettledFiles = async (
+const findUnsettledItems = async (
   filesRoot: string,
   storageKeys: Set<string>,
 ) => {
   const found = new Map<string, StoredItem>();
+  const folderKeys: string[] = [];
   const visit = async (storageKey: string): Promise<void> => {
     const item = resolveMutationStoragePath(filesRoot, storageKey);
     // Only a path that is not there may be left out.
@@ -277,10 +281,11 @@ const findUnsettledFiles = async (
       if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
       throw error;
     });
-    if (info?.isDirectory())
+    if (info?.isDirectory()) {
+      folderKeys.push(storageKey);
       for (const name of await readdir(item))
         await visit(path.posix.join(storageKey, name));
-    else if (info?.isFile())
+    } else if (info?.isFile())
       found.set(storageKey, {
         storageKey,
         checksum: null,
@@ -291,7 +296,7 @@ const findUnsettledFiles = async (
       });
   };
   for (const storageKey of storageKeys) await visit(storageKey);
-  return [...found.values()];
+  return { files: [...found.values()], folderKeys };
 };
 
 /** Copies a file the way the frozen database has it, or says what is wrong. */
@@ -322,7 +327,7 @@ const copyFrozen = async (
 
 const writeLibrary = async (
   run: Run,
-  { items, folderKeys, unsettled }: BackupSnapshot,
+  { items, folderKeys, unsettled, isChanging }: BackupSnapshot,
   folder: string,
 ) => {
   const { library, fileList } = backupPaths(folder);
@@ -334,7 +339,12 @@ const writeLibrary = async (
   const problems: string[] = [];
   let fileCount = 0;
   let sizeBytes = 0;
-  const save = async (item: StoredItem): Promise<void> => {
+  const unsettledKeys = new Set(unsettled.map(({ key }) => key));
+  const isUnsettled = (storageKey: string): boolean =>
+    unsettledKeys.has(storageKey) ||
+    (storageKey.includes("/") && isUnsettled(path.posix.dirname(storageKey)));
+  /** Returns the checksum of what it wrote. */
+  const save = async (item: StoredItem): Promise<string | undefined> => {
     run.signal.throwIfAborted();
     let checksum = item.checksum;
     let size = Number(item.sizeBytes);
@@ -355,25 +365,36 @@ const writeLibrary = async (
     );
     fileCount += 1;
     sizeBytes += size;
+    return checksum;
   };
   try {
+    // It began between the last look and the frozen moment.
+    if (isChanging) throw new ItemMovedError();
     await folders.make(library);
+    const left = await findUnsettledItems(run.filesRoot, unsettledKeys);
     // Empty folders too: moving one later needs it on the disk.
-    for (const key of folderKeys)
+    for (const key of [
+      ...folderKeys.filter((folderKey) => !isUnsettled(folderKey)),
+      ...left.folderKeys,
+    ])
       await folders.make(resolveMutationStoragePath(library, key));
-    const listed = new Set(items.map(({ storageKey }) => storageKey));
-    const unsettledFiles = await findUnsettledFiles(
-      run.filesRoot,
-      new Set(unsettled.map(({ key }) => key)),
-    );
-    await inParallel(
-      unsettledFiles.filter(({ storageKey }) => !listed.has(storageKey)),
-      save,
-    );
+    const onDisk = new Set(left.files.map(({ storageKey }) => storageKey));
+    const checksumsOnDisk = new Set<string | null | undefined>();
+    await inParallel(left.files, async (item) => {
+      checksumsOnDisk.add(await save(item));
+    });
     // A retry may have moved a file from a path not yet looked at to one that
     // was, and then it is in neither.
     if (await wasTriedAgain(unsettled)) throw new ItemMovedError();
-    await inParallel(items, save);
+    await inParallel(
+      items.filter(
+        ({ storageKey, checksum }) =>
+          !isUnsettled(storageKey) ||
+          // Not where its row says, and not where the change could have put it.
+          (!onDisk.has(storageKey) && !checksumsOnDisk.has(checksum)),
+      ),
+      save,
+    );
   } catch (error) {
     list.destroy();
     await listDone.catch(() => undefined);

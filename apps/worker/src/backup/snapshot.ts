@@ -26,6 +26,8 @@ export type BackupSnapshot = {
   /** Every folder, also the empty ones. */
   folderKeys: string[];
   unsettled: UnsettledPath[];
+  /** A change is between its first and last step after all. */
+  isChanging: boolean;
   dumpDatabase: (target: string, signal: AbortSignal) => Promise<void>;
 };
 
@@ -235,6 +237,8 @@ const freezeAndWork = async <T>(
           items: await listStoredItems(tx),
           folderKeys: await listFolderKeys(tx),
           unsettled: await listUnsettledPaths(tx),
+          // The retry of an upload does not wait for the lock.
+          isChanging: await isChanging(tx),
           dumpDatabase: (target, stop) =>
             runPostgresTool(
               "pg_dump",

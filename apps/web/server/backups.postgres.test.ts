@@ -109,6 +109,24 @@ vi.mock("../../worker/src/backup/drives.js", async (importOriginal) => {
   };
 });
 
+/** How many frozen moments still have a change that slipped in before them. */
+const slipped = vi.hoisted(() => ({ times: 0 }));
+
+vi.mock("../../worker/src/backup/snapshot.js", async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import("../../worker/src/backup/snapshot.js")
+    >();
+  return {
+    ...original,
+    withBackupSnapshot: ((work, signal) =>
+      original.withBackupSnapshot(
+        (snapshot) => work({ ...snapshot, isChanging: slipped.times-- > 0 }),
+        signal,
+      )) satisfies typeof original.withBackupSnapshot,
+  };
+});
+
 vi.mock("../../worker/src/backup/contents.js", async (importOriginal) => {
   const original =
     await importOriginal<
@@ -378,6 +396,21 @@ it("waits for a change that is halfway", async () => {
   expect(settled).toBe(true);
 });
 
+it("takes a new moment when a change began just before the frozen one", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  let moments = 0;
+  dump.before = async () => {
+    moments += 1;
+  };
+  slipped.times = 2;
+  expect(await direct()).toHaveLength(1);
+  // The two moments before were given up before the database was written out.
+  expect(slipped.times).toBe(-1);
+  expect(moments).toBe(1);
+});
+
 it("brings along the files of a change that waits for the owner", async () => {
   await mkdir(folderOf("disk"));
   const owner = await createOwner();
@@ -403,6 +436,67 @@ it("brings along the files of a change that waits for the owner", async () => {
   expect(
     await readFile(path.join(backup!.folder, "library", waiting), "utf8"),
   ).toBe("do not lose me");
+});
+
+it("keeps the files of a change that stopped halfway where the disk has them", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  const folder = await createFolder(owner, owner.rootId, "Trip");
+  await createStoredFile(owner, folder.id, "Trip/photo.jpg");
+  const at = (key: string) => getStoragePath(key);
+  const old = await readFile(at(`files/${owner.id}/a.txt`), "utf8");
+  // The drive holds every content already.
+  await direct();
+
+  const stopped = async (kind: string, moves: [string, string][]) => {
+    const change = await insert("StorageMutation", {
+      kind,
+      status: "retrying",
+      ownerUserId: owner.id,
+      requestHash: "x",
+      intentJson: {},
+    });
+    for (const [ordinal, [source, target]] of moves.entries()) {
+      await insert("StorageMutationStep", {
+        mutationId: change.id,
+        ordinal,
+        action: "rename",
+        status: "applied",
+        sourceKey: source,
+        targetKey: target,
+      });
+      await mkdir(path.dirname(at(target)), { recursive: true });
+      await rename(at(source), at(target));
+    }
+  };
+  // A new content for a file, and a new name for a folder. Both moved their
+  // files, and neither is in the database yet. The next try does not look at
+  // those files again.
+  await mkdir(at("tmp"), { recursive: true });
+  await writeFile(at(`tmp/${owner.id}.upload`), "new bytes");
+  await stopped("file_replace", [
+    [`files/${owner.id}/a.txt`, `versions/${owner.id}/a-1`],
+    [`tmp/${owner.id}.upload`, `files/${owner.id}/a.txt`],
+  ]);
+  await mkdir(at(`files/${owner.id}/Trip/Empty`), { recursive: true });
+  await stopped("folder_rename", [
+    [`files/${owner.id}/Trip`, `files/${owner.id}/Journey`],
+  ]);
+
+  const [backup] = await direct();
+  const library = path.join(backup!.folder, "library");
+  const read = (key: string) => readFile(path.join(library, key), "utf8");
+  expect(backup!.problems).toEqual([]);
+  expect(await read(`files/${owner.id}/a.txt`)).toBe("new bytes");
+  expect(await read(`versions/${owner.id}/a-1`)).toBe(old);
+  expect(await readdir(path.join(library, "files", owner.id))).toEqual([
+    "Journey",
+    "a.txt",
+  ]);
+  expect(
+    await readdir(path.join(library, "files", owner.id, "Journey")),
+  ).toEqual(["Empty", "photo.jpg"]);
 });
 
 it("takes a new moment when such a change is tried again meanwhile", async () => {
