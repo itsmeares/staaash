@@ -35,6 +35,6 @@ const { id, entry } = Astro.locals.starlightRoute;
 
 <div class:list={["page-title", id === "docs" && "tall"]}>
   <div class="title-field"><PixelField /></div>
-  <PixelIcon name={icons[id] ?? "drive"} class="title-art size-16" />
+  <PixelIcon name={icons[id] ?? "drive"} size={4} class="title-art" />
   <h1 id="_top">{entry.data.title}</h1>
 </div>

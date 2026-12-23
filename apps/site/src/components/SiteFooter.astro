@@ -42,7 +42,7 @@ const social = [
 
 <footer class="relative">
   <div class="site-footer-pixels" aria-hidden="true"></div>
-  <div class="mx-auto grid w-full max-w-[1180px] grid-cols-2 gap-x-8 gap-y-10 px-6 pt-14 pb-16 sm:grid-cols-[1.6fr_repeat(3,1fr)]">
+  <div class="mx-auto grid w-full max-w-[73.75rem] grid-cols-2 gap-x-8 gap-y-10 px-6 pt-14 pb-16 sm:grid-cols-[1.6fr_repeat(3,1fr)]">
     <div class="col-span-2 sm:col-span-1 sm:pr-8">
       <a href="/" class="inline-flex items-center gap-2.5 font-heading text-xl font-bold text-foreground">
         <DriveGlyph className="w-7" />Staaash
@@ -51,7 +51,7 @@ const social = [
         The drive for your homelab. Free and open source under the{" "}
         <a href={links.license} class="text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-primary">AGPL-3.0</a>.
       </p>
-      <ul class="mt-4 -ml-[9px] flex list-none gap-1 p-0">
+      <ul class="mt-4 -ml-[0.5625rem] flex list-none gap-1 p-0">
         {
           social.map((item) => (
             <li>
@@ -62,7 +62,7 @@ const social = [
                 class="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
                 data-umami-event={`footer-${item.label.toLowerCase()}`}
               >
-                <svg viewBox="0 0 24 24" class="size-[18px] fill-current" aria-hidden="true"><path d={item.icon}></path></svg>
+                <svg viewBox="0 0 24 24" class="size-[1.125rem] fill-current" aria-hidden="true"><path d={item.icon}></path></svg>
               </a>
             </li>
           ))

@@ -4,6 +4,15 @@
  */
 @import "@staaash/ui/styles.css";
 
+/* On a screen larger than a laptop, the whole page grows with the window: text,
+   spacing and pictures, at most by half. It follows the height too, so a wide
+   but low window does not get text that is too tall for it. */
+@media (width >= 90rem) {
+  html {
+    font-size: clamp(100%, 50% + min(0.54vw, 0.91vh), 150%);
+  }
+}
+
 /* The pixel field fills its parent, drawn small and scaled up without
    smoothing so each field pixel stays a crisp square. */
 .pixel-field {
@@ -24,8 +33,9 @@
 
 /* The top: the field runs under the sticky bar and fades out at both ends. */
 .hero-field {
-  --mark-h: 176;
-  --mark-y: 196;
+  /* In rem, without the unit: pixel-field.ts reads them as numbers. */
+  --mark-h: 11;
+  --mark-y: 12.25;
 }
 
 .hero-field .pixel-field {
@@ -34,8 +44,8 @@
 
 @media (width < 56rem) {
   .hero-field {
-    --mark-h: 96;
-    --mark-y: 148;
+    --mark-h: 6;
+    --mark-y: 9.25;
   }
 }
 
@@ -44,8 +54,8 @@
   display: none;
   position: absolute;
   left: 50%;
-  top: calc(var(--mark-y) * 1px);
-  height: calc(var(--mark-h) * 28px / 26);
+  top: calc(var(--mark-y) * 1rem);
+  height: calc(var(--mark-h) * 28rem / 26);
   width: auto;
   translate: -50% -50%;
 }
@@ -61,7 +71,7 @@
   z-index: -1;
   left: 50%;
   bottom: 4.5rem;
-  width: min(820px, 96vw);
+  width: min(51.25rem, 96vw);
   height: 15rem;
   transform: translateX(-50%);
   background: radial-gradient(
@@ -79,7 +89,7 @@
   z-index: -1;
   left: 50%;
   top: 18%;
-  width: min(900px, 80vw);
+  width: min(56.25rem, 80vw);
   height: 60%;
   transform: translateX(-50%);
   background: radial-gradient(
@@ -115,7 +125,7 @@
   position: absolute;
   top: 1rem;
   bottom: 5rem;
-  left: calc(1.5rem + 9px);
+  left: calc(2.1875rem - 2px);
   width: 4px;
   background: repeating-linear-gradient(
     color-mix(in oklab, var(--primary) 40%, transparent) 0 4px,
@@ -125,7 +135,7 @@
 
 @media (width >= 45rem) {
   .roadmap::before {
-    left: calc(1.5rem + 241px);
+    left: calc(16.6875rem - 2px);
   }
 }
 

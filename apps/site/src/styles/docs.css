@@ -28,6 +28,15 @@
   }
 }
 
+/* On a screen larger than a laptop the guides grow with the window, by up to a
+   quarter. That is half of what the landing page does, to keep them easy to
+   read. */
+@media (min-width: 90rem) {
+  html {
+    font-size: clamp(100%, 75% + min(0.27vw, 0.455vh), 125%);
+  }
+}
+
 /* Starlight sets its light colors on :root[data-theme="light"], so match
    that to win over it. The tokens already switch with the theme. */
 :root,
@@ -142,7 +151,7 @@ h1#_top {
   padding: 0;
 }
 .menu li {
-  margin-inline-start: 15.5px;
+  margin-inline-start: calc(0.5rem + 7.5px);
   padding-inline-start: 0.625rem;
   border-inline-start: 1px solid var(--border);
 }

@@ -11,7 +11,7 @@ const { icon, title, description, href } = Astro.props;
 ---
 
 <a class="docs-card not-content" href={href}>
-  <PixelIcon name={icon} class="size-16" />
+  <PixelIcon name={icon} size={4} />
   <span class="title">{title}</span>
   <span class="description">{description}</span>
 </a>

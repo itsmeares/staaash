@@ -23,7 +23,7 @@ const groups = Astro.locals.starlightRoute.sidebar.filter((entry) => entry.type 
     groups.map((group) => (
       <section aria-label={group.label}>
         <p class="menu-title">
-          <PixelIcon name={icons[group.label] ?? "folder"} class="size-4" />
+          <PixelIcon name={icons[group.label] ?? "folder"} size={1} />
           {group.label}
         </p>
         <ul>

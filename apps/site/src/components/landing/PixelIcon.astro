@@ -448,12 +448,13 @@ ffffffffffffffff
 const colors: Record<string, string> = {
   a: "#c79a62", b: "#8f6a3e", c: "#4a3823", l: "#e6c793", w: "#d3d7e0", e: "#8a94a6", f: "#5b6678", d: "#3b4656", D: "#28313e", B: "#86b6ff", L: "#4a90ff", N: "#2b63c6",
 };
-type Props = { name: keyof typeof drawings; class?: string };
-const { name, class: size = "mx-auto size-20" } = Astro.props;
+// `size` is in rem.
+type Props = { name: keyof typeof drawings; size?: number; class?: string };
+const { name, size = 5, class: className } = Astro.props;
 const rows = drawings[name].trim().split("\n");
 ---
 
-<svg viewBox="0 0 16 16" class={size} shape-rendering="crispEdges" aria-hidden="true">
+<svg viewBox="0 0 16 16" class:list={["pixel-icon", className]} style={`--size: ${size}rem`} shape-rendering="crispEdges" aria-hidden="true">
   {
     rows.flatMap((row, y) =>
       [...row].map((pixel, x) =>
@@ -462,3 +463,17 @@ const rows = drawings[name].trim().split("\n");
     )
   }
 </svg>
+
+<style>
+  .pixel-icon {
+    width: var(--size);
+    height: var(--size);
+  }
+  /* Steps of 16, so each of the 16 squares in a row is a whole pixel wide. */
+  @supports (width: round(1px, 1px)) {
+    .pixel-icon {
+      width: round(var(--size), 16px);
+      height: round(var(--size), 16px);
+    }
+  }
+</style>

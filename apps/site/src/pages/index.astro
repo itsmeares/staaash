@@ -50,30 +50,34 @@ const desktopApps = [
   },
 ];
 
-const wrap = "mx-auto w-full max-w-[1180px] px-6";
+// How wide a picture gets, for `sizes`: `px` on a laptop, growing with the
+// page on a large screen (see the html rule in site.css).
+const grows = (px: number) => `(min-width: 1180px) max(${px}px, ${px / 2}px + ${px * 0.03375}vw)`;
+
+const wrap = "mx-auto w-full max-w-[73.75rem] px-6";
 const heading = "font-heading font-bold tracking-[-0.025em] text-balance text-foreground";
 const h2 = `${heading} text-[clamp(2.25rem,5vw,4rem)] leading-[1.04] tracking-[-0.035em]`;
 const h3 = `${heading} text-[clamp(1.625rem,2.6vw,2.125rem)] leading-[1.1]`;
 // A short aside under a block: a bold lead, one sentence, and where to read more.
-const note = "mt-5 text-[15px] text-balance text-muted-foreground";
+const note = "mt-5 text-[0.9375rem] text-balance text-muted-foreground";
 const noteLink =
   "font-medium whitespace-nowrap text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-primary";
 const download =
-  "flex flex-1 items-center rounded-[10px] px-4 py-2.5 leading-tight transition-[background-color,scale] duration-150 active:scale-[0.97] motion-reduce:active:scale-100";
+  "flex flex-1 items-center rounded-[0.625rem] px-4 py-2.5 leading-tight transition-[background-color,scale] duration-150 active:scale-[0.97] motion-reduce:active:scale-100";
 ---
 
 <SiteLayout title={title} description={description}>
 
     <main>
       <section>
-        <div class="hero-field relative isolate -mt-16 pt-[222px] pb-16 text-center md:pt-[310px] md:pb-[110px]">
+        <div class="hero-field relative isolate -mt-16 pt-[13.875rem] pb-16 text-center md:pt-[19.375rem] md:pb-[6.875rem]">
           <PixelField mark />
           <DriveGlyph className="mark-fallback" />
           <div class={wrap}>
             <h1 class:list={[heading, "text-[clamp(3rem,7.4vw,6rem)] leading-[1.02] font-extrabold tracking-[-0.04em]"]}>
               The drive for your homelab
             </h1>
-            <p class="mx-auto mt-6 max-w-[600px] text-lg text-balance text-muted-foreground md:text-xl">{description}</p>
+            <p class="mx-auto mt-6 max-w-[37.5rem] text-lg text-balance text-muted-foreground md:text-xl">{description}</p>
             <div class="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
               <a href="#get" class={buttonVariants({ size: "xl" })} data-sweep data-umami-event="get-started">Get Staaash</a>
               <a href={links.demo} class={buttonVariants({ variant: "inverse", size: "xl" })} data-umami-event="try-demo">Try the demo</a>
@@ -86,9 +90,9 @@ const download =
               src={hero}
               alt="Staaash on a laptop and a phone, showing the Home renovation folder."
               widths={[720, 1160, 1600, 2320]}
-              sizes="(min-width: 1180px) 1080px, 100vw"
+              sizes={`${grows(1080)}, 100vw`}
               loading="eager"
-              class="mx-auto h-auto w-full max-w-[1080px] [mask-image:linear-gradient(#000_78%,transparent)]"
+              class="mx-auto h-auto w-full max-w-[67.5rem] [mask-image:linear-gradient(#000_78%,transparent)]"
             />
           </div>
         </div>
@@ -103,39 +107,39 @@ const download =
               <h3 class={h3}>Open anything</h3>
               <p>Photos, camera RAW, video, music, PDFs and 3D models, right in the browser.</p>
             </div>
-            <Image src={photo} alt="A kitchen photo open in Staaash's viewer, with the rest of the folder along the bottom." widths={[720, 1040, 1600, 2080]} sizes="(min-width: 1180px) 980px, 100vw" class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[86%]" />
+            <Image src={photo} alt="A kitchen photo open in Staaash's viewer, with the rest of the folder along the bottom." widths={[720, 1040, 1600, 2080]} sizes={`${grows(980)}, 100vw`} class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[86%]" />
           </div>
-          <div class="panel md:col-span-5 md:h-[min(52vw,620px)]">
+          <div class="panel md:col-span-5 md:h-[min(52vw,38.75rem)]">
             <PixelField />
             <div class="panel-copy">
               <h3 class={h3}>Share a link</h3>
               <p>Add a password or an end date. Visitors need no account.</p>
             </div>
-            <Image src={sharePhone} alt="A shared Home renovation folder open on a phone as a photo gallery." widths={[320, 640, 960]} sizes="320px" class="panel-phone mx-auto w-[min(19rem,76%)]" />
+            <Image src={sharePhone} alt="A shared Home renovation folder open on a phone as a photo gallery." widths={[320, 640, 960]} sizes={`${grows(320)}, 320px`} class="panel-phone mx-auto w-[min(19rem,76%)]" />
           </div>
-          <div class="panel md:col-span-7 md:h-[min(52vw,620px)]">
+          <div class="panel md:col-span-7 md:h-[min(52vw,38.75rem)]">
             <PixelField />
             <div class="panel-copy">
               <h3 class={h3}>Edit office files</h3>
               <p>Change Word, Excel and PowerPoint files in the browser.</p>
             </div>
-            <Image src={office} alt="A household budget spreadsheet with a chart, open for editing in the browser." widths={[720, 1100, 1600]} quality={90} sizes="(min-width: 1180px) 780px, 130vw" class="panel-shot ml-5 w-[150%] max-w-none md:ml-9 md:w-[122%]" />
+            <Image src={office} alt="A household budget spreadsheet with a chart, open for editing in the browser." widths={[720, 1100, 1600]} quality={90} sizes={`${grows(780)}, 130vw`} class="panel-shot ml-5 w-[150%] max-w-none md:ml-9 md:w-[122%]" />
           </div>
-          <div class="panel md:col-span-7 md:h-[min(50vw,592px)]">
+          <div class="panel md:col-span-7 md:h-[min(50vw,37rem)]">
             <PixelField />
             <div class="panel-copy">
               <h3 class={h3}>Sync folders</h3>
               <p>The desktop app keeps a folder on your computer and your drive the same.</p>
             </div>
-            <Image src={desktop} alt="The desktop app syncing 23 files, with progress for each upload." widths={[640, 960, 1720]} quality={90} sizes="(min-width: 1180px) 610px, 100vw" class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[calc(100%-4.5rem)]" />
+            <Image src={desktop} alt="The desktop app syncing 23 files, with progress for each upload." widths={[640, 960, 1720]} quality={90} sizes={`${grows(610)}, 100vw`} class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[calc(100%-4.5rem)]" />
           </div>
-          <div class="panel md:col-span-5 md:h-[min(50vw,592px)]">
+          <div class="panel md:col-span-5 md:h-[min(50vw,37rem)]">
             <PixelField />
             <div class="panel-copy">
               <h3 class={h3}>Room for everyone</h3>
               <p>Each person gets a private space and a storage limit.</p>
             </div>
-            <Image src={members} alt="The people on a drive, each with the space they use." widths={[400, 800, 1200]} quality={90} sizes="400px" class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[calc(100%-4.5rem)]" />
+            <Image src={members} alt="The people on a drive, each with the space they use." widths={[400, 800, 1200]} quality={90} sizes={`${grows(400)}, 400px`} class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[calc(100%-4.5rem)]" />
           </div>
         </div>
         <ul class="mt-14 grid gap-x-10 gap-y-9 sm:grid-cols-2 md:mt-20 md:grid-cols-3">
@@ -156,17 +160,17 @@ const download =
         <h2 id="plain-title" class:list={[h2, "text-center"]}>Your files stay plain files</h2>
         <ul class="mt-14 grid gap-12 text-center md:mt-20 md:grid-cols-3 md:gap-10">
           <li>
-            <PixelIcon name="folder" />
+            <PixelIcon name="folder" class="mx-auto" />
             <h3 class:list={[heading, "mt-6 text-2xl"]}>Normal folders</h3>
             <p class="mt-2 text-balance text-muted-foreground">Every file keeps its name and its folder on your disk. Copy the folder and you have everything.</p>
           </li>
           <li>
-            <PixelIcon name="shield" />
+            <PixelIcon name="shield" class="mx-auto" />
             <h3 class:list={[heading, "mt-6 text-2xl"]}>Safe through a crash</h3>
             <p class="mt-2 text-balance text-muted-foreground">A move or upload never ends half done. If Staaash can't tell what happened, it keeps every file and stops.</p>
           </li>
           <li>
-            <PixelIcon name="checked" />
+            <PixelIcon name="checked" class="mx-auto" />
             <h3 class:list={[heading, "mt-6 text-2xl"]}>Checked on arrival</h3>
             <p class="mt-2 text-balance text-muted-foreground">Every upload is checked before it becomes a file, so a broken one never shows up.</p>
           </li>
@@ -181,19 +185,19 @@ const download =
         <h2 id="get-title" class:list={[h2, "text-center"]}>Get Staaash</h2>
         <div class="mt-12 grid border-t border-border md:mt-16 md:grid-cols-2">
           <div class="pt-8 md:pr-10">
-            <h3 class:list={[heading, "text-[26px]"]}>Run the server</h3>
+            <h3 class:list={[heading, "text-[1.625rem]"]}>Run the server</h3>
             <p class="mt-2.5 mb-5.5 max-w-[28em] text-muted-foreground">Set it up with Docker on Linux, macOS or Windows. On Windows, the installer works without Docker.</p>
             <div class="flex flex-wrap gap-2.5">
               <a href={links.install} class:list={[download, "flex-col items-start gap-0.5 bg-foreground text-background hover:bg-foreground/88"]} data-umami-event="get-started">
-                <b class="text-[15px] font-semibold">Installation guide</b><small class="text-xs text-background">Docker Compose</small>
+                <b class="text-[0.9375rem] font-semibold">Installation guide</b><small class="text-xs text-background">Docker Compose</small>
               </a>
               <a href={links.windowsServer} class:list={[download, "flex-col items-start gap-0.5 ring-1 ring-border ring-inset hover:bg-card"]}>
-                <b class="text-[15px] font-semibold">Windows installer</b><small class="text-xs text-muted-foreground">No Docker needed</small>
+                <b class="text-[0.9375rem] font-semibold">Windows installer</b><small class="text-xs text-muted-foreground">No Docker needed</small>
               </a>
             </div>
           </div>
           <div class="mt-8 border-t border-border pt-8 md:mt-0 md:border-t-0 md:border-l md:pl-10">
-            <h3 class:list={[heading, "text-[26px]"]}>Install the desktop app</h3>
+            <h3 class:list={[heading, "text-[1.625rem]"]}>Install the desktop app</h3>
             <p class="mt-2.5 mb-5.5 max-w-[28em] text-muted-foreground md:min-h-[2lh]">
               Needs Staaash 2.0 or newer on the server.{" "}
               <a href={links.latestRelease} class={noteLink}>All downloads</a>
@@ -207,9 +211,9 @@ const download =
                     data-umami-event="download-desktop"
                     data-umami-event-system={app.system}
                   >
-                    <svg viewBox="0 0 24 24" class="size-[18px] shrink-0 fill-current" aria-hidden="true"><path d={app.icon}></path></svg>
+                    <svg viewBox="0 0 24 24" class="size-[1.125rem] shrink-0 fill-current" aria-hidden="true"><path d={app.icon}></path></svg>
                     <span class="flex flex-col gap-0.5">
-                      <b class="text-[15px] font-semibold">{app.system}</b>
+                      <b class="text-[0.9375rem] font-semibold">{app.system}</b>
                       <small class="text-xs whitespace-nowrap text-muted-foreground">{app.files}</small>
                     </span>
                   </a>

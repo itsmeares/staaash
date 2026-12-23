@@ -122,22 +122,22 @@ const markOf = (point: Checkpoint) =>
   <main>
     <header class="page-field relative isolate -mt-16 overflow-hidden pt-36 pb-16 text-center md:pt-44 md:pb-20">
       <PixelField />
-      <div class="mx-auto w-full max-w-[1180px] px-6">
+      <div class="mx-auto w-full max-w-[73.75rem] px-6">
         <h1 class="font-heading text-[clamp(2.75rem,6vw,4.5rem)] leading-[1.02] font-bold tracking-[-0.03em] text-foreground">Roadmap</h1>
-        <p class="mx-auto mt-5 max-w-[36em] text-pretty text-muted-foreground">
+        <p class="mx-auto mt-5 max-w-[36em] text-balance text-muted-foreground">
           Staaash stays small on purpose, so this list stays short. There are no dates. Something ships when it is ready and safe for your files.
         </p>
       </div>
     </header>
 
-    <ol class="roadmap relative mx-auto mt-6 w-full max-w-[1180px] list-none px-6 md:mt-10">
+    <ol class="roadmap relative mx-auto mt-6 w-full max-w-[73.75rem] list-none px-6 md:mt-10">
       {
         checkpoints.map((point) => (
-          <li class="relative grid gap-y-6 pb-16 pl-10 md:grid-cols-[180px_minmax(0,1fr)] md:gap-x-28 md:pb-24 md:pl-0">
+          <li class="relative grid gap-y-6 pb-16 pl-10 md:grid-cols-[11.25rem_minmax(0,1fr)] md:gap-x-28 md:pb-24 md:pl-0">
             <div>
               <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 md:sticky md:top-20 md:block">
                 <span
-                  class:list={["absolute top-2.5 left-[3px] grid size-4 place-items-center rounded-[4px] text-background md:left-[235px]", markOf(point)]}
+                  class:list={["absolute top-2.5 left-[0.1875rem] grid size-4 place-items-center rounded-[4px] text-background md:left-[14.6875rem]", markOf(point)]}
                   aria-hidden="true"
                 >
                   {(point.tag || point.built) && (
@@ -172,12 +172,12 @@ const markOf = (point: Checkpoint) =>
             <ul class="grid list-none content-start gap-x-12 gap-y-8 p-0 pt-1.5 lg:grid-cols-2">
               {point.items.map(([title, text, icon]) => (
                 <li class="flex gap-5">
-                  {icon && <PixelIcon name={icon} class="size-16 shrink-0" />}
+                  {icon && <PixelIcon name={icon} size={4} class="shrink-0" />}
                   <div>
-                    <h3 class:list={["text-foreground", icon ? "font-heading text-xl font-bold tracking-[-0.015em]" : "font-sans text-[17px] font-semibold"]}>
+                    <h3 class:list={["text-foreground", icon ? "font-heading text-xl font-bold tracking-[-0.015em]" : "font-sans text-[1.0625rem] font-semibold"]}>
                       {title}
                     </h3>
-                    <p class:list={["mt-0.5 text-pretty text-muted-foreground", !icon && "text-[15px]"]}>{text}</p>
+                    <p class:list={["mt-0.5 text-balance text-muted-foreground", !icon && "text-[0.9375rem]"]}>{text}</p>
                   </div>
                 </li>
               ))}
@@ -187,12 +187,12 @@ const markOf = (point: Checkpoint) =>
       }
     </ol>
 
-    <section class="mx-auto mt-8 mb-28 w-full max-w-[1180px] px-6 md:mb-36">
+    <section class="mx-auto mt-8 mb-28 w-full max-w-[73.75rem] px-6 md:mb-36">
       <div class="panel">
         <div class="flex flex-col items-start gap-5 p-6 sm:flex-row sm:items-center sm:justify-between md:p-9">
           <div>
             <h2 class="font-heading text-2xl font-bold tracking-[-0.02em] text-foreground">Missing something?</h2>
-            <p class="mt-1 text-[15px] text-muted-foreground">Ideas and votes go in GitHub Discussions.</p>
+            <p class="mt-1 text-[0.9375rem] text-muted-foreground">Ideas and votes go in GitHub Discussions.</p>
           </div>
           <a href={links.discussions} class={buttonVariants({ variant: "inverse", size: "lg" })}>Open Discussions</a>
         </div>
