@@ -15,6 +15,9 @@ Alpha and beta releases of Staaash cannot be updated to 2.0. Start a fresh insta
 
 Staaash shows a notice in the app when a new version exists. Admins can also press **Check now** on the Overview screen.
 
+![The notice about a new version](./images/update-light.png)
+![The notice about a new version](./images/update-dark.png)
+
 ## Update
 
 1. Find the tag of the new release, for example `vX.Y.Z`. It is the title of the release.

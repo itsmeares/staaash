@@ -17,9 +17,6 @@ Everyone has a private space. The owner cannot read a member's files by being th
 
 ## Invite someone
 
-![Users](./images/admin-users-light.png)
-![Users](./images/admin-users-dark.png)
-
 1. Open **Admin**, then **Users**, then press **Invite**.
 2. Type their email.
 3. Pick their **Role**: **Member** or **Admin**.
@@ -27,6 +24,9 @@ Everyone has a private space. The owner cannot read a member's files by being th
 5. Type a password, or leave **Password** empty to generate one.
 6. Keep **Change it at first sign-in** on, so they pick their own after the first sign-in.
 7. Press **Invite**.
+
+![The Invite window](./images/invite-light.png)
+![The Invite window](./images/invite-dark.png)
 
 Staaash shows the sign-in address, the email and the password **once**. Copy it and send it to them with a way you trust. Staaash does not send email, so you must give it to them yourself.
 
@@ -56,7 +56,7 @@ Resetting signs them out everywhere and deletes their keys. You can also sign ou
 
 ## Clear a Locked PIN
 
-People reset their own [Locked](/docs/using-the-drive/#locked) PIN with **Forgot PIN?**, using their password or a new single sign-on sign-in. If someone still can't get back in, press the person, then **Clear PIN** next to **Locked PIN**. Their files stay in Locked, Staaash never shows you their names (they are still normal files on the server's disk), and they are signed out in every browser, so only someone who signs in again can pick the new PIN. Their desktop apps and keys keep working. The next time they open Locked they pick a new PIN and see that you cleared the old one. Your own PIN isn't listed here; use **Forgot PIN?** like everyone else. If passwords are off and your provider won't ask you to sign in again, set `OIDC_PASSWORD_LOGIN=true`, run `docker compose up -d`, and use your password on **Forgot PIN?**. You always have one from setup. Then turn passwords off again.
+People reset their own [Locked](/docs/locked/) PIN with **Forgot PIN?**, using their password or a new single sign-on sign-in. If someone still can't get back in, press the person, then **Clear PIN** next to **Locked PIN**. Their files stay in Locked, Staaash never shows you their names (they are still normal files on the server's disk), and they are signed out in every browser, so only someone who signs in again can pick the new PIN. Their desktop apps and keys keep working. The next time they open Locked they pick a new PIN and see that you cleared the old one. Your own PIN isn't listed here; use **Forgot PIN?** like everyone else. If passwords are off and your provider won't ask you to sign in again, set `OIDC_PASSWORD_LOGIN=true`, run `docker compose up -d`, and use your password on **Forgot PIN?**. You always have one from setup. Then turn passwords off again.
 
 ## Sign-in time
 

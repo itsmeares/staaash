@@ -140,7 +140,13 @@ const current = (href: string) => (href === links.docs ? path.startsWith(href) :
   }
 
   @media (max-width: 49.99rem) {
-    .site-nav a:not(:first-child, .github),
+    .site-nav a:not(:first-child, .github) {
+      display: none;
+    }
+  }
+
+  /* Beside the menu and the search box, the button only fits from here up. */
+  @media (max-width: 58.99rem) {
     .right-group .demo {
       display: none;
     }

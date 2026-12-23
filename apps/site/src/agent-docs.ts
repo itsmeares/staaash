@@ -34,6 +34,10 @@ export function toMarkdown(entry: CollectionEntry<"docs">) {
     .replace(/^<\/?div[^>]*>\n/gm, "\n")
     // Screenshots say nothing in plain text.
     .replace(/^!\[.*\]\(.*\)\n/gm, "")
+    // Keys and "Coming in" labels are HTML, which plain text writes out.
+    .replace(/<\/kbd> <kbd>/g, "+")
+    .replace(/<\/?kbd>/g, "`")
+    .replace(/<mark>(.*?)<\/mark>/g, "$1.")
     // Links to other guides go to their Markdown copies, the rest to the site.
     .replace(/\]\(\/(docs(?:\/[^)#/]+)?)\/?(#[^)]*)?\)/g, `](${site}/$1.md$2)`)
     .replace(/\]\(\//g, `](${site}/`)

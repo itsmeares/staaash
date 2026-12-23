@@ -42,7 +42,7 @@ Open **Trash** in the sidebar. Files stay there for 30 days by default, then are
 
 ## How do I get an older version of a file back?
 
-Open the file's details and look under **Versions**. A replaced file keeps its old content there for 30 days by default. See [Older versions](/docs/using-the-drive/#older-versions).
+Open the file's details and look under **Versions**. A replaced file keeps its old content there for 30 days by default. See [Older versions](/docs/trash-and-versions/#older-versions).
 
 ## Something is wrong
 

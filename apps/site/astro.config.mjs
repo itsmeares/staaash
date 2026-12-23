@@ -62,6 +62,8 @@ export default defineConfig({
       },
       components: {
         Header: "./src/components/DocsHeader.astro",
+        Sidebar: "./src/components/DocsSidebar.astro",
+        PageTitle: "./src/components/DocsPageTitle.astro",
         SiteTitle: "./src/components/SiteTitle.astro",
         TableOfContents: "./src/components/TableOfContents.astro",
         ThemeSelect: "./src/components/ThemeSelect.astro",
@@ -69,11 +71,11 @@ export default defineConfig({
       },
       sidebar,
       // The guides point people at http://localhost:2113 on purpose, and the
-      // roadmap is a site page the checker does not know about.
+      // roadmap and the downloads are addresses the checker does not know about.
       plugins: [
         starlightLinksValidator({
           errorOnLocalLinks: false,
-          exclude: ["/roadmap/"],
+          exclude: ["/roadmap/", "/download/*"],
         }),
       ],
     }),

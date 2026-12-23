@@ -7,15 +7,16 @@ The desktop app keeps folders on your computer in step with folders in your driv
 
 It needs a Staaash server version 2.0 or newer.
 
+![The desktop app sending files to the drive](../../../../../../design/Screenshots/desktop-light.jpg)
+![The desktop app sending files to the drive](../../../../../../design/Screenshots/desktop-dark.jpg)
+
 ## Download
 
-Open the [releases page](https://github.com/itsmeares/staaash/releases), pick the newest release, and download the file for your system from **Assets**:
+- [Download for Windows](/download/windows) (x64)
+- [Download for macOS](/download/macos) (Intel and Apple chips)
+- [Download for Linux](/download/linux) (x86_64 AppImage)
 
-| System  | File                                            |
-| ------- | ----------------------------------------------- |
-| Windows | `.exe` installer (x64 or ARM64)                 |
-| macOS   | `.dmg` (one file for Intel and Apple chips)     |
-| Linux   | `.AppImage`, `.deb` or `.rpm` (x86_64 or ARM64) |
+The [latest release](https://github.com/itsmeares/staaash/releases/latest) also has the ARM64 installers and the `.deb` and `.rpm` packages.
 
 The installers are not code signed yet, so your computer may stop the first launch:
 
@@ -34,7 +35,7 @@ The installers are not code signed yet, so your computer may stop the first laun
 - **Download only.** Your computer gets what is in the drive. Nothing goes back.
 - **Upload only.** Your computer sends files up. Nothing comes down.
 
-When something you sync goes into [Locked](/docs/using-the-drive/#locked) on the drive, two-way and download-only folders treat it as deleted and move the computer's copy to your computer's trash. An upload-only folder keeps its copy and never uploads it again.
+When something you sync goes into [Locked](/docs/locked/) on the drive, two-way and download-only folders treat it as deleted and move the computer's copy to your computer's trash. An upload-only folder keeps its copy and never uploads it again.
 
 A v2.2.0 server needs desktop app v2.2.0 or newer, because an older app would upload a file you moved into Locked back into **Files**. An older app stops syncing right away and asks you to update the next time it opens. If its update button does nothing, download the app from the [releases page](https://github.com/itsmeares/staaash/releases).
 
@@ -67,7 +68,7 @@ In the drive, choose **Open on this computer** from a file's **⋯** menu, or cl
 - If a two-way synced folder holds the file, that copy opens. The app syncs it first if the drive has a newer version.
 - If an upload-only folder holds the file and its copy matches the drive, that copy opens.
 - Otherwise the app syncs the file into its **open files** folder, inside the same folders it has in the drive, such as `Work/Q4/report.docx`. Only files you opened sync there.
-- Each save goes up as the file's new content, and the drive keeps the one before as an [older version](/docs/using-the-drive/#older-versions).
+- Each save goes up as the file's new content, and the drive keeps the one before as an [older version](/docs/trash-and-versions/#older-versions).
 - If the file changed in the drive and on this computer, both are kept, as in synced folders. Your copy gets a name with this computer's name in it, and the drive's version keeps the real name.
 - A rename or move in the drive moves the copy too. If the file is deleted in the drive, the copy goes to your computer's trash, unless you changed it. Then your version goes back up as a new file.
 - Deleting a copy from the open files folder only closes it. The file stays in the drive.
@@ -82,7 +83,7 @@ Under **Opened from the drive** in Settings, **Show** opens the folder, and **Ch
 
 On Windows and Linux, the app downloads new versions by itself. **Restart to update** installs one right away. On Linux, and on Windows before v2.3.0, quitting the app installs it too.
 
-On Windows and with the AppImage, the app also installs a downloaded version by itself. It does this when it starts, or after 5 minutes with no Staaash window open and no files syncing. If your server needs a newer app, it installs as soon as the download is done. DEB and RPM ask for your password to install, so they wait for you to quit or press the button. Coming in v2.3.0.
+On Windows and with the AppImage, the app also installs a downloaded version by itself. It does this when it starts, or after 5 minutes with no Staaash window open and no files syncing. If your server needs a newer app, it installs as soon as the download is done. DEB and RPM ask for your password to install, so they wait for you to quit or press the button. <mark>Coming in v2.3.0</mark>
 
 On macOS, the app tells you a new version exists, and **Download** opens its release page.
 

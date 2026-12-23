@@ -172,7 +172,7 @@ const markOf = (point: Checkpoint) =>
             <ul class="grid list-none content-start gap-x-12 gap-y-8 p-0 pt-1.5 lg:grid-cols-2">
               {point.items.map(([title, text, icon]) => (
                 <li class="flex gap-5">
-                  {icon && <PixelIcon name={icon} class="h-15 w-16 shrink-0" />}
+                  {icon && <PixelIcon name={icon} class="size-16 shrink-0" />}
                   <div>
                     <h3 class:list={["text-foreground", icon ? "font-heading text-xl font-bold tracking-[-0.015em]" : "font-sans text-[17px] font-semibold"]}>
                       {title}

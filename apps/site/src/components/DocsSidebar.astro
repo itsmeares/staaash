@@ -1,0 +1,53 @@
+---
+// The docs menu: always open, with a pixel drawing on each section.
+import MobileMenuFooter from "virtual:starlight/components/MobileMenuFooter";
+import type { ComponentProps } from "astro/types";
+
+import PixelIcon from "./landing/PixelIcon.astro";
+
+const icons: Record<string, ComponentProps<typeof PixelIcon>["name"]> = {
+  "Start here": "drive",
+  "Set up": "sliders",
+  "Use it": "folder",
+  "Look after it": "shield",
+  "Run it for others": "people",
+  Help: "chat",
+};
+const groups = Astro.locals.starlightRoute.sidebar.filter((entry) => entry.type === "group");
+---
+
+<div class="menu">
+  {
+    groups.map((group) => (
+      <section aria-label={group.label}>
+        <p class="menu-title">
+          <PixelIcon name={icons[group.label] ?? "folder"} class="size-4" />
+          {group.label}
+        </p>
+        <ul>
+          {group.entries.map(
+            (page) =>
+              page.type === "link" && (
+                <li>
+                  <a href={page.href} aria-current={page.isCurrent ? "page" : undefined}>
+                    {page.label}
+                  </a>
+                </li>
+              ),
+          )}
+        </ul>
+      </section>
+    ))
+  }
+</div>
+<script is:inline>
+  // The menu can be longer than the screen, so bring the current page into view.
+  (() => {
+    const here = document.querySelector(".menu [aria-current]");
+    const pane = here?.closest(".sidebar-pane");
+    if (!pane) return;
+    const { top, bottom } = here.getBoundingClientRect();
+    if (bottom > innerHeight - 96) pane.scrollTop = top - innerHeight / 2;
+  })();
+</script>
+<div class="md:sl-hidden"><MobileMenuFooter /></div>

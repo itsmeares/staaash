@@ -21,6 +21,9 @@ export const sidebar = [
     label: "Use it",
     items: [
       "docs/using-the-drive",
+      "docs/open-and-edit",
+      "docs/trash-and-versions",
+      "docs/locked",
       "docs/sharing-files",
       "docs/desktop-app",
       "docs/api-keys",
