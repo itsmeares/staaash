@@ -20,6 +20,11 @@ vi.mock("@/server/auth/service", () => ({
     getSetupState: mocks.getSetupState,
   },
 }));
+// The real one runs in restores.postgres.test.ts.
+vi.mock("@/server/restores", () => ({
+  getFoundBackups: async () => ({ isLooking: true, drives: [], backups: [] }),
+  getRestoreView: async () => null,
+}));
 vi.mock("@/server/auth/guards", () => ({
   getRequestSession: mocks.getRequestSession,
 }));
@@ -127,7 +132,7 @@ describe("view routes", () => {
       await expect((await get("/api/views/entry")).json()).resolves.toEqual({
         state: "setup",
         instanceName: "Staaash",
-        sso: null,
+        found: { isLooking: true, drives: [], backups: [] },
       });
     });
 

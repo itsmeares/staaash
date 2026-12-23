@@ -52,9 +52,11 @@ const readMigrationsAppliedSafely = async () => {
 export const waitForMigrations = async ({
   heartbeatPath,
   retryDelayMs = 3_000,
+  signal,
 }: {
   heartbeatPath: string;
   retryDelayMs?: number;
+  signal?: AbortSignal;
 }) => {
   let last: string | undefined;
   for (;;) {
@@ -72,6 +74,6 @@ export const waitForMigrations = async ({
       });
     last = message;
     await writeHeartbeat(heartbeatPath);
-    await delay(retryDelayMs);
+    await delay(retryDelayMs, undefined, { signal });
   }
 };

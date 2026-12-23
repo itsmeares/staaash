@@ -1,6 +1,7 @@
 import { ownerOnboardingSettingsSchema } from "../../server/admin/settings-schema";
 import type { Hono } from "hono";
-import type { PreviewEnv } from "./state";
+import type { PreviewEnv, State } from "./state";
+import { GB } from "./backup-samples";
 import { z } from "zod";
 import { jsonBody } from "./request";
 import { setCookie } from "hono/cookie";
@@ -21,6 +22,50 @@ import {
 } from "../../server/auth/schema";
 import { isDemo } from "../../lib/demo";
 
+const RESTORE_MS = 12_000;
+const RESTORE_BYTES = 238 * GB;
+
+/** A new Staaash, or one a sample backup is being put back into. */
+const restoreView = (state: State) => {
+  const { restore } = state;
+  const spent = restore ? Date.now() - restore.startedAt : 0;
+  if (restore && (restore.stopped || spent < RESTORE_MS))
+    return {
+      state: "restoring",
+      instanceName: "Staaash",
+      restore: {
+        step: "copying",
+        copiedBytes: Math.round((spent / RESTORE_MS) * RESTORE_BYTES),
+        totalBytes: RESTORE_BYTES,
+        brokenFiles: 0,
+        error: restore.stopped
+          ? "The backup drive is gone. Plug it in, then try again."
+          : null,
+        canStop: true,
+        isStopping: false,
+      },
+    };
+  if (restore || !["setup", "setup-no-backup"].includes(state.scenario))
+    return null;
+  const drives = state.scenario === "setup" ? state.backups.drives : [];
+  return {
+    state: "setup",
+    instanceName: state.instanceName,
+    found: {
+      isLooking: false,
+      isWindows: false,
+      drives: drives.map(({ name }) => name),
+      backups: drives.flatMap(({ name: drive, backups }) =>
+        backups.map((backup) => ({
+          ...backup,
+          drive,
+          isTooNew: false,
+        })),
+      ),
+    },
+  };
+};
+
 export function mountAuth(app: Hono<PreviewEnv>) {
   app.get("/api/views/entry", (c) => {
     const state = c.var.state;
@@ -40,12 +85,34 @@ export function mountAuth(app: Hono<PreviewEnv>) {
               onShare: state.settings.mediaPreviewGenerateOnShare,
             },
           }
-        : {
-            state: state.scenario === "setup" ? "setup" : "sign-in",
+        : (restoreView(state) ?? {
+            state: "sign-in",
             instanceName: state.instanceName,
             sso: null,
-          },
+          }),
     );
+  });
+  app.post("/api/restore", async (c) => {
+    const { backup } = z
+      .object({ backup: z.string() })
+      .parse(await jsonBody(c.req.raw));
+    c.var.state.restore = {
+      startedAt: Date.now(),
+      // The oldest sample stops once, to see what that looks like.
+      stopped: c.var.state.backups.drives.some(
+        ({ backups }) => backups.at(-1)?.name === backup,
+      ),
+    };
+    return c.json({ ok: true });
+  });
+  app.post("/api/restore/look", (c) => c.json({ ok: true }));
+  app.post("/api/restore/retry", (c) => {
+    c.var.state.restore = { startedAt: Date.now(), stopped: false };
+    return c.json({ ok: true });
+  });
+  app.post("/api/restore/stop", (c) => {
+    c.var.state.restore = null;
+    return c.json({ ok: true });
   });
   app.post("/api/auth/sign-in", async (c) => {
     const body = signInInputSchema.parse(await jsonBody(c.req.raw));

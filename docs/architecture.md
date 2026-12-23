@@ -269,6 +269,35 @@ on the Windows server.
   Older backups keep the damaged one, and files that only they have are not
   checked.
 
+## Restoring a backup
+
+The welcome screen of a Staaash that nobody uses yet can fill it from a backup.
+
+- **Only an empty Staaash.** Starting a restore and setting up an account take
+  the same table lock, so one of them loses. Files that are already in the
+  files folder stop the restore.
+  Why: it is the one place that writes files without the mutation journal, so
+  there must be nothing it could write over.
+- **Its state is beside the tables.** The restore replaces every table, so what
+  it is doing is kept in the schema `staaash_restore`, which exists only while
+  one is asked for and is in no backup. The web server answers nothing but the
+  restore page while it is there, and the worker runs nothing else.
+- **Files first, then the database, then the drive opens.** Files are copied to
+  `tmp/restore/` and compared with their checksums. The database comes back in
+  one transaction, under the lock that migrations take. Then newer migrations
+  run and the files are renamed into place. A stop before the database is there
+  goes on with the files that are missing. A stop after it only goes forward.
+- **Damaged files still come back.** Their bytes are all there is. The restore
+  check, which starts by itself, lists them for the owner.
+- **What a backup remembers of its moment is settled.** Browser sessions,
+  unfinished uploads, previews, ZIP files and running backups are dropped.
+  Desktop devices and API keys stay.
+- **The change log starts far above the old one.** A cursor from before the
+  restore gets a 410 that says so, and the desktop app starts each folder over
+  as if it was new.
+  Why: a file that the backup does not have looks like one that was deleted,
+  and the app would delete the last copy of it.
+
 ## Locked
 
 Locked is one PIN-gated folder per person.
@@ -341,8 +370,9 @@ them in.
   same transaction; a folder entry covers what moved with it
 - `seq` order is commit order: writers hold one advisory lock until commit, so
   a client that has read up to a cursor never misses an earlier change
-- the log keeps 90 days; an older cursor or one ahead after restore gets 410,
-  and the client takes a new snapshot
+- the log keeps 90 days; an older cursor or one from before a restore gets 410,
+  and the client takes a new snapshot. After a restore the 410 says so, and the
+  client also forgets what it had synced, so nothing is deleted on the device
 - `ifRevision` on rename, move, trash, and upload commit refuses a change to an
   item that moved on, and every journal update bumps `storageRevision` by one
 - keeping the device's copy after a conflict is one journal entry: the file

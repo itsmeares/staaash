@@ -76,7 +76,7 @@ jobs:
         with:
           name: windows-server-installer
           path: installer
-      - name: Install, reinstall over it, uninstall, and update v2.2.2
+      - name: Install, reinstall over it, uninstall, update v2.2.2, back up, and restore
         if: steps.download.outcome == 'success'
         shell: pwsh
         env:
@@ -98,17 +98,20 @@ jobs:
               if ((Get-Service $service).Status -ne "Running") { throw "$service is not running." }
             }
           }
+          function Uninstall-Staaash {
+            $uninstaller = "C:\Program Files\Staaash Server\Uninstall.exe"
+            $process = Start-Process $uninstaller -ArgumentList "/S" -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "Uninstaller exited with $($process.ExitCode)." }
+            # The uninstaller hands off to a copy of itself; wait for the services to go.
+            $deadline = (Get-Date).AddMinutes(2)
+            while ((Get-Service StaaashWeb -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
+            if (Get-Service StaaashWeb, StaaashWorker, StaaashPostgres -ErrorAction SilentlyContinue) { throw "Services remain after uninstall." }
+          }
           Install-Staaash $installer $data
           New-Item -ItemType File "$data\files\keep.txt" | Out-Null
           # The same installer again takes the update path.
           Install-Staaash $installer $data
-          $uninstaller = "C:\Program Files\Staaash Server\Uninstall.exe"
-          $process = Start-Process $uninstaller -ArgumentList "/S" -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Uninstaller exited with $($process.ExitCode)." }
-          # The uninstaller hands off to a copy of itself; wait for the services to go.
-          $deadline = (Get-Date).AddMinutes(2)
-          while ((Get-Service StaaashWeb -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
-          if (Get-Service StaaashWeb, StaaashWorker, StaaashPostgres -ErrorAction SilentlyContinue) { throw "Services remain after uninstall." }
+          Uninstall-Staaash
           if (-not (Test-Path "$data\files\keep.txt")) { throw "Uninstall removed the data folder." }
           if (-not (Test-Path "$data\postgres\PG_VERSION")) { throw "Uninstall removed the database." }
 
@@ -144,10 +147,63 @@ jobs:
           $after = (Invoke-RestMethod "$web/api/views/files/$folder" -WebSession $session).listing.files
           if ($after.id -ne $before.id) { throw "The update lost the file." }
           if ($after.createdAt -ne $before.createdAt) { throw "The update moved $($before.createdAt) to $($after.createdAt)." }
-          $text = (Invoke-WebRequest "$web/api/files/files/$($before.id)/download" -WebSession $session).Content
-          if ($text -is [byte[]]) { $text = [Text.Encoding]::UTF8.GetString($text) }
-          if ($text -ne "Text of before.txt") { throw "The file changed to: $text" }
-          Add-File "after.txt" | Out-Null
+          function Assert-Text($file, $name) {
+            $text = (Invoke-WebRequest "$web/api/files/files/$($file.id)/download" -WebSession $session).Content
+            if ($text -is [byte[]]) { $text = [Text.Encoding]::UTF8.GetString($text) }
+            if ($text -ne "Text of $name") { throw "$name changed to: $text" }
+          }
+          Assert-Text $before "before.txt"
+          $added = Add-File "after.txt"
+
+          # A backup, and a new install that is filled from it. Older tags have neither.
+          $page = Invoke-WebRequest "$web/api/views/admin/backups" -WebSession $session -SkipHttpErrorCheck
+          if ($page.StatusCode -eq 404) { exit 0 }
+          $backups = "C:\staaash-ci backups"
+          New-Item -ItemType Directory $backups | Out-Null
+          icacls $backups /grant "*S-1-5-20:(OI)(CI)M" | Out-Null
+          function Connect-Backups($data) {
+            Add-Content "$data\staaash.env" "`nBACKUP_FOLDERS='$backups'"
+            Restart-Service StaaashWorker
+          }
+          function Wait-Until($what, $isDone) {
+            $deadline = (Get-Date).AddMinutes(3)
+            while (-not (& $isDone)) {
+              if ((Get-Date) -gt $deadline) { throw "Timed out waiting for $what." }
+              Start-Sleep 1
+            }
+          }
+          function Get-Page { Invoke-RestMethod "$web/api/views/admin/backups" -WebSession $session }
+          function Get-Drive {
+            $drive = (Get-Page).drives | Where-Object name -eq $backups
+            if ($drive.lastError) { throw "The backup failed: $($drive.lastError)" }
+            $drive
+          }
+          Connect-Backups $data
+          Wait-Until "the backup folder" { (Get-Drive).status -eq "ready" }
+          Invoke-RestMethod "$web/api/admin/backups/drive" -Method Put -WebSession $session -Headers $headers -ContentType "application/json" -Body (@{ name = $backups; enabled = $true } | ConvertTo-Json) | Out-Null
+          foreach ($count in 1, 2) {
+            Send-Json "/api/admin/backups/run" @{} | Out-Null
+            Wait-Until "backup $count" { (Get-Drive).backups.Count -ge $count -and -not (Get-Page).run }
+          }
+          $newest = (Get-Drive).backups[0]
+          if ($newest.addedBytes -ne 0 -or $newest.problems.Count) { throw "The second backup is not what it should be: $($newest | ConvertTo-Json)" }
+
+          Uninstall-Staaash
+          $data = "C:\staaash-ci-restored"
+          Install-Staaash $installer $data
+          Connect-Backups $data
+          function Get-Entry { Invoke-RestMethod "$web/api/views/entry" }
+          Wait-Until "the found backups" { (Get-Entry).found.backups.Count -eq 2 }
+          Send-Json "/api/restore" @{ drive = $backups; backup = $newest.name } | Out-Null
+          Wait-Until "the restore" {
+            $entry = Get-Entry
+            if ($entry.restore.error) { throw "The restore stopped: $($entry.restore.error)" }
+            $entry.state -eq "sign-in"
+          }
+          $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+          Send-Json "/api/auth/sign-in" @{ email = "owner@staaash.test"; password = "test-only-password-1" } | Out-Null
+          Assert-Text $before "before.txt"
+          Assert-Text $added "after.txt"
       - name: Save logs
         if: failure() && steps.download.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

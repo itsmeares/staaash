@@ -67,6 +67,7 @@ export async function createStack(image) {
       image,
       database: `staaash_test_${id}`,
       files: path.join(root, "files"),
+      backups: path.join(root, "backups"),
       stateFile: path.join(root, "state.json"),
       origin: "",
       databaseUrl: "",
@@ -81,6 +82,7 @@ export async function createStack(image) {
       ]),
     );
     await mkdir(state.files);
+    await mkdir(state.backups);
     await writeFile(path.join(state.root, ".staaash-test-root"), state.project);
     return state;
   } catch (error) {
@@ -115,6 +117,7 @@ export function compose(state, args, options = {}) {
         STAAASH_TEST_IMAGE: state.image,
         STAAASH_TEST_DATABASE: state.database,
         STAAASH_TEST_FILES: state.files,
+        STAAASH_TEST_BACKUPS: state.backups,
         STAAASH_TEST_USER: `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
         STAAASH_TEST_DATABASE_PORT: String(state.databasePort),
         STAAASH_TEST_WEB_PORT: String(state.webPort),
@@ -317,6 +320,7 @@ async function validateCurrent(state) {
     { ...testEnv(state), STAAASH_SYNC_TEST_ORIGIN: state.origin },
   );
   await runSystem(state, "app.spec.mjs");
+  await runSystem(state, "backup.spec.mjs");
   if (process.env.STAAASH_TEST_RECOVERY === "true")
     await runSystem(state, "recovery.spec.mjs");
 }

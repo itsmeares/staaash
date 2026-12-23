@@ -21,6 +21,7 @@ import { detectFfmpeg } from "./ffmpeg.js";
 import { detectLibraw, removeStaleRawWorkFolders } from "./raw.js";
 import { detectTextTools } from "./text/read.js";
 import { LONGEST_JOB_MS, schedulePeriodicJobs } from "./job-registry.js";
+import { waitForFirstUse } from "./backup/first-use.js";
 import { WorkerRunner } from "./runner.js";
 import { resolveWorkerVersion } from "./runtime-version.js";
 import { recoverStorageMutations } from "./handlers/storage-mutation-recovery.js";
@@ -29,10 +30,7 @@ import {
   initializeStorageProtocol,
   recoverUnjournaledUserStorageProvisioning,
 } from "./storage-protocol-cutover.js";
-import {
-  waitForMigrations,
-  waitForStorageProtocolReady,
-} from "./startup-readiness.js";
+import { waitForStorageProtocolReady } from "./startup-readiness.js";
 
 fillDatabaseUrl(process.env);
 
@@ -93,10 +91,29 @@ const runMaintenanceSafely = () => {
   return run;
 };
 
+const untilFirstUse = async () => {
+  const stopping = new AbortController();
+  const stop = () => stopping.abort();
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    await waitForFirstUse({
+      storagePaths,
+      workerId: workers[4].id,
+      signal: stopping.signal,
+    });
+  } catch (error) {
+    if (!stopping.signal.aborted) throw error;
+  }
+  if (stopping.signal.aborted) process.exit(0);
+  process.off("SIGINT", stop);
+  process.off("SIGTERM", stop);
+};
+
 const main = async () => {
   await mkdir(storagePaths.tmpRoot, { recursive: true });
   await writeHeartbeat(storagePaths.heartbeatPath);
-  await waitForMigrations({ heartbeatPath: storagePaths.heartbeatPath });
+  await untilFirstUse();
   await verifyCommittedStorageUsage();
   const [ffmpegHealth, textTools, librawVersion] = await Promise.all([
     detectFfmpeg(),

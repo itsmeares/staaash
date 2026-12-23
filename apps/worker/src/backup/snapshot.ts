@@ -168,7 +168,7 @@ const atQuietMoment = async (
   throw new Error("Files kept changing, so there was no moment to back up.");
 };
 
-const pgEnvironment = () => {
+export const pgEnvironment = () => {
   const url = new URL(process.env.DATABASE_URL!);
   return {
     ...process.env,
@@ -183,7 +183,7 @@ const pgEnvironment = () => {
   };
 };
 
-const runPostgresTool = async (
+export const runPostgresTool = async (
   tool: "pg_dump" | "pg_restore",
   args: string[],
   signal: AbortSignal,

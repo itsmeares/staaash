@@ -59,6 +59,11 @@ const POLL_MS = 60_000;
 const FULL_PASS_MS = 10 * 60_000;
 const DEBOUNCE_MS = 1500;
 const RETRY_SOON_MS = 5000;
+/** The server says so when a backup was put back since the last change read. */
+const wentBack = (error: ApiError) =>
+  (error.body?.details as { restored?: boolean } | undefined)?.restored ===
+  true;
+
 /** An opened file's copy goes this long after it was last opened or saved. */
 const KEEP_OPEN_MS = 7 * 24 * 60 * 60_000;
 
@@ -709,6 +714,7 @@ export class SyncEngine {
         const result = await snapshot(folderId);
         this.tree.replaceUnder(folderId, result.items);
         await keepLockedAway(pairId);
+        this.store.forgetBaseAfterRestore(pairId);
         lowerCursor(result.changeCursor);
         this.store.setMeta(`ready:${pairId}`, "1");
         this.store.setMeta(`gone:${pairId}`, null);
@@ -734,6 +740,9 @@ export class SyncEngine {
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 410) throw error;
         // Too old, or the server was restored to an earlier point: start over.
+        if (wentBack(error)) {
+          this.store.startOver(config.pairs.map((pair) => pair.id));
+        }
         this.store.setMeta("cursor", null);
         this.tree.clear();
         for (const pair of config.pairs) {

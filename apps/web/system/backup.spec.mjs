@@ -1,0 +1,171 @@
+import { randomBytes } from "node:crypto";
+import { readdir, stat } from "node:fs/promises";
+import path from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import {
+  createStack,
+  destroyStack,
+  startApp,
+  startDatabase,
+} from "../../../scripts/ci/stack.mjs";
+import {
+  account,
+  anonymous,
+  compose,
+  downloaded,
+  json,
+  signedIn,
+  stack,
+  unique,
+  upload,
+  waitFor,
+} from "./support.mjs";
+
+const backUp = async (owner) => {
+  const drive = async () => {
+    const response = await owner.get("/api/views/admin/backups");
+    expect(response.status(), await response.text()).toBe(200);
+    const { drives, run } = await response.json();
+    return { ...drives.find(({ name }) => name === "disk"), run };
+  };
+  await waitFor(async () => (await drive()).status === "ready", "the drive");
+  const known = (await drive()).backups.length;
+  const enabled = await owner.put("/api/admin/backups/drive", {
+    data: { name: "disk", enabled: true },
+  });
+  expect(enabled.status(), await enabled.text()).toBe(200);
+  await json(owner, "/api/admin/backups/run", {});
+  await waitFor(async () => {
+    const { backups, run, lastError } = await drive();
+    expect(lastError).toBeNull();
+    return backups.length > known && !run;
+  }, "a finished backup");
+  return (await drive()).backups[0];
+};
+
+const onDisk = async (state, backup, file) =>
+  stat(path.join(state.backups, backup.name, "library", file));
+
+test("a backup fills a new Staaash, also when the worker dies halfway", async () => {
+  test.setTimeout(300_000);
+  const state = await stack();
+  const owner = await signedIn();
+  const member = await account(owner);
+  const clone = await createStack(state.image);
+  const { backups: ownBackups } = clone;
+  try {
+    const { folder } = await json(
+      owner,
+      "/api/files/folders",
+      { name: unique("Trip café") },
+      201,
+    );
+    const { folder: empty } = await json(
+      owner,
+      "/api/files/folders",
+      { name: "Empty", parentId: folder.id },
+      201,
+    );
+    const name = "Résumé & notes.txt";
+    const bytes = Buffer.from("the bytes that have to come back");
+    const kept = await upload(owner, name, bytes, { folderId: folder.id });
+    // Large enough to stop the restore in the middle of it.
+    const large = Array.from({ length: 6 }, () =>
+      randomBytes(24 * 1024 * 1024),
+    );
+    const largeFiles = [];
+    for (const [index, part] of large.entries())
+      largeFiles.push(
+        await upload(owner, `${index}.bin`, part, { folderId: folder.id }),
+      );
+    const trashed = await upload(owner, `${unique("trash")}.txt`, bytes);
+    await json(owner, `/api/files/files/${trashed.id}/trash`, {});
+    const theirs = Buffer.from("a member's own file");
+    const memberFile = await upload(member.api, "theirs.txt", theirs);
+
+    const first = await backUp(owner);
+    expect(first.problems).toEqual([]);
+    const second = await backUp(owner);
+    expect(second.addedBytes).toBe(0);
+
+    // Nothing changed, so both backups hold the same files on the disk.
+    const library = path.join(state.backups, second.name, "library");
+    const key = (await readdir(library, { recursive: true })).find((file) =>
+      file.endsWith(name),
+    );
+    const inSecond = await onDisk(state, second, key);
+    expect(inSecond.ino).toBe((await onDisk(state, first, key)).ino);
+    expect(inSecond.nlink).toBeGreaterThanOrEqual(2);
+    // Taken after the backup, so the new Staaash must not have it.
+    const later = await upload(owner, `${unique("later")}.txt`, bytes);
+
+    clone.backups = state.backups;
+    await startDatabase(clone);
+    await startApp(clone, false, false);
+    compose(clone, ["up", "-d", "worker"]);
+    const visitor = await anonymous(clone.origin);
+    const entry = async () => (await visitor.get("/api/views/entry")).json();
+    await waitFor(
+      async () => (await entry()).found.backups.length >= 2,
+      "the found backups",
+    );
+    await json(visitor, "/api/restore", {
+      drive: "disk",
+      backup: second.name,
+    });
+    await waitFor(
+      async () => (await entry()).restore?.copiedBytes > 0,
+      "the first copied bytes",
+      60_000,
+    );
+    compose(clone, ["kill", "worker"]);
+    expect((await visitor.get("/api/views/home")).status()).toBe(503);
+    compose(clone, ["up", "-d", "worker"]);
+    await waitFor(async () => {
+      const now = await entry();
+      expect(now.restore?.error ?? null).toBeNull();
+      return now.state === "sign-in";
+    }, "the restored drive");
+
+    const back = await signedIn("owner", clone.origin);
+    await downloaded(back, kept.id, bytes);
+    for (const [index, part] of large.entries())
+      await downloaded(back, largeFiles[index].id, part);
+    expect(
+      (await back.get(`/api/files/files/${later.id}/download`)).status(),
+    ).toBe(404);
+    await json(back, `/api/files/files/${trashed.id}/restore`, {});
+    await downloaded(back, trashed.id, bytes);
+    // The empty folder is a real one: a file can go into it.
+    const added = await upload(back, "new.txt", bytes, { folderId: empty.id });
+    await downloaded(back, added.id, bytes);
+
+    const memberBack = await anonymous(clone.origin);
+    await json(memberBack, "/api/auth/sign-in", {
+      email: member.email,
+      password: member.password,
+    });
+    await downloaded(memberBack, memberFile.id, theirs);
+
+    // The check that starts by itself after a restore finds nothing wrong.
+    await waitFor(async () => {
+      const { latestRun } = await (
+        await back.get("/api/admin/integrity")
+      ).json();
+      if (latestRun?.status !== "succeeded") return false;
+      expect(latestRun.missingOriginalCount).toBe(0);
+      expect(latestRun.orphanedStorageCount).toBe(0);
+      return true;
+    }, "the restore check");
+
+    // And the restored drive can be backed up again.
+    const third = await backUp(back);
+    expect(third.problems).toEqual([]);
+  } finally {
+    clone.backups = ownBackups;
+    await destroyStack(clone);
+    await owner.dispose();
+  }
+});

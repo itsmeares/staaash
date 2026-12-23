@@ -57,6 +57,7 @@ let onCancel: (() => void) | null;
 let onServer: Set<string>;
 let inLocked: Set<string>;
 let askedLocked: string[][];
+let trashed: string[];
 
 const docsFolder = {
   id: "docs",
@@ -349,6 +350,7 @@ beforeEach(async () => {
   onServer = new Set(["root-a", "root-b"]);
   inLocked = new Set();
   askedLocked = [];
+  trashed = [];
   server = createServer((request, response) => {
     const { pathname, searchParams } = new URL(request.url ?? "", "http://x");
     if (
@@ -390,7 +392,7 @@ beforeEach(async () => {
         if (event.type === "status")
           emitted.push(structuredClone(event.status));
       },
-      trash: async () => {},
+      trash: async (file) => void trashed.push(file),
       watch: async () => () => {},
       log: (stage, error) => logged.push({ stage, error }),
     },
@@ -837,6 +839,45 @@ describe("a new snapshot after the change history ran out", () => {
     db.close();
     expect(engine.status()).toMatchObject({ state: "idle", issues: [] });
     expect(existsSync(file)).toBe(true);
+  });
+});
+
+describe("a drive that went back to a backup", () => {
+  /** A synced file that is gone from the server's next snapshot. */
+  const syncedBefore = async (restored: boolean) => {
+    const pair = { ...pairOf("a"), mode: "two-way" as const };
+    await syncOnce([pair]);
+    const file = path.join(pair.localPath, "photo.jpg");
+    writeFileSync(file, "made after the backup");
+    const stats = statSync(file, { bigint: true });
+    const db = new DatabaseSync(path.join(root, "data", "sync.db"));
+    db.prepare(
+      "INSERT INTO base VALUES ('a', 'photo.jpg', 'file', 'photo-id', 1, 'c', ?, ?, ?)",
+    ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
+    let expired = true;
+    replies.changes = (response) => {
+      if (!expired) return FEED_OK(response);
+      expired = false;
+      json(410, { details: restored ? { restored: true } : undefined })(
+        response,
+      );
+    };
+    await engine.syncNow();
+    const known = db.prepare("SELECT rel FROM base").all();
+    db.close();
+    return { known };
+  };
+
+  it("keeps a file the backup does not have", async () => {
+    const { known } = await syncedBefore(true);
+    expect(trashed).toEqual([]);
+    // Not taken for synced anymore, so it goes up as a new file.
+    expect(known).toEqual([]);
+  });
+
+  it("still deletes a file that was deleted on the server", async () => {
+    await syncedBefore(false);
+    expect(trashed).toHaveLength(1);
   });
 });
 

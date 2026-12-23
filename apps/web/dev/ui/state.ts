@@ -31,6 +31,7 @@ export const scenarios = {
   member: "Member with a private drive",
   "signed-out": "Sign in with any sample account",
   setup: "Set up a new drive",
+  "setup-no-backup": "Set up a new drive, with no backup to restore",
   onboarding: "Welcome a new member",
   invited: "New member with a temporary password",
   "admin-unavailable": "Admin pages unavailable",
@@ -286,7 +287,9 @@ export function createState(scenario: Scenario = "owner") {
   const firstRun = firstRunByScenario[scenario] ?? null;
   const state = {
     scenario,
-    userId: ["signed-out", "setup", "demo"].includes(scenario)
+    userId: ["signed-out", "setup", "setup-no-backup", "demo"].includes(
+      scenario,
+    )
       ? (null as string | null)
       : ["member", "onboarding", "password", "invited", "recovered"].includes(
             scenario,
@@ -342,6 +345,7 @@ export function createState(scenario: Scenario = "owner") {
       createdAt: timestamp,
       updatedAt: timestamp,
     },
+    restore: null as { startedAt: number; stopped: boolean } | null,
     backups: sampleBackups(scenario, sampleDisk),
     recovering: scenario === "busy",
     fixedChanges: [] as import("./storage-review").FixedChange[],

@@ -38,6 +38,7 @@ services:
     environment: *app-env
     volumes:
       - ${STAAASH_TEST_FILES}:/data/files
+      - ${STAAASH_TEST_BACKUPS}:/backups/disk
     mem_limit: 1g
     cpus: 1
 volumes:

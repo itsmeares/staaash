@@ -30,6 +30,7 @@ const DRIVE_IS_GONE =
 const toSummary = (backup: Backup) => ({
   name: backup.name,
   finishedAt: backup.finishedAt.toISOString(),
+  appVersion: backup.appVersion,
   fileCount: backup.fileCount,
   sizeBytes: backup.sizeBytes,
   addedBytes: backup.addedBytes,

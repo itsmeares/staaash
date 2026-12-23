@@ -1,3 +1,4 @@
+import { refuseWhileRestoring } from "@staaash/db/restores";
 import {
   type Database,
   type Db,
@@ -377,6 +378,10 @@ const createAuthRepository = (): AuthRepository => {
                 setupCompletedAt: params.createdAt,
               })
               .execute();
+            await refuseWhileRestoring(
+              tx,
+              () => new AuthError("SETUP_ALREADY_COMPLETED"),
+            );
 
             return insertUser(tx, {
               email: params.email,

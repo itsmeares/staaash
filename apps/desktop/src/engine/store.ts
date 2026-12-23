@@ -312,7 +312,7 @@ export class Store {
     for (const row of this.db.prepare("SELECT key FROM meta").all() as {
       key: string;
     }[]) {
-      const pairId = /^(?:ready|gone|allow-emptied|sizes):(.+)$/.exec(
+      const pairId = /^(?:ready|gone|allow-emptied|sizes|restored):(.+)$/.exec(
         row.key,
       )?.[1];
       if (pairId) known.add(pairId);
@@ -321,7 +321,13 @@ export class Store {
       for (const pairId of known) {
         if (kept.has(pairId)) continue;
         this.clearPair(pairId);
-        for (const key of ["ready", "gone", "allow-emptied", "sizes"]) {
+        for (const key of [
+          "ready",
+          "gone",
+          "allow-emptied",
+          "sizes",
+          "restored",
+        ]) {
           this.setMeta(`${key}:${pairId}`, null);
         }
       }
@@ -335,6 +341,30 @@ export class Store {
       for (const table of ["base", "conflict", "locked_away"]) {
         this.db.prepare(`DELETE FROM ${table} WHERE pairId = ?`).run(pairId);
       }
+    });
+  }
+
+  /**
+   * The drive went back to a backup, so what this computer knew of it is not
+   * true anymore. Each pair starts over as if it was just added: what only this
+   * computer has is new, and two versions of a file are both kept.
+   */
+  startOver(pairIds: string[]) {
+    this.transaction(() => {
+      this.setMeta("cursor", null);
+      for (const pairId of pairIds) {
+        this.setMeta(`ready:${pairId}`, null);
+        this.setMeta(`restored:${pairId}`, "1");
+      }
+    });
+  }
+
+  /** Before the pair is ready again, so no pass sees the old state. */
+  forgetBaseAfterRestore(pairId: string) {
+    if (!this.getMeta(`restored:${pairId}`)) return;
+    this.transaction(() => {
+      this.db.prepare("DELETE FROM base WHERE pairId = ?").run(pairId);
+      this.setMeta(`restored:${pairId}`, null);
     });
   }
 

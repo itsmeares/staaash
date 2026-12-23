@@ -8,6 +8,7 @@ import { lockedRoutes } from "@/server/http/routes/locked";
 import { mcpRoutes } from "@/server/http/routes/mcp";
 import { publicShareRoutes } from "@/server/http/routes/public-shares";
 import { publicUploadRoutes } from "@/server/http/routes/public-uploads";
+import { restoreRoutes } from "@/server/http/routes/restore";
 import { searchRoutes } from "@/server/http/routes/search";
 import { shareRoutes } from "@/server/http/routes/shares";
 import { syncRoutes } from "@/server/http/routes/sync";
@@ -28,6 +29,7 @@ const app = createApp()
   .route("/", lockedRoutes)
   .route("/", syncRoutes)
   .route("/", adminRoutes)
+  .route("/", restoreRoutes)
   .route("/", mcpRoutes)
   .route("/", viewRoutes)
   .route("/", liveRoutes);

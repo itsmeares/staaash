@@ -81,9 +81,38 @@ The installer refuses to install an older version over a newer one: a newer
 version may have changed the database in ways an older one cannot read. To go
 back, see [Go back to an older version](#go-back-to-an-older-version).
 
-## Backup and restore
+## Back up to another drive
 
-The rules in [Backup and Restore](/docs/backup-and-restore/) apply. On Windows, in an
+<mark>Coming in v2.3.0</mark> Staaash copies everything to other drives on a schedule. How it works and how
+to put a backup into a new Staaash is in
+[Backup and Restore](/docs/backup-and-restore/). On Windows, connect the drives
+like this:
+
+1. Make a folder for this Staaash on each NTFS drive, such as
+   `E:\Staaash backups`.
+2. Let the worker write to it. In an administrator PowerShell:
+
+   ```powershell
+   icacls 'E:\Staaash backups' /grant '*S-1-5-20:(OI)(CI)M'
+   ```
+
+   Skip this if you installed Staaash with the Local System account.
+
+3. Add the folders to `staaash.env`, separated by a semicolon:
+
+   ```txt title="staaash.env"
+   BACKUP_FOLDERS='E:\Staaash backups;F:\Staaash backups'
+   ```
+
+4. Restart the worker, then turn the drives on in admin **Backups**:
+
+   ```powershell
+   Restart-Service StaaashWorker
+   ```
+
+## Copy by hand
+
+The rules in [Backup and Restore](/docs/backup-and-restore/#copy-by-hand) apply. On Windows, in an
 administrator PowerShell, with the default folders:
 
 1. Stop the web service so no new change can start. `Stop-Service` returns

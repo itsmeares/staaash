@@ -22,6 +22,7 @@ export default defineConfig({
       "database-url": "src/database-url.ts",
       jobs: "src/jobs.ts",
       backups: "src/backups.ts",
+      restores: "src/restores.ts",
       health: "src/health.ts",
       migrate: "src/migrate.ts",
       instance: "src/instance.ts",

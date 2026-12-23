@@ -4,7 +4,6 @@ import { AUTO_TIME_ZONE, getBrowserTimeZone } from "@staaash/config/time-zone";
 
 import { api, read } from "@/lib/api";
 import { raiseCurtain } from "@/components/curtain";
-import { DriveGlyph } from "@staaash/ui/drive-glyph";
 import { MiniDrive } from "@/components/mini-drive";
 import { TimeZonePicker } from "@/components/time-zone-picker";
 import { startPath } from "@/lib/start-page";
@@ -12,7 +11,7 @@ import { applyTheme } from "@/lib/theme";
 import { cn } from "@staaash/ui/utils";
 import { formatClock } from "@/lib/time";
 
-import { EntryBackground } from "./entry-background";
+import { FirstRunFrame } from "./first-run-frame";
 import styles from "./first-run.module.css";
 import { useAdvanceOnInput } from "./use-advance-on-input";
 
@@ -509,6 +508,7 @@ export function FirstRun({
   instanceName,
   displayName,
   next,
+  onRestore,
   initialPreviews = {
     enabled: true,
     onUpload: false,
@@ -520,6 +520,8 @@ export function FirstRun({
   instanceName: string;
   displayName?: string | null;
   next?: string;
+  /** Setting up a new drive can start from a backup of an old one. */
+  onRestore?: () => void;
   initialPreviews?: Previews;
 }) {
   const steps = STEPS[kind];
@@ -675,22 +677,7 @@ export function FirstRun({
   };
 
   return (
-    <main
-      className={cn("dark", styles.frame)}
-      data-step={step}
-      id="main-content"
-      ref={frame}
-    >
-      <div aria-hidden className="absolute inset-0 -z-10">
-        <EntryBackground />
-        <div className={styles.shade} />
-      </div>
-
-      <div className={cn(styles.brand, styles.readable)}>
-        <DriveGlyph className="w-7" />
-        {drive.trim() || "Staaash"}
-      </div>
-
+    <FirstRunFrame name={drive.trim() || "Staaash"} ref={frame} step={step}>
       <StepDots
         floor={floor}
         index={index}
@@ -736,6 +723,13 @@ export function FirstRun({
           </button>
         </div>
       )}
-    </main>
+      {step === "intro" && onRestore ? (
+        <div className={styles.nav}>
+          <button className={styles.go} type="button" onClick={onRestore}>
+            Restore from a backup
+          </button>
+        </div>
+      ) : null}
+    </FirstRunFrame>
   );
 }

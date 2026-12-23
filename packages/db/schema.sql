@@ -808,7 +808,8 @@ CREATE TABLE public."Instance" (
     "updatedAt" timestamp(3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     "storageProtocolVersion" integer DEFAULT 2 NOT NULL,
     "updateCheckError" text,
-    "updateReleases" jsonb
+    "updateReleases" jsonb,
+    "changesStartAt" bigint DEFAULT 0 NOT NULL
 );
 
 CREATE TABLE public."MediaDerivative" (
