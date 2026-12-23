@@ -120,7 +120,10 @@ const download =
           <div class="panel md:col-span-7 md:h-[min(52vw,38.75rem)]">
             <PixelField />
             <div class="panel-copy">
-              <h3 class={h3}>Edit office files</h3>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h3 class={h3}>Edit office files</h3>
+                <span class="rounded-md bg-primary/14 px-2 text-[0.8125rem]/6 font-medium text-primary-ink">Coming in v2.3</span>
+              </div>
               <p>Change Word, Excel and PowerPoint files in the browser.</p>
             </div>
             <Image src={office} alt="A household budget spreadsheet with a chart, open for editing in the browser." widths={[720, 1100, 1600]} quality={90} sizes={`${grows(780)}, 130vw`} class="panel-shot ml-5 w-[150%] max-w-none md:ml-9 md:w-[122%]" />
