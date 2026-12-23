@@ -107,9 +107,14 @@ export const openContents = async (
     /** Forgets a content whose copy on the drive is damaged. */
     drop: (checksum: string) => held.delete(checksum),
     /** Whether the copy on the drive still has the bytes it was saved with. */
-    isIntact: async (checksum: string) =>
-      (await computeFileSha256(held.get(checksum)!).catch(() => null)) ===
-      checksum,
+    isIntact: async (checksum: string, signal: AbortSignal) => {
+      const found = await computeFileSha256(held.get(checksum)!, signal).catch(
+        () => null,
+      );
+      // Stopped halfway says nothing about the copy.
+      signal.throwIfAborted();
+      return found === checksum;
+    },
     /** False when someone took the copy out of the backup folder. */
     linkTo: async (checksum: string, target: string, signal: AbortSignal) => {
       const source = held.get(checksum)!;

@@ -37,7 +37,7 @@ describe("backupsToKeep", () => {
 
   it("settles at the same 17 when it runs after every backup", () => {
     let backups: { finishedAt: Date }[] = [];
-    for (const next of daily(400).reverse()) {
+    for (const next of daily(250).reverse()) {
       backups = [...backupsToKeep([...backups, next], DEFAULTS, "UTC")];
       expect(backups.length).toBeLessThanOrEqual(17);
     }

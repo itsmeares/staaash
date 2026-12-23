@@ -154,13 +154,17 @@ const pathState = async (candidate: string) => {
   }
 };
 
-export const computeFileSha256 = async (filePath: string) => {
+export const computeFileSha256 = async (
+  filePath: string,
+  signal?: AbortSignal,
+) => {
   const file = await open(filePath, "r");
   try {
     const hash = createHash("sha256");
     // Reuse the buffer, growing it only when a file fills the initial read.
     let buffer = Buffer.allocUnsafe(64 * 1024);
     while (true) {
+      signal?.throwIfAborted();
       const { bytesRead } = await file.read(buffer, 0, buffer.length, null);
       if (bytesRead === 0) break;
       hash.update(buffer.subarray(0, bytesRead));

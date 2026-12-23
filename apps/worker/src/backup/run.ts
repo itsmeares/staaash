@@ -59,7 +59,10 @@ type ListedFile = { key: string; checksum: string; size: number };
 
 const parseLine = (backup: Backup, line: string) => {
   try {
-    return JSON.parse(line) as ListedFile;
+    const file = JSON.parse(line) as ListedFile;
+    // A list that was changed must not reach files outside of the backup.
+    resolveMutationStoragePath(backupPaths(backup.folder).library, file.key);
+    return file;
   } catch {
     // The error itself quotes the line, and with it a file name.
     throw new Error(
@@ -143,6 +146,7 @@ const makeRoom = async (
   drive: Drive,
   backups: Backup[],
   neededBytes: bigint,
+  signal: AbortSignal,
 ) => {
   const { freeBytes, totalBytes } = await readSpace(drive.folder);
   const keptFreeBytes = backupKeepFreeBytes(totalBytes);
@@ -154,8 +158,10 @@ const makeRoom = async (
     const leaving = backups.slice(left);
     const freed = await bytesOnlyIn(leaving.map(({ folder }) => folder));
     if (freed < missingBytes) continue;
-    for (const backup of [...leaving].reverse())
+    for (const backup of [...leaving].reverse()) {
+      signal.throwIfAborted();
       await deleteBackup(drive, backup);
+    }
     return backups.slice(0, left);
   }
   throw new Error(
@@ -224,7 +230,7 @@ const checkOldCopies = async (run: Run, items: StoredItem[], part: number) => {
     checked.add(checksum);
     run.signal.throwIfAborted();
     // Dropped, so this backup copies the file from the drive again.
-    if (await run.contents.isIntact(checksum)) continue;
+    if (await run.contents.isIntact(checksum, run.signal)) continue;
     run.contents.drop(checksum);
     problems.push(`Damaged in older backups, copied again: ${labelOf(item)}`);
   }
@@ -424,7 +430,12 @@ export const backUpToDrive = async ({
   const databaseBytes = backups[0]
     ? (await stat(backupPaths(backups[0].folder).database)).size
     : 0;
-  backups = await makeRoom(drive, backups, neededBytes + BigInt(databaseBytes));
+  backups = await makeRoom(
+    drive,
+    backups,
+    neededBytes + BigInt(databaseBytes),
+    signal,
+  );
   run.onProgress();
   await copyNewContents(run);
 

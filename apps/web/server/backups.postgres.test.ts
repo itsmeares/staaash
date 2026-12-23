@@ -87,6 +87,9 @@ vi.mock("../../worker/src/process.js", () => ({
 /** Runs after a drive's backups were listed. */
 const listed = vi.hoisted(() => ({ then: async () => {} }));
 
+/** Runs after it was worked out which backups to delete for room. */
+const measured = vi.hoisted(() => ({ then: () => {} }));
+
 // Far more free space than the 25 GB that has to stay, on any computer.
 const space = vi.hoisted(() => ({ freeBytes: 0n }));
 const GIGABYTE = 1024n ** 3n;
@@ -112,6 +115,11 @@ vi.mock("../../worker/src/backup/contents.js", async (importOriginal) => {
     >();
   return {
     ...original,
+    bytesOnlyIn: async (folders: string[]) => {
+      const bytes = await original.bytesOnlyIn(folders);
+      measured.then();
+      return bytes;
+    },
     folderMaker: () => {
       const maker = original.folderMaker();
       return {
@@ -185,6 +193,7 @@ beforeEach(async () => {
   dump.before = async () => {};
   dump.frozen = async () => {};
   dump.fail = false;
+  measured.then = () => {};
   space.freeBytes = 500n * GIGABYTE;
   await sql(
     `TRUNCATE "BackgroundJob", "BackupDrive", "SystemSettings", "StorageMutation", "User" CASCADE`,
@@ -632,6 +641,12 @@ it("deletes the oldest backups for room, and none when that is not enough", asyn
 
   // Half a megabyte short: deleting the first backup is enough.
   space.freeBytes = 25n * GIGABYTE + 512n * 1024n;
+  const stop = new AbortController();
+  measured.then = () => stop.abort(new Error("stopped"));
+  await expect(direct({ signal: stop.signal })).rejects.toThrow("stopped");
+  expect(await finished("disk")).toHaveLength(2);
+
+  measured.then = () => {};
   await direct();
   const left = await finished("disk");
   expect(left).toHaveLength(2);
@@ -756,6 +771,21 @@ it("says which backup is damaged, and not what is in it", async () => {
   expect((await drive("disk")).lastError).toBe(
     `The list of files in the backup ${backup!.name} is damaged. Move that folder off the drive, then back up again.`,
   );
+});
+
+it("never takes a file from outside of the last backup", async () => {
+  await createOwner();
+  await pick("disk");
+  await backUp();
+  const [backup] = await finished("disk");
+  const list = path.join(backup!.folder, "files.jsonl");
+  const file = { key: "../../private.txt", checksum: "a".repeat(64), size: 1 };
+  await writeFile(list, `${JSON.stringify(file)}\n`);
+  await backUp();
+  expect((await drive("disk")).lastError).toMatch(
+    /list of files .* is damaged/,
+  );
+  expect(await finished("disk")).toHaveLength(1);
 });
 
 it("keeps a backup that was started while the worker planned its jobs", async () => {

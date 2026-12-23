@@ -80,7 +80,7 @@ it("notices when a copy on the drive changed", async () => {
     at("incoming"),
     new Map([[sha256("fresh"), at("old")]]),
   );
-  expect(await contents.isIntact(sha256("fresh"))).toBe(false);
+  expect(await contents.isIntact(sha256("fresh"), signal)).toBe(false);
 });
 
 it("counts only the space that deleting a backup gives back", async () => {
@@ -98,4 +98,13 @@ it("counts only the space that deleting a backup gives back", async () => {
 
   expect(await bytesOnlyIn([at("a")])).toBe(3n);
   expect(await bytesOnlyIn([at("a"), at("b")])).toBe(8n);
+});
+
+it("does not call a copy damaged when the check is stopped", async () => {
+  await writeFile(at("photo.jpg"), "photo");
+  const contents = await openContents(at("incoming"), new Map());
+  const { checksum } = await contents.add(at("photo.jpg"), signal);
+  expect(await contents.isIntact(checksum, signal)).toBe(true);
+  const stopped = AbortSignal.abort(new Error("stopped"));
+  await expect(contents.isIntact(checksum, stopped)).rejects.toThrow("stopped");
 });
