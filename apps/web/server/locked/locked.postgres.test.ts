@@ -357,6 +357,53 @@ it("refuses every file and folder route for a Locked item while Locked is closed
   ).toEqual(["plan.txt", "while-open.txt"]);
 });
 
+it("answers a repeated request for a Locked item only while Locked is open", async () => {
+  const { secret, file, call } = await lockedDrive();
+  const renames = [
+    [`/api/files/files/${file.id}/rename`, "diary.txt"],
+    [`/api/files/folders/${secret.id}/rename`, "Diary"],
+  ].map(([pathname, name]) => {
+    const key = randomUUID();
+    return async () => {
+      const response = await call(
+        pathname!,
+        "POST",
+        { name },
+        {
+          "idempotency-key": key,
+        },
+      );
+      return { status: response.status, body: await response.text(), name };
+    };
+  });
+  const send = async () => {
+    const answers = [];
+    for (const rename of renames) answers.push(await rename());
+    return answers;
+  };
+
+  const done = await send();
+  for (const { status, body, name } of done) {
+    expect(status).toBe(200);
+    expect(body).toContain(name);
+  }
+
+  expect((await call("/api/locked/lock", "POST")).status).toBe(200);
+  for (const { status, body, name } of await send()) {
+    expect(status).toBe(403);
+    expect(body).toContain('"LOCKED"');
+    expect(body).not.toContain(name);
+  }
+
+  expect((await call("/api/locked/unlock", "POST", { pin: PIN })).status).toBe(
+    200,
+  );
+  for (const { status, body, name } of await send()) {
+    expect(status).toBe(200);
+    expect(body).toContain(name);
+  }
+});
+
 it("hides Locked from Files, search, and the move picker even while it is open", async () => {
   const { actor, call, lockedRoot, secret } = await lockedDrive();
 

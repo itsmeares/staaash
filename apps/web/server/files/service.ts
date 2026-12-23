@@ -824,7 +824,7 @@ export const createFilesService = ({
     });
     if (prior.status !== "preparing") onPrepared?.(prior.id);
     assertDirectMutationReplayComplete(prior);
-    return prior;
+    return { ...prior, actor: { actorRole, actorUserId, lockedOpen } };
   };
 
   const serializeFolderMutationResult = (
@@ -1109,15 +1109,17 @@ export const createFilesService = ({
 
   // A retry of a finished change answers with the item as it is now. Worker
   // recovery finishes the journal without the web reply, so a stored reply
-  // can be missing or show the item from before the change.
+  // can be missing or show the item from before the change. Locked may have
+  // closed since, so the item is checked like any other read.
   const replayFileMutation = async (
-    replay: { resultJson: JsonValue | null },
+    replay: { resultJson: JsonValue | null; actor: FilesActor },
     fileId: string,
   ): Promise<FileMutationResult> => {
     const current = await (
       await resolveRepo()
     ).findFileById(fileId, { includeMissing: true });
     if (!current) return { deletedFileId: fileId };
+    assertFileAccess(replay.actor, current);
     return {
       file: toFileSummary(current),
       restoredTo: parseFileMutationReplay(replay.resultJson)?.restoredTo,
@@ -1125,13 +1127,14 @@ export const createFilesService = ({
   };
 
   const replayFolderMutation = async (
-    replay: { resultJson: JsonValue | null },
+    replay: { resultJson: JsonValue | null; actor: FilesActor },
     folderId: string,
   ): Promise<FolderMutationResult> => {
     const folder = await (await resolveRepo()).findFolderById(folderId);
     if (!folder) {
       throw new StorageMutationConflictError("STORAGE_RECOVERY_REQUIRED");
     }
+    assertFolderAccess(replay.actor, folder);
     return {
       folder,
       restoredTo: parseFolderMutationReplay(replay.resultJson)?.restoredTo,
