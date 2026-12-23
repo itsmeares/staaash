@@ -144,7 +144,9 @@ export const folderMaker = () => {
   return {
     make,
     flush: async () => {
-      for (const folder of made) await syncDirectory(folder);
+      // Backwards by name, so a folder comes before the one that holds it.
+      for (const folder of [...made].sort().reverse())
+        await syncDirectory(folder);
     },
   };
 };
