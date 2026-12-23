@@ -33,39 +33,44 @@ export function flyFromMini(cover: Element | null) {
  * let go of it, so it goes back in as a picture nothing can reach. A song's
  * cover flies to the mini player on the way.
  */
-export const fadeOutOnceGone = (closed: HTMLDivElement) => () =>
-  queueMicrotask(() => {
-    // React only hides it while the next page is slow to load, and removes it
-    // later.
-    const hidden = closed.isConnected && closed.style.display === "none";
-    if ((closed.isConnected && !hidden) || prefersReducedMotion()) return;
-    closed.inert = true;
-    closed.style.animation = "none";
-    if (hidden) closed.style.removeProperty("display");
-    else {
-      // A frame would load its page again.
-      for (const frame of closed.querySelectorAll("iframe")) frame.remove();
-      closed.removeAttribute("data-slot");
-      closed.removeAttribute("role");
-      document.body.append(closed);
-    }
-    const cover = coverIn(closed);
-    const mini = miniPlayer();
-    // It only fades in, so the cover lands where it stays.
-    if (cover) mini?.style.setProperty("--tw-enter-translate-y", "0px");
-    const small = mini && coverIn(mini);
-    const flies = cover && small && fly(cover, small, "to");
-    void closed
-      .animate(
-        { opacity: [1, 0] },
-        // Late enough to see the cover land.
-        flies
-          ? { duration: 340, easing: "cubic-bezier(0.6, 0, 0.8, 0.4)" }
-          : { duration: 260, easing: "ease-out" },
-      )
-      .finished.finally(() => {
-        if (!hidden) return closed.remove();
-        closed.inert = false;
+export const fadeOutOnceGone = (closed: HTMLDivElement) => {
+  // React shows it again, when the person came back before the next page.
+  closed.inert = false;
+  return () => queueMicrotask(() => fadeOut(closed));
+};
+
+function fadeOut(closed: HTMLDivElement) {
+  // React only hides it while the next page is slow to load, and removes it
+  // later.
+  const hidden = closed.isConnected && closed.style.display === "none";
+  if ((closed.isConnected && !hidden) || prefersReducedMotion()) return;
+  closed.inert = true;
+  closed.style.animation = "none";
+  if (hidden) closed.style.removeProperty("display");
+  else {
+    // A frame would load its page again.
+    for (const frame of closed.querySelectorAll("iframe")) frame.remove();
+    closed.removeAttribute("data-slot");
+    closed.removeAttribute("role");
+    document.body.append(closed);
+  }
+  const cover = coverIn(closed);
+  const mini = miniPlayer();
+  // It only fades in, so the cover lands where it stays.
+  if (cover) mini?.style.setProperty("--tw-enter-translate-y", "0px");
+  const small = mini && coverIn(mini);
+  const flies = cover && small && fly(cover, small, "to");
+  void closed
+    .animate(
+      { opacity: [1, 0] },
+      // Late enough to see the cover land.
+      flies
+        ? { duration: 340, easing: "cubic-bezier(0.6, 0, 0.8, 0.4)" }
+        : { duration: 260, easing: "ease-out" },
+    )
+    .finished.finally(() => {
+      if (!hidden) return closed.remove();
+      if (closed.inert)
         closed.style.setProperty("display", "none", "important");
-      });
-  });
+    });
+}

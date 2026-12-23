@@ -46,7 +46,7 @@ Camera RAW photos (such as NEF, ARW, CR3, RAF and DNG), HEIC and TIFF photos ope
 
 <mark>Coming in v2.3.0</mark> In a video or a song, the arrow keys skip 5 seconds instead. Hold <kbd>Shift</kbd> with an arrow key to go to the next file. On a phone, swipe a video to go to the next file, and double-tap its left or right side to skip 10 seconds.
 
-The player keeps your volume for next time, and your speed until you reload the page. <kbd>Space</kbd> plays or pauses, <kbd>M</kbd> mutes, <kbd>F</kbd> opens full screen, and <kbd>&lt;</kbd> and <kbd>&gt;</kbd> change the speed. On a share link, click the player first.
+The player keeps your volume for next time, and your speed until you reload the page. <kbd>Space</kbd> plays or pauses, <kbd>M</kbd> mutes, <kbd>F</kbd> opens a video full screen, and <kbd>&lt;</kbd> and <kbd>&gt;</kbd> change the speed. On a share link, click the player first.
 
 Click beside a song, or press <kbd>I</kbd>, to move it to a small player in the corner. It keeps playing while you use the rest of the drive. Songs in Locked have no small player.
 

@@ -32,6 +32,25 @@ const VOLUME_KEY = "staaash:volume";
 const MUTED_KEY = "staaash:muted";
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
+/** Storage the browser blocks must not stop the player. */
+const savedSound = () => {
+  try {
+    const volume = Number(localStorage.getItem(VOLUME_KEY) ?? 1);
+    return {
+      volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1,
+      muted: localStorage.getItem(MUTED_KEY) === "1",
+    };
+  } catch {
+    return { volume: 1, muted: false };
+  }
+};
+const saveSound = ({ volume, muted }: HTMLMediaElement) => {
+  try {
+    localStorage.setItem(VOLUME_KEY, String(volume));
+    localStorage.setItem(MUTED_KEY, muted ? "1" : "0");
+  } catch {}
+};
+
 /** The speed for the next song or video, until the page loads again. */
 const nextRate: Record<string, number> = {};
 const setRate = (media: HTMLMediaElement, rate: number) => {
@@ -157,10 +176,7 @@ export function useMedia(
   });
   const changed = useEffectEvent((event: Event) => {
     const media = event.currentTarget as HTMLMediaElement;
-    if (event.type === "volumechange") {
-      window.localStorage.setItem(VOLUME_KEY, String(media.volume));
-      window.localStorage.setItem(MUTED_KEY, media.muted ? "1" : "0");
-    }
+    if (event.type === "volumechange") saveSound(media);
     setState(read(media));
     onChange?.(media);
   });
@@ -168,9 +184,7 @@ export function useMedia(
   useEffect(() => {
     const media = ref.current;
     if (!media) return;
-    const saved = Number(window.localStorage.getItem(VOLUME_KEY) ?? 1);
-    media.volume = Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : 1;
-    media.muted = window.localStorage.getItem(MUTED_KEY) === "1";
+    Object.assign(media, savedSound());
     setRate(media, nextRate[media.tagName] ?? 1);
     setState(read(media));
     for (const name of EVENTS) media.addEventListener(name, changed);
@@ -206,6 +220,9 @@ const isForPlayer = (event: KeyboardEvent, box: HTMLElement) => {
   if (event.shiftKey && key.startsWith("Arrow")) return false;
   if (target.closest("[role=menu], input:not([data-scrubber])")) return false;
   if (key === " " && target.closest("button, a")) return false;
+  // They open the menu.
+  if (/^Arrow(Up|Down)$/.test(key) && target.closest("[aria-haspopup=menu]"))
+    return false;
   const viewer = box.closest("[data-slot=media-viewer]");
   if (viewer && target === document.body) return true;
   return (viewer ?? box).contains(target);

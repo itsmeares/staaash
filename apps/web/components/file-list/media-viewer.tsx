@@ -406,8 +406,8 @@ export function MediaViewer({
       <AudioPlayer
         coverUrl={file.thumbnailUrl}
         downloadHref={download}
-        // Nothing outside the page may name a locked song.
-        id={file.locked ? null : file.id}
+        // Nothing outside the page may name a song in Locked or on a link.
+        id={miniPlayer && !file.locked ? file.id : null}
         key={file.id}
         name={file.name}
         src={href}

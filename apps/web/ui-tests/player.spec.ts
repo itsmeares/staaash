@@ -14,6 +14,20 @@ const read = (page: Page) =>
     volume: element.volume,
   }));
 
+/** The page's own request, so it changes this browser's sample drive. */
+const post = (page: Page, url: string, body: object) =>
+  page.evaluate(
+    async ([to, json]) => {
+      const response = await fetch(to!, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: json,
+      });
+      return response.text();
+    },
+    [url, JSON.stringify(body)],
+  );
+
 async function open(page: Page, id: string) {
   await page.goto(`/files/view/${id}`);
   await expect
@@ -59,7 +73,9 @@ test("the speed menu changes the speed, and Escape only closes the menu", async 
 }) => {
   await open(page, "owner-film");
   const speed = page.getByRole("button", { name: /^Speed/ });
-  await speed.click();
+  await speed.focus();
+  await page.keyboard.press("ArrowDown");
+  expect((await read(page)).volume).toBe(1);
   await page.getByRole("menuitemradio", { name: "1.5×" }).click();
   await expect.poll(async () => (await read(page)).rate).toBe(1.5);
   await speed.click();
@@ -140,6 +156,65 @@ test("a song the browser can't play says so", async ({ page }) => {
   await expect(page.getByRole("group", { name: "Audio player" })).toHaveCount(
     0,
   );
+  await page.mouse.click(200, 300);
+  await expect(page.locator("[data-slot=media-viewer]")).toHaveCount(0);
+  await expect(page.locator("[data-slot=mini-player]")).toHaveCount(0);
+});
+
+test("a song that moves to Locked stops", async ({ page }) => {
+  await open(page, "owner-audio");
+  await post(page, "/api/locked/pin", { pin: "123456" });
+  await page.keyboard.press("i");
+  const mini = page.getByRole("group", { name: "Mini player" });
+  await expect(mini).toBeVisible();
+  // The same key opens Details everywhere else.
+  expect(
+    await page.evaluate(() => localStorage.getItem("staaash:details-open")),
+  ).toBe(null);
+  await page
+    .locator("[data-list-item]")
+    .filter({ hasText: "A quiet morning" })
+    .first()
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to Locked" }).click();
+  await page.getByRole("button", { name: "Move to Locked" }).click();
+  await expect(mini).toHaveCount(0);
+  await expect(page.locator("audio[src]")).toHaveCount(0);
+});
+
+test("a song in a shared folder gives the system no name", async ({ page }) => {
+  await page.goto("/files");
+  await post(page, "/api/files/move", {
+    destinationFolderId: "owner-documents",
+    items: [{ id: "owner-audio", kind: "file" }],
+  });
+  const share = await post(page, "/api/shares", {
+    targetType: "folder",
+    folderId: "owner-documents",
+  });
+  await page.goto(/\/s\/[\w-]+/.exec(share)![0]);
+  await page
+    .locator("[data-list-item]")
+    .filter({ hasText: "A quiet morning" })
+    .first()
+    .click();
+  await expect(page.getByRole("group", { name: "Audio player" })).toBeVisible();
+  await expect(page.locator("audio[src]")).toHaveCount(1);
+  expect(await page.evaluate(() => navigator.mediaSession.metadata)).toBe(null);
+});
+
+test("a browser that blocks storage still plays", async ({ page }) => {
+  await page.addInitScript(() => {
+    const { getItem } = Storage.prototype;
+    Storage.prototype.getItem = function (key) {
+      if (key === "staaash:volume") throw new DOMException("blocked");
+      return getItem.call(this, key);
+    };
+  });
+  await open(page, "owner-film");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await read(page)).ended).toBe(true);
+  await expect(page.getByLabel("Volume")).toBeVisible();
 });
 
 test("the system gets the song's name until the song stops", async ({

@@ -52,7 +52,8 @@ export function useDetailsPanel() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "i" || event.ctrlKey || event.metaKey || event.altKey)
         return;
-      if (isTyping(event.target)) return;
+      // On a song it is the mini player's key.
+      if (event.defaultPrevented || isTyping(event.target)) return;
       setOpen((current) => {
         window.localStorage.setItem(DETAILS_KEY, current ? "0" : "1");
         return !current;

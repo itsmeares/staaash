@@ -57,7 +57,7 @@ const SHORTCUT_GROUPS: Array<{ label: string; rows: ShortcutRow[] }> = [
       { action: "Volume", keys: ["↑", "↓"] },
       { action: "Slower or faster", keys: ["<", ">"] },
       { action: "Mute", keys: ["M"] },
-      { action: "Full screen", keys: ["F"] },
+      { action: "Full screen, for videos", keys: ["F"] },
       { action: "Mini player, for music", keys: ["I"] },
     ],
   },

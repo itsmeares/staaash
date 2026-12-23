@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import cd from "./cd.webp";
-import { skip } from "./media-controls";
+import { cannotPlay, skip } from "./media-controls";
 
 export type Song = {
   /** The person's own file, which the mini player can open. Null in Locked and on links. */
@@ -92,5 +92,13 @@ export function openSong(song: Song) {
 }
 
 export function minimizeSong() {
-  if (playing) set({ ...playing, mini: true });
+  const audio = songAudio.current;
+  if (playing && audio && !cannotPlay(audio)) set({ ...playing, mini: true });
+}
+
+/** Nothing may name a song that is in Locked now, maybe inside a folder. */
+export function stopLockedSong(moved: { id: string; kind: string }[]) {
+  const id = playing?.song.id;
+  if (id && moved.some((item) => item.kind === "folder" || item.id === id))
+    stopSong();
 }
