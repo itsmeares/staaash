@@ -267,6 +267,18 @@ const samplePasskeys = (scenario: Scenario) =>
               },
             ],
           ],
+          [
+            "member",
+            [
+              {
+                id: "passkey-laptop",
+                name: "Chrome on Windows",
+                host: "drive.example.com",
+                createdAt: "2026-10-14T18:05:00.000Z",
+                lastUsedAt: null,
+              },
+            ],
+          ],
         ]
       : [],
   );

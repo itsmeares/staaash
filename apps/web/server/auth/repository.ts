@@ -76,6 +76,7 @@ type SetTemporaryPasswordParams = {
   issuedByUserId: string;
   passwordHash: string;
   requirePasswordChange: boolean;
+  deletePasskeys: boolean;
   now: Date;
 };
 
@@ -206,16 +207,18 @@ const replacePassword = (
   userId: string,
   now: Date,
   data: Updateable<Database["User"]>,
-  keepSessionId?: string,
+  {
+    keepSessionId,
+    deletePasskeys = false,
+  }: { keepSessionId?: string; deletePasskeys?: boolean },
 ) =>
   getDb()
     .transaction()
     .execute(async (tx) => {
       const user = await updateUserRow(tx, userId, data);
-      // A reset by the owner may be for an account that someone got into, and
-      // they could have added a passkey. Before the sessions: a passkey that is
-      // still there after it signed someone in means that session is found below.
-      if (!keepSessionId)
+      // Before the sessions: a passkey that is still there after it signed
+      // someone in means that session is found below.
+      if (deletePasskeys)
         await tx.deleteFrom("Passkey").where("userId", "=", userId).execute();
       let others = tx
         .updateTable("Session")
@@ -513,14 +516,19 @@ const createAuthRepository = (): AuthRepository => {
     },
 
     async setTemporaryPassword(params) {
-      const user = await replacePassword(params.userId, params.now, {
-        passwordHash: params.passwordHash,
-        passwordChangeRequiredAt: params.requirePasswordChange
-          ? params.now
-          : null,
-        temporaryPasswordIssuedAt: params.now,
-        temporaryPasswordIssuedByUserId: params.issuedByUserId,
-      });
+      const user = await replacePassword(
+        params.userId,
+        params.now,
+        {
+          passwordHash: params.passwordHash,
+          passwordChangeRequiredAt: params.requirePasswordChange
+            ? params.now
+            : null,
+          temporaryPasswordIssuedAt: params.now,
+          temporaryPasswordIssuedByUserId: params.issuedByUserId,
+        },
+        { deletePasskeys: params.deletePasskeys },
+      );
       if (!user) throw new AuthError("USER_NOT_FOUND");
       return user;
     },
@@ -536,7 +544,7 @@ const createAuthRepository = (): AuthRepository => {
           temporaryPasswordIssuedByUserId: null,
           updatedAt: params.now,
         },
-        params.currentSessionId,
+        { keepSessionId: params.currentSessionId },
       ),
 
     async createSession(params) {

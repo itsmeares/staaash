@@ -53,7 +53,7 @@ From then on, the sign-in page has **Sign in with a passkey**. Your password kee
 
 - Passkeys need HTTPS and a domain name, such as `https://drive.example.com`. At an address like `http://192.168.1.10:2113`, Staaash does not offer them. See [Reverse Proxy](/docs/reverse-proxy/).
 - A passkey works only at the address where you made it. If your drive moves to a new address, sign in with your password and add a new one.
-- A new password that you set yourself keeps your passkeys. When the owner resets your password, they are deleted.
+- A new password that you set yourself keeps your passkeys. When the owner resets your password, they can choose to delete them too.
 - When only [single sign-on](/docs/single-sign-on/) is allowed, there are no passkeys here. Your provider may have its own.
 
 ## Appearance

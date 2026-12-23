@@ -299,7 +299,7 @@ it("asks for the password unless they just signed in", async () => {
   expect((await start({ password: PASSWORD })).status).toBe(200);
 });
 
-it("stops working once it is deleted, the account is off or the owner resets the password", async () => {
+it("stops working once it is deleted, the account is off or the owner deletes it with a reset", async () => {
   const owner = await person(true);
   const one = await person();
   const phone = await add(one.cookie);
@@ -320,11 +320,17 @@ it("stops working once it is deleted, the account is off or the owner resets the
   );
   await authService.turnOnUser(owner.id, one.id);
   expect((await enter(again.use(await ask()))).status).toBe(200);
-  await authService.resetTemporaryPassword(owner.id, one.id, {
-    temporaryPassword: PASSWORD,
-    confirmTemporaryPassword: PASSWORD,
-    requirePasswordChange: false,
-  });
+  const reset = (deletePasskeys: boolean) =>
+    authService.resetTemporaryPassword(owner.id, one.id, {
+      temporaryPassword: PASSWORD,
+      confirmTemporaryPassword: PASSWORD,
+      requirePasswordChange: false,
+      deletePasskeys,
+    });
+  // A forgotten password is no reason to lose them.
+  await reset(false);
+  expect((await enter(again.use(await ask()))).status).toBe(200);
+  await reset(true);
   expect((await enter(again.use(await ask()))).status).toBe(401);
 });
 
@@ -339,7 +345,7 @@ it("says why there are none at a number address", async () => {
   }
 });
 
-/** What a reset by the owner does, stopped just before it is saved. */
+/** What a reset that deletes passkeys does, stopped just before it is saved. */
 const duringReset = async <T>(userId: string, work: () => Promise<T>) => {
   let working: Promise<T>;
   await db.transaction().execute(async (tx) => {

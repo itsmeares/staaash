@@ -16,6 +16,7 @@ import { BYTES, UnitField } from "@staaash/ui/components/unit-field";
 import { Alert } from "@staaash/ui/components/alert";
 import { Badge } from "@staaash/ui/components/badge";
 import { Button } from "@staaash/ui/components/button";
+import { Switch } from "@staaash/ui/components/switch";
 import { toastManager } from "@staaash/ui/components/toast";
 import {
   ToggleGroup,
@@ -292,10 +293,12 @@ function SsoRow({
 function PasswordResetRow({
   userId,
   signInUrl,
+  hasPasskeys,
   onReset,
 }: {
   userId: string;
   signInUrl: string;
+  hasPasskeys: boolean;
   onReset: (details: SignInDetails) => void;
 }) {
   const refresh = useRefresh();
@@ -303,11 +306,10 @@ function PasswordResetRow({
     const body = await sendAdmin<{
       user: { email: string };
       temporaryPassword: string;
-    }>(
-      `/api/admin/users/${userId}/password-reset`,
-      "POST",
-      temporaryPasswordPayload(form),
-    );
+    }>(`/api/admin/users/${userId}/password-reset`, "POST", {
+      ...temporaryPasswordPayload(form),
+      deletePasskeys: form.get("deletePasskeys") === "on",
+    });
     onReset({
       email: body.user.email,
       temporaryPassword: body.temporaryPassword,
@@ -326,6 +328,15 @@ function PasswordResetRow({
         onSubmit={reset}
       >
         <TemporaryPasswordRows />
+        {hasPasskeys ? (
+          <SettingsRow
+            hint="If someone else got into the account"
+            htmlFor="delete-passkeys"
+            label="Also delete their passkeys"
+          >
+            <Switch id="delete-passkeys" name="deletePasskeys" />
+          </SettingsRow>
+        ) : null}
       </AdminFormDialog>
     </SettingsRow>
   );
@@ -456,6 +467,7 @@ export function SignInRows({
   signInUrl,
   sso,
   oidcLinked,
+  hasPasskeys,
   canTurnOffTwoStep,
   canClearLockedPin,
 }: {
@@ -463,6 +475,7 @@ export function SignInRows({
   signInUrl: string;
   sso: Sso | null;
   oidcLinked: boolean;
+  hasPasskeys: boolean;
   canTurnOffTwoStep: boolean;
   canClearLockedPin: boolean;
 }) {
@@ -482,6 +495,7 @@ export function SignInRows({
       ) : null}
       {passwords ? (
         <PasswordResetRow
+          hasPasskeys={hasPasskeys}
           signInUrl={signInUrl}
           userId={userId}
           onReset={setResult}

@@ -176,7 +176,7 @@ export const addPasskey = async (
   const added = await getDb()
     .transaction()
     .execute(async (tx) => {
-      // A new password signs this session out and deletes the passkeys. This
+      // A new password signs this session out and may delete the passkeys. This
       // waits for one that is halfway, and holds back one that comes now.
       await tx
         .selectFrom("User")

@@ -105,6 +105,7 @@ const PasswordResetBody = z.object({
   confirmTemporaryPassword: OptionalString,
   generateTemporaryPassword: z.boolean().default(true),
   requirePasswordChange: z.boolean().default(true),
+  deletePasskeys: z.boolean().default(false),
 });
 
 const DeleteUserBody = z.object({ email: z.string().default("") });

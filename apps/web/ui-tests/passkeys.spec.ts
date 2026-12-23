@@ -49,3 +49,43 @@ test("a passkey window that was closed stays closed", async ({
   await expect(dialog).toBeHidden();
   await context.close();
 });
+
+test("a password reset keeps passkeys unless the owner deletes them too", async ({
+  page,
+}) => {
+  await page.request.post("/__ui/scenario", {
+    form: { scenario: "two-step" },
+    maxRedirects: 0,
+  });
+  const signedIn = await page.request.post("/api/auth/sign-in", {
+    data: {
+      email: "owner@staaash.test",
+      password: "preview-password",
+      code: "123456",
+    },
+  });
+  expect(signedIn.ok()).toBe(true);
+
+  await page.goto("/admin/users/member");
+  const open = page.getByRole("button", { name: "Reset password" });
+  const window = page.getByRole("dialog", { name: "Reset password" });
+  const also = window.getByRole("switch", {
+    name: "Also delete their passkeys",
+  });
+  const reset = async () => {
+    await window.getByRole("button", { name: "Reset password" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(window).toBeHidden();
+  };
+
+  await open.click();
+  await expect(also).not.toBeChecked();
+  await reset();
+  await open.click();
+  await also.click();
+  await reset();
+  // Nothing left to delete.
+  await open.click();
+  await expect(window).toBeVisible();
+  await expect(also).toBeHidden();
+});

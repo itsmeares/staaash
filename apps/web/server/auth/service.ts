@@ -739,7 +739,7 @@ export const createAuthService = ({
     async resetTemporaryPassword(
       actorUserId: string,
       targetUserId: string,
-      input: TemporaryPasswordInput,
+      input: TemporaryPasswordInput & { deletePasskeys?: boolean },
     ): Promise<TemporaryPasswordResult> {
       await requireOwner(actorUserId);
       requirePasswordLogin();
@@ -758,6 +758,7 @@ export const createAuthService = ({
         issuedByUserId: actorUserId,
         passwordHash,
         requirePasswordChange,
+        deletePasskeys: input.deletePasskeys ?? false,
         now: now(),
       });
       await clearSignInTries(targetUserId);

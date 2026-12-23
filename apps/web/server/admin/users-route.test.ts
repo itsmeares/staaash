@@ -176,6 +176,7 @@ describe("admin users routes", () => {
       confirmTemporaryPassword: undefined,
       generateTemporaryPassword: true,
       requirePasswordChange: true,
+      deletePasskeys: false,
     });
   });
 });

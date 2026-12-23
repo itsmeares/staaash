@@ -757,13 +757,14 @@ const adminViews = admin
   .get("/users/:userId", async (c) => {
     const { session } = c.var;
     const userId = c.req.param("userId");
-    const [user, sessions, usage, storageSummary, hasLockedPin] =
+    const [user, sessions, usage, storageSummary, hasLockedPin, passkeys] =
       await Promise.all([
         authService.getUser(session.user.id, userId),
         authService.listUserSessions(session.user.id, userId),
         getUserStorageUsed(userId),
         getAdminStorageSummary(),
         lockedService.hasPin(userId).catch(() => false),
+        listPasskeys(userId),
       ]);
     const row = storageSummary.rows.find((entry) => entry.userId === user.id);
     const removal = await getAccountRemovalView(user);
@@ -786,6 +787,7 @@ const adminViews = admin
           canClearLockedPin: hasLockedPin && userId !== session.user.id,
           // Your own turns off in Settings, which asks for the password.
           canTurnOffTwoStep: user.twoStepOn && userId !== session.user.id,
+          hasPasskeys: passkeys.length > 0,
           note: accountNote(user, Boolean(removal.stuck)),
         },
         sso: ssoView(),

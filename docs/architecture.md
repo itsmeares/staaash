@@ -377,8 +377,8 @@ close one.
   minutes.
 - The password stays a way in. With passwords off, passkeys are off too, or
   someone removed at the provider could still sign in.
-- A password reset by the owner deletes them, like sessions and keys: it may be
-  for an account that someone else got into.
+- A password reset by the owner ends sessions and keys but keeps passkeys. The
+  owner can delete them with it, for an account that someone else got into.
 
 ## Removing an account
 
