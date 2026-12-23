@@ -18,10 +18,6 @@ import { getSystemSettings } from "@/server/settings";
 import { uploadSizeLimitError } from "@/server/uploads/admission";
 import { normalizeFileName } from "@/server/files/storage-layout";
 import { getStorageRoot, getTmpUploadPath } from "@/server/storage";
-import {
-  commitStagedUploadWithLock,
-  replaceCommittedUploadWithLock,
-} from "@/server/storage-mutations";
 
 export type UploadConflictStrategy = "fail" | "safeRename" | "replace";
 
@@ -482,43 +478,4 @@ const stageCopy = async (
     await cleanupStagedUpload(tmpPath);
     throw error;
   }
-};
-
-export const commitStagedUpload = async (
-  stagedFile: Pick<StagedUploadFile, "tmpPath">,
-  targetPath: string,
-  options?: {
-    lockKeys?: string[];
-    deadline?: Date | number | null;
-  },
-) => {
-  await commitStagedUploadWithLock({
-    stagedPath: stagedFile.tmpPath,
-    targetPath,
-    lockKeys: options?.lockKeys ?? [],
-    deadline: options?.deadline,
-  });
-};
-
-export const replaceCommittedUpload = async <T>({
-  stagedFile,
-  targetPath,
-  applyMetadataUpdate,
-  lockKeys = [],
-  deadline,
-}: {
-  stagedFile: Pick<StagedUploadFile, "tmpPath" | "uploadId">;
-  targetPath: string;
-  applyMetadataUpdate: () => Promise<T>;
-  lockKeys?: string[];
-  deadline?: Date | number | null;
-}) => {
-  return replaceCommittedUploadWithLock({
-    stagedPath: stagedFile.tmpPath,
-    targetPath,
-    uploadId: stagedFile.uploadId,
-    lockKeys,
-    deadline,
-    applyMetadataUpdate,
-  });
 };

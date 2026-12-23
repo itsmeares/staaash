@@ -4,11 +4,7 @@ import { StorageAdmissionBusyError } from "@staaash/db/storage-transactions";
 import { z } from "zod";
 
 import { filesService } from "@/server/files/service";
-import {
-  FilesError,
-  ResumableCompletionError,
-  RevisionConflictError,
-} from "@/server/files/errors";
+import { FilesError, RevisionConflictError } from "@/server/files/errors";
 import { jsonError } from "@/server/http/core";
 import type { FilesActor } from "@/server/files/types";
 import { attachStorageMutationHeader } from "@/server/storage-idempotency";
@@ -227,7 +223,6 @@ const commitResumableUpload = (
   expectedChecksum: string | null,
   expected: ReplaceExpectation,
   stagedFileStat: string | null = null,
-  commitAttempt?: Date,
 ) =>
   filesService.commitResumableUpload({
     ...actor,
@@ -245,7 +240,6 @@ const commitResumableUpload = (
       | "replace",
     clientModifiedAt: uploadSession.clientModifiedAt,
     ...expected,
-    commitAttempt,
   });
 
 const commitUploadedFile = async (
@@ -263,7 +257,6 @@ const commitUploadedFile = async (
       expectedChecksum,
       expected,
       stagedFileStat,
-      attempt,
     );
     return Response.json(file, { status: 201 });
   } catch (error) {
@@ -277,18 +270,6 @@ const commitErrorResponse = async (
   error: unknown,
   attempt: Date,
 ): Promise<Response> => {
-  if (error instanceof ResumableCompletionError) {
-    return Response.json(
-      { error: error.message, code: error.code },
-      {
-        status: error.status,
-        headers:
-          error.code === "RESUMABLE_COMMIT_RETRYABLE"
-            ? { "retry-after": "1" }
-            : undefined,
-      },
-    );
-  }
   // Nothing was committed: the name or revision was refused up front.
   if (error instanceof FilesError || error instanceof RevisionConflictError) {
     await failAndCleanupResumableSession({

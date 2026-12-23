@@ -206,26 +206,6 @@ const lockUploadCapacityRows = async (
   return { settings, user };
 };
 
-export const lockUserQuotaRow = async (
-  tx: UploadTransactionClient,
-  ownerUserId: string,
-) => {
-  const rows = (
-    await sql<LockedUser>`
-    SELECT "id", "storageLimitBytes", "committedStorageBytes"
-    FROM "User"
-    WHERE "id" = ${ownerUserId}
-    FOR UPDATE NOWAIT
-  `.execute(tx)
-  ).rows;
-  const user = rows[0];
-  if (!user) throw new UploadAdmissionError("UPLOAD_ADMISSION_BUSY");
-  if (user.committedStorageBytes === null) {
-    throw new UploadAdmissionError("UPLOAD_STORAGE_CAPACITY_UNAVAILABLE");
-  }
-  return user;
-};
-
 const readAdmissionStats = async (
   tx: UploadTransactionClient,
   ownerUserId: string,
@@ -553,35 +533,4 @@ const assertUploadLinkRoom = async (
   ) {
     throw new UploadAdmissionError("UPLOAD_LINK_LIMIT_EXCEEDED");
   }
-};
-
-export const getQuotaUsageInTransaction = async (
-  tx: UploadTransactionClient,
-  ownerUserId: string,
-) => {
-  const rows = (
-    await sql<{ committedBytes: bigint | null; reservedBytes: bigint }>`
-    SELECT
-      (
-        SELECT "committedStorageBytes" FROM "User" WHERE id = ${ownerUserId}
-      ) AS "committedBytes",
-      (SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM "UploadSession"
-       WHERE "ownerUserId" = ${ownerUserId}
-         AND (("status" IN ('allocating', 'created', 'receiving') AND "expiresAt" > CURRENT_TIMESTAMP)
-              OR "status" = 'committing')) + (
-        SELECT COALESCE(SUM("reservedBytes"), 0)
-        FROM "StorageMutation"
-        WHERE "ownerUserId" = ${ownerUserId}
-          AND "reservedBytes" IS NOT NULL
-      ) AS "reservedBytes"
-  `.execute(tx)
-  ).rows;
-  const row = rows[0]!;
-  if (row.committedBytes === null) {
-    throw new UploadAdmissionError("UPLOAD_STORAGE_CAPACITY_UNAVAILABLE");
-  }
-  return {
-    committedBytes: toBigInt(row.committedBytes),
-    reservedBytes: toBigInt(row.reservedBytes),
-  };
 };

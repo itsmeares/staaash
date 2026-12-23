@@ -33,19 +33,11 @@ import { getRequestSession } from "@/server/auth/guards";
 import { toSettingsValues } from "@/server/admin/settings-schema";
 import { createUploadDeadline } from "@/server/uploads";
 import { app } from "@/server/http/app";
-import { FilesError, ResumableCompletionError } from "@/server/files/errors";
-import {
-  createFilesRepository,
-  type FilesRepository,
-} from "@/server/files/repository";
-import { createFilesService } from "@/server/files/service";
+import { createFilesRepository } from "@/server/files/repository";
+import { filesService } from "@/server/files/service";
 import { buildFileStorageKey } from "@/server/files/storage-layout";
 import { getStoragePath, getStorageRoot } from "@/server/storage";
-import {
-  type commitResumableUploadWithLock as commitResumableStorageUpload,
-  ResumableStorageCommitError,
-} from "@/server/storage-mutations";
-import { getUserStorageUsed, withUserQuotaWrite } from "@/server/user-storage";
+import { getUserStorageUsed } from "@/server/user-storage";
 import {
   reserveResumableSession,
   UploadAdmissionError,
@@ -53,7 +45,6 @@ import {
 import {
   beginSessionCommit,
   cancelAndCleanupResumableSession,
-  completeResumableSessionWithFile,
   createResumableSession,
   failAndCleanupResumableSession,
   keepSessionCommitAlive,
@@ -62,7 +53,9 @@ import {
 } from "@/server/uploads/session-service";
 import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
 import { cleanupUploadSessionLifecycle } from "../../../worker/src/handlers/staging-cleanup.js";
+import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { countRows } from "../count-rows.test-helper";
+import { whileRefusing } from "../refuse-changes.test-helper";
 
 vi.mock("@/server/auth/guards", () => ({
   getRequestSession: vi.fn(),
@@ -310,6 +303,40 @@ const getCommittedTarget = async ({
     trashed: false,
   });
   return { filesRoot, storageKey, targetPath: getStoragePath(storageKey) };
+};
+
+/** A saved file, as an upload long before the test left it. */
+const placeFile = async ({
+  ownerUserId,
+  ownerStorageId,
+  name,
+  bytes,
+}: {
+  ownerUserId: string;
+  ownerStorageId: string;
+  name: string;
+  bytes: Buffer;
+}) => {
+  const { filesRoot, storageKey, targetPath } = await getCommittedTarget({
+    ownerUserId,
+    ownerStorageId,
+    name,
+  });
+  await mkdir(path.dirname(targetPath), { recursive: true });
+  await writeFile(targetPath, bytes);
+  await db
+    .insertInto("File")
+    .values({
+      ownerUserId,
+      folderId: filesRoot.id,
+      originalName: name,
+      storageKey,
+      mimeType: "application/octet-stream",
+      sizeBytes: bytes.length,
+      contentChecksum: createHash("sha256").update(bytes).digest("hex"),
+    })
+    .execute();
+  return targetPath;
 };
 
 const createReadyToCommitSession = async ({
@@ -694,33 +721,26 @@ describe("UPL-01 PostgreSQL admission control", () => {
 
   it("serializes a resumable reservation against ordinary committed growth", async () => {
     const user = await createUser(100n);
-    const fileId = randomUUID();
+    const filesRoot = await filesRepo.ensureFilesRoot(user.id);
     const results = await expectOneAdmission([
       reserve({ ownerUserId: user.id, sizeBytes: 60 }),
-      withUserQuotaWrite({
-        ownerUserId: user.id,
-        additionalBytes: 60n,
-        callback: (tx) =>
-          tx
-            .insertInto("File")
-            .values({
-              id: fileId,
-              ownerUserId: user.id,
-              folderId: null,
-              originalName: "ordinary.bin",
-              storageKey: `files/${user.storageId}/ordinary.bin`,
-              mimeType: "application/octet-stream",
-              sizeBytes: 60n,
-            })
-            .execute(),
+      filesService.uploadFiles({
+        actorUserId: user.id,
+        actorRole: "member",
+        folderId: filesRoot.id,
+        items: [
+          {
+            clientKey: "ordinary",
+            originalName: "ordinary.bin",
+            conflictStrategy: "fail",
+            file: new File([Buffer.alloc(60, 1)], "ordinary.bin"),
+          },
+        ],
       }),
     ]);
-    const rejected = results.find((result) => result.status === "rejected");
     expect(
-      rejected?.status === "rejected" &&
-        (rejected.reason instanceof UploadAdmissionError ||
-          rejected.reason instanceof FilesError),
-    ).toBe(true);
+      results.find((result) => result.status === "rejected"),
+    ).toMatchObject({ reason: { code: "USER_STORAGE_QUOTA_EXCEEDED" } });
 
     const usage = await getUserStorageUsed(user.id);
     expect(usage.usedBytes).toBe(60n);
@@ -1040,21 +1060,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     const name = "replace-before-install.bin";
     const oldBytes = Buffer.from("old-target");
     const newBytes = Buffer.from("new-upload");
-    const { filesRoot, storageKey, targetPath } = await getCommittedTarget({
+    const targetPath = await placeFile({
       ownerUserId: user.id,
       ownerStorageId: user.storageId,
       name,
-    });
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, oldBytes);
-    await filesRepo.createFile({
-      ownerUserId: user.id,
-      folderId: filesRoot.id,
-      name,
-      storageKey,
-      mimeType: "application/octet-stream",
-      sizeBytes: oldBytes.length,
-      contentChecksum: null,
+      bytes: oldBytes,
     });
     const session = await createReadyToCommitSession({
       ownerUserId: user.id,
@@ -1127,21 +1137,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     const name = "replace-mid-rollback.bin";
     const oldBytes = Buffer.from("old-target");
     const newBytes = Buffer.from("new-upload");
-    const { filesRoot, storageKey, targetPath } = await getCommittedTarget({
+    const targetPath = await placeFile({
       ownerUserId: user.id,
       ownerStorageId: user.storageId,
       name,
-    });
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, oldBytes);
-    await filesRepo.createFile({
-      ownerUserId: user.id,
-      folderId: filesRoot.id,
-      name,
-      storageKey,
-      mimeType: "application/octet-stream",
-      sizeBytes: oldBytes.length,
-      contentChecksum: null,
+      bytes: oldBytes,
     });
     const session = await createReadyToCommitSession({
       ownerUserId: user.id,
@@ -1265,294 +1265,134 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     await expect(access(unknownTarget)).resolves.toBeUndefined();
   });
 
-  it("rolls a transient new-file metadata failure back to staging and retries", async () => {
-    const user = await createUser();
-    const bytes = Buffer.from("new-upload");
-    const name = "retry.bin";
-    const session = await createReadyToCommitSession({
-      ownerUserId: user.id,
-      name,
-      bytes,
-    });
-    const { targetPath } = await getCommittedTarget({
-      ownerUserId: user.id,
-      ownerStorageId: user.storageId,
-      name,
-    });
-    let failMetadata = true;
-    const flakyRepo: FilesRepository = {
-      ...filesRepo,
-      createFile: async (...args) => {
-        if (failMetadata) {
-          failMetadata = false;
-          throw new Error("transient metadata failure");
-        }
-        return filesRepo.createFile(...args);
-      },
-    };
-    const service = createFilesService({ repo: flakyRepo });
-    const input = commitInput({
-      ownerUserId: user.id,
-      sessionId: session.id,
-      tmpPath: session.tmpPath,
-      name,
-      totalSizeBytes: bytes.length,
-    });
-
-    await expect(service.commitResumableUpload(input)).rejects.toMatchObject({
-      name: "ResumableCompletionError",
-      code: "RESUMABLE_COMMIT_RETRYABLE",
-    });
-    expect(await readFile(session.tmpPath)).toEqual(bytes);
-    await expect(access(targetPath)).rejects.toBeDefined();
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({
-      status: "receiving",
-      stagingReleasedAt: null,
-      committedFileId: null,
-    });
-    expect(
-      await countRows(
-        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
-      ),
-    ).toBe(1);
-
-    await beginSessionCommit({
-      id: session.id,
-      ownerUserId: user.id,
-      expectedChecksum: null,
-    });
-    await expect(service.commitResumableUpload(input)).resolves.toMatchObject({
-      name,
-      sizeBytes: bytes.length,
-    });
-    expect(await readFile(targetPath)).toEqual(bytes);
-    await expect(access(session.tmpPath)).rejects.toBeDefined();
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({
-      status: "completed",
-      stagingReleasedAt: expect.any(Date),
-      committedFileId: expect.any(String),
-    });
-    expect(
-      await countRows(
-        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
-      ),
-    ).toBe(0);
-  });
-
-  it("keeps an ambiguous failed rollback committing and capacity reserved", async () => {
-    const user = await createUser(10n);
-    await setLimits({
-      maxUploadBytes: 10n,
-      perUserBytes: 10n,
-      instanceBytes: 10n,
-    });
-    const bytes = Buffer.from("0123456789");
-    const name = "unknown.bin";
-    const session = await createReadyToCommitSession({
-      ownerUserId: user.id,
-      name,
-      bytes,
-    });
-    const { targetPath } = await getCommittedTarget({
-      ownerUserId: user.id,
-      ownerStorageId: user.storageId,
-      name,
-    });
-    const ambiguousCommit: typeof commitResumableStorageUpload = async ({
-      stagedPath,
-      targetPath: requestedTarget,
-    }) => {
-      await mkdir(path.dirname(requestedTarget), { recursive: true });
-      await rename(stagedPath, requestedTarget);
-      throw new ResumableStorageCommitError({
-        outcome: "ambiguous",
-        originalError: new Error("metadata unavailable"),
-        rollbackError: new Error("rollback unavailable"),
+  it.each(["new file", "replacement"] as const)(
+    "finishes a %s after the database refused it",
+    async (kind) => {
+      const user = await createUser(100n);
+      const name = "refused.bin";
+      const oldBytes = Buffer.from("old");
+      const bytes = Buffer.from("new-content");
+      const { targetPath } = await getCommittedTarget({
+        ownerUserId: user.id,
+        ownerStorageId: user.storageId,
+        name,
       });
-    };
-    const service = createFilesService({
-      repo: filesRepo,
-      commitResumableStorageUpload: ambiguousCommit,
-    });
-
-    await expect(
-      service.commitResumableUpload(
-        commitInput({
+      const conflictStrategy =
+        kind === "replacement" ? "replace" : "safeRename";
+      if (kind === "replacement")
+        await placeFile({
           ownerUserId: user.id,
-          sessionId: session.id,
-          tmpPath: session.tmpPath,
+          ownerStorageId: user.storageId,
           name,
-          totalSizeBytes: bytes.length,
-        }),
-      ),
-    ).rejects.toMatchObject({
-      name: "ResumableCompletionError",
-      code: "RESUMABLE_COMMIT_AMBIGUOUS",
-    } satisfies Partial<ResumableCompletionError>);
-    await expect(access(session.tmpPath)).rejects.toBeDefined();
-    expect(await readFile(targetPath)).toEqual(bytes);
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({
-      status: "committing",
-      stagingReleasedAt: null,
-      committedFileId: null,
-      cleanupLastError: expect.stringContaining("Commit ambiguous"),
-    });
-    expect(await getUserStorageUsed(user.id)).toMatchObject({
-      reservedBytes: 10n,
-    });
-  });
+          bytes: oldBytes,
+        });
+      const session = await createReadyToCommitSession({
+        ownerUserId: user.id,
+        name,
+        bytes,
+        conflictStrategy,
+      });
+      const commit = () =>
+        filesService.commitResumableUpload(
+          commitInput({
+            ownerUserId: user.id,
+            sessionId: session.id,
+            tmpPath: session.tmpPath,
+            name,
+            totalSizeBytes: bytes.length,
+            conflictStrategy,
+          }),
+        );
+      const readSession = () =>
+        db
+          .selectFrom("UploadSession")
+          .selectAll()
+          .where("id", "=", session.id)
+          .executeTakeFirstOrThrow();
 
-  it("rolls resumable replacement back to staging and restores old content", async () => {
-    const user = await createUser();
-    const name = "replace.bin";
-    const oldBytes = Buffer.from("old-content");
-    const newBytes = Buffer.from("new-content");
-    const { filesRoot, storageKey, targetPath } = await getCommittedTarget({
-      ownerUserId: user.id,
-      ownerStorageId: user.storageId,
-      name,
-    });
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, oldBytes);
-    const existing = await filesRepo.createFile({
-      ownerUserId: user.id,
-      folderId: filesRoot.id,
-      name,
-      storageKey,
-      mimeType: "application/octet-stream",
-      sizeBytes: oldBytes.length,
-      contentChecksum: null,
-    });
-    const session = await createReadyToCommitSession({
-      ownerUserId: user.id,
-      name,
-      bytes: newBytes,
-      conflictStrategy: "replace",
-    });
-    let failMetadata = true;
-    const flakyRepo: FilesRepository = {
-      ...filesRepo,
-      updateFile: async (...args) => {
-        if (failMetadata) {
-          failMetadata = false;
-          throw new Error("transient replacement metadata failure");
-        }
-        return filesRepo.updateFile(...args);
-      },
-    };
-    const service = createFilesService({ repo: flakyRepo });
+      await whileRefusing(
+        {
+          event: kind === "replacement" ? "UPDATE" : "INSERT",
+          table: "File",
+          when: `NEW."ownerUserId" = '${user.id}'`,
+        },
+        async () => {
+          await expect(commit()).rejects.toThrow();
+        },
+      );
+      // The bytes still count, and a second try waits for the first one.
+      expect(await readSession()).toMatchObject({
+        status: "committing",
+        stagingReleasedAt: null,
+        committedFileId: null,
+      });
+      expect(await getUserStorageUsed(user.id)).toMatchObject({
+        committedBytes: kind === "replacement" ? 3n : 0n,
+        reservedBytes: BigInt(bytes.length),
+      });
+      await expect(commit()).rejects.toMatchObject({
+        code: "STORAGE_MUTATION_RECOVERING",
+      });
 
-    await expect(
-      service.commitResumableUpload(
-        commitInput({
-          ownerUserId: user.id,
-          sessionId: session.id,
-          tmpPath: session.tmpPath,
-          name,
-          totalSizeBytes: newBytes.length,
-          conflictStrategy: "replace",
-        }),
-      ),
-    ).rejects.toMatchObject({
-      name: "ResumableCompletionError",
-      code: "RESUMABLE_COMMIT_RETRYABLE",
-    });
-    expect(await readFile(session.tmpPath)).toEqual(newBytes);
-    expect(await readFile(targetPath)).toEqual(oldBytes);
-    expect(
       await db
-        .selectFrom("File")
-        .selectAll()
-        .where("id", "=", existing.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({ sizeBytes: BigInt(oldBytes.length) });
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({
-      status: "receiving",
-      stagingReleasedAt: null,
-      committedFileId: null,
-    });
-    expect(
-      await countRows(
-        db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
-      ),
-    ).toBe(1);
-  });
+        .updateTable("StorageMutation")
+        .set({ leaseExpiresAt: new Date(0), nextAttemptAt: new Date(0) })
+        .where("ownerUserId", "=", user.id)
+        .execute();
+      await recoverStorageMutations({ storagePaths });
+
+      const file = await commit();
+      expect(file).toMatchObject({ name, sizeBytes: bytes.length });
+      expect(await readFile(targetPath)).toEqual(bytes);
+      await expect(access(session.tmpPath)).rejects.toBeDefined();
+      expect(await readSession()).toMatchObject({
+        status: "completed",
+        stagingReleasedAt: expect.any(Date),
+        committedFileId: file.id,
+      });
+      expect(
+        await countRows(
+          db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
+        ),
+      ).toBe(0);
+      const versions = await db
+        .selectFrom("FileVersion")
+        .select("storageKey")
+        .where("fileId", "=", file.id)
+        .execute();
+      expect(
+        await Promise.all(
+          versions.map((version) =>
+            readFile(getStoragePath(version.storageKey)),
+          ),
+        ),
+      ).toEqual(kind === "replacement" ? [oldBytes] : []);
+    },
+  );
 
   it("atomically transfers a committing reservation to committed usage", async () => {
     const user = await createUser(100n);
-    const session = await createResumableSession(
-      {
-        ownerUserId: user.id,
-        folderId: null,
-        originalName: "complete.bin",
-        mimeType: "application/octet-stream",
-        totalSizeBytes: 10,
-        expectedChecksum: null,
-        conflictStrategy: "safeRename",
-      },
-      fixedNow,
-    );
-    await writeFile(session.tmpPath, Buffer.alloc(10, 1));
-    await db
-      .updateTable("UploadSession")
-      .set({ receivedBytes: 10n, status: "receiving" })
-      .where("id", "=", session.id)
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    await beginSessionCommit({
-      id: session.id,
+    const name = "complete.bin";
+    await filesRepo.ensureFilesRoot(user.id);
+    const session = await createReadyToCommitSession({
       ownerUserId: user.id,
-      expectedChecksum: null,
-      now: fixedNow,
+      name,
+    });
+    expect(await getUserStorageUsed(user.id)).toEqual({
+      committedBytes: 0n,
+      reservedBytes: 10n,
+      usedBytes: 10n,
     });
 
-    const fileId = randomUUID();
-    const targetPath = path.join(storageRoot, "files", `${fileId}.bin`);
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await rename(session.tmpPath, targetPath);
-    await completeResumableSessionWithFile({
-      id: session.id,
-      ownerUserId: user.id,
-      committedFileId: fileId,
-      now: fixedNow,
-      callback: (tx) =>
-        tx
-          .insertInto("File")
-          .values({
-            id: fileId,
-            ownerUserId: user.id,
-            folderId: null,
-            originalName: "complete.bin",
-            storageKey: `files/${fileId}.bin`,
-            mimeType: "application/octet-stream",
-            sizeBytes: 10n,
-          })
-          .execute(),
-    });
+    const file = await filesService.commitResumableUpload(
+      commitInput({
+        ownerUserId: user.id,
+        sessionId: session.id,
+        tmpPath: session.tmpPath,
+        name,
+        totalSizeBytes: 10,
+      }),
+    );
 
     expect(
       await db
@@ -1562,9 +1402,9 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
         .executeTakeFirstOrThrow(),
     ).toMatchObject({
       status: "completed",
-      committedFileId: fileId,
-      terminalAt: fixedNow,
-      stagingReleasedAt: fixedNow,
+      committedFileId: file.id,
+      terminalAt: expect.any(Date),
+      stagingReleasedAt: expect.any(Date),
     });
     expect(await getUserStorageUsed(user.id)).toEqual({
       committedBytes: 10n,
@@ -2075,18 +1915,19 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
 
   it("grandfathers an admitted completion after limits and quota are reduced", async () => {
     const user = await createUser(100n);
+    const name = "grandfathered.bin";
+    const bytes = Buffer.alloc(80, 1);
+    await filesRepo.ensureFilesRoot(user.id);
     await setLimits({
       maxUploadBytes: 100n,
       perUserBytes: 100n,
       instanceBytes: 1_000n,
     });
-    const session = await reserve({ ownerUserId: user.id, sizeBytes: 80 });
-    await db
-      .updateTable("UploadSession")
-      .set({ status: "created" })
-      .where("id", "=", session.id)
-      .returning("id")
-      .executeTakeFirstOrThrow();
+    const session = await createReadyToCommitSession({
+      ownerUserId: user.id,
+      name,
+      bytes,
+    });
     await setLimits({
       maxUploadBytes: 50n,
       perUserBytes: 50n,
@@ -2099,32 +1940,15 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
 
-    await beginSessionCommit({
-      id: session.id,
-      ownerUserId: user.id,
-      expectedChecksum: null,
-      now: fixedNow,
-    });
-    const fileId = randomUUID();
-    await completeResumableSessionWithFile({
-      id: session.id,
-      ownerUserId: user.id,
-      committedFileId: fileId,
-      now: fixedNow,
-      callback: (tx) =>
-        tx
-          .insertInto("File")
-          .values({
-            id: fileId,
-            ownerUserId: user.id,
-            folderId: null,
-            originalName: "grandfathered.bin",
-            storageKey: `files/${fileId}.bin`,
-            mimeType: "application/octet-stream",
-            sizeBytes: 80n,
-          })
-          .execute(),
-    });
+    await filesService.commitResumableUpload(
+      commitInput({
+        ownerUserId: user.id,
+        sessionId: session.id,
+        tmpPath: session.tmpPath,
+        name,
+        totalSizeBytes: bytes.length,
+      }),
+    );
     expect(await getUserStorageUsed(user.id)).toMatchObject({
       committedBytes: 80n,
       reservedBytes: 0n,

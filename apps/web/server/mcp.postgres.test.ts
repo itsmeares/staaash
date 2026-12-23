@@ -59,7 +59,6 @@ const drive = async () => {
     ...actor,
     parentId: root.id,
     paths: ["Trips", "Work"],
-    idempotencyKey: randomUUID(),
   });
   const folderId = (name: string) =>
     folders.find((folder) => folder.path === name)!.folderId;

@@ -4,7 +4,8 @@ import { Client } from "pg";
 import { expect, inject, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
-import { getUserStorageUsed, withUserQuotaWrite } from "@/server/user-storage";
+import { filesService } from "@/server/files/service";
+import { getUserStorageUsed } from "@/server/user-storage";
 import { reserveResumableSession } from "./admission";
 
 const db = getDb();
@@ -128,29 +129,6 @@ it("rolls file metadata and usage back together, and rejects forged totals", asy
   ).rejects.toThrow("maintained by file metadata");
 });
 
-it("serializes concurrent quota writes without overshooting", async () => {
-  const owner = await user();
-  await db
-    .updateTable("User")
-    .set({ storageLimitBytes: 100n })
-    .where("id", "=", owner.id)
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const outcomes = await Promise.allSettled(
-    Array.from({ length: 5 }, () =>
-      withUserQuotaWrite({
-        ownerUserId: owner.id,
-        additionalBytes: 30n,
-        callback: (tx) =>
-          tx.insertInto("File").values(file(owner.id, 30n)).execute(),
-      }),
-    ),
-  );
-  expect(outcomes.filter((x) => x.status === "fulfilled")).toHaveLength(3);
-  expect(await stored(owner.id)).toBe(90n);
-  expect((await getUserStorageUsed(owner.id)).usedBytes).toBe(90n);
-});
-
 it("quarantines a mismatched counter and blocks both admission and file growth", async () => {
   await db
     .insertInto("SystemSettings")
@@ -178,14 +156,34 @@ it("quarantines a mismatched counter and blocks both admission and file growth",
   await expect(getUserStorageUsed(owner.id)).rejects.toMatchObject({
     code: "UPLOAD_STORAGE_CAPACITY_UNAVAILABLE",
   });
+  await db
+    .insertInto("Instance")
+    .values({
+      id: "singleton",
+      name: "Test drive",
+      storageProtocolVersion: 2,
+    })
+    .execute();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
+    .returning("id")
+    .executeTakeFirstOrThrow();
   await expect(
-    withUserQuotaWrite({
-      ownerUserId: owner.id,
-      additionalBytes: 1n,
-      callback: (tx) =>
-        tx.insertInto("File").values(file(owner.id, 1n)).execute(),
+    filesService.uploadFiles({
+      actorUserId: owner.id,
+      actorRole: "member",
+      folderId: root.id,
+      items: [
+        {
+          clientKey: "blocked",
+          originalName: "blocked.txt",
+          conflictStrategy: "fail",
+          file: new File(["x"], "blocked.txt"),
+        },
+      ],
     }),
-  ).rejects.toMatchObject({ code: "UPLOAD_STORAGE_CAPACITY_UNAVAILABLE" });
+  ).rejects.toMatchObject({ code: "STORAGE_RECOVERY_REQUIRED" });
   const id = randomUUID();
   await expect(
     reserveResumableSession({

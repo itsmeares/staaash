@@ -438,7 +438,7 @@ const folderChange = async (
 ) => {
   const actor = actorOf(c.var.session);
   const outcome = await runFolderChange({
-    ownerUserId: actor.actorUserId,
+    actor,
     folderId,
     idempotencyKey: c.var.idempotencyKey,
     background: /\brespond-async\b/i.test(c.req.header("prefer") ?? ""),
@@ -1273,7 +1273,7 @@ export const filesRoutes = router()
     const { operationId } = c.req.valid("param");
     const operation = await readFolderOperation(
       operationId,
-      c.var.session.user.id,
+      actorOf(c.var.session),
     );
     if (!operation) {
       throw httpError(404, "OPERATION_NOT_FOUND", "Operation not found.");
@@ -1334,7 +1334,6 @@ export const filesRoutes = router()
       ...actor,
       parentId: folderId,
       paths,
-      idempotencyKey: c.var.idempotencyKey,
     });
     await trackEnsuredFolderAccess(actor, result.folders);
     return c.json(result, 201);

@@ -89,11 +89,10 @@ describe("ensure folder paths route", () => {
     expect(ensureFolderPaths).not.toHaveBeenCalled();
   });
 
-  it("delegates an authenticated request with its idempotency key", async () => {
+  it("delegates an authenticated request", async () => {
     getRequestSession.mockResolvedValueOnce({
       user: { id: "user-1", role: "member" },
     });
-    readStorageIdempotencyKey.mockReturnValueOnce("mutation-1");
     ensureFolderPaths.mockResolvedValueOnce({
       folders: [{ path: "Project/src", folderId: "folder-2" }],
     });
@@ -115,7 +114,6 @@ describe("ensure folder paths route", () => {
       lockedOpen: false,
       parentId: "root",
       paths: ["Project/src"],
-      idempotencyKey: "mutation-1",
     });
   });
 });

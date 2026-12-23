@@ -1,16 +1,11 @@
 import { statfs } from "node:fs/promises";
 
-import { type Db, getDb, sql } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { fileMimeTypeSql } from "./file-types";
 
 import { FilesError } from "@/server/files/errors";
 import { getStorageRoot } from "@/server/storage";
-import {
-  getQuotaUsageInTransaction,
-  lockUserQuotaRow,
-  runUploadTransaction,
-  UploadAdmissionError,
-} from "@/server/uploads/admission";
+import { UploadAdmissionError } from "@/server/uploads/admission";
 
 type UserStorageUsage = {
   committedBytes: bigint;
@@ -80,29 +75,6 @@ export const assertUserStorageQuotaAvailable = async (
     throw new FilesError("USER_STORAGE_QUOTA_EXCEEDED");
   }
 };
-
-export const withUserQuotaWrite = async <T>({
-  ownerUserId,
-  additionalBytes,
-  callback,
-}: {
-  ownerUserId: string;
-  additionalBytes: bigint;
-  callback: (tx: Db) => Promise<T>;
-}) =>
-  runUploadTransaction(async (tx) => {
-    const user = await lockUserQuotaRow(tx, ownerUserId);
-    if (user.storageLimitBytes !== null && user.storageLimitBytes > 0n) {
-      const usage = await getQuotaUsageInTransaction(tx, ownerUserId);
-      if (
-        usage.committedBytes + usage.reservedBytes + additionalBytes >
-        user.storageLimitBytes
-      ) {
-        throw new FilesError("USER_STORAGE_QUOTA_EXCEEDED");
-      }
-    }
-    return callback(tx);
-  });
 
 type DiskInfo = {
   capacityBytes: bigint;

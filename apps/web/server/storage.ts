@@ -7,7 +7,6 @@ const STORAGE_DIRECTORIES = {
   files: "files",
   trash: ".trash",
   tmp: "tmp",
-  locks: "tmp/locks",
   pendingDelete: "tmp/pending-delete",
   derivatives: "derivatives",
   derivativesTmp: "tmp/derivatives",
@@ -28,14 +27,6 @@ export const getStorageRoot = () => path.resolve(env.UPLOAD_LOCATION);
 
 export const getStoragePath = (storageKey: string) =>
   resolveWithinRoot(storageKey);
-
-const getTmpRootPath = () => resolveWithinRoot(STORAGE_DIRECTORIES.tmp);
-
-export const getStorageLockDirectoryPath = () =>
-  resolveWithinRoot(STORAGE_DIRECTORIES.locks);
-
-export const getPendingDeleteDirectoryPath = () =>
-  resolveWithinRoot(STORAGE_DIRECTORIES.pendingDelete);
 
 export const getUserFilesRootStorageKey = (storageId: string) =>
   path.posix.join(STORAGE_DIRECTORIES.files, storageId);
@@ -112,25 +103,8 @@ export const getTrashedFolderStorageKey = ({
 }) =>
   path.posix.join(getUserTrashRootStorageKey(storageId), ...folderPathSegments);
 
-const getDerivativePath = (storageKey: string) => resolveWithinRoot(storageKey);
-
-const getDerivativeTmpPath = (derivativeId: string) =>
-  resolveWithinRoot(
-    STORAGE_DIRECTORIES.derivativesTmp,
-    `${derivativeId}.mp4.tmp`,
-  );
-
 export const getTmpUploadPath = (uploadId: string) =>
   resolveWithinRoot(STORAGE_DIRECTORIES.tmp, `${uploadId}.upload`);
-
-export const getStorageLockPath = (lockId: string) =>
-  resolveWithinRoot(STORAGE_DIRECTORIES.locks, `${lockId}.lock`);
-
-export const getPendingDeleteBlobPath = (operationId: string) =>
-  resolveWithinRoot(STORAGE_DIRECTORIES.pendingDelete, `${operationId}.bin`);
-
-export const getPendingDeleteManifestPath = (operationId: string) =>
-  resolveWithinRoot(STORAGE_DIRECTORIES.pendingDelete, `${operationId}.json`);
 
 export const getWorkerHeartbeatPath = () =>
   resolveWithinRoot(STORAGE_DIRECTORIES.tmp, "worker-heartbeat.json");
