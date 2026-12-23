@@ -53,7 +53,6 @@ it("finds exact active names within the owner and destination, honoring exclusio
   await createFile("report.txt", { ownerUserId: other.id });
   await createFile("report.txt", { folderId: elsewhere.id });
   await createFile("report.txt", { deletedAt: new Date() });
-  await createFile("report.txt", { storageStatus: "missing" });
   await createFile("Report.txt");
   await createFile("report.txt.bak");
   await db
@@ -67,7 +66,9 @@ it("finds exact active names within the owner and destination, honoring exclusio
     .execute();
   expect(await find("report.txt")).toBeNull();
 
+  // A file whose content is missing still holds its name.
   const oldest = await createFile("report.txt", {
+    storageStatus: "missing",
     createdAt: new Date("2026-01-01T00:00:00Z"),
   });
   const newer = await createFile("report.txt", {

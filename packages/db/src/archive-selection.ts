@@ -106,10 +106,18 @@ const buildFileArchivePath = (
 export class ArchiveSelectionUnavailableError extends Error {
   readonly code = "FILE_NOT_FOUND";
   readonly status = 404;
-  constructor() {
-    super("An archive source is missing or unavailable.");
+  constructor(message = "An archive source is missing or unavailable.") {
+    super(message);
   }
 }
+
+const assertHasContent = (files: StoredFileRecord[]) => {
+  const lost = files.find((file) => file.storageStatus !== "available");
+  if (!lost) return;
+  throw new ArchiveSelectionUnavailableError(
+    `The content of "${lost.originalName}" is missing from storage. Leave it out of the download and try again.`,
+  );
+};
 
 export const describeArchiveSelection = (
   userId: string,
@@ -125,15 +133,11 @@ export const describeArchiveSelection = (
   if (
     fileIds.some((id) => !filesById.has(id)) ||
     folderIds.some((id) => !folderMap.has(id)) ||
-    filesToZip.some(
-      (file) =>
-        file.deletedAt ||
-        file.storageStatus !== "available" ||
-        file.ownerUserId !== userId,
-    )
+    filesToZip.some((file) => file.deletedAt || file.ownerUserId !== userId)
   ) {
     throw new ArchiveSelectionUnavailableError();
   }
+  assertHasContent(filesToZip);
   const fileName =
     folderIds.length === 1 && fileIds.length === 0
       ? `${folderMap.get(folderIds[0]!)!.name}.zip`

@@ -103,6 +103,6 @@ describe("archive contents", () => {
     expect(() => selection([], [], ["root"])).toThrow("missing or unavailable");
     expect(() =>
       selection([folder()], [{ ...file(), storageStatus: "missing" }]),
-    ).toThrow("missing or unavailable");
+    ).toThrow('The content of "file.txt" is missing from storage');
   });
 });

@@ -53,18 +53,20 @@ export function mountVersions(app: Hono<PreviewEnv>) {
         "FILE_VERSION_DAMAGED",
       );
     const now = new Date().toISOString();
+    const replaced = {
+      id: crypto.randomUUID(),
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      savedAt: file.modifiedAt,
+      replacedAt: now,
+    };
     state.versions.set(file.id, [
-      {
-        id: crypto.randomUUID(),
-        mimeType: file.mimeType,
-        sizeBytes: file.sizeBytes,
-        savedAt: file.modifiedAt,
-        replacedAt: now,
-      },
+      ...(file.contentMissing ? [] : [replaced]),
       ...(state.versions.get(file.id) ?? []).filter(
         (item) => item.id !== version.id,
       ),
     ]);
+    file.contentMissing = false;
     file.sizeBytes = version.sizeBytes;
     file.updatedAt = now;
     file.clientModifiedAt = now;

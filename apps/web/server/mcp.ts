@@ -279,6 +279,7 @@ const describe = (
         type: found.item.mimeType,
         bytes: found.item.sizeBytes,
         modified: found.item.modifiedAt.toISOString(),
+        ...(found.item.contentMissing ? { contentMissing: true } : {}),
       };
 
 /** Reads through the download route's checks, so a file mid-change is refused. */

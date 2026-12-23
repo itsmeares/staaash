@@ -67,6 +67,7 @@ export function FileVersionsSection({
     sizeBytes: number;
     storageRevision?: number;
     modifiedAt: Date | string;
+    contentMissing?: boolean;
   };
   onChanged: () => void;
 }) {
@@ -106,7 +107,9 @@ export function FileVersionsSection({
         logicalAction: `restore-version:${file.id}:${version.id}`,
       });
       toast.success("Version restored", {
-        description: "The content it replaced is now in Versions.",
+        description: file.contentMissing
+          ? "The file has content again."
+          : "The content it replaced is now in Versions.",
       });
     } catch (error) {
       toast.error("Couldn't restore this version", {
@@ -171,9 +174,14 @@ export function FileVersionsSection({
         <li className="relative grid ps-5">
           <Dot current />
           <span className="font-medium">Current</span>
-          <span className="text-muted-foreground">
-            {when(file.modifiedAt)} · {formatWorkspaceFileSize(file.sizeBytes)}
-          </span>
+          {file.contentMissing ? (
+            <span className="text-destructive-foreground">Content missing</span>
+          ) : (
+            <span className="text-muted-foreground">
+              {when(file.modifiedAt)} ·{" "}
+              {formatWorkspaceFileSize(file.sizeBytes)}
+            </span>
+          )}
         </li>
         {versions.map((version) => (
           <li

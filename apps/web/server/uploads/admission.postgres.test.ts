@@ -1370,6 +1370,58 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     },
   );
 
+  it("puts a lost file back when the same content is uploaded", async () => {
+    const user = await createUser(100n);
+    const name = "lost.bin";
+    const bytes = Buffer.from("content");
+    const { targetPath } = await getCommittedTarget({
+      ownerUserId: user.id,
+      ownerStorageId: user.storageId,
+      name,
+    });
+    await placeFile({
+      ownerUserId: user.id,
+      ownerStorageId: user.storageId,
+      name,
+      bytes,
+    });
+    await rm(targetPath);
+    const lost = await db
+      .updateTable("File")
+      .set({
+        storageStatus: "missing",
+        contentChecksum: createHash("sha256").update(bytes).digest("hex"),
+      })
+      .where("ownerUserId", "=", user.id)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const session = await createReadyToCommitSession({
+      ownerUserId: user.id,
+      name,
+      bytes,
+      conflictStrategy: "safeRename",
+    });
+
+    const file = await filesService.commitResumableUpload(
+      commitInput({
+        ownerUserId: user.id,
+        sessionId: session.id,
+        tmpPath: session.tmpPath,
+        name,
+        totalSizeBytes: bytes.length,
+        conflictStrategy: "safeRename",
+      }),
+    );
+
+    expect(file).toMatchObject({ id: lost.id, name, contentMissing: false });
+    expect(await readFile(targetPath)).toEqual(bytes);
+    expect(await getUserStorageUsed(user.id)).toEqual({
+      committedBytes: 7n,
+      reservedBytes: 0n,
+      usedBytes: 7n,
+    });
+  });
+
   it("atomically transfers a committing reservation to committed usage", async () => {
     const user = await createUser(100n);
     const name = "complete.bin";

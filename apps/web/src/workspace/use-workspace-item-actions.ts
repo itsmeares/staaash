@@ -10,6 +10,7 @@ import { submitMove } from "./files/files-move";
 import { reportMoved, showMoveFailure } from "./files/move-notifications";
 import { chooseMoveDestination } from "./move-dialog";
 import type { SelectionBarAction } from "./selection-bar";
+import { onlyLost } from "./storage-recovery";
 import { useTransferContext } from "./transfer-context";
 import { useMoveToTrash } from "./trash-moves";
 
@@ -20,6 +21,7 @@ type WorkspaceActionItem = {
   name: string;
   href: string;
   storageMutationStatus?: string;
+  contentMissing?: boolean;
   folderId?: string | null;
   parentId?: string | null;
 };
@@ -53,6 +55,8 @@ export function useWorkspaceItemActions(redirectTo: string) {
         );
       } catch (caught) {
         fail(caught, "File download failed", () => void download(items));
+        // The server may have just found out the content is missing.
+        void refresh();
       }
       return;
     }
@@ -203,6 +207,7 @@ export const liveItemMenu = (
     name: item.name,
     kind: item.kind,
     count: targets.length,
+    contentMissing: item.contentMissing,
     open: () => actions.open(item),
     download: () => void actions.download(targets),
     favorite: {
@@ -227,11 +232,13 @@ export const downloadAndTrash = (
   {
     label: "Download",
     icon: Download,
+    disabled: onlyLost(selected),
     onClick: () => void actions.download(selected),
   },
   {
     label: "Move",
     icon: FolderInput,
+    disabled: onlyLost(selected),
     onClick: () => {
       void actions.move(selected);
       onTrashed();

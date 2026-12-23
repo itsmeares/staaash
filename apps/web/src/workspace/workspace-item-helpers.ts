@@ -101,6 +101,7 @@ export const toWorkspaceListFields = (item: RetrievalItem) => ({
         mimeType: item.mimeType,
         sizeBytes: item.sizeBytes,
         storageRevision: item.storageRevision,
+        contentMissing: item.contentMissing,
       }
     : { color: item.color ?? null, parentId: item.parentId }),
 });

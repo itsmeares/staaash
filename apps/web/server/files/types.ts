@@ -43,6 +43,8 @@ export type FileSummary = {
   mimeType: string;
   sizeBytes: number;
   viewerKind: ViewerKind | null;
+  /** Its content is gone from storage or damaged; an upload repairs it. */
+  contentMissing?: boolean;
   /** Inside Locked: its folder is. */
   locked: boolean;
   storageRevision?: number;

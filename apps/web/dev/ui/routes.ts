@@ -90,6 +90,7 @@ export function mountViews(app: Hono<PreviewEnv>) {
     if (
       !file.viewerKind ||
       file.storageMutation ||
+      file.contentMissing ||
       isDeleted(c.var.state, file)
     )
       throw new PreviewError(404, "File not found.");

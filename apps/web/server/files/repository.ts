@@ -321,8 +321,7 @@ export const createFilesRepository = (
         .where("File.ownerUserId", "=", ownerUserId)
         .where("File.folderId", "=", parentId)
         .where(isNamed("File.originalName"))
-        .where("File.deletedAt", "is", null)
-        .where("File.storageStatus", "=", "available");
+        .where("File.deletedAt", "is", null);
       if (excludeFileId) files = files.where("File.id", "!=", excludeFileId);
       const [folder, file] = await Promise.all([
         folders.orderBy("Folder.createdAt").limit(1).executeTakeFirst(),
@@ -442,7 +441,6 @@ export const createFilesRepository = (
           .where("ownerUserId", "=", ownerUserId)
           .where("folderId", "=", folderId)
           .where("deletedAt", "is", null)
-          .where("storageStatus", "=", "available")
           .executeTakeFirstOrThrow(),
       ]);
       return { folders: Number(folders.count), files: Number(files.count) };

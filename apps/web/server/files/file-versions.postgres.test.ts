@@ -302,6 +302,27 @@ it("still lists and serves versions when the current content is missing", async 
   );
 });
 
+it("puts an older version in place of content that is missing", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "lost.txt", "kept");
+  await replace(owner, "lost.txt", "gone");
+  await rm(getStoragePath(file.storageKey));
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing", storageMissingAt: new Date() })
+    .where("id", "=", file.id)
+    .execute();
+  const target = { ...owner.actor, fileId: file.id };
+  const [version] = (await service.listFileVersions(target)).versions;
+
+  await expect(
+    service.restoreFileVersion({ ...target, versionId: version!.id }),
+  ).resolves.toMatchObject({ file: { id: file.id, contentMissing: false } });
+
+  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe("kept");
+  expect((await service.listFileVersions(target)).versions).toEqual([]);
+});
+
 it("hides versions from another member", async () => {
   const owner = await createOwner();
   const other = await createOwner();
@@ -599,8 +620,20 @@ it("names the items an upload would clash with", async () => {
   });
 
   expect(taken).toEqual([
-    { name: "taken.txt", kind: "file", id: file.id, storageRevision: 0 },
-    { name: "Photos", kind: "folder", id: folder.id, storageRevision: 0 },
+    {
+      name: "taken.txt",
+      kind: "file",
+      id: file.id,
+      storageRevision: 0,
+      lostContent: null,
+    },
+    {
+      name: "Photos",
+      kind: "folder",
+      id: folder.id,
+      storageRevision: 0,
+      lostContent: null,
+    },
   ]);
 });
 

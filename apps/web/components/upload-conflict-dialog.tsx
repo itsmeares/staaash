@@ -20,6 +20,8 @@ type Question = {
   folderName: string;
   /** A folder holds the name, so only Keep both can work. */
   takenByFolder: boolean;
+  /** The file with the name has lost its content, so Replace repairs it. */
+  contentMissing: boolean;
   /** Clashes still to ask about after this one. */
   remaining: number;
 };
@@ -76,7 +78,9 @@ export function UploadConflictHost() {
             <DialogDescription>
               {request.takenByFolder
                 ? "A folder has this name. Keep both saves the upload with a number added."
-                : "Replace keeps the current content as an older version, so nothing is lost."}
+                : request.contentMissing
+                  ? "The content of that file is missing from storage. Replace puts your upload in its place, and links to it open your upload."
+                  : "Replace keeps the current content as an older version, so nothing is lost."}
             </DialogDescription>
           </DialogHeader>
           {many ? (

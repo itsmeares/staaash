@@ -24,6 +24,7 @@ export type FavoriteClientItem = {
   quickAccessPinnedAt: string | null;
   sizeBytes?: number;
   storageRevision?: number;
+  contentMissing?: boolean;
   storageMutationStatus?: string;
   storageMutationId?: string;
 };

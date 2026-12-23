@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getDb, sql } from "@staaash/db/client";
@@ -112,28 +112,220 @@ const isMissing = (storageKey: string) =>
   );
 
 /** A file the last storage check did not find. */
-const addMissingFile = (owner: Drive, name: string, trashed = false) =>
+const addMissingFile = (owner: Drive, name: string) =>
   db
     .insertInto("File")
     .values({
       ownerUserId: owner.id,
       folderId: owner.root.id,
       originalName: name,
-      storageKey: `${trashed ? ".trash" : "files"}/${owner.id}/${name}`,
+      storageKey: `files/${owner.id}/${name}`,
       mimeType: "text/plain",
       sizeBytes: 4,
       storageStatus: "missing",
-      deletedAt: trashed ? new Date() : null,
     })
     .returningAll()
     .executeTakeFirstOrThrow();
 
-it("lists no file whose content is missing", async () => {
+/** Takes a file's bytes away, as a failing disk does. */
+const loseContent = async (id: string, { noticed = true } = {}) => {
+  await rm(getStoragePath((await fileRow(id)).storageKey));
+  if (noticed)
+    await db
+      .updateTable("File")
+      .set({ storageStatus: "missing", storageMissingAt: new Date() })
+      .where("id", "=", id)
+      .execute();
+};
+
+const versionsOf = (fileId: string) =>
+  db
+    .selectFrom("FileVersion")
+    .selectAll()
+    .where("fileId", "=", fileId)
+    .execute();
+
+it("lists a file whose content is missing, and says so", async () => {
   const owner = await drive();
   await place(owner, "available.txt", "here");
   await addMissingFile(owner, "missing.txt");
 
-  await expect(owner.names()).resolves.toEqual(["available.txt"]);
+  const { files } = await service.getFilesListing({
+    ...owner.actor,
+    folderId: owner.root.id,
+  });
+  expect(
+    Object.fromEntries(files.map((file) => [file.name, file.contentMissing])),
+  ).toEqual({ "available.txt": false, "missing.txt": true });
+});
+
+it.each(["fail", "replace", "safeRename"] as const)(
+  "puts a lost file back when the same content is uploaded with %s",
+  async (conflictStrategy) => {
+    const owner = await drive();
+    const file = await place(owner, "photo.txt", "kept");
+    await loseContent(file.id);
+
+    const result = await owner.upload("photo.txt", "kept", undefined, {
+      conflictStrategy,
+    });
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.uploadedFiles).toMatchObject([
+      { id: file.id, contentMissing: false },
+    ]);
+    await expect(owner.names()).resolves.toEqual(["photo.txt"]);
+    expect(await fileRow(file.id)).toMatchObject({
+      storageStatus: "available",
+      storageMissingAt: null,
+    });
+    await expect(onDisk(file.id)).resolves.toBe("kept");
+    await expect(versionsOf(file.id)).resolves.toEqual([]);
+  },
+);
+
+it("asks before other content takes the place of a lost file", async () => {
+  const owner = await drive();
+  const file = await place(owner, "photo.txt", "first");
+  await loseContent(file.id);
+
+  const asked = await owner.upload("photo.txt", "other");
+  expect(asked.uploadedFiles).toEqual([]);
+  expect(asked.conflicts).toHaveLength(1);
+  await expect(
+    service.findUploadNameConflicts({
+      ...owner.actor,
+      folderId: owner.root.id,
+      names: ["photo.txt"],
+    }),
+  ).resolves.toMatchObject({
+    taken: [
+      {
+        id: file.id,
+        lostContent: {
+          sizeBytes: 5,
+          checksum: createHash("sha256").update("first").digest("hex"),
+        },
+      },
+    ],
+  });
+
+  const both = await owner.upload("photo.txt", "other", undefined, {
+    conflictStrategy: "safeRename",
+  });
+  expect(both.uploadedFiles[0]?.name).toBe("photo (1).txt");
+  expect((await fileRow(file.id)).storageStatus).toBe("missing");
+
+  const replaced = await owner.upload("photo.txt", "other", undefined, {
+    conflictStrategy: "replace",
+  });
+  expect(replaced.uploadedFiles[0]?.id).toBe(file.id);
+  await expect(onDisk(file.id)).resolves.toBe("other");
+  await expect(versionsOf(file.id)).resolves.toEqual([]);
+});
+
+it("keeps damaged bytes as an older version when a file is replaced", async () => {
+  const owner = await drive();
+  const file = await place(owner, "photo.txt", "whole photo");
+  await writeFile(getStoragePath((await fileRow(file.id)).storageKey), "whol");
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing", storageMissingAt: new Date() })
+    .where("id", "=", file.id)
+    .execute();
+
+  await owner.upload("photo.txt", "whole photo");
+
+  await expect(onDisk(file.id)).resolves.toBe("whole photo");
+  const versions = await versionsOf(file.id);
+  expect(versions).toMatchObject([{ sizeBytes: 4n }]);
+  await expect(
+    readFile(getStoragePath(versions[0]!.storageKey), "utf8"),
+  ).resolves.toBe("whol");
+});
+
+it("marks a file whose lost content nobody noticed yet instead of getting stuck", async () => {
+  const owner = await drive();
+  const file = await place(owner, "photo.txt", "first");
+  await loseContent(file.id, { noticed: false });
+  const target = { ...owner.actor, fileId: file.id };
+
+  await expect(
+    service.renameFile({ ...target, name: "new.txt" }),
+  ).rejects.toMatchObject({ code: "FILE_CONTENT_MISSING" });
+  expect((await fileRow(file.id)).storageStatus).toBe("missing");
+  await service.trashFile(target);
+  await expect(owner.names()).resolves.toEqual([]);
+
+  const second = await place(owner, "photo.txt", "second");
+  await loseContent(second.id, { noticed: false });
+  const replaced = await owner.upload("photo.txt", "third", undefined, {
+    conflictStrategy: "replace",
+  });
+  expect(replaced.uploadedFiles[0]?.id).toBe(second.id);
+  await expect(onDisk(second.id)).resolves.toBe("third");
+});
+
+it("says a lost file has the name when a folder or another file wants it", async () => {
+  const owner = await drive();
+  const other = await place(owner, "other.txt", "other");
+  await addMissingFile(owner, "photo.txt");
+
+  await expect(owner.folder("photo.txt")).rejects.toMatchObject({
+    code: "FOLDER_NAME_CONFLICT",
+  });
+  await expect(
+    service.renameFile({
+      ...owner.actor,
+      fileId: other.id,
+      name: "photo.txt",
+    }),
+  ).rejects.toMatchObject({ code: "FILE_NAME_CONFLICT" });
+});
+
+it("trashes, restores and deletes a lost file", async () => {
+  const owner = await drive();
+  const file = await place(owner, "photo.txt", "kept");
+  await loseContent(file.id);
+  const target = { ...owner.actor, fileId: file.id };
+
+  await service.trashFile(target);
+  await expect(owner.names()).resolves.toEqual([]);
+  await service.restoreFile(target);
+  await expect(owner.names()).resolves.toEqual(["photo.txt"]);
+  await owner.upload("photo.txt", "kept");
+  await expect(onDisk(file.id)).resolves.toBe("kept");
+
+  await loseContent(file.id);
+  await service.trashFile(target);
+  await service.deleteFile(target);
+  await expect(fileRow(file.id)).rejects.toThrow();
+});
+
+it("renames, trashes, restores and empties a folder that holds a lost file", async () => {
+  const owner = await drive();
+  const folder = await owner.folder("Trip");
+  const kept = await place(owner, "kept.txt", "kept", folder.id);
+  const lost = await place(owner, "lost.txt", "lost", folder.id);
+  await loseContent(lost.id);
+  const target = { ...owner.actor, folderId: folder.id };
+
+  await service.renameFolder({ ...target, name: "Holiday" });
+  await expect(onDisk(kept.id)).resolves.toBe("kept");
+  await owner.upload("lost.txt", "lost", folder.id);
+  await expect(onDisk(lost.id)).resolves.toBe("lost");
+
+  await loseContent(lost.id);
+  await service.trashFolder(target);
+  await service.restoreFolder(target);
+  await expect(owner.names(folder.id)).resolves.toEqual([
+    "kept.txt",
+    "lost.txt",
+  ]);
+  await service.trashFolder(target);
+  await service.clearTrash(owner.actor);
+  await expect(fileRow(lost.id)).rejects.toThrow();
+  await expect(fileRow(kept.id)).rejects.toThrow();
 });
 
 it("lets only the owner set a folder's color and icon", async () => {
@@ -181,7 +373,7 @@ it("makes no folders through the name of a file whose content is missing", async
       paths: ["Fine", "Lost/Inside"],
     }),
   ).rejects.toMatchObject({ code: "FOLDER_NAME_CONFLICT" });
-  await expect(owner.names()).resolves.toEqual([]);
+  await expect(owner.names()).resolves.toEqual(["Lost"]);
 });
 
 it("makes no folder for a path that leaves its parent", async () => {
@@ -368,15 +560,6 @@ it("leaves a new file alone when it takes the old name of one deleted right afte
 
   await expect(owner.names()).resolves.toEqual(["notes.txt"]);
   await expect(onDisk(next!.id)).resolves.toBe("second");
-});
-
-it("refuses to restore a trashed file whose content is missing", async () => {
-  const owner = await drive();
-  const file = await addMissingFile(owner, "lost.txt", true);
-
-  await expect(
-    service.restoreFile({ ...owner.actor, fileId: file.id }),
-  ).rejects.toMatchObject({ code: "FILE_CONTENT_MISSING", status: 409 });
 });
 
 it("gives an upload a free name when the person keeps both", async () => {
@@ -657,6 +840,21 @@ it("finishes a replace the database refused, and keeps the old content as a vers
   await expect(
     readFile(getStoragePath(versions[0]!.storageKey), "utf8"),
   ).resolves.toBe("before");
+});
+
+it("finishes putting a lost file back after the database refused it", async () => {
+  const owner = await drive();
+  const file = await place(owner, "photo.txt", "kept");
+  await loseContent(file.id);
+
+  await whileRefusing(
+    { event: "UPDATE", table: "File", when: `OLD.id = '${file.id}'` },
+    () => expect(owner.upload("photo.txt", "kept")).rejects.toThrow(),
+  );
+  await recover(owner);
+
+  await expect(onDisk(file.id)).resolves.toBe("kept");
+  expect((await fileRow(file.id)).storageStatus).toBe("available");
 });
 
 it("keeps a file's bytes until the database lets go of it, then finishes deleting", async () => {

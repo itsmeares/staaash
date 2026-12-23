@@ -27,6 +27,7 @@ import {
   sizeOf,
   timestamp,
   assertFolderReadable,
+  fileHref,
   folderHref,
 } from "./state";
 import { assertLockedOpen } from "./locked";
@@ -241,7 +242,9 @@ export function filesView(
           state.files
             .filter(
               (file) =>
-                withinFolder(state, file, f.id) && file.viewerKind === "image",
+                withinFolder(state, file, f.id) &&
+                file.viewerKind === "image" &&
+                !file.contentMissing,
             )
             .slice(0, 2)
             .map(({ id, storageRevision }) => ({
@@ -353,12 +356,12 @@ export function shellView(
       id: item.id,
       kind: "mimeType" in item ? ("file" as const) : ("folder" as const),
       name: item.name,
-      href:
-        "mimeType" in item ? `/files/view/${item.id}` : `/files/f/${item.id}`,
+      href: "mimeType" in item ? fileHref(state, item) : `/files/f/${item.id}`,
       ...("mimeType" in item
         ? {
             mimeType: item.mimeType,
             storageRevision: item.storageRevision ?? 0,
+            contentMissing: item.contentMissing,
           }
         : { color: item.color ?? null }),
     }));

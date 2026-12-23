@@ -37,6 +37,7 @@ export const scenarios = {
   empty: "Owner with an empty drive",
   error: "Failed jobs and unavailable admin health",
   busy: "Storage recovery and generating previews",
+  lost: "Files whose content is missing",
   update: "An update is available",
   review: "Storage changes that need review",
   recovered: "Member with a copy Staaash kept",
@@ -642,6 +643,11 @@ function seedDrive(state: State, user: User) {
       };
     }
   }
+  if (state.scenario === "lost")
+    for (const suffix of ["coast", "notes", "unknown", "trashed"])
+      state.files.find(
+        (file) => file.id === `${user.id}-${suffix}`,
+      )!.contentMissing = true;
   seedShares(state, user);
 }
 function seedPhotos(state: State, user: User) {
@@ -892,6 +898,14 @@ export const pathOf = (state: State, folderId: string | null): string => {
   }
   return names.join(" / ");
 };
+export const assertContent = (file: File) => {
+  if (file.contentMissing)
+    throw new PreviewError(
+      409,
+      "This file's content is missing from storage. Upload the file again to repair it.",
+      "FILE_CONTENT_MISSING",
+    );
+};
 export const publicFile = (file: File) => {
   const {
     asset: _asset,
@@ -916,6 +930,11 @@ export const folderHref = (folder: Folder) =>
     : folder.isLockedRoot
       ? "/locked"
       : `${folder.locked ? "/locked" : "/files"}/f/${folder.id}`;
+/** Like the server, a file with no content leads to its folder. */
+export const fileHref = (state: State, file: File) =>
+  file.contentMissing && file.folderId
+    ? `${folderHref(folderOf(state, file.folderId))}?show=${file.id}`
+    : `${file.locked ? "/locked" : "/files"}/view/${file.id}`;
 export const sizeOf = (state: State, folderId: string) =>
   state.files
     .filter((f) => !isDeleted(state, f) && within(state, f.folderId, folderId))
@@ -938,10 +957,11 @@ export function recentItem(
     return {
       ...common,
       kind: "file",
-      href: `${item.locked ? "/locked" : "/files"}/view/${item.id}`,
+      href: fileHref(state, item),
       folderId: item.folderId,
       mimeType: item.mimeType,
       sizeBytes: item.sizeBytes,
+      contentMissing: item.contentMissing,
       locationLabel: pathOf(state, item.folderId),
     };
   return {

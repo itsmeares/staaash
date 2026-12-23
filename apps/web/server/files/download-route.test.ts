@@ -198,7 +198,7 @@ describe("private file download route", () => {
     getRequestSession.mockResolvedValueOnce({
       user: { id: "alice", role: "member" },
     });
-    findFileById.mockResolvedValueOnce(makeFile());
+    findFileById.mockResolvedValue(makeFile());
     // Return a path that definitely does not exist.
     getStoragePath.mockReturnValueOnce(
       path.join(os.tmpdir(), "staaash-nonexistent-file-xyz.txt"),
@@ -208,8 +208,34 @@ describe("private file download route", () => {
       new Request("http://localhost/api/files/files/file-1/download"),
     );
 
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "FILE_CONTENT_MISSING",
+    });
     expect(markFileStorageMissing).toHaveBeenCalledWith("file-1");
     expect(recordFileAccessBestEffort).not.toHaveBeenCalled();
+  });
+
+  it("does not call a file missing when it moved while it was opening", async () => {
+    const { app } = await import("@/server/http/app");
+    getRequestSession.mockResolvedValueOnce({
+      user: { id: "alice", role: "member" },
+    });
+    findFileById
+      .mockResolvedValueOnce(makeFile())
+      .mockResolvedValueOnce({ ...makeFile(), storageRevision: 1 });
+    getStoragePath.mockReturnValueOnce(
+      path.join(os.tmpdir(), "staaash-nonexistent-file-xyz.txt"),
+    );
+
+    const response = await app.request(
+      new Request("http://localhost/api/files/files/file-1/download"),
+    );
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "STORAGE_ITEM_CHANGED",
+    });
+    expect(markFileStorageMissing).not.toHaveBeenCalled();
   });
 });

@@ -105,7 +105,7 @@ describe("archive cache with PostgreSQL", () => {
       .where("id", "=", file.id)
       .returning("id")
       .executeTakeFirstOrThrow();
-    await expect(request()).rejects.toThrow("missing or unavailable");
+    await expect(request()).rejects.toThrow("is missing from storage");
   });
   it("zips a picked file only while its Locked side still matches", async () => {
     const { id, folder } = await fixture();

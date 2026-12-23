@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 
 import { AppLink } from "@/components/app-link";
 import { shellQuery } from "@/src/queries";
@@ -10,6 +11,8 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@staaash/ui/components/popover";
+import { toast } from "@staaash/ui/components/toast";
+import { cn } from "@staaash/ui/utils";
 
 export function StorageRecoveryHelp({
   mutationId,
@@ -54,8 +57,18 @@ export function StorageRecoveryHelp({
   );
 }
 
-function StorageRecoveryStatus({ mutationId }: { mutationId?: string }) {
-  const { info } = useSuspenseQuery(shellQuery).data;
+/** A row's second line that opens an explanation. */
+function RowStatus({
+  label,
+  title,
+  className,
+  children,
+}: {
+  label: string;
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <span
       onClick={(event) => event.stopPropagation()}
@@ -67,25 +80,61 @@ function StorageRecoveryStatus({ mutationId }: { mutationId?: string }) {
             other status labels. */}
         <PopoverTrigger
           aria-disabled={false}
-          className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-foreground"
+          className={cn(
+            "cursor-pointer underline decoration-dotted underline-offset-2 hover:text-foreground",
+            className,
+          )}
         >
-          Needs a storage check
+          {label}
         </PopoverTrigger>
         <PopoverPopup className="w-80" align="start">
           <div className="grid gap-3">
-            <PopoverTitle>Storage needs a check</PopoverTitle>
-            <PopoverDescription render={<div />}>
-              <StorageRecoveryHelp
-                mutationId={mutationId}
-                canAdmin={info.canAdmin}
-              />
-            </PopoverDescription>
+            <PopoverTitle>{title}</PopoverTitle>
+            <PopoverDescription render={<div />}>{children}</PopoverDescription>
           </div>
         </PopoverPopup>
       </Popover>
     </span>
   );
 }
+
+function StorageRecoveryStatus({ mutationId }: { mutationId?: string }) {
+  const { info } = useSuspenseQuery(shellQuery).data;
+  return (
+    <RowStatus label="Needs a storage check" title="Storage needs a check">
+      <StorageRecoveryHelp mutationId={mutationId} canAdmin={info.canAdmin} />
+    </RowStatus>
+  );
+}
+
+/** Nothing in the selection has content to download or move. */
+export const onlyLost = (items: Array<{ contentMissing?: boolean }>) =>
+  items.length > 0 && items.every((item) => item.contentMissing);
+
+export const showContentMissing = () =>
+  toast.error("This file's content is missing", {
+    description: "Upload the file again to bring it back.",
+  });
+
+export const contentMissingLabel = (missing = false, inTrash = false) =>
+  missing ? (
+    <RowStatus
+      className="text-destructive-foreground"
+      label="Content missing"
+      title="This file's content is missing"
+    >
+      <div className="grid gap-3 text-body text-muted-foreground">
+        <p className="m-0">
+          {inTrash
+            ? "Its data is gone from the server's disk. To bring it back, restore it, then upload the same file to its folder."
+            : "Its data is gone from the server's disk. Upload the same file to its folder to bring it back. Its links and older versions stay."}
+        </p>
+        <p className="m-0">
+          If many files say this, check the disk before you delete any.
+        </p>
+      </div>
+    </RowStatus>
+  ) : null;
 
 export const blockedLabel = (status?: string, mutationId?: string) =>
   status ? (

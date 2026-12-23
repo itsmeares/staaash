@@ -508,6 +508,10 @@
               null
             ]
           },
+          "contentMissing": {
+            "type": "boolean",
+            "description": "The content is gone from storage or damaged. Uploading a file with this name into the same folder repairs it."
+          },
           "storageRevision": {
             "type": "integer"
           },
@@ -3956,13 +3960,36 @@
                           },
                           "storageRevision": {
                             "type": "integer"
+                          },
+                          "lostContent": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "sizeBytes": {
+                                "type": "integer"
+                              },
+                              "checksum": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "sizeBytes",
+                              "checksum"
+                            ],
+                            "description": "What the file with this name held before its content went missing from storage, or null when nothing is missing. Replace repairs the file, and so does any upload of the same content."
                           }
                         },
                         "required": [
                           "name",
                           "kind",
                           "id",
-                          "storageRevision"
+                          "storageRevision",
+                          "lostContent"
                         ]
                       }
                     }

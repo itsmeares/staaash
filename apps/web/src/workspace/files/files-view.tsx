@@ -1,4 +1,8 @@
-import { blockedLabel } from "../storage-recovery";
+import {
+  blockedLabel,
+  contentMissingLabel,
+  showContentMissing,
+} from "../storage-recovery";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRefresh } from "@/lib/use-refresh";
@@ -771,6 +775,8 @@ export function FilesView({
       toast.error(err instanceof Error ? err.message : "File download failed", {
         retry: () => void downloadFile(id),
       });
+      // The server may have just found out the content is missing.
+      startTransition(() => void refresh());
     }
   };
 
@@ -809,11 +815,13 @@ export function FilesView({
       return;
     }
     const file = listing.files.find((f) => f.id === id);
-    if (file) {
-      if (file.storageMutation) return;
-      if (file.viewerKind) openViewer(file.id);
-      else void downloadFile(file.id);
-    }
+    if (file && !file.storageMutation) openFile(file);
+  };
+
+  const openFile = (file: FileSummary) => {
+    if (file.contentMissing) showContentMissing();
+    else if (file.viewerKind) openViewer(file.id);
+    else void downloadFile(file.id);
   };
 
   // ---------------------------------------------------------------------------
@@ -2006,6 +2014,7 @@ export function FilesView({
       mimeType: file.mimeType,
       thumbnailUrl: thumbnailUrlFor({ ...file, kind: "file" }),
       blocked: movingIds.has(file.id) ? "Moving…" : mutationLabel(file),
+      notice: contentMissingLabel(file.contentMissing),
       dimmed: cutIds.has(file.id),
       flags: movingIds.has(file.id) ? movingMark : flags("file", file.id),
       sub: () =>
@@ -2087,6 +2096,9 @@ export function FilesView({
       ? () => void openOnComputer(data.id)
       : undefined;
 
+  const isLost = (data: FolderSummary | FileSummary) =>
+    "contentMissing" in data && data.contentMissing === true;
+
   const getActions = (item: FilesListItem) => {
     const targets = getInteractionItems(item.id, item.kind);
     const bulk = targets.length > 1;
@@ -2099,6 +2111,7 @@ export function FilesView({
       name: item.name,
       kind: item.kind,
       count: targets.length,
+      contentMissing: isLost(item.data),
       open: () => openItem(item.id),
       openLabel: viewable ? "Open" : "Download",
       edit: canEditText(item.data) ? () => openToEdit(item.id) : undefined,
@@ -2200,6 +2213,7 @@ export function FilesView({
       (() => {
         const { data } = detailsItem;
         const shares = sharesOf(detailsItem.kind, detailsItem.id);
+        const lost = isLost(data);
         const visual = getItemVisual(
           detailsItem.kind,
           detailsItem.mimeType,
@@ -2212,7 +2226,7 @@ export function FilesView({
           item: detailsItem,
           actions: (
             <>
-              {locked ? null : (
+              {locked || (lost && !shares.length) ? null : (
                 <Button
                   size="sm"
                   onClick={() => handleShare(detailsItem.kind, detailsItem.id)}
@@ -2221,18 +2235,20 @@ export function FilesView({
                   {shares.length ? "Manage links" : "Share"}
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  detailsItem.kind === "folder"
-                    ? void handleDownload([detailsItem.id])
-                    : void downloadFile(detailsItem.id)
-                }
-              >
-                <Download aria-hidden />
-                Download
-              </Button>
+              {lost ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    detailsItem.kind === "folder"
+                      ? void handleDownload([detailsItem.id])
+                      : void downloadFile(detailsItem.id)
+                  }
+                >
+                  <Download aria-hidden />
+                  Download
+                </Button>
+              )}
             </>
           ),
           rows: [
@@ -2261,13 +2277,15 @@ export function FilesView({
                   <p className="m-0 text-meta text-muted-foreground">
                     {shares.length
                       ? isShared(shares)
-                        ? "Anyone with the link can open this."
+                        ? lost
+                          ? "The link works again once the content is back."
+                          : "Anyone with the link can open this."
                         : "The link is no longer active."
                       : "Not shared."}
                   </p>
                 </DetailsSection>
               )}
-              {detailsItem.mimeType?.startsWith("video/") ? (
+              {detailsItem.mimeType?.startsWith("video/") && !lost ? (
                 <MediaPreviewSection
                   fileId={detailsItem.id}
                   key={detailsItem.id}
@@ -2280,6 +2298,7 @@ export function FilesView({
                     sizeBytes: data.sizeBytes,
                     storageRevision: data.storageRevision,
                     modifiedAt: data.modifiedAt,
+                    contentMissing: lost,
                   }}
                   key={`versions:${detailsItem.id}`}
                   onChanged={() => startTransition(() => void refresh())}
@@ -2318,6 +2337,9 @@ export function FilesView({
       : null;
 
   const selectedItems = allItems.filter((item) => selectedIds.has(item.id));
+  const lostSelected =
+    selectedItems.length > 0 &&
+    listItems.every((item) => !selectedIds.has(item.id) || isLost(item.data));
   // Files on their way into this folder show before they land.
   const uploadsHere = useUploads(
     (uploads) =>
@@ -2592,7 +2614,10 @@ export function FilesView({
                   {
                     label: "Share",
                     icon: Link2,
-                    disabled: selectedItems.length !== 1,
+                    disabled:
+                      selectedItems.length !== 1 ||
+                      (lostSelected &&
+                        sharesOf("file", selectedItems[0]!.id).length === 0),
                     onClick: () => {
                       const only = selectedItems[0];
                       if (only) handleShare(only.kind, only.id);
@@ -2602,27 +2627,32 @@ export function FilesView({
             {
               label: "Download",
               icon: Download,
+              disabled: lostSelected,
               onClick: () => void handleDownload(getSelectedItemIds()),
             },
             {
               label: "Move",
               icon: FolderInput,
+              disabled: lostSelected,
               onClick: () => void pickAndMove(selectedItems),
             },
             {
               label: "Copy",
               icon: Copy,
+              disabled: lostSelected,
               onClick: () => void pickAndCopy(selectedItems),
             },
             locked
               ? {
                   label: "Move out",
                   icon: LockKeyholeOpen,
+                  disabled: lostSelected,
                   onClick: () => void pickAndMove(selectedItems, { out: true }),
                 }
               : {
                   label: "Locked",
                   icon: LockKeyhole,
+                  disabled: lostSelected,
                   onClick: () => lockItems(selectedItems),
                 },
             {
