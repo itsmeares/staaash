@@ -21,6 +21,7 @@ export default defineConfig({
       "fake-pool": "src/fake-pool.ts",
       "database-url": "src/database-url.ts",
       jobs: "src/jobs.ts",
+      backups: "src/backups.ts",
       health: "src/health.ts",
       migrate: "src/migrate.ts",
       instance: "src/instance.ts",

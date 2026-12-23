@@ -4,9 +4,12 @@ import {
   DEFAULT_MAINTENANCE_RUN_TIME,
   DEFAULT_TIME_ZONE,
 } from "@staaash/config/time-zone";
+import { BACKUP_RUN_MAX_ATTEMPTS } from "@staaash/db/backups";
 import { FILE_TEXT_READ_MAX_ATTEMPTS } from "@staaash/db/file-text";
 import {
   ACCOUNT_DELETE_JOB_KIND,
+  BACKUP_CHECK_JOB_KIND,
+  BACKUP_RUN_JOB_KIND,
   FILE_TEXT_READ_JOB_KIND,
   FILE_VERSION_RETENTION_JOB_KIND,
   MEDIA_DERIVATIVE_CLEANUP_JOB_KIND,
@@ -38,6 +41,11 @@ import {
   accountDeletePayloadSchema,
   handleAccountDelete,
 } from "./handlers/account-delete.js";
+import {
+  handleBackupCheck,
+  handleBackupRun,
+  nextBackupRunAt,
+} from "./handlers/backup.js";
 import type { JobContext } from "./job-context.js";
 import { TerminalJobError } from "./job-context.js";
 import { nextDailyRunAtUtc, nextDailyWindowEndUtc } from "./scheduling.js";
@@ -50,8 +58,11 @@ type JobRegistryEntry = {
   scheduleEveryMs?: number | (() => Promise<number>);
   scheduleWindowMs?: number | (() => Promise<number>);
   scheduleDaily?: boolean;
-  /** Next run time for jobs on their own clock, such as the hourly update check. */
-  scheduleNext?: (now: Date) => Promise<Date>;
+  /**
+   * Next run time for jobs on their own clock, such as the hourly update check.
+   * Null while the job is turned off.
+   */
+  scheduleNext?: (now: Date) => Promise<Date | null>;
   /** Whether a worker start should run the job right away. */
   runOnStart?: (now: Date) => Promise<boolean>;
   parsePayload: (payloadJson: unknown) => Record<string, unknown>;
@@ -245,6 +256,29 @@ const JOB_REGISTRY: Record<SupportedBackgroundJobKind, JobRegistryEntry> = {
     parsePayload: parseWith(accountDeletePayloadSchema),
     run: handleAccountDelete,
   },
+  [BACKUP_RUN_JOB_KIND]: {
+    kind: BACKUP_RUN_JOB_KIND,
+    maxAttempts: BACKUP_RUN_MAX_ATTEMPTS,
+    // A first backup of several TB to a slow drive. A stopped one goes on from
+    // what it copied.
+    timeoutMs: 48 * 60 * 60 * 1000,
+    cancellable: true,
+    scheduleNext: nextBackupRunAt,
+    parsePayload: parseWith(emptyPayloadSchema),
+    run: handleBackupRun,
+  },
+  [BACKUP_CHECK_JOB_KIND]: {
+    kind: BACKUP_CHECK_JOB_KIND,
+    maxAttempts: 2,
+    timeoutMs: 10 * 60 * 1000,
+    cancellable: false,
+    // Not on a clock, so it does not keep waking a sleeping disk. The admin page
+    // asks for one when someone opens it.
+    scheduleNext: async () => null,
+    runOnStart: async () => true,
+    parsePayload: parseWith(emptyPayloadSchema),
+    run: handleBackupCheck,
+  },
 };
 
 /** No job runs longer than this; the runner stops it. */
@@ -287,7 +321,7 @@ const resolveSchedule = async (
       return { runAt: now, windowEnd: now };
     }
     const runAt = await entry.scheduleNext(now);
-    return { runAt, windowEnd: runAt };
+    return runAt && { runAt, windowEnd: runAt };
   }
 
   if (!entry.scheduleEveryMs) return null;

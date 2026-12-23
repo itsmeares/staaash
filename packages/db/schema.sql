@@ -675,6 +675,24 @@ CREATE TABLE public."BackgroundJobEvent" (
     "createdAt" timestamp(3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
+CREATE TABLE public."BackupDrive" (
+    name text NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    "driveId" text,
+    status text NOT NULL,
+    "freeBytes" bigint,
+    "totalBytes" bigint,
+    "usedBytes" bigint,
+    "neededBytes" bigint,
+    "sameDisk" boolean DEFAULT false NOT NULL,
+    "backupsJson" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "lastError" text,
+    "lastFailedAt" timestamp(3) with time zone,
+    "checkedAt" timestamp(3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "createdAt" timestamp(3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT "BackupDrive_status_check" CHECK ((status = ANY (ARRAY['ready'::text, 'missing'::text, 'unsupported'::text, 'unreadable'::text])))
+);
+
 CREATE TABLE public."DeviceAuthCode" (
     id text DEFAULT (uuidv7())::text NOT NULL,
     "codeHash" text NOT NULL,
@@ -1046,6 +1064,13 @@ CREATE TABLE public."SystemSettings" (
     "ocrLanguages" text[] DEFAULT ARRAY['eng'::text],
     "fileVersionRetentionDays" integer DEFAULT 30 NOT NULL,
     "trashRetentionDays" integer DEFAULT 30 NOT NULL,
+    "backupSchedule" text DEFAULT 'daily'::text NOT NULL,
+    "backupWeekdays" integer[] DEFAULT ARRAY[1] NOT NULL,
+    "backupRunTime" text DEFAULT '03:00'::text NOT NULL,
+    "backupKeepDays" integer DEFAULT 7 NOT NULL,
+    "backupKeepWeeks" integer DEFAULT 4 NOT NULL,
+    "backupKeepMonths" integer DEFAULT 6 NOT NULL,
+    CONSTRAINT "SystemSettings_backupSchedule_check" CHECK (("backupSchedule" = ANY (ARRAY['daily'::text, 'weekly'::text, 'custom'::text]))),
     CONSTRAINT "SystemSettings_resumable_byte_limits_check" CHECK ((("resumableMaxReservedBytesPerUser" >= "maxUploadBytes") AND ("resumableMaxReservedBytesInstance" >= "resumableMaxReservedBytesPerUser")))
 );
 
@@ -1202,6 +1227,9 @@ ALTER TABLE ONLY public."BackgroundJobEvent"
 
 ALTER TABLE ONLY public."BackgroundJob"
     ADD CONSTRAINT "BackgroundJob_pkey" PRIMARY KEY (id);
+
+ALTER TABLE ONLY public."BackupDrive"
+    ADD CONSTRAINT "BackupDrive_pkey" PRIMARY KEY (name);
 
 ALTER TABLE ONLY public."DeviceAuthCode"
     ADD CONSTRAINT "DeviceAuthCode_pkey" PRIMARY KEY (id);

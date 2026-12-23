@@ -157,6 +157,7 @@ export const renderServiceXml = ({
     `  <arguments>--env-file="${escapeXml(dataPaths(dataDir).env)}" "${escapeXml(script)}"</arguments>`,
     `  <workingdirectory>${escapeXml(path.dirname(script))}</workingdirectory>`,
     `  <env name="PATH" value="${escapeXml(path.join(appDir, "ffmpeg", "bin"))};${escapeXml(path.join(appDir, "libraw", "bin"))};${escapeXml(path.join(appDir, "poppler", "bin"))};%PATH%"/>`,
+    `  <env name="PG_BIN" value="${escapeXml(path.join(appDir, "pgsql", "bin"))}"/>`,
     `  <depend>${POSTGRES_SERVICE}</depend>`,
     "  <startmode>Automatic</startmode>",
     // Ctrl+C reaches Node as SIGINT, so jobs and requests finish first.

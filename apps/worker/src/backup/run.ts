@@ -1,0 +1,413 @@
+import { createReadStream, createWriteStream } from "node:fs";
+import { lstat, readdir, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { createInterface } from "node:readline";
+import { finished } from "node:stream/promises";
+
+import { TZDate } from "@date-fns/tz";
+import { format } from "date-fns";
+
+import { backupKeepFreeBytes } from "@staaash/db/backups";
+import { getDb } from "@staaash/db/client";
+import {
+  resolveMutationStoragePath,
+  syncFile,
+} from "@staaash/db/storage-mutation-executor";
+
+import {
+  bytesOnlyIn,
+  folderMaker,
+  openContents,
+  type Contents,
+} from "./contents.js";
+import {
+  backupPaths,
+  clearLeftovers,
+  deleteBackup,
+  finishBackup,
+  incomingFolder,
+  listBackups,
+  readSpace,
+  startBackup,
+  type Backup,
+  type Drive,
+} from "./drives.js";
+import { backupsToKeep, type KeepRules } from "./retention.js";
+import {
+  listStoredItems,
+  withBackupSnapshot,
+  type BackupSnapshot,
+  type StoredItem,
+} from "./snapshot.js";
+
+const COPIES_AT_ONCE = 4;
+const MAX_LISTED_PROBLEMS = 100;
+// A drive in heavy use gets new files while the last ones copy. Each round is
+// smaller, and what is left after these is copied with the database frozen.
+const ROUNDS_BEFORE_FREEZE = 3;
+const SNAPSHOT_ATTEMPTS = 5;
+/** Every copy on the drive is read again once in this many backups. */
+const CHECK_PARTS = 28;
+
+/** A file went away between freezing the database and copying it. */
+class ItemMovedError extends Error {}
+
+type ListedFile = { key: string; checksum: string; size: number };
+
+// shortcut: every checksum on the drive is in memory, about 200 bytes per file.
+// Merge sorted lists instead if drives reach many millions of files.
+const eachListedFile = async (
+  backup: Backup,
+  use: (file: ListedFile) => void,
+) => {
+  const input = createReadStream(backupPaths(backup.folder).fileList);
+  for await (const line of createInterface({ input }))
+    use(JSON.parse(line) as ListedFile);
+};
+
+const readContents = async (backup: Backup) => {
+  const { library } = backupPaths(backup.folder);
+  const contents = new Map<string, string>();
+  await eachListedFile(backup, ({ key, checksum }) => {
+    contents.set(checksum, path.join(library, ...key.split("/")));
+  });
+  return contents;
+};
+
+/** What the backups take on the drive together, each content counted once. */
+export const measureBackups = async (backups: Backup[]) => {
+  const sizes = new Map<string, number>();
+  let bytes = 0;
+  for (const backup of backups) {
+    await eachListedFile(backup, ({ checksum, size }) => {
+      sizes.set(checksum, size);
+    });
+    bytes += (await stat(backupPaths(backup.folder).database)).size;
+  }
+  for (const size of sizes.values()) bytes += size;
+  return BigInt(bytes);
+};
+
+const inParallel = async <T>(items: T[], work: (item: T) => Promise<void>) => {
+  const queue = items.values();
+  let failed = false;
+  // Settled, not raced: nothing may still write once this returns.
+  const results = await Promise.allSettled(
+    Array.from({ length: COPIES_AT_ONCE }, async () => {
+      for (const item of queue) {
+        if (failed) return;
+        await work(item).catch((error: unknown) => {
+          failed = true;
+          throw error;
+        });
+      }
+    }),
+  );
+  for (const result of results)
+    if (result.status === "rejected") throw result.reason;
+};
+
+const inGigabytes = (bytes: bigint) =>
+  `${(Number(bytes) / 1024 ** 3).toFixed(1)} GB`;
+
+const bytesToCopy = (items: StoredItem[], contents: Contents) => {
+  const counted = new Set<string>();
+  let bytes = 0n;
+  for (const { checksum, sizeBytes, missing } of items) {
+    if (missing) continue;
+    if (checksum) {
+      if (contents.has(checksum) || counted.has(checksum)) continue;
+      counted.add(checksum);
+    }
+    bytes += sizeBytes;
+  }
+  return bytes;
+};
+
+/** Deletes the oldest backups when the next one would not fit without it. */
+const makeRoom = async (
+  drive: Drive,
+  backups: Backup[],
+  neededBytes: bigint,
+) => {
+  const { freeBytes, totalBytes } = await readSpace(drive.folder);
+  const keptFreeBytes = backupKeepFreeBytes(totalBytes);
+  const missingBytes = neededBytes + keptFreeBytes - freeBytes;
+  if (missingBytes <= 0n) return backups;
+  // Worked out before anything is deleted: history is not thrown away for a
+  // backup that would not fit anyway. The newest one always stays.
+  for (let left = backups.length - 1; left >= 1; left -= 1) {
+    const leaving = backups.slice(left);
+    const freed = await bytesOnlyIn(leaving.map(({ folder }) => folder));
+    if (freed < missingBytes) continue;
+    for (const backup of [...leaving].reverse())
+      await deleteBackup(drive, backup);
+    return backups.slice(0, left);
+  }
+  throw new Error(
+    `This drive is too full. The backup needs ${inGigabytes(neededBytes)} and ${inGigabytes(keptFreeBytes)} has to stay free, but only ${inGigabytes(freeBytes)} is free.`,
+  );
+};
+
+type Run = {
+  drive: Drive;
+  filesRoot: string;
+  signal: AbortSignal;
+  contents: Contents;
+  copiedBytes: number;
+  onProgress: () => void;
+};
+
+/** Copies one stored file, and returns its real checksum, or null if it is gone. */
+const copyItem = async (run: Run, storageKey: string) => {
+  try {
+    const source = resolveMutationStoragePath(run.filesRoot, storageKey);
+    if (!(await lstat(source)).isFile()) return null;
+    const copied = await run.contents.add(source, run.signal);
+    run.copiedBytes += copied.sizeBytes;
+    run.onProgress();
+    return copied;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+};
+
+/** Brings over what the drive does not have yet, while the drive is in use. */
+const copyNewContents = async (run: Run) => {
+  for (let round = 0; round < ROUNDS_BEFORE_FREEZE; round += 1) {
+    const started = new Set<string>();
+    const waiting = (await listStoredItems()).filter(
+      ({ checksum, missing }) => {
+        if (missing || !checksum) return false;
+        if (run.contents.has(checksum) || started.has(checksum)) return false;
+        started.add(checksum);
+        return true;
+      },
+    );
+    if (!waiting.length) return;
+    // A file that moved since the list was read is found in the next round.
+    await inParallel(waiting, async ({ storageKey }) => {
+      run.signal.throwIfAborted();
+      await copyItem(run, storageKey);
+    });
+  }
+};
+
+/** Reads a part of the drive's copies again, so a failing disk is noticed. */
+const checkOldCopies = async (run: Run, items: StoredItem[], part: number) => {
+  const checked = new Set<string>();
+  const problems: string[] = [];
+  for (const { checksum, storageKey } of items) {
+    if (!checksum || checked.has(checksum)) continue;
+    if (parseInt(checksum.slice(0, 8), 16) % CHECK_PARTS !== part) continue;
+    if (!run.contents.has(checksum)) continue;
+    checked.add(checksum);
+    run.signal.throwIfAborted();
+    // Dropped, so this backup copies the file from the drive again.
+    if (await run.contents.isIntact(checksum)) continue;
+    run.contents.drop(checksum);
+    problems.push(`Damaged in older backups, copied again: ${storageKey}`);
+  }
+  return problems;
+};
+
+const moved = async (item: StoredItem) =>
+  !(await getDb()
+    .selectFrom("File")
+    .select("id")
+    .where("storageKey", "=", item.storageKey)
+    .executeTakeFirst()) &&
+  !(await getDb()
+    .selectFrom("FileVersion")
+    .select("id")
+    .where("storageKey", "=", item.storageKey)
+    .executeTakeFirst());
+
+/**
+ * A change that stopped halfway keeps its files at the paths of its steps,
+ * which no row lists. They go along, so the owner can still settle the change
+ * after a restore.
+ */
+const findUnsettledFiles = async (filesRoot: string, storageKeys: string[]) => {
+  const found = new Map<string, StoredItem>();
+  const visit = async (storageKey: string): Promise<void> => {
+    const item = resolveMutationStoragePath(filesRoot, storageKey);
+    const info = await lstat(item).catch(() => null);
+    if (info?.isDirectory())
+      for (const name of await readdir(item))
+        await visit(path.posix.join(storageKey, name));
+    else if (info?.isFile())
+      found.set(storageKey, {
+        storageKey,
+        checksum: null,
+        sizeBytes: BigInt(info.size),
+        missing: false,
+      });
+  };
+  for (const storageKey of storageKeys) await visit(storageKey);
+  return [...found.values()];
+};
+
+const writeLibrary = async (
+  run: Run,
+  { items, folderKeys, unsettledKeys }: BackupSnapshot,
+  folder: string,
+) => {
+  const { library, fileList } = backupPaths(folder);
+  const folders = folderMaker();
+  const list = createWriteStream(fileList);
+  const listDone = finished(list);
+  // Read at the end. Until then a full drive must not crash the worker.
+  listDone.catch(() => undefined);
+  const problems: string[] = [];
+  let fileCount = 0;
+  let sizeBytes = 0;
+  await folders.make(library);
+  // Empty folders too: moving one later needs it on the disk.
+  for (const key of folderKeys)
+    await folders.make(resolveMutationStoragePath(library, key));
+  const listed = new Set(items.map(({ storageKey }) => storageKey));
+  const unsettled = (
+    await findUnsettledFiles(run.filesRoot, unsettledKeys)
+  ).filter(({ storageKey }) => !listed.has(storageKey));
+
+  const save = async (item: StoredItem): Promise<void> => {
+    run.signal.throwIfAborted();
+    let checksum = item.checksum;
+    let size = Number(item.sizeBytes);
+    if (!checksum || !run.contents.has(checksum)) {
+      const copied = item.missing ? null : await copyItem(run, item.storageKey);
+      if (!copied) {
+        if (!item.missing && (await moved(item))) throw new ItemMovedError();
+        problems.push(`Missing on your drive: ${item.storageKey}`);
+        return;
+      }
+      // Damaged on the drive itself. Its bytes are all there is, so keep them.
+      if (checksum && copied.checksum !== checksum)
+        problems.push(`Damaged on your drive: ${item.storageKey}`);
+      checksum = copied.checksum;
+      size = copied.sizeBytes;
+    }
+    const target = resolveMutationStoragePath(library, item.storageKey);
+    await folders.make(path.dirname(target));
+    if (!(await run.contents.linkTo(checksum, target, run.signal))) {
+      run.contents.drop(checksum);
+      return save(item);
+    }
+    list.write(
+      `${JSON.stringify({ key: item.storageKey, checksum, size } satisfies ListedFile)}\n`,
+    );
+    fileCount += 1;
+    sizeBytes += size;
+  };
+  try {
+    await inParallel([...items, ...unsettled], save);
+  } catch (error) {
+    list.destroy();
+    throw error;
+  }
+
+  list.end();
+  await listDone;
+  await syncFile(fileList);
+  return { folders, library, fileCount, sizeBytes, problems };
+};
+
+const nameFor = (date: Date, timeZone: string, taken: Set<string>) => {
+  const name = format(new TZDate(date, timeZone), "yyyy-MM-dd_HH-mm-ss");
+  // The same clock time comes twice when summer time ends.
+  let unused = name;
+  for (let count = 2; taken.has(unused); count += 1)
+    unused = `${name}_${count}`;
+  return unused;
+};
+
+export const backUpToDrive = async ({
+  drive,
+  filesRoot,
+  keep,
+  timeZone,
+  appVersion,
+  signal,
+  onProgress = () => {},
+}: {
+  drive: Drive;
+  filesRoot: string;
+  keep: KeepRules;
+  timeZone: string;
+  appVersion: string | null;
+  signal: AbortSignal;
+  onProgress?: (copiedBytes: number, totalBytes: number) => void;
+}) => {
+  await clearLeftovers(drive);
+  let backups = await listBackups(drive);
+  const contents = await openContents(
+    incomingFolder(drive),
+    backups[0] ? await readContents(backups[0]) : new Map(),
+  );
+  let totalBytes = 0;
+  const run: Run = {
+    drive,
+    filesRoot,
+    signal,
+    contents,
+    copiedBytes: 0,
+    onProgress: () => onProgress(run.copiedBytes, totalBytes),
+  };
+
+  const items = await listStoredItems();
+  const checkedPart = backups[0]
+    ? (backups[0].checkedPart + 1) % CHECK_PARTS
+    : 0;
+  const damagedCopies = await checkOldCopies(run, items, checkedPart);
+  const neededBytes = bytesToCopy(items, contents);
+  totalBytes = Number(neededBytes);
+  backups = await makeRoom(drive, backups, neededBytes);
+  run.onProgress();
+  await copyNewContents(run);
+
+  for (let attempt = 1; ; attempt += 1) {
+    const unfinished = await startBackup(drive);
+    try {
+      await withBackupSnapshot(async (snapshot) => {
+        const written = await writeLibrary(run, snapshot, unfinished);
+        const { database } = backupPaths(unfinished);
+        // It holds password hashes, so only the account Staaash runs as reads it.
+        await writeFile(database, "", { mode: 0o600 });
+        await snapshot.dumpDatabase(database, signal);
+        await syncFile(database);
+        await written.folders.flush();
+        const finishedAt = new Date();
+        await finishBackup(
+          drive,
+          unfinished,
+          nameFor(finishedAt, timeZone, new Set(await readdir(drive.folder))),
+          {
+            finishedAt,
+            appVersion,
+            fileCount: written.fileCount,
+            sizeBytes: written.sizeBytes,
+            addedBytes: contents.addedBytes(),
+            checkedPart,
+            problems: [...written.problems, ...damagedCopies].slice(
+              0,
+              MAX_LISTED_PROBLEMS,
+            ),
+          },
+        );
+      }, signal);
+      break;
+    } catch (error) {
+      if (!(error instanceof ItemMovedError) || attempt === SNAPSHOT_ATTEMPTS)
+        throw error;
+    }
+  }
+
+  // Only after the new one is complete.
+  const all = await listBackups(drive);
+  const staying = backupsToKeep(all, keep, timeZone);
+  for (const backup of [...all].reverse())
+    if (!staying.has(backup)) await deleteBackup(drive, backup);
+  return all.filter((backup) => staying.has(backup));
+};

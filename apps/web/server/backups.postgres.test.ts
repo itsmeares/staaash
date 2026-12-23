@@ -1,0 +1,507 @@
+import {
+  chmod,
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import {
+  listBackupDrives,
+  requestBackupCheck,
+  requestBackupRun,
+  saveSeenBackupDrive,
+} from "@staaash/db/backups";
+import { getPostgresPool } from "@staaash/db/client";
+import { registerWorkerInstance } from "@staaash/db/jobs";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
+
+import { backUpToDrive } from "../../worker/src/backup/run.js";
+import { listBackups } from "../../worker/src/backup/drives.js";
+import { schedulePeriodicJobs } from "../../worker/src/job-registry.js";
+import { WorkerRunner } from "../../worker/src/runner.js";
+import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
+import {
+  createFolder,
+  createInstance,
+  createOwner,
+  createStoredFile,
+  insert,
+  rows,
+  sql,
+} from "./plain-sql.test-helper";
+import { getStoragePath } from "./storage";
+
+// The real worker, database and disks. Only pg_dump is replaced: this computer
+// may not have version 18 of it. The stand-in reads the frozen moment the way
+// pg_dump does, so the test sees what a real dump would hold. The Docker tests
+// run the real one.
+const dump = vi.hoisted(() => ({
+  before: async () => {},
+  fail: false,
+}));
+
+vi.mock("../../worker/src/process.js", () => ({
+  runProcess: async (_tool: string, args: string[]) => {
+    await dump.before();
+    if (dump.fail) return { code: 1, stderr: "no space left" };
+    const option = (name: string) =>
+      args.find((arg) => arg.startsWith(`--${name}=`))!.split("=")[1]!;
+    const client = await getPostgresPool().connect();
+    try {
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+      await client.query(`SET TRANSACTION SNAPSHOT '${option("snapshot")}'`);
+      const { rows: files } = await client.query(
+        `SELECT "storageKey" FROM "File" ORDER BY 1`,
+      );
+      await writeFile(
+        option("file"),
+        JSON.stringify(files.map((file) => file.storageKey)),
+      );
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+    return { code: 0, stderr: "" };
+  },
+}));
+
+// Far more free space than the 25 GB that has to stay, on any computer.
+const space = vi.hoisted(() => ({ freeBytes: 0n }));
+const GIGABYTE = 1024n ** 3n;
+
+vi.mock("../../worker/src/backup/drives.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../worker/src/backup/drives.js")
+  >()),
+  readSpace: async () => ({ ...space, totalBytes: 1000n * GIGABYTE }),
+}));
+
+const storagePaths = getWorkerStoragePaths();
+const workerId = "backup-worker";
+const runners = (["general", "backup"] as const).map(
+  (lane) => new WorkerRunner({ workerId, storagePaths, lane }),
+);
+const runDueJobs = async () => {
+  for (const runner of runners) await runner.drainDueJobs();
+};
+
+let root: string;
+const folderOf = (name: string) => path.join(root, name);
+
+const pick = async (...names: string[]) => {
+  for (const name of names) await mkdir(folderOf(name), { recursive: true });
+  await requestBackupCheck();
+  await runDueJobs();
+  await sql(
+    `UPDATE "BackupDrive" SET enabled = true WHERE name = ANY($1::text[])`,
+    [names],
+  );
+};
+
+const backUp = async () => {
+  await requestBackupRun();
+  await runDueJobs();
+};
+
+const drive = async (name: string) =>
+  (await listBackupDrives()).find((record) => record.name === name)!;
+
+const finished = (name: string) =>
+  listBackups({ name, folder: folderOf(name) });
+
+const direct = (options: Partial<Parameters<typeof backUpToDrive>[0]> = {}) =>
+  backUpToDrive({
+    drive: { name: "disk", folder: folderOf("disk") },
+    filesRoot: storagePaths.filesRoot,
+    keep: { days: 7, weeks: 4, months: 6 },
+    timeZone: "UTC",
+    appVersion: "2.3.0",
+    signal: new AbortController().signal,
+    ...options,
+  });
+
+beforeAll(async () => {
+  await createInstance();
+  await registerWorkerInstance({
+    id: workerId,
+    hostname: "test-host",
+    pid: 1,
+    version: "1.0.0",
+  });
+});
+
+beforeEach(async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), "staaash-backup-drives-"));
+  vi.stubEnv("BACKUP_ROOT", root);
+  dump.before = async () => {};
+  dump.fail = false;
+  space.freeBytes = 500n * GIGABYTE;
+  await sql(
+    `TRUNCATE "BackgroundJob", "BackupDrive", "SystemSettings", "StorageMutation", "User" CASCADE`,
+  );
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(root, { recursive: true, force: true });
+});
+
+it("copies files, trash, versions and empty folders to every picked drive", async () => {
+  const owner = await createOwner();
+  const trip = await createFolder(owner, owner.rootId, "Trip");
+  await createFolder(owner, trip.id, "Empty");
+  await createStoredFile(owner, trip.id, "Trip/a.txt");
+  const old = `versions/${owner.id}/old.txt`;
+  const file = await createStoredFile(owner, owner.rootId, "b.txt");
+  await mkdir(path.dirname(getStoragePath(old)), { recursive: true });
+  await writeFile(getStoragePath(old), "older bytes");
+  await insert("FileVersion", {
+    fileId: file.id,
+    ownerUserId: owner.id,
+    storageKey: old,
+    mimeType: "text/plain",
+    sizeBytes: 11,
+    contentChecksum:
+      "5bb8c9a4eb0ce8dc0fc3e5a2be4bbbfc1ec1e63ed0f3f9d5ac6c1ca2b2d5f8f7",
+    savedAt: new Date(),
+  });
+
+  await pick("one", "two");
+  await backUp();
+
+  for (const name of ["one", "two"]) {
+    const [backup] = await finished(name);
+    const library = path.join(backup!.folder, "library");
+    expect(
+      await readFile(
+        path.join(library, `files/${owner.id}/Trip/a.txt`),
+        "utf8",
+      ),
+    ).toBe("bytes of Trip/a.txt");
+    expect(await readFile(path.join(library, old), "utf8")).toBe("older bytes");
+    expect(
+      (
+        await stat(path.join(library, `files/${owner.id}/Trip/Empty`))
+      ).isDirectory(),
+    ).toBe(true);
+    expect(backup!.fileCount).toBe(3);
+    // Only finished backups and the drive's own mark are left.
+    expect((await readdir(folderOf(name))).sort()).toEqual(
+      [backup!.name, "staaash-backups.json"].sort(),
+    );
+    const record = await drive(name);
+    expect(record).toMatchObject({ status: "ready", lastError: null });
+    expect(record.backupsJson).toHaveLength(1);
+    // Three files and what the stand-in dump holds.
+    expect(Number(record.usedBytes)).toBeGreaterThan(20 + 18 + 11);
+  }
+});
+
+it("stores an unchanged file once, also after a rename and a move", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const file = await createStoredFile(owner, owner.rootId, "before.txt");
+  await direct();
+
+  const moved = `files/${owner.id}/Sub/after.txt`;
+  await mkdir(path.dirname(getStoragePath(moved)), { recursive: true });
+  await rename(
+    getStoragePath(`files/${owner.id}/before.txt`),
+    getStoragePath(moved),
+  );
+  await sql(`UPDATE "File" SET "storageKey" = $1 WHERE id = $2`, [
+    moved,
+    file.id,
+  ]);
+  const [newest, oldest] = await direct();
+
+  expect(newest!.addedBytes).toBe(0);
+  const [a, b] = await Promise.all([
+    lstat(path.join(newest!.folder, "library", moved)),
+    lstat(path.join(oldest!.folder, "library", `files/${owner.id}/before.txt`)),
+  ]);
+  expect(a.ino).toBe(b.ino);
+});
+
+it("matches the files to the database when the drive changes meanwhile", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "first.txt");
+  dump.before = async () => {
+    await createStoredFile(owner, owner.rootId, "late.txt");
+  };
+  const [backup] = await direct();
+
+  const inDatabase = JSON.parse(
+    await readFile(path.join(backup!.folder, "database.dump"), "utf8"),
+  );
+  expect(inDatabase).toEqual([`files/${owner.id}/first.txt`]);
+  expect(
+    await readdir(path.join(backup!.folder, `library/files/${owner.id}`)),
+  ).toEqual(["first.txt"]);
+});
+
+it("waits for a change that is halfway", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  const change = await insert("StorageMutation", {
+    kind: "file_rename",
+    status: "running",
+    ownerUserId: owner.id,
+    requestHash: "x",
+    intentJson: {},
+  });
+  let settled = false;
+  setTimeout(() => {
+    settled = true;
+    void sql(`UPDATE "StorageMutation" SET status = 'aborted' WHERE id = $1`, [
+      change.id,
+    ]);
+  }, 700);
+
+  await direct();
+  expect(settled).toBe(true);
+});
+
+it("brings along the files of a change that waits for the owner", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const change = await insert("StorageMutation", {
+    kind: "file_rename",
+    status: "recovery_required",
+    ownerUserId: owner.id,
+    requestHash: "x",
+    intentJson: {},
+  });
+  const waiting = `tmp/quarantine-${change.id}/lost.txt`;
+  await mkdir(path.dirname(getStoragePath(waiting)), { recursive: true });
+  await writeFile(getStoragePath(waiting), "do not lose me");
+  await insert("StorageMutationStep", {
+    mutationId: change.id,
+    ordinal: 0,
+    action: "rename",
+    sourceKey: path.posix.dirname(waiting),
+    targetKey: `files/${owner.id}/lost`,
+  });
+
+  const [backup] = await direct();
+  expect(
+    await readFile(path.join(backup!.folder, "library", waiting), "utf8"),
+  ).toBe("do not lose me");
+});
+
+it("goes on from a stopped backup and copies nothing twice", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  for (const name of ["a.txt", "b.txt", "c.txt"])
+    await createStoredFile(owner, owner.rootId, name);
+  dump.fail = true;
+  await expect(direct()).rejects.toThrow("no space left");
+  expect(await finished("disk")).toEqual([]);
+
+  dump.fail = false;
+  // Gone from the drive, so only what the first try copied can be used.
+  for (const name of ["a.txt", "b.txt", "c.txt"])
+    await rm(getStoragePath(`files/${owner.id}/${name}`));
+  const [backup] = await direct();
+  expect(backup).toMatchObject({ fileCount: 3, problems: [] });
+  expect(await readdir(folderOf("disk"))).not.toContain(".incoming");
+});
+
+it("never writes to the empty folder an unplugged drive leaves behind", async () => {
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  await pick("usb");
+  await backUp();
+  await rename(folderOf("usb"), folderOf("away"));
+  await mkdir(folderOf("usb"));
+  await sql(`DELETE FROM "BackgroundJob"`);
+  await backUp();
+
+  expect(await readdir(folderOf("usb"))).toEqual([]);
+  const record = await drive("usb");
+  expect(record.status).toBe("missing");
+  expect(record.lastError).toContain("Plug it in");
+  // What it holds is still known.
+  expect(record.backupsJson).toHaveLength(1);
+});
+
+it("still backs up to the other drives when one is missing", async () => {
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  await pick("a-gone", "b-here");
+  await saveSeenBackupDrive({
+    name: "a-gone",
+    status: "ready",
+    driveId: "another-drive",
+  });
+  await backUp();
+
+  expect(await finished("b-here")).toHaveLength(1);
+  expect((await drive("b-here")).lastError).toBeNull();
+  expect((await drive("a-gone")).lastError).not.toBeNull();
+});
+
+it("deletes the oldest backups for room, and none when that is not enough", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const big = async (name: string) => {
+    const file = await createStoredFile(owner, owner.rootId, name);
+    await writeFile(
+      getStoragePath(`files/${owner.id}/${name}`),
+      Buffer.alloc(1024 * 1024, name),
+    );
+    await sql(
+      `UPDATE "File" SET "contentChecksum" = NULL, "sizeBytes" = 1048576 WHERE id = $1`,
+      [file.id],
+    );
+    return file;
+  };
+  const first = await big("one.bin");
+  await direct();
+  await sql(`DELETE FROM "File" WHERE id = $1`, [first.id]);
+  await big("two.bin");
+  await direct();
+  await sql(`DELETE FROM "File"`);
+  await big("three.bin");
+
+  space.freeBytes = GIGABYTE;
+  await expect(direct()).rejects.toThrow("too full");
+  expect(await finished("disk")).toHaveLength(2);
+
+  // Half a megabyte short: deleting the first backup is enough.
+  space.freeBytes = 25n * GIGABYTE + 512n * 1024n;
+  await direct();
+  const left = await finished("disk");
+  expect(left).toHaveLength(2);
+  expect(
+    await readdir(path.join(left[1]!.folder, `library/files/${owner.id}`)),
+  ).toEqual(["two.bin"]);
+});
+
+it("copies a file again when its copy on the drive went bad", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  const [first] = await direct();
+  const copy = path.join(first!.folder, `library/files/${owner.id}/a.txt`);
+  await expect(writeFile(copy, "no")).rejects.toThrow("EACCES");
+  await chmod(copy, 0o600);
+  await writeFile(copy, "BYTES of a.txt");
+
+  // Each run reads one part of the copies. All parts, all copies.
+  for (let round = 0; round < 28; round += 1)
+    await direct({ keep: { days: 400, weeks: 0, months: 0 } });
+  const [newest] = await finished("disk");
+  expect(
+    await readFile(
+      path.join(newest!.folder, `library/files/${owner.id}/a.txt`),
+      "utf8",
+    ),
+  ).toBe("bytes of a.txt");
+});
+
+it("says which files were already missing or damaged on the drive", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "gone.txt");
+  await rm(getStoragePath(`files/${owner.id}/gone.txt`));
+  await createStoredFile(owner, owner.rootId, "bad.txt");
+  await writeFile(getStoragePath(`files/${owner.id}/bad.txt`), "changed");
+
+  const [backup] = await direct();
+  expect(backup!.problems.sort()).toEqual([
+    `Damaged on your drive: files/${owner.id}/bad.txt`,
+    `Missing on your drive: files/${owner.id}/gone.txt`,
+  ]);
+  expect(
+    await readFile(
+      path.join(backup!.folder, `library/files/${owner.id}/bad.txt`),
+      "utf8",
+    ),
+  ).toBe("changed");
+});
+
+it("plans the next backup only once a drive is picked", async () => {
+  await mkdir(folderOf("disk"));
+  await schedulePeriodicJobs();
+  expect(await rows("BackgroundJob", "kind = 'backup.run'")).toEqual([]);
+  await pick("disk");
+  await schedulePeriodicJobs();
+  await schedulePeriodicJobs();
+  expect(await rows("BackgroundJob", "kind = 'backup.run'")).toHaveLength(1);
+});
+
+it("does not offer a drive that cannot give one file two names", async () => {
+  await mkdir(folderOf("disk"));
+  // Proof that the check itself passes on a normal disk.
+  await writeFile(folderOf("probe"), "");
+  await link(folderOf("probe"), folderOf("probe-2"));
+  await requestBackupCheck();
+  await runDueJobs();
+  expect(await drive("disk")).toMatchObject({
+    status: "ready",
+    enabled: false,
+    sameDisk: true,
+  });
+  expect(await readdir(folderOf("disk"))).toEqual([]);
+});
+
+it("copies a file again when someone took it out of the backup folder", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  const [first] = await direct();
+  await rm(path.join(first!.folder, `library/files/${owner.id}/a.txt`));
+
+  const [backup] = await direct();
+  expect(
+    await readdir(path.join(backup!.folder, `library/files/${owner.id}`)),
+  ).toEqual(["a.txt"]);
+  expect(backup!.problems).toEqual([]);
+});
+
+it("stores a file without a known checksum once too", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  await sql(`UPDATE "File" SET "contentChecksum" = NULL`);
+  await direct();
+  const [backup] = await direct();
+  expect(backup!.addedBytes).toBe(0);
+});
+
+it("tries only the drives that failed again", async () => {
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  await pick("good", "later");
+  await rename(folderOf("later"), folderOf("away"));
+  await backUp();
+  expect(await finished("good")).toHaveLength(1);
+
+  await rename(folderOf("away"), folderOf("later"));
+  await sql(
+    `UPDATE "BackgroundJob" SET "runAt" = now() WHERE kind = 'backup.run' AND status = 'queued'`,
+  );
+  await runDueJobs();
+  expect(await finished("good")).toHaveLength(1);
+  expect(await finished("later")).toHaveLength(1);
+  expect((await drive("later")).lastError).toBeNull();
+});

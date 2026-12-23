@@ -1,0 +1,179 @@
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import {
+  link,
+  lstat,
+  mkdir,
+  readdir,
+  rename,
+  rm,
+  utimes,
+} from "node:fs/promises";
+import path from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+
+import {
+  computeFileSha256,
+  syncDirectory,
+  syncFile,
+} from "@staaash/db/storage-mutation-executor";
+
+const CHECKSUM = /^[0-9a-f]{64}$/;
+// Backups share one copy, so a program that saves over a file in one of them
+// would change it in all. Windows cannot flush a read-only file.
+const COPY_MODE = process.platform === "win32" ? 0o666 : 0o444;
+
+const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code;
+
+/** Copies one file and returns what was really written. */
+const copyWithChecksum = async (
+  source: string,
+  target: string,
+  signal: AbortSignal,
+) => {
+  const hash = createHash("sha256");
+  let sizeBytes = 0;
+  const { mtime } = await lstat(source);
+  await pipeline(
+    createReadStream(source, { highWaterMark: 1024 * 1024 }),
+    new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        hash.update(chunk);
+        sizeBytes += chunk.length;
+        done(null, chunk);
+      },
+    }),
+    createWriteStream(target, { flags: "wx", mode: COPY_MODE }),
+    { signal },
+  );
+  await utimes(target, mtime, mtime);
+  await syncFile(target);
+  return { checksum: hash.digest("hex"), sizeBytes };
+};
+
+/**
+ * The file contents one drive already holds, by checksum. A content is copied
+ * to the drive once. Every backup that needs it links to it, whatever the file
+ * is called and wherever it was moved.
+ *
+ * New contents wait in `incoming` under their checksum until the backup is
+ * complete. A name appears there only after its bytes are flushed, so a run
+ * that was stopped goes on from what it had copied.
+ */
+export const openContents = async (
+  incoming: string,
+  previous: Map<string, string>,
+) => {
+  await mkdir(incoming, { recursive: true });
+  const held = new Map(previous);
+  const added = new Map<string, number>();
+  for (const name of await readdir(incoming)) {
+    const file = path.join(incoming, name);
+    if (CHECKSUM.test(name)) {
+      held.set(name, file);
+      added.set(name, (await lstat(file)).size);
+    } else {
+      // A copy that was cut off.
+      await rm(file, { force: true });
+    }
+  }
+
+  const add = async (source: string, signal: AbortSignal) => {
+    const part = path.join(incoming, `${randomUUID()}.part`);
+    try {
+      const copied = await copyWithChecksum(source, part, signal);
+      // The database did not know this content, or had it wrong.
+      if (held.has(copied.checksum)) {
+        await rm(part);
+        return copied;
+      }
+      const target = path.join(incoming, copied.checksum);
+      await rename(part, target);
+      held.set(copied.checksum, target);
+      added.set(copied.checksum, copied.sizeBytes);
+      return copied;
+    } catch (error) {
+      await rm(part, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  };
+
+  return {
+    has: (checksum: string) => held.has(checksum),
+    add,
+    /** What the drive did not have before this backup. */
+    addedBytes: () => [...added.values()].reduce((sum, size) => sum + size, 0),
+    /** Forgets a content whose copy on the drive is damaged. */
+    drop: (checksum: string) => held.delete(checksum),
+    /** Whether the copy on the drive still has the bytes it was saved with. */
+    isIntact: async (checksum: string) =>
+      (await computeFileSha256(held.get(checksum)!).catch(() => null)) ===
+      checksum,
+    /** False when someone took the copy out of the backup folder. */
+    linkTo: async (checksum: string, target: string, signal: AbortSignal) => {
+      const source = held.get(checksum)!;
+      try {
+        await link(source, target);
+      } catch (error) {
+        if (errorCode(error) === "ENOENT") return false;
+        // ext4 allows 65,000 names per file, and a drive full of empty files
+        // gets there. A second copy starts a new count.
+        if (errorCode(error) !== "EMLINK") throw error;
+        await copyWithChecksum(source, target, signal);
+        held.set(checksum, target);
+      }
+      return true;
+    },
+  };
+};
+
+export type Contents = Awaited<ReturnType<typeof openContents>>;
+
+/** Makes folders once each, and flushes them all at the end. */
+export const folderMaker = () => {
+  const made = new Set<string>();
+  const make = async (folder: string) => {
+    if (made.has(folder)) return;
+    await mkdir(folder, { recursive: true });
+    made.add(folder);
+  };
+  return {
+    make,
+    flush: async () => {
+      for (const folder of made) await syncDirectory(folder);
+    },
+  };
+};
+
+/** How much space deleting these folders would really give back. */
+export const bytesOnlyIn = async (folders: string[]) => {
+  const files = new Map<
+    string,
+    { size: bigint; names: bigint; seen: bigint }
+  >();
+  const walk = async (folder: string): Promise<void> => {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const item = path.join(folder, entry.name);
+      if (entry.isDirectory()) {
+        await walk(item);
+        continue;
+      }
+      const info = await lstat(item, { bigint: true });
+      const file = files.get(String(info.ino));
+      if (file) file.seen += 1n;
+      else
+        files.set(String(info.ino), {
+          size: info.size,
+          names: info.nlink,
+          seen: 1n,
+        });
+    }
+  };
+  for (const folder of folders) await walk(folder);
+  let bytes = 0n;
+  // A file with a name in another backup stays when these are gone.
+  for (const file of files.values())
+    if (file.seen === file.names) bytes += file.size;
+  return bytes;
+};

@@ -143,6 +143,7 @@ test("service config runs Node with the settings file as the chosen account", ()
     /<domain>NT AUTHORITY<\/domain>\s*<user>NetworkService<\/user>/,
   );
   assert.ok(network.includes("<logpath>"));
+  assert.ok(network.includes('<env name="PG_BIN"'));
   assert.ok(
     network.includes(`--env-file="${path.join("D:\\Staaash", "staaash.env")}"`),
   );

@@ -15,6 +15,11 @@ vi.mock("@staaash/db/client", async (importOriginal) => {
   return { ...original, getDb: () => db };
 });
 
+vi.mock("@staaash/db/backups", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@staaash/db/backups")>()),
+  listBackupDrives: async () => [],
+}));
+
 const { schedulePeriodicJobs, scheduleNextPeriodicRun, getJobRegistryEntry } =
   await import("./job-registry.js");
 
