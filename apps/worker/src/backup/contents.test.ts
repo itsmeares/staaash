@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
+import type { Stats } from "node:fs";
 import {
+  link,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
@@ -11,9 +14,14 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { bytesOnlyIn, folderMaker, openContents } from "./contents.js";
+
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return { ...real, link: vi.fn(real.link), lstat: vi.fn(real.lstat) };
+});
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -107,4 +115,51 @@ it("does not call a copy damaged when the check is stopped", async () => {
   expect(await contents.isIntact(checksum, signal)).toBe(true);
   const stopped = AbortSignal.abort(new Error("stopped"));
   await expect(contents.isIntact(checksum, stopped)).rejects.toThrow("stopped");
+});
+
+it.each([
+  ["Linux", "EMLINK"],
+  ["Windows", "UNKNOWN"],
+])(
+  "makes a second copy that outlives a retry when a file has all its names on %s",
+  async (_system, code) => {
+    await writeFile(at("empty.txt"), "same");
+    const contents = await openContents(at("incoming"), new Map());
+    const { checksum } = await contents.add(at("empty.txt"), signal);
+    await mkdir(at("unfinished"));
+    await contents.linkTo(checksum, at("unfinished", "one"), signal);
+
+    vi.mocked(link).mockRejectedValueOnce(Object.assign(new Error(), { code }));
+    if (code === "UNKNOWN")
+      vi.mocked(lstat).mockResolvedValueOnce({ nlink: 1024 } as Stats);
+    expect(
+      await contents.linkTo(checksum, at("unfinished", "two"), signal),
+    ).toBe(true);
+    const [one, two] = await Promise.all([
+      stat(at("unfinished", "one")),
+      stat(at("unfinished", "two")),
+    ]);
+    expect(one.ino).not.toBe(two.ino);
+    expect(contents.addedBytes()).toBe(8);
+
+    // A retry starts the folder again, and other bytes can get the same path.
+    await rm(at("unfinished"), { recursive: true });
+    await mkdir(at("unfinished"));
+    await writeFile(at("unfinished", "two"), "other");
+    await contents.linkTo(checksum, at("unfinished", "three"), signal);
+    expect(await readFile(at("unfinished", "three"), "utf8")).toBe("same");
+  },
+);
+
+it("does not spread a damaged copy when it needs a second one", async () => {
+  await writeFile(at("old"), "rotten");
+  const contents = await openContents(
+    at("incoming"),
+    new Map([[sha256("fresh"), at("old")]]),
+  );
+  vi.mocked(link).mockRejectedValueOnce(
+    Object.assign(new Error(), { code: "EMLINK" }),
+  );
+  expect(await contents.linkTo(sha256("fresh"), at("new"), signal)).toBe(false);
+  expect(await readdir(root)).not.toContain("new");
 });

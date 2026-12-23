@@ -24,7 +24,16 @@ const CHECKSUM = /^[0-9a-f]{64}$/;
 // would change it in all. Windows cannot flush a read-only file.
 const COPY_MODE = process.platform === "win32" ? 0o666 : 0o444;
 
+// NTFS stops here, and Node has no name for that error.
+const WINDOWS_MAX_NAMES = 1024;
+
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code;
+
+/** Whether a link failed because the file can't have one more name. */
+const hasAllNames = async (error: unknown, file: string) =>
+  errorCode(error) === "EMLINK" ||
+  (errorCode(error) === "UNKNOWN" &&
+    (await lstat(file)).nlink >= WINDOWS_MAX_NAMES);
 
 /** Copies one file and returns what was really written. */
 const copyWithChecksum = async (
@@ -79,19 +88,28 @@ export const openContents = async (
     }
   }
 
-  const add = async (source: string, signal: AbortSignal) => {
+  /** `full` is a content that needs a second copy, though the drive holds it. */
+  const add = async (source: string, signal: AbortSignal, full?: string) => {
     const part = path.join(incoming, `${randomUUID()}.part`);
     try {
       const copied = await copyWithChecksum(source, part, signal);
       // The database did not know this content, or had it wrong.
-      if (held.has(copied.checksum)) {
+      if (held.has(copied.checksum) && copied.checksum !== full) {
         await rm(part);
         return copied;
       }
-      const target = path.join(incoming, copied.checksum);
-      await rename(part, target);
+      let target = part;
+      // A second copy keeps its own name. The first one is still in use, and
+      // Windows may not let go of it.
+      if (copied.checksum !== full) {
+        target = path.join(incoming, copied.checksum);
+        await rename(part, target);
+      }
       held.set(copied.checksum, target);
-      added.set(copied.checksum, copied.sizeBytes);
+      added.set(
+        copied.checksum,
+        (added.get(copied.checksum) ?? 0) + copied.sizeBytes,
+      );
       return copied;
     } catch (error) {
       await rm(part, { force: true }).catch(() => undefined);
@@ -101,7 +119,7 @@ export const openContents = async (
 
   return {
     has: (checksum: string) => held.has(checksum),
-    add,
+    add: (source: string, signal: AbortSignal) => add(source, signal),
     /** What the drive did not have before this backup. */
     addedBytes: () => [...added.values()].reduce((sum, size) => sum + size, 0),
     /** Forgets a content whose copy on the drive is damaged. */
@@ -115,19 +133,21 @@ export const openContents = async (
       signal.throwIfAborted();
       return found === checksum;
     },
-    /** False when someone took the copy out of the backup folder. */
+    /** False when the copy is gone from the backup folder, or damaged. */
     linkTo: async (checksum: string, target: string, signal: AbortSignal) => {
       const source = held.get(checksum)!;
       try {
         await link(source, target);
       } catch (error) {
         if (errorCode(error) === "ENOENT") return false;
-        // ext4 allows 65,000 names per file, and a drive full of empty files
-        // gets there. A second copy starts a new count.
-        if (errorCode(error) !== "EMLINK") throw error;
-        const { sizeBytes } = await copyWithChecksum(source, target, signal);
-        held.set(checksum, target);
-        added.set(checksum, (added.get(checksum) ?? 0) + sizeBytes);
+        // A file can have 65,000 names on ext4 and 1,024 on Windows, and many
+        // equal files in many backups get there. A second copy starts a new
+        // count. It waits with the new contents, because a retry empties the
+        // folder that `target` is in.
+        if (!(await hasAllNames(error, source))) throw error;
+        const copied = await add(source, signal, checksum);
+        if (copied.checksum !== checksum) return false;
+        await link(held.get(checksum)!, target);
       }
       return true;
     },
