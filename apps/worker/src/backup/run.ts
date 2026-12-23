@@ -35,6 +35,7 @@ import {
 } from "./drives.js";
 import { backupsToKeep, type KeepRules } from "./retention.js";
 import {
+  isBeingMoved,
   listStoredItems,
   wasTriedAgain,
   withBackupSnapshot,
@@ -56,6 +57,17 @@ class ItemMovedError extends Error {}
 
 type ListedFile = { key: string; checksum: string; size: number };
 
+const parseLine = (backup: Backup, line: string) => {
+  try {
+    return JSON.parse(line) as ListedFile;
+  } catch {
+    // The error itself quotes the line, and with it a file name.
+    throw new Error(
+      `The list of files in the backup ${backup.name} is damaged. Move that folder off the drive, then back up again.`,
+    );
+  }
+};
+
 // shortcut: every checksum on the drive is in memory, about 200 bytes per file.
 // Merge sorted lists instead if drives reach many millions of files.
 const eachListedFile = async (
@@ -64,7 +76,7 @@ const eachListedFile = async (
 ) => {
   const input = createReadStream(backupPaths(backup.folder).fileList);
   for await (const line of createInterface({ input }))
-    use(JSON.parse(line) as ListedFile);
+    use(parseLine(backup, line));
 };
 
 const readContents = async (backup: Backup) => {
@@ -268,12 +280,22 @@ const findUnsettledFiles = async (
 };
 
 /** Copies a file the way the frozen database has it, or says what is wrong. */
-const copyFrozen = async (run: Run, item: StoredItem, problems: string[]) => {
+const copyFrozen = async (
+  run: Run,
+  item: StoredItem,
+  unsettled: BackupSnapshot["unsettled"],
+  problems: string[],
+) => {
   const copied = item.missing ? null : await copyItem(run, item.storageKey);
   if (copied && (item.unlisted || copied.checksum === item.checksum))
     return copied;
-  // Moved away, or replaced: the frozen file is an older version by now.
-  if (!item.missing && (await moved(item))) throw new ItemMovedError();
+  // Moved away, or replaced: the frozen file is an older version by now. Asked
+  // in this order, a change that ends in between shows up in the second answer.
+  if (
+    !item.missing &&
+    ((await isBeingMoved(item.storageKey, unsettled)) || (await moved(item)))
+  )
+    throw new ItemMovedError();
   // An older file, from before checksums were kept.
   if (copied && !item.checksum) return copied;
   // Damaged bytes are all there is, so they are kept.
@@ -302,7 +324,7 @@ const writeLibrary = async (
     let checksum = item.checksum;
     let size = Number(item.sizeBytes);
     if (!checksum || !run.contents.has(checksum)) {
-      const copied = await copyFrozen(run, item, problems);
+      const copied = await copyFrozen(run, item, unsettled, problems);
       if (!copied) return;
       checksum = copied.checksum;
       size = copied.sizeBytes;
@@ -417,6 +439,7 @@ export const backUpToDrive = async ({
         await snapshot.dumpDatabase(database, signal);
         await syncFile(database);
         await written.folders.flush();
+        signal.throwIfAborted();
         const finishedAt = new Date();
         await finishBackup(
           drive,
@@ -447,6 +470,8 @@ export const backUpToDrive = async ({
   const all = await listBackups(drive);
   const staying = backupsToKeep(all, keep, timeZone);
   for (const backup of [...all].reverse())
-    if (!staying.has(backup)) await deleteBackup(drive, backup);
+    // Stopped by the owner: nothing is deleted any more.
+    if (!staying.has(backup) && !signal.aborted)
+      await deleteBackup(drive, backup);
   return all.filter((backup) => staying.has(backup));
 };

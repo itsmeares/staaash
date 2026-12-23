@@ -101,6 +101,27 @@ export const wasTriedAgain = async (paths: UnsettledPath[]) => {
 };
 
 /**
+ * Whether a change that began, or was tried again, since the frozen moment has
+ * this path in its hands. It moves files before it writes that down.
+ */
+export const isBeingMoved = async (
+  storageKey: string,
+  unsettled: UnsettledPath[],
+) =>
+  (
+    await sql<{ moving: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM "StorageMutation" mutation
+          JOIN "StorageMutationStep" step ON step."mutationId" = mutation.id
+          CROSS JOIN LATERAL (VALUES (step."sourceKey"), (step."targetKey")) AS paths(key)
+         WHERE mutation.status NOT IN ('succeeded', 'aborted')
+           AND (key = ${storageKey} OR starts_with(${storageKey}, key || '/'))
+           AND mutation.id || ' ' || mutation."leaseToken" <> ALL (${unsettled.map(({ id, leaseToken }) => `${id} ${leaseToken}`)}::text[])
+      ) AS moving
+    `.execute(getDb())
+  ).rows[0]!.moving;
+
+/**
  * A change between its first and last step has files and rows that do not match
  * yet. One that waits for its next try or for the owner stays like that, so it
  * is not worth waiting for: its files are backed up where they are.

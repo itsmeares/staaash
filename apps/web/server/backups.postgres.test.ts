@@ -440,6 +440,76 @@ it("takes a new moment when such a change is tried again meanwhile", async () =>
   ).toBe("do not lose me");
 });
 
+it("takes a new moment while a file is on its way to a new name", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const file = await createStoredFile(owner, owner.rootId, "old.txt");
+  // Not known by checksum, so it is copied after the database is frozen.
+  await sql(`UPDATE "File" SET "contentChecksum" = NULL WHERE id = $1`, [
+    file.id,
+  ]);
+  const [source, target] = ["old.txt", "new.txt"].map(
+    (name) => `files/${owner.id}/${name}`,
+  ) as [string, string];
+  dump.frozen = async () => {
+    dump.frozen = async () => {};
+    const change = await insert("StorageMutation", {
+      kind: "file_rename",
+      status: "running",
+      ownerUserId: owner.id,
+      requestHash: "x",
+      intentJson: {},
+    });
+    await insert("StorageMutationStep", {
+      mutationId: change.id,
+      ordinal: 0,
+      action: "rename",
+      sourceKey: source,
+      targetKey: target,
+    });
+    await rename(getStoragePath(source), getStoragePath(target));
+    setTimeout(() => {
+      void sql(
+        `WITH done AS (UPDATE "StorageMutation" SET status = 'succeeded' WHERE id = $1)
+         UPDATE "File" SET "storageKey" = $2 WHERE id = $3`,
+        [change.id, target, file.id],
+      );
+    }, 500);
+  };
+
+  const [backup] = await direct();
+  expect(backup!.problems).toEqual([]);
+  expect(
+    await readFile(path.join(backup!.folder, "library", target), "utf8"),
+  ).toBe("bytes of old.txt");
+});
+
+it("publishes and deletes nothing once it is stopped", async () => {
+  await mkdir(folderOf("disk"));
+  await createOwner();
+  await direct();
+  const stop = new AbortController();
+  dump.before = async () => stop.abort(new Error("stopped"));
+  await expect(
+    direct({
+      signal: stop.signal,
+      keep: { days: 0, weeks: 0, months: 0 },
+    }),
+  ).rejects.toThrow("stopped");
+  expect(await finished("disk")).toHaveLength(1);
+});
+
+it("throws a failed backup away before it asks for room", async () => {
+  await mkdir(folderOf("disk"));
+  await createOwner();
+  dump.fail = true;
+  await expect(direct()).rejects.toThrow("no space left");
+  // Its half-written database is what fills the drive.
+  space.freeBytes = GIGABYTE;
+  await expect(direct()).rejects.toThrow("too full");
+  expect(await readdir(folderOf("disk"))).not.toContain(".unfinished");
+});
+
 it("goes on from a stopped backup and copies nothing twice", async () => {
   await mkdir(folderOf("disk"));
   const owner = await createOwner();
@@ -670,6 +740,21 @@ it("never names a file when a backup stops", async () => {
   await backUp();
   expect((await drive("disk")).lastError).toBe(
     "The drive refused a file (ENAMETOOLONG).",
+  );
+});
+
+it("says which backup is damaged, and not what is in it", async () => {
+  await createOwner();
+  await pick("disk");
+  await backUp();
+  const [backup] = await finished("disk");
+  await writeFile(
+    path.join(backup!.folder, "files.jsonl"),
+    'Tax return.pdf","checksum":',
+  );
+  await backUp();
+  expect((await drive("disk")).lastError).toBe(
+    `The list of files in the backup ${backup!.name} is damaged. Move that folder off the drive, then back up again.`,
   );
 });
 

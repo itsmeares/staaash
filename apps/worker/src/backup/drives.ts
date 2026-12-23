@@ -219,9 +219,12 @@ export const deleteBackup = async (drive: Drive, backup: Backup) => {
   await rm(leaving, { recursive: true, force: true });
 };
 
-/** Finishes deletes that were stopped halfway. */
+/**
+ * Finishes deletes that were stopped halfway, and throws away a backup that was.
+ * Its database copy would otherwise take the room that the next one needs.
+ */
 export const clearLeftovers = async (drive: Drive) => {
   for (const name of await readdir(drive.folder))
-    if (name.startsWith(DELETING))
+    if (name.startsWith(DELETING) || name === UNFINISHED)
       await rm(path.join(drive.folder, name), { recursive: true, force: true });
 };
