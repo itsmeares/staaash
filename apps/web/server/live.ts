@@ -1,4 +1,6 @@
+import type { WebSocketLike } from "@hono/node-server";
 import type { WSEvents } from "hono/ws";
+import type { WebSocket } from "ws";
 
 import { UPDATE_STATE_CHANGED_CHANNEL } from "@staaash/db/instance";
 import { BACKGROUND_JOB_STATE_CHANGED_CHANNEL } from "@staaash/db/jobs";
@@ -137,7 +139,7 @@ export function liveSocket({
   userId: string;
   owner: boolean;
   token: string | null;
-}): WSEvents<{ ping(): void }> {
+}): WSEvents<WebSocketLike> {
   let closed = false;
   let unsubscribe: (() => void) | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -190,7 +192,7 @@ export function liveSocket({
         },
       });
       heartbeat = setInterval(() => {
-        void signedIn().then((ok) => ok && ws.raw?.ping());
+        void signedIn().then((ok) => ok && (ws.raw as WebSocket).ping());
       }, HEARTBEAT_MS);
     },
     onMessage(event) {

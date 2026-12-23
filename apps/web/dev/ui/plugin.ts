@@ -1,4 +1,3 @@
-import { EventEmitter } from "node:events";
 import type { Plugin } from "vite-plus";
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
@@ -22,12 +21,10 @@ export function uiPreview(): Plugin {
       mountOfficeEditor(editor);
       const editorListener = getRequestListener(editor.fetch);
       // Only the page's live socket: Vite's own reload socket shares the server.
-      const upgrades = new EventEmitter();
       server.httpServer?.on("upgrade", (request, socket, head) => {
         if (request.url?.startsWith("/api/live"))
-          upgrades.emit("upgrade", request, socket, head);
+          preview.server.emit("upgrade", request, socket, head);
       });
-      preview.live.injectWebSocket(upgrades as never);
       const listener = getRequestListener(preview.app.fetch);
       server.middlewares.use((request, response, next) => {
         const path = new URL(request.url ?? "/", "http://preview.invalid")

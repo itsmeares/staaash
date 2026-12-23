@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { createNodeWebSocket } from "@hono/node-ws";
+import { createAdaptorServer, upgradeWebSocket } from "@hono/node-server";
 import { getCookie, setCookie } from "hono/cookie";
 import type { WSContext } from "hono/ws";
+import { WebSocketServer } from "ws";
 import { updateView } from "./admin";
 import { createPreviewApp, seedState } from "./app";
 import type { Assets } from "./media";
@@ -56,10 +57,9 @@ export function createNodePreviewApp() {
         socket.send(JSON.stringify({ type: "changes", data: String(seq) }));
     }
   });
-  const live = createNodeWebSocket({ app });
   app.get(
     "/api/live",
-    live.upgradeWebSocket((c) => {
+    upgradeWebSocket((c) => {
       const owner = requireUser(c.var.state).role === "owner";
       const update = owner ? updateView(c.var.state) : null;
       return {
@@ -77,5 +77,10 @@ export function createNodePreviewApp() {
   app.get("/api/sync/changes", (c) =>
     c.json({ changes: [], cursor: String(seq), hasMore: false }),
   );
-  return { app, live };
+  // Never listens: Vite's server hands it the page's live socket.
+  const server = createAdaptorServer({
+    fetch: app.fetch,
+    websocket: { server: new WebSocketServer({ noServer: true }) },
+  });
+  return { app, server };
 }

@@ -2,7 +2,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { getDb } from "@staaash/db/client";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { createMiddleware } from "hono/factory";
+import { defineMiddleware } from "hono/handler";
 import { needsPhotoPreview } from "@staaash/config/media-types";
 import {
   DERIVATIVE_KIND_PHOTO,
@@ -136,7 +136,7 @@ const uploadRequestTooLarge = () =>
 // Hono's bodyLimit reads a body without a length into memory to count it.
 // This counts the bytes as they stream past, so a chunked upload goes to disk
 // like any other and still cannot get past the limit.
-const uploadRequestLimit = createMiddleware<AppEnv>(async (c, next) => {
+const uploadRequestLimit = defineMiddleware<AppEnv>(async (c, next) => {
   const request = c.req.raw;
   if (!request.body) return next();
   const length = request.headers.get("content-length");

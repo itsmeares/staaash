@@ -6,11 +6,12 @@ import { serve } from "@hono/node-server";
 import { getDb, sql } from "@staaash/db/client";
 import { UPDATE_STATE_CHANGED_CHANNEL } from "@staaash/db/instance";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
+import { WebSocketServer } from "ws";
 
 import { SESSION_COOKIE_NAME } from "./auth/session";
 import { authService } from "./auth/service";
 import { createFilesService } from "./files/service";
-import { app, sockets } from "./http/app";
+import { app } from "./http/app";
 import { getStoragePath } from "./storage";
 
 const db = getDb();
@@ -31,8 +32,12 @@ beforeAll(async () => {
       conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
     )
     .execute();
-  server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
-  sockets.injectWebSocket(server);
+  server = serve({
+    fetch: app.fetch,
+    port: 0,
+    hostname: "127.0.0.1",
+    websocket: { server: new WebSocketServer({ noServer: true }) },
+  });
   await new Promise((resolve) => server.once("listening", resolve));
   base = `127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
