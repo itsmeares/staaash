@@ -368,7 +368,10 @@ export class Store {
   forgetBaseAfterRestore(pairId: string, leftOpen: string[]) {
     if (!this.getMeta(`restored:${pairId}`)) return;
     this.transaction(() => {
-      this.setLeftOpen(pairId, leftOpen);
+      // Another restore can come before the files of the last one went up.
+      this.setLeftOpen(pairId, [
+        ...new Set([...this.leftOpen(pairId), ...leftOpen]),
+      ]);
       this.db.prepare("DELETE FROM base WHERE pairId = ?").run(pairId);
       this.setMeta(`restored:${pairId}`, null);
     });
