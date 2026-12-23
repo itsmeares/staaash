@@ -84,16 +84,26 @@ vi.mock("../../worker/src/process.js", () => ({
   },
 }));
 
+/** Runs after a drive's backups were listed. */
+const listed = vi.hoisted(() => ({ then: async () => {} }));
+
 // Far more free space than the 25 GB that has to stay, on any computer.
 const space = vi.hoisted(() => ({ freeBytes: 0n }));
 const GIGABYTE = 1024n ** 3n;
 
-vi.mock("../../worker/src/backup/drives.js", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../worker/src/backup/drives.js")
-  >()),
-  readSpace: async () => ({ ...space, totalBytes: 1000n * GIGABYTE }),
-}));
+vi.mock("../../worker/src/backup/drives.js", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("../../worker/src/backup/drives.js")>();
+  return {
+    ...original,
+    readSpace: async () => ({ ...space, totalBytes: 1000n * GIGABYTE }),
+    listBackups: async (drive: { name: string; folder: string }) => {
+      const backups = await original.listBackups(drive);
+      await listed.then();
+      return backups;
+    },
+  };
+});
 
 vi.mock("../../worker/src/backup/contents.js", async (importOriginal) => {
   const original =
@@ -184,6 +194,28 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   await rm(root, { recursive: true, force: true });
+});
+
+it("shows a backup that finished while the drive was being looked at", async () => {
+  await pick("disk");
+  await requestBackupCheck();
+  await requestBackupRun();
+  let looked = () => {};
+  const isLooking = new Promise<void>((resolve) => (looked = resolve));
+  listed.then = async () => {
+    listed.then = async () => {};
+    looked();
+    // Long enough for the whole backup, if it did not wait for this look.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  };
+  const looking = runners[0]!.drainDueJobs();
+  await isLooking;
+  await Promise.all([looking, runners[1]!.drainDueJobs()]);
+
+  expect(await finished("disk")).toHaveLength(1);
+  const seen = await drive("disk");
+  expect(seen.backupsJson).toHaveLength(1);
+  expect(Number(seen.usedBytes)).toBeGreaterThan(0);
 });
 
 it("copies files, trash, versions and empty folders to every picked drive", async () => {

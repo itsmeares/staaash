@@ -4,7 +4,6 @@ import {
   readBackupSettings,
   saveBackupResult,
   saveSeenBackupDrive,
-  type BackupDriveRecord,
   type BackupSummary,
 } from "@staaash/db/backups";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
@@ -52,12 +51,15 @@ const readStoredBytes = async () => {
   return bytes;
 };
 
-const lookAt = async (
+const lookNow = async (
   drive: Drive,
   storagePaths: WorkerStoragePaths,
-  known: BackupDriveRecord | undefined,
   neededBytes: bigint,
+  { backedUp = false } = {},
 ) => {
+  const known = (await listBackupDrives()).find(
+    ({ name }) => name === drive.name,
+  );
   const seen = await inspectDrive(
     drive,
     storagePaths.filesRoot,
@@ -77,10 +79,30 @@ const lookAt = async (
       !known.driveId && { driveId: await setUpDrive(drive) }),
     neededBytes,
     backups: backups.map(toSummary),
-    // A run measures this. Here only for a drive that came with backups.
-    usedBytes: known?.usedBytes ?? (await measureBackups(backups)),
+    // Reads the list of every file, so only after a backup, or for a drive that
+    // came with some.
+    usedBytes:
+      (backedUp ? null : known?.usedBytes) ?? (await measureBackups(backups)),
   });
   return seen;
+};
+
+const looks = new Map<string, Promise<unknown>>();
+/**
+ * Looks at a drive and stores what is there. One look at a time for each drive:
+ * one that began before a backup finished must not store its older list last.
+ *
+ * shortcut: holds within this process, which is the only worker. A second
+ * worker would need a lock in the database.
+ */
+const lookAt = (...args: Parameters<typeof lookNow>) => {
+  const [{ name }] = args;
+  const look = Promise.resolve(looks.get(name)).then(() => lookNow(...args));
+  looks.set(
+    name,
+    look.catch(() => undefined),
+  );
+  return look;
 };
 
 /** Looks at every backup folder, so the admin page can show what is there. */
@@ -93,18 +115,15 @@ export const handleBackupCheck = async (
     listBackupDrives(),
     readStoredBytes(),
   ]);
-  const known = new Map(records.map((record) => [record.name, record]));
   for (const drive of drives)
-    await lookAt(drive, storagePaths, known.get(drive.name), neededBytes).catch(
-      (error: unknown) => {
-        // One bad drive must not hide the others.
-        console.warn("[worker] Could not read a backup drive.", {
-          drive: drive.name,
-          error: getErrorMessage(error),
-        });
-        return saveSeenBackupDrive({ name: drive.name, status: "unreadable" });
-      },
-    );
+    await lookAt(drive, storagePaths, neededBytes).catch((error: unknown) => {
+      // One bad drive must not hide the others.
+      console.warn("[worker] Could not read a backup drive.", {
+        drive: drive.name,
+        error: getErrorMessage(error),
+      });
+      return saveSeenBackupDrive({ name: drive.name, status: "unreadable" });
+    });
   const found = new Set(drives.map(({ name }) => name));
   for (const { name, enabled } of records)
     if (enabled && !found.has(name))
@@ -114,16 +133,10 @@ export const handleBackupCheck = async (
 
 const backUp = async (
   drive: Drive,
-  record: BackupDriveRecord,
   storagePaths: WorkerStoragePaths,
   context: JobContext,
 ) => {
-  const { status } = await lookAt(
-    drive,
-    storagePaths,
-    record,
-    await readStoredBytes(),
-  );
+  const { status } = await lookAt(drive, storagePaths, await readStoredBytes());
   if (status === "missing") throw new Error(DRIVE_IS_GONE);
   if (status !== "ready")
     throw new Error("Staaash cannot write backups to this drive.");
@@ -132,7 +145,7 @@ const backUp = async (
   let reportedAt = 0;
   let reportedAll = false;
   await context.updateProgress({ drive: drive.name });
-  const backups = await backUpToDrive({
+  await backUpToDrive({
     drive,
     filesRoot: storagePaths.filesRoot,
     timeZone: settings.timeZone,
@@ -152,11 +165,6 @@ const backUp = async (
         .updateProgress({ drive: drive.name, copiedBytes, totalBytes })
         .catch(() => undefined);
     },
-  });
-  await saveSeenBackupDrive({
-    name: drive.name,
-    status,
-    usedBytes: await measureBackups(backups),
   });
 };
 
@@ -199,14 +207,11 @@ export const handleBackupRun = async (
     try {
       const drive = drives.get(record.name);
       if (!drive) throw new Error(DRIVE_IS_GONE);
-      await backUp(drive, record, storagePaths, context);
+      await backUp(drive, storagePaths, context);
       await saveBackupResult(record.name, null);
-      await lookAt(
-        drive,
-        storagePaths,
-        (await listBackupDrives()).find(({ name }) => name === record.name),
-        await readStoredBytes(),
-      );
+      await lookAt(drive, storagePaths, await readStoredBytes(), {
+        backedUp: true,
+      });
     } catch (error) {
       // Staaash is stopping. The next start goes on from here.
       context.signal.throwIfAborted();
