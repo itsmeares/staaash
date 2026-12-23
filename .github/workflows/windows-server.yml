@@ -160,7 +160,8 @@ jobs:
           if ($page.StatusCode -eq 404) { exit 0 }
           $backups = "C:\staaash-ci backups"
           New-Item -ItemType Directory $backups | Out-Null
-          icacls $backups /grant "*S-1-5-20:(OI)(CI)M" | Out-Null
+          # As the Windows guide says.
+          icacls $backups /inheritance:r /grant:r "*S-1-5-20:(OI)(CI)M" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
           function Connect-Backups($data) {
             Add-Content "$data\staaash.env" "`nBACKUP_FOLDERS='$backups'"
             Restart-Service StaaashWorker

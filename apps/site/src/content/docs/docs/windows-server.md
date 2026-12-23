@@ -90,13 +90,13 @@ like this:
 
 1. Make a folder for this Staaash on each NTFS drive, such as
    `E:\Staaash backups`.
-2. Let the worker write to it. In an administrator PowerShell:
+2. Let only Staaash and administrators open it. Other people who use this
+   computer could read every file in it otherwise. In an administrator
+   PowerShell:
 
    ```powershell
-   icacls 'E:\Staaash backups' /grant '*S-1-5-20:(OI)(CI)M'
+   icacls 'E:\Staaash backups' /inheritance:r /grant:r '*S-1-5-20:(OI)(CI)M' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
    ```
-
-   Skip this if you installed Staaash with the Local System account.
 
 3. Add the folders to `staaash.env`, separated by a semicolon:
 
