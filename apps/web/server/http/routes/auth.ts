@@ -1,6 +1,7 @@
 import { ownerOnboardingSettingsSchema } from "@/server/admin/settings-schema";
 import { keyInputSchema, preferencesInputSchema } from "@/server/auth/schema";
 import { createRoute, z } from "@hono/zod-openapi";
+import { describeSetupStorageError } from "@staaash/config";
 
 import type { Context } from "hono";
 import { deleteCookie, getCookie } from "hono/cookie";
@@ -45,6 +46,7 @@ import {
 import {
   applyCookie,
   errorResponses,
+  httpError,
   requireDevice,
   requireUser,
   router,
@@ -364,10 +366,15 @@ const anySession = async (token: string | null) => {
 
 export const authRoutes = router()
   .openapi(setup, async (c) => {
-    const result = await authService.bootstrap(
-      c.req.valid("json"),
-      getRequestSessionMetadata(c.req.raw.headers),
-    );
+    const result = await authService
+      .bootstrap(
+        c.req.valid("json"),
+        getRequestSessionMetadata(c.req.raw.headers),
+      )
+      .catch((error) => {
+        const message = describeSetupStorageError(error);
+        throw message ? httpError(503, "STORAGE_NOT_WRITABLE", message) : error;
+      });
     setSignedInCookies(c, result);
     await rememberBrowser(c, result.user.id);
     return c.json(

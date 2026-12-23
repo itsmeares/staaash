@@ -415,13 +415,14 @@ export const createAuthService = ({
       metadata?: SessionMetadata,
     ): Promise<AuthResult> {
       const parsed = bootstrapInputSchema.parse(input);
-      await assertUserStorageProvisioningReady();
       const activeRepo = await resolveRepo();
       const setupState = await activeRepo.getSetupState();
 
+      // Comes first, so only a new owner sees the storage error and its command.
       if (setupState.isBootstrapped) {
         throw new AuthError("SETUP_ALREADY_COMPLETED");
       }
+      await assertUserStorageProvisioningReady();
 
       const createdAt = now();
       const passwordHash = await crypto.hashPassword(parsed.password);

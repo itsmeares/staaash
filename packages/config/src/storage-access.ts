@@ -1,3 +1,14 @@
+const refusedUser = (error: unknown) => {
+  const uid = process.getuid?.();
+  if ((error as { code?: unknown } | null)?.code !== "EACCES" || !uid) {
+    return null;
+  }
+  return `${uid}:${process.getgid?.() ?? uid}`;
+};
+
+const chownCommand = (user: string) =>
+  `sudo chown -R ${user} <your UPLOAD_LOCATION folder>`;
+
 /**
  * Plain words for a files folder that Staaash's user may not write, such as
  * after Docker's `user:` setting is turned on over files root still owns.
@@ -5,12 +16,20 @@
  * own message.
  */
 export const describeStorageAccessError = (error: unknown) => {
-  const uid = process.getuid?.();
-  if ((error as { code?: unknown } | null)?.code !== "EACCES" || !uid) {
-    return null;
-  }
-  const user = `${uid}:${process.getgid?.() ?? uid}`;
-  return `${(error as Error).message}. Staaash runs as user ${user}. If another user owns the files folder, give it to this one: sudo chown -R ${user} <your UPLOAD_LOCATION folder>`;
+  const user = refusedUser(error);
+  return (
+    user &&
+    `${(error as Error).message}. Staaash runs as user ${user}. If another user owns the files folder, give it to this one: ${chownCommand(user)}`
+  );
+};
+
+/** The same fix for the setup page, before anyone can open Admin to see it. */
+export const describeSetupStorageError = (error: unknown) => {
+  const user = refusedUser(error);
+  return (
+    user &&
+    `Staaash can't save to its files folder. Run this on the server, then try again:\n${chownCommand(user)}`
+  );
 };
 
 // Saves and replacements keep the old content as a version, which counts too.
