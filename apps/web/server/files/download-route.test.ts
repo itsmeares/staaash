@@ -198,7 +198,8 @@ describe("private file download route", () => {
     getRequestSession.mockResolvedValueOnce({
       user: { id: "alice", role: "member" },
     });
-    findFileById.mockResolvedValue(makeFile());
+    findFileById.mockResolvedValueOnce(makeFile());
+    markFileStorageMissing.mockResolvedValueOnce(true);
     // Return a path that definitely does not exist.
     getStoragePath.mockReturnValueOnce(
       path.join(os.tmpdir(), "staaash-nonexistent-file-xyz.txt"),
@@ -212,7 +213,7 @@ describe("private file download route", () => {
     await expect(response.json()).resolves.toMatchObject({
       code: "FILE_CONTENT_MISSING",
     });
-    expect(markFileStorageMissing).toHaveBeenCalledWith("file-1");
+    expect(markFileStorageMissing).toHaveBeenCalledWith("file-1", 0);
     expect(recordFileAccessBestEffort).not.toHaveBeenCalled();
   });
 
@@ -221,9 +222,8 @@ describe("private file download route", () => {
     getRequestSession.mockResolvedValueOnce({
       user: { id: "alice", role: "member" },
     });
-    findFileById
-      .mockResolvedValueOnce(makeFile())
-      .mockResolvedValueOnce({ ...makeFile(), storageRevision: 1 });
+    findFileById.mockResolvedValueOnce(makeFile());
+    markFileStorageMissing.mockResolvedValueOnce(false);
     getStoragePath.mockReturnValueOnce(
       path.join(os.tmpdir(), "staaash-nonexistent-file-xyz.txt"),
     );
@@ -236,6 +236,5 @@ describe("private file download route", () => {
     await expect(response.json()).resolves.toMatchObject({
       code: "STORAGE_ITEM_CHANGED",
     });
-    expect(markFileStorageMissing).not.toHaveBeenCalled();
   });
 });

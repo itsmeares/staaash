@@ -323,6 +323,30 @@ it("puts an older version in place of content that is missing", async () => {
   expect((await service.listFileVersions(target)).versions).toEqual([]);
 });
 
+it("refuses a restore when the damaged bytes it keeps do not fit the limit", async () => {
+  const owner = await createOwner(10n);
+  const file = await placeFile(owner.id, owner.root.id, "a.txt", "sixsix");
+  await replace(owner, "a.txt", "four");
+  // Damaged bytes are larger than the four the record counts.
+  await writeFile(getStoragePath(file.storageKey), "eighteig");
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing", storageMissingAt: new Date() })
+    .where("id", "=", file.id)
+    .execute();
+  const target = { ...owner.actor, fileId: file.id };
+  const [version] = (await service.listFileVersions(target)).versions;
+
+  await expect(
+    service.restoreFileVersion({ ...target, versionId: version!.id }),
+  ).rejects.toMatchObject({ code: "USER_STORAGE_QUOTA_EXCEEDED" });
+
+  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe(
+    "eighteig",
+  );
+  expect((await service.listFileVersions(target)).versions).toHaveLength(1);
+});
+
 it("hides versions from another member", async () => {
   const owner = await createOwner();
   const other = await createOwner();

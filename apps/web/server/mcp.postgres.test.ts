@@ -444,6 +444,21 @@ describe("MCP", () => {
     ).toBe("Nothing is at /Work/new.md.");
   });
 
+  it("says when a file has lost its content", async () => {
+    const { id } = await drive();
+    const token = await key(id);
+    const info = async () =>
+      json((await tool(token, "get_info", { path: "/Work/secret.txt" })).text);
+    expect(await info()).not.toHaveProperty("contentMissing");
+    await db
+      .updateTable("File")
+      .set({ storageStatus: "missing", storageMissingAt: new Date() })
+      .where("ownerUserId", "=", id)
+      .where("originalName", "=", "secret.txt")
+      .execute();
+    expect(await info()).toMatchObject({ contentMissing: true });
+  });
+
   it("sees the whole drive without a folder", async () => {
     const { id } = await drive();
     const token = await key(id);

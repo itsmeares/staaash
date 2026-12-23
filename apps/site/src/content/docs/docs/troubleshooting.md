@@ -56,8 +56,8 @@ Thumbnails and video previews come from the worker.
 
 Staaash still knows the file, but its data is gone from the server's disk. The file stays in its folder, so you can bring it back. <mark>Coming in v2.3.0</mark>
 
-1. If many files say this, check that the disk is connected and that the `library` folder is the right one. Do this before you delete any of them. When the files are back on the disk, run the [storage check](/docs/storage-check/).
-2. If you have a copy, upload it to the same folder with the same name. The file works again, and its share links, favorites and older versions stay.
+1. If many files say this, check that the disk is connected and that the `library` folder is the right one. Do this before you delete any of them. When the files are back on the disk, open admin **Jobs** and run **Restore check**.
+2. If the file is in the trash, restore it first. If you have a copy, upload it to the same folder with the same name. The file works again, and its share links, favorites and older versions stay.
 3. If you have no copy, open **Details** and look for an older version to restore.
 4. If the file is lost for good, move it to the trash.
 

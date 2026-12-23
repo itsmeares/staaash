@@ -749,12 +749,13 @@ export function FilesView({
     }
     if (event.key === "F2" && selected.length === 1) {
       const id = selected[0]!;
+      const file = listing.files.find((f) => f.id === id);
       const name =
-        listing.childFolders.find((f) => f.id === id)?.name ??
-        listing.files.find((f) => f.id === id)?.name;
+        listing.childFolders.find((f) => f.id === id)?.name ?? file?.name;
       if (name) {
         event.preventDefault();
-        beginRename(id, name);
+        if (file?.contentMissing) showContentMissing();
+        else beginRename(id, name);
         return true;
       }
     }
@@ -982,6 +983,12 @@ export function FilesView({
         body: JSON.stringify({ name }),
       });
       finishStorageMutationKey(logicalAction, response);
+      if (!response.ok) {
+        const { error } = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        toast.error(`Couldn't rename to ${name}`, { description: error });
+      }
     }
     startTransition(() => void refresh());
   };

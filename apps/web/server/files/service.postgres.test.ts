@@ -244,6 +244,27 @@ it("keeps damaged bytes as an older version when a file is replaced", async () =
   ).resolves.toBe("whol");
 });
 
+it("never learns a lost file's content from the damaged bytes on disk", async () => {
+  const owner = await drive();
+  const trip = await owner.folder("Trip");
+  const file = await place(owner, "photo.txt", "whole photo", trip.id);
+  await writeFile(getStoragePath((await fileRow(file.id)).storageKey), "whol");
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing", contentChecksum: null })
+    .where("id", "=", file.id)
+    .execute();
+
+  await service.renameFolder({
+    ...owner.actor,
+    folderId: trip.id,
+    name: "Journey",
+  });
+  expect((await fileRow(file.id)).contentChecksum).toBeNull();
+  await service.trashFile({ ...owner.actor, fileId: file.id });
+  expect((await fileRow(file.id)).contentChecksum).toBeNull();
+});
+
 it("marks a file whose lost content nobody noticed yet instead of getting stuck", async () => {
   const owner = await drive();
   const file = await place(owner, "photo.txt", "first");

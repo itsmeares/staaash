@@ -725,7 +725,8 @@ const captureBatchFolderTreeManifest = async ({
             "Folder file checksum is ambiguous.",
           );
         }
-        checksums.set(file.id, checksum);
+        // Damaged bytes are not the content a lost file is known by.
+        if (file.storageStatus !== "missing") checksums.set(file.id, checksum);
         entries.push({
           kind: "file",
           relativeKey: relativeKey(file.storageKey),

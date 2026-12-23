@@ -265,7 +265,10 @@ const describe = (
   path: string,
   found:
     | { kind: "folder"; item: FolderSummary }
-    | { kind: "file"; item: FileSummary },
+    | {
+        kind: "file";
+        item: FileSummary & Partial<Pick<StoredFile, "storageStatus">>;
+      },
 ) =>
   found.kind === "folder"
     ? {
@@ -279,7 +282,9 @@ const describe = (
         type: found.item.mimeType,
         bytes: found.item.sizeBytes,
         modified: found.item.modifiedAt.toISOString(),
-        ...(found.item.contentMissing ? { contentMissing: true } : {}),
+        ...(found.item.contentMissing || found.item.storageStatus === "missing"
+          ? { contentMissing: true }
+          : {}),
       };
 
 /** Reads through the download route's checks, so a file mid-change is refused. */

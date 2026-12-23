@@ -280,12 +280,13 @@ export function viewerWindow(state: State, folderId: string, offset = 0) {
   if (folder.ownerUserId !== user.id || isDeleted(state, folder))
     throw new PreviewError(404, "Folder not found.", "FOLDER_NOT_FOUND");
   assertLockedOpen(state, folder);
-  // Like the server's usableOnly: a file mid-mutation is neither listed nor counted.
+  // Like the server's usableOnly: a file that cannot open is neither listed nor counted.
   const all = state.files.filter(
     (f) =>
       f.folderId === folderId &&
       f.viewerKind &&
       !f.storageMutation &&
+      !f.contentMissing &&
       !isDeleted(state, f),
   );
   return {

@@ -4,6 +4,7 @@ import { open } from "node:fs/promises";
 
 import { nodeBodyStream } from "@/server/downloads/body-stream";
 import { getStoragePath } from "@/server/storage";
+import { markContentMissing } from "@/server/files/content-missing";
 import { filesRepository } from "@/server/files/repository";
 import type { StoredFile } from "@/server/files/types";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
@@ -161,6 +162,12 @@ const isMissingStorageObject = (error: unknown) => {
   return code === "ENOENT" || code === "EISDIR";
 };
 
+const fileChangedError = () =>
+  new MediaContentError(
+    503,
+    "The file changed while it was opening. Try again.",
+  );
+
 // A storage change writes the bytes before it raises the revision. So after
 // open(), no running change and the same revision mean the handle holds the
 // bytes of the revision the caller read, and a missing path is really missing.
@@ -168,10 +175,7 @@ const assertRecordCurrent = async (file: StoredFile) => {
   await assertStorageEntityReadable("file", file.id);
   const current = await filesRepository.findFileById(file.id);
   if ((current?.storageRevision ?? 0) !== (file.storageRevision ?? 0)) {
-    throw new MediaContentError(
-      503,
-      "The file changed while it was opening. Try again.",
-    );
+    throw fileChangedError();
   }
 };
 
@@ -200,8 +204,7 @@ export const createInlineOriginalContentResponse = async ({
   } catch (error) {
     if (isMissingStorageObject(error)) {
       // A move can take the file away mid-read. That is not a missing file.
-      await assertRecordCurrent(file);
-      await filesRepository.markFileStorageMissing(file.id);
+      if (!(await markContentMissing(file))) throw fileChangedError();
     }
 
     throw new MediaContentError(404, "File content is unavailable.");

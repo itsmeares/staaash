@@ -380,6 +380,8 @@ type CommitResumableUploadInput = FilesActor & {
   /** The staging file's fingerprint from reading `contentChecksum`, if any. */
   stagedFileStat?: string | null;
   conflictStrategy: UploadConflictStrategy;
+  /** Sent through a share link, which only ever adds files. */
+  fromVisitor?: boolean;
   clientModifiedAt?: Date | null;
   /** With replace: the revision of the existing file the client changed. */
   ifRevision?: number;
@@ -752,7 +754,8 @@ const captureFolderTreeManifest = async ({
             getStorageRoot(),
             file.storageKey,
           ));
-        checksums.set(file.id, checksum);
+        // Damaged bytes are not the content a lost file is known by.
+        if (!found) checksums.set(file.id, checksum);
         entries.push({
           kind: "file",
           relativeKey: relativeKey(file.storageKey),
@@ -1314,6 +1317,7 @@ export const createFilesService = ({
         targetKey: null,
         keptBytes: 0n,
         operations: [] as StorageMetadataOperation[],
+        quotaOperations: [] as StorageMetadataOperation[],
         setAsideSteps: [] as StorageMutationStepInput[],
         cleanupSteps: [] as StorageMutationStepInput[],
       };
@@ -1340,6 +1344,7 @@ export const createFilesService = ({
         targetKey,
         keptBytes: 0n,
         operations: [] as StorageMetadataOperation[],
+        quotaOperations: [] as StorageMetadataOperation[],
         setAsideSteps: setAside(targetKey),
         cleanupSteps: [
           {
@@ -1362,6 +1367,18 @@ export const createFilesService = ({
       targetKey: version.storageKey,
       keptBytes: sizeBytes,
       operations: [version.operation],
+      // Damaged bytes can be larger than their record, and then keeping them
+      // takes new space. Goes last, when the usage already counts them.
+      quotaOperations:
+        sizeBytes > BigInt(file.sizeBytes)
+          ? [
+              {
+                action: "assert_owner_quota" as const,
+                ownerUserId: file.ownerUserId,
+                additionalBytes: "0",
+              },
+            ]
+          : ([] as StorageMetadataOperation[]),
       setAsideSteps: setAside(version.storageKey),
       cleanupSteps: [] as StorageMutationStepInput[],
     };
@@ -1541,7 +1558,12 @@ export const createFilesService = ({
     data: Record<string, unknown>;
     expectedChecksum: string | null;
   }) => {
-    if (file.contentChecksum || !expectedChecksum) return data;
+    if (
+      file.contentChecksum ||
+      !expectedChecksum ||
+      file.storageStatus === "missing"
+    )
+      return data;
     return { ...data, contentChecksum: expectedChecksum };
   };
 
@@ -4808,6 +4830,7 @@ export const createFilesService = ({
             entityId: copy.id,
             preRevision: copy.storageRevision ?? 0,
           },
+          ...replaced.quotaOperations,
         ],
         // The old bytes leave before the new ones take their place.
         steps: [
@@ -5045,6 +5068,7 @@ export const createFilesService = ({
             data: fileData,
           },
           ...derivatives.operations,
+          ...replaced.quotaOperations,
         ],
         steps: [
           ...replaced.setAsideSteps,
@@ -6030,7 +6054,9 @@ export const createFilesService = ({
             if (
               activeConflict.kind === "file" &&
               (item.conflictStrategy === "replace" ||
-                isRepair(activeConflict.item, stagedFile.actualChecksum))
+                // A copy is always a file of its own.
+                (!item.copyOf &&
+                  isRepair(activeConflict.item, stagedFile.actualChecksum)))
             ) {
               assertRevision(
                 activeConflict.item,
@@ -6304,6 +6330,7 @@ export const createFilesService = ({
       contentChecksum,
       stagedFileStat = null,
       conflictStrategy,
+      fromVisitor = false,
       clientModifiedAt = null,
       ifRevision,
       ifFileId,
@@ -6404,7 +6431,8 @@ export const createFilesService = ({
           if (
             activeConflict.kind === "file" &&
             (conflictStrategy === "replace" ||
-              isRepair(activeConflict.item, durableContentChecksum))
+              (!fromVisitor &&
+                isRepair(activeConflict.item, durableContentChecksum)))
           ) {
             assertRevision(activeConflict.item, ifRevision, ifFileId);
 
@@ -6459,6 +6487,7 @@ export const createFilesService = ({
                 },
                 ...replaced.operations,
                 ...derivativeInvalidation.operations,
+                ...replaced.quotaOperations,
               ],
               steps: [
                 {

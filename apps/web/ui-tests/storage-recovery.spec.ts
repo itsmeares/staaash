@@ -150,6 +150,10 @@ test("marks lost files and brings one back with an upload", async ({
   for (const name of ["Download", "Rename", "Move…"])
     await expect(page.getByRole("menuitem", { name })).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.keyboard.press("F2");
+  await expect(page.getByText("Upload the file again")).toHaveCount(2);
+  await expect(photo.getByRole("textbox")).toHaveCount(0);
 
   await page
     .locator("input[type=file]")
