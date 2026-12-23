@@ -570,6 +570,16 @@ it("never names a Locked file in what the owner reads", async () => {
   expect(backup!.problems).toEqual(["Missing on your drive: Locked item"]);
 });
 
+it("keeps a backup that was started while the worker planned its jobs", async () => {
+  await createOwner();
+  await pick("disk");
+  const before = new Date(Date.now() - 5_000);
+  await requestBackupRun();
+  await schedulePeriodicJobs(before);
+  await runDueJobs();
+  expect(await finished("disk")).toHaveLength(1);
+});
+
 it("does not offer a drive that cannot give one file two names", async () => {
   await mkdir(folderOf("disk"));
   // Proof that the check itself passes on a normal disk.

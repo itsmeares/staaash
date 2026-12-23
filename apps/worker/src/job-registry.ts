@@ -351,7 +351,7 @@ export const schedulePeriodicJobs = async (
     const schedule = await resolveSchedule(entry, now, runMissingImmediately);
     if (!schedule) continue;
     if (entry.kind === BACKUP_RUN_JOB_KIND)
-      await forgetPlannedBackup(now, schedule.runAt);
+      await forgetPlannedBackup(schedule.runAt);
 
     await ensureBackgroundJobScheduled({
       kind: entry.kind,
