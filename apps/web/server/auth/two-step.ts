@@ -36,6 +36,8 @@ const toBase32 = (bytes: Buffer) => {
 const slotOf = (now: Date) => Math.floor(now.getTime() / 1000 / SLOT_SECONDS);
 
 /** The code an authenticator app shows in this time slot (RFC 6238). */
+// Exported for its tests.
+// fallow-ignore-next-line unused-export
 export const codeAt = (secret: string, slot: number) => {
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(slot));

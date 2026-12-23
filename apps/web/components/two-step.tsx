@@ -9,7 +9,7 @@ import { Button } from "@staaash/ui/components/button";
 import { Field, FieldError, FieldLabel } from "@staaash/ui/components/field";
 import { Input } from "@staaash/ui/components/input";
 import { Spinner } from "@staaash/ui/components/spinner";
-import { toastManager } from "@staaash/ui/components/toast";
+import { toast } from "@staaash/ui/components/toast";
 
 /** One screen of it. A dialog and a whole page each lay it out their own way. */
 export type TwoStepScreen = {
@@ -21,7 +21,7 @@ export type TwoStepScreen = {
 type Frame = (screen: TwoStepScreen) => ReactNode;
 
 /** Runs one request at a time and keeps the reason the last one failed. */
-export const useTry = () => {
+const useTry = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attempt = async (run: () => Promise<void>) => {
@@ -83,7 +83,11 @@ export function PasswordScreen({
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-              {error ? <FieldError match>{error}</FieldError> : null}
+              {error ? (
+                <FieldError match role="alert">
+                  {error}
+                </FieldError>
+              ) : null}
             </Field>
           </>
         ),
@@ -111,7 +115,7 @@ const saveAsFile = (codes: string[]) => {
   );
   link.download = "recovery-codes.txt";
   link.click();
-  URL.revokeObjectURL(link.href);
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 };
 
 /** The ten codes that let someone in without their phone. Shown once. */
@@ -144,14 +148,12 @@ export function RecoveryCodesScreen({
           <Button
             type="button"
             variant="outline"
-            onClick={async () => {
-              await copyText(codes.join("\n"));
-              toastManager.add({
-                title: "Copied",
-                type: "success",
-                timeout: 1500,
-              });
-            }}
+            onClick={() =>
+              copyText(codes.join("\n")).then(
+                () => toast.success("Codes copied."),
+                () => toast.error("The codes could not be copied."),
+              )
+            }
           >
             <Copy aria-hidden />
             Copy
@@ -213,7 +215,7 @@ function ScanScreen({
               in your password manager.
             </p>
             <QrCode
-              className="mx-auto size-44"
+              className="mx-auto size-56"
               label="QR code for your authenticator app"
               text={setup.url}
             />
@@ -245,7 +247,11 @@ function ScanScreen({
                 value={code}
                 onChange={(event) => setCode(event.target.value)}
               />
-              {error ? <FieldError match>{error}</FieldError> : null}
+              {error ? (
+                <FieldError match role="alert">
+                  {error}
+                </FieldError>
+              ) : null}
             </Field>
           </>
         ),

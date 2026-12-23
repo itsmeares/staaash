@@ -24,7 +24,6 @@ export function CopyBlock({ label, text }: { label: string; text: string }) {
         aria-label={`Copy ${label}`}
         className="absolute end-2 top-2"
         size="icon-sm"
-        type="button"
         variant="ghost-muted"
         onClick={() => void copy(text)}
       >

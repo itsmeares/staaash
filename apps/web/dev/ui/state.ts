@@ -240,6 +240,16 @@ const sampleKeys = (scenario: Scenario) =>
     ],
   ]);
 
+const sampleTwoStep = (scenario: Scenario) =>
+  new Map<string, number>(
+    scenario === "two-step"
+      ? [
+          ["owner", 10],
+          ["member", 1],
+        ]
+      : [],
+  );
+
 export function createState(scenario: Scenario = "owner") {
   const demo = scenario === "demo";
   const people = demo
@@ -345,14 +355,7 @@ export function createState(scenario: Scenario = "owner") {
     ),
     keys: sampleKeys(scenario),
     /** Who uses two-step sign-in, and how many recovery codes they have left. */
-    twoStep: new Map<string, number>(
-      scenario === "two-step"
-        ? [
-            ["owner", 10],
-            ["member", 1],
-          ]
-        : [],
-    ),
+    twoStep: sampleTwoStep(scenario),
     settings: {
       ...plain(defaultSettings()),
       requireTwoStep: scenario === "two-step",

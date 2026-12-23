@@ -35,10 +35,16 @@ type SignInResponse = {
   };
 };
 
+/** The settings of an account with nothing left to set up. */
+const readyPreferences = ({ twoStepDue, user }: SignInResponse) =>
+  !twoStepDue && user?.preferences?.onboardingCompletedAt
+    ? user.preferences
+    : null;
+
 /** After signing in: finish what is left to set up at "/", or slide into the drive. */
 function enterDrive(json: SignInResponse, next: string | undefined) {
-  const prefs = json.user?.preferences;
-  if (!prefs?.onboardingCompletedAt || json.twoStepDue) {
+  const prefs = readyPreferences(json);
+  if (!prefs) {
     // A page behind sign-in sends an unfinished account back to "/" with
     // its address kept, so setup can return there.
     window.location.assign(appPath(next ?? "/"));
@@ -52,11 +58,8 @@ function enterDrive(json: SignInResponse, next: string | undefined) {
 type Sso = { name: string; passwordLogin: boolean };
 
 /**
- * The drive's name, then two fields straight on the halftone. A wrong
- * password shakes the field once, says so under it and clears it. Two-step
- * sign-in swaps the fields for one that takes a code. With
- * single sign-on, its button sits under the fields, or alone when
- * passwords are off.
+ * The drive's name, then two fields straight on the halftone. With single
+ * sign-on, its button sits under the fields, or alone when passwords are off.
  */
 export function SignIn({
   instanceName = "Staaash",
@@ -73,6 +76,50 @@ export function SignIn({
   const [phase, setPhase] = useState<"intro" | "leaving" | "form">(
     isDemo || initialError ? "form" : "intro",
   );
+  useAdvanceOnInput(() => {
+    setPhase("leaving");
+    setTimeout(() => setPhase("form"), 360);
+  }, phase === "intro");
+
+  return (
+    <EntryShell showBrand={false}>
+      {phase !== "form" ? (
+        <SignInIntro
+          instanceName={instanceName}
+          leaving={phase === "leaving"}
+        />
+      ) : sso && !sso.passwordLogin ? (
+        <SsoOnly
+          error={initialError}
+          instanceName={instanceName}
+          next={next}
+          sso={sso}
+        />
+      ) : (
+        <PasswordSignIn
+          instanceName={instanceName}
+          next={next}
+          sso={sso}
+          ssoError={initialError}
+        />
+      )}
+    </EntryShell>
+  );
+}
+
+/**
+ * A wrong password shakes the field once, says so under it and clears it.
+ * Two-step sign-in swaps the fields for one that takes a code.
+ */
+function PasswordSignIn({
+  next,
+  ...form
+}: {
+  instanceName: string;
+  next: string | undefined;
+  sso: Sso | null;
+  ssoError?: string;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   // The right password, kept while the code is asked for.
@@ -80,15 +127,11 @@ export function SignIn({
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
-  useAdvanceOnInput(() => {
-    setPhase("leaving");
-    setTimeout(() => setPhase("form"), 360);
-  }, phase === "intro");
   useShake(passwordRef, error);
 
   useEffect(() => {
-    if (phase === "form") emailRef.current?.focus();
-  }, [phase]);
+    emailRef.current?.focus();
+  }, []);
 
   const refused = (json: SignInResponse, tried: Account) => {
     setPending(false);
@@ -127,52 +170,34 @@ export function SignIn({
     }
   }
 
-  return (
-    <EntryShell showBrand={false}>
-      {phase !== "form" ? (
-        <SignInIntro
-          instanceName={instanceName}
-          leaving={phase === "leaving"}
-        />
-      ) : sso && !sso.passwordLogin ? (
-        <SsoOnly
-          error={initialError}
-          instanceName={instanceName}
-          next={next}
-          sso={sso}
-        />
-      ) : account ? (
-        <CodeForm
-          error={error}
-          pending={pending}
-          onBack={() => {
-            setAccount(null);
-            setError(null);
-          }}
-          onCode={(code) => void submit(account, code)}
-          onSwitch={() => setError(null)}
-        />
-      ) : (
-        <SignInForm
-          emailRef={emailRef}
-          error={error}
-          instanceName={instanceName}
-          next={next}
-          passwordRef={passwordRef}
-          pending={pending}
-          sso={sso}
-          ssoError={initialError}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const data = new FormData(event.currentTarget);
-            void submit({
-              email: String(data.get("email")),
-              password: String(data.get("password")),
-            });
-          }}
-        />
-      )}
-    </EntryShell>
+  return account ? (
+    <CodeForm
+      error={error}
+      pending={pending}
+      onBack={() => {
+        setAccount(null);
+        setError(null);
+      }}
+      onCode={(code) => void submit(account, code)}
+      onSwitch={() => setError(null)}
+    />
+  ) : (
+    <SignInForm
+      {...form}
+      emailRef={emailRef}
+      error={error}
+      next={next}
+      passwordRef={passwordRef}
+      pending={pending}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void submit({
+          email: String(data.get("email")),
+          password: String(data.get("password")),
+        });
+      }}
+    />
   );
 }
 
