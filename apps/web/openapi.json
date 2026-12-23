@@ -1605,7 +1605,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Sign in with email and password.",
+        "summary": "Sign in with email and password. An account with two-step sign-in answers 401 `CODE_REQUIRED`; send the same request again with `code`, from their authenticator app or one of their recovery codes. A wrong one answers 401 `CODE_WRONG`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1617,6 +1617,9 @@
                     "type": "string"
                   },
                   "password": {
+                    "type": "string"
+                  },
+                  "code": {
                     "type": "string"
                   }
                 },
@@ -1646,10 +1649,15 @@
                       "required": [
                         "preferences"
                       ]
+                    },
+                    "twoStepDue": {
+                      "type": "boolean",
+                      "description": "The owner wants two-step sign-in, and this account sets it up before anything else works."
                     }
                   },
                   "required": [
-                    "user"
+                    "user",
+                    "twoStepDue"
                   ]
                 }
               }

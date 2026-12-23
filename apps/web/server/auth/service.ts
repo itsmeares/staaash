@@ -12,6 +12,13 @@ import {
 import { AuthError } from "@/server/auth/errors";
 import type { KnownBrowser } from "@/server/auth/known-browser";
 import {
+  checkSignInCode,
+  confirmTwoStep,
+  renewRecoveryCodes,
+  startTwoStep,
+  turnOffTwoStep,
+} from "@/server/auth/two-step";
+import {
   claimTry,
   clearSignInTries,
   clearTries,
@@ -29,6 +36,7 @@ import type {
   AdminCreateUserInput,
   AdminUpdateUserInput,
   AuthSession,
+  SessionRecord,
   AuthUser,
   BootstrapInput,
   CreatedUserResult,
@@ -161,6 +169,8 @@ const normalizeTemporaryPasswordInput = (
   };
 };
 
+const PASSWORD_FRESH_MS = 10 * 60_000;
+
 // Exported for its unit tests.
 // fallow-ignore-next-line unused-export
 export const createAuthService = ({
@@ -204,13 +214,62 @@ export const createAuthService = ({
 
   // A device stays signed in while it keeps syncing, and a key with no end
   // date while it is used. A browser or a dated key keeps its end.
-  const extendOnUse = async (session: AuthSession, seenAt: Date) => {
+  const extendOnUse = async (session: SessionRecord, seenAt: Date) => {
     if (session.key) {
       return session.key.noEnd ? addDays(seenAt, KEY_IDLE_DAYS) : undefined;
     }
     return session.deviceName
       ? addDays(seenAt, (await resolveSettings()).sessionMaxAgeDays)
       : undefined;
+  };
+
+  /**
+   * The owner's "everyone" switch counts for a browser where someone signed in
+   * with a password. A desktop app or a key was let in from such a browser, and
+   * keeps working meanwhile.
+   */
+  const owesTwoStep = async (session: SessionRecord) =>
+    passwordLogin &&
+    session.user.hasPassword &&
+    !session.user.twoStepOn &&
+    !session.viaOidc &&
+    !session.deviceName &&
+    !session.deviceSessionId &&
+    (await getSystemSettings()).requireTwoStep;
+
+  /** Two-step sign-in guards the password, so it is set up by the person who has it. */
+  const requireTwoStepUser = (session: AuthSession) => {
+    if (session.deviceName || session.key) throw new AuthError("ACCESS_DENIED");
+    if (!passwordLogin || !session.user.hasPassword) {
+      throw new AuthError("TWO_STEP_NO_PASSWORD");
+    }
+  };
+
+  /** Someone who typed the password a moment ago is not asked for it again. */
+  const justTypedPassword = (session: AuthSession) =>
+    !session.viaOidc &&
+    !session.deviceSessionId &&
+    now().getTime() - session.createdAt.getTime() < PASSWORD_FRESH_MS;
+
+  /** A counted password check for something only its owner may do. */
+  const confirmPassword = async (
+    userId: string,
+    password: string,
+    knownBrowser: KnownBrowser | null | undefined,
+  ) => {
+    const activeRepo = await resolveRepo();
+    const user = await activeRepo.findUserById(userId);
+    const stored = user ? await activeRepo.findUserByEmail(user.email) : null;
+    if (!stored?.passwordHash) throw new AuthError("CURRENT_PASSWORD_WRONG");
+    // Counted like sign-in. New sessions come without the password, from a
+    // desktop app or the provider, so a count per session would let one
+    // guess on without end.
+    const tryKey = signInTryKey(userId, knownBrowser);
+    await claimTry(tryKey, now());
+    if (!(await crypto.verifyPassword(password, stored.passwordHash))) {
+      throw new AuthError("CURRENT_PASSWORD_WRONG");
+    }
+    await clearTries(tryKey);
   };
 
   const provisionUserStorage = async (user: AuthUser) => {
@@ -338,7 +397,11 @@ export const createAuthService = ({
     });
 
     return {
-      session: { ...session, user: sessionUser(session.user) },
+      session: {
+        ...session,
+        twoStepDue: await owesTwoStep(session),
+        user: sessionUser(session.user),
+      },
       sessionToken: tokenPair.token,
       user: sessionUser(session.user),
     };
@@ -473,6 +536,9 @@ export const createAuthService = ({
         throw new AuthError("INVALID_CREDENTIALS");
       }
       await clearTries(tryKey);
+      if (user.twoStepOn) {
+        await checkSignInCode(user.id, parsed.code, knownBrowser, now());
+      }
 
       return createSessionForUser(user, metadata);
     },
@@ -520,6 +586,8 @@ export const createAuthService = ({
         deviceSessionId: session.deviceSessionId,
         key: session.key,
         lockedUntil: session.lockedUntil ?? null,
+        viaOidc: session.viaOidc,
+        twoStepDue: await owesTwoStep(session),
         createdAt: session.createdAt,
         updatedAt: session.updatedAt,
         user: sessionUser(session.user),
@@ -782,34 +850,77 @@ export const createAuthService = ({
       knownBrowser?: KnownBrowser | null,
     ) {
       requirePasswordLogin();
-      const activeRepo = await resolveRepo();
-      const user = await activeRepo.findUserById(userId);
-      const stored = user ? await activeRepo.findUserByEmail(user.email) : null;
-      if (!stored?.passwordHash) throw new AuthError("CURRENT_PASSWORD_WRONG");
-      // Counted like sign-in. New sessions come without the password, from a
-      // desktop app or the provider, so a count per session would let one
-      // guess on without end.
-      const tryKey = signInTryKey(userId, knownBrowser);
-      await claimTry(tryKey, now());
-      if (
-        !(await crypto.verifyPassword(
-          input.currentPassword,
-          stored.passwordHash,
-        ))
-      ) {
-        throw new AuthError("CURRENT_PASSWORD_WRONG");
-      }
-      await clearTries(tryKey);
+      await confirmPassword(userId, input.currentPassword, knownBrowser);
       const parsed = requiredPasswordChangeInputSchema.parse(input);
       if (parsed.password !== parsed.confirmPassword) {
         throw new AuthError("PASSWORD_CONFIRMATION_MISMATCH");
       }
-      await activeRepo.changeRequiredPassword({
+      await (
+        await resolveRepo()
+      ).changeRequiredPassword({
         userId,
         currentSessionId,
         passwordHash: await crypto.hashPassword(parsed.password),
         now: now(),
       });
+    },
+
+    /** A QR code for an authenticator app. Nothing changes until it is confirmed. */
+    async startTwoStep(
+      session: AuthSession,
+      password: string | undefined,
+      knownBrowser: KnownBrowser | null,
+    ) {
+      requireTwoStepUser(session);
+      if (password) {
+        await confirmPassword(session.user.id, password, knownBrowser);
+      } else if (!justTypedPassword(session)) {
+        throw new AuthError("PASSWORD_NEEDED");
+      }
+      const { instanceName } = await (await resolveRepo()).getSetupState();
+      return startTwoStep(
+        session.user,
+        instanceName?.trim() || "Staaash",
+        now(),
+      );
+    },
+
+    async confirmTwoStep(session: AuthSession, setup: string, code: string) {
+      requireTwoStepUser(session);
+      return confirmTwoStep(session.user.id, setup, code, now());
+    },
+
+    async renewRecoveryCodes(
+      session: AuthSession,
+      password: string,
+      knownBrowser: KnownBrowser | null,
+    ) {
+      requireTwoStepUser(session);
+      await confirmPassword(session.user.id, password, knownBrowser);
+      return renewRecoveryCodes(session.user.id);
+    },
+
+    async turnOffOwnTwoStep(
+      session: AuthSession,
+      password: string,
+      knownBrowser: KnownBrowser | null,
+    ) {
+      requireTwoStepUser(session);
+      if ((await getSystemSettings()).requireTwoStep) {
+        throw new AuthError("TWO_STEP_REQUIRED");
+      }
+      await confirmPassword(session.user.id, password, knownBrowser);
+      await turnOffTwoStep(session.user.id);
+    },
+
+    /** For someone who lost both their phone and their recovery codes. */
+    async turnOffUserTwoStep(actorUserId: string, targetUserId: string) {
+      await requireOwner(actorUserId);
+      // Your own goes through Settings, which asks for the password.
+      if (actorUserId === targetUserId) throw new AuthError("ACCESS_DENIED");
+      const user = await requireUser(actorUserId, targetUserId);
+      await turnOffTwoStep(user.id);
+      await clearSignInTries(user.id);
     },
 
     /**
@@ -848,7 +959,7 @@ export const createAuthService = ({
           (await activeRepo.updateUser({ userId: user.id, isAdmin })) ?? user;
       }
 
-      return createSessionForUser(user, metadata);
+      return createSessionForUser(user, { ...metadata, viaOidc: true });
     },
 
     /** Links the signed-in account to the identity it just proved. */

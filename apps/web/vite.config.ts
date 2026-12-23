@@ -65,7 +65,11 @@ export default defineConfig(async ({ command, mode }) => {
     build: { outDir: "dist/client" },
     // The server bundles everything but pg, which loads at runtime with require.
     pack: {
-      entry: ["server/main.ts", "server/prepare-database.ts"],
+      entry: [
+        "server/main.ts",
+        "server/prepare-database.ts",
+        "server/two-step-off.ts",
+      ],
       noExternal: (id) => !/^pg(\/|$)/.test(id),
       outDir: "dist/server",
       format: "esm",

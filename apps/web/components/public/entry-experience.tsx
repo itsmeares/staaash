@@ -10,6 +10,7 @@ import { startPath } from "@/lib/start-page";
 import { applyTheme, type Theme } from "@/lib/theme";
 import { cn } from "@staaash/ui/utils";
 
+import { CodeForm } from "./code-form";
 import { EntryShell } from "./entry-shell";
 import styles from "./entry-experience.module.css";
 import { useAdvanceOnInput } from "./use-advance-on-input";
@@ -19,8 +20,12 @@ import { useShake } from "./use-shake";
 const fill = isDemo ? demoAccount : { email: "", password: "" };
 const submitLabel = isDemo ? "Enter demo" : "Sign in";
 
+type Account = { email: string; password: string };
+
 type SignInResponse = {
   error?: string;
+  code?: string;
+  twoStepDue?: boolean;
   user?: {
     preferences?: {
       theme?: Theme;
@@ -30,10 +35,10 @@ type SignInResponse = {
   };
 };
 
-/** After signing in: finish setup at "/", or slide into the drive. */
+/** After signing in: finish what is left to set up at "/", or slide into the drive. */
 function enterDrive(json: SignInResponse, next: string | undefined) {
   const prefs = json.user?.preferences;
-  if (!prefs?.onboardingCompletedAt) {
+  if (!prefs?.onboardingCompletedAt || json.twoStepDue) {
     // A page behind sign-in sends an unfinished account back to "/" with
     // its address kept, so setup can return there.
     window.location.assign(appPath(next ?? "/"));
@@ -48,7 +53,8 @@ type Sso = { name: string; passwordLogin: boolean };
 
 /**
  * The drive's name, then two fields straight on the halftone. A wrong
- * password shakes the field once, says so under it and clears it. With
+ * password shakes the field once, says so under it and clears it. Two-step
+ * sign-in swaps the fields for one that takes a code. With
  * single sign-on, its button sits under the fields, or alone when
  * passwords are off.
  */
@@ -69,6 +75,8 @@ export function SignIn({
   );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // The right password, kept while the code is asked for.
+  const [account, setAccount] = useState<Account | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -82,8 +90,20 @@ export function SignIn({
     if (phase === "form") emailRef.current?.focus();
   }, [phase]);
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const refused = (json: SignInResponse, tried: Account) => {
+    setPending(false);
+    if (json.code === "CODE_REQUIRED") {
+      setAccount(tried);
+      return;
+    }
+    // Anything but the code, such as a password changed meanwhile, starts over.
+    if (json.code !== "CODE_WRONG" && json.code !== "TOO_MANY_TRIES") {
+      setAccount(null);
+    }
+    setError(json.error ?? "Something went wrong. Try again.");
+  };
+
+  async function submit(tried: Account, code?: string) {
     setPending(true);
     setError(null);
     try {
@@ -93,14 +113,11 @@ export function SignIn({
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify(
-          Object.fromEntries(new FormData(event.currentTarget)),
-        ),
+        body: JSON.stringify({ ...tried, code }),
       });
       const json = (await response.json()) as SignInResponse;
       if (!response.ok) {
-        setError(json.error ?? "Something went wrong. Try again.");
-        setPending(false);
+        refused(json, tried);
         return;
       }
       enterDrive(json, next);
@@ -124,6 +141,17 @@ export function SignIn({
           next={next}
           sso={sso}
         />
+      ) : account ? (
+        <CodeForm
+          error={error}
+          pending={pending}
+          onBack={() => {
+            setAccount(null);
+            setError(null);
+          }}
+          onCode={(code) => void submit(account, code)}
+          onSwitch={() => setError(null)}
+        />
       ) : (
         <SignInForm
           emailRef={emailRef}
@@ -134,7 +162,14 @@ export function SignIn({
           pending={pending}
           sso={sso}
           ssoError={initialError}
-          onSubmit={handleSubmit}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            void submit({
+              email: String(data.get("email")),
+              password: String(data.get("password")),
+            });
+          }}
         />
       )}
     </EntryShell>

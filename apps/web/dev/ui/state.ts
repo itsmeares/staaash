@@ -45,6 +45,7 @@ export const scenarios = {
   recovered: "Member with a copy Staaash kept",
   demo: "The public demo drive",
   "locked-sign-in": "Owner with no password, for Locked's Forgot PIN",
+  "two-step": "Two-step sign-in for everyone: the admin still has to set it up",
   removal: "A turned-off admin and a member whose delete stopped",
 } as const;
 export type Scenario = keyof typeof scenarios;
@@ -287,9 +288,13 @@ export function createState(scenario: Scenario = "owner") {
   const firstRun = firstRunByScenario[scenario] ?? null;
   const state = {
     scenario,
-    userId: ["signed-out", "setup", "setup-no-backup", "demo"].includes(
-      scenario,
-    )
+    userId: [
+      "signed-out",
+      "setup",
+      "setup-no-backup",
+      "demo",
+      "two-step",
+    ].includes(scenario)
       ? (null as string | null)
       : ["member", "onboarding", "password", "invited", "recovered"].includes(
             scenario,
@@ -339,8 +344,18 @@ export function createState(scenario: Scenario = "owner") {
       scenario === "removal" ? ["admin", "member"] : [],
     ),
     keys: sampleKeys(scenario),
+    /** Who uses two-step sign-in, and how many recovery codes they have left. */
+    twoStep: new Map<string, number>(
+      scenario === "two-step"
+        ? [
+            ["owner", 10],
+            ["member", 1],
+          ]
+        : [],
+    ),
     settings: {
       ...plain(defaultSettings()),
+      requireTwoStep: scenario === "two-step",
       id: "singleton",
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -854,9 +869,13 @@ export const signedInUser = (state: State) => {
 };
 export const currentFirstRun = (state: State) =>
   state.userId ? (state.firstRuns.get(state.userId) ?? null) : null;
+export const twoStepDue = (state: State) =>
+  state.settings.requireTwoStep &&
+  state.userId !== null &&
+  !state.twoStep.has(state.userId);
 export const requireUser = (state: State) => {
   const user = signedInUser(state);
-  if (currentFirstRun(state))
+  if (currentFirstRun(state) || twoStepDue(state))
     throw new PreviewError(401, "Sign in to the sample drive.");
   return user;
 };

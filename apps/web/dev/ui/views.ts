@@ -451,6 +451,11 @@ export function settingsView(state: State) {
             ? "Admin"
             : "Member",
       canChangePassword: true,
+      twoStep: {
+        on: state.twoStep.has(user.id),
+        recoveryCodesLeft: state.twoStep.get(user.id) ?? 0,
+        required: state.settings.requireTwoStep,
+      },
       sso: null,
     },
   } satisfies InferResponseType<typeof api.api.views.settings.$get, 200>;

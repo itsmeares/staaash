@@ -156,6 +156,7 @@ export function AdminUserPage({ userId }: { userId: string }) {
           >
             <SignInRows
               canClearLockedPin={user.canClearLockedPin}
+              canTurnOffTwoStep={user.canTurnOffTwoStep}
               oidcLinked={user.oidcLinked}
               signInUrl={signInUrl}
               sso={sso}

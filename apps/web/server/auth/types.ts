@@ -31,6 +31,9 @@ export type AuthUser = {
   /** False for an account that only signs in through the OIDC provider. */
   hasPassword: boolean;
   oidcLinked: boolean;
+  /** Signing in with the password also takes a code from an app. */
+  twoStepOn: boolean;
+  recoveryCodesLeft: number;
   /** Turned off by the owner: no sign-in, no session, no share link. */
   disabledAt: Date | null;
   /** The owner confirmed Delete; the worker is removing the account. */
@@ -66,7 +69,8 @@ export type SessionKey = {
   noEnd: boolean;
 };
 
-export type AuthSession = {
+/** A session as the database keeps it. */
+export type SessionRecord = {
   id: string;
   expiresAt: Date;
   userAgent: string | null;
@@ -80,12 +84,19 @@ export type AuthSession = {
   key: SessionKey | null;
   /** Until when this browser may open Locked. */
   lockedUntil?: Date | null;
+  /** Signed in through the OIDC provider, which does its own second step. */
+  viaOidc: boolean;
   createdAt: Date;
   updatedAt: Date;
   user: AuthUser;
 };
 
-export type StoredAuthSession = AuthSession & {
+export type AuthSession = SessionRecord & {
+  /** The owner wants two-step sign-in, and this account has not set it up. */
+  twoStepDue: boolean;
+};
+
+export type StoredAuthSession = SessionRecord & {
   tokenHash: string;
   revokedAt: Date | null;
 };
@@ -95,6 +106,7 @@ export type SessionMetadata = {
   ipAddress?: string | null;
   deviceName?: string | null;
   deviceSessionId?: string | null;
+  viaOidc?: boolean;
 };
 
 export type SetupState = {
@@ -112,6 +124,7 @@ export type BootstrapInput = {
 export type SignInInput = {
   email: string;
   password: string;
+  code?: string;
 };
 
 export type AdminCreateUserInput = {

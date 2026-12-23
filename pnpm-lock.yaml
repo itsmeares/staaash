@@ -427,6 +427,9 @@ importers:
       hono:
         specifier: 5.0.5
         version: 5.0.5
+      lean-qr:
+        specifier: 2.7.4
+        version: 2.7.4
       lucide-react:
         specifier: ^1.90.0
         version: 1.91.0(@types/react@19.3.4)(react@19.3.1)
@@ -4290,6 +4293,10 @@ packages:
 
   lazy-val@1.0.5:
     resolution: {integrity: sha512-0/BnGCCfyUMkBpeDgWihanIAF9JmZhHBgUhEqzvf+adhNGLoP6TaiI5oF8oyb3I45P+PcnrqihSf01M0l0G5+Q==}
+
+  lean-qr@2.7.4:
+    resolution: {integrity: sha512-tlMPFfqhAAZN7+j/djRSvl/2+AYT2+7RRuyq8bvcbV8gMiENiscquQ9WTfCSyeEdxsVaEB+tU7e9nFZC63BFnQ==}
+    hasBin: true
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -9645,6 +9652,8 @@ snapshots:
   kysely@0.29.10: {}
 
   lazy-val@1.0.5: {}
+
+  lean-qr@2.7.4: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true

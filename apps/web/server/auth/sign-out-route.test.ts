@@ -22,6 +22,8 @@ const session: AuthSession = {
   deviceName: "Desktop",
   deviceSessionId: "device-session-id",
   key: null,
+  viaOidc: false,
+  twoStepDue: false,
   createdAt,
   updatedAt: createdAt,
   user: {
@@ -37,6 +39,8 @@ const session: AuthSession = {
     temporaryPasswordIssuedAt: null,
     temporaryPasswordIssuedByUserId: null,
     storageLimitBytes: 123n,
+    twoStepOn: false,
+    recoveryCodesLeft: 0,
     hasPassword: true,
     oidcLinked: false,
     disabledAt: null,

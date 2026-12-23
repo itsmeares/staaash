@@ -57,6 +57,7 @@ export const settingsSchema = z
     // Lives on Instance, not SystemSettings; saveSystemSettings writes both.
     instanceName: instanceNameSchema,
     sessionMaxAgeDays: integerSetting(),
+    requireTwoStep: checkboxSetting,
     maxUploadBytes: byteSetting,
     uploadTimeoutMinutes: integerSetting(),
     uploadStagingRetentionHours: integerSetting(),
@@ -165,6 +166,7 @@ export function toSettingsValues(
 /** What Reset to defaults puts back: the column defaults. */
 export const SETTINGS_DEFAULTS: Omit<SettingsValues, "instanceName"> = {
   sessionMaxAgeDays: "30",
+  requireTwoStep: "",
   maxUploadBytes: "10737418240",
   uploadTimeoutMinutes: "60",
   uploadStagingRetentionHours: "2",

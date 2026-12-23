@@ -23,6 +23,7 @@ import { DeviceList } from "@/components/device-list";
 import { KeyList } from "@/components/key-list";
 import type { KeyView } from "@/server/auth/keys";
 import { NewKeyButton } from "./new-key";
+import { type TwoStep, TwoStepRow } from "./two-step-row";
 import { formText, lockedQuery } from "../locked/locked-client";
 import { NewPinFields, PinField } from "../locked/pin-fields";
 import type { Device } from "@/lib/user-agent";
@@ -110,6 +111,8 @@ type Profile = {
   avatarUrl: string | null;
   role: string;
   canChangePassword: boolean;
+  /** Null for an account without a password. */
+  twoStep: TwoStep | null;
   sso: { name: string; linked: boolean; canDisconnect: boolean } | null;
 };
 
@@ -487,6 +490,7 @@ function ProfileSettings({ profile }: { profile: Profile }) {
           </CollapsiblePanel>
         </Collapsible>
       ) : null}
+      {profile.twoStep ? <TwoStepRow twoStep={profile.twoStep} /> : null}
       {profile.sso ? <SsoRow sso={profile.sso} /> : null}
       <SettingsRow label="Role">
         <Badge variant="neutral">{profile.role}</Badge>

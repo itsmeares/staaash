@@ -54,6 +54,7 @@ export const signInInputSchema = z.object({
     .email("Enter an email like name@example.com.")
     .transform(normalizeEmail),
   password: z.string().min(1).max(128),
+  code: z.string().max(40).optional(),
 });
 
 export const adminCreateUserInputSchema = z.object({

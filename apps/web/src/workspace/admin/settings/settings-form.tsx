@@ -165,7 +165,7 @@ const SECTIONS: Record<string, SettingsField[]> = {
   ],
   versions: ["fileVersionRetentionDays"],
   trash: ["trashRetentionDays"],
-  sessions: ["sessionMaxAgeDays"],
+  sessions: ["sessionMaxAgeDays", "requireTwoStep"],
   downloads: ["zipArchiveRetentionDays"],
   search: ["ocrMode", "ocrLanguages"],
   updates: ["updateCheckEnabled", "updateChannel", "updateCheckRepository"],
@@ -467,6 +467,12 @@ export function SettingsForm({
             "Stay signed in for",
             "Then people sign in again",
             unit("sessionMaxAgeDays", fixed("days")),
+          )}
+          {row(
+            "requireTwoStep",
+            "Two-step sign-in for everyone",
+            "People without it, you too, set it up before they go on. Desktop apps and single sign-on are left alone.",
+            toggle("requireTwoStep"),
           )}
         </SettingsCard>
       ),

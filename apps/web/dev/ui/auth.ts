@@ -1,5 +1,5 @@
 import { ownerOnboardingSettingsSchema } from "../../server/admin/settings-schema";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { PreviewEnv, State } from "./state";
 import { GB } from "./backup-samples";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import {
   requireUser,
   signedInUser,
   currentFirstRun,
+  twoStepDue,
   timestamp,
 } from "./state";
 import { checkPassword } from "./mutations";
@@ -73,6 +74,58 @@ const restoreView = (state: State) => {
   };
 };
 
+/** Any code opens the sample drive but this one, to see a wrong one. */
+const checkCode = (code: unknown) => {
+  if (String(code).replaceAll(" ", "") === "000000")
+    throw new PreviewError(
+      401,
+      "That code is not right, or it was used already.",
+      "CODE_WRONG",
+    );
+};
+
+const sampleRecoveryCodes = Array.from(
+  { length: 10 },
+  (_, index) => `samp${index}-c0de${index}`,
+);
+
+function mountTwoStep(app: Hono<PreviewEnv>) {
+  const confirmPassword = async (c: Context<PreviewEnv>) => {
+    const { password } = await jsonBody(c.req.raw);
+    const user = signedInUser(c.var.state);
+    checkPassword(password, c.var.state.passwords.get(user.id));
+    return user.id;
+  };
+  app.post("/api/user/two-step/start", async (c) => {
+    const state = c.var.state;
+    const { password } = await jsonBody(c.req.raw);
+    if (password)
+      checkPassword(password, state.passwords.get(signedInUser(state).id));
+    else if (!twoStepDue(state))
+      throw new PreviewError(403, "Enter your password.", "PASSWORD_NEEDED");
+    const key = "SAMPLEKEYTHATOPENSNOTHINGXXXXXXX";
+    const name = encodeURIComponent(state.instanceName);
+    return c.json({
+      setup: "sample",
+      key,
+      url: `otpauth://totp/${name}:${signedInUser(state).email}?secret=${key}&issuer=${name}`,
+    });
+  });
+  app.post("/api/user/two-step/confirm", async (c) => {
+    checkCode((await jsonBody(c.req.raw)).code);
+    c.var.state.twoStep.set(signedInUser(c.var.state).id, 10);
+    return c.json({ recoveryCodes: sampleRecoveryCodes });
+  });
+  app.post("/api/user/two-step/recovery-codes", async (c) => {
+    c.var.state.twoStep.set(await confirmPassword(c), 10);
+    return c.json({ recoveryCodes: sampleRecoveryCodes });
+  });
+  app.post("/api/user/two-step/off", async (c) => {
+    c.var.state.twoStep.delete(await confirmPassword(c));
+    return c.json({ ok: true as const });
+  });
+}
+
 export function mountAuth(app: Hono<PreviewEnv>) {
   app.get("/api/views/entry", (c) => {
     const state = c.var.state;
@@ -83,6 +136,7 @@ export function mountAuth(app: Hono<PreviewEnv>) {
             state: "signed-in",
             instanceName: state.instanceName,
             firstRun: currentFirstRun(state),
+            twoStepDue: twoStepDue(state),
             startPage: user.prefs.startPage,
             displayName: user.displayName,
             previews: {
@@ -130,8 +184,14 @@ export function mountAuth(app: Hono<PreviewEnv>) {
         "Use a sample account from the preview controls page.",
       );
     checkPassword(body.password, c.var.state.passwords.get(user.id));
+    if (c.var.state.twoStep.has(user.id)) {
+      if (!body.code)
+        throw new PreviewError(401, "Enter the code.", "CODE_REQUIRED");
+      checkCode(body.code);
+    }
     c.var.state.userId = user.id;
     return c.json({
+      twoStepDue: twoStepDue(c.var.state),
       user: {
         preferences: { ...user.prefs, onboardingCompletedAt: timestamp },
       },
@@ -199,6 +259,7 @@ export function mountAuth(app: Hono<PreviewEnv>) {
     return c.json({ ok: true });
   });
   app.get("/auth/device-callback", (c) => c.redirect("/", 303));
+  mountTwoStep(app);
   app.use("/api/*", async (c, next) => {
     requireUser(c.var.state);
     await next();

@@ -10,6 +10,7 @@ import { SignIn } from "@/components/public/entry-experience";
 import { FirstRun } from "@/components/public/first-run";
 import { RestorePicker } from "@/components/public/restore-picker";
 import { RestoreScreen } from "@/components/public/restore-progress";
+import { TwoStepRequired } from "@/components/public/two-step-required";
 import { getSafeLocalPath } from "@/lib/local-path";
 import { entryQuery } from "@/src/queries";
 
@@ -33,6 +34,9 @@ function EntryPage() {
   }, [data.state]);
 
   if (data.state === "signed-in") {
+    if (data.twoStepDue) {
+      return <TwoStepRequired instanceName={data.instanceName} next={next} />;
+    }
     return (
       <FirstRun
         displayName={data.displayName}
@@ -81,7 +85,7 @@ export const Route = createFileRoute("/")({
       ...entryQuery,
       staleTime: 0,
     });
-    if (entry.state === "signed-in" && !entry.firstRun) {
+    if (entry.state === "signed-in" && !entry.firstRun && !entry.twoStepDue) {
       const href = deps.next ?? startPath(entry.startPage);
       // A document load skips the router, so it needs the base path itself.
       throw href.startsWith("/api/")

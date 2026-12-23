@@ -892,7 +892,8 @@ CREATE TABLE public."Session" (
     "keyFolderId" text,
     "keyNoEnd" boolean DEFAULT false NOT NULL,
     "lockedUntil" timestamp(3) with time zone,
-    "lockedResetUntil" timestamp(3) with time zone
+    "lockedResetUntil" timestamp(3) with time zone,
+    "viaOidc" boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public."ShareLink" (
@@ -1068,6 +1069,7 @@ CREATE TABLE public."SystemSettings" (
     "backupWeekdays" integer[] DEFAULT '{0,1,2,3,4,5,6}'::integer[] NOT NULL,
     "backupRunTime" text DEFAULT '03:00'::text NOT NULL,
     "backupKeep" integer DEFAULT 7 NOT NULL,
+    "requireTwoStep" boolean DEFAULT false NOT NULL,
     CONSTRAINT "SystemSettings_resumable_byte_limits_check" CHECK ((("resumableMaxReservedBytesPerUser" >= "maxUploadBytes") AND ("resumableMaxReservedBytesInstance" >= "resumableMaxReservedBytesPerUser")))
 );
 
@@ -1158,6 +1160,9 @@ CREATE TABLE public."User" (
     "disabledAt" timestamp(3) with time zone,
     "deletingAt" timestamp(3) with time zone,
     "deleteStopJson" jsonb,
+    "twoStepSecret" text,
+    "twoStepLastSlot" integer,
+    "recoveryCodeHashes" text[] DEFAULT ARRAY[]::text[] NOT NULL,
     CONSTRAINT "User_committedStorageBytes_nonnegative" CHECK (("committedStorageBytes" >= 0))
 );
 

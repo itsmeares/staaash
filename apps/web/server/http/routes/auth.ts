@@ -87,18 +87,27 @@ const setup = createRoute({
   },
 });
 
-const SignInBody = z.object({ email: z.string(), password: z.string() });
+const SignInBody = z.object({
+  email: z.string(),
+  password: z.string(),
+  code: z.string().optional(),
+});
 
 const signIn = createRoute({
   method: "post",
   path: "/api/auth/sign-in",
   tags: ["Auth"],
-  summary: "Sign in with email and password.",
+  summary:
+    "Sign in with email and password. An account with two-step sign-in answers 401 `CODE_REQUIRED`; send the same request again with `code`, from their authenticator app or one of their recovery codes. A wrong one answers 401 `CODE_WRONG`.",
   request: { body: jsonBody(SignInBody) },
   responses: {
     200: json(
       z.object({
         user: z.object({ preferences: PreferencesSchema.nullable() }),
+        twoStepDue: z.boolean().openapi({
+          description:
+            "The owner wants two-step sign-in, and this account sets it up before anything else works.",
+        }),
       }),
       "Signed in. The session cookie is set.",
     ),
@@ -262,6 +271,13 @@ const deviceWebSession = createRoute({
   },
 });
 
+const TwoStepPasswordBody = z.object({ password: z.string().min(1).max(128) });
+const TwoStepStartBody = TwoStepPasswordBody.partial();
+const TwoStepConfirmBody = z.object({
+  setup: z.string().max(400),
+  code: z.string().max(40),
+});
+
 const DeviceApproveBody = z.object({
   redirectUri: z.string(),
   codeChallenge: z.string().regex(/^[\w-]{43}$/, "Invalid code challenge."),
@@ -393,7 +409,13 @@ export const authRoutes = router()
     );
     setSignedInCookies(c, result);
     await rememberBrowser(c, result.user.id);
-    return c.json({ user: { preferences: result.user.preferences } }, 200);
+    return c.json(
+      {
+        user: { preferences: result.user.preferences },
+        twoStepDue: result.session.twoStepDue,
+      },
+      200,
+    );
   })
   .openapi(signOut, async (c) => {
     await authService.revokeSession(sessionToken(c));
@@ -491,6 +513,59 @@ export const authRoutes = router()
         throw new AuthError("ACCESS_DENIED");
       }
       await saveOwnerOnboardingSettings(c.req.valid("json"));
+      return c.json({ ok: true as const });
+    },
+  )
+  // Two-step sign-in. Any session: someone who still has to set it up can do
+  // nothing else yet.
+  .post(
+    "/api/user/two-step/start",
+    validator("json", (value) => TwoStepStartBody.parse(value)),
+    async (c) =>
+      c.json(
+        await authService.startTwoStep(
+          await anySession(sessionToken(c)),
+          c.req.valid("json").password,
+          await knownBrowser(c),
+        ),
+      ),
+  )
+  .post(
+    "/api/user/two-step/confirm",
+    validator("json", (value) => TwoStepConfirmBody.parse(value)),
+    async (c) => {
+      const { setup, code } = c.req.valid("json");
+      const recoveryCodes = await authService.confirmTwoStep(
+        await anySession(sessionToken(c)),
+        setup,
+        code,
+      );
+      return c.json({ recoveryCodes });
+    },
+  )
+  .post(
+    "/api/user/two-step/recovery-codes",
+    requireUser,
+    validator("json", (value) => TwoStepPasswordBody.parse(value)),
+    async (c) => {
+      const recoveryCodes = await authService.renewRecoveryCodes(
+        c.var.session,
+        c.req.valid("json").password,
+        await knownBrowser(c),
+      );
+      return c.json({ recoveryCodes });
+    },
+  )
+  .post(
+    "/api/user/two-step/off",
+    requireUser,
+    validator("json", (value) => TwoStepPasswordBody.parse(value)),
+    async (c) => {
+      await authService.turnOffOwnTwoStep(
+        c.var.session,
+        c.req.valid("json").password,
+        await knownBrowser(c),
+      );
       return c.json({ ok: true as const });
     },
   )

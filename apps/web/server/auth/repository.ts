@@ -20,7 +20,7 @@ import { storageSqlState } from "@staaash/db/storage-transactions";
 
 import { AuthError } from "@/server/auth/errors";
 import type {
-  AuthSession,
+  SessionRecord,
   AuthUser,
   OidcIdentity,
   SessionMetadata,
@@ -117,9 +117,9 @@ export type AuthRepository = {
   changeRequiredPassword(
     params: ChangeRequiredPasswordParams,
   ): Promise<AuthUser | null>;
-  createSession(params: CreateSessionParams): Promise<AuthSession>;
+  createSession(params: CreateSessionParams): Promise<SessionRecord>;
   findSessionByTokenHash(tokenHash: string): Promise<StoredAuthSession | null>;
-  listUserSessions(userId: string): Promise<AuthSession[]>;
+  listUserSessions(userId: string): Promise<SessionRecord[]>;
   revokeSessionById(id: string, revokedAt: Date): Promise<void>;
   revokeUserSessions(userId: string, revokedAt: Date): Promise<void>;
   touchSessionLastSeen(
@@ -256,6 +256,8 @@ const toAuthUser = (
   storageLimitBytes: user.storageLimitBytes,
   hasPassword: user.passwordHash !== null,
   oidcLinked: user.oidcSubject !== null,
+  twoStepOn: user.twoStepSecret !== null,
+  recoveryCodesLeft: user.recoveryCodeHashes.length,
   disabledAt: user.disabledAt,
   deletingAt: user.deletingAt,
   deleteStop: readAccountDeleteStop(user.deleteStopJson),
@@ -271,7 +273,7 @@ const readUser = (user: UserWithPreferences) =>
     user.preferencesOf ? toPreferences(user as unknown as PreferenceRow) : null,
   );
 
-const toAuthSession = (session: SessionRow, user: AuthUser): AuthSession => ({
+const toAuthSession = (session: SessionRow, user: AuthUser): SessionRecord => ({
   id: session.id,
   expiresAt: session.expiresAt,
   userAgent: session.userAgent,
@@ -289,6 +291,7 @@ const toAuthSession = (session: SessionRow, user: AuthUser): AuthSession => ({
       }
     : null,
   lockedUntil: session.lockedUntil,
+  viaOidc: session.viaOidc,
   createdAt: session.createdAt,
   updatedAt: session.updatedAt,
   user,
