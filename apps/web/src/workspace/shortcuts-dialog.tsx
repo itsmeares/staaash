@@ -48,6 +48,19 @@ const SHORTCUT_GROUPS: Array<{ label: string; rows: ShortcutRow[] }> = [
       { action: "Move to trash", keys: ["⌫"] },
     ],
   },
+  {
+    label: "Videos and music",
+    rows: [
+      { action: "Play or pause", keys: ["Space"] },
+      { action: "Skip 5 seconds", keys: ["←", "→"] },
+      { action: "Next or previous file", keys: ["⇧", "←", "→"] },
+      { action: "Volume", keys: ["↑", "↓"] },
+      { action: "Slower or faster", keys: ["<", ">"] },
+      { action: "Mute", keys: ["M"] },
+      { action: "Full screen, for videos", keys: ["F"] },
+      { action: "Mini player, for music", keys: ["I"] },
+    ],
+  },
 ];
 
 const isTyping = (target: EventTarget | null) =>

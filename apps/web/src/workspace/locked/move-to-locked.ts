@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { confirmAction } from "@/components/confirm-dialog";
+import { stopLockedSong } from "@/components/file-list/now-playing";
 import type { BatchMoveItem } from "@/server/files/types";
 import { dropDraft } from "@/src/text-drafts";
 import { toastManager } from "@staaash/ui/components/toast";
@@ -57,6 +58,8 @@ export async function moveToLocked(
     confirmLabel: "Move to Locked",
   });
   if (!ok) return;
+  // Before the move, which can finish on the server and still fail here.
+  stopLockedSong(items);
   try {
     const moved = reportMoved(items, await submitMove(items, state.rootId));
     dropDrafts(moved);

@@ -74,6 +74,7 @@ describe("public share browser content policy", () => {
   it("keeps only the documented exact allowlist inline", () => {
     const safeInlineMimeTypes = [
       "application/pdf",
+      "audio/aac",
       "audio/flac",
       "audio/mp4",
       "audio/mpeg",
@@ -100,6 +101,17 @@ describe("public share browser content policy", () => {
         "sandbox; default-src 'none'; form-action 'none'; base-uri 'none'",
       );
     }
+  });
+
+  it.each([
+    ["audio/x-m4a", "audio/mp4"],
+    ["audio/x-wav", "audio/wav"],
+    ["audio/vnd.wave", "audio/wav"],
+    ["audio/x-flac", "audio/flac"],
+  ])("plays a song uploaded as %s", (mimeType, served) => {
+    const headers = applyPolicy(mimeType, "song").headers;
+    expect(headers.get("content-disposition")).toMatch(/^inline;/u);
+    expect(headers.get("content-type")).toBe(served);
   });
 
   it("shows RAW, HEIC and TIFF photos only through their saved JPEG", () => {

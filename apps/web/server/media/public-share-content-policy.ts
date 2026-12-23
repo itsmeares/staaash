@@ -16,6 +16,7 @@ export const PUBLIC_SHARE_CONTENT_SECURITY_POLICY =
 // sandbox permissions are granted to any public shared content response.
 const PUBLIC_SHARE_SAFE_INLINE_MIME_TYPES = [
   "application/pdf",
+  "audio/aac",
   "audio/flac",
   "audio/mp4",
   "audio/mpeg",
@@ -38,13 +39,22 @@ const safeInlineMimeTypes = new Set<string>(
   PUBLIC_SHARE_SAFE_INLINE_MIME_TYPES,
 );
 
+/** Browsers send these other names when someone uploads a song. */
+const AUDIO_MIME_ALIASES = new Map([
+  ["audio/vnd.wave", "audio/wav"],
+  ["audio/x-flac", "audio/flac"],
+  ["audio/x-m4a", "audio/mp4"],
+  ["audio/x-wav", "audio/wav"],
+]);
+
 const normalizePublicShareMimeType = (mimeType: string): string | null => {
   if (!mimeType || /[\r\n]/u.test(mimeType)) return null;
 
   const match = MIME_TYPE_PATTERN.exec(mimeType.trim());
   if (!match?.[1] || !match[2]) return null;
 
-  return `${match[1].toLowerCase()}/${match[2].toLowerCase()}`;
+  const type = `${match[1]}/${match[2]}`.toLowerCase();
+  return AUDIO_MIME_ALIASES.get(type) ?? type;
 };
 
 export const getPublicShareSafeInlineMimeType = (

@@ -437,7 +437,7 @@ describe("folder public link behavior", () => {
       }),
     );
 
-    expect(markup).toMatch(/<video[^>]* controls=""[^>]* playsInline=""/);
+    expect(markup).toMatch(/<video[^>]* playsInline=""/);
     expect(markup).toContain('src="/s/token/content?v=0"');
     expect(markup).toContain("Downloads are off");
   });
@@ -497,7 +497,7 @@ describe("folder public link behavior", () => {
   it.each([
     ["application/pdf", "document.pdf", "pdf", "<embed"],
     ["text/plain", "notes.txt", "text", "Loading…"],
-    ["audio/mpeg", "track.mp3", "audio", "<audio"],
+    ["audio/mpeg", "track.mp3", "audio", 'aria-label="Audio player"'],
   ] as const)(
     "preserves native public rendering for %s",
     async (mimeType, name, viewerKind, expectedMarkup) => {

@@ -300,11 +300,16 @@ function ShareFilePage({
       ) : file.viewerKind === "audio" && safeNativeInline ? (
         <div
           className={cn(
-            "grid place-items-center overflow-y-auto bg-muted p-4",
+            "grid place-items-center overflow-y-auto bg-black p-4 contain-paint",
             frame,
           )}
         >
-          <AudioPlayer key={contentHref} name={file.name} src={contentHref} />
+          <AudioPlayer
+            downloadHref={share.downloadDisabled ? null : downloadHref}
+            key={contentHref}
+            name={file.name}
+            src={contentHref}
+          />
         </div>
       ) : file.viewerKind === "pdf" && safeNativeInline ? (
         <embed
@@ -358,8 +363,8 @@ function ShareFilePage({
           ) : (
             <div className="absolute inset-0 flex items-center justify-center">
               <PlayableVideo
-                className="block size-full object-contain"
                 downloadHref={share.downloadDisabled ? null : downloadHref}
+                fill
                 key={contentHref}
                 originalAllowed={safeNativeInline}
                 src={contentHref}

@@ -55,6 +55,7 @@ export function StandaloneViewer({
   return (
     <MediaViewer
       files={files}
+      miniPlayer
       navigation={{
         position: start + index,
         total,

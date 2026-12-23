@@ -7,7 +7,7 @@ function prefersDarkTheme() {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
-function prefersReducedMotion() {
+export function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 

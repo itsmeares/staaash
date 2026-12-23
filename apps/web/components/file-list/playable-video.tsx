@@ -3,13 +3,14 @@ import {
   type MediaPreviewStatus,
 } from "@/lib/media-preview-status";
 import {
-  type SyntheticEvent,
+  type ComponentProps,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
 
+import { VideoPlayer } from "./video-player";
 import {
   isPreviewComing,
   usePreviewStatus,
@@ -66,24 +67,19 @@ function usePlayableCopy(url: string, askNow: boolean) {
   return { status: usePreviewStatus(url, !asking), refused, ask };
 }
 
-type Place = Pick<
-  HTMLVideoElement,
-  "currentTime" | "paused" | "muted" | "volume"
->;
+type Place = Pick<HTMLVideoElement, "currentTime" | "paused">;
 
-/** Starts the copy where the original was, as loud and playing or not. */
+/** Starts the copy where the original was, playing or not. */
 function useCarryOver() {
   const place = useRef<Place | null>(null);
-  const remember = (event: SyntheticEvent<HTMLVideoElement>) => {
-    const { currentTime, paused, muted, volume } = event.currentTarget;
-    place.current = { currentTime, paused, muted, volume };
+  const remember = ({ currentTime, paused, readyState }: HTMLVideoElement) => {
+    // An original that never loaded leaves the copy to its own autoplay.
+    if (readyState) place.current = { currentTime, paused };
   };
-  // An original that never loaded leaves the copy to its own autoplay.
   const resume = (video: HTMLVideoElement) => {
     if (!place.current) return;
-    const { paused, ...rest } = place.current;
-    Object.assign(video, rest);
-    if (paused) video.pause();
+    video.currentTime = place.current.currentTime;
+    if (place.current.paused) video.pause();
     else video.play().catch(() => {});
   };
   return { remember, resume };
@@ -134,7 +130,10 @@ function VideoChip({
     <ViewerChip>Making a smaller copy</ViewerChip>
   ) : null;
   return chip ? (
-    <span aria-live="polite" className="absolute top-2 z-10">
+    <span
+      aria-live="polite"
+      className="absolute inset-x-0 top-2 z-10 flex justify-center"
+    >
       {chip}
     </span>
   ) : null;
@@ -155,14 +154,14 @@ const copyAddress = (src: string) =>
  */
 export function PlayableVideo({
   autoPlay = false,
-  className,
   downloadHref,
+  fill,
+  gestures,
   originalAllowed = true,
   src,
   statusUrl,
-}: {
+}: Pick<ComponentProps<typeof VideoPlayer>, "fill" | "gestures"> & {
   autoPlay?: boolean;
-  className: string;
   downloadHref?: string | null;
   /**
    * False when the server will not send the original for playing, like a
@@ -191,35 +190,23 @@ export function PlayableVideo({
     return <NoPicture coming={coming} downloadHref={downloadHref} />;
   }
 
-  const onOriginal = attempt === "original" ? remember : undefined;
   return (
-    <>
-      <VideoChip coming={coming} dark={current !== null} status={status} />
-      <video
-        autoPlay={autoPlay}
-        className={className}
-        controls
-        // With downloads off, the browser's own menu offers none either.
-        controlsList={downloadHref === null ? "nodownload" : undefined}
-        key={attempt}
-        playsInline
-        preload="metadata"
-        src={attempt === "copy" ? copyAddress(src) : src}
-        onError={() => fail(false)}
-        onLoadedMetadata={(event) => {
-          const video = event.currentTarget;
-          if (attempt === "copy") resume(video);
-          // A picture the browser cannot decode loads with no error and a
-          // width of 0. Its sound may still play, so the player stays.
-          if (video.videoWidth === 0) fail(true);
-        }}
-        onPause={onOriginal}
-        onPlay={onOriginal}
-        onTimeUpdate={onOriginal}
-        onVolumeChange={onOriginal}
-      >
-        Your browser can't play this video.
-      </video>
-    </>
+    <VideoPlayer
+      autoPlay={autoPlay}
+      chip={
+        <VideoChip coming={coming} dark={current !== null} status={status} />
+      }
+      fill={fill}
+      gestures={gestures}
+      src={attempt === "copy" ? copyAddress(src) : src}
+      onError={() => fail(false)}
+      onLoadedMetadata={(video) => {
+        if (attempt === "copy") resume(video);
+        // A picture the browser cannot decode loads with no error and a
+        // width of 0. Its sound may still play, so the player stays.
+        if (video.videoWidth === 0) fail(true);
+      }}
+      onProgressed={(video) => attempt === "original" && remember(video)}
+    />
   );
 }
