@@ -4,7 +4,7 @@ test("the owner turns on a drive, picks days and backs up", async ({
   page,
 }) => {
   await page.goto("/admin/backups");
-  await expect(page.getByText(/^Next backup /)).toBeVisible();
+  await expect(page.getByText(/^Next one /)).toBeVisible();
 
   const garage = page.getByRole("switch", { name: "Back up to garage" });
   await garage.click();
@@ -48,8 +48,15 @@ test("a finished backup shows up on a new drive", async ({ page }) => {
   await page.goto("/admin/backups");
   await page.getByRole("switch", { name: "Back up to garage" }).click();
   await page.getByRole("button", { name: "Back up now" }).click();
-  await expect(
-    page.getByRole("button", { name: "1 backup", exact: true }),
-  ).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("Backups use 238 GB")).toBeVisible();
+  const days = page.locator("section", {
+    has: page.getByRole("heading", {
+      name: "Days you can go back to on garage",
+    }),
+  });
+  const today = days.getByRole("button");
+  await expect(today).toHaveCount(1, { timeout: 20_000 });
+  await today.click();
+  await expect(days.getByText(/^To get a file back/)).toContainText(
+    "on garage",
+  );
 });

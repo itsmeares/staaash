@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { HardDriveDownload } from "lucide-react";
+import { AlertTriangle, Check, HardDriveDownload, Power } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { CopyBlock } from "@/components/copy-block";
@@ -16,8 +16,10 @@ import { Button } from "@staaash/ui/components/button";
 import { Progress } from "@staaash/ui/components/progress";
 import { Spinner } from "@staaash/ui/components/spinner";
 import { toast } from "@staaash/ui/components/toast";
+import { cn } from "@staaash/ui/utils";
 
-import { DriveCard } from "./drive-card";
+import { BackupDays } from "./backup-days";
+import { type Drive, DriveLine } from "./drive-line";
 import { ScheduleForm } from "./schedule-form";
 import { useBackupAction, type BackupsData } from "./use-backup-action";
 
@@ -142,79 +144,163 @@ function AddDrive({ isWindows }: { isWindows: boolean }) {
   );
 }
 
-/** One line under the title: when the next backup is, or how to get one. */
-function useSummary({ drives, nextRunAt, run }: BackupsData) {
+const inUse = (drives: Drive[]) => drives.filter(({ enabled }) => enabled);
+
+const inWords = (names: string[]) => new Intl.ListFormat("en-GB").format(names);
+
+const TONES = {
+  good: { icon: Check, look: "bg-success/16 text-success-foreground" },
+  error: {
+    icon: AlertTriangle,
+    look: "bg-destructive/16 text-destructive-foreground",
+  },
+  off: { icon: Power, look: "bg-hover text-muted-foreground" },
+};
+
+/** How it stands right now: one short sentence, and one line under it. */
+function useStanding({ drives, nextRunAt }: BackupsData): {
+  tone: keyof typeof TONES;
+  title: string;
+  detail: string;
+} {
   const { now, timeZone, clock } = useTime();
-  if (!drives.length) return undefined;
-  if (!drives.some(({ enabled }) => enabled))
-    return "Off. Turn on a drive to start.";
-  if (run) return undefined;
-  return nextRunAt
-    ? `Next backup ${formatNearTime(nextRunAt, now, timeZone, clock)}`
-    : "Planning the next backup…";
+  // "03:12 yesterday" reads better the other way around in a sentence.
+  const near = (value: string) =>
+    formatNearTime(value, now, timeZone, clock).replace(
+      /^(.+) (today|yesterday|tonight|tomorrow)$/,
+      "$2 at $1",
+    );
+  const active = inUse(drives);
+  if (!active.length)
+    return {
+      tone: "off",
+      title: "Backups are off",
+      detail: "Turn on a drive to start.",
+    };
+  const next = nextRunAt ? `Next one ${near(nextRunAt)}.` : "";
+  const newestOf = (some: Drive[]) =>
+    some
+      .flatMap(({ backups }) => backups[0]?.finishedAt ?? [])
+      .sort()
+      .at(-1);
+  const broken = active.filter(
+    ({ status, lastError, tooSmall }) =>
+      status !== "ready" || lastError || tooSmall,
+  );
+  const lastGood = newestOf(broken);
+  if (broken.length)
+    return {
+      tone: "error",
+      title:
+        broken.length < active.length
+          ? `No new backups on ${inWords(broken.map(({ name }) => name))}`
+          : "Backups stopped",
+      detail: lastGood ? `Last good one ${near(lastGood)}. ${next}` : next,
+    };
+  const newest = newestOf(active);
+  if (!newest) return { tone: "off", title: "No backup yet", detail: next };
+  return { tone: "good", title: `Backed up ${near(newest)}`, detail: next };
+}
+
+function Standing({ data }: { data: BackupsData }) {
+  const { drives, run, isOwner } = data;
+  const act = useBackupAction();
+  const { tone, title, detail } = useStanding(data);
+  const { icon: Icon, look } = TONES[tone];
+  return (
+    <header className="flex flex-wrap items-center gap-4 pt-1">
+      <span
+        className={cn(
+          "grid size-12 shrink-0 place-items-center rounded-full",
+          look,
+        )}
+      >
+        <Icon aria-hidden className="size-5" strokeWidth={2.5} />
+      </span>
+      <div className="grid min-w-0 flex-1 basis-64 gap-1">
+        <p className="m-0 font-heading text-[1.75rem] leading-tight font-medium tracking-tight">
+          {title}
+        </p>
+        <p className="m-0 text-body text-muted-foreground">{detail}</p>
+      </div>
+      {isOwner && !run && inUse(drives).length ? (
+        <Button
+          onClick={() =>
+            void act(() => read(api.api.admin.backups.run.$post()))
+          }
+        >
+          Back up now
+        </Button>
+      ) : null}
+    </header>
+  );
+}
+
+function NoDrives({ data }: { data: BackupsData }) {
+  return (
+    <AdminPage>
+      <PageHeader title="Backups" />
+      <SettingsCard>
+        {data.isChecking ? (
+          <div className="flex min-h-14 items-center gap-3 px-4 text-body text-muted-foreground">
+            <Spinner aria-hidden className="size-4" />
+            Looking for backup drives…
+          </div>
+        ) : (
+          <AddDrive isWindows={data.isWindows} />
+        )}
+      </SettingsCard>
+    </AdminPage>
+  );
 }
 
 export function BackupsPage() {
   const data = useSuspenseQuery(adminBackupsQuery).data;
-  const { drives, run, isOwner, isChecking } = data;
+  const { drives, run, isOwner } = data;
   const act = useBackupAction();
-  const summary = useSummary(data);
 
   // The worker only looks at the drives when someone wants to know.
   useEffect(() => {
     if (isOwner) void act(() => read(api.api.admin.backups.check.$post()));
   }, [act, isOwner]);
 
-  const canRun = isOwner && !run && drives.some(({ enabled }) => enabled);
+  if (!drives.length) return <NoDrives data={data} />;
+  const filled = drives.filter(({ backups }) => backups.length);
   return (
     <AdminPage>
-      <PageHeader
-        actions={
-          canRun ? (
-            <Button
-              onClick={() =>
-                void act(() => read(api.api.admin.backups.run.$post()))
-              }
-            >
-              Back up now
-            </Button>
-          ) : null
-        }
-        description={summary}
-        title="Backups"
-      />
+      <h1 className="sr-only">Backups</h1>
+      <Standing data={data} />
       {run ? <RunCard isOwner={isOwner} run={run} /> : null}
-      {drives.length ? (
-        <>
-          <AdminGroup title="Drives">
-            <div className="grid items-start gap-3 lg:grid-cols-2">
-              {drives.map((drive) => (
-                <DriveCard drive={drive} isOwner={isOwner} key={drive.name} />
-              ))}
-            </div>
-            <a
-              className="justify-self-start text-meta text-muted-foreground hover:text-foreground"
-              href={GUIDE}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              Add another drive
-            </a>
-          </AdminGroup>
-          <ScheduleForm isOwner={isOwner} settings={data.settings} />
-        </>
-      ) : (
+      {filled.map((drive) => (
+        <AdminGroup
+          key={drive.name}
+          title={
+            filled.length > 1
+              ? `Days you can go back to on ${drive.name}`
+              : "Days you can go back to"
+          }
+        >
+          <BackupDays drive={drive} />
+        </AdminGroup>
+      ))}
+      <AdminGroup title="Drives">
         <SettingsCard>
-          {isChecking ? (
-            <div className="flex min-h-14 items-center gap-3 px-4 text-body text-muted-foreground">
-              <Spinner aria-hidden className="size-4" />
-              Looking for backup drives…
-            </div>
-          ) : (
-            <AddDrive isWindows={data.isWindows} />
-          )}
+          <ul className="m-0 list-none p-0">
+            {drives.map((drive) => (
+              <DriveLine drive={drive} isOwner={isOwner} key={drive.name} />
+            ))}
+          </ul>
         </SettingsCard>
-      )}
+        <a
+          className="justify-self-start text-meta text-muted-foreground hover:text-foreground"
+          href={GUIDE}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          Add another drive
+        </a>
+      </AdminGroup>
+      <ScheduleForm isOwner={isOwner} settings={data.settings} />
     </AdminPage>
   );
 }
