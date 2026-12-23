@@ -40,7 +40,7 @@ Every backup looks like a full copy, but a file that didn't change is stored onc
 
 A large file that changes every day, such as a virtual machine disk, is saved whole each time.
 
-Staaash keeps the last 7 days, then one for each of 4 weeks and 6 months. You can change the numbers or keep only the newest. When a drive gets full, the oldest backups go first. The newest one always stays, and so does some free space: 25 GB, or a tenth of a small drive.
+Staaash keeps the last 7 backups on each drive and deletes older ones. You can change the number. When a drive gets full, the oldest backups go first. The newest one always stays, and so does some free space: 25 GB, or a tenth of a small drive.
 
 ### When a drive is not there
 

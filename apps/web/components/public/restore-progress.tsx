@@ -68,7 +68,7 @@ const askToStop = () =>
 const STEPS: { at: Restore["step"]; label: string }[] = [
   { at: "copying", label: "Your files" },
   { at: "database", label: "Accounts, shares and settings" },
-  { at: "finishing", label: "Checking everything" },
+  { at: "finishing", label: "Putting everything in place" },
 ];
 
 function CopyProgress({ restore }: { restore: Restore }) {
