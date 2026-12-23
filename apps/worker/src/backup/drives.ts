@@ -13,6 +13,7 @@ import {
 import path from "node:path";
 import { z } from "zod";
 
+import { parseSemanticVersion } from "@staaash/config";
 import { syncDirectory } from "@staaash/db/storage-mutation-executor";
 
 const MARKER = "staaash-backups.json";
@@ -28,7 +29,12 @@ const markerSchema = z.object({ driveId: z.string().min(1) });
 const backupSchema = z.object({
   formatVersion: z.literal(1),
   finishedAt: z.coerce.date(),
-  appVersion: z.string().nullable(),
+  /** Null for one built from source, and for a value that is no version. */
+  appVersion: z
+    .string()
+    .refine((version) => parseSemanticVersion(version) !== null)
+    .nullable()
+    .catch(null),
   fileCount: z.number(),
   sizeBytes: z.number(),
   /** What this backup added to the drive. The rest it shares with older ones. */

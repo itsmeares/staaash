@@ -7,7 +7,7 @@ Each Staaash release is built for one exact version of the app. To update, you p
 
 ## Before you update
 
-1. Make a backup of the files and the database. Follow [Backup and Restore](/docs/backup-and-restore/). With scheduled backups, press **Back up now** in admin **Backups**. Do not skip this step.
+1. Make a backup of the files and the database. Follow [Backup and Restore](/docs/backup-and-restore/). With scheduled backups, press **Back up now** in admin **Backups** and wait until the new backup is in the list. Do not skip this step.
 2. Read the notes of the new release on the [releases page](https://github.com/itsmeares/staaash/releases), or in the app's update notice. Read **⚠️ Upgrade notes** closely. It says when the release changes the database, the compose file or `example.env`. If you skip releases, read the upgrade notes of each one.
 3. Check that the admin Overview shows no problems. See [Admin Guide](/docs/admin-guide/).
 

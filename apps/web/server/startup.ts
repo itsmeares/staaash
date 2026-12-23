@@ -19,6 +19,8 @@ const checkDrive = async () => {
 };
 
 let isClosed = false;
+/** Counts closings, so that opening after one does not open during the next. */
+let closings = 0;
 let reopening: Promise<void> | null = null;
 
 /** Runs before the server listens. */
@@ -30,6 +32,7 @@ export const startup = async () => {
 /** From the moment a restore is asked for, the tables can go at any time. */
 export const closeForRestore = () => {
   isClosed = true;
+  closings += 1;
 };
 
 /** Whether a backup is being put back. Costs nothing on a drive in use. */
@@ -38,12 +41,13 @@ export const isRestoring = async () => {
   if (await readRestore()) return true;
   // The restored drive has its own secret and quotas.
   reopening ??= (async () => {
+    const closing = closings;
     forgetAuthSecret();
     await checkDrive();
-    isClosed = false;
+    if (closing === closings) isClosed = false;
   })().finally(() => {
     reopening = null;
   });
   await reopening;
-  return false;
+  return isClosed;
 };

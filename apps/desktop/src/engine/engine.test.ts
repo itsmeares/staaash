@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   rmSync,
   statSync,
+  utimesSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -844,16 +845,20 @@ describe("a new snapshot after the change history ran out", () => {
 
 describe("a drive that went back to a backup", () => {
   /** A synced file that is gone from the server's next snapshot. */
-  const syncedBefore = async (restored: boolean) => {
-    const pair = { ...pairOf("a"), mode: "two-way" as const };
+  const syncedBefore = async (restored: boolean, opened = false) => {
+    const pair = { ...pairOf("a"), mode: "two-way" as const, opened };
     await syncOnce([pair]);
     const file = path.join(pair.localPath, "photo.jpg");
     writeFileSync(file, "made after the backup");
+    // Old enough to be sent at once.
+    utimesSync(file, 1_700_000_000, 1_700_000_000);
     const stats = statSync(file, { bigint: true });
     const db = new DatabaseSync(path.join(root, "data", "sync.db"));
     db.prepare(
       "INSERT INTO base VALUES ('a', 'photo.jpg', 'file', 'photo-id', 1, 'c', ?, ?, ?)",
     ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
+    if (opened)
+      db.prepare("INSERT INTO opened VALUES ('photo-id', ?)").run(Date.now());
     let expired = true;
     replies.changes = (response) => {
       if (!expired) return FEED_OK(response);
@@ -873,6 +878,14 @@ describe("a drive that went back to a backup", () => {
     expect(trashed).toEqual([]);
     // Not taken for synced anymore, so it goes up as a new file.
     expect(known).toEqual([]);
+  });
+
+  it("still syncs an opened file the backup does not have", async () => {
+    await syncedBefore(true, true);
+    expect(trashed).toEqual([]);
+    expect(engine.status().activity).toContainEqual(
+      expect.objectContaining({ rel: "photo.jpg", direction: "up" }),
+    );
   });
 
   it("still deletes a file that was deleted on the server", async () => {

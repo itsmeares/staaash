@@ -312,9 +312,10 @@ export class Store {
     for (const row of this.db.prepare("SELECT key FROM meta").all() as {
       key: string;
     }[]) {
-      const pairId = /^(?:ready|gone|allow-emptied|sizes|restored):(.+)$/.exec(
-        row.key,
-      )?.[1];
+      const pairId =
+        /^(?:ready|gone|allow-emptied|sizes|restored|left-open):(.+)$/.exec(
+          row.key,
+        )?.[1];
       if (pairId) known.add(pairId);
     }
     this.transaction(() => {
@@ -327,6 +328,7 @@ export class Store {
           "allow-emptied",
           "sizes",
           "restored",
+          "left-open",
         ]) {
           this.setMeta(`${key}:${pairId}`, null);
         }
@@ -359,13 +361,29 @@ export class Store {
     });
   }
 
-  /** Before the pair is ready again, so no pass sees the old state. */
-  forgetBaseAfterRestore(pairId: string) {
+  /**
+   * Before the pair is ready again, so no pass sees the old state. `leftOpen`
+   * are the opened files that the restored drive does not have there.
+   */
+  forgetBaseAfterRestore(pairId: string, leftOpen: string[]) {
     if (!this.getMeta(`restored:${pairId}`)) return;
     this.transaction(() => {
+      this.setLeftOpen(pairId, leftOpen);
       this.db.prepare("DELETE FROM base WHERE pairId = ?").run(pairId);
       this.setMeta(`restored:${pairId}`, null);
     });
+  }
+
+  /** Opened files that only this computer has since a restore. They go up as new. */
+  leftOpen(pairId: string) {
+    return JSON.parse(this.getMeta(`left-open:${pairId}`) ?? "[]") as string[];
+  }
+
+  setLeftOpen(pairId: string, rels: string[]) {
+    this.setMeta(
+      `left-open:${pairId}`,
+      rels.length ? JSON.stringify(rels) : null,
+    );
   }
 
   /** Synced items whose server copy went into Locked, by their server ids. */

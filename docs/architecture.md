@@ -292,9 +292,10 @@ The welcome screen of a Staaash that nobody uses yet can fill it from a backup.
 - **What a backup remembers of its moment is settled.** Browser sessions,
   unfinished uploads, previews, ZIP files and running backups are dropped.
   Desktop devices and API keys stay.
-- **The change log starts far above the old one.** A cursor from before the
-  restore gets a 410 that says so, and the desktop app starts each folder over
-  as if it was new.
+- **The change log starts above every old one.** Its numbers go on from the
+  time of the restore in milliseconds, so putting the same backup back twice
+  still gives two starts. A cursor from before the restore gets a 410 that says
+  so, and the desktop app starts each folder over as if it was new.
   Why: a file that the backup does not have looks like one that was deleted,
   and the app would delete the last copy of it.
 

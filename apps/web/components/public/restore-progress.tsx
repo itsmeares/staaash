@@ -88,8 +88,13 @@ function RestoreStatus({ restore }: { restore: Restore }) {
   );
 }
 
-function RestoreActions({ restore }: { restore: Restore }) {
-  const action = useRestoreAction();
+function RestoreActions({
+  restore,
+  action,
+}: {
+  restore: Restore;
+  action: ReturnType<typeof useRestoreAction>;
+}) {
   return (
     <div className={styles.nav}>
       {restore.canStop && !restore.isStopping ? (
@@ -124,6 +129,7 @@ function RestoreActions({ restore }: { restore: Restore }) {
 /** What a Staaash shows while a backup is put back. */
 export function RestoreScreen({ restore }: { restore: Restore }) {
   const { error, brokenFiles } = restore;
+  const action = useRestoreAction();
   return (
     <FirstRunFrame name="Staaash" step="restore">
       <section aria-labelledby="restore-heading" className={styles.step}>
@@ -149,8 +155,13 @@ export function RestoreScreen({ restore }: { restore: Restore }) {
             </p>
           ) : null}
         </div>
+        {action.error ? (
+          <p className={styles.error} role="alert">
+            {action.error.message}
+          </p>
+        ) : null}
       </section>
-      <RestoreActions restore={restore} />
+      <RestoreActions action={action} restore={restore} />
       <ConfirmHost />
     </FirstRunFrame>
   );

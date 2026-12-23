@@ -47,6 +47,8 @@ const HEARTBEAT_EVERY_MS = 30_000;
 const FILE_MODE = 0o666;
 
 class RestoreCancelledError extends Error {}
+/** Its message is for the restore page, which anyone can open. */
+class PlainError extends Error {}
 
 const orNullWhenGone = <T>(work: Promise<T>) =>
   work.catch((error: unknown) => {
@@ -70,7 +72,7 @@ const findBackup = async ({ drive, backup }: Restore) => {
   const backups = found && (await orNullWhenGone(listBackups(found)));
   const wanted = backups?.find(({ name }) => name === backup);
   if (!wanted)
-    throw new Error(
+    throw new PlainError(
       `The backup is not on ${drive}. Plug the drive in, then restart the Staaash worker.`,
     );
   const version = resolveWorkerVersion();
@@ -79,7 +81,7 @@ const findBackup = async ({ drive, backup }: Restore) => {
     wanted.appVersion &&
     compareSemanticVersions(wanted.appVersion, version) > 0
   )
-    throw new Error(
+    throw new PlainError(
       `Staaash ${wanted.appVersion} made this backup, and this is ${version}. Update Staaash first.`,
     );
   return wanted;
@@ -99,10 +101,10 @@ const holdsFiles = async (folder: string): Promise<boolean> => {
 };
 
 /** An old drive's files may be all that is left of it, so none is replaced. */
-const refuseUsedFolder = async (library: string, filesRoot: string) => {
-  for (const name of await readdir(library))
-    if (name !== "tmp" && (await holdsFiles(path.join(filesRoot, name))))
-      throw new Error(
+const refuseUsedFolder = async (filesRoot: string) => {
+  for (const name of ["files", ".trash", "versions"])
+    if (await holdsFiles(path.join(filesRoot, name)))
+      throw new PlainError(
         "There are files in the folder of this Staaash already. Restore into an empty folder, so none of them is replaced.",
       );
 };
@@ -127,7 +129,7 @@ const copyFiles = async ({
 }) => {
   const { library } = backupPaths(backup.folder);
   const { waiting, parts } = restoreFolders(storagePaths);
-  await refuseUsedFolder(library, storagePaths.filesRoot);
+  await refuseUsedFolder(storagePaths.filesRoot);
 
   const files: ListedFile[] = [];
   await eachListedFile(backup, (file) => files.push(file));
@@ -153,7 +155,7 @@ const copyFiles = async ({
   const neededBytes = BigInt(progress.totalBytes - progress.copiedBytes);
   const { freeBytes } = await readSpace(parts);
   if (neededBytes > freeBytes)
-    throw new Error(
+    throw new PlainError(
       `The disk for your files is too small. The backup needs ${inGigabytes(neededBytes)} more, and only ${inGigabytes(freeBytes)} is free.`,
     );
   await report(progress);
@@ -248,7 +250,7 @@ const runRestore = async (
     await runPostgresTool("pg_restore", ["--list", database], signal);
     if ((await updateRestore({ step: "database" }))?.cancelled)
       throw new RestoreCancelledError();
-    await refillDatabase(databaseUrl, () =>
+    await refillDatabase(databaseUrl, isInUse, () =>
       runPostgresTool(
         "pg_restore",
         [
@@ -285,8 +287,10 @@ const PLAIN_ERRORS: Record<string, string> = {
 };
 
 const explain = (error: unknown) =>
-  PLAIN_ERRORS[(error as NodeJS.ErrnoException).code ?? ""] ??
-  getErrorMessage(error);
+  error instanceof PlainError
+    ? error.message
+    : (PLAIN_ERRORS[(error as NodeJS.ErrnoException).code ?? ""] ??
+      "Something went wrong. The log of the Staaash worker says what.");
 
 /** Waits for a database that is still starting, like the migrations do. */
 const readRestoreWhenUp = async (signal: AbortSignal) => {

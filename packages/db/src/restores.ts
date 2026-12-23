@@ -75,7 +75,10 @@ export const isInUse = async (client: Db = getDb()) => {
   );
 };
 
-/** False when this Staaash is in use: a restore only ever fills an empty one. */
+/**
+ * A restore only ever fills a Staaash nobody uses. "other" when somebody just
+ * picked a different backup.
+ */
 export const startRestore = ({
   drive,
   backup,
@@ -85,7 +88,7 @@ export const startRestore = ({
     .execute(async (tx) => {
       // Setup writes to this table, so the two never both go through.
       await sql`LOCK TABLE "Instance" IN SHARE ROW EXCLUSIVE MODE`.execute(tx);
-      if (await isInUse(tx)) return false;
+      if (await isInUse(tx)) return "in-use" as const;
       const restore: Restore = {
         drive,
         backup,
@@ -104,7 +107,10 @@ export const startRestore = ({
       )`.execute(tx);
       await sql`INSERT INTO ${STATE} (restore) VALUES (${JSON.stringify(restore)}::jsonb)
         ON CONFLICT DO NOTHING`.execute(tx);
-      return true;
+      const { rows } = await sql<{ same: boolean }>`
+        SELECT restore->>'drive' = ${drive} AND restore->>'backup' = ${backup} AS same
+          FROM ${STATE}`.execute(tx);
+      return rows[0]!.same ? ("started" as const) : ("other" as const);
     });
 
 /** Throws when a restore is on, so setup cannot start a second drive under it. */
@@ -134,9 +140,6 @@ export const cancelRestore = async () =>
 
 export const forgetRestore = () =>
   sql`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`.execute(getDb());
-
-/** Far more changes than a drive makes between two backups. */
-const CHANGES_SKIPPED = 1_000_000_000;
 
 /**
  * Settles what the database remembers of the moment it was backed up, and
@@ -185,12 +188,17 @@ export const finishRestore = async (now = new Date()) => {
         .where("status", "in", ["queued", "running"])
         .execute();
       // Desktop apps have seen changes this database does not know. New ones
-      // start far above, so each app notices that the drive went back in time.
+      // start above all of them, so each app notices that the drive went back
+      // in time. The clock is above them: no drive makes 1000 changes a second,
+      // and the same backup put back twice still starts at two numbers.
       await tx.deleteFrom("StorageChange").execute();
       await sql`
         UPDATE "Instance" SET "changesStartAt" = setval(
           pg_get_serial_sequence('"StorageChange"', 'seq'),
-          (SELECT last_value FROM "StorageChange_seq_seq") + ${CHANGES_SKIPPED}
+          greatest(
+            (SELECT last_value FROM "StorageChange_seq_seq") + 1,
+            ${now.getTime()}::bigint
+          )
         )`.execute(tx);
       await sql`DROP SCHEMA ${SCHEMA} CASCADE`.execute(tx);
     });

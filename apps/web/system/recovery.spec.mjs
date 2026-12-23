@@ -417,8 +417,7 @@ test("a stopped backup restores files, accounts and public links into a separate
         "-",
         ".",
       ],
-      // The tests before this one leave more than a hundred megabytes.
-      { encoding: null, maxBuffer: 1024 ** 3 },
+      { encoding: null },
     );
     await startDatabase(clone);
     compose(

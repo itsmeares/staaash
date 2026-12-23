@@ -222,7 +222,12 @@ it("fills an empty Staaash with a backup and opens it", async () => {
     ).status,
   ).toBe(503);
 
+  const startedAt = Date.now();
   await startWorker();
+  // Above every change any desktop app has seen, also when this same backup was
+  // put back before.
+  const [instance] = await rows("Instance");
+  expect(Number(instance!.changesStartAt)).toBeGreaterThanOrEqual(startedAt);
 
   for (const [key, bytes] of Object.entries(FILES)) {
     expect(await readFile(getStoragePath(key), "utf8")).toBe(bytes);
@@ -250,7 +255,11 @@ it("goes on where it stopped, also after the drive is unplugged", async () => {
   void startWorker();
   await vi.waitFor(async () =>
     expect(await entry()).toMatchObject({
-      restore: { step: "database", error: expect.stringMatching(/no space/) },
+      // Anyone can read this, so not what the program said.
+      restore: {
+        step: "database",
+        error: "Something went wrong. The log of the Staaash worker says what.",
+      },
     }),
   );
   // Nothing is in its place yet.
@@ -320,6 +329,19 @@ it("never writes over files that are there already", async () => {
     expect((await readRestore())?.error).toMatch(/empty folder/),
   );
   expect(await readFile(old, "utf8")).toBe("only copy");
+});
+
+it("offers a backup whose version makes no sense, and restores one at a time", async () => {
+  await writeBackup("monday", { appVersion: "not a version" });
+  await writeBackup("tuesday");
+  await look();
+  expect((await entry()).found.backups).toContainEqual(
+    expect.objectContaining({ name: "monday", appVersion: null }),
+  );
+  expect((await ask("monday")).status).toBe(200);
+  // Twice is fine. Another one is not what is being put back.
+  expect((await ask("monday")).status).toBe(200);
+  expect((await ask("tuesday")).status).toBe(409);
 });
 
 it("refuses a drive in use, a newer backup, and one that is gone", async () => {

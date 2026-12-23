@@ -48,6 +48,13 @@ test("a restore can be stopped, and a drive without backups says so", async ({
 }) => {
   await openWelcome(page, "setup");
   await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await page.route("**/api/restore/stop", (route) =>
+    route.fulfill({ status: 409, json: { error: "It can't stop anymore." } }),
+  );
+  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByRole("alert")).toHaveText("It can't stop anymore.");
+  await page.unroute("**/api/restore/stop");
   await page.getByRole("button", { name: "Stop" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop" }).click();
   await expect(

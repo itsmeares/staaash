@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -48,6 +47,22 @@ const backUp = async (owner) => {
 const onDisk = async (state, backup, file) =>
   stat(path.join(state.backups, backup.name, "library", file));
 
+/** LOCK_ID in packages/db/src/migrate.ts. */
+const UPDATE_LOCK = 72_707_369;
+const psql = (state, options, query) =>
+  compose(state, [
+    "exec",
+    ...options,
+    "db",
+    "psql",
+    "-U",
+    "test",
+    "-d",
+    state.database,
+    "-c",
+    query,
+  ]);
+
 test("a backup fills a new Staaash, also when the worker dies halfway", async () => {
   test.setTimeout(300_000);
   const state = await stack();
@@ -71,20 +86,14 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
     const name = "Résumé & notes.txt";
     const bytes = Buffer.from("the bytes that have to come back");
     const kept = await upload(owner, name, bytes, { folderId: folder.id });
-    // Large enough to stop the restore in the middle of it.
-    const large = Array.from({ length: 6 }, () =>
-      randomBytes(24 * 1024 * 1024),
-    );
-    const largeFiles = [];
-    for (const [index, part] of large.entries())
-      largeFiles.push(
-        await upload(owner, `${index}.bin`, part, { folderId: folder.id }),
-      );
     const trashed = await upload(owner, `${unique("trash")}.txt`, bytes);
     await json(owner, `/api/files/files/${trashed.id}/trash`, {});
     const theirs = Buffer.from("a member's own file");
     const memberFile = await upload(member.api, "theirs.txt", theirs);
 
+    const lastCheck = async (user) =>
+      (await (await user.get("/api/admin/integrity")).json()).latestRun;
+    const checkedBefore = await lastCheck(owner);
     const first = await backUp(owner);
     expect(first.problems).toEqual([]);
     const second = await backUp(owner);
@@ -111,17 +120,28 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
       async () => (await entry()).found.backups.length >= 2,
       "the found backups",
     );
+    // The restore needs this lock once the files are copied, so it waits there.
+    psql(
+      clone,
+      ["-d"],
+      `SELECT pg_advisory_lock(${UPDATE_LOCK}), pg_sleep(600)`,
+    );
     await json(visitor, "/api/restore", {
       drive: "disk",
       backup: second.name,
     });
     await waitFor(
-      async () => (await entry()).restore?.copiedBytes > 0,
-      "the first copied bytes",
+      async () => (await entry()).restore?.step === "database",
+      "the copied files",
       60_000,
     );
     compose(clone, ["kill", "worker"]);
     expect((await visitor.get("/api/views/home")).status()).toBe(503);
+    psql(
+      clone,
+      ["-T"],
+      "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(600)' AND pid <> pg_backend_pid()",
+    );
     compose(clone, ["up", "-d", "worker"]);
     await waitFor(async () => {
       const now = await entry();
@@ -131,8 +151,6 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
 
     const back = await signedIn("owner", clone.origin);
     await downloaded(back, kept.id, bytes);
-    for (const [index, part] of large.entries())
-      await downloaded(back, largeFiles[index].id, part);
     expect(
       (await back.get(`/api/files/files/${later.id}/download`)).status(),
     ).toBe(404);
@@ -151,9 +169,9 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
 
     // The check that starts by itself after a restore finds nothing wrong.
     await waitFor(async () => {
-      const { latestRun } = await (
-        await back.get("/api/admin/integrity")
-      ).json();
+      const latestRun = await lastCheck(back);
+      // The backup may hold one from before.
+      if (latestRun?.id === checkedBefore?.id) return false;
       if (latestRun?.status !== "succeeded") return false;
       expect(latestRun.missingOriginalCount).toBe(0);
       expect(latestRun.orphanedStorageCount).toBe(0);

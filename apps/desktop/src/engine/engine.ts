@@ -709,12 +709,21 @@ export class SyncEngine {
         if (!(error instanceof ApiError) || error.status !== 404) throw error;
       }
     };
-    const snapshotPair = async (pairId: string, folderId: string) => {
+    // Only opened files sync in the open files folder, each by its server id.
+    const leftOpen = ({ id, opened, remoteFolderId }: SyncPair) =>
+      (opened ? this.store.openedFiles() : []).flatMap(({ fileId }) => {
+        const rel = this.store.fileBase(id, fileId)?.rel;
+        return rel && relUnder(this.tree, remoteFolderId, fileId) !== rel
+          ? [rel]
+          : [];
+      });
+    const snapshotPair = async (pair: SyncPair) => {
+      const { id: pairId, remoteFolderId: folderId } = pair;
       try {
         const result = await snapshot(folderId);
         this.tree.replaceUnder(folderId, result.items);
         await keepLockedAway(pairId);
-        this.store.forgetBaseAfterRestore(pairId);
+        this.store.forgetBaseAfterRestore(pairId, leftOpen(pair));
         lowerCursor(result.changeCursor);
         this.store.setMeta(`ready:${pairId}`, "1");
         this.store.setMeta(`gone:${pairId}`, null);
@@ -726,7 +735,7 @@ export class SyncEngine {
 
     for (const pair of config.pairs) {
       if (!this.store.getMeta(`ready:${pair.id}`)) {
-        await snapshotPair(pair.id, pair.remoteFolderId);
+        await snapshotPair(pair);
       }
     }
     const roots = new Map(
@@ -746,7 +755,7 @@ export class SyncEngine {
         this.store.setMeta("cursor", null);
         this.tree.clear();
         for (const pair of config.pairs) {
-          await snapshotPair(pair.id, pair.remoteFolderId);
+          await snapshotPair(pair);
         }
         continue;
       }
@@ -782,7 +791,7 @@ export class SyncEngine {
       }
       for (const pair of config.pairs) {
         if (!this.store.getMeta(`ready:${pair.id}`)) {
-          await snapshotPair(pair.id, pair.remoteFolderId);
+          await snapshotPair(pair);
         }
       }
       this.store.setMeta("cursor", page.cursor);

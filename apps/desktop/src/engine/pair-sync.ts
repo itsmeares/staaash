@@ -327,7 +327,8 @@ export const relUnder = (tree: RemoteTree, rootId: string, id: string) => {
 /**
  * What a pair leaves out. The open files folder keeps only the opened files,
  * where the server and this computer last had them, and the folders that
- * hold them, plus conflict copies on their way to the server.
+ * hold them, plus conflict copies and copies from before a restore on their
+ * way to the server.
  */
 export const rulesOf = (
   pair: SyncPair,
@@ -348,6 +349,7 @@ export const rulesOf = (
     if (ids.has(entry.remoteId)) keep(entry.rel);
   for (const conflict of store.conflicts())
     if (conflict.pairId === pair.id) keep(conflict.copyRel);
+  for (const rel of store.leftOpen(pair.id)) keep(rel);
   const local = (rel: string) => !kept.has(pathKey(rel));
   return {
     ids: new Set(),
@@ -766,7 +768,13 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       putBase(rel, local, item, checksum);
       // A conflict copy, or an edit the server had deleted, is a new file
       // that stays open like the one it came from.
-      if (pair.opened && !action.replace) store.markOpened(item.id, Date.now());
+      if (pair.opened && !action.replace) {
+        store.markOpened(item.id, Date.now());
+        store.setLeftOpen(
+          pair.id,
+          store.leftOpen(pair.id).filter((left) => left !== rel),
+        );
+      }
       finish();
     },
     "keep-mine": async (action, rel, full, sent) => {

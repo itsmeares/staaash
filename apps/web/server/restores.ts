@@ -100,11 +100,18 @@ export const startRestore = async (wanted: {
       "BACKUP_TOO_NEW",
       `Staaash ${found.appVersion} made this backup. Update this one first.`,
     );
-  if (!(await start(wanted)))
+  const answer = await start(wanted);
+  if (answer === "in-use")
     throw httpError(
       409,
       "SETUP_ALREADY_COMPLETED",
       "This Staaash is already in use. Restore into a new one.",
+    );
+  if (answer === "other")
+    throw httpError(
+      409,
+      "RESTORE_RUNNING",
+      "Another backup is already being restored.",
     );
   closeForRestore();
 };

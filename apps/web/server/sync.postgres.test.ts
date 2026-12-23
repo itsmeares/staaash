@@ -524,16 +524,11 @@ it("logs an update when a file is replaced by the same bytes", async () => {
   ]);
 });
 
-it("answers 410 once the cursor is older than the kept log", async () => {
-  const { user } = await createOwner();
-  await db
-    .updateTable("StorageChange")
-    .set({ createdAt: new Date(Date.now() - 100 * 86_400_000) })
-    .execute();
-  const kept = await db
+const recordChange = (ownerUserId: string) =>
+  db
     .insertInto("StorageChange")
     .values({
-      ownerUserId: user.id,
+      ownerUserId,
       kind: "created",
       itemType: "folder",
       itemId: randomUUID(),
@@ -543,6 +538,14 @@ it("answers 410 once the cursor is older than the kept log", async () => {
     })
     .returningAll()
     .executeTakeFirstOrThrow();
+
+it("answers 410 once the cursor is older than the kept log", async () => {
+  const { user } = await createOwner();
+  await db
+    .updateTable("StorageChange")
+    .set({ createdAt: new Date(Date.now() - 100 * 86_400_000) })
+    .execute();
+  const kept = await recordChange(user.id);
   await pruneStorageChanges(getDb());
   await expect(
     readStorageChanges(getDb(), { ownerUserId: user.id, after: 0n, limit: 10 }),
@@ -557,6 +560,7 @@ it("answers 410 once the cursor is older than the kept log", async () => {
 
 it("answers 410 when the client cursor is ahead of the current log", async () => {
   const { user } = await createOwner();
+  await recordChange(user.id);
   const { sessionToken } = await authService.createSession(user.id, {});
   const after = (await currentStorageChangeCursor(getDb())) + 1n;
   const response = await app.request(
@@ -579,6 +583,7 @@ it("answers 410 when the client cursor is ahead of the current log", async () =>
 
 it("tells a cursor from before a restore from one that is only old", async () => {
   const { user } = await createOwner();
+  await recordChange(user.id);
   const read = (after: bigint) =>
     readStorageChanges(getDb(), { ownerUserId: user.id, after, limit: 10 });
   const before = await currentStorageChangeCursor(getDb());
