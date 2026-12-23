@@ -3,9 +3,9 @@
 // click sends a ring that lights up whatever it passes over. When no pointer
 // is over it, the light drifts on its own so the field never sits still.
 //
-// The canvas reads --px (screen pixels per field pixel) and, for the mark,
-// --mark-h and --mark-y (its height and the distance from the top to its
-// center, both in CSS pixels). The scene is drawn one pixel per cell and
+// The canvas reads --px (screen pixels per field pixel, at the usual text size
+// of 16px) and, for the mark, --mark-h and --mark-y (its height and the distance
+// from the top to its center, both in rem). The scene is drawn one pixel per cell and
 // scaled up by CSS, which keeps the shader cheap on large screens.
 
 const RINGS = 16;
@@ -163,15 +163,18 @@ export function startPixelField(canvas: HTMLCanvasElement, host: HTMLElement) {
 
   function layout() {
     const css = getComputedStyle(canvas);
-    const size = parseFloat(css.getPropertyValue("--px")) || 6;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const px = parseFloat(css.getPropertyValue("--px")) || 6;
+    // Whole screen pixels, so every square has the same size.
+    const size = Math.max(1, Math.round((px * rem) / 16));
     canvas.width = Math.max(1, Math.round(canvas.clientWidth / size));
     canvas.height = Math.max(1, Math.round(canvas.clientHeight / size));
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(uniform("res"), canvas.width, canvas.height);
     if (!withMark) return;
     const height = canvas.clientHeight || 1;
-    const markY = parseFloat(css.getPropertyValue("--mark-y")) || 196;
-    const markH = parseFloat(css.getPropertyValue("--mark-h")) || 176;
+    const markY = (parseFloat(css.getPropertyValue("--mark-y")) || 12.25) * rem;
+    const markH = (parseFloat(css.getPropertyValue("--mark-h")) || 11) * rem;
     gl.uniform2f(uniform("mark"), 0.5, markY / height);
     gl.uniform1f(uniform("markH"), markH / height);
   }

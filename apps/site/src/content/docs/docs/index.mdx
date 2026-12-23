@@ -3,42 +3,48 @@ title: Staaash docs
 description: Guides for running Staaash, the self-hosted drive for your homelab.
 ---
 
-import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+import DocsCard from "../../../components/DocsCard.astro";
 
 Staaash is a drive that lives on your own computer. You put files in, and you get them back from any browser or from the desktop app. Nobody else holds your files. It is free and open source.
 
-<CardGrid>
-  <LinkCard
+<div class="docs-cards">
+  <DocsCard
+    icon="install"
     title="Install it"
     description="Running with Docker in a few minutes."
     href="/docs/installation/"
   />
-  <LinkCard
+  <DocsCard
+    icon="copies"
     title="Keep a backup"
     description="Set this up on day one."
     href="/docs/backup-and-restore/"
   />
-  <LinkCard
+  <DocsCard
+    icon="globe"
     title="Reach it from outside"
     description="Tailscale, a tunnel or your own domain."
     href="/docs/remote-access/"
   />
-  <LinkCard
+  <DocsCard
+    icon="laptop"
     title="Get the desktop app"
     description="Keep folders on your computer in sync."
     href="/docs/desktop-app/"
   />
-</CardGrid>
+</div>
 
 Not sure yet? Read [Is Staaash right for you?](/docs/right-for-you/) or try the [demo](https://demo.staaash.org/).
 
 ## What you can do
 
-- Upload files and folders, and download them again.
-- Browse, search, favorite and pin files.
-- See photo and video previews.
+- Open photos, videos, music, PDFs and 3D models in the browser.
+- Edit text files.
+- Edit Word, Excel and PowerPoint files. <mark>Coming in v2.3.0</mark>
+- Find a file by its name or by the words inside it.
 - Send a link to a file or folder. Add a password or an end date, and turn it off whenever you like.
-- Get deleted files back from the trash for 30 days by default.
+- Get deleted files and older versions back for 30 days by default.
+- Keep private files behind a PIN.
 - Keep a folder on your computer in sync with your drive.
 - Share one drive with family or friends, each with a private space and an optional storage limit.
 
@@ -50,23 +56,9 @@ Not sure yet? Read [Is Staaash right for you?](/docs/right-for-you/) or try the 
 
 ## What you need
 
-A computer or server with Docker. That can be Linux, or Windows with Docker Desktop. Staaash runs on Intel/AMD and ARM.
+A computer or server with Docker. That can be Linux, or a Mac or Windows with Docker Desktop. Staaash runs on Intel/AMD and ARM.
 
 On 64-bit Windows you can also skip Docker. See [Windows Server](/docs/windows-server/).
-
-## Already running it
-
-- [Using the Drive](/docs/using-the-drive/) and [Sharing Files](/docs/sharing-files/). Upload, find, share and get things back.
-- [Updating](/docs/updating/) and [Configuration](/docs/configuration/).
-- [Reverse Proxy](/docs/reverse-proxy/). Your own domain name, with HTTPS.
-- [Storage Check](/docs/storage-check/). When a file says it needs a check.
-- [Troubleshooting](/docs/troubleshooting/) and the [FAQ](/docs/faq/).
-- [Your Account](/docs/your-account/). Your own settings.
-
-## Running it for other people
-
-- [User Management](/docs/user-management/)
-- [Admin Guide](/docs/admin-guide/)
 
 ## How it is built
 

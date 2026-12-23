@@ -1,0 +1,479 @@
+---
+// Small pixel drawings in the drive mark's own colors, one letter per pixel.
+const drawings = {
+  drive: `
+................
+...wwwwwwwwwe...
+...weeeeeeeef...
+..weeeeeeeeeee..
+..weeeeeeeeeef..
+..weeeeeeeeeef..
+.wffffffffffffe.
+................
+fffffffffffffffd
+fddddddddddddddD
+fdddddddddBLLNdD
+fdddddddddLLLNdD
+DddddddddddddddD
+.DDDDDDDDDDDDDD.
+................
+................`,
+  folder: `
+................
+.bbbbbb.........
+baaaaaab........
+baaaaaaabbbbbbb.
+baaaaaaaaaaaaaab
+bawwwwwwwwwwwwab
+bccccccccccccccc
+llllllllllllllla
+laaaaaaaaaaaaaab
+laaaaaaaaaaaaaab
+laaaaaaaaaaaaaab
+laaaaaaaaaaaaaab
+baaaaaaaaaaaaaab
+.bbbbbbbbbbbbbb.
+................
+................`,
+  copies: `
+................
+......bbbb......
+.....baaaabbbbb.
+.....baaaaaaaaab
+.....baaaaaaaaab
+.llla..aaaaaaaab
+laaaaa.......aab
+laaaaallllla.aab
+laaaaaaaaaab.aab
+laaaaaaaaaab.aab
+laaaaaaaaaab.bb.
+laaaaaaaaaab....
+laaaaaaaaaab....
+baaaaaaaaaab....
+.bbbbbbbbbb.....
+................`,
+  checked: `
+.eeeeeeeee......
+.ewwwwwwwee.....
+.ewwwwwwweee....
+.ewwwwwwwwwe....
+.eweeeeeeewe....
+.ewwwwwwwwwe....
+.eweeeeeeewe....
+.ewwwww.........
+.eweee..BBBBBL..
+.ewwww.BLLLLLLL.
+.ewwww.BLLLLwwN.
+.ewwww.BwLLwwLN.
+.ewwww.BwwwwLLN.
+.eeeee.BLwwLLLN.
+.......NLLLLLLN.
+........NNNNNN..`,
+  shield: `
+.......we.......
+.....wwefwe.....
+.wwwweedDffwwwe.
+.wedddddllDDDwf.
+.weddddllDDDDwf.
+.wedddlllDDDDwf.
+.weddllllDDDDwf.
+.weddllllllDDwf.
+.feddaaaaaaDDwf.
+..wedddaaaaDwf..
+..fedddaaaDDwf..
+...feddaaDDwf...
+....feaaDDwf....
+.....fedDwf.....
+......fewf......
+.......ff.......`,
+  globe: `
+.....BBwBL......
+...BBwLwLwBL....
+..BLwLLwLLwLL...
+.wwwwwwwwwwwww..
+.BLLwLLwLLwLLN..
+BLLwLLLwLLLwLLL.
+BLLwLLLwLLLwLLN.
+wwwwwwwwwwwwwww.
+BLLwLLLwLLLwLLN.
+NLLwLLLwLLLwLLN.
+.BLLwLLwLLwLLN..
+.wwwwwwwwwwwww..
+..NLwLLwLLwLN...
+...NNwLwLwNN....
+.....NNwNN......
+................`,
+  laptop: `
+................
+.wwwwwwwwwwwwwe.
+.weeeeeeeeeeeef.
+.wddddddddddddf.
+.wddaaaaddddddf.
+.wddaaaaaaaaddf.
+.wddllllllllddf.
+.wddaaaaaaaaddf.
+.wddaaaaaaaaddf.
+.wddbbbbbbbbddf.
+.wddddddddddddf.
+.ffffffffffffff.
+.ffffffffffffff.
+wwwwwwwwwwwwwwwe
+ffffffffffffffff
+................`,
+  install: `
+......BBBL......
+......BLLN......
+......BLLN......
+......BLLN......
+......BLLN......
+..BBBBLLLLBBBL..
+...NLLLLLLLLN...
+....NLLLLLLN....
+.....NLLLLN.....
+la....NLLN....la
+lb.....NN.....lb
+lb............lb
+lallllllllllllab
+laaaaaaaaaaaaaab
+baaaaaaaaaaaaaab
+.bbbbbbbbbbbbbb.`,
+  sliders: `
+................
+...llla.........
+eeelaabeeeeeeeee
+ffflaabfffffffff
+...bbbb.........
+................
+.........llla...
+eeeeeeeeelaabeee
+ffffffffflaabfff
+.........bbbb...
+................
+....llla........
+eeeelaabeeeeeeee
+fffflaabffffffff
+....bbbb........
+................`,
+  signpost: `
+.......we.......
+.llllllllllla...
+.laaaaaaaaaaaa..
+.laaaaaaaaaaaaa.
+.laaaaaaaaaaab..
+.bbbbbbbbbbbb...
+.......we.......
+...BBBBBBBBBBBL.
+..BLLLLLLLLLLLN.
+.BLLLLLLLLLLLLN.
+..NLLLLLLLLLLLN.
+...NNNNNNNNNNNN.
+.......we.......
+.......wf.......
+.......ff.......
+.....fffffd.....`,
+  window: `
+BBBBBBL..BBBBBBL
+BLLLLLN..BLLLLLN
+BLLLLLN..BLLLLLN
+BLLLLLN..BLLLLLN
+BLLLLLN..BLLLLLN
+BLLLLLN..BLLLLLN
+NNNNNNN..NNNNNNN
+................
+................
+BBBBBBL..BBBBBBL
+BLLLLLN..BLLLLLN
+BLLLLLN..BLLLLLN
+BLLLLLN..BLLLLLN
+BLLLLLN..BLLLLLN
+BLLLLLN..BLLLLLN
+NNNNNNN..NNNNNNN`,
+  link: `
+..........wwwwe.
+.........wefffee
+........wef...wf
+.......wef....wf
+......wef.....wf
+......wf.....wef
+....lawfa...wef.
+...labwfla.wef..
+..lab.fflbwef...
+.lab...flbff....
+lab.....lb......
+lb.....lab......
+lb....lab.......
+lb...lab........
+balllab.........
+.bbbbb..........`,
+  key: `
+.........lllla..
+........laaaaaa.
+.......laabbbaaa
+.......lab...lab
+.......lab...lab
+.......lab...lab
+.......laalllaab
+......laaaaaaab.
+.....laabbbbbb..
+....laab........
+...laab.........
+..laabaa........
+.laab.bb........
+laabaa..........
+lab.bb..........
+bb..............`,
+  person: `
+......llla......
+.....laaaaa.....
+....laaaaaaa....
+....laaaaaab....
+....laaaaaab....
+....baaaaaab....
+.....baaaab.....
+......bbbb......
+................
+...llllllllla...
+..laaaaaaaaaaa..
+.laaaaaaaaaaaaa.
+.laaaaaaaaaaaab.
+.laaaaaaaaaaaab.
+.bbbbbbbbbbbbbb.
+................`,
+  people: `
+..........wwwe..
+...llla..weeeee.
+..laaaaa.weeeef.
+..laaaab.weeeef.
+..laaaab.feeeef.
+..baaaab..ffff..
+...bbbb.........
+..........wwwe..
+..llllla.weeeee.
+.laaaaaaa.feeeee
+laaaaaaaaa.weeef
+laaaaaaaab.weeef
+laaaaaaaab.weeef
+laaaaaaaab.fffff
+bbbbbbbbbb......
+................`,
+  crown: `
+................
+.......la.......
+.......lb.......
+a.....laaa.....a
+la....laab....lb
+lb...laaaaa...lb
+laa..laaaab..lab
+laallaaaaaallaab
+laaaaaaaaaaaaaab
+laBNaaaBNaaaBNab
+laLNaaaLNaaaLNab
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+llllllllllllllla
+bbbbbbbbbbbbbbbb
+................`,
+  lock: `
+.....wwwwwe.....
+....weffffee....
+...wef....fee...
+...wf......wf...
+...wf......wf...
+...ff......ff...
+.llllllllllllla.
+.laaaaaaaaaaaab.
+.laaaaccccaaaab.
+.laaaaccccaaaab.
+.laaaaaccaaaaab.
+.laaaaaccaaaaab.
+.laaaaaccaaaaab.
+.laaaaaaaaaaaab.
+.bbbbbbbbbbbbbb.
+................`,
+  refresh: `
+.....BBBBBL.....
+...BBLLLLLLBL...
+..BLLLNNNNLLLL..
+..BLLN....NLLN..
+.BLLN......BLN..
+.BLN.....BBLLLBL
+.NN.......NLLLN.
+...e.......NLN..
+..wee.......N...
+.weeee.......we.
+wfeeefe.....wef.
+..wef......weef.
+..weee....weef..
+..feeewwwweeef..
+...ffeeeeeeff...
+.....ffffff.....`,
+  wrench: `
+.........wwe....
+........weef....
+.......weef.....
+.......wef......
+.......wef....we
+.......weee..wef
+.......weeewweef
+......weeeeeeef.
+.....weeefffff..
+....weeef.......
+...weeef........
+..weeef.........
+.weeef..........
+.weef...........
+weff............
+ff..............`,
+  chat: `
+................
+..BBBBBBBBBBBL..
+.BLLLLLLLLLLLLL.
+BLLLLLLLLLLLLLLL
+BLLLLLLLLLLLLLLN
+BLLwwLLwwLLwwLLN
+BLLwwLLwwLLwwLLN
+BLLLLLLLLLLLLLLN
+NLLLLLLLLLLLLLLN
+.NLLLLLLLLLLLLN.
+..NLLLLNNNNNNN..
+...BLLN.........
+...BLN..........
+...BN...........
+...N............
+................`,
+  clock: `
+.....wwwwwe.....
+...wweddddewe...
+..weddddddddee..
+.weddddwwddddee.
+.wdddddwwdddddf.
+wedddddwwdddddee
+wddddddwwddddddf
+wddddddwwllldddf
+wddddddwwllldddf
+wddddddddddddddf
+feddddddddddddef
+.wddddddddddddf.
+.feddddddddddef.
+..feddddddddef..
+...ffeddddeff...
+.....ffffff.....`,
+  phone: `
+...wwwwwwwwwe...
+..weeeeeeeeeee..
+..weddddddddef..
+..weddddddddef..
+..wedladeeedef..
+..wedaadddddef..
+..weddddddddef..
+..wedBLdeeedef..
+..wedLLdddddef..
+..weddddddddef..
+..wedladeeedef..
+..wedaadddddef..
+..weddddddddef..
+..feeeeeeeeeef..
+...ffffffffff...
+................`,
+  player: `
+................
+.wwwwwwwwwwwwwe.
+weeeeeeeeeeeeeee
+weddddddddddddef
+weddddwwddddddef
+weddddwwwwddddef
+weddddwwwwwwddef
+weddddwwwwwwddef
+weddddwwwwddddef
+weddddwwddddddef
+weddddddddddddef
+wedaaaaallfffdef
+weddddddddddddef
+feeeeeeeeeeeeeef
+.ffffffffffffff.
+................`,
+  pencil: `
+............BBBL
+...........BBBLN
+..........wBBLNN
+.........wweLNNN
+........lleeeNN.
+.......llaaeff..
+......llaaabf...
+.....llaaabb....
+....llaaabb.....
+...llaaabb......
+..llaaabb.......
+.wwaaabb........
+.wwwabb.........
+.fwweb..........
+fffee...........
+ff..............`,
+  trash: `
+......llla......
+......l..l......
+.lllllallalllla.
+.bbbbbbbbbbbbbb.
+................
+..wwwwwwwwwwwe..
+..weeeeeeeeeef..
+..weddeddeddef..
+..weddeddeddef..
+..weddeddeddef..
+..weddeddeddef..
+..weddeddeddef..
+..weddeddeddef..
+..feeeeeeeeeef..
+...ffffffffff...
+................`,
+  badge: `
+....BBL..BBL....
+.....NLBBLN.....
+......NNNN......
+......wwwe......
+wwwwwweeeewwwwwe
+weeeeeeeeeeeeeef
+weddddddddddddef
+weddlaadddddddef
+weddaaadwwwwddef
+weddbbbdddddddef
+wedddddddeeeddef
+wedlaaaaddddddef
+wedbbbbbddddddef
+weeeeeeeeeeeeeef
+ffffffffffffffff
+................`,
+};
+// Three shades each of bronze, steel and blue, lit from the top left.
+const colors: Record<string, string> = {
+  a: "#c79a62", b: "#8f6a3e", c: "#4a3823", l: "#e6c793", w: "#d3d7e0", e: "#8a94a6", f: "#5b6678", d: "#3b4656", D: "#28313e", B: "#86b6ff", L: "#4a90ff", N: "#2b63c6",
+};
+// `size` is in rem.
+type Props = { name: keyof typeof drawings; size?: number; class?: string };
+const { name, size = 5, class: className } = Astro.props;
+const rows = drawings[name].trim().split("\n");
+---
+
+<svg viewBox="0 0 16 16" class:list={["pixel-icon", className]} style={`--size: ${size}rem`} shape-rendering="crispEdges" aria-hidden="true">
+  {
+    rows.flatMap((row, y) =>
+      [...row].map((pixel, x) =>
+        colors[pixel] && <rect x={x} y={y} width="1" height="1" fill={colors[pixel]} />,
+      ),
+    )
+  }
+</svg>
+
+<style>
+  .pixel-icon {
+    width: var(--size);
+    height: var(--size);
+  }
+  /* Steps of 16, so each of the 16 squares in a row is a whole pixel wide. */
+  @supports (width: round(1px, 1px)) {
+    .pixel-icon {
+      width: round(var(--size), 16px);
+      height: round(var(--size), 16px);
+    }
+  }
+</style>

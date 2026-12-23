@@ -1,0 +1,71 @@
+---
+// The docs menu: always open, with a pixel drawing on each section.
+import ThemeSelect from "virtual:starlight/components/ThemeSelect";
+import type { ComponentProps } from "astro/types";
+
+import { isExternal, links, siteNav } from "../links";
+import ExternalArrow from "./ExternalArrow.astro";
+import PixelIcon from "./landing/PixelIcon.astro";
+
+const icons: Record<string, ComponentProps<typeof PixelIcon>["name"]> = {
+  "Start here": "drive",
+  "Set up": "sliders",
+  "Use it": "folder",
+  "Look after it": "shield",
+  "Run it for others": "people",
+  Help: "chat",
+};
+const groups = Astro.locals.starlightRoute.sidebar.filter((entry) => entry.type === "group");
+---
+
+<div class="menu">
+  {
+    groups.map((group) => (
+      <section aria-label={group.label}>
+        <p class="menu-title">
+          <PixelIcon name={icons[group.label] ?? "folder"} size={1} />
+          {group.label}
+        </p>
+        <ul>
+          {group.entries.map(
+            (page) =>
+              page.type === "link" && (
+                <li>
+                  <a href={page.href} aria-current={page.isCurrent ? "page" : undefined}>
+                    {page.label}
+                  </a>
+                </li>
+              ),
+          )}
+        </ul>
+      </section>
+    ))
+  }
+</div>
+<script is:inline>
+  // The menu can be longer than the screen, so bring the current page into view.
+  (() => {
+    const here = document.querySelector(".menu [aria-current]");
+    const pane = here?.closest(".sidebar-pane");
+    if (!pane) return;
+    const { top, bottom } = here.getBoundingClientRect();
+    if (bottom > innerHeight - 96) pane.scrollTop = top - innerHeight / 2;
+  })();
+</script>
+<div class="menu-end md:sl-hidden">
+  <nav aria-label="Site">
+    {
+      // This menu already is the docs, so it only needs the way to the rest.
+      siteNav
+        .filter((item) => item.href !== links.docs)
+        .concat({ label: "Try the demo", href: links.demo })
+        .map((item) => (
+          <a href={item.href}>
+            {item.label}
+            {isExternal(item.href) && <ExternalArrow />}
+          </a>
+        ))
+    }
+  </nav>
+  <ThemeSelect />
+</div>

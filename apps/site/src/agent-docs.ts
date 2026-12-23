@@ -28,12 +28,16 @@ export function toMarkdown(entry: CollectionEntry<"docs">) {
   const text = (entry.body ?? "")
     .replace(/^import .*\n+/gm, "")
     .replace(
-      /^\s*<LinkCard\s+title="([^"]*)"\s+description="([^"]*)"\s+href="([^"]*)"\s*\/>/gm,
+      /^\s*<DocsCard\s+icon="[^"]*"\s+title="([^"]*)"\s+description="([^"]*)"\s+href="([^"]*)"\s*\/>/gm,
       "- [$1]($3): $2",
     )
-    .replace(/^\s*<\/?CardGrid>\n/gm, "\n")
+    .replace(/^<\/?div[^>]*>\n/gm, "\n")
     // Screenshots say nothing in plain text.
     .replace(/^!\[.*\]\(.*\)\n/gm, "")
+    // Keys and "Coming in" labels are HTML, which plain text writes out.
+    .replace(/<\/kbd> <kbd>/g, "+")
+    .replace(/<\/?kbd>/g, "`")
+    .replace(/<mark>(.*?)<\/mark>/g, "$1.")
     // Links to other guides go to their Markdown copies, the rest to the site.
     .replace(/\]\(\/(docs(?:\/[^)#/]+)?)\/?(#[^)]*)?\)/g, `](${site}/$1.md$2)`)
     .replace(/\]\(\//g, `](${site}/`)

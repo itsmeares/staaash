@@ -1,22 +1,32 @@
 ---
 import { buttonVariants } from "@staaash/ui/components/button";
+import type { ComponentProps } from "astro/types";
 
 import PixelField from "../components/landing/PixelField.astro";
+import PixelIcon from "../components/landing/PixelIcon.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { links } from "../links";
 
 // Only the big things. Smaller fixes live in GitHub issues. Each release
-// is a checkpoint on the line, with what it brought listed under it.
-const checkpoints = [
+// is a checkpoint on the line, with what it brought listed beside it. What
+// is planned also gets a drawing.
+type Checkpoint = {
+  label: string;
+  built?: boolean;
+  date?: string;
+  tag?: string;
+  items: [title: string, text: string, icon?: ComponentProps<typeof PixelIcon>["name"]][];
+};
+const checkpoints: Checkpoint[] = [
   {
     label: "Next",
     items: [
-      ["Share with people", "Share with someone on your drive, to view or edit."],
-      ["Two-step sign-in", "Add a code from your phone when you sign in."],
-      ["Connect to Claude and ChatGPT", "Use your drive from AI chats, with one click."],
-      ["Scheduled backups", "Copy your files and database to another drive on a timer."],
-      ["Mobile app", "Browse, upload and share from your phone."],
-      ["New video player", "Skip, change the speed and keep your volume, with the same controls in every browser."],
+      ["Share with people", "Share with someone on your drive, to view or edit.", "people"],
+      ["Two-step sign-in", "Add a code from your phone when you sign in.", "lock"],
+      ["Connect to Claude and ChatGPT", "Use your drive from AI chats, with one click.", "chat"],
+      ["Scheduled backups", "Copy your files and database to another drive on a timer.", "clock"],
+      ["Mobile app", "Browse, upload and share from your phone.", "phone"],
+      ["New video player", "Skip, change the speed and keep your volume, with the same controls in every browser.", "player"],
     ],
   },
   {
@@ -100,63 +110,75 @@ const checkpoints = [
 ];
 
 // An empty box is planned and a ticked box is built. Orange is not released yet, gray is released.
-const stages = {
-  planned: { mark: "rounded-[4px] border-2 border-primary bg-background", dot: "border-[1.5px] border-primary bg-background" },
-  built: { mark: "bg-primary shadow-[0_0_12px_var(--primary)]", dot: "bg-primary shadow-[0_0_12px_var(--primary)]" },
-  released: { mark: "bg-foreground/70", dot: "bg-muted-foreground/60" },
-} as const;
-const stageOf = (point: (typeof checkpoints)[number]) => stages[point.tag ? "released" : point.built ? "built" : "planned"];
+const markOf = (point: Checkpoint) =>
+  point.tag
+    ? "bg-foreground/70"
+    : point.built
+      ? "bg-primary shadow-[0_0_12px_var(--primary)]"
+      : "border-2 border-primary bg-background";
 ---
 
 <SiteLayout title="Roadmap | Staaash" description="What is planned for Staaash next, and what already shipped.">
   <main>
-    <header class="page-field relative isolate -mt-16 overflow-hidden pt-36 pb-20 text-center md:pt-44 md:pb-24">
+    <header class="page-field relative isolate -mt-16 overflow-hidden pt-36 pb-16 text-center md:pt-44 md:pb-20">
       <PixelField />
-      <div class="mx-auto w-full max-w-[1180px] px-6">
+      <div class="mx-auto w-full max-w-[73.75rem] px-6">
         <h1 class="font-heading text-[clamp(2.75rem,6vw,4.5rem)] leading-[1.02] font-bold tracking-[-0.03em] text-foreground">Roadmap</h1>
-        <p class="mx-auto mt-5 max-w-[36em] text-pretty text-muted-foreground">
+        <p class="mx-auto mt-5 max-w-[36em] text-balance text-muted-foreground">
           Staaash stays small on purpose, so this list stays short. There are no dates. Something ships when it is ready and safe for your files.
         </p>
       </div>
     </header>
 
-    <ol class="roadmap relative mx-auto mt-6 w-full max-w-[760px] list-none px-6 md:mt-10">
+    <ol class="roadmap relative mx-auto mt-6 w-full max-w-[73.75rem] list-none px-6 md:mt-10">
       {
         checkpoints.map((point) => (
-          <li class="relative pb-14 pl-10 md:pl-14">
-            {point.tag || point.built ? (
-              <span
-                class:list={["absolute top-2.5 left-[3px] grid size-4 place-items-center rounded-[4px] text-background", stageOf(point).mark]}
-                aria-hidden="true"
-              >
-                <svg viewBox="0 0 16 16" class="size-3">
-                  <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" />
-                </svg>
-              </span>
-            ) : (
-              <span class:list={["absolute top-2.5 left-[3px] size-4", stageOf(point).mark]} aria-hidden="true" />
-            )}
-            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 class="font-heading text-[28px] leading-tight font-bold tracking-[-0.02em] text-foreground">{point.label}</h2>
-              {point.date && <span class="text-sm text-muted-foreground">{point.date}</span>}
-              {point.tag && (
-                <a
-                  href={`${links.releases}/tag/${point.tag}`}
-                  class="ml-auto text-sm font-medium whitespace-nowrap text-muted-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:text-foreground hover:decoration-primary"
+          <li class="relative grid gap-y-6 pb-16 pl-10 md:grid-cols-[11.25rem_minmax(0,1fr)] md:gap-x-28 md:pb-24 md:pl-0">
+            <div>
+              <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 md:sticky md:top-20 md:block">
+                <span
+                  class:list={["absolute top-2.5 left-[0.1875rem] grid size-4 place-items-center rounded-[4px] text-background md:left-[14.6875rem]", markOf(point)]}
+                  aria-hidden="true"
                 >
-                  Release notes
-                </a>
-              )}
+                  {(point.tag || point.built) && (
+                    <svg viewBox="0 0 16 16" class="size-3">
+                      <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" />
+                    </svg>
+                  )}
+                </span>
+                <h2
+                  class:list={[
+                    "font-heading font-bold tracking-[-0.03em] text-foreground",
+                    point.tag || point.built
+                      ? "text-[clamp(1.75rem,3vw,2.5rem)] leading-tight"
+                      : "text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.04]",
+                  ]}
+                >
+                  {point.label}
+                </h2>
+                {(point.date || point.built) && (
+                  <p class="text-sm text-muted-foreground md:mt-2">{point.date ?? "Built, not released yet"}</p>
+                )}
+                {point.tag && (
+                  <a
+                    href={`${links.releases}/tag/${point.tag}`}
+                    class="ml-auto text-sm font-medium whitespace-nowrap text-muted-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:text-foreground hover:decoration-primary md:mt-3 md:ml-0 md:inline-block"
+                  >
+                    Release notes
+                  </a>
+                )}
+              </div>
             </div>
-            <ul class="mt-5 grid list-none gap-5 p-0">
-              {point.items.map(([title, text]) => (
-                <li class="relative">
-                  <span
-                    class:list={["absolute top-[11px] -left-[33px] size-2 md:-left-[49px]", stageOf(point).dot]}
-                    aria-hidden="true"
-                  />
-                  <h3 class="font-sans text-[17px] font-semibold text-foreground">{title}</h3>
-                  <p class="mt-0.5 text-[15px] text-muted-foreground">{text}</p>
+            <ul class="grid list-none content-start gap-x-12 gap-y-8 p-0 pt-1.5 lg:grid-cols-2">
+              {point.items.map(([title, text, icon]) => (
+                <li class="flex gap-5">
+                  {icon && <PixelIcon name={icon} size={4} class="shrink-0" />}
+                  <div>
+                    <h3 class:list={["text-foreground", icon ? "font-heading text-xl font-bold tracking-[-0.015em]" : "font-sans text-[1.0625rem] font-semibold"]}>
+                      {title}
+                    </h3>
+                    <p class:list={["mt-0.5 text-balance text-muted-foreground", !icon && "text-[0.9375rem]"]}>{text}</p>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -165,13 +187,15 @@ const stageOf = (point: (typeof checkpoints)[number]) => stages[point.tag ? "rel
       }
     </ol>
 
-    <section class="mx-auto mt-6 mb-28 w-full max-w-[760px] px-6 md:mb-36">
-      <div class="flex flex-col items-start gap-5 rounded-xl border border-border p-6 sm:flex-row sm:items-center sm:justify-between md:p-8">
-        <div>
-          <h2 class="font-heading text-xl font-bold text-foreground">Missing something?</h2>
-          <p class="mt-1 text-[15px] text-muted-foreground">Ideas and votes go in GitHub Discussions.</p>
+    <section class="mx-auto mt-8 mb-28 w-full max-w-[73.75rem] px-6 md:mb-36">
+      <div class="panel">
+        <div class="flex flex-col items-start gap-5 p-6 sm:flex-row sm:items-center sm:justify-between md:p-9">
+          <div>
+            <h2 class="font-heading text-2xl font-bold tracking-[-0.02em] text-foreground">Missing something?</h2>
+            <p class="mt-1 text-[0.9375rem] text-muted-foreground">Ideas and votes go in GitHub Discussions.</p>
+          </div>
+          <a href={links.discussions} class={buttonVariants({ variant: "inverse", size: "lg" })}>Open Discussions</a>
         </div>
-        <a href={links.discussions} class={buttonVariants({ variant: "inverse", size: "lg" })}>Open Discussions</a>
       </div>
     </section>
   </main>

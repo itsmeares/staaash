@@ -1,0 +1,17 @@
+---
+import PixelIcon from "./landing/PixelIcon.astro";
+
+type Props = {
+  icon: Parameters<typeof PixelIcon>[0]["name"];
+  title: string;
+  description: string;
+  href: string;
+};
+const { icon, title, description, href } = Astro.props;
+---
+
+<a class="docs-card not-content" href={href}>
+  <PixelIcon name={icon} size={4} />
+  <span class="title">{title}</span>
+  <span class="description">{description}</span>
+</a>

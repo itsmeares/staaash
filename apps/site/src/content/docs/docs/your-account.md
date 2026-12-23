@@ -1,6 +1,6 @@
 ---
 title: Your Account
-description: Your profile, password, appearance, time zone, storage and signed-in devices.
+description: Your profile, password, appearance, time zone, storage, signed-in devices and PIN.
 ---
 
 Click your picture in the top right corner, then **Settings**. The same menu has **Keyboard shortcuts**, **Get the desktop app** and **Sign out**.
@@ -24,6 +24,7 @@ Your email address is your sign-in name. Only the owner can change it, in **Admi
 - **System**, **Light** or **Dark**. System follows your computer.
 - **Show what's inside folders** lets photos peek out of folders in grid view.
 - **Show pins in the sidebar** shows the items you pinned from **Favorites**.
+- **Show Locked in the sidebar** shows [Locked](/docs/locked/) above Trash.
 - **Start page** is **Home** or **Files**.
 - **Lists open in** picks list or grid view for pages you have not switched yourself.
 
@@ -37,6 +38,7 @@ Your email address is your sign-in name. Only the owner can change it, in **Admi
 Shows how much space you use, split into photos, videos, music, documents and trash. If the owner gave you a limit, it shows that too.
 
 - **Empty trash** removes everything in your trash for good.
+- **Older versions** shows how much space they use. **Delete all** removes them for good.
 - **Share links** counts your live links. **Manage** opens the **Shared** page.
 
 ## Signed in
@@ -50,6 +52,10 @@ Every browser and desktop app signed in to your account, with when it was last s
 Sign out a lost phone or computer here. To add the desktop app, see [Desktop App](/docs/desktop-app/).
 
 **Keys** lists the keys you made for AI apps and scripts, with when each was last used and when it ends. **New key** makes one, and **Delete** ends one. **Sign out everywhere else** deletes your keys too. See [API Keys and AI Apps](/docs/api-keys/).
+
+## Locked
+
+**Change PIN** sets a new PIN for [Locked](/docs/locked/). When Locked is hidden from the sidebar, **Open Locked** takes you there.
 
 ## Updates
 

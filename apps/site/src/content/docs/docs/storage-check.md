@@ -13,6 +13,9 @@ Sometimes it cannot tell what happened. Then it stops that one change and keeps 
 - If Staaash stopped the change, the item shows **Needs a storage check** instead. Click it to see a reference number.
 - **In Admin → Maintenance**, the **Storage changes** line says how many changes are open. Open it to see the list: a running change is under **Unfinished changes**, with its operation ID and the paths it touches. A stopped change is under **Needs review**.
 
+![Storage changes with four items under Needs review](./images/storage-changes-light.png)
+![Storage changes with four items under Needs review](./images/storage-changes-dark.png)
+
 The rest of the drive works as usual.
 
 ## Most of the time it finishes by itself

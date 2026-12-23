@@ -1,11 +1,38 @@
 // Agents that ask for Markdown (Accept: text/markdown) get the plain copy of
 // a guide, built next to its page as /docs/<guide>.md, and the home page gets
-// llms.txt, the index of every guide. Everyone else gets the page. Only / and
-// /docs run through here; the rest of the site is served directly.
+// llms.txt, the index of every guide. Everyone else gets the page. Only /,
+// /docs and /download run through here; the rest of the site is served directly.
 type Env = { ASSETS: { fetch: (request: Request) => Promise<Response> } };
+
+const latest = "https://github.com/itsmeares/staaash/releases/latest";
+
+// Desktop file names carry the version, so each download looks up its name in
+// the update list the desktop app reads: [list, end of the file name].
+const downloads = new Map([
+  ["windows", ["latest.yml", "x64.exe"]],
+  ["macos", ["latest-mac.yml", ".dmg"]],
+  ["linux", ["latest-linux.yml", ".AppImage"]],
+]);
+
+async function download(system: string) {
+  const [list, ending] = downloads.get(system) ?? [];
+  if (!list || !ending) return null;
+  const text = await fetch(`${latest}/download/${list}`)
+    .then((response) => (response.ok ? response.text() : ""))
+    .catch(() => "");
+  const names = [...text.matchAll(/url: (\S+)/g)].map(([, name]) => name);
+  const file = names.find((name) => name?.endsWith(ending));
+  // Without a name, the release page still has every file.
+  return Response.redirect(file ? `${latest}/download/${file}` : latest, 302);
+}
 
 export default {
   async fetch(request: Request, env: Env) {
+    const system = new URL(request.url).pathname.match(
+      /^\/download\/([\w-]+)\/?$/,
+    )?.[1];
+    const redirect = system && (await download(system));
+    if (redirect) return redirect;
     const wantsMarkdown = request.headers
       .get("Accept")
       ?.includes("text/markdown");

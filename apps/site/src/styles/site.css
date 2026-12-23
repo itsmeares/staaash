@@ -4,6 +4,15 @@
  */
 @import "@staaash/ui/styles.css";
 
+/* On a screen larger than a laptop, the whole page grows with the window: text,
+   spacing and pictures, at most by half. It follows the height too, so a wide
+   but low window does not get text that is too tall for it. */
+@media (width >= 90rem) {
+  html {
+    font-size: clamp(100%, 50% + min(0.54vw, 0.91vh), 150%);
+  }
+}
+
 /* The pixel field fills its parent, drawn small and scaled up without
    smoothing so each field pixel stays a crisp square. */
 .pixel-field {
@@ -24,8 +33,9 @@
 
 /* The top: the field runs under the sticky bar and fades out at both ends. */
 .hero-field {
-  --mark-h: 176;
-  --mark-y: 196;
+  /* In rem, without the unit: pixel-field.ts reads them as numbers. */
+  --mark-h: 11;
+  --mark-y: 12.25;
 }
 
 .hero-field .pixel-field {
@@ -34,8 +44,8 @@
 
 @media (width < 56rem) {
   .hero-field {
-    --mark-h: 96;
-    --mark-y: 148;
+    --mark-h: 6;
+    --mark-y: 9.25;
   }
 }
 
@@ -44,8 +54,8 @@
   display: none;
   position: absolute;
   left: 50%;
-  top: calc(var(--mark-y) * 1px);
-  height: calc(var(--mark-h) * 28px / 26);
+  top: calc(var(--mark-y) * 1rem);
+  height: calc(var(--mark-h) * 28rem / 26);
   width: auto;
   translate: -50% -50%;
 }
@@ -61,7 +71,7 @@
   z-index: -1;
   left: 50%;
   bottom: 4.5rem;
-  width: min(820px, 96vw);
+  width: min(51.25rem, 96vw);
   height: 15rem;
   transform: translateX(-50%);
   background: radial-gradient(
@@ -79,7 +89,7 @@
   z-index: -1;
   left: 50%;
   top: 18%;
-  width: min(900px, 80vw);
+  width: min(56.25rem, 80vw);
   height: 60%;
   transform: translateX(-50%);
   background: radial-gradient(
@@ -114,13 +124,19 @@
   content: "";
   position: absolute;
   top: 1rem;
-  bottom: 4rem;
-  left: calc(1.5rem + 9px);
+  bottom: 5rem;
+  left: calc(2.1875rem - 2px);
   width: 4px;
   background: repeating-linear-gradient(
     color-mix(in oklab, var(--primary) 40%, transparent) 0 4px,
     transparent 0 8px
   );
+}
+
+@media (width >= 45rem) {
+  .roadmap::before {
+    left: calc(16.6875rem - 2px);
+  }
 }
 
 /* Get Staaash: on hover a band of pixels sweeps across in steps, like the
@@ -161,28 +177,68 @@
   }
 }
 
-/* One bronze bar slides to the picked feature instead of jumping. */
-.feature-tabs::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  left: var(--tab-x, 0);
-  top: var(--tab-y, 0);
-  width: 2px;
-  height: var(--tab-h, 0);
-  background: var(--primary);
-  transition:
-    top 0.32s var(--ease-expo-out),
-    left 0.32s var(--ease-expo-out),
-    height 0.32s var(--ease-expo-out);
+/* A feature: the hero's pixel field in a rounded frame, with the real screen
+   rising out of the bottom edge. The words sit on the calm end of the field. */
+.panel {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: oklch(0.155 0.004 70);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.panel .pixel-field {
+  mask-image: linear-gradient(transparent 12%, #000 58%);
+}
+
+.panel-copy {
+  padding: 2rem 1.25rem 2rem;
+}
+
+.panel-copy p {
+  margin-top: 0.625rem;
+  max-width: 34rem;
+  color: var(--muted-foreground);
+  font-size: 1.0625rem;
+  text-wrap: balance;
+}
+
+.panel-shot,
+.panel-phone {
+  display: block;
+  flex-shrink: 0;
+  height: auto;
+  border-radius: 0.875rem 0.875rem 0 0;
+  box-shadow:
+    0 0 0 1px var(--input),
+    0 -10px 60px -10px oklch(0 0 0 / 0.7);
+}
+
+.panel-phone {
+  border-radius: 2.25rem 2.25rem 0 0;
+  box-shadow:
+    0 0 0 8px #0b0a09,
+    0 0 0 9px var(--input),
+    0 -10px 60px -10px oklch(0 0 0 / 0.7);
+}
+
+@media (width < 45rem) {
+  .panel-phone {
+    margin-bottom: -14rem;
+  }
+}
+
+@media (width >= 45rem) {
+  .panel-copy {
+    padding: 2.5rem 2.25rem 2.5rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   [data-sweep]:hover::after {
     animation: none;
-  }
-
-  .feature-tabs::before {
-    transition: none;
   }
 }

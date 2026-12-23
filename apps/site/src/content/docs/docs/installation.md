@@ -7,12 +7,20 @@ This page sets up Staaash with Docker. It takes a few minutes.
 
 ## What you need
 
-- A Linux computer or server (Intel/AMD or ARM), or a Windows computer with Docker Desktop. To run it on Windows without Docker, see [Windows Server](/docs/windows-server/).
+- A Linux computer or server (Intel/AMD or ARM), or a Mac or Windows computer with Docker Desktop. To run it on Windows without Docker, see [Windows Server](/docs/windows-server/).
 - Docker with the Compose plugin. Run `docker compose version`. If you see a version number, you are ready.
 
 ## Step 1. Download two files
 
-Open the [releases page](https://github.com/itsmeares/staaash/releases), pick the newest release, and download `docker-compose.yml` and `example.env` from **Assets**. Put both in a new, empty folder.
+Download [`docker-compose.yml`](https://github.com/itsmeares/staaash/releases/latest/download/docker-compose.yml) and [`example.env`](https://github.com/itsmeares/staaash/releases/latest/download/example.env), and put both in a new, empty folder.
+
+Or do it in a terminal:
+
+```console
+mkdir staaash && cd staaash
+curl -LO https://github.com/itsmeares/staaash/releases/latest/download/docker-compose.yml
+curl -LO https://github.com/itsmeares/staaash/releases/latest/download/example.env
+```
 
 ## Step 2. Fill in your settings
 

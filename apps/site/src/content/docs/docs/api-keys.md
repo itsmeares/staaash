@@ -15,6 +15,9 @@ A key lets an app use your drive without your password. There are two kinds:
 3. Choose who will use it, whether it can only read or also change files, and when it ends.
 4. Press **Make key**, then copy the key. It is only shown once.
 
+![The New key window](./images/new-key-light.png)
+![The New key window](./images/new-key-dark.png)
+
 For an AI app key, the next screen also shows the setup for each app below with your key filled in. Claude.ai on that screen is coming in v2.3.0. Until then, use the steps below.
 
 ## Connect an AI app
@@ -101,10 +104,10 @@ The ChatGPT website cannot connect. It needs a sign-in flow that Staaash does no
 | `create_folder` | Makes a folder.                                                                                                                                 |
 | `write_file`    | Saves text as a file. It replaces a file only when asked to. The old content stays as an older version.                                         |
 | `move`          | Moves or renames a file or folder.                                                                                                              |
-| `copy`          | Copies a file or folder into a folder. A name already taken there gets a number. Coming in v2.3.0.                                              |
+| `copy`          | Copies a file or folder into a folder. A name already taken there gets a number. <mark>Coming in v2.3.0</mark>                                  |
 | `trash`         | Moves a file or folder to Trash.                                                                                                                |
 
-A read-only key gets only the first four. When `read_file` asks for a file Staaash has not read yet, Staaash reads it first and the app waits up to 30 seconds. A long scanned PDF can take longer; then the app is told to ask again in a minute. What an AI app trashes waits in Trash, and the old content of a file it replaces stays in that file's [older versions](/docs/using-the-drive/#older-versions). To undo a move or rename, move or rename it back. An AI app cannot delete files for good, make share links, change your account, or open admin pages.
+A read-only key gets only the first four. When `read_file` asks for a file Staaash has not read yet, Staaash reads it first and the app waits up to 30 seconds. A long scanned PDF can take longer; then the app is told to ask again in a minute. What an AI app trashes waits in Trash, and the old content of a file it replaces stays in that file's [older versions](/docs/trash-and-versions/#older-versions). To undo a move or rename, move or rename it back. An AI app cannot delete files for good, make share links, change your account, or open admin pages.
 
 A key held to one folder sees that folder as the top of the drive. It cannot reach anything outside it, even by name. If you trash or delete that folder, the key stops working.
 

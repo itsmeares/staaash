@@ -1,0 +1,40 @@
+---
+// The box at the top of each guide: its drawing, its title and the pixel field.
+import type { ComponentProps } from "astro/types";
+
+import PixelField from "./landing/PixelField.astro";
+import PixelIcon from "./landing/PixelIcon.astro";
+
+const icons: Record<string, ComponentProps<typeof PixelIcon>["name"]> = {
+  docs: "drive",
+  "docs/right-for-you": "checked",
+  "docs/installation": "install",
+  "docs/configuration": "sliders",
+  "docs/remote-access": "globe",
+  "docs/reverse-proxy": "signpost",
+  "docs/windows-server": "window",
+  "docs/using-the-drive": "folder",
+  "docs/open-and-edit": "pencil",
+  "docs/trash-and-versions": "trash",
+  "docs/locked": "lock",
+  "docs/sharing-files": "link",
+  "docs/desktop-app": "laptop",
+  "docs/api-keys": "key",
+  "docs/your-account": "person",
+  "docs/updating": "refresh",
+  "docs/backup-and-restore": "copies",
+  "docs/storage-check": "shield",
+  "docs/troubleshooting": "wrench",
+  "docs/admin-guide": "crown",
+  "docs/user-management": "people",
+  "docs/single-sign-on": "badge",
+  "docs/faq": "chat",
+};
+const { id, entry } = Astro.locals.starlightRoute;
+---
+
+<div class:list={["page-title", id === "docs" && "tall"]}>
+  <div class="title-field"><PixelField /></div>
+  <PixelIcon name={icons[id] ?? "drive"} size={4} class="title-art" />
+  <h1 id="_top">{entry.data.title}</h1>
+</div>

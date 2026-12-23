@@ -19,7 +19,7 @@ Anyone with the link can open it, unless you set a password. Treat the link like
 A file link shows the file. A folder link does one of three things:
 
 - **View.** People see what is in the folder and the folders inside it. They cannot see anything outside it.
-- **View and upload.** People see the folder and add files to the folder they have open. Coming in v2.3.0.
+- **View and upload.** People see the folder and add files to the folder they have open. <mark>Coming in v2.3.0</mark>
 - **Upload only.** People send files and never see what is in the folder.
 
 Nobody needs an account. Visitors can never rename, replace or delete anything.
@@ -28,7 +28,10 @@ You can change this later in the share window, and the address stays the same. O
 
 ## Make more than one link
 
-A file or folder can have as many links as you want, each with its own settings. Give your family a link to look, and the builder one to add files. Open the share window and press **Add link**. Turning one off leaves the others working. Coming in v2.3.0.
+A file or folder can have as many links as you want, each with its own settings. Give your family a link to look, and the builder one to add files. Open the share window and press **Add link**. Turning one off leaves the others working. <mark>Coming in v2.3.0</mark>
+
+![The share window of a folder with two links](./images/share-window-light.png)
+![The share window of a folder with two links](./images/share-window-dark.png)
 
 Give each link a **Name** to tell them apart. Visitors never see it.
 
@@ -63,7 +66,10 @@ Open the link in the share window and press **Turn off**. Staaash asks "Turn off
 
 ## What visitors see
 
-A shared folder looks like the drive, as a grid or a list. Files open on top of it, and Back closes them. Word, Excel, PowerPoint and OpenDocument files open read-only in the office editor, unless downloads are turned off. Coming in v2.3.0. If a link expired or was turned off, the visitor sees a message saying so.
+![A shared folder as a visitor sees it](../../../../../../design/Screenshots/share-light.jpg)
+![A shared folder as a visitor sees it](../../../../../../design/Screenshots/share-dark.jpg)
+
+A shared folder looks like the drive, as a grid or a list. Files open on top of it, and Back closes them. Word, Excel, PowerPoint and OpenDocument files open read-only in the office editor, unless downloads are turned off. <mark>Coming in v2.3.0</mark> If a link expired or was turned off, the visitor sees a message saying so.
 
 ## Links that use your domain name
 
