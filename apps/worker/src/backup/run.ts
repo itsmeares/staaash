@@ -91,7 +91,11 @@ const readContents = async (backup: Backup) => {
   return contents;
 };
 
-/** What the backups take on the drive together, each content counted once. */
+/**
+ * What the backups take on the drive together, for the admin page.
+ * shortcut: each content counts once, also the few that `linkTo` had to write
+ * again because they have too many names. Count inodes if those are ever large.
+ */
 export const measureBackups = async (backups: Backup[]) => {
   const sizes = new Map<string, number>();
   let bytes = 0;
