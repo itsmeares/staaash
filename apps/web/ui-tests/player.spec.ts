@@ -138,6 +138,10 @@ test("a song without a cover shows a CD that turns while it plays", async ({
       before !== (await cd.evaluate((el) => getComputedStyle(el).transform))
     );
   };
+  // The sample is a second long.
+  await media(page).evaluate((element: HTMLMediaElement) => {
+    element.loop = true;
+  });
   await expect.poll(turned).toBe(false);
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(turned).toBe(true);
