@@ -192,7 +192,7 @@ const direct = (options: Partial<Parameters<typeof backUpToDrive>[0]> = {}) =>
   backUpToDrive({
     drive: { name: "disk", folder: folderOf("disk") },
     filesRoot: storagePaths.filesRoot,
-    keep: { days: 7, weeks: 4, months: 6 },
+    readKeep: async () => ({ days: 7, weeks: 4, months: 6 }),
     timeZone: "UTC",
     appVersion: "2.3.0",
     signal: new AbortController().signal,
@@ -632,10 +632,39 @@ it("publishes and deletes nothing once it is stopped", async () => {
   await expect(
     direct({
       signal: stop.signal,
-      keep: { days: 0, weeks: 0, months: 0 },
+      readKeep: async () => ({ days: 0, weeks: 0, months: 0 }),
     }),
   ).rejects.toThrow("stopped");
   expect(await finished("disk")).toHaveLength(1);
+});
+
+it("follows what the owner changes while it runs", async () => {
+  await pick("disk", "usb");
+  await sql(`INSERT INTO "SystemSettings" (id, "backupKeepDays", "backupKeepWeeks", "backupKeepMonths")
+    VALUES ('singleton', 0, 0, 0)`);
+  await backUp();
+  // Two days older, so more than one can be kept.
+  const [first] = await finished("disk");
+  const about = path.join(first!.folder, "backup.json");
+  await writeFile(
+    about,
+    JSON.stringify({
+      ...JSON.parse(await readFile(about, "utf8")),
+      finishedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+    }),
+  );
+
+  // While the first drive is filled: keep more, and leave the other drive out.
+  dump.before = async () => {
+    await sql(`UPDATE "SystemSettings" SET "backupKeepDays" = 7`);
+    await sql(`UPDATE "BackupDrive" SET enabled = false WHERE name = 'usb'`);
+  };
+  const [untouched] = await finished("usb");
+  await backUp();
+  expect(await finished("disk")).toHaveLength(2);
+  expect((await finished("usb")).map(({ name }) => name)).toEqual([
+    untouched!.name,
+  ]);
 });
 
 it("throws a failed backup away before it asks for room", async () => {
@@ -799,7 +828,9 @@ it("copies a file again when its copy on the drive went bad", async () => {
 
   // Each run reads one part of the copies. All parts, all copies.
   for (let round = 0; round < 28; round += 1)
-    await direct({ keep: { days: 400, weeks: 0, months: 0 } });
+    await direct({
+      readKeep: async () => ({ days: 400, weeks: 0, months: 0 }),
+    });
   const [newest] = await finished("disk");
   expect(
     await readFile(

@@ -419,7 +419,7 @@ const nameFor = (date: Date, timeZone: string, taken: Set<string>) => {
 export const backUpToDrive = async ({
   drive,
   filesRoot,
-  keep,
+  readKeep,
   timeZone,
   appVersion,
   signal,
@@ -427,7 +427,8 @@ export const backUpToDrive = async ({
 }: {
   drive: Drive;
   filesRoot: string;
-  keep: KeepRules;
+  /** Asked once the new backup is complete: a run can take hours. */
+  readKeep: () => Promise<KeepRules>;
   timeZone: string;
   appVersion: string | null;
   signal: AbortSignal;
@@ -509,7 +510,7 @@ export const backUpToDrive = async ({
 
   // Only after the new one is complete.
   const all = await listBackups(drive);
-  const staying = backupsToKeep(all, keep, timeZone);
+  const staying = backupsToKeep(all, await readKeep(), timeZone);
   for (const backup of [...all].reverse())
     // Stopped by the owner: nothing is deleted any more.
     if (!staying.has(backup) && !signal.aborted)

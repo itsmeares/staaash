@@ -141,18 +141,21 @@ const backUp = async (
   if (status !== "ready")
     throw new Error("Staaash cannot write backups to this drive.");
 
-  const settings = await readBackupSettings();
+  const { timeZone } = await readBackupSettings();
   let reportedAt = 0;
   let reportedAll = false;
   await context.updateProgress({ drive: drive.name });
   await backUpToDrive({
     drive,
     filesRoot: storagePaths.filesRoot,
-    timeZone: settings.timeZone,
-    keep: {
-      days: settings.backupKeepDays,
-      weeks: settings.backupKeepWeeks,
-      months: settings.backupKeepMonths,
+    timeZone,
+    readKeep: async () => {
+      const settings = await readBackupSettings();
+      return {
+        days: settings.backupKeepDays,
+        weeks: settings.backupKeepWeeks,
+        months: settings.backupKeepMonths,
+      };
     },
     appVersion: resolveWorkerVersion(),
     signal: context.signal,
@@ -204,8 +207,12 @@ export const handleBackupRun = async (
     (await listDrives()).map((drive) => [drive.name, drive]),
   );
   const failures: string[] = [];
-  for (const record of await listBackupDrives()) {
-    if (!record.enabled) continue;
+  for (const { name } of await listBackupDrives()) {
+    // Read again: it may have been switched off while another drive was filled.
+    const record = (await listBackupDrives()).find(
+      (drive) => drive.name === name,
+    );
+    if (!record?.enabled) continue;
     // A retry is only for the drives that failed. One can fail after its backup
     // is complete, while it deletes old ones.
     const [newest] = record.backupsJson as BackupSummary[];
