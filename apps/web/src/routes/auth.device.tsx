@@ -99,7 +99,7 @@ export const Route = createFileRoute("/auth/device")({
       ...entryQuery,
       staleTime: 0,
     });
-    if (entry.state !== "signed-in" || entry.firstRun) {
+    if (entry.state !== "signed-in" || entry.firstRun || entry.twoStepDue) {
       throw redirect({
         to: "/",
         search: { next: `${location.pathname}${location.searchStr}` },

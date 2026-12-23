@@ -76,6 +76,7 @@ export function CodeForm({
           maxLength={kind === "app" ? 7 : 20}
           name="code"
           placeholder={placeholder}
+          readOnly={pending}
           required
           size="lg"
           spellCheck={false}

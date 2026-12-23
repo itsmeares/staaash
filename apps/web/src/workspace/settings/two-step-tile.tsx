@@ -143,6 +143,7 @@ export function TwoStepTile({ twoStep }: { twoStep: TwoStep }) {
               submitLabel="Turn off"
               text="Your password alone signs you in again, and your recovery codes stop working."
               title="Turn off two-step sign-in?"
+              onBusy={setBusy}
               onPassword={async (password) => {
                 await read(
                   api.api.user["two-step"].off.$post({ json: { password } }),
