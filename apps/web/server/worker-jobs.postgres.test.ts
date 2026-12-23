@@ -329,6 +329,8 @@ it("makes previews and deletes only the old ones nobody shares", async () => {
        ON CONFLICT (id) DO UPDATE SET "mediaPreviewRetentionDays" = $1`,
       [retentionDays],
     );
+    // A planned run due within 15 minutes would count as this one.
+    await sql(`DELETE FROM "BackgroundJob"`);
     await queue("media.derivative.cleanup");
     await runJobs();
     expect(await rows("BackgroundJob", `"lastError" IS NOT NULL`)).toEqual([]);
