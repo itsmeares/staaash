@@ -123,7 +123,7 @@
   );
 }
 
-@media (width >= 48rem) {
+@media (width >= 45rem) {
   .roadmap::before {
     left: calc(1.5rem + 241px);
   }
