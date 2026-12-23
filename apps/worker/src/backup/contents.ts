@@ -139,8 +139,15 @@ export const folderMaker = () => {
     // mkdir also makes the missing folders above, and names the first of them.
     const first = await mkdir(folder, { recursive: true });
     made.add(folder);
-    for (let above = folder; first && above !== first; made.add(above))
+    if (!first) return;
+    // Windows writes that name in its long form, \\?\C:\..., so names are not
+    // compared as they are. Each step up is shorter, so this always ends.
+    const top = path.toNamespacedPath(first).length;
+    let above = folder;
+    while (path.toNamespacedPath(above).length > top) {
       above = path.dirname(above);
+      made.add(above);
+    }
   };
   return {
     make,

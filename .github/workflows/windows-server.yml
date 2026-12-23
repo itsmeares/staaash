@@ -192,6 +192,9 @@ jobs:
       - name: Storage executor tests
         if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         run: vp run --filter @staaash/db test src/storage-mutation-executor.test.ts
+      - name: Backup tests
+        if: hashFiles('apps/worker/src/backup/contents.test.ts') != ''
+        run: vp run --filter worker test src/backup/contents.test.ts
       - name: Storage PostgreSQL tests
         if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         env:
