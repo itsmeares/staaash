@@ -192,9 +192,8 @@ test("connecting an app waits for the setup", async ({ page }) => {
   await page.goto(
     "/auth/device?redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fdone&code_challenge=abc&device_name=Laptop",
   );
-  await page.getByLabel("Code from the app").fill("123456");
-  await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "I saved them" }).click();
+  await page.getByLabel("6-digit code").fill("123456");
+  await page.getByRole("button", { name: "I wrote them down" }).click();
   await expect(
     page.getByRole("heading", { name: "Connect Laptop?" }),
   ).toBeVisible();

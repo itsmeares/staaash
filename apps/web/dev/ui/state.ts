@@ -10,7 +10,7 @@ import { plain } from "../../lib/plain";
 import { formatBytes } from "../../lib/format-bytes";
 import type { KeyView } from "../../server/auth/keys";
 import type { FileSummary, FolderSummary } from "../../server/files/types";
-import type { Passkey } from "../../src/workspace/settings/passkeys-row";
+import type { Passkey } from "../../src/workspace/settings/passkeys-tile";
 import type { RecentClientItem } from "../../src/workspace/recent/recent-helpers";
 import {
   settingsSchema,
