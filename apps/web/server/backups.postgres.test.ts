@@ -50,6 +50,12 @@ import {
   rows,
   sql,
 } from "./plain-sql.test-helper";
+import {
+  getBackupsStatus,
+  getBackupsView,
+  saveBackupSettings,
+  setBackupDrive,
+} from "./admin/backups";
 import { getStoragePath } from "./storage";
 
 // The real worker, database and disks. Only pg_dump is replaced: this computer
@@ -98,12 +104,20 @@ const measured = vi.hoisted(() => ({ then: () => {} }));
 const space = vi.hoisted(() => ({ freeBytes: 0n }));
 const GIGABYTE = 1024n ** 3n;
 
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  const statfs = async (folder: string, options?: { bigint: true }) =>
+    folder.includes("staaash-backup-drives-")
+      ? { bsize: 1n, bavail: space.freeBytes, blocks: 1000n * GIGABYTE }
+      : real.statfs(folder, options);
+  return { ...real, statfs };
+});
+
 vi.mock("../../worker/src/backup/drives.js", async (importOriginal) => {
   const original =
     await importOriginal<typeof import("../../worker/src/backup/drives.js")>();
   return {
     ...original,
-    readSpace: async () => ({ ...space, totalBytes: 1000n * GIGABYTE }),
     listBackups: async (drive: { name: string; folder: string }) => {
       const backups = await original.listBackups(drive);
       await listed.then();
@@ -1031,4 +1045,65 @@ it("tries only the drives that failed again", async () => {
   expect(await finished("good")).toHaveLength(1);
   expect(await finished("later")).toHaveLength(1);
   expect((await drive("later")).lastError).toBeNull();
+});
+
+it("shows the owner the drives, the next backup and what failed", async () => {
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  await mkdir(folderOf("disk"));
+  await requestBackupCheck();
+  await runDueJobs();
+  expect(await getBackupsStatus()).toBeNull();
+  expect(await getBackupsView()).toMatchObject({
+    nextRunAt: null,
+    run: undefined,
+    drives: [{ name: "disk", enabled: false, neededBytes: 14n, backups: [] }],
+  });
+
+  await setBackupDrive("disk", true);
+  await schedulePeriodicJobs();
+  const planned = (await getBackupsView()).nextRunAt;
+  expect(planned).not.toBeNull();
+
+  // A new time replaces the plan that was already made.
+  await saveBackupSettings({
+    schedule: "custom",
+    weekdays: [1, 4],
+    runTime: "12:34",
+    keepDays: 0,
+    keepWeeks: 0,
+    keepMonths: 0,
+  });
+  expect((await getBackupsView()).nextRunAt).toBeNull();
+  await schedulePeriodicJobs();
+  const replanned = (await getBackupsView()).nextRunAt!;
+  expect(replanned.toISOString()).toContain("T12:34");
+  expect([1, 4]).toContain(replanned.getUTCDay());
+
+  await backUp();
+  await backUp();
+  const [disk] = (await getBackupsView()).drives;
+  // Only the newest stays.
+  expect(disk!.backups).toHaveLength(1);
+  expect(await getBackupsStatus()).toMatchObject({
+    failing: [],
+    lastFinishedAt: disk!.backups[0]!.finishedAt,
+  });
+
+  dump.fail = true;
+  await backUp();
+  expect((await getBackupsStatus())!.failing).toEqual([
+    { name: "disk", reason: "pg_dump failed: no space left" },
+  ]);
+});
+
+it("does not turn on a drive the first backup cannot fit on", async () => {
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  space.freeBytes = 25n * GIGABYTE;
+  await mkdir(folderOf("small"));
+  await requestBackupCheck();
+  await runDueJobs();
+  await expect(setBackupDrive("small", true)).rejects.toThrow("doesn't fit");
+  expect((await drive("small")).enabled).toBe(false);
 });

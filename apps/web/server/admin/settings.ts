@@ -6,6 +6,7 @@ import {
   getDb,
   type Updateable,
 } from "@staaash/db/client";
+import { forgetPlannedBackup } from "@staaash/db/backups";
 import { scheduleFileTextRead } from "@staaash/db/file-text";
 import { notifyUpdateStateChanged } from "@staaash/db/instance";
 
@@ -92,6 +93,8 @@ export async function saveSystemSettings(
   ) {
     await enqueueAdminUpdateCheck();
   }
+  // Backup times are in the drive's time zone.
+  if (previous?.timeZone !== settings.timeZone) await forgetPlannedBackup();
   // Open pages show the switch and channel too, and a check may never run.
   await notifyUpdateStateChanged();
   // New scan choices start scanning now instead of at the next run.

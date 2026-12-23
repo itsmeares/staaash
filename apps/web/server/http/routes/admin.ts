@@ -35,6 +35,9 @@ import {
   getAdminUpdateCheckJob,
   getUpdateState,
 } from "@/server/admin/updates";
+import { backupSettingsSchema } from "@/server/admin/backup-settings";
+import { saveBackupSettings, setBackupDrive } from "@/server/admin/backups";
+import { requestBackupCheck, requestBackupRun } from "@staaash/db/backups";
 import { env } from "@/lib/env";
 import { issueOidcInvite } from "@/server/auth/oidc";
 import { adminUpdateUserInputSchema } from "@/server/auth/schema";
@@ -108,6 +111,11 @@ const DeleteUserBody = z.object({ email: z.string().default("") });
 
 const ResumeDeleteBody = z.object({
   includeUnknown: z.boolean().default(false),
+});
+
+const BackupDriveBody = z.object({
+  name: z.string().min(1),
+  enabled: z.boolean(),
 });
 
 const RunJobBody = z.object({ kind: z.enum(ALL_SUPPORTED_JOB_KINDS) });
@@ -286,6 +294,23 @@ export const adminRoutes = admin
   .put("/settings", json(z.record(z.string(), z.string())), async (c) => {
     const result = await saveSystemSettings(c.req.valid("json"));
     return c.json(result, result.fieldErrors ? 400 : 200);
+  })
+  .put("/backups/settings", json(backupSettingsSchema), async (c) => {
+    await saveBackupSettings(c.req.valid("json"));
+    return c.json({ ok: true as const });
+  })
+  .put("/backups/drive", json(BackupDriveBody), async (c) => {
+    const { name, enabled } = c.req.valid("json");
+    await setBackupDrive(name, enabled);
+    return c.json({ ok: true as const });
+  })
+  .post("/backups/check", async (c) => {
+    await requestBackupCheck();
+    return c.json({ ok: true as const });
+  })
+  .post("/backups/run", async (c) => {
+    await requestBackupRun();
+    return c.json({ ok: true as const });
   })
   .post("/users", json(CreateUserBody), async (c) => {
     const result = await authService.createUser(

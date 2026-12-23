@@ -4,6 +4,7 @@ import {
   ArrowUpCircle,
   CheckCircle2,
   HardDrive,
+  HardDriveDownload,
   ListChecks,
   type LucideIcon,
 } from "lucide-react";
@@ -12,9 +13,11 @@ import type { ReactNode } from "react";
 import { AppLink } from "@/components/app-link";
 import { PageHeader } from "@/components/page-header";
 import { SettingsCard } from "@/components/settings-layout";
+import { useTime } from "@/components/time-provider";
 import { formatBytes } from "@/lib/format-bytes";
 import { helpLinks } from "@/lib/help-links";
 import { useLiveStatus } from "@/lib/live-events";
+import { formatNearTime } from "@/lib/time";
 import { getUpdateStatusLabel } from "@/lib/update-status";
 import { adminOverviewQuery } from "@/src/queries";
 import {
@@ -104,6 +107,30 @@ const jobsItem = ({ jobs: { failed, dead } }: Summary): Item[] => {
   ];
 };
 
+const backupItems = ({ backups }: Summary): Item[] => {
+  if (!backups) return [];
+  const action = linkButton("/admin/backups", "See backups");
+  const failing = backups.failing.map(({ name, reason }): Item => ({
+    key: `backup-${name}`,
+    icon: HardDriveDownload,
+    tone: "error",
+    title: `The backup to ${name} failed`,
+    detail: reason,
+    action,
+  }));
+  if (failing.length || !backups.fileProblems) return failing;
+  return [
+    {
+      key: "backup-files",
+      icon: HardDriveDownload,
+      tone: "warning",
+      title: `The last backup had a problem with ${plural(backups.fileProblems, "file")}`,
+      detail: "They are missing or damaged on a disk.",
+      action,
+    },
+  ];
+};
+
 const limitItems = ({ nearLimit }: Summary): Item[] =>
   nearLimit.map((person) => {
     const percent = Number(
@@ -187,6 +214,7 @@ function useAttention(summary: Summary): Item[] {
     ...healthItems(summary),
     ...reviewItem(summary),
     ...restoreItem(summary),
+    ...backupItems(summary),
     ...jobsItem(summary),
     ...limitItems(summary),
     ...updateItem(summary, notes),
@@ -356,6 +384,32 @@ function LiveUpdatesRow() {
   );
 }
 
+function BackupsRow({ backups }: Pick<Summary, "backups">) {
+  const { now, timeZone, clock } = useTime();
+  if (!backups)
+    return (
+      <AdminRow
+        action={linkButton("/admin/backups", "Set up")}
+        detail="Off"
+        label="Backups"
+        tone="idle"
+      />
+    );
+  return (
+    <AdminRow
+      detail={
+        backups.failing.length
+          ? `${plural(backups.failing.length, "drive")} failed`
+          : backups.lastFinishedAt
+            ? `Last one ${formatNearTime(backups.lastFinishedAt, now, timeZone, clock)}`
+            : "None yet"
+      }
+      label="Backups"
+      tone={backups.failing.length ? "error" : "ok"}
+    />
+  );
+}
+
 export function AdminOverviewPage() {
   const { summary, disk } = useSuspenseQuery(adminOverviewQuery).data;
   const { users, updates, storage } = summary;
@@ -420,6 +474,7 @@ export function AdminOverviewPage() {
                 tone={toneFor(status)}
               />
             ))}
+            <BackupsRow backups={summary.backups} />
             <LiveUpdatesRow />
             <AdminRow
               action={<CheckUpdatesButton />}

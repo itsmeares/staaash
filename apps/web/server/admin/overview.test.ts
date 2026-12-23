@@ -23,6 +23,7 @@ vi.mock("@/server/user-storage", async () => {
     },
   };
 });
+vi.mock("./backups", () => ({ getBackupsStatus: async () => null }));
 vi.mock("./updates", () => ({ getUpdateState: async () => ({}) }));
 vi.mock("./storage", () => ({
   getAdminStorageSummary: async () => ({

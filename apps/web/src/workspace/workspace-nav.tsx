@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Clock,
   FolderOpen,
+  HardDriveDownload,
   Heart,
   Home,
   LayoutDashboard,
@@ -65,6 +66,7 @@ export const driveNavItems = (showLocked: boolean): WorkspaceNavItem[] => [
 export const adminNavItems: WorkspaceNavItem[] = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/admin/users", label: "Users", icon: Users },
+  { href: "/admin/backups", label: "Backups", icon: HardDriveDownload },
   { href: "/admin/jobs", label: "Jobs", icon: ListChecks },
   { href: "/admin/maintenance", label: "Maintenance", icon: Wrench },
   { href: "/admin/settings", label: "Settings", icon: Settings },

@@ -1,9 +1,9 @@
-import { Copy, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { ItemIcon } from "@/components/file-list/file-list";
 import { api, read } from "@/lib/api";
-import { copyText } from "@/lib/clipboard";
+import { CopyBlock } from "@/components/copy-block";
 import { useRefresh } from "@/lib/use-refresh";
 import type { KeyView } from "@/server/auth/keys";
 import type { MoveTarget } from "@/server/files/types";
@@ -31,7 +31,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@staaash/ui/components/select";
-import { toastManager } from "@staaash/ui/components/toast";
 import {
   ToggleGroup,
   ToggleGroupItem,
@@ -129,31 +128,6 @@ const SETUPS = [
 ] as const;
 
 type SetupId = (typeof SETUPS)[number]["id"];
-
-const copied = () =>
-  toastManager.add({ title: "Copied", type: "success", timeout: 1500 });
-
-function CopyBlock({ label, text }: { label: string; text: string }) {
-  return (
-    <div className="relative">
-      <pre className="m-0 max-h-60 scrollbar-thin overflow-auto rounded-xl bg-hover/60 p-3.5 pe-12 font-mono text-label leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground">
-        {text}
-      </pre>
-      <Button
-        aria-label={`Copy ${label}`}
-        className="absolute end-2 top-2"
-        size="icon-sm"
-        variant="ghost-muted"
-        onClick={async () => {
-          await copyText(text);
-          copied();
-        }}
-      >
-        <Copy aria-hidden />
-      </Button>
-    </div>
-  );
-}
 
 /** A row of choices; the picked one's hint shows below. */
 function Choice<T extends string>({

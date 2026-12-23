@@ -11,6 +11,7 @@ import {
   scanPlan,
 } from "@staaash/config/ocr";
 import { type State, timestamp, jobKinds, sampleDisk } from "./state";
+import { backupsStatus } from "./backups";
 import { storageView } from "./views";
 import {
   activeReviewSamples,
@@ -273,6 +274,7 @@ export function adminOverview(state: State) {
   return {
     summary: {
       health,
+      backups: backupsStatus(state),
       storage,
       jobs: { ...health.queue, total: state.jobs.length },
       space: [...storage.rows]

@@ -7,8 +7,8 @@ import { cn } from "@staaash/ui/utils";
 const SHADES = [100, 78, 60, 45, 32].map(
   (percent) => `color-mix(in oklab, var(--primary) ${percent}%, var(--card))`,
 );
-const OTHER = "color-mix(in oklab, var(--foreground) 30%, transparent)";
-const FREE = "color-mix(in oklab, var(--foreground) 8%, transparent)";
+export const OTHER = "color-mix(in oklab, var(--foreground) 30%, transparent)";
+export const FREE = "color-mix(in oklab, var(--foreground) 8%, transparent)";
 
 type Part = { key: string; label: string; bytes: bigint; color: string };
 type Disk = { capacityBytes: bigint; usedBytes: bigint };
@@ -55,7 +55,7 @@ const diskParts = (people: Part[], staaash: bigint, disk: Disk): Part[] => [
 
 const isPerson = (part: Part) => part.key !== "other" && part.key !== "free";
 
-function Bar({ parts, whole }: { parts: Part[]; whole: bigint }) {
+export function Bar({ parts, whole }: { parts: Part[]; whole: bigint }) {
   const width = (bytes: bigint) =>
     whole > 0n ? Number((bytes * 10000n) / whole) / 100 : 0;
   return (
