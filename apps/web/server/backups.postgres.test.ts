@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmod,
+  cp,
   link,
   lstat,
   mkdir,
@@ -35,9 +36,11 @@ import {
 
 import { backUpToDrive } from "../../worker/src/backup/run.js";
 import { listBackups } from "../../worker/src/backup/drives.js";
+import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
 import { schedulePeriodicJobs } from "../../worker/src/job-registry.js";
 import { WorkerRunner } from "../../worker/src/runner.js";
 import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
+import { createFilesService } from "./files/service";
 import {
   createFolder,
   createInstance,
@@ -438,65 +441,97 @@ it("brings along the files of a change that waits for the owner", async () => {
   ).toBe("do not lose me");
 });
 
-it("keeps the files of a change that stopped halfway where the disk has them", async () => {
+it("brings back a change that stopped halfway, so it can still finish", async () => {
   await mkdir(folderOf("disk"));
   const owner = await createOwner();
-  await createStoredFile(owner, owner.rootId, "a.txt");
+  const file = await createStoredFile(owner, owner.rootId, "a.txt");
   const folder = await createFolder(owner, owner.rootId, "Trip");
   await createStoredFile(owner, folder.id, "Trip/photo.jpg");
-  const at = (key: string) => getStoragePath(key);
-  const old = await readFile(at(`files/${owner.id}/a.txt`), "utf8");
+  await createFolder(owner, folder.id, "Empty");
+  await mkdir(getStoragePath(`files/${owner.id}/Trip/Empty`));
   // The drive holds every content already.
   await direct();
 
-  const stopped = async (kind: string, moves: [string, string][]) => {
-    const change = await insert("StorageMutation", {
-      kind,
-      status: "retrying",
-      ownerUserId: owner.id,
-      requestHash: "x",
-      intentJson: {},
+  // Both changes move their files, and then the database refuses them.
+  await sql(`CREATE FUNCTION refuse_commit() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'stopped halfway'; END $$`);
+  await sql(`CREATE TRIGGER refuse_commit BEFORE UPDATE ON "StorageMutation"
+    FOR EACH ROW WHEN (NEW."metadataCommittedAt" IS NOT NULL)
+    EXECUTE FUNCTION refuse_commit()`);
+  try {
+    const files = createFilesService();
+    const replaced = files.uploadFiles({
+      ...owner.actor,
+      folderId: owner.rootId,
+      idempotencyKey: randomUUID(),
+      items: [
+        {
+          clientKey: "a",
+          originalName: "a.txt",
+          conflictStrategy: "replace",
+          file: new File(["new bytes"], "a.txt"),
+        },
+      ],
     });
-    for (const [ordinal, [source, target]] of moves.entries()) {
-      await insert("StorageMutationStep", {
-        mutationId: change.id,
-        ordinal,
-        action: "rename",
-        status: "applied",
-        sourceKey: source,
-        targetKey: target,
-      });
-      await mkdir(path.dirname(at(target)), { recursive: true });
-      await rename(at(source), at(target));
-    }
-  };
-  // A new content for a file, and a new name for a folder. Both moved their
-  // files, and neither is in the database yet. The next try does not look at
-  // those files again.
-  await mkdir(at("tmp"), { recursive: true });
-  await writeFile(at(`tmp/${owner.id}.upload`), "new bytes");
-  await stopped("file_replace", [
-    [`files/${owner.id}/a.txt`, `versions/${owner.id}/a-1`],
-    [`tmp/${owner.id}.upload`, `files/${owner.id}/a.txt`],
-  ]);
-  await mkdir(at(`files/${owner.id}/Trip/Empty`), { recursive: true });
-  await stopped("folder_rename", [
-    [`files/${owner.id}/Trip`, `files/${owner.id}/Journey`],
+    await expect(replaced).rejects.toThrow();
+    const renamed = files.renameFolder({
+      ...owner.actor,
+      folderId: folder.id,
+      name: "Journey",
+    });
+    await expect(renamed).rejects.toThrow();
+  } finally {
+    await sql(`DROP FUNCTION refuse_commit() CASCADE`);
+  }
+  const ofOwner = `"ownerUserId" = $1`;
+  const changes = () => rows("StorageMutation", ofOwner, [owner.id]);
+  expect((await changes()).map(({ status }) => status)).toEqual([
+    "retrying",
+    "retrying",
   ]);
 
   const [backup] = await direct();
-  const library = path.join(backup!.folder, "library");
-  const read = (key: string) => readFile(path.join(library, key), "utf8");
   expect(backup!.problems).toEqual([]);
-  expect(await read(`files/${owner.id}/a.txt`)).toBe("new bytes");
-  expect(await read(`versions/${owner.id}/a-1`)).toBe(old);
-  expect(await readdir(path.join(library, "files", owner.id))).toEqual([
-    "Journey",
-    "a.txt",
+
+  // The database is still what the backup holds. The files come from it alone.
+  for (const name of ["files", "versions"]) {
+    const kept = getStoragePath(`${name}/${owner.id}`);
+    await rm(kept, { recursive: true, force: true });
+    await cp(path.join(backup!.folder, "library", name, owner.id), kept, {
+      recursive: true,
+    });
+  }
+  await sql(
+    `UPDATE "StorageMutation" SET "nextAttemptAt" = now() WHERE ${ofOwner}`,
+    [owner.id],
+  );
+  await recoverStorageMutations({ storagePaths });
+
+  expect((await changes()).map(({ status }) => status)).toEqual([
+    "succeeded",
+    "succeeded",
   ]);
-  expect(
-    await readdir(path.join(library, "files", owner.id, "Journey")),
-  ).toEqual(["Empty", "photo.jpg"]);
+  const read = (key: unknown) => readFile(getStoragePath(String(key)));
+  const saved = await rows("File", `${ofOwner} ORDER BY "storageKey"`, [
+    owner.id,
+  ]);
+  expect(saved.map(({ storageKey }) => storageKey)).toEqual([
+    `files/${owner.id}/Journey/photo.jpg`,
+    `files/${owner.id}/a.txt`,
+  ]);
+  const versions = await rows("FileVersion", `"fileId" = $1`, [file.id]);
+  expect(versions).toHaveLength(1);
+  for (const { storageKey, contentChecksum } of [...saved, ...versions])
+    expect(
+      createHash("sha256")
+        .update(await read(storageKey))
+        .digest("hex"),
+    ).toBe(contentChecksum);
+  expect(String(await read(`files/${owner.id}/a.txt`))).toBe("new bytes");
+  expect(await readdir(getStoragePath(`files/${owner.id}/Journey`))).toEqual([
+    "Empty",
+    "photo.jpg",
+  ]);
 });
 
 it("takes a new moment when such a change is tried again meanwhile", async () => {
