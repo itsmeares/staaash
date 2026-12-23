@@ -457,6 +457,17 @@ describe("MCP", () => {
       .where("originalName", "=", "secret.txt")
       .execute();
     expect(await info()).toMatchObject({ contentMissing: true });
+
+    // A PDF's text comes from the worker, which would never answer.
+    await db
+      .updateTable("File")
+      .set({ originalName: "secret.pdf", mimeType: "application/pdf" })
+      .where("ownerUserId", "=", id)
+      .where("originalName", "=", "secret.txt")
+      .execute();
+    expect(
+      (await tool(token, "read_file", { path: "/Work/secret.pdf" })).error,
+    ).toMatch(/content is missing from storage/);
   });
 
   it("sees the whole drive without a folder", async () => {
