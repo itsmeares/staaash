@@ -141,8 +141,12 @@
   position: absolute;
   margin: 0;
   bottom: clamp(5rem, 14vh, 7rem);
+  max-width: min(40rem, 100vw - 2rem);
   color: #fca5a5;
   font-size: 0.95rem;
+  text-align: center;
+  text-wrap: balance;
+  white-space: pre-line;
   text-shadow: 0 1px 10px rgb(0 0 0 / 0.85);
 }
 

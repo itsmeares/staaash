@@ -428,6 +428,34 @@ describe("request validation contracts", () => {
     expect(body.error).not.toContain("/data");
   });
 
+  it("shows a new owner the command that fixes a files folder setup may not write", async () => {
+    vi.spyOn(process, "getuid").mockReturnValue(1234);
+    vi.spyOn(process, "getgid").mockReturnValue(5678);
+    mocks.bootstrap.mockRejectedValueOnce(
+      Object.assign(
+        new Error("EACCES: permission denied, mkdir '/data/files/tmp'"),
+        { code: "EACCES" },
+      ),
+    );
+    const response = await app.request(
+      requestFor(
+        "/api/auth/setup",
+        "POST",
+        JSON.stringify({
+          instanceName: "Home",
+          email: "owner@example.com",
+          password: "long-owner-password",
+        }),
+      ),
+    );
+    vi.restoreAllMocks();
+    expect(response.status).toBe(503);
+    const body = await response.json();
+    expect(body.code).toBe("STORAGE_NOT_WRITABLE");
+    expect(body.error).toContain("sudo chown -R 1234:5678");
+    expect(body.error).not.toContain("Admin");
+  });
+
   for (const code of ["ENOSPC", "EDQUOT"]) {
     it(`a full files disk (${code}) answers 507 without the host details`, async () => {
       mocks.signIn.mockRejectedValueOnce(

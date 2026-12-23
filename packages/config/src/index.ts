@@ -1,5 +1,6 @@
 export { findWorkspaceRoot, resolveWorkspacePath } from "./runtime-paths.js";
 export {
+  describeSetupStorageError,
   describeStorageAccessError,
   STORAGE_FULL_MESSAGE,
 } from "./storage-access.js";
