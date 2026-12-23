@@ -22,12 +22,20 @@ const settleRun = (state: State) => {
       });
 };
 
+const nextRun = ({ schedule, weekdays, runTime }: BackupsView["settings"]) => {
+  const next = new Date();
+  const [hour, minute] = runTime.split(":").map(Number);
+  next.setUTCHours(hour!, minute!, 0, 0);
+  const fits = () =>
+    next.getTime() > Date.now() &&
+    (schedule === "daily" || weekdays.includes(next.getUTCDay()));
+  while (!fits()) next.setTime(next.getTime() + DAY_MS);
+  return next;
+};
+
 export function backupsView(state: State): BackupsView {
   settleRun(state);
   const { startedAt, settings, drives } = state.backups;
-  const next = new Date(Date.now() + DAY_MS);
-  const [hour, minute] = settings.runTime.split(":").map(Number);
-  next.setUTCHours(hour!, minute!, 0, 0);
   const active = drives.filter(({ enabled }) => enabled);
   return {
     isOwner: state.userId === "owner",
@@ -48,18 +56,25 @@ export function backupsView(state: State): BackupsView {
           },
         }
       : undefined,
-    nextRunAt: active.length ? next.toISOString() : null,
+    nextRunAt: active.length ? nextRun(settings).toISOString() : null,
   };
 }
 
 export function backupsStatus(state: State) {
+  settleRun(state);
   const active = state.backups.drives.filter(({ enabled }) => enabled);
   if (!active.length) return null;
   return {
     failing: active
       .filter(({ status, lastError }) => status !== "ready" || lastError)
       .map(({ name, lastError }) => ({ name, reason: lastError ?? "" })),
-    fileProblems: active[0]!.backups[0]?.problems.length ?? 0,
-    lastFinishedAt: active[0]!.backups[0]?.finishedAt ?? null,
+    fileProblems: Math.max(
+      ...active.map(({ backups }) => backups[0]?.problems.length ?? 0),
+    ),
+    lastFinishedAt:
+      active
+        .flatMap(({ backups }) => backups[0]?.finishedAt ?? [])
+        .sort()
+        .at(-1) ?? null,
   };
 }

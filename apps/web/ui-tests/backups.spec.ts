@@ -22,6 +22,8 @@ test("the owner turns on a drive, picks days and backs up", async ({
   await page.getByRole("option", { name: "Days I pick" }).click();
   await page.getByRole("button", { name: "Monday" }).click();
   await expect(page.getByText("Pick at least one day.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Discard" })).toBeEnabled();
   await page.getByRole("button", { name: "Friday" }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Unsaved changes")).toBeHidden();
@@ -30,6 +32,11 @@ test("the owner turns on a drive, picks days and backs up", async ({
     "aria-pressed",
     "true",
   );
+  // Discard puts the number back in its field too.
+  const daily = page.getByLabel("Daily", { exact: true });
+  await daily.fill("30");
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(daily).toHaveValue("7");
 
   await page.getByRole("button", { name: "Back up now" }).click();
   await expect(page.getByText("Backing up to blue-drive")).toBeVisible();

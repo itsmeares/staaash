@@ -3,6 +3,7 @@ import {
   forgetPlannedBackup,
   listBackupDrives,
   readBackupSettings,
+  requestBackupCheck,
   type BackupDriveRecord,
   type BackupSummary,
 } from "@staaash/db/backups";
@@ -114,10 +115,10 @@ export const getBackupsView = async (now = new Date()) => {
   };
 };
 
-export const saveBackupSettings = async (settings: BackupSettings) => {
+export const saveBackupSettings = async (settings: Partial<BackupSettings>) => {
   const values = {
     backupSchedule: settings.schedule,
-    backupWeekdays: settings.weekdays.length ? settings.weekdays : [1],
+    backupWeekdays: settings.weekdays,
     backupRunTime: settings.runTime,
     backupKeepDays: settings.keepDays,
     backupKeepWeeks: settings.keepWeeks,
@@ -150,6 +151,8 @@ export const setBackupDrive = async (name: string, enabled: boolean) => {
     .where("name", "=", name)
     .execute();
   await forgetPlannedBackup();
+  // The worker marks the drive as the one that was picked.
+  if (enabled) await requestBackupCheck();
 };
 
 /** What the overview says about backups, or null while they are off. */

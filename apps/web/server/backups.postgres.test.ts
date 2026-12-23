@@ -1080,6 +1080,15 @@ it("shows the owner the drives, the next backup and what failed", async () => {
   expect(replanned.toISOString()).toContain("T12:34");
   expect([1, 4]).toContain(replanned.getUTCDay());
 
+  // A page left open sends only its own change, never an older "keep".
+  await saveBackupSettings({ keepDays: 0, runTime: "12:35" });
+  expect((await getBackupsView()).settings).toMatchObject({
+    schedule: "custom",
+    weekdays: [1, 4],
+    runTime: "12:35",
+    keepWeeks: 0,
+  });
+
   await backUp();
   await backUp();
   const [disk] = (await getBackupsView()).drives;

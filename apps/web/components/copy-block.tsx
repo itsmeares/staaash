@@ -2,10 +2,16 @@ import { Copy } from "lucide-react";
 
 import { copyText } from "@/lib/clipboard";
 import { Button } from "@staaash/ui/components/button";
-import { toastManager } from "@staaash/ui/components/toast";
+import { toast, toastManager } from "@staaash/ui/components/toast";
 
-const copied = () =>
-  toastManager.add({ title: "Copied", type: "success", timeout: 1500 });
+const copy = async (text: string) => {
+  try {
+    await copyText(text);
+    toastManager.add({ title: "Copied", type: "success", timeout: 1500 });
+  } catch {
+    toast.error("Could not copy. Select the text and copy it yourself.");
+  }
+};
 
 /** Text to paste somewhere else, with a copy button. */
 export function CopyBlock({ label, text }: { label: string; text: string }) {
@@ -19,10 +25,7 @@ export function CopyBlock({ label, text }: { label: string; text: string }) {
         className="absolute end-2 top-2"
         size="icon-sm"
         variant="ghost-muted"
-        onClick={async () => {
-          await copyText(text);
-          copied();
-        }}
+        onClick={() => void copy(text)}
       >
         <Copy aria-hidden />
       </Button>

@@ -206,7 +206,7 @@ function KeepCard({ current, saved, set }: CardProps) {
         changed={isHistory !== total(saved) > 0}
         hint={
           isHistory
-            ? `Up to ${total(current)} backups on each drive. Files that didn't change are stored once.`
+            ? "Files that didn't change are stored once"
             : "The one before is deleted after each new backup"
         }
         htmlFor="backup-keep"
@@ -244,8 +244,16 @@ function KeepCard({ current, saved, set }: CardProps) {
   );
 }
 
-const sameSettings = (a: Settings, b: Settings) =>
+const sameValue = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
+
+/** What is left of a draft once these values are saved. */
+const without = (draft: Partial<Settings>, saved: Partial<Settings>) =>
+  Object.fromEntries(
+    Object.entries(draft).filter(
+      ([key, value]) => !sameValue(value, saved[key as keyof Settings]),
+    ),
+  ) as Partial<Settings>;
 
 /** When backups run and which ones stay. Changes wait for Save. */
 export function ScheduleForm({
@@ -256,32 +264,37 @@ export function ScheduleForm({
   isOwner: boolean;
 }) {
   const act = useBackupAction();
-  const [draft, setDraft] = useState<Settings | null>(null);
+  const [draft, setDraft] = useState<Partial<Settings>>({});
   const [saving, setSaving] = useState(false);
-  // Bumped when the draft is dropped, so number fields show the saved values.
+  // Bumped on Discard, so number fields show the saved values again.
   const [version, setVersion] = useState(0);
-  const current = draft ?? saved;
-  const drop = () => {
-    setDraft(null);
-    setVersion((count) => count + 1);
-  };
+  const current = { ...saved, ...draft };
+  // Every day needs no days, so an empty choice is not a change then.
+  const changes = without(
+    current.schedule === "daily" && !current.weekdays.length
+      ? { ...draft, weekdays: saved.weekdays }
+      : draft,
+    saved,
+  );
 
   const save = async () => {
     setSaving(true);
     const isSaved = await act(() =>
-      read(api.api.admin.backups.settings.$put({ json: current })),
+      read(api.api.admin.backups.settings.$put({ json: changes })),
     );
     setSaving(false);
     if (!isSaved) return;
-    drop();
+    // Something typed while it was saving stays a draft.
+    setDraft((latest) => without(latest, changes));
     toastManager.add({ title: "Saved", type: "success", timeout: 1500 });
   };
 
   const card: CardProps = {
     current,
     saved,
-    set: (change) => setDraft({ ...current, ...change }),
+    set: (change) => setDraft((latest) => ({ ...latest, ...change })),
   };
+  const kept = [saved.keepDays, saved.keepWeeks, saved.keepMonths].join("-");
   return (
     // Admins can look, only the owner changes it.
     <fieldset className="contents" disabled={!isOwner}>
@@ -289,17 +302,21 @@ export function ScheduleForm({
         <WhenCard {...card} timeZone={timeZone} />
       </AdminGroup>
       <AdminGroup title="Old backups">
-        <KeepCard {...card} key={version} />
+        <KeepCard {...card} key={`${version}:${kept}`} />
       </AdminGroup>
-      {sameSettings(current, saved) ? null : (
+      {Object.keys(changes).length ? (
         <SaveBar
           pending={{
-            saving: saving || hasNoDays(current),
-            onDiscard: drop,
+            saving,
+            invalid: hasNoDays(current),
+            onDiscard: () => {
+              setDraft({});
+              setVersion((count) => count + 1);
+            },
             onSave: () => void save(),
           }}
         />
-      )}
+      ) : null}
     </fieldset>
   );
 }

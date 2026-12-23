@@ -118,8 +118,9 @@ const backupItems = ({ backups }: Summary): Item[] => {
     detail: reason,
     action,
   }));
-  if (failing.length || !backups.fileProblems) return failing;
+  if (!backups.fileProblems) return failing;
   return [
+    ...failing,
     {
       key: "backup-files",
       icon: HardDriveDownload,

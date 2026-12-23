@@ -55,7 +55,10 @@ function RunCard({
       ),
     );
     if (stopped)
-      toast.success("Backup stopped. The next one goes on from here.");
+      toast.success("Stopping the backup", {
+        description:
+          "The next one goes on from here. Wait a few seconds before you unplug the drive.",
+      });
   };
   return (
     <SettingsCard>
