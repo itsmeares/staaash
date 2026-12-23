@@ -1,6 +1,7 @@
 import { Copy, Download, ExternalLink } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 
+import { CodeBoxes } from "@/components/code-boxes";
 import { CopyBlock } from "@/components/copy-block";
 import { QrCode } from "@/components/qr-code";
 import { api, ApiError, read } from "@/lib/api";
@@ -11,7 +12,10 @@ import { Input } from "@staaash/ui/components/input";
 import { Spinner } from "@staaash/ui/components/spinner";
 import { toast } from "@staaash/ui/components/toast";
 
-/** One screen of it. A dialog and a whole page each lay it out their own way. */
+/**
+ * One screen of it. A dialog and a whole page each lay it out their own way,
+ * and give more room to a body marked with `data-wide`.
+ */
 export type TwoStepScreen = {
   title: string;
   body: ReactNode;
@@ -132,29 +136,45 @@ export function RecoveryCodesScreen({
   frame: Frame;
   onDone: () => void;
 }) {
+  const [isSaved, setIsSaved] = useState(false);
   return frame({
-    title: "Save your recovery codes",
+    title: "Save these for a lost phone",
     body: (
-      <>
-        <p className="m-0 text-meta">
-          Without your phone, one of these signs you in. Each works once. They
-          are only shown now.
+      <div className="@container grid gap-4" data-wide>
+        <p className="m-0 text-meta text-muted-foreground">
+          Each one signs you in once without your app. You won't see them again.
         </p>
         <ul
           aria-label="Recovery codes"
-          className="m-0 grid list-none grid-cols-2 gap-x-6 gap-y-1.5 rounded-xl bg-hover/60 p-4 text-center font-mono text-body"
+          className="m-0 grid list-none grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border p-0 font-mono text-meta @lg:grid-cols-5"
         >
           {codes.map((code) => (
-            <li key={code}>{code}</li>
+            <li className="bg-background py-2.5 text-center" key={code}>
+              {code}
+            </li>
           ))}
         </ul>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              saveAsFile(codes);
+              setIsSaved(true);
+            }}
+          >
+            <Download aria-hidden />
+            Download
+          </Button>
           <Button
             type="button"
             variant="outline"
             onClick={() =>
               copyText(codes.join("\n")).then(
-                () => toast.success("Codes copied."),
+                () => {
+                  toast.success("Codes copied.");
+                  setIsSaved(true);
+                },
                 () => toast.error("The codes could not be copied."),
               )
             }
@@ -163,27 +183,84 @@ export function RecoveryCodesScreen({
             Copy
           </Button>
           <Button
+            className="ms-auto"
             type="button"
-            variant="outline"
-            onClick={() => saveAsFile(codes)}
+            variant={isSaved ? "default" : "ghost"}
+            onClick={onDone}
           >
-            <Download aria-hidden />
-            Download
+            {isSaved ? "Done" : "I wrote them down"}
           </Button>
         </div>
-      </>
-    ),
-    action: (
-      <Button type="button" onClick={onDone}>
-        I saved them
-      </Button>
+      </div>
     ),
   });
 }
 
 type Setup = { setup: string; key: string; url: string };
 
-/** The QR code, the same key as text, and one code to prove the app has it. */
+function Step({
+  number,
+  title,
+  children,
+}: {
+  number: number;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
+      <span
+        aria-hidden
+        className="grid size-6 place-items-center rounded-full bg-primary/16 text-label font-semibold text-primary-ink"
+      >
+        {number}
+      </span>
+      <span className="text-body leading-6 font-medium">{title}</span>
+      <div className="col-start-2 grid justify-items-start gap-2">
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/** For an app that can't scan the code: a link on a phone, or the key as text. */
+function WithoutScanning({ setup }: { setup: Setup }) {
+  const [showsKey, setShowsKey] = useState(false);
+  return (
+    <>
+      {/* A phone can't scan its own screen. */}
+      <Button
+        className="hidden pointer-coarse:inline-flex"
+        render={<a href={setup.url} />}
+        size="sm"
+        variant="outline"
+      >
+        <ExternalLink aria-hidden />
+        Open in an app on this phone
+      </Button>
+      {showsKey ? (
+        <div className="w-full">
+          <CopyBlock
+            label="key"
+            text={setup.key.replaceAll(/(.{4})(?=.)/g, "$1 ")}
+          />
+        </div>
+      ) : (
+        <Button
+          className="-ms-2.5"
+          size="sm"
+          type="button"
+          variant="ghost-muted"
+          onClick={() => setShowsKey(true)}
+        >
+          Can't scan it?
+        </Button>
+      )}
+    </>
+  );
+}
+
+/** The QR code beside what to do with it, up to one code from the app. */
 function ScanScreen({
   setup,
   frame,
@@ -200,87 +277,69 @@ function ScanScreen({
 }) {
   const { busy, error, attempt } = useTry(onBusy);
   const [code, setCode] = useState("");
-  return (
-    <form
-      className="contents"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void attempt(async () => {
-          try {
-            const { recoveryCodes } = await read(
-              api.api.user["two-step"].confirm.$post({
-                json: { setup: setup.setup, code },
-              }),
-            );
-            onCodes(recoveryCodes);
-          } catch (caught) {
-            if (
-              !(caught instanceof ApiError) ||
-              caught.code !== "TWO_STEP_SETUP_EXPIRED"
-            )
-              throw caught;
-            onExpired(caught.message);
-          }
-        });
-      }}
-    >
-      {frame({
-        title: "Scan with your authenticator app",
-        body: (
-          <>
-            <p className="m-0 text-meta">
-              Any of them works, such as Google Authenticator, Authy, or the one
-              in your password manager.
-            </p>
-            <QrCode
-              className="mx-auto size-56"
-              label="QR code for your authenticator app"
-              text={setup.url}
-            />
-            {/* A phone can't scan its own screen. */}
-            <Button
-              className="hidden pointer-coarse:inline-flex"
-              render={<a href={setup.url} />}
-              variant="outline"
-            >
-              <ExternalLink aria-hidden />
-              Open in an app on this phone
-            </Button>
-            <div className="grid gap-2">
-              <span className="text-meta">Or type this key into the app</span>
-              <CopyBlock
-                label="key"
-                text={setup.key.replaceAll(/(.{4})(?=.)/g, "$1 ")}
-              />
-            </div>
-            <Field invalid={Boolean(error)}>
-              <FieldLabel>Code from the app</FieldLabel>
-              <Input
-                autoComplete="one-time-code"
-                autoFocus={!window.matchMedia("(pointer: coarse)").matches}
-                inputMode="numeric"
-                maxLength={7}
-                placeholder="123456"
-                required
+  const errorId = useId();
+  const send = (typed: string) =>
+    attempt(async () => {
+      try {
+        const { recoveryCodes } = await read(
+          api.api.user["two-step"].confirm.$post({
+            json: { setup: setup.setup, code: typed },
+          }),
+        );
+        onCodes(recoveryCodes);
+      } catch (caught) {
+        setCode("");
+        if (
+          !(caught instanceof ApiError) ||
+          caught.code !== "TWO_STEP_SETUP_EXPIRED"
+        )
+          throw caught;
+        onExpired(caught.message);
+      }
+    });
+  return frame({
+    title: "Set up two-step sign-in",
+    body: (
+      <div className="@container pb-2" data-wide>
+        <div className="grid items-center gap-6 @lg:grid-cols-[15rem_minmax(0,1fr)] @lg:gap-8">
+          <QrCode
+            className="mx-auto w-full max-w-60"
+            label="QR code for your authenticator app"
+            text={setup.url}
+          />
+          <ol className="m-0 grid list-none gap-4 p-0">
+            <Step number={1} title="Open your authenticator app">
+              <span className="text-label text-muted-foreground">
+                Google Authenticator, Authy or a password manager
+              </span>
+            </Step>
+            <Step number={2} title="Scan the QR code with it">
+              <WithoutScanning setup={setup} />
+            </Step>
+            <Step number={3} title="Type the code it shows">
+              <CodeBoxes
+                describedBy={error ? errorId : undefined}
+                invalid={Boolean(error)}
+                pending={busy}
                 value={code}
-                onChange={(event) => setCode(event.target.value)}
+                onChange={setCode}
+                onComplete={(typed) => void send(typed)}
               />
               {error ? (
-                <FieldError match role="alert">
+                <p
+                  className="m-0 text-meta text-destructive-foreground"
+                  id={errorId}
+                  role="alert"
+                >
                   {error}
-                </FieldError>
+                </p>
               ) : null}
-            </Field>
-          </>
-        ),
-        action: (
-          <Button disabled={busy} type="submit">
-            Turn on
-          </Button>
-        ),
-      })}
-    </form>
-  );
+            </Step>
+          </ol>
+        </div>
+      </div>
+    ),
+  });
 }
 
 /**

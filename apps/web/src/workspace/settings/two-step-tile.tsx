@@ -1,7 +1,6 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Smartphone } from "lucide-react";
 import { useState } from "react";
 
-import { SettingsRow } from "@/components/settings-layout";
 import {
   PasswordScreen,
   RecoveryCodesScreen,
@@ -26,6 +25,8 @@ import {
   MenuTrigger,
 } from "@staaash/ui/components/menu";
 import { toastManager } from "@staaash/ui/components/toast";
+
+import { SignInTile } from "./sign-in-tiles";
 
 export type TwoStep = {
   on: boolean;
@@ -81,10 +82,10 @@ function RenewCodes({
 
 const codesLeft = (count: number) =>
   count === 0
-    ? "On, with no recovery codes left"
-    : `On, with ${count} recovery ${count === 1 ? "code" : "codes"} left`;
+    ? "No recovery codes left"
+    : `${count} recovery ${count === 1 ? "code" : "codes"} left`;
 
-export function TwoStepRow({ twoStep }: { twoStep: TwoStep }) {
+export function TwoStepTile({ twoStep }: { twoStep: TwoStep }) {
   const refresh = useRefresh();
   const [task, setTask] = useState<Task | null>(null);
   // Set while codes that are only shown once are on the screen.
@@ -102,13 +103,15 @@ export function TwoStepRow({ twoStep }: { twoStep: TwoStep }) {
   };
 
   return (
-    <SettingsRow
-      hint={
+    <SignInTile
+      detail={
         twoStep.on
           ? codesLeft(twoStep.recoveryCodesLeft)
-          : "A code from your phone, after your password"
+          : "Asks for a code from your phone"
       }
-      label="Two-step sign-in"
+      icon={Smartphone}
+      isOn={twoStep.on}
+      name="Two-step sign-in"
     >
       {twoStep.on ? (
         <Menu>
@@ -116,7 +119,7 @@ export function TwoStepRow({ twoStep }: { twoStep: TwoStep }) {
             Manage
             <ChevronDown aria-hidden />
           </MenuTrigger>
-          <MenuPopup align="end">
+          <MenuPopup align="start">
             <MenuItem onClick={open("codes")}>New recovery codes</MenuItem>
             <MenuItem onClick={open("setup")}>Use another app</MenuItem>
             {twoStep.required ? null : (
@@ -138,7 +141,7 @@ export function TwoStepRow({ twoStep }: { twoStep: TwoStep }) {
           if (!next && !busy) close();
         }}
       >
-        <DialogPopup className="sm:max-w-100">
+        <DialogPopup className="sm:max-w-100 sm:has-data-wide:max-w-170">
           {task === "setup" ? (
             <TwoStepSetup
               frame={dialogFrame}
@@ -172,6 +175,6 @@ export function TwoStepRow({ twoStep }: { twoStep: TwoStep }) {
           ) : null}
         </DialogPopup>
       </Dialog>
-    </SettingsRow>
+    </SignInTile>
   );
 }

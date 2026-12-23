@@ -39,12 +39,11 @@ test("someone who has to use two-step sign-in sets it up first", async ({
   await page.goto("/home");
   await expect(page.getByRole("img", { name: /QR code/ })).toBeVisible();
 
-  await page.getByLabel("Code from the app").fill("123 456");
-  await page.keyboard.press("Enter");
+  await page.getByLabel("6-digit code").fill("123 456");
   await expect(
     page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem"),
   ).toHaveCount(10);
-  await page.getByRole("button", { name: "I saved them" }).click();
+  await page.getByRole("button", { name: "I wrote them down" }).click();
   await expect(page).toHaveURL(/\/home/);
 });
 
@@ -55,9 +54,13 @@ test("Settings turns two-step sign-in on and off", async ({ page }) => {
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Your password").fill("preview-password");
   await dialog.getByRole("button", { name: "Continue" }).click();
-  await dialog.getByLabel("Code from the app").fill("123456");
-  await dialog.getByRole("button", { name: "Turn on" }).click();
-  await dialog.getByRole("button", { name: "I saved them" }).click();
+  const code = dialog.getByLabel("6-digit code");
+  await code.fill("000000");
+  await expect(dialog.getByRole("alert")).toContainText("not right");
+  await expect(code).toHaveValue("");
+  await code.fill("123456");
+  await dialog.getByRole("button", { name: "Download" }).click();
+  await dialog.getByRole("button", { name: "Done" }).click();
   await expect(page.getByText("10 recovery codes left")).toBeVisible();
 
   await page.getByRole("button", { name: "Manage" }).click();
@@ -104,8 +107,7 @@ test("the recovery codes stay when the page asks again who is signed in", async 
 }) => {
   await page.clock.install();
   await signIn(page, "admin@staaash.test");
-  await page.getByLabel("Code from the app").fill("123456");
-  await page.keyboard.press("Enter");
+  await page.getByLabel("6-digit code").fill("123456");
   const codes = page.getByRole("list", { name: "Recovery codes" });
   await expect(codes).toBeVisible();
 
@@ -137,8 +139,7 @@ test("a setup that failed or ran out starts again", async ({ page }) => {
       }),
     { times: 1 },
   );
-  await page.getByLabel("Code from the app").fill("123456");
-  await page.keyboard.press("Enter");
+  await page.getByLabel("6-digit code").fill("123456");
   await expect(page.getByRole("alert")).toContainText("no longer good");
   await page.route("**/api/user/two-step/start", (route) => route.abort(), {
     times: 1,
@@ -157,15 +158,15 @@ test("the window waits for new recovery codes", async ({ page }) => {
   await dialog.getByLabel("Your password").fill("preview-password");
   await dialog.getByRole("button", { name: "Continue" }).click();
   const release = await hold(page, "**/api/user/two-step/confirm");
-  await dialog.getByLabel("Code from the app").fill("123456");
-  await dialog.getByRole("button", { name: "Turn on" }).click();
-  await expect(dialog.getByRole("button", { name: "Turn on" })).toBeDisabled();
+  const code = dialog.getByLabel("6-digit code");
+  await code.fill("123456");
+  await expect(code).not.toBeEditable();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
   release();
   await expect(
     dialog.getByRole("list", { name: "Recovery codes" }),
   ).toBeVisible();
-  await dialog.getByRole("button", { name: "I saved them" }).click();
+  await dialog.getByRole("button", { name: "I wrote them down" }).click();
   await expect(dialog).toBeHidden();
 });

@@ -25,8 +25,8 @@ Your email address is your sign-in name. Only the owner can change it, in **Admi
 <mark>Coming in v2.3.0</mark> With two-step sign-in, your password alone does not open your drive. Staaash also asks for a code of 6 digits from an app on your phone. Any authenticator app works, such as Google Authenticator, Authy, 2FAS, or the one in your password manager.
 
 1. Open **Settings**, and press **Turn on** next to **Two-step sign-in**.
-2. Scan the QR code with the app. On your phone, press **Open in an app on this phone**, or copy the key into the app.
-3. Type the code that the app shows, and press **Turn on**.
+2. Scan the QR code with the app. On your phone, press **Open in an app on this phone**. If neither works, press **Can't scan it?** and copy the key into the app.
+3. Type the code that the app shows. The last digit turns it on.
 4. Save the ten recovery codes, for example in your password manager or on paper. Staaash shows them once.
 
 A recovery code signs you in without your phone. On the sign-in page, press **Use a recovery code**. Each one works once, and Settings shows how many are left.

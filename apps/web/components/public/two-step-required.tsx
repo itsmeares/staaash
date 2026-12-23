@@ -26,7 +26,7 @@ export function TwoStepRequired({
 }) {
   return (
     <EntryShell instanceName={instanceName}>
-      <div className="w-[min(100%,380px)] rounded-2xl border border-border bg-background/90 backdrop-blur-md">
+      <div className="w-[min(100%,380px)] rounded-2xl border border-border bg-background/90 backdrop-blur-md has-data-wide:w-[min(100%,680px)]">
         <section className="grid gap-4 p-6 *:min-w-0">
           <TwoStepSetup
             frame={pageFrame}
