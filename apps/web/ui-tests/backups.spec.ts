@@ -60,3 +60,18 @@ test("a finished backup shows up on a new drive", async ({ page }) => {
     "on garage",
   );
 });
+
+test("the page says so when the newest backup has files with a problem", async ({
+  page,
+}) => {
+  await page.request.post("/__ui/scenario", {
+    form: { scenario: "error" },
+    maxRedirects: 0,
+  });
+  await page.goto("/admin/backups");
+  await expect(page.getByText("No new backups on garage")).toBeVisible();
+  await page.getByRole("switch", { name: "Back up to garage" }).click();
+  await expect(
+    page.getByText(/^2 files had a problem\. Next one/),
+  ).toBeVisible();
+});

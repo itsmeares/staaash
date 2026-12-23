@@ -9,7 +9,7 @@ import type { Drive } from "./drive-line";
 
 type Backup = Drive["backups"][number];
 
-const count = (value: number, word: string) =>
+export const count = (value: number, word: string) =>
   `${value.toLocaleString("en-GB")} ${word}${value === 1 ? "" : "s"}`;
 
 /** What one backup holds, and where to find its files. */

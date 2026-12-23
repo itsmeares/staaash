@@ -891,6 +891,17 @@ it("plans the next backup only once a drive is picked", async () => {
   expect(await rows("BackgroundJob", "kind = 'backup.run'")).toHaveLength(1);
 });
 
+it("keeps the plan while another drive stays on", async () => {
+  await pick("disk", "usb");
+  await schedulePeriodicJobs();
+  const planned = (await getBackupsView()).nextRunAt;
+  expect(planned).not.toBeNull();
+  await setBackupDrive("usb", false);
+  expect((await getBackupsView()).nextRunAt).toEqual(planned);
+  await setBackupDrive("disk", false);
+  expect((await getBackupsView()).nextRunAt).toBeNull();
+});
+
 it("plans again when a plan does not fit the schedule any more", async () => {
   await pick("disk");
   await schedulePeriodicJobs();

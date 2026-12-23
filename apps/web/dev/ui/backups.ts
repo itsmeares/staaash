@@ -12,7 +12,8 @@ type Target = BackupsView["drives"][number];
 const addBackup = (target: Target, keep: number) => {
   const now = new Date().toISOString();
   const backup = sampleBackup(0, RUN_BYTES);
-  if (!target.backups.length) backup.addedBytes = backup.sizeBytes;
+  if (!target.backups.length)
+    backup.addedBytes = backup.sizeBytes = Number(target.neededBytes);
   target.backups.unshift({
     ...backup,
     name: now.slice(0, 19).replace("T", "_").replaceAll(":", "-"),

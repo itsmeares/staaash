@@ -128,7 +128,8 @@ export const saveBackupSettings = async (settings: Partial<BackupSettings>) => {
 };
 
 export const setBackupDrive = async (name: string, enabled: boolean) => {
-  const drive = (await listBackupDrives()).find((known) => known.name === name);
+  const drives = await listBackupDrives();
+  const drive = drives.find((known) => known.name === name);
   if (!drive)
     throw httpError(404, "BACKUP_DRIVE_NOT_FOUND", "This drive is gone.");
   if (enabled && drive.status !== "ready")
@@ -145,7 +146,10 @@ export const setBackupDrive = async (name: string, enabled: boolean) => {
     .set({ enabled, lastError: null, lastFailedAt: null })
     .where("name", "=", name)
     .execute();
-  await forgetPlannedBackup();
+  // With another drive on, the plan stays as it is. A new one would skip a
+  // backup that is about to start.
+  if (!drives.some((other) => other.enabled && other !== drive))
+    await forgetPlannedBackup();
   // The worker marks the drive as the one that was picked.
   if (enabled) await requestBackupCheck();
 };

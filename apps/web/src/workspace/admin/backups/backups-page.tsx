@@ -18,7 +18,7 @@ import { Spinner } from "@staaash/ui/components/spinner";
 import { toast } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 
-import { BackupDays } from "./backup-days";
+import { BackupDays, count } from "./backup-days";
 import { type Drive, DriveLine } from "./drive-line";
 import { ScheduleForm } from "./schedule-form";
 import { useBackupAction, type BackupsData } from "./use-backup-action";
@@ -60,8 +60,9 @@ function RunCard({
     );
     if (stopped)
       toast.success("Stopping the backup", {
+        // The worker may still be writing, and only the system knows when not.
         description:
-          "The next one goes on from here. Wait a few seconds before you unplug the drive.",
+          "The next one goes on from here. Eject the drive before you unplug it.",
       });
     setIsStopping(false);
   };
@@ -150,6 +151,10 @@ const inWords = (names: string[]) => new Intl.ListFormat("en-GB").format(names);
 
 const TONES = {
   good: { icon: Check, look: "bg-success/16 text-success-foreground" },
+  warning: {
+    icon: AlertTriangle,
+    look: "bg-warning/16 text-warning-foreground",
+  },
   error: {
     icon: AlertTriangle,
     look: "bg-destructive/16 text-destructive-foreground",
@@ -199,7 +204,17 @@ function useStanding({ drives, nextRunAt }: BackupsData): {
     };
   const newest = newestOf(active);
   if (!newest) return { tone: "off", title: "No backup yet", detail: next };
-  return { tone: "good", title: `Backed up ${near(newest)}`, detail: next };
+  const title = `Backed up ${near(newest)}`;
+  const problems = Math.max(
+    ...active.map(({ backups }) => backups[0]?.problems.length ?? 0),
+  );
+  if (problems)
+    return {
+      tone: "warning",
+      title,
+      detail: `${count(problems, "file")} had a problem. ${next}`,
+    };
+  return { tone: "good", title, detail: next };
 }
 
 function Standing({ data }: { data: BackupsData }) {
