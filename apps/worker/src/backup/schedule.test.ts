@@ -6,12 +6,13 @@ const next = (
   now: string,
   weekdays: number[] | null,
   timeZone = "Europe/London",
+  localTime = "03:00",
 ) =>
   nextWeekdayRunAtUtc({
     now: new Date(now),
     weekdays,
     timeZone,
-    localTime: "03:00",
+    localTime,
   }).toISOString();
 
 it("runs every day when no weekday is picked", () => {
@@ -28,4 +29,8 @@ it("waits for the next picked weekday", () => {
 it("keeps the clock time when summer time starts in between", () => {
   // The clocks go forward on Sunday 28 March 2027.
   expect(next("2027-03-26T04:00:00Z", [1])).toBe("2027-03-29T02:00:00.000Z");
+  // 01:30 does not exist that Sunday. Monday has it again.
+  expect(next("2027-03-26T04:00:00Z", [1], undefined, "01:30")).toBe(
+    "2027-03-29T00:30:00.000Z",
+  );
 });

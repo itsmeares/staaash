@@ -250,20 +250,24 @@ on the Windows server.
   that cannot hold hard links is refused.
   Why: a history costs only what changed.
 - **Files and database match.** Most files are copied while the drive is in
-  use. Then the worker holds the storage admission lock for at most three
-  seconds, waits until no journal change is halfway, exports a database
-  snapshot and lets go. The dump and the last files come from that snapshot. If
-  a file left its path before it was copied, the worker takes a new snapshot.
+  use. Then the worker takes the storage admission lock, waits up to three
+  seconds until no journal change is halfway, exports a database snapshot and
+  lets go. The dump and the last files come from that snapshot. If a file left
+  its path or was replaced before it was copied, the worker takes a new
+  snapshot.
 - **Unsettled changes go along.** Files of a change that waits for a retry or
   for the owner are copied where they are, so it can be settled after a restore.
 - **Previews and ZIP files are left out.** They can be rebuilt.
 - **An unplugged drive is never written to.** `staaash-backups.json` marks the
-  drive the owner picked. When the mark is gone, the folder is taken for the
+  drive as soon as the owner picks it. When the mark is gone, the folder is taken for the
   empty mount point and the run fails.
-- **Space.** 25 GB stays free, or a tenth of a drive smaller than 250 GB. The oldest backups are deleted for room, but
-  only after counting that it is enough, and never the newest.
-- **Damage.** Each run reads one part in 28 of the older copies again and
-  replaces a damaged one from the drive.
+- **Space.** 25 GB stays free, or a tenth of a drive smaller than 250 GB. The
+  oldest backups are deleted for room, but only after counting that it is
+  enough, and never the newest.
+- **Damage.** Each run reads one part in 28 of the copies it would use again.
+  When one is damaged, the new backup gets a fresh copy from the live file.
+  Older backups keep the damaged one, and files that only they have are not
+  checked.
 
 ## Locked
 

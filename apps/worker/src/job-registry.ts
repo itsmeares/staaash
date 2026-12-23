@@ -4,7 +4,10 @@ import {
   DEFAULT_MAINTENANCE_RUN_TIME,
   DEFAULT_TIME_ZONE,
 } from "@staaash/config/time-zone";
-import { BACKUP_RUN_MAX_ATTEMPTS } from "@staaash/db/backups";
+import {
+  BACKUP_RUN_MAX_ATTEMPTS,
+  forgetPlannedBackup,
+} from "@staaash/db/backups";
 import { FILE_TEXT_READ_MAX_ATTEMPTS } from "@staaash/db/file-text";
 import {
   ACCOUNT_DELETE_JOB_KIND,
@@ -347,6 +350,8 @@ export const schedulePeriodicJobs = async (
   for (const entry of Object.values(JOB_REGISTRY)) {
     const schedule = await resolveSchedule(entry, now, runMissingImmediately);
     if (!schedule) continue;
+    if (entry.kind === BACKUP_RUN_JOB_KIND)
+      await forgetPlannedBackup(now, schedule.runAt);
 
     await ensureBackgroundJobScheduled({
       kind: entry.kind,

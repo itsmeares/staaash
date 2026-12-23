@@ -135,8 +135,11 @@ export const folderMaker = () => {
   const made = new Set<string>();
   const make = async (folder: string) => {
     if (made.has(folder)) return;
-    await mkdir(folder, { recursive: true });
+    // mkdir also makes the missing folders above, and names the first of them.
+    const first = await mkdir(folder, { recursive: true });
     made.add(folder);
+    for (let above = folder; first && above !== first; made.add(above))
+      above = path.dirname(above);
   };
   return {
     make,

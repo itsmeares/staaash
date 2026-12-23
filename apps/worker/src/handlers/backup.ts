@@ -71,6 +71,10 @@ const lookAt = async (
   await saveSeenBackupDrive({
     name: drive.name,
     ...seen,
+    // Marked as soon as the owner picks it, so that an empty folder is never
+    // taken for this drive once it is unplugged.
+    ...(known?.enabled &&
+      !known.driveId && { driveId: await setUpDrive(drive) }),
     neededBytes,
     backups: backups.map(toSummary),
     // A run measures this. Here only for a drive that came with backups.
@@ -91,7 +95,16 @@ export const handleBackupCheck = async (
   ]);
   const known = new Map(records.map((record) => [record.name, record]));
   for (const drive of drives)
-    await lookAt(drive, storagePaths, known.get(drive.name), neededBytes);
+    await lookAt(drive, storagePaths, known.get(drive.name), neededBytes).catch(
+      (error: unknown) => {
+        // One bad drive must not hide the others.
+        console.warn("[worker] Could not read a backup drive.", {
+          drive: drive.name,
+          error: getErrorMessage(error),
+        });
+        return saveSeenBackupDrive({ name: drive.name, status: "unreadable" });
+      },
+    );
   const found = new Set(drives.map(({ name }) => name));
   for (const { name, enabled } of records)
     if (enabled && !found.has(name))
@@ -114,12 +127,6 @@ const backUp = async (
   if (status === "missing") throw new Error(DRIVE_IS_GONE);
   if (status !== "ready")
     throw new Error("Staaash cannot write backups to this drive.");
-  if (!record.driveId)
-    await saveSeenBackupDrive({
-      name: drive.name,
-      status,
-      driveId: await setUpDrive(drive),
-    });
 
   const settings = await readBackupSettings();
   let reportedAt = 0;
@@ -179,9 +186,15 @@ export const handleBackupRun = async (
   const failures: string[] = [];
   for (const record of await listBackupDrives()) {
     if (!record.enabled) continue;
-    // A retry is only for the drives that failed.
+    // A retry is only for the drives that failed. One can fail after its backup
+    // is complete, while it deletes old ones.
     const [newest] = record.backupsJson as BackupSummary[];
-    if (newest && job.startedAt && new Date(newest.finishedAt) > job.startedAt)
+    if (
+      !record.lastError &&
+      newest &&
+      job.startedAt &&
+      new Date(newest.finishedAt) > job.startedAt
+    )
       continue;
     try {
       const drive = drives.get(record.name);

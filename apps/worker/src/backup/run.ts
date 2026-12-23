@@ -7,8 +7,9 @@ import { finished } from "node:stream/promises";
 import { TZDate } from "@date-fns/tz";
 import { format } from "date-fns";
 
+import { LOCKED_FOLDER_NAME } from "@staaash/config/file-names";
 import { backupKeepFreeBytes } from "@staaash/db/backups";
-import { getDb } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import {
   resolveMutationStoragePath,
   syncFile,
@@ -49,7 +50,7 @@ const SNAPSHOT_ATTEMPTS = 5;
 /** Every copy on the drive is read again once in this many backups. */
 const CHECK_PARTS = 28;
 
-/** A file went away between freezing the database and copying it. */
+/** A file moved or was replaced between freezing the database and copying it. */
 class ItemMovedError extends Error {}
 
 type ListedFile = { key: string; checksum: string; size: number };
@@ -194,11 +195,16 @@ const copyNewContents = async (run: Run) => {
   }
 };
 
+/** The owner reads these, and must not learn the names in someone's Locked. */
+const labelOf = ({ locked, storageKey }: StoredItem) =>
+  locked ? "Locked item" : storageKey;
+
 /** Reads a part of the drive's copies again, so a failing disk is noticed. */
 const checkOldCopies = async (run: Run, items: StoredItem[], part: number) => {
   const checked = new Set<string>();
   const problems: string[] = [];
-  for (const { checksum, storageKey } of items) {
+  for (const item of items) {
+    const { checksum } = item;
     if (!checksum || checked.has(checksum)) continue;
     if (parseInt(checksum.slice(0, 8), 16) % CHECK_PARTS !== part) continue;
     if (!run.contents.has(checksum)) continue;
@@ -207,22 +213,24 @@ const checkOldCopies = async (run: Run, items: StoredItem[], part: number) => {
     // Dropped, so this backup copies the file from the drive again.
     if (await run.contents.isIntact(checksum)) continue;
     run.contents.drop(checksum);
-    problems.push(`Damaged in older backups, copied again: ${storageKey}`);
+    problems.push(`Damaged in older backups, copied again: ${labelOf(item)}`);
   }
   return problems;
 };
 
-const moved = async (item: StoredItem) =>
-  !(await getDb()
-    .selectFrom("File")
-    .select("id")
-    .where("storageKey", "=", item.storageKey)
-    .executeTakeFirst()) &&
-  !(await getDb()
-    .selectFrom("FileVersion")
-    .select("id")
-    .where("storageKey", "=", item.storageKey)
-    .executeTakeFirst());
+/** Whether this path no longer belongs to the file the frozen database has. */
+const moved = async ({ storageKey, checksum }: StoredItem) =>
+  (
+    await sql<{ moved: boolean }>`
+      SELECT NOT EXISTS (
+        SELECT 1 FROM "File" WHERE "storageKey" = ${storageKey}
+           AND "contentChecksum" IS NOT DISTINCT FROM ${checksum}
+        UNION ALL
+        SELECT 1 FROM "FileVersion" WHERE "storageKey" = ${storageKey}
+           AND "contentChecksum" IS NOT DISTINCT FROM ${checksum}
+      ) AS moved
+    `.execute(getDb())
+  ).rows[0]!.moved;
 
 /**
  * A change that stopped halfway keeps its files at the paths of its steps,
@@ -233,7 +241,11 @@ const findUnsettledFiles = async (filesRoot: string, storageKeys: string[]) => {
   const found = new Map<string, StoredItem>();
   const visit = async (storageKey: string): Promise<void> => {
     const item = resolveMutationStoragePath(filesRoot, storageKey);
-    const info = await lstat(item).catch(() => null);
+    // Only a path that is not there may be left out.
+    const info = await lstat(item).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+      throw error;
+    });
     if (info?.isDirectory())
       for (const name of await readdir(item))
         await visit(path.posix.join(storageKey, name));
@@ -243,10 +255,25 @@ const findUnsettledFiles = async (filesRoot: string, storageKeys: string[]) => {
         checksum: null,
         sizeBytes: BigInt(info.size),
         missing: false,
+        locked: storageKey.split("/").includes(LOCKED_FOLDER_NAME),
       });
   };
   for (const storageKey of storageKeys) await visit(storageKey);
   return [...found.values()];
+};
+
+/** Copies a file the way the frozen database has it, or says what is wrong. */
+const copyFrozen = async (run: Run, item: StoredItem, problems: string[]) => {
+  const copied = item.missing ? null : await copyItem(run, item.storageKey);
+  if (copied && (!item.checksum || copied.checksum === item.checksum))
+    return copied;
+  // Moved away, or replaced: the frozen file is an older version by now.
+  if (!item.missing && (await moved(item))) throw new ItemMovedError();
+  // Damaged bytes are all there is, so they are kept.
+  problems.push(
+    `${copied ? "Damaged" : "Missing"} on your drive: ${labelOf(item)}`,
+  );
+  return copied;
 };
 
 const writeLibrary = async (
@@ -263,29 +290,13 @@ const writeLibrary = async (
   const problems: string[] = [];
   let fileCount = 0;
   let sizeBytes = 0;
-  await folders.make(library);
-  // Empty folders too: moving one later needs it on the disk.
-  for (const key of folderKeys)
-    await folders.make(resolveMutationStoragePath(library, key));
-  const listed = new Set(items.map(({ storageKey }) => storageKey));
-  const unsettled = (
-    await findUnsettledFiles(run.filesRoot, unsettledKeys)
-  ).filter(({ storageKey }) => !listed.has(storageKey));
-
   const save = async (item: StoredItem): Promise<void> => {
     run.signal.throwIfAborted();
     let checksum = item.checksum;
     let size = Number(item.sizeBytes);
     if (!checksum || !run.contents.has(checksum)) {
-      const copied = item.missing ? null : await copyItem(run, item.storageKey);
-      if (!copied) {
-        if (!item.missing && (await moved(item))) throw new ItemMovedError();
-        problems.push(`Missing on your drive: ${item.storageKey}`);
-        return;
-      }
-      // Damaged on the drive itself. Its bytes are all there is, so keep them.
-      if (checksum && copied.checksum !== checksum)
-        problems.push(`Damaged on your drive: ${item.storageKey}`);
+      const copied = await copyFrozen(run, item, problems);
+      if (!copied) return;
       checksum = copied.checksum;
       size = copied.sizeBytes;
     }
@@ -302,9 +313,18 @@ const writeLibrary = async (
     sizeBytes += size;
   };
   try {
+    await folders.make(library);
+    // Empty folders too: moving one later needs it on the disk.
+    for (const key of folderKeys)
+      await folders.make(resolveMutationStoragePath(library, key));
+    const listed = new Set(items.map(({ storageKey }) => storageKey));
+    const unsettled = (
+      await findUnsettledFiles(run.filesRoot, unsettledKeys)
+    ).filter(({ storageKey }) => !listed.has(storageKey));
     await inParallel([...items, ...unsettled], save);
   } catch (error) {
     list.destroy();
+    await listDone.catch(() => undefined);
     throw error;
   }
 

@@ -1,5 +1,4 @@
 import { TZDate } from "@date-fns/tz";
-import { addDays } from "date-fns";
 
 import { normalizeTimeZone } from "@staaash/config/time-zone";
 
@@ -13,7 +12,9 @@ export const nextWeekdayRunAtUtc = ({
   const timeZone = normalizeTimeZone(daily.timeZone);
   let runAt = nextDailyRunAtUtc(daily);
   if (!weekdays?.length) return runAt;
-  while (!weekdays.includes(new TZDate(runAt, timeZone).getDay()))
-    runAt = new Date(addDays(new TZDate(runAt, timeZone), 1).getTime());
-  return runAt;
+  for (let day = 0; day < 7; day += 1) {
+    if (weekdays.includes(new TZDate(runAt, timeZone).getDay())) return runAt;
+    runAt = nextDailyRunAtUtc({ ...daily, now: runAt });
+  }
+  throw new Error(`No such weekdays: ${weekdays.join(", ")}`);
 };

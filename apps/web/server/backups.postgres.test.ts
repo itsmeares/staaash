@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   chmod,
   link,
@@ -53,6 +54,8 @@ import { getStoragePath } from "./storage";
 // run the real one.
 const dump = vi.hoisted(() => ({
   before: async () => {},
+  /** Runs once the database is frozen, before the last files are copied. */
+  frozen: async () => {},
   fail: false,
 }));
 
@@ -91,6 +94,26 @@ vi.mock("../../worker/src/backup/drives.js", async (importOriginal) => ({
   >()),
   readSpace: async () => ({ ...space, totalBytes: 1000n * GIGABYTE }),
 }));
+
+vi.mock("../../worker/src/backup/contents.js", async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import("../../worker/src/backup/contents.js")
+    >();
+  return {
+    ...original,
+    folderMaker: () => {
+      const maker = original.folderMaker();
+      return {
+        ...maker,
+        make: async (folder: string) => {
+          await dump.frozen();
+          await maker.make(folder);
+        },
+      };
+    },
+  };
+});
 
 const storagePaths = getWorkerStoragePaths();
 const workerId = "backup-worker";
@@ -150,6 +173,7 @@ beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), "staaash-backup-drives-"));
   vi.stubEnv("BACKUP_ROOT", root);
   dump.before = async () => {};
+  dump.frozen = async () => {};
   dump.fail = false;
   space.freeBytes = 500n * GIGABYTE;
   await sql(
@@ -257,6 +281,32 @@ it("matches the files to the database when the drive changes meanwhile", async (
   ).toEqual(["first.txt"]);
 });
 
+it("takes a new moment when a file is replaced before it is copied", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const file = await createStoredFile(owner, owner.rootId, "a.txt");
+  const key = `files/${owner.id}/a.txt`;
+  // Not known by checksum, so it is copied after the database is frozen.
+  await sql(`UPDATE "File" SET "contentChecksum" = $1 WHERE id = $2`, [
+    "0".repeat(64),
+    file.id,
+  ]);
+  const checksum = createHash("sha256").update("new bytes").digest("hex");
+  dump.frozen = async () => {
+    dump.frozen = async () => {};
+    await writeFile(getStoragePath(key), "new bytes");
+    await sql(`UPDATE "File" SET "contentChecksum" = $1 WHERE id = $2`, [
+      checksum,
+      file.id,
+    ]);
+  };
+  const [backup] = await direct();
+  expect(backup!.problems).toEqual([]);
+  expect(
+    await readFile(path.join(backup!.folder, "library", key), "utf8"),
+  ).toBe("new bytes");
+});
+
 it("waits for a change that is halfway", async () => {
   await mkdir(folderOf("disk"));
   const owner = await createOwner();
@@ -343,6 +393,47 @@ it("never writes to the empty folder an unplugged drive leaves behind", async ()
   expect(record.backupsJson).toHaveLength(1);
 });
 
+it("marks a drive when it is picked, not at the first backup", async () => {
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  await pick("usb");
+  await requestBackupCheck();
+  await runDueJobs();
+  expect((await drive("usb")).driveId).not.toBeNull();
+  await rename(folderOf("usb"), folderOf("away"));
+  await mkdir(folderOf("usb"));
+  await backUp();
+  expect(await readdir(folderOf("usb"))).toEqual([]);
+});
+
+it("deletes old backups on the next try when that failed", async () => {
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  await pick("disk");
+  await backUp();
+  // What a run leaves when it finished its copy and then failed.
+  await sql(`UPDATE "BackupDrive" SET "lastError" = 'The drive is full.'`);
+  await sql(
+    `UPDATE "BackgroundJob" SET status = 'queued', "runAt" = now() WHERE kind = 'backup.run'`,
+  );
+  await runDueJobs();
+  expect((await drive("disk")).lastError).toBeNull();
+});
+
+it("looks at the other drives when one has a damaged backup", async () => {
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "a.txt");
+  await pick("a-bad", "b-good");
+  await backUp();
+  const [backup] = await finished("a-bad");
+  await rm(path.join(backup!.folder, "files.jsonl"));
+  await sql(`UPDATE "BackupDrive" SET "usedBytes" = NULL, status = 'missing'`);
+  await requestBackupCheck();
+  await runDueJobs();
+  expect((await drive("a-bad")).status).toBe("unreadable");
+  expect((await drive("b-good")).status).toBe("ready");
+});
+
 it("still backs up to the other drives when one is missing", async () => {
   const owner = await createOwner();
   await createStoredFile(owner, owner.rootId, "a.txt");
@@ -402,7 +493,9 @@ it("copies a file again when its copy on the drive went bad", async () => {
   await createStoredFile(owner, owner.rootId, "a.txt");
   const [first] = await direct();
   const copy = path.join(first!.folder, `library/files/${owner.id}/a.txt`);
-  await expect(writeFile(copy, "no")).rejects.toThrow("EACCES");
+  // Windows cannot flush a read-only file, so copies there can be written to.
+  if (process.platform !== "win32")
+    await expect(writeFile(copy, "no")).rejects.toThrow("EACCES");
   await chmod(copy, 0o600);
   await writeFile(copy, "BYTES of a.txt");
 
@@ -447,6 +540,34 @@ it("plans the next backup only once a drive is picked", async () => {
   await schedulePeriodicJobs();
   await schedulePeriodicJobs();
   expect(await rows("BackgroundJob", "kind = 'backup.run'")).toHaveLength(1);
+});
+
+it("plans again when a plan does not fit the schedule any more", async () => {
+  await pick("disk");
+  await schedulePeriodicJobs();
+  await sql(
+    `UPDATE "BackgroundJob" SET "runAt" = "runAt" + interval '1 hour' WHERE kind = 'backup.run'`,
+  );
+  await schedulePeriodicJobs();
+  const [planned, ...others] = await rows(
+    "BackgroundJob",
+    "kind = 'backup.run'",
+  );
+  expect(others).toEqual([]);
+  expect(planned!.runAt).toContain("T03:00");
+});
+
+it("never names a Locked file in what the owner reads", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const locked = await createFolder(owner, owner.rootId, ".staaash-locked");
+  await sql(`UPDATE "Folder" SET "isLockedRoot" = true WHERE id = $1`, [
+    locked.id,
+  ]);
+  await createStoredFile(owner, locked.id, ".staaash-locked/Tax return.pdf");
+  await rm(getStoragePath(`files/${owner.id}/.staaash-locked/Tax return.pdf`));
+  const [backup] = await direct();
+  expect(backup!.problems).toEqual(["Missing on your drive: Locked item"]);
 });
 
 it("does not offer a drive that cannot give one file two names", async () => {

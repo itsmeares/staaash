@@ -102,10 +102,17 @@ export const forgetUnusedBackupDrives = (names: string[]) =>
     .where(sql<boolean>`NOT (name = ANY(${names}::text[]))`)
     .execute();
 
-/** Lets the worker plan the next backup again, after the schedule changed. */
-export const forgetPlannedBackup = (now = new Date()) =>
+/**
+ * Lets the worker plan the next backup again, after the schedule changed. The
+ * worker calls it too, with the time it wants: it may have read the old
+ * schedule just before a change and planned by it just after.
+ */
+export const forgetPlannedBackup = (now = new Date(), exceptAt?: Date) =>
   getDb()
     .deleteFrom("BackgroundJob")
+    .$if(exceptAt !== undefined, (query) =>
+      query.where("runAt", "<>", exceptAt!),
+    )
     .where("kind", "=", BACKUP_RUN_JOB_KIND)
     .where("status", "=", "queued")
     .where("attemptCount", "=", 0)

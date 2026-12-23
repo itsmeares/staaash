@@ -11,6 +11,8 @@ export type StoredItem = {
   checksum: string | null;
   sizeBytes: bigint;
   missing: boolean;
+  /** In Locked, so its name stays out of what the owner reads. */
+  locked: boolean;
 };
 
 export type BackupSnapshot = {
@@ -33,10 +35,18 @@ const DUMP_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 export const listStoredItems = async (client: Db = getDb()) =>
   (
     await sql<StoredItem>`
+      WITH stored AS (
+        SELECT file.*, coalesce(folder.locked OR entry.locked, false) AS locked
+          FROM "File" file
+          LEFT JOIN "Folder" folder ON folder.id = file."folderId"
+          LEFT JOIN "TrashEntry" entry ON entry.id = file."trashEntryId"
+      )
       SELECT "storageKey", "contentChecksum" AS checksum, "sizeBytes",
-             "storageStatus" = 'missing' AS missing FROM "File"
+             "storageStatus" = 'missing' AS missing, locked FROM stored
       UNION ALL
-      SELECT "storageKey", "contentChecksum", "sizeBytes", false FROM "FileVersion"
+      SELECT version."storageKey", version."contentChecksum", version."sizeBytes",
+             false, stored.locked
+        FROM "FileVersion" version JOIN stored ON stored.id = version."fileId"
     `.execute(client)
   ).rows;
 
