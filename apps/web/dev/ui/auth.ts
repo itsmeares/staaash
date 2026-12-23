@@ -23,6 +23,8 @@ import {
 import { isDemo } from "../../lib/demo";
 
 const RESTORE_MS = 12_000;
+/** The copy ends here, then come the database and the last checks. */
+const COPY_MS = 8_000;
 const RESTORE_BYTES = 238 * GB;
 
 /** A new Staaash, or one a sample backup is being put back into. */
@@ -34,14 +36,19 @@ const restoreView = (state: State) => {
       state: "restoring",
       instanceName: "Staaash",
       restore: {
-        step: "copying",
-        copiedBytes: Math.round((spent / RESTORE_MS) * RESTORE_BYTES),
+        step:
+          spent < COPY_MS
+            ? "copying"
+            : spent < COPY_MS + 2_000
+              ? "database"
+              : "finishing",
+        copiedBytes: Math.round(Math.min(1, spent / COPY_MS) * RESTORE_BYTES),
         totalBytes: RESTORE_BYTES,
         brokenFiles: 0,
         error: restore.stopped
           ? "The backup drive is gone. Plug it in, then try again."
           : null,
-        canStop: true,
+        canStop: restore.stopped || spent < COPY_MS,
         isStopping: false,
       },
     };
