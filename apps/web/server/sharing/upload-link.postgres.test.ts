@@ -96,8 +96,8 @@ const send = async (
   folderId: string,
   name: string,
   beforeComplete?: () => Promise<unknown>,
+  bytes = Buffer.from(`${name} ${randomUUID()}`),
 ) => {
-  const bytes = Buffer.from(`${name} ${randomUUID()}`);
   const started = await start(token, folderId, name, bytes.length);
   expect(started.status).toBe(201);
   const { id } = (await started.json()) as { id: string };
@@ -179,6 +179,24 @@ it("puts a visitor's files in a folder named after them, and never overwrites", 
     BigInt(first.bytes.length + second.bytes.length),
   );
   expect(link.lastReceivedAt).not.toBeNull();
+});
+
+it("adds a file beside a lost one, even with the content it lost", async () => {
+  const { inbox, token } = await setup({ senderName: "off" });
+  const { bytes } = await send(token, inbox.id, "quote.txt");
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing", storageMissingAt: new Date() })
+    .where("folderId", "=", inbox.id)
+    .execute();
+
+  const again = await send(token, inbox.id, "quote.txt", undefined, bytes);
+
+  expect(again.done.status).toBe(201);
+  expect(await filesIn(inbox.id)).toMatchObject([
+    { originalName: "quote.txt", storageStatus: "missing" },
+    { originalName: "quote (1).txt", storageStatus: "available" },
+  ]);
 });
 
 it("gives a sent folder a free name instead of merging it", async () => {

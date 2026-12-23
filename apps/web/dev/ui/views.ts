@@ -27,6 +27,7 @@ import {
   sizeOf,
   timestamp,
   assertFolderReadable,
+  fileHref,
   folderHref,
 } from "./state";
 import { assertLockedOpen } from "./locked";
@@ -241,7 +242,9 @@ export function filesView(
           state.files
             .filter(
               (file) =>
-                withinFolder(state, file, f.id) && file.viewerKind === "image",
+                withinFolder(state, file, f.id) &&
+                file.viewerKind === "image" &&
+                !file.contentMissing,
             )
             .slice(0, 2)
             .map(({ id, storageRevision }) => ({
@@ -277,12 +280,13 @@ export function viewerWindow(state: State, folderId: string, offset = 0) {
   if (folder.ownerUserId !== user.id || isDeleted(state, folder))
     throw new PreviewError(404, "Folder not found.", "FOLDER_NOT_FOUND");
   assertLockedOpen(state, folder);
-  // Like the server's usableOnly: a file mid-mutation is neither listed nor counted.
+  // Like the server's usableOnly: a file that cannot open is neither listed nor counted.
   const all = state.files.filter(
     (f) =>
       f.folderId === folderId &&
       f.viewerKind &&
       !f.storageMutation &&
+      !f.contentMissing &&
       !isDeleted(state, f),
   );
   return {
@@ -353,12 +357,12 @@ export function shellView(
       id: item.id,
       kind: "mimeType" in item ? ("file" as const) : ("folder" as const),
       name: item.name,
-      href:
-        "mimeType" in item ? `/files/view/${item.id}` : `/files/f/${item.id}`,
+      href: "mimeType" in item ? fileHref(state, item) : `/files/f/${item.id}`,
       ...("mimeType" in item
         ? {
             mimeType: item.mimeType,
             storageRevision: item.storageRevision ?? 0,
+            contentMissing: item.contentMissing,
           }
         : { color: item.color ?? null }),
     }));

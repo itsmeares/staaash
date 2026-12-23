@@ -33,6 +33,7 @@ export type RetrievalItem =
       mimeType: string;
       sizeBytes: number;
       storageRevision: number;
+      contentMissing?: boolean;
       storageMutation?: StorageMutationState | null;
     };
 

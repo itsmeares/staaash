@@ -444,6 +444,32 @@ describe("MCP", () => {
     ).toBe("Nothing is at /Work/new.md.");
   });
 
+  it("says when a file has lost its content", async () => {
+    const { id } = await drive();
+    const token = await key(id);
+    const info = async () =>
+      json((await tool(token, "get_info", { path: "/Work/secret.txt" })).text);
+    expect(await info()).not.toHaveProperty("contentMissing");
+    await db
+      .updateTable("File")
+      .set({ storageStatus: "missing", storageMissingAt: new Date() })
+      .where("ownerUserId", "=", id)
+      .where("originalName", "=", "secret.txt")
+      .execute();
+    expect(await info()).toMatchObject({ contentMissing: true });
+
+    // A PDF's text comes from the worker, which would never answer.
+    await db
+      .updateTable("File")
+      .set({ originalName: "secret.pdf", mimeType: "application/pdf" })
+      .where("ownerUserId", "=", id)
+      .where("originalName", "=", "secret.txt")
+      .execute();
+    expect(
+      (await tool(token, "read_file", { path: "/Work/secret.pdf" })).error,
+    ).toMatch(/content is missing from storage/);
+  });
+
   it("sees the whole drive without a folder", async () => {
     const { id } = await drive();
     const token = await key(id);

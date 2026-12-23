@@ -6,6 +6,7 @@ import { z } from "zod";
 import { jsonBody } from "./request";
 import {
   PreviewError,
+  assertContent,
   rootOf,
   fileOf,
   folderOf,
@@ -279,6 +280,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
     if (isDeleted(state, file))
       throw new PreviewError(404, "File is in Trash.");
     assertLockedOpen(state, file);
+    assertContent(file);
     const action = c.req.param("action");
     if (action === "derivative" || action === "video-copy")
       return c.json({ status: previewStatus(state, file.id) });

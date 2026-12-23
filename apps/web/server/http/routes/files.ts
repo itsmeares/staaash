@@ -358,6 +358,16 @@ const uploadNameConflicts = createRoute({
             kind: z.enum(["file", "folder"]),
             id: z.string(),
             storageRevision: z.number().int(),
+            lostContent: z
+              .object({
+                sizeBytes: z.number().int(),
+                checksum: z.string().nullable(),
+              })
+              .nullable()
+              .openapi({
+                description:
+                  "What the file with this name held before its content went missing from storage, or null when nothing is missing. Replace repairs the file, and so does any upload of the same content.",
+              }),
           }),
         ),
       }),

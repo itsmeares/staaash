@@ -21,7 +21,7 @@ import {
 import { sharingService } from "@/server/sharing/service";
 import { queueCardPicture } from "@/server/sharing/chat-media";
 import { createRangeResponseFromPath } from "@/server/downloads/range-response";
-import { filesRepository } from "@/server/files/repository";
+import { markContentMissing } from "@/server/files/content-missing";
 import { ShareError, isShareError } from "@/server/sharing/errors";
 import type { ShareDownloadResult } from "@/server/sharing/types";
 import {
@@ -42,8 +42,9 @@ export const createFileDownloadResponse = async (
     file.name,
     {
       checksum: file.contentChecksum,
-      onMissingStorageObject: () =>
-        filesRepository.markFileStorageMissing(file.id),
+      onMissingStorageObject: async () => {
+        await markContentMissing(file);
+      },
     },
   );
   if (!response) {

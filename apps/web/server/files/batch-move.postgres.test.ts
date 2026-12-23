@@ -452,6 +452,92 @@ it("claims thousands of locks inside one storage transaction", async () => {
   ).toBe(5_000);
 });
 
+it("moves a folder that holds a lost file, and says why the file alone stays", async () => {
+  const { user, root } = await createOwner();
+  const folder = async (name: string) => {
+    await mkdir(getStoragePath(`files/${user.id}/${name}`));
+    return db
+      .insertInto("Folder")
+      .values({ ownerUserId: user.id, name, parentId: root.id })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  };
+  const trip = await folder("Trip");
+  const target = await folder("Target");
+  const lostFile = (folderId: string, storageKey: string) =>
+    db
+      .insertInto("File")
+      .values({
+        ownerUserId: user.id,
+        folderId,
+        originalName: path.basename(storageKey),
+        storageKey,
+        mimeType: "text/plain",
+        sizeBytes: 4,
+        contentChecksum: createHash("sha256").update("lost").digest("hex"),
+        storageStatus: "missing",
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  const inside = await lostFile(trip.id, `files/${user.id}/Trip/inside.txt`);
+  const loose = await lostFile(root.id, `files/${user.id}/loose.txt`);
+
+  const { mutationId } = await startBatchMove({
+    access: { lockedOpen: false, browser: true },
+    ownerUserId: user.id,
+    idempotencyKey: randomUUID(),
+    request: {
+      destinationFolderId: target.id,
+      items: [
+        { id: trip.id, kind: "folder" },
+        { id: loose.id, kind: "file" },
+      ],
+      source: "direct",
+    },
+  });
+  await recoverStorageMutations({
+    storagePaths: storagePaths(),
+    kinds: ["batch_move"],
+  });
+
+  const move = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("id", "=", mutationId)
+    .executeTakeFirstOrThrow();
+  expect(toBatchMoveOperationResponse(move)).toMatchObject({
+    status: "succeeded",
+    response: {
+      movedCount: 1,
+      failedCount: 1,
+      results: [
+        { id: trip.id, status: "moved" },
+        { id: loose.id, status: "failed", code: "FILE_CONTENT_MISSING" },
+      ],
+    },
+  });
+  const keys = await db
+    .selectFrom("File")
+    .select(["id", "storageKey", "storageStatus"])
+    .where("ownerUserId", "=", user.id)
+    .execute();
+  expect(keys).toHaveLength(2);
+  expect(keys).toEqual(
+    expect.arrayContaining([
+      {
+        id: inside.id,
+        storageKey: `files/${user.id}/Target/Trip/inside.txt`,
+        storageStatus: "missing",
+      },
+      {
+        id: loose.id,
+        storageKey: `files/${user.id}/loose.txt`,
+        storageStatus: "missing",
+      },
+    ]),
+  );
+});
+
 it("refuses a move claim whose paths changed before its locks were taken", async () => {
   const { user, root } = await createOwner();
   const outer = await db

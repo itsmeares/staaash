@@ -151,7 +151,14 @@ it("shows one modified date everywhere, and a storage check does not move it", a
   });
   expect(versions.map((version) => version.savedAt)).toEqual([SAVED]);
 
-  await repository.markFileStorageMissing(photo.id);
+  const { storageRevision } = (await repository.findFileById(photo.id))!;
+  // A report about an earlier revision must not undo a repair.
+  expect(
+    await repository.markFileStorageMissing(photo.id, storageRevision! - 1),
+  ).toBe(false);
+  expect(
+    await repository.markFileStorageMissing(photo.id, storageRevision!),
+  ).toBe(true);
   expect(
     await db
       .selectFrom("File")

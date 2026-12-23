@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb } from "@staaash/db/client";
 import {
@@ -147,6 +147,43 @@ it("empties the trash in the worker and reports progress", async () => {
   await expect(startClearTrash(actor, randomUUID())).resolves.not.toMatchObject(
     { operationId: started.operationId },
   );
+});
+
+it("empties lost files out of the trash, alone and in a folder", async () => {
+  const { id, root, actor } = await createOwner();
+  const folder = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, parentId: root.id, name: "Old" })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const files = [
+    await createStoredFile(id, folder.id, `files/${id}/Old/a.txt`),
+    await createStoredFile(id, root.id, `files/${id}/loose.txt`),
+  ];
+  for (const file of files) await rm(getStoragePath(file.storageKey));
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing" })
+    .where("ownerUserId", "=", id)
+    .execute();
+  await service.trashFolder({ ...actor, folderId: folder.id });
+  await service.trashFile({ ...actor, fileId: files[1]!.id });
+
+  const { operationId } = await startClearTrash(actor, randomUUID());
+  await runWorkerTrashLane();
+
+  expect(
+    toClearTrashOperationResponse(
+      await db
+        .selectFrom("StorageMutation")
+        .selectAll()
+        .where("id", "=", operationId)
+        .executeTakeFirstOrThrow(),
+    ),
+  ).toMatchObject({ status: "succeeded", doneCount: 2 });
+  expect(
+    await countRows(db.selectFrom("File").where("ownerUserId", "=", id)),
+  ).toBe(0);
 });
 
 it("leaves Empty trash to the request that runs it itself", async () => {

@@ -123,6 +123,10 @@ export const FileSchema = z
     viewerKind: z
       .enum(["image", "video", "audio", "pdf", "text", "model", "office"])
       .nullable(),
+    contentMissing: z.boolean().optional().openapi({
+      description:
+        "The content is gone from storage or damaged. Uploading a file with this name into the same folder repairs it.",
+    }),
     storageRevision: z.number().int().optional(),
     trashEntryId: z.string().nullable().optional(),
     storageMutation: StorageMutationStateSchema.nullable().optional(),

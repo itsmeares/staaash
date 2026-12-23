@@ -1,4 +1,4 @@
-import { blockedLabel } from "./storage-recovery";
+import { blockedLabel, contentMissingLabel } from "./storage-recovery";
 import { RefreshCw } from "lucide-react";
 
 import {
@@ -21,6 +21,7 @@ type ListedItem = {
   name: string;
   mimeType?: string;
   storageRevision?: number;
+  contentMissing?: boolean;
   locationLabel: string;
   storageMutationStatus?: string;
   storageMutationId?: string;
@@ -36,6 +37,7 @@ export const toWorkspaceListItem = <T extends ListedItem>(item: T) => ({
   color: item.color,
   thumbnailUrl: thumbnailUrlFor(item),
   blocked: blockedLabel(item.storageMutationStatus, item.storageMutationId),
+  notice: contentMissingLabel(item.contentMissing),
   sub: item.locationLabel,
   data: item,
 });

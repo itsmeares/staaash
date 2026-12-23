@@ -42,6 +42,7 @@ import {
   findFileVersions,
 } from "@staaash/db/file-versions";
 import { assertUserStorageQuotaAvailable } from "@/server/user-storage";
+import { markContentMissing } from "./content-missing";
 import {
   assertRevision,
   conflictDetails,
@@ -379,6 +380,8 @@ type CommitResumableUploadInput = FilesActor & {
   /** The staging file's fingerprint from reading `contentChecksum`, if any. */
   stagedFileStat?: string | null;
   conflictStrategy: UploadConflictStrategy;
+  /** Sent through a share link, which only ever adds files. */
+  fromVisitor?: boolean;
   clientModifiedAt?: Date | null;
   /** With replace: the revision of the existing file the client changed. */
   ifRevision?: number;
@@ -453,6 +456,7 @@ const toFileSummary = (
     | "mimeType"
     | "sizeBytes"
     | "viewerKind"
+    | "storageStatus"
     | "locked"
     | "storageRevision"
     | "trashEntryId"
@@ -471,6 +475,7 @@ const toFileSummary = (
   mimeType: file.mimeType,
   sizeBytes: file.sizeBytes,
   viewerKind: file.viewerKind,
+  contentMissing: file.storageStatus === "missing",
   locked: file.locked,
   storageRevision: file.storageRevision,
   trashEntryId: file.trashEntryId,
@@ -593,6 +598,54 @@ const fingerprintFileIfDeterminable = async (storageKey: string) => {
   }
 };
 
+type StoredContent = { sizeBytes: bigint; checksum: string | null };
+
+/**
+ * The bytes at a file's path, or null when there are none. A file marked
+ * missing can still have damaged bytes there, which its record does not
+ * describe, so those are measured.
+ */
+const readStoredContent = async (
+  file: StoredFile,
+): Promise<StoredContent | null> => {
+  let sizeOnDisk: number;
+  try {
+    sizeOnDisk = (await lstat(getStoragePath(file.storageKey))).size;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  if (file.storageStatus === "available" && file.contentChecksum) {
+    return {
+      sizeBytes: BigInt(file.sizeBytes),
+      checksum: file.contentChecksum,
+    };
+  }
+  return {
+    sizeBytes: BigInt(
+      file.storageStatus === "available" ? file.sizeBytes : sizeOnDisk,
+    ),
+    checksum: (await fingerprintFileIfDeterminable(file.storageKey)) ?? null,
+  };
+};
+
+/** The same bytes a file lost put it back, whatever the upload asked for. */
+const isRepair = (file: StoredFile, checksum: string) =>
+  file.storageStatus === "missing" && file.contentChecksum === checksum;
+
+/** Reads the bytes, since the recorded checksum can trail a disk change. */
+const holdsContent = async (file: StoredFile, checksum: string) =>
+  file.storageStatus === "available" &&
+  (file.contentChecksum ?? checksum) === checksum &&
+  (await fingerprintFileIfDeterminable(file.storageKey)) === checksum;
+
+/** What a change that puts content at a file's path writes to its record. */
+const contentStoredAt = (at: Date) => ({
+  storageStatus: "available",
+  storageCheckedAt: at.toISOString(),
+  storageMissingAt: null,
+});
+
 /** Whether a version's bytes are still there at the size it was kept with. */
 const hasStoredBytes = async (version: {
   storageKey: string;
@@ -688,17 +741,25 @@ const captureFolderTreeManifest = async ({
         }),
       );
       for (const file of files) {
+        // A file marked missing must not hold up its whole folder.
+        const found =
+          file.storageStatus === "missing"
+            ? await readStoredContent(file)
+            : undefined;
+        if (found === null) continue;
         const checksum =
+          found?.checksum ??
           file.contentChecksum ??
           (await calculateStorageFileChecksum(
             getStorageRoot(),
             file.storageKey,
           ));
-        checksums.set(file.id, checksum);
+        // Damaged bytes are not the content a lost file is known by.
+        if (!found) checksums.set(file.id, checksum);
         entries.push({
           kind: "file",
           relativeKey: relativeKey(file.storageKey),
-          sizeBytes: BigInt(file.sizeBytes),
+          sizeBytes: found?.sizeBytes ?? BigInt(file.sizeBytes),
           checksum,
         });
       }
@@ -1148,12 +1209,12 @@ export const createFilesService = ({
    */
   const planFileVersionKeep = ({
     file,
-    checksum,
+    content: { checksum, sizeBytes },
     operationId,
     sitting,
   }: {
     file: StoredFile;
-    checksum: string | null | undefined;
+    content: StoredContent;
     operationId: string;
     sitting?: EditorSitting;
   }) => {
@@ -1178,7 +1239,7 @@ export const createFilesService = ({
         ownerUserId: file.ownerUserId,
         storageKey,
         mimeType: file.mimeType,
-        sizeBytes: String(file.sizeBytes),
+        sizeBytes: String(sizeBytes),
         contentChecksum: checksum,
         clientModifiedAt: file.clientModifiedAt?.toISOString() ?? null,
         // The date the file list showed as Modified for this content.
@@ -1239,18 +1300,40 @@ export const createFilesService = ({
    */
   const planReplacedContent = ({
     file,
-    oldChecksum,
+    content,
     newChecksum,
     operationId,
     sitting,
   }: {
     file: StoredFile;
-    oldChecksum: string | null | undefined;
+    /** Null when the file lost its bytes: nothing has to make room. */
+    content: StoredContent | null;
     newChecksum: string | null | undefined;
     operationId: string;
     sitting?: EditorSitting;
   }) => {
-    if (oldChecksum && (oldChecksum === newChecksum || sitting?.repeat)) {
+    if (!content) {
+      return {
+        targetKey: null,
+        keptBytes: 0n,
+        operations: [] as StorageMetadataOperation[],
+        quotaOperations: [] as StorageMetadataOperation[],
+        setAsideSteps: [] as StorageMutationStepInput[],
+        cleanupSteps: [] as StorageMutationStepInput[],
+      };
+    }
+    const { checksum, sizeBytes } = content;
+    const setAside = (targetKey: string): StorageMutationStepInput[] => [
+      {
+        action: "rename",
+        sourceKey: file.storageKey,
+        targetKey,
+        expectedNodeType: "file",
+        expectedSizeBytes: sizeBytes,
+        expectedChecksum: checksum,
+      },
+    ];
+    if (checksum && (checksum === newChecksum || sitting?.repeat)) {
       const targetKey = path.posix.join(
         "tmp",
         "backup",
@@ -1261,27 +1344,42 @@ export const createFilesService = ({
         targetKey,
         keptBytes: 0n,
         operations: [] as StorageMetadataOperation[],
+        quotaOperations: [] as StorageMetadataOperation[],
+        setAsideSteps: setAside(targetKey),
         cleanupSteps: [
           {
             action: "delete_file",
             targetKey,
             expectedNodeType: "file",
-            expectedSizeBytes: BigInt(file.sizeBytes),
-            expectedChecksum: oldChecksum,
+            expectedSizeBytes: sizeBytes,
+            expectedChecksum: checksum,
           },
         ] satisfies StorageMutationStepInput[],
       };
     }
     const version = planFileVersionKeep({
       file,
-      checksum: oldChecksum,
+      content,
       operationId,
       sitting,
     });
     return {
       targetKey: version.storageKey,
-      keptBytes: BigInt(file.sizeBytes),
+      keptBytes: sizeBytes,
       operations: [version.operation],
+      // Damaged bytes can be larger than their record, and then keeping them
+      // takes new space. Goes last, when the usage already counts them.
+      quotaOperations:
+        sizeBytes > BigInt(file.sizeBytes)
+          ? [
+              {
+                action: "assert_owner_quota" as const,
+                ownerUserId: file.ownerUserId,
+                additionalBytes: "0",
+              },
+            ]
+          : ([] as StorageMetadataOperation[]),
+      setAsideSteps: setAside(version.storageKey),
       cleanupSteps: [] as StorageMutationStepInput[],
     };
   };
@@ -1386,13 +1484,13 @@ export const createFilesService = ({
   const buildDurableFileSteps = ({
     file,
     toStorageKey,
-    expectedChecksum,
+    content,
   }: {
     file: StoredFile;
     toStorageKey: string;
-    expectedChecksum: string | null;
+    content: StoredContent | null;
   }): StorageMutationStepInput[] =>
-    file.storageKey === toStorageKey
+    !content || file.storageKey === toStorageKey
       ? []
       : [
           {
@@ -1400,8 +1498,8 @@ export const createFilesService = ({
             sourceKey: file.storageKey,
             targetKey: toStorageKey,
             expectedNodeType: "file",
-            expectedSizeBytes: BigInt(file.sizeBytes),
-            expectedChecksum,
+            expectedSizeBytes: content.sizeBytes,
+            expectedChecksum: content.checksum,
           },
         ];
 
@@ -1438,6 +1536,19 @@ export const createFilesService = ({
     (await fingerprintFileIfDeterminable(file.storageKey)) ??
     null;
 
+  /**
+   * The bytes a file change has to move. Null only for a file already marked
+   * missing. One that turns out to have none is marked now and the change is
+   * refused, so the person sees why before anything else happens to it.
+   */
+  const requireStoredContent = async (file: StoredFile) => {
+    const content = await readStoredContent(file);
+    if (content || file.storageStatus === "missing") return content;
+    if (!(await markContentMissing(file, await resolveRepo())))
+      throw new StorageMutationRejectedError("STORAGE_ITEM_CHANGED");
+    throw new FilesError("FILE_CONTENT_MISSING");
+  };
+
   const includeCapturedChecksum = ({
     file,
     data,
@@ -1447,7 +1558,12 @@ export const createFilesService = ({
     data: Record<string, unknown>;
     expectedChecksum: string | null;
   }) => {
-    if (file.contentChecksum || !expectedChecksum) return data;
+    if (
+      file.contentChecksum ||
+      !expectedChecksum ||
+      file.storageStatus === "missing"
+    )
+      return data;
     return { ...data, contentChecksum: expectedChecksum };
   };
 
@@ -1477,11 +1593,11 @@ export const createFilesService = ({
     guardEntities?: StorageMutationEntityInput[];
   }): Promise<StoredFile> => {
     const preRevision = file.storageRevision ?? 0;
-    const expectedChecksum = await resolveDurableFileFingerprint(file);
+    const content = await requireStoredContent(file);
     const effectiveData = includeCapturedChecksum({
       file,
       data,
-      expectedChecksum,
+      expectedChecksum: content?.checksum ?? null,
     });
     await runDurableStorageMutation({
       kind,
@@ -1500,7 +1616,7 @@ export const createFilesService = ({
       steps: buildDurableFileSteps({
         file,
         toStorageKey,
-        expectedChecksum,
+        content,
       }),
       entities: [
         buildDurableFileEntity({
@@ -1799,8 +1915,15 @@ export const createFilesService = ({
   }: FileLookupInput & { includeMissing?: boolean }) => {
     const file = assertFileAccess(
       { actorRole, actorUserId, lockedOpen },
-      await (await resolveRepo()).findFileById(fileId, { includeMissing }),
+      await (
+        await resolveRepo()
+      ).findFileById(fileId, {
+        includeMissing: true,
+      }),
     );
+    if (file.storageStatus === "missing" && !includeMissing) {
+      throw new FilesError("FILE_CONTENT_MISSING");
+    }
     await assertStorageEntityReadable("file", file.id);
     return file;
   };
@@ -1808,8 +1931,9 @@ export const createFilesService = ({
   const getActiveOwnedFolder = async (input: FolderLookupInput) =>
     assertActiveFolder(await getOwnedFolder(input));
 
-  const getActiveOwnedFile = async (input: FileLookupInput) =>
-    assertActiveFile(await getOwnedFile(input));
+  const getActiveOwnedFile = async (
+    input: Parameters<typeof getOwnedFile>[0],
+  ) => assertActiveFile(await getOwnedFile(input));
 
   const collectDescendants = async ({
     ownerUserId,
@@ -3142,6 +3266,7 @@ export const createFilesService = ({
         ),
         activeRepo.listChildFiles(currentFolder.ownerUserId, currentFolder.id, {
           includeDeleted: false,
+          includeMissing: true,
           ids,
         }),
         activeRepo.countChildren(currentFolder.ownerUserId, currentFolder.id),
@@ -4521,6 +4646,7 @@ export const createFilesService = ({
         actorUserId,
         lockedOpen,
         fileId,
+        includeMissing: true,
       });
       assertRevision(file, ifRevision);
       const deletedAt = now();
@@ -4604,7 +4730,13 @@ export const createFilesService = ({
       });
       if (replay) return replayFileMutation(replay, fileId);
       const [original, copy] = await Promise.all([
-        getActiveOwnedFile({ actorRole, actorUserId, lockedOpen, fileId }),
+        getActiveOwnedFile({
+          actorRole,
+          actorUserId,
+          lockedOpen,
+          fileId,
+          includeMissing: true,
+        }),
         getActiveOwnedFile({
           actorRole,
           actorUserId,
@@ -4625,13 +4757,13 @@ export const createFilesService = ({
         throw new FilesError("FILE_NOT_FOUND");
       }
       const [
-        originalChecksum,
+        originalContent,
         copyChecksum,
         originalDerivatives,
         copyDerivatives,
         copyVersions,
       ] = await Promise.all([
-        resolveDurableFileFingerprint(original),
+        readStoredContent(original),
         resolveDurableFileFingerprint(copy),
         buildDerivativeInvalidation(original.id),
         buildDerivativeInvalidation(copy.id),
@@ -4639,7 +4771,7 @@ export const createFilesService = ({
       ]);
       const replaced = planReplacedContent({
         file: original,
-        oldChecksum: originalChecksum,
+        content: originalContent,
         newChecksum: copyChecksum,
         operationId: idempotencyKey
           ? `file-keep-mine:${copy.id}:${idempotencyKey}`
@@ -4651,6 +4783,7 @@ export const createFilesService = ({
         contentChecksum: copyChecksum,
         clientModifiedAt: copy.clientModifiedAt?.toISOString() ?? null,
         updatedAt: now().toISOString(),
+        ...contentStoredAt(now()),
       };
       const entity = (
         file: StoredFile,
@@ -4697,19 +4830,13 @@ export const createFilesService = ({
             entityId: copy.id,
             preRevision: copy.storageRevision ?? 0,
           },
+          ...replaced.quotaOperations,
         ],
         // The old bytes leave before the new ones take their place.
         steps: [
           ...originalDerivatives.steps,
           ...copyDerivatives.steps,
-          {
-            action: "rename",
-            sourceKey: original.storageKey,
-            targetKey: replaced.targetKey,
-            expectedNodeType: "file",
-            expectedSizeBytes: BigInt(original.sizeBytes),
-            expectedChecksum: originalChecksum,
-          },
+          ...replaced.setAsideSteps,
           {
             action: "rename",
             sourceKey: copy.storageKey,
@@ -4880,6 +5007,7 @@ export const createFilesService = ({
         actorUserId,
         lockedOpen,
         fileId,
+        includeMissing: true,
       });
       if (file.deletedAt) throw new FilesError("FILE_VERSION_FILE_IN_TRASH");
       assertRevision(file, ifRevision);
@@ -4893,21 +5021,18 @@ export const createFilesService = ({
       // The current content leaves first, so a version with missing or
       // changed bytes must be refused before anything moves.
       await assertFileVersionIntact(version);
-      const [checksum, derivatives] = await Promise.all([
-        resolveDurableFileFingerprint(file),
+      const [content, derivatives] = await Promise.all([
+        readStoredContent(file),
         buildDerivativeInvalidation(file.id),
       ]);
       // The file already holds this content; a swap would only add a copy.
-      // Read the bytes, since the recorded checksum can trail a disk change.
-      if (
-        checksum === version.contentChecksum.toLowerCase() &&
-        (await fingerprintFileIfDeterminable(file.storageKey)) === checksum
-      ) {
+      if (await holdsContent(file, version.contentChecksum.toLowerCase())) {
         return { file: toFileSummary(file) };
       }
-      const keep = planFileVersionKeep({
+      const replaced = planReplacedContent({
         file,
-        checksum,
+        content,
+        newChecksum: version.contentChecksum.toLowerCase(),
         operationId: idempotencyKey
           ? `file-version-restore:${version.id}:${idempotencyKey}`
           : randomUUID(),
@@ -4919,6 +5044,7 @@ export const createFilesService = ({
         // Restored content is the newest change, for sync and the file list.
         clientModifiedAt: now().toISOString(),
         updatedAt: now().toISOString(),
+        ...contentStoredAt(now()),
       };
       await runDurableStorageMutation({
         kind: "file_version_restore",
@@ -4933,7 +5059,7 @@ export const createFilesService = ({
             entityId: version.id,
             preRevision: version.storageRevision,
           },
-          keep.operation,
+          ...replaced.operations,
           {
             action: "update",
             entityType: "file",
@@ -4942,16 +5068,10 @@ export const createFilesService = ({
             data: fileData,
           },
           ...derivatives.operations,
+          ...replaced.quotaOperations,
         ],
         steps: [
-          {
-            action: "rename",
-            sourceKey: file.storageKey,
-            targetKey: keep.storageKey,
-            expectedNodeType: "file",
-            expectedSizeBytes: BigInt(file.sizeBytes),
-            expectedChecksum: checksum,
-          },
+          ...replaced.setAsideSteps,
           {
             action: "rename",
             sourceKey: version.storageKey,
@@ -4960,6 +5080,7 @@ export const createFilesService = ({
             expectedSizeBytes: version.sizeBytes,
             expectedChecksum: version.contentChecksum,
           },
+          ...replaced.cleanupSteps,
           ...derivatives.steps,
         ],
         entities: [
@@ -4971,7 +5092,7 @@ export const createFilesService = ({
             beforeJson: toMetadataJson({
               storageKey: file.storageKey,
               sizeBytes: file.sizeBytes,
-              contentChecksum: checksum,
+              contentChecksum: content?.checksum ?? null,
             }),
             afterJson: toMetadataJson({
               storageKey: file.storageKey,
@@ -5069,6 +5190,7 @@ export const createFilesService = ({
         kind: "file" | "folder";
         id: string;
         storageRevision: number;
+        lostContent: { sizeBytes: number; checksum: string | null } | null;
       }> = [];
       for (const name of new Set(names)) {
         let normalized: string;
@@ -5088,6 +5210,14 @@ export const createFilesService = ({
             kind: conflict.kind,
             id: conflict.item.id,
             storageRevision: conflict.item.storageRevision ?? 0,
+            lostContent:
+              conflict.kind === "file" &&
+              conflict.item.storageStatus === "missing"
+                ? {
+                    sizeBytes: conflict.item.sizeBytes,
+                    checksum: conflict.item.contentChecksum ?? null,
+                  }
+                : null,
           });
         }
       }
@@ -5162,7 +5292,6 @@ export const createFilesService = ({
         requestHashPayload,
       });
       if (replay) return replayFileMutation(replay, fileId);
-      // Trash lists files whose data is missing, so say why restore refuses.
       const file = await getOwnedFile({
         actorRole,
         actorUserId,
@@ -5173,9 +5302,6 @@ export const createFilesService = ({
 
       if (!file.deletedAt) {
         throw new FilesError("FILE_ALREADY_ACTIVE");
-      }
-      if (file.storageStatus === "missing") {
-        throw new FilesError("FILE_CONTENT_MISSING");
       }
 
       const filesRoot = await ensureFilesRoot(file.ownerUserId);
@@ -5274,6 +5400,7 @@ export const createFilesService = ({
         actorUserId,
         lockedOpen,
         fileId,
+        includeMissing: true,
       });
 
       if (!file.deletedAt) {
@@ -5302,9 +5429,7 @@ export const createFilesService = ({
           ),
         });
       }
-      const expectedChecksum =
-        file.contentChecksum ??
-        (await fingerprintFileIfDeterminable(file.storageKey));
+      const content = await requireStoredContent(file);
       const quarantineKey = path.posix.join(
         "tmp",
         "quarantine",
@@ -5340,21 +5465,22 @@ export const createFilesService = ({
         requestHashPayload,
         metadataOperations: operations,
         steps: [
-          {
-            action: "rename",
-            sourceKey: file.storageKey,
-            targetKey: quarantineKey,
-            expectedNodeType: "file",
-            expectedSizeBytes: BigInt(file.sizeBytes),
-            expectedChecksum,
-          },
-          {
-            action: "delete_file",
-            targetKey: quarantineKey,
-            expectedNodeType: "file",
-            expectedSizeBytes: BigInt(file.sizeBytes),
-            expectedChecksum,
-          },
+          ...buildDurableFileSteps({
+            file,
+            toStorageKey: quarantineKey,
+            content,
+          }),
+          ...(content
+            ? [
+                {
+                  action: "delete_file" as const,
+                  targetKey: quarantineKey,
+                  expectedNodeType: "file" as const,
+                  expectedSizeBytes: content.sizeBytes,
+                  expectedChecksum: content.checksum,
+                },
+              ]
+            : []),
           ...derivativeSteps,
           ...versions.steps,
         ],
@@ -5512,6 +5638,7 @@ export const createFilesService = ({
           }),
           activeRepo.listChildFiles(ownerUserId, destination.id, {
             includeDeleted: false,
+            includeMissing: true,
           }),
         ]);
         const { folder: top } = await this.createFolder({
@@ -5925,8 +6052,11 @@ export const createFilesService = ({
 
           if (activeConflict) {
             if (
-              item.conflictStrategy === "replace" &&
-              activeConflict.kind === "file"
+              activeConflict.kind === "file" &&
+              (item.conflictStrategy === "replace" ||
+                // A copy is always a file of its own.
+                (!item.copyOf &&
+                  isRepair(activeConflict.item, stagedFile.actualChecksum)))
             ) {
               assertRevision(
                 activeConflict.item,
@@ -5949,12 +6079,10 @@ export const createFilesService = ({
                 operationId,
                 existing.name,
               );
-              const oldChecksum =
-                existing.contentChecksum ??
-                (await fingerprintFileIfDeterminable(existing.storageKey));
+              const content = await readStoredContent(existing);
               const replaced = planReplacedContent({
                 file: existing,
-                oldChecksum,
+                content,
                 newChecksum: stagedFile.actualChecksum,
                 operationId,
                 sitting: item.replaceOnly
@@ -6003,6 +6131,7 @@ export const createFilesService = ({
                       updatedAt: now().toISOString(),
                       deletedAt: null,
                       folderId: targetFolder.id,
+                      ...contentStoredAt(now()),
                     },
                   },
                   ...derivativeInvalidation.operations,
@@ -6016,14 +6145,7 @@ export const createFilesService = ({
                     expectedSizeBytes: BigInt(stagedFile.sizeBytes),
                     expectedChecksum: stagedFile.actualChecksum,
                   },
-                  {
-                    action: "rename",
-                    sourceKey: existing.storageKey,
-                    targetKey: replaced.targetKey,
-                    expectedNodeType: "file",
-                    expectedSizeBytes: BigInt(existing.sizeBytes),
-                    expectedChecksum: oldChecksum,
-                  },
+                  ...replaced.setAsideSteps,
                   {
                     action: "rename",
                     sourceKey: incomingKey,
@@ -6044,7 +6166,7 @@ export const createFilesService = ({
                     beforeJson: toMetadataJson({
                       storageKey: existing.storageKey,
                       sizeBytes: existing.sizeBytes,
-                      contentChecksum: oldChecksum,
+                      contentChecksum: content?.checksum ?? null,
                     }),
                     afterJson: toMetadataJson({
                       storageKey: existing.storageKey,
@@ -6065,6 +6187,7 @@ export const createFilesService = ({
                     mimeType: stagedFile.mimeType,
                     sizeBytes: stagedFile.sizeBytes,
                     clientModifiedAt: stagedFile.clientModifiedAt,
+                    storageStatus: "available",
                     updatedAt: now(),
                     modifiedAt: stagedFile.clientModifiedAt ?? now(),
                   }),
@@ -6100,6 +6223,7 @@ export const createFilesService = ({
                   targetFolder.id,
                   {
                     includeDeleted: false,
+                    includeMissing: true,
                   },
                 ),
               ]);
@@ -6206,6 +6330,7 @@ export const createFilesService = ({
       contentChecksum,
       stagedFileStat = null,
       conflictStrategy,
+      fromVisitor = false,
       clientModifiedAt = null,
       ifRevision,
       ifFileId,
@@ -6304,8 +6429,10 @@ export const createFilesService = ({
 
         if (activeConflict) {
           if (
-            conflictStrategy === "replace" &&
-            activeConflict.kind === "file"
+            activeConflict.kind === "file" &&
+            (conflictStrategy === "replace" ||
+              (!fromVisitor &&
+                isRepair(activeConflict.item, durableContentChecksum)))
           ) {
             assertRevision(activeConflict.item, ifRevision, ifFileId);
 
@@ -6317,12 +6444,10 @@ export const createFilesService = ({
               operationId,
               existing.name,
             );
-            const oldChecksum =
-              existing.contentChecksum ??
-              (await fingerprintFileIfDeterminable(existing.storageKey));
+            const content = await readStoredContent(existing);
             const replaced = planReplacedContent({
               file: existing,
-              oldChecksum,
+              content,
               newChecksum: durableContentChecksum,
               operationId,
             });
@@ -6349,6 +6474,7 @@ export const createFilesService = ({
                     updatedAt: now().toISOString(),
                     deletedAt: null,
                     folderId: targetFolder.id,
+                    ...contentStoredAt(now()),
                   },
                 },
                 {
@@ -6361,6 +6487,7 @@ export const createFilesService = ({
                 },
                 ...replaced.operations,
                 ...derivativeInvalidation.operations,
+                ...replaced.quotaOperations,
               ],
               steps: [
                 {
@@ -6372,14 +6499,7 @@ export const createFilesService = ({
                   expectedChecksum: durableContentChecksum,
                   expectedFileStat: stagedFileStat,
                 },
-                {
-                  action: "rename",
-                  sourceKey: existing.storageKey,
-                  targetKey: replaced.targetKey,
-                  expectedNodeType: "file",
-                  expectedSizeBytes: BigInt(existing.sizeBytes),
-                  expectedChecksum: oldChecksum,
-                },
+                ...replaced.setAsideSteps,
                 ...derivativeInvalidation.steps,
                 {
                   action: "rename",
@@ -6399,7 +6519,7 @@ export const createFilesService = ({
                   postRevision: (existing.storageRevision ?? 0) + 1,
                   beforeJson: toMetadataJson({
                     sizeBytes: existing.sizeBytes,
-                    contentChecksum: oldChecksum,
+                    contentChecksum: content?.checksum ?? null,
                   }),
                   afterJson: toMetadataJson({
                     sizeBytes: totalSizeBytes,
@@ -6450,7 +6570,7 @@ export const createFilesService = ({
               activeRepo.listChildFiles(
                 targetFolder.ownerUserId,
                 targetFolder.id,
-                { includeDeleted: false },
+                { includeDeleted: false, includeMissing: true },
               ),
             ]);
             finalName = buildSafeRenamedFileName(normalizedName, [

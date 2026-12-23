@@ -13,6 +13,7 @@ import {
   type File,
   type Folder,
   PreviewError,
+  assertContent,
   fileOf,
   folderOf,
   isDeleted,
@@ -262,6 +263,8 @@ export function changeItem(
   if (action === "opened") return { file: item };
   const apply = Object.hasOwn(actions, action) ? actions[action] : undefined;
   if (!apply) throw new PreviewError(404, "Unknown sample action.");
+  if ("mimeType" in item && ["rename", "move"].includes(action))
+    assertContent(item);
   const result = apply(state, item, body);
   item.updatedAt = changedAt(state);
   if (kind === "folders" && ["rename", "move"].includes(action))
@@ -290,8 +293,18 @@ export function nameConflicts(state: State, folderId: string, names: string[]) {
     const item = siblings.find((i) => i.name === name);
     if (!item) return [];
     const kind = "mimeType" in item ? ("file" as const) : ("folder" as const);
+    const lostContent =
+      "mimeType" in item && item.contentMissing
+        ? { sizeBytes: item.sizeBytes, checksum: "sample" }
+        : null;
     return [
-      { name, kind, id: item.id, storageRevision: item.storageRevision ?? 0 },
+      {
+        name,
+        kind,
+        id: item.id,
+        storageRevision: item.storageRevision ?? 0,
+        lostContent,
+      },
     ];
   });
 }
@@ -328,7 +341,7 @@ function replaceFile(
   const versions = state.versions.get(existing.id) ?? [];
   // Like the server: the first version of a sitting is kept.
   const { editSession } = conflict;
-  if (!sittingCovers(editSession, versions[0], now))
+  if (!existing.contentMissing && !sittingCovers(editSession, versions[0], now))
     state.versions.set(existing.id, [
       {
         id: crypto.randomUUID(),
@@ -343,6 +356,7 @@ function replaceFile(
       },
       ...versions,
     ]);
+  existing.contentMissing = false;
   existing.mimeType = mimeType;
   existing.viewerKind = resolveViewerKind(mimeType, existing.name);
   existing.sizeBytes = bytes.byteLength;
@@ -384,7 +398,14 @@ export function addFile(
   name = nameSchema.parse(name);
   mimeType = resolveUploadMimeType(mimeType, name);
   const taken = siblingsOf(state, folder.id).find((i) => i.name === name);
-  if (taken && conflict.conflictStrategy === "replace" && "mimeType" in taken)
+  // The server compares checksums; samples settle for the same size.
+  const repairs = (file: File) =>
+    file.contentMissing && file.sizeBytes === bytes.byteLength;
+  if (
+    taken &&
+    "mimeType" in taken &&
+    (conflict.conflictStrategy === "replace" || repairs(taken))
+  )
     return replaceFile(state, taken, mimeType, bytes, conflict);
   if (
     conflict.conflictStrategy === "safeRename" ||

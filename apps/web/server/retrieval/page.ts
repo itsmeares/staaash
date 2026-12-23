@@ -145,7 +145,9 @@ export async function hydrateRetrievalPage(
         recents.get(item.id),
         createdDate,
       );
-      if ("folderId" in item)
+      if ("folderId" in item) {
+        const contentMissing = item.storageStatus === "missing";
+        const folder = item.folderId ? folderMap.get(item.folderId) : filesRoot;
         return [
           {
             ...base,
@@ -154,13 +156,19 @@ export async function hydrateRetrievalPage(
             mimeType: item.mimeType,
             sizeBytes: item.sizeBytes,
             storageRevision: item.storageRevision ?? 0,
-            href: item.viewerKind
-              ? fileViewHref(item)
-              : `/api/files/files/${item.id}/download`,
+            contentMissing,
+            // Nothing to open, so it leads to the folder to upload it to.
+            href:
+              contentMissing && folder
+                ? `${folderHref(folder)}?show=${item.id}`
+                : item.viewerKind
+                  ? fileViewHref(item)
+                  : `/api/files/files/${item.id}/download`,
             pathLabel: buildFilePathLabel({ file: item, folderMap, filesRoot }),
             storageMutation: fileStates.get(item.id),
           },
         ];
+      }
       return [
         {
           ...base,

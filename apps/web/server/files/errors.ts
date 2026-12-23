@@ -45,7 +45,7 @@ const filesErrorMessages: Record<FilesErrorCode, string> = {
   FILE_CONTENT_CHANGED:
     "This file's data on disk doesn't match its record, so it can't be downloaded right now.",
   FILE_CONTENT_MISSING:
-    "This file's data is missing from storage, so it cannot be restored.",
+    "This file's content is missing from storage. Upload the file again to repair it.",
   FILE_DELETE_REQUIRES_TRASH:
     "Files must be moved to trash before they can be permanently deleted.",
   FILE_MOVE_NOOP: "That file is already in that location.",

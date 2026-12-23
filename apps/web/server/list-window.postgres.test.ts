@@ -185,6 +185,28 @@ it("hydrates only the requested favorite and activity window, including trash in
   });
 });
 
+it("leads to the folder of a file whose content is missing", async () => {
+  const { user, folder, files } = await fixture();
+  const { id } = files[0]!;
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing" })
+    .where("id", "=", id)
+    .execute();
+  await db
+    .insertInto("FavoriteFile")
+    .values({ userId: user.id, fileId: id })
+    .execute();
+
+  expect((await getRetrievalPage(user.id, "favorites")).items).toMatchObject([
+    {
+      id,
+      contentMissing: true,
+      href: `/files/f/${folder.id}?show=${id}`,
+    },
+  ]);
+});
+
 it("keeps search matching and rank order across page boundaries", async () => {
   const { user, folder, files } = await fixture();
   const candidates = [
@@ -373,7 +395,8 @@ it("keeps complete folder Details counts across batches and filters", async () =
         folderId: folder.id,
         query,
       });
-      expect(listing.counts).toEqual({ folders: 1, files: 231 });
+      // One file is in the trash. The one that lost its content still counts.
+      expect(listing.counts).toEqual({ folders: 1, files: 232 });
       expect(
         listing.childFolders.length + listing.files.length,
       ).toBeLessThanOrEqual(100);

@@ -57,6 +57,25 @@ type ItemActionHandlers = {
   deleteForever?: () => void;
 };
 
+/** What still makes sense for a file whose content is missing. */
+const withoutContent = ({
+  share,
+  favorite,
+  pin,
+  details,
+  trash,
+  restore,
+  deleteForever,
+}: ItemActionHandlers): ItemActionHandlers => ({
+  share: share?.manage ? share : undefined,
+  favorite,
+  pin,
+  details,
+  trash,
+  restore,
+  deleteForever,
+});
+
 const plural = (count: number) => `${count} item${count === 1 ? "" : "s"}`;
 
 /**
@@ -70,13 +89,16 @@ export function buildItemActions({
   name,
   kind,
   count = 1,
-  ...handlers
+  contentMissing = false,
+  ...offered
 }: ItemActionHandlers & {
   name: string;
   kind: "file" | "folder";
   count?: number;
+  contentMissing?: boolean;
 }): DashboardContextMenuGroup[] {
   const bulk = count > 1;
+  const handlers = contentMissing && !bulk ? withoutContent(offered) : offered;
   const icon = "size-4";
   return [
     {

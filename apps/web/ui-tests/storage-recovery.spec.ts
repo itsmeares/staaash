@@ -114,6 +114,64 @@ test("shows the same recovery help across workspace lists and search", async ({
   ).toBeVisible();
 });
 
+test("marks lost files and brings one back with an upload", async ({
+  page,
+}) => {
+  await page.request.post("/__ui/scenario", {
+    form: { scenario: "lost" },
+    maxRedirects: 0,
+  });
+  const mark = { name: "Content missing" };
+  for (const path of ["/home", "/favorites", "/recent?show=added", "/trash"]) {
+    await page.goto(path);
+    await expect(page.getByRole("button", mark).first()).toBeVisible();
+  }
+  // Its pin leads to the folder it needs to be uploaded to.
+  await page
+    .getByRole("navigation", { name: "Pinned" })
+    .getByRole("link", { name: "Coast.jpg" })
+    .click();
+  const photo = page.locator('[data-list-item="owner-coast"]');
+  await expect(photo.getByRole("button", mark)).toBeVisible();
+  await page.getByRole("tab", { name: "List view" }).click();
+  const row = page.locator('[data-list-item="owner-notes"]');
+  await row.getByRole("button", mark).click();
+  await expect(page.getByRole("dialog")).toContainText("Upload the same file");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Opening it explains, and its menu leaves out what needs content.
+  await photo.dblclick();
+  await expect(page.getByText("Upload the file again")).toBeVisible();
+  await photo.click({ button: "right" });
+  await expect(
+    page.getByRole("menuitem", { name: "Move to trash" }),
+  ).toBeVisible();
+  for (const name of ["Download", "Rename", "Move…"])
+    await expect(page.getByRole("menuitem", { name })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.keyboard.press("F2");
+  await expect(page.getByText("Upload the file again")).toHaveCount(2);
+  await expect(photo.getByRole("textbox")).toHaveCount(0);
+
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({
+      name: "Trip notes.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("other text"),
+    });
+  const question = page.getByRole("dialog", { name: "already exists" });
+  await expect(question).toContainText("The content of that file is missing");
+  await question.getByRole("button", { name: "Replace" }).click();
+  await expect(row.getByRole("button", mark)).toHaveCount(0);
+  await expect(
+    page.locator("[data-list-item]").filter({ hasText: "Trip notes" }),
+  ).toHaveCount(1);
+});
+
 test.describe("on touch screens", () => {
   test.use({ hasTouch: true, isMobile: true });
   test("keeps recovery help usable on a narrow touch screen", async ({

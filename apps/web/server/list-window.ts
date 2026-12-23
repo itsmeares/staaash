@@ -169,7 +169,7 @@ export function buildListSource(
     SELECT * FROM items WHERE ${listTypeFilter(q.filter)}
       -- A folder list shows a Locked folder only when the caller says Locked is open.
       AND (locked = ${locked} OR (${folderScope} AND ${locked}))
-      AND (NOT ${folderScope} OR (parent_id = ${folderId ?? null} AND available))
+      AND (NOT ${folderScope} OR parent_id = ${folderId ?? null})
       AND (NOT ${active} OR deleted IS NULL)
       AND (NOT ${favorites} OR favorite_at IS NOT NULL)
       AND (NOT ${recent} OR recent_at IS NOT NULL)
@@ -177,7 +177,7 @@ export function buildListSource(
       AND (NOT ${q.filesOnly} OR kind = 'file')
       AND (NOT ${q.viewerOnly} OR (kind = 'file' AND (mime ~ '^(image/|video/|audio/|text/|application/pdf)' OR lower(name) ~ ${MODEL_NAME_PATTERN} OR lower(name) ~ ${OFFICE_NAME_PATTERN})))
       AND (${q.find} = '' OR position(staaash_list_search_text(${q.find}) in staaash_list_search_text(name)) > 0)
-      AND (NOT ${q.usableOnly} OR (${storageReadPredicate(userId, sql`items.id`, sql`items.kind`)}))
+      AND (NOT ${q.usableOnly} OR (available AND ${storageReadPredicate(userId, sql`items.id`, sql`items.kind`)}))
       AND (NOT ${trash} OR (deleted IS NOT NULL AND CASE WHEN kind = 'folder' THEN NOT EXISTS (
         SELECT 1 FROM "Folder" parent WHERE parent.id = items.parent_id AND parent."deletedAt" IS NOT NULL
           AND parent."trashEntryId" IS NOT DISTINCT FROM items.trash_entry

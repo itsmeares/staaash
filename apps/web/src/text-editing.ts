@@ -6,13 +6,15 @@
  */
 export const EDIT_MAX_BYTES = 16 * 1024 * 1024;
 
-/** A listed file the editor can open: text, under the limit, not mid-change. */
+/** A listed file the editor can open: text, there, under the limit, not mid-change. */
 export const canEditText = (item: {
   viewerKind?: string | null;
   sizeBytes?: number;
   storageMutation?: unknown;
+  contentMissing?: boolean;
 }) =>
   item.viewerKind === "text" &&
+  !item.contentMissing &&
   (item.sizeBytes ?? 0) <= EDIT_MAX_BYTES &&
   !item.storageMutation;
 

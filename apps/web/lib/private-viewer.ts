@@ -12,6 +12,7 @@ type ViewableFile = Pick<
   | "storageMutation"
   | "storageRevision"
   | "folderId"
+  | "contentMissing"
 > & { locked?: boolean };
 type FolderItems = Array<
   { id: string } & ({ kind: "file"; data: ViewableFile } | { kind: "folder" })
@@ -29,7 +30,7 @@ export const privateFileUrl = (
 
 export const privateViewerFiles = (files: ViewableFile[]): ViewerFile[] =>
   files.flatMap((file) =>
-    file.viewerKind && !file.storageMutation
+    file.viewerKind && !file.storageMutation && !file.contentMissing
       ? [
           {
             id: file.id,

@@ -133,7 +133,11 @@ const loadPins = async (user: AuthUser) => {
     name: item.name,
     href: item.href,
     ...(item.kind === "file"
-      ? { mimeType: item.mimeType, storageRevision: item.storageRevision }
+      ? {
+          mimeType: item.mimeType,
+          storageRevision: item.storageRevision,
+          contentMissing: item.contentMissing,
+        }
       : { color: item.color ?? null }),
   }));
 };

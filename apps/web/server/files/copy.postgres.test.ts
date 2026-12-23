@@ -132,6 +132,27 @@ it("copies a file next to itself with a number, keeping its bytes and date", asy
   );
 });
 
+it("makes a new file when a lost one with the same content has the name", async () => {
+  const { actor, rootId, upload, folder } = await drive();
+  const original = await upload(rootId, "coast.txt", "waves");
+  const trip = await folder(rootId, "Trip");
+  const lost = await upload(trip.id, "coast.txt", "waves");
+  await db
+    .updateTable("File")
+    .set({ storageStatus: "missing", storageMissingAt: new Date() })
+    .where("id", "=", lost.id)
+    .execute();
+
+  const { copies } = await service.copyItems({
+    ...actor,
+    items: [{ id: original.id, kind: "file" }],
+    destinationFolderId: trip.id,
+  });
+
+  expect(copies).toMatchObject([{ name: "coast (1).txt" }]);
+  expect(copies[0]!.id).not.toBe(lost.id);
+});
+
 it("copies a folder with its subfolders, empty folders and files", async () => {
   const { actor, rootId, upload, folder } = await drive();
   const trip = await folder(rootId, "Trip");

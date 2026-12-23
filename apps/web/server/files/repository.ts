@@ -259,7 +259,11 @@ export type FilesRepository = {
     options?: ListFilesOptions,
   ): Promise<StoredFile[]>;
   updateFolder(params: UpdateFolderParams): Promise<FolderSummary>;
-  markFileStorageMissing(fileId: string, checkedAt?: Date): Promise<void>;
+  /** False when the file is no longer at this revision. */
+  markFileStorageMissing(
+    fileId: string,
+    storageRevision: number,
+  ): Promise<boolean>;
 };
 
 const inTreeOrder = (folders: ReturnType<typeof selectFolders>) =>
@@ -321,8 +325,7 @@ export const createFilesRepository = (
         .where("File.ownerUserId", "=", ownerUserId)
         .where("File.folderId", "=", parentId)
         .where(isNamed("File.originalName"))
-        .where("File.deletedAt", "is", null)
-        .where("File.storageStatus", "=", "available");
+        .where("File.deletedAt", "is", null);
       if (excludeFileId) files = files.where("File.id", "!=", excludeFileId);
       const [folder, file] = await Promise.all([
         folders.orderBy("Folder.createdAt").limit(1).executeTakeFirst(),
@@ -442,7 +445,6 @@ export const createFilesRepository = (
           .where("ownerUserId", "=", ownerUserId)
           .where("folderId", "=", folderId)
           .where("deletedAt", "is", null)
-          .where("storageStatus", "=", "available")
           .executeTakeFirstOrThrow(),
       ]);
       return { folders: Number(folders.count), files: Number(files.count) };
@@ -522,8 +524,9 @@ export const createFilesRepository = (
 
     updateFolder: ({ id, ...data }) => updateFolderRow(getDb(), id, data),
 
-    async markFileStorageMissing(fileId, checkedAt = new Date()) {
-      await getDb()
+    async markFileStorageMissing(fileId, storageRevision) {
+      const checkedAt = new Date();
+      const { numUpdatedRows } = await getDb()
         .updateTable("File")
         .set({
           storageStatus: "missing",
@@ -531,7 +534,9 @@ export const createFilesRepository = (
           storageMissingAt: checkedAt,
         })
         .where("id", "=", fileId)
-        .execute();
+        .where("storageRevision", "=", storageRevision)
+        .executeTakeFirst();
+      return numUpdatedRows > 0n;
     },
   };
 };

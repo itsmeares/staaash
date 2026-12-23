@@ -1,7 +1,10 @@
 import { open } from "node:fs/promises";
 
+import { StorageMutationRejectedError } from "@staaash/db/storage-mutations";
+
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { createRangeResponseFromHandle } from "@/server/downloads/range-response";
+import { markContentMissing } from "@/server/files/content-missing";
 import { FilesError } from "@/server/files/errors";
 import { filesRepository } from "@/server/files/repository";
 import { keepLockedOutOfCache } from "@/server/files/viewer";
@@ -32,7 +35,9 @@ export const downloadPrivateFile = async ({
   session: Session;
   fileId: string;
 }) => {
-  const file = await filesRepository.findFileById(fileId);
+  const file = await filesRepository.findFileById(fileId, {
+    includeMissing: true,
+  });
 
   if (!file || file.deletedAt) {
     throw new FilesError("FILE_NOT_FOUND");
@@ -47,6 +52,9 @@ export const downloadPrivateFile = async ({
     throw new FilesError("FILE_NOT_FOUND");
   }
   if (isLockedClosed(actorOf(session), file)) throw new FilesError("LOCKED");
+  if (file.storageStatus === "missing") {
+    throw new FilesError("FILE_CONTENT_MISSING");
+  }
 
   const storagePath = getStoragePath(file.storageKey);
   await assertStorageEntityReadable("file", file.id);
@@ -58,7 +66,10 @@ export const downloadPrivateFile = async ({
     fileHandle = await open(storagePath, "r");
   } catch (openError) {
     if (isMissingStorageObject(openError)) {
-      await filesRepository.markFileStorageMissing(file.id);
+      // A move can take the file away mid-read. That is not a missing file.
+      if (!(await markContentMissing(file)))
+        throw new StorageMutationRejectedError("STORAGE_ITEM_CHANGED");
+      throw new FilesError("FILE_CONTENT_MISSING");
     }
 
     if (isFileUnreadable(openError)) {

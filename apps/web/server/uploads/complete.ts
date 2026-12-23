@@ -238,6 +238,7 @@ const commitResumableUpload = (
       | "fail"
       | "safeRename"
       | "replace",
+    fromVisitor: uploadSession.shareLinkId !== null,
     clientModifiedAt: uploadSession.clientModifiedAt,
     ...expected,
   });

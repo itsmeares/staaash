@@ -380,7 +380,7 @@ describe("media content response", () => {
     const error = Object.assign(new Error("missing"), { code: "ENOENT" });
     openMock.mockRejectedValueOnce(error);
     getStoragePathMock.mockReturnValueOnce("C:\\temp\\missing.mp4");
-    markFileStorageMissingMock.mockResolvedValueOnce(undefined);
+    markFileStorageMissingMock.mockResolvedValueOnce(true);
 
     const { createInlineOriginalContentResponse, MediaContentError } =
       await import("@/server/media/content-response");
@@ -395,14 +395,14 @@ describe("media content response", () => {
       status: 404,
     });
 
-    expect(markFileStorageMissingMock).toHaveBeenCalledWith("file-1");
+    expect(markFileStorageMissingMock).toHaveBeenCalledWith("file-1", 0);
   });
 
   it("does not mark a file missing that moved while it was opening", async () => {
     const error = Object.assign(new Error("moved"), { code: "ENOENT" });
     openMock.mockRejectedValueOnce(error);
     getStoragePathMock.mockReturnValueOnce("/data/old/clip.mp4");
-    findFileByIdMock.mockResolvedValueOnce({ storageRevision: 4 });
+    markFileStorageMissingMock.mockResolvedValueOnce(false);
 
     const { createInlineOriginalContentResponse } =
       await import("@/server/media/content-response");
@@ -413,6 +413,6 @@ describe("media content response", () => {
         file: makeFile({ storageRevision: 3 }),
       }),
     ).rejects.toMatchObject({ status: 503 });
-    expect(markFileStorageMissingMock).not.toHaveBeenCalled();
+    expect(markFileStorageMissingMock).toHaveBeenCalledWith("file-1", 3);
   });
 });

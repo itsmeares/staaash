@@ -235,6 +235,16 @@ const findNameConflicts = async (folderId: string, names: string[]) => {
 };
 
 /**
+ * Looks like the content a lost file had, so there is nothing to ask. The
+ * server compares the checksums: the same content goes back into the file,
+ * and anything else is kept beside it.
+ */
+const mayRepair = (
+  file: File,
+  lost: { sizeBytes: number; checksum: string | null } | null,
+) => lost?.checksum != null && lost.sizeBytes === file.size;
+
+/**
  * Asks about every name already taken in the folder. Skipped files drop out;
  * the others carry the file they replace, or nothing to keep both.
  */
@@ -254,12 +264,15 @@ const askNameConflicts = async <T extends { file: File }>(
     return uploads;
   }
   const byName = new Map(taken.map((item) => [item.name, item]));
-  const clashing = uploads.filter((upload) => byName.has(upload.file.name));
+  const clashing = uploads.filter((upload) => {
+    const conflict = byName.get(upload.file.name);
+    return conflict && !mayRepair(upload.file, conflict.lostContent);
+  });
   const settled: Array<T & { replace?: ReplaceTarget }> = [];
   let sticky: UploadConflictChoice | null = null;
   for (const upload of uploads) {
     const conflict = byName.get(upload.file.name);
-    if (!conflict) {
+    if (!conflict || mayRepair(upload.file, conflict.lostContent)) {
       settled.push(upload);
       continue;
     }
@@ -270,6 +283,7 @@ const askNameConflicts = async <T extends { file: File }>(
         name: upload.file.name,
         folderName,
         takenByFolder: conflict.kind === "folder",
+        contentMissing: conflict.lostContent !== null,
         remaining,
       });
       choice = answer.choice;

@@ -47,6 +47,8 @@ export type FileListItem = {
   thumbnailUrl?: string | null;
   /** Why the item cannot be used right now, such as a storage operation. */
   blocked?: ReactNode;
+  /** A problem with an item that still works, shown in place of `sub`. */
+  notice?: ReactNode;
   /** Shown faded: cut items, items in trash. */
   dimmed?: boolean;
   /** Small marks after the name: shared, favorite. */
@@ -637,6 +639,7 @@ export function FileList<T extends FileListItem>({
       selected && selection.selected.has(items[index + 1]?.id ?? "");
     const disabled = Boolean(item.blocked) || !real;
     const sub = typeof item.sub === "function" ? item.sub() : item.sub;
+    const status = item.blocked || item.notice;
     const hasActions = Boolean(getActions) && !disabled;
     const base = real
       ? {
@@ -722,10 +725,10 @@ export function FileList<T extends FileListItem>({
               ) : null}
             </span>
           )}
-          {(item.blocked || sub) && (!tiles || item.blocked) ? (
+          {(status || sub) && (!tiles || status) ? (
             // Starts under the name, past the icon (px-1, size-5, gap-2).
             <span className="truncate pr-1 pl-8 text-label text-muted-foreground">
-              {item.blocked ?? sub}
+              {status || sub}
             </span>
           ) : null}
         </div>
@@ -782,9 +785,9 @@ export function FileList<T extends FileListItem>({
               </span>
               {item.flags}
             </span>
-            {item.blocked ? (
+            {status ? (
               <span className="truncate text-label text-muted-foreground">
-                {item.blocked}
+                {status}
               </span>
             ) : sub ? (
               <span
@@ -1014,8 +1017,11 @@ export const thumbnailUrlFor = (file: {
   name: string;
   mimeType?: string | null;
   storageRevision?: number;
+  contentMissing?: boolean;
 }) =>
-  file.kind === "file" && canHaveThumbnail(file.mimeType ?? "", file.name)
+  file.kind === "file" &&
+  !file.contentMissing &&
+  canHaveThumbnail(file.mimeType ?? "", file.name)
     ? privateFileUrl(file, "thumbnail")
     : null;
 

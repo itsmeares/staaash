@@ -23,6 +23,7 @@ import { z } from "zod";
 
 import { resolveAppVersion } from "@/server/app-version";
 import { getTextReading } from "@/server/file-text";
+import { FilesError } from "@/server/files/errors";
 import { downloadPrivateFile } from "@/server/files/download";
 import { runFolderChange } from "@/server/files/folder-operation";
 import { buildFolderMap } from "@/server/files/path-labels";
@@ -265,7 +266,10 @@ const describe = (
   path: string,
   found:
     | { kind: "folder"; item: FolderSummary }
-    | { kind: "file"; item: FileSummary },
+    | {
+        kind: "file";
+        item: FileSummary & Partial<Pick<StoredFile, "storageStatus">>;
+      },
 ) =>
   found.kind === "folder"
     ? {
@@ -279,6 +283,9 @@ const describe = (
         type: found.item.mimeType,
         bytes: found.item.sizeBytes,
         modified: found.item.modifiedAt.toISOString(),
+        ...(found.item.contentMissing || found.item.storageStatus === "missing"
+          ? { contentMissing: true }
+          : {}),
       };
 
 /** Reads through the download route's checks, so a file mid-change is refused. */
@@ -667,6 +674,10 @@ const registerReads = (server: McpServer, session: Session) => {
       const found = await lookUp(await rootOf(session), path);
       if (found.kind !== "file") {
         throw new ToolError(`${path} is a folder. Use list_folder.`);
+      }
+      // The worker never reads a lost file, so waiting for its text is no use.
+      if (found.item.storageStatus === "missing") {
+        throw new FilesError("FILE_CONTENT_MISSING");
       }
       const type = normalizeMimeType(found.item.mimeType);
       if (PICTURE_TYPES.has(type)) {

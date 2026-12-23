@@ -479,6 +479,39 @@ const resolveBatchFileChecksum = async (
   file.contentChecksum ?? (await checksumIfPresent(filesRoot, file.storageKey));
 
 /**
+ * What a file marked missing still has at its path: null for nothing, or
+ * damaged bytes its record does not describe. Any other file is as recorded.
+ */
+const readBatchFileContent = async (
+  filesRoot: string,
+  file: {
+    storageStatus: string;
+    contentChecksum: string | null;
+    sizeBytes: bigint;
+    storageKey: string;
+  },
+) => {
+  if (file.storageStatus !== "missing") {
+    return {
+      sizeBytes: file.sizeBytes,
+      checksum: await resolveBatchFileChecksum(filesRoot, file),
+    };
+  }
+  try {
+    const { size } = await lstat(
+      resolveMutationStoragePath(filesRoot, file.storageKey),
+    );
+    return {
+      sizeBytes: BigInt(size),
+      checksum: await checksumIfPresent(filesRoot, file.storageKey),
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+};
+
+/**
  * Moving into Locked never asks about a name that is taken; it picks
  * "name (1)" instead, as an upload does.
  */
@@ -537,6 +570,7 @@ const buildBatchFileMovePlan = async ({
       .executeTakeFirst(),
     parent.ownerUserId,
   );
+  if (file.storageStatus === "missing") throw new Error("FILE_CONTENT_MISSING");
   if (file.folderId === destination.id) throw new Error("FILE_MOVE_NOOP");
   const [fileConflict, folderConflict] = await Promise.all([
     db
@@ -650,6 +684,7 @@ const captureBatchFolderTreeManifest = async ({
   files: Array<{
     id: string;
     storageKey: string;
+    storageStatus: string;
     sizeBytes: bigint;
     contentChecksum: string | null;
   }>;
@@ -678,20 +713,24 @@ const captureBatchFolderTreeManifest = async ({
         relativeKey: relativeKey(storageKey),
       }));
       for (const file of files) {
-        const checksum = await resolveBatchFileChecksum(
+        const content = await readBatchFileContent(
           storagePaths.filesRoot,
           file,
         );
+        // A file marked missing must not hold up its whole folder.
+        if (!content) continue;
+        const { checksum, sizeBytes } = content;
         if (!checksum) {
           throw new StorageMutationAmbiguityError(
             "Folder file checksum is ambiguous.",
           );
         }
-        checksums.set(file.id, checksum);
+        // Damaged bytes are not the content a lost file is known by.
+        if (file.storageStatus !== "missing") checksums.set(file.id, checksum);
         entries.push({
           kind: "file",
           relativeKey: relativeKey(file.storageKey),
-          sizeBytes: file.sizeBytes,
+          sizeBytes,
           checksum,
         });
       }
@@ -800,7 +839,7 @@ const buildBatchFolderMovePlan = async ({
         preRevision: file.storageRevision,
         data: {
           storageKey: targetStorageKey(file.storageKey),
-          ...(!file.contentChecksum
+          ...(!file.contentChecksum && checksums.has(file.id)
             ? { contentChecksum: checksums.get(file.id)! }
             : {}),
         },
@@ -975,6 +1014,8 @@ const skippedTrashResult = (item: { id: string; kind: "file" | "folder" }) => ({
 
 const batchMoveFailureMessages: Record<string, string> = {
   DESTINATION_FOLDER_NOT_FOUND: "That folder does not exist.",
+  FILE_CONTENT_MISSING:
+    "This file's content is missing from storage. Upload the file again to repair it.",
   FILE_NOT_FOUND: "That file does not exist.",
   FILE_MOVE_NOOP: "That file is already in that location.",
   FILE_NAME_CONFLICT:
@@ -1118,7 +1159,7 @@ const buildClearTrashFilePlan = async ({
   if (file.ownerUserId !== parent.ownerUserId || !file.deletedAt) {
     throw new Error("Clear-trash file is no longer deleted.");
   }
-  const checksum = await resolveBatchFileChecksum(storagePaths.filesRoot, file);
+  const content = await readBatchFileContent(storagePaths.filesRoot, file);
   const quarantineKey = path.posix.join(
     "tmp",
     "quarantine",
@@ -1175,21 +1216,25 @@ const buildClearTrashFilePlan = async ({
         : []),
     ],
     steps: [
-      {
-        action: "rename" as const,
-        sourceKey: file.storageKey,
-        targetKey: quarantineKey,
-        expectedNodeType: "file" as const,
-        expectedSizeBytes: file.sizeBytes,
-        expectedChecksum: checksum,
-      },
-      {
-        action: "delete_file" as const,
-        targetKey: quarantineKey,
-        expectedNodeType: "file" as const,
-        expectedSizeBytes: file.sizeBytes,
-        expectedChecksum: checksum,
-      },
+      ...(content
+        ? [
+            {
+              action: "rename" as const,
+              sourceKey: file.storageKey,
+              targetKey: quarantineKey,
+              expectedNodeType: "file" as const,
+              expectedSizeBytes: content.sizeBytes,
+              expectedChecksum: content.checksum,
+            },
+            {
+              action: "delete_file" as const,
+              targetKey: quarantineKey,
+              expectedNodeType: "file" as const,
+              expectedSizeBytes: content.sizeBytes,
+              expectedChecksum: content.checksum,
+            },
+          ]
+        : []),
       ...derivatives.flatMap((derivative): StorageMutationStepInput[] =>
         derivative.storageKey
           ? [
@@ -1670,6 +1715,7 @@ const recoverStorageMutationParentInternal = async ({
         if (
           ![
             "DESTINATION_FOLDER_NOT_FOUND",
+            "FILE_CONTENT_MISSING",
             "FILE_NOT_FOUND",
             "FILE_MOVE_NOOP",
             "FILE_NAME_CONFLICT",

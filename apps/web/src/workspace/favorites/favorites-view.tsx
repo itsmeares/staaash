@@ -24,6 +24,7 @@ import {
   toWorkspaceListItem,
   listBackgroundMenu,
 } from "../workspace-list-parts";
+import { onlyLost } from "../storage-recovery";
 import { useCoarsePointer } from "../use-coarse-pointer";
 import {
   liveItemMenu,
@@ -243,11 +244,13 @@ export function FavoritesView({
           {
             label: "Download",
             icon: Download,
+            disabled: onlyLost(selectedItems),
             onClick: () => void actions.download(selectedItems),
           },
           {
             label: "Move",
             icon: FolderInput,
+            disabled: onlyLost(selectedItems),
             onClick: () => {
               void actions.move(selectedItems);
               selection.clear();
