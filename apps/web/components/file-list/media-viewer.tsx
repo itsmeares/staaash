@@ -24,6 +24,7 @@ import {
   type ViewerKind,
 } from "@staaash/config/media-types";
 
+import { prefersReducedMotion } from "@/lib/theme";
 import { useFileChanged } from "@/lib/use-file-changed";
 import { useRefresh } from "@/lib/use-refresh";
 import { OfficeViewer } from "@/src/office-viewer";
@@ -35,9 +36,11 @@ import { cn } from "@staaash/ui/utils";
 
 import { AudioPlayer } from "./audio-player";
 import { FileChangedNotice } from "./file-changed-notice";
+import { fadeOutOnceGone } from "./leaving";
 import { PlayableVideo } from "./playable-video";
 import { ViewerFilmstrip } from "./viewer-filmstrip";
 import { MiddleName } from "./middle-name";
+import { minimizeSong } from "./now-playing";
 import { useViewerGestures } from "./use-viewer-gestures";
 import {
   isPreviewComing,
@@ -142,9 +145,6 @@ const beside = (contentUrl: string, name: string) =>
 
 const noSubscription = () => () => {};
 
-const reducedMotion = () =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /**
  * Full-screen viewer for one file in a set: arrows and the filmstrip move
  * through the set, Esc closes. When `origin` is the clicked thumbnail, an
@@ -166,7 +166,10 @@ export function MediaViewer({
   edit,
   openOnComputer,
   blocked,
+  miniPlayer = false,
 }: {
+  /** The page behind has a mini player, where a song can go on. */
+  miniPlayer?: boolean;
   /** Why this file can't be shown, on a link that holds something back. */
   blocked?: (file: ViewerFile) => string | null;
   /** The person's own files: text files can be edited and saved. */
@@ -211,13 +214,16 @@ export function MediaViewer({
     onNext: () => canNext && navigate(position + 1),
     onPrevious: () => position > 0 && navigate(position - 1),
     onClose,
-    onTap: () => setChrome((shown) => !shown),
+    onTap: () => {
+      if (file?.viewerKind === "image") setChrome((shown) => !shown);
+    },
   });
   const { reset } = gestures;
   useEffect(() => reset(), [file?.id, reset]);
   const hideable = cn(
     "transition-opacity duration-150 motion-reduce:transition-none",
-    !chrome && "pointer-events-none opacity-0",
+    // Only a photo's tap brings them back.
+    !chrome && file?.viewerKind === "image" && "pointer-events-none opacity-0",
   );
   const closeRef = useRef<HTMLButtonElement>(null);
   const grownFrom = useRef<string | null>(null);
@@ -265,7 +271,11 @@ export function MediaViewer({
   });
 
   useEffect(() => {
-    closeRef.current?.focus();
+    // A player inside takes the focus itself.
+    const close = closeRef.current;
+    if (!close?.closest("[role=dialog]")?.contains(document.activeElement)) {
+      close?.focus();
+    }
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -293,7 +303,7 @@ export function MediaViewer({
 
   // FLIP: start the image at the thumbnail's box, then let it settle.
   const growFromOrigin = (image: HTMLImageElement) => {
-    if (!origin || grownFrom.current || reducedMotion()) return;
+    if (!origin || grownFrom.current || prefersReducedMotion()) return;
     grownFrom.current = file.id;
     const target = image.getBoundingClientRect();
     if (target.width === 0) return;
@@ -345,6 +355,14 @@ export function MediaViewer({
       name={file.name}
     />
   );
+  // Locked files hide again on their own, so their songs stay here.
+  const minimize =
+    miniPlayer && file.viewerKind === "audio" && !file.locked
+      ? () => {
+          minimizeSong();
+          onClose();
+        }
+      : undefined;
   const content =
     file.viewerKind === "image" ? (
       imageStatus ? (
@@ -378,8 +396,8 @@ export function MediaViewer({
     ) : file.viewerKind === "video" ? (
       <PlayableVideo
         autoPlay
-        className="max-h-full max-w-full"
         downloadHref={download}
+        gestures={gestures}
         key={file.id}
         src={href}
         statusUrl={beside(href, "video-copy")}
@@ -387,9 +405,13 @@ export function MediaViewer({
     ) : file.viewerKind === "audio" ? (
       <AudioPlayer
         coverUrl={file.thumbnailUrl}
+        downloadHref={download}
+        // Nothing outside the page may name a locked song.
+        id={file.locked ? null : file.id}
         key={file.id}
         name={file.name}
         src={href}
+        onMinimize={minimize}
       />
     ) : file.viewerKind === "model" ? (
       // A replaced file gets a new address; start over on plate 1.
@@ -456,9 +478,16 @@ export function MediaViewer({
       aria-label={file.name}
       aria-modal
       data-slot="media-viewer"
+      ref={fadeOutOnceGone}
       // The page stays visible behind, blurred and dimmed, so clicking it
       // reads as "back". Reduced transparency gets a plain dark dim.
-      className="fixed inset-0 z-50 flex animate-in flex-col bg-black/60 text-white backdrop-blur-md duration-260 fade-in motion-reduce:animate-none contrast-more:bg-black/90 contrast-more:backdrop-blur-none [@media(prefers-reduced-transparency:reduce)]:bg-black/90 [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none"
+      className={cn(
+        "fixed inset-0 z-50 flex animate-in flex-col text-white backdrop-blur-md duration-260 fade-in motion-reduce:animate-none contrast-more:bg-black/90 contrast-more:backdrop-blur-none [@media(prefers-reduced-transparency:reduce)]:bg-black/90 [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none",
+        // A song needs less of the dark than a photo does.
+        file.viewerKind === "audio"
+          ? "bg-black/55 dark:bg-black/40"
+          : "bg-black/60",
+      )}
       role="dialog"
     >
       <header
@@ -530,7 +559,8 @@ export function MediaViewer({
       <div
         className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-4 sm:px-16"
         onClick={(event) => {
-          if (event.target === event.currentTarget) onClose();
+          // Back to the files, with the song still playing.
+          if (event.target === event.currentTarget) (minimize ?? onClose)();
         }}
       >
         {reason ? (

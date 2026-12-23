@@ -2662,6 +2662,7 @@ export function FilesView({
       {viewerIndex >= 0 ? (
         <MediaViewer
           files={viewerFiles}
+          miniPlayer
           hasMore={continuous.hasMore}
           loadMore={continuous.loadMore}
           index={viewerIndex}

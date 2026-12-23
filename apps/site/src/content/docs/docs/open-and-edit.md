@@ -42,6 +42,14 @@ Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`) files open full screen 
 
 Camera RAW photos (such as NEF, ARW, CR3, RAF and DNG), HEIC and TIFF photos open too. The server makes a JPEG of each one to show, which takes a few seconds after upload; until then the viewer says **Preparing preview**. **Download** always gives you the original file. A camera that came out after the server's RAW reader was last updated shows only **Download** until an update adds it.
 
+## Videos and music
+
+<mark>Coming in v2.3.0</mark> In a video or a song, the arrow keys skip 5 seconds instead. Hold <kbd>Shift</kbd> with an arrow key to go to the next file. On a phone, swipe a video to go to the next file, and double-tap its left or right side to skip 10 seconds.
+
+The player keeps your volume for next time, and your speed until you reload the page. <kbd>Space</kbd> plays or pauses, <kbd>M</kbd> mutes, <kbd>F</kbd> opens full screen, and <kbd>&lt;</kbd> and <kbd>&gt;</kbd> change the speed. On a share link, click the player first.
+
+Click beside a song, or press <kbd>I</kbd>, to move it to a small player in the corner. It keeps playing while you use the rest of the drive. Songs in Locked have no small player.
+
 ## 3D print files
 
 STL, 3MF, OBJ and GLB files open in a 3D view. Drag to turn the model, and scroll or pinch to zoom. **Reset view** brings it back. STL and 3MF files show their size in millimetres on a grid of 10 mm squares. OBJ and GLB files don't say which unit they use, so they show no size. 3MF files show the filament colors saved in them, and a project with several build plates shows plate 1 first, with buttons for the others. On a phone, swipe in from the side of the screen to go to the next file, since a drag turns the model.

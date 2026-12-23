@@ -1,207 +1,220 @@
-import {
-  Music,
-  Pause,
-  Play,
-  RotateCcw,
-  RotateCw,
-  Volume1,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
+import { PictureInPicture } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { Button } from "@staaash/ui/components/button";
 import { cn } from "@staaash/ui/utils";
-import { type RefObject, useEffect, useRef, useState } from "react";
 
+import { prefersReducedMotion } from "@/lib/theme";
+
+import {
+  clock,
+  focusPlayer,
+  LoadingRing,
+  PlayButton,
+  Scrubber,
+  SkipButton,
+  SpeedMenu,
+  useMedia,
+  useMediaKeys,
+  VolumeControl,
+} from "./media-controls";
+import cdSmall from "./cd-small.webp";
+import cd from "./cd.webp";
+import { flyFromMini } from "./leaving";
 import { MiddleName } from "./middle-name";
+import { openSong, type Song, songAudio, songTitle } from "./now-playing";
+import { ViewerNotice } from "./viewer-status";
 
-const clock = (seconds: number) => {
-  if (!Number.isFinite(seconds)) return "0:00";
-  const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-};
+/** White on the files behind, which can be a bright photo. */
+const readable = "drop-shadow-[0_0_6px_rgb(0_0_0/0.7)]";
 
-const VOLUME_KEY = "staaash:volume";
-const MUTED_KEY = "staaash:muted";
-
-const slider =
-  "h-1 w-full cursor-pointer appearance-none rounded-full [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white";
-const filled = (percent: number) => ({
-  background: `linear-gradient(90deg, var(--primary) ${percent}%, rgb(255 255 255 / 0.2) ${percent}%)`,
-});
-
-/** The viewer's audio player: cover, name, our own scrubber, big play. */
-export function AudioPlayer({
-  src,
-  name,
-  coverUrl,
-}: {
-  src: string;
-  name: string;
-  coverUrl?: string | null;
-}) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [coverFailed, setCoverFailed] = useState(false);
-  const [volume, setVolume] = useState(1);
-  const [muted, setMuted] = useState(false);
-
+/** Turns while the song plays. Like a real one it needs a moment to start and stop. */
+function Cd({ small }: { small: boolean }) {
+  const image = useRef<HTMLImageElement>(null);
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const saved = Number(window.localStorage.getItem(VOLUME_KEY) ?? 1);
-    audio.volume = Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : 1;
-    audio.muted = window.localStorage.getItem(MUTED_KEY) === "1";
-    void audio.play().catch(() => undefined);
-  }, [src]);
-
-  const toggle = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) void audio.play();
-    else audio.pause();
-  };
-  const skip = (by: number) => {
-    const audio = audioRef.current;
-    if (audio)
-      audio.currentTime = Math.max(
-        0,
-        Math.min(duration, audio.currentTime + by),
-      );
-  };
-  const progress = duration ? (time / duration) * 100 : 0;
-
+    const audio = songAudio.current;
+    if (!audio || !image.current || prefersReducedMotion()) return;
+    const spin = image.current.animate(
+      { transform: ["rotate(0deg)", "rotate(360deg)"] },
+      { duration: 6000, iterations: Infinity },
+    );
+    // Faster with the song's own speed.
+    const speed = () => (audio.paused ? 0 : audio.playbackRate);
+    spin.playbackRate = speed();
+    // The mini and the full player show the same turn at the same time.
+    spin.currentTime = audio.currentTime * 1000;
+    let frame = 0;
+    const change = () => {
+      cancelAnimationFrame(frame);
+      const from = spin.playbackRate;
+      const to = speed();
+      const began = performance.now();
+      const step = (now: number) => {
+        const at = Math.min(Math.max((now - began) / 1400, 0), 1);
+        spin.playbackRate = from + (to - from) * at * at * (3 - 2 * at);
+        if (at < 1) frame = requestAnimationFrame(step);
+      };
+      frame = requestAnimationFrame(step);
+    };
+    const events = ["play", "pause", "ratechange"];
+    for (const name of events) audio.addEventListener(name, change);
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const name of events) audio.removeEventListener(name, change);
+      // Not cancelled, which would turn it back while the viewer fades out.
+      spin.pause();
+    };
+  }, []);
   return (
-    <div className="grid w-full max-w-sm justify-items-center gap-5 rounded-3xl bg-black/55 p-6 text-white shadow-dialog backdrop-blur-md">
-      <audio
-        ref={audioRef}
-        preload="metadata"
-        src={src}
-        onDurationChange={(event) => setDuration(event.currentTarget.duration)}
-        onPause={() => setPlaying(false)}
-        onPlay={() => setPlaying(true)}
-        onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
-        onVolumeChange={(event) => {
-          const audio = event.currentTarget;
-          setVolume(audio.volume);
-          setMuted(audio.muted);
-          window.localStorage.setItem(VOLUME_KEY, String(audio.volume));
-          window.localStorage.setItem(MUTED_KEY, audio.muted ? "1" : "0");
-        }}
-      />
-      {coverUrl && !coverFailed ? (
-        <img
-          alt=""
-          className="aspect-square w-56 rounded-2xl object-cover"
-          src={coverUrl}
-          onError={() => setCoverFailed(true)}
-        />
-      ) : (
-        <span className="grid aspect-square w-56 place-items-center rounded-2xl bg-linear-to-br from-[#14532d] to-[#4ade80]/80 text-white/85">
-          <Music aria-hidden className="size-16" strokeWidth={1.4} />
-        </span>
-      )}
-      <MiddleName className="max-w-full text-body font-medium" name={name} />
-      <div className="grid w-full gap-1.5">
-        <input
-          aria-label="Position"
-          className={slider}
-          max={duration || 0}
-          min={0}
-          step={0.1}
-          style={filled(progress)}
-          type="range"
-          value={time}
-          onChange={(event) => {
-            const audio = audioRef.current;
-            if (audio) audio.currentTime = Number(event.target.value);
-          }}
-        />
-        <span className="flex justify-between text-label text-white/80 tabular-nums">
-          <span>{clock(time)}</span>
-          <span>{clock(duration)}</span>
-        </span>
-      </div>
-      <div className="flex items-center gap-6">
-        <button
-          aria-label="Back 10 seconds"
-          className="grid size-10 cursor-pointer place-items-center rounded-full text-white/85 outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white"
-          type="button"
-          onClick={() => skip(-10)}
-        >
-          <RotateCcw aria-hidden className="size-5" />
-        </button>
-        <button
-          aria-label={playing ? "Pause" : "Play"}
-          className="grid size-14 cursor-pointer place-items-center rounded-full bg-white text-black outline-none hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
-          type="button"
-          onClick={toggle}
-        >
-          {playing ? (
-            <Pause aria-hidden className="size-6 fill-current" />
-          ) : (
-            <Play aria-hidden className="size-6 translate-x-0.5 fill-current" />
-          )}
-        </button>
-        <button
-          aria-label="Forward 10 seconds"
-          className="grid size-10 cursor-pointer place-items-center rounded-full text-white/85 outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white"
-          type="button"
-          onClick={() => skip(10)}
-        >
-          <RotateCw aria-hidden className="size-5" />
-        </button>
-      </div>
-      <VolumeControl audioRef={audioRef} muted={muted} volume={volume} />
-    </div>
+    <img
+      alt=""
+      className="size-full rounded-full"
+      ref={image}
+      // The big one gets rough edges when a browser shrinks it this much.
+      src={small ? cdSmall : cd}
+    />
   );
 }
 
-/** Phones ignore page volume and use their own buttons, so they get mute only. */
-function VolumeControl({
-  audioRef,
-  volume,
-  muted,
-}: {
-  audioRef: RefObject<HTMLAudioElement | null>;
-  volume: number;
-  muted: boolean;
+/** The cover saved in the song, or a CD. */
+export function SongCover({
+  coverUrl,
+  small = false,
+}: Pick<Song, "coverUrl"> & { small?: boolean }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  return coverUrl && coverUrl !== failed ? (
+    <img
+      alt=""
+      className={cn(
+        "size-full object-cover",
+        small ? "rounded-lg" : "rounded-2xl",
+      )}
+      src={coverUrl}
+      onError={() => setFailed(coverUrl)}
+    />
+  ) : (
+    <Cd small={small} />
+  );
+}
+
+export function AudioPlayer({
+  coverUrl,
+  downloadHref,
+  id = null,
+  name,
+  onMinimize,
+  src,
+}: Pick<Song, "coverUrl" | "name" | "src"> & {
+  /** For a song the browser can't play. */
+  downloadHref?: string | null;
+  id?: string | null;
+  /** Closes the viewer and leaves the song in the mini player. */
+  onMinimize?: () => void;
 }) {
-  const silent = muted || volume === 0;
-  const VolumeIcon = silent ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
-  const toggleMute = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (silent && audio.volume === 0) audio.volume = 0.5;
-    audio.muted = !silent;
-  };
+  const box = useRef<HTMLDivElement>(null);
+  const cover = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => flyFromMini(cover.current), []);
+  // Before the state is read, which would still be the last song's.
+  useEffect(
+    () => openSong({ coverUrl, id, name, src }),
+    [coverUrl, id, name, src],
+  );
+  const state = useMedia(songAudio);
+  useMediaKeys(box, songAudio, (key) => {
+    if (key !== "i" || !onMinimize) return false;
+    onMinimize();
+    return true;
+  });
+  useEffect(() => box.current?.focus({ preventScroll: true }), [src]);
+
+  if (state.failed) {
+    return (
+      <ViewerNotice
+        downloadHref={downloadHref}
+        title="Your browser can't play this song"
+      />
+    );
+  }
 
   return (
-    <div className="flex w-full max-w-44 items-center gap-2 pointer-coarse:w-auto">
-      <button
-        aria-label={silent ? "Unmute" : "Mute"}
-        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-white/85 outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white"
-        type="button"
-        onClick={toggleMute}
+    // The room around the player is not its own, so a click there closes it.
+    <div className="dark [container-type:size] pointer-events-none grid size-full grid-cols-[minmax(0,1fr)] place-items-center text-white">
+      <div
+        aria-label="Audio player"
+        className="pointer-events-auto w-104 max-w-full outline-none select-none"
+        ref={box}
+        role="group"
+        tabIndex={-1}
       >
-        <VolumeIcon aria-hidden className="size-4.5" />
-      </button>
-      <input
-        aria-label="Volume"
-        className={cn(slider, "pointer-coarse:hidden")}
-        max={1}
-        min={0}
-        step={0.05}
-        style={filled(silent ? 0 : volume * 100)}
-        type="range"
-        value={silent ? 0 : volume}
-        onChange={(event) => {
-          const audio = audioRef.current;
-          if (!audio) return;
-          audio.volume = Number(event.target.value);
-          audio.muted = false;
-        }}
-      />
+        <div className="flex flex-col items-center gap-5">
+          <div
+            className="size-[min(16rem,100cqw-6rem,100cqh-13rem)] [@container(max-height:19rem)]:hidden"
+            data-cover
+            ref={cover}
+          >
+            <SongCover coverUrl={coverUrl} />
+          </div>
+          <MiddleName
+            className={cn("max-w-full font-heading text-xl", readable)}
+            name={songTitle(name)}
+          />
+          <div className={cn("w-full", readable)}>
+            <Scrubber
+              duration={state.duration}
+              loaded={state.loaded}
+              media={songAudio}
+              playing={state.playing}
+              time={state.time}
+            />
+            <div className="flex justify-between px-2 text-label text-white/80 tabular-nums">
+              <span>{clock(state.time)}</span>
+              <span>{clock(state.duration)}</span>
+            </div>
+          </div>
+          <div
+            className={cn(
+              "grid w-full grid-cols-[1fr_auto_1fr] items-center",
+              readable,
+            )}
+            onMouseDown={(event) => focusPlayer(event, box)}
+          >
+            <VolumeControl
+              className="w-24 min-w-0"
+              media={songAudio}
+              muted={state.muted}
+              volume={state.volume}
+            />
+            <div className="flex items-center gap-2">
+              <SkipButton by={-10} media={songAudio} />
+              <span className="relative">
+                <PlayButton
+                  className="rounded-full before:rounded-full"
+                  media={songAudio}
+                  playing={state.playing}
+                  size="icon-xl"
+                  variant="inverse"
+                />
+                {state.waiting ? <LoadingRing className="-inset-3" /> : null}
+              </span>
+              <SkipButton by={10} media={songAudio} />
+            </div>
+            <div className="flex items-center justify-self-end">
+              <SpeedMenu container={box} media={songAudio} rate={state.rate} />
+              {onMinimize ? (
+                <Button
+                  aria-label="Mini player"
+                  size="icon"
+                  title="Mini player (I)"
+                  variant="media"
+                  onClick={onMinimize}
+                >
+                  <PictureInPicture aria-hidden />
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

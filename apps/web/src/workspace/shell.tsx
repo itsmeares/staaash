@@ -17,6 +17,7 @@ import { ToastProvider } from "@staaash/ui/components/toast";
 import { AppRail, AppSidebar } from "./app-sidebar";
 import { useLiveRefresh } from "./live-refresh";
 import { useLockedWatch } from "./locked/locked-client";
+import { MiniPlayer } from "./mini-player";
 import { MoveHost } from "./move-dialog";
 import { RecoveredNotice } from "./recovered-notice";
 import { ShortcutsDialog } from "./shortcuts-dialog";
@@ -75,7 +76,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               {isDemo ? <DemoBar /> : null}
 
               <main
-                className="min-h-0 w-full min-w-0 flex-1 scrollbar-thin overflow-x-hidden overflow-y-auto bg-card px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] max-sm:border-t max-sm:border-border sm:me-3 sm:mb-3 sm:w-auto sm:rounded-xl sm:border sm:border-border sm:pb-12 desk:px-6 desk:pt-5"
+                className="min-h-0 w-full min-w-0 flex-1 scrollbar-thin overflow-x-hidden overflow-y-auto bg-card px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] max-sm:border-t max-sm:border-border sm:me-3 sm:mb-3 sm:w-auto sm:rounded-xl sm:border sm:border-border sm:pb-12 desk:px-6 desk:pt-5 [body:has([data-slot=mini-player])_&]:pb-44 sm:[body:has([data-slot=mini-player])_&]:pb-28"
                 data-workspace-content
                 id="main-content"
                 tabIndex={-1}
@@ -92,6 +93,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             email={person.email}
           />
           <ShortcutsDialog />
+          <MiniPlayer />
 
           {/* Kept outside the shell grid: fixed elements still take a grid cell. */}
           <ToastProvider position="bottom-right" />

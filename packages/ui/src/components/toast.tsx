@@ -63,6 +63,8 @@ function Toasts({
           // Vertical positioning
           "data-[position*=top]:top-(--toast-inset)",
           "data-[position*=bottom]:bottom-(--toast-inset)",
+          // Above the song that plays in the corner.
+          "[body:has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-36 sm:[body:has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-18",
           // Horizontal positioning
           "data-[position*=left]:left-(--toast-inset)",
           "data-[position*=right]:right-(--toast-inset)",
