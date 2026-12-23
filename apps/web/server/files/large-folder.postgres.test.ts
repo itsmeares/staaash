@@ -671,9 +671,12 @@ it("discards a preparation whose request stopped, and frees its locks", async ()
   ).toBe(1);
 });
 
-const settled = async (operationId: string, ownerUserId: string) => {
+const settled = async (operationId: string, actorUserId: string) => {
   for (let attempt = 0; attempt < 600; attempt += 1) {
-    const operation = await readFolderOperation(operationId, ownerUserId);
+    const operation = await readFolderOperation(operationId, {
+      actorUserId,
+      actorRole: "member",
+    });
     if (operation && !["queued", "running"].includes(operation.status)) {
       return operation;
     }
@@ -689,7 +692,7 @@ it("runs a large folder change in the background and reports how far it got", as
   expect(totalCount).toBe(1 + SUBFOLDERS + SUBFOLDERS * FILES_PER_SUBFOLDER);
   const idempotencyKey = randomUUID();
   const started = await startFolderOperation({
-    ownerUserId: id,
+    actor,
     run: (onStorageMutationPrepared) =>
       service.trashFolder({
         ...actor,
@@ -710,7 +713,7 @@ it("runs a large folder change in the background and reports how far it got", as
   ).not.toMatchObject({ status: "preparing" });
   // A retry of the request follows the change already under way.
   const retried = await startFolderOperation({
-    ownerUserId: id,
+    actor,
     run: (onStorageMutationPrepared) =>
       service.trashFolder({
         ...actor,
@@ -744,7 +747,12 @@ it("runs a large folder change in the background and reports how far it got", as
     ).deletedAt,
   ).not.toBeNull();
   // Another account cannot see it.
-  expect(await readFolderOperation(operationId, randomUUID())).toBeNull();
+  expect(
+    await readFolderOperation(operationId, {
+      ...actor,
+      actorUserId: randomUUID(),
+    }),
+  ).toBeNull();
 }, 120_000);
 
 it("refuses an invalid change before accepting it in the background", async () => {
@@ -756,7 +764,7 @@ it("refuses an invalid change before accepting it in the background", async () =
     .execute();
   await expect(
     startFolderOperation({
-      ownerUserId: id,
+      actor,
       run: (onStorageMutationPrepared) =>
         service.renameFolder({
           ...actor,
@@ -783,14 +791,14 @@ it("refuses an invalid change before accepting it in the background", async () =
 }, 120_000);
 
 it("keeps an accepted operation after the web request stops before execution", async () => {
-  const { id, root } = await createOwner();
+  const { id, root, actor } = await createOwner();
   let finishPlanning!: () => void;
   const planning = new Promise<void>((resolve) => {
     finishPlanning = resolve;
   });
   let accepted = false;
   const started = startFolderOperation({
-    ownerUserId: id,
+    actor,
     run: async (onPrepared) => {
       await planning;
       const { mutation } = await prepareLargeRename(id, root.id);
@@ -818,7 +826,7 @@ it("keeps an accepted operation after the web request stops before execution", a
   vi.resetModules();
   const fresh = await import("./folder-operation");
   expect(
-    await fresh.readFolderOperation(operation.operationId, id),
+    await fresh.readFolderOperation(operation.operationId, actor),
   ).toMatchObject({ status: "queued" });
   // The worker takes over once the request had its time to run the change.
   await db
@@ -829,7 +837,7 @@ it("keeps an accepted operation after the web request stops before execution", a
     .executeTakeFirstOrThrow();
   await recoverStorageMutations({ storagePaths: storagePaths() });
   expect(
-    await fresh.readFolderOperation(operation.operationId, id),
+    await fresh.readFolderOperation(operation.operationId, actor),
   ).toMatchObject({ status: "succeeded" });
   const file = await db
     .selectFrom("File")
@@ -1094,7 +1102,7 @@ it("keeps a partial restore asynchronous when the accepted request is retried", 
     .returning("id")
     .executeTakeFirstOrThrow();
   await recoverStorageMutations({ storagePaths: storagePaths() });
-  expect(await readFolderOperation(operationId!, id)).toMatchObject({
+  expect(await readFolderOperation(operationId!, actor)).toMatchObject({
     status: "succeeded",
     totalCount: 2131,
   });

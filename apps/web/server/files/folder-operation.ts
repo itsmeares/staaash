@@ -1,7 +1,10 @@
 import { getDb, sql } from "@staaash/db/client";
 import { storageMutationRejectionFromResult } from "@staaash/db/storage-mutations";
 
+import { isLockedClosed } from "@/server/access";
+import { filesRepository } from "@/server/files/repository";
 import type {
+  FilesActor,
   FolderMutationResult,
   FolderOperationResponse,
 } from "@/server/files/types";
@@ -59,11 +62,17 @@ export const countFolderTreeItems = async (
   return Number(row?.items ?? 0);
 };
 
-const readResponse = (resultJson: unknown) => {
-  const response = (resultJson as { response?: unknown } | null)?.response;
-  return response && typeof response === "object"
-    ? (response as FolderMutationResult)
-    : undefined;
+/** The saved reply, left out while its folder sits in a closed Locked. */
+const readResponse = async (actor: FilesActor, resultJson: unknown) => {
+  const saved = (
+    resultJson as { response?: Partial<FolderMutationResult> } | null
+  )?.response;
+  if (!saved?.folder) return undefined;
+  const folder =
+    (await filesRepository.findFolderById(saved.folder.id)) ?? saved.folder;
+  return isLockedClosed(actor, folder)
+    ? undefined
+    : { ...saved, folder: saved.folder };
 };
 
 const countJournalItems = async (mutationId: string) => {
@@ -88,10 +97,11 @@ type OperationBase = Pick<
   "operationId" | "totalCount" | "doneCount"
 >;
 
-const mutationOperation = (
+const mutationOperation = async (
+  actor: FilesActor,
   base: OperationBase,
   mutation: OperationMutation,
-): FolderOperationResponse => {
+): Promise<FolderOperationResponse> => {
   switch (mutation.status) {
     case "preparing":
     case "prepared":
@@ -101,7 +111,7 @@ const mutationOperation = (
         ...base,
         status: "succeeded",
         doneCount: base.totalCount,
-        response: readResponse(mutation.resultJson),
+        response: await readResponse(actor, mutation.resultJson),
       };
     case "aborted": {
       const rejection = storageMutationRejectionFromResult(mutation.resultJson);
@@ -141,7 +151,7 @@ const mutationOperation = (
 
 export const readFolderOperation = async (
   operationId: string,
-  ownerUserId: string,
+  actor: FilesActor,
 ): Promise<FolderOperationResponse | null> => {
   const mutation = await getDb()
     .selectFrom("StorageMutation")
@@ -154,20 +164,20 @@ export const readFolderOperation = async (
     ])
     .where("id", "=", operationId)
     .executeTakeFirst();
-  if (!mutation || mutation.ownerUserId !== ownerUserId) return null;
+  if (!mutation || mutation.ownerUserId !== actor.actorUserId) return null;
   const totalCount = await countJournalItems(operationId);
   const base = { operationId, totalCount, doneCount: 0 };
-  return mutationOperation(base, mutation);
+  return mutationOperation(actor, base, mutation);
 };
 
 /** Accepts a background change only once worker recovery can finish it. */
 // Exported for its test.
 // fallow-ignore-next-line unused-export
 export const startFolderOperation = async ({
-  ownerUserId,
+  actor,
   run,
 }: {
-  ownerUserId: string;
+  actor: FilesActor;
   run: (
     onPrepared: (mutationId: string) => void,
   ) => Promise<FolderMutationResult>;
@@ -178,7 +188,7 @@ export const startFolderOperation = async ({
       reject,
     );
   });
-  const operation = await readFolderOperation(mutationId, ownerUserId);
+  const operation = await readFolderOperation(mutationId, actor);
   if (!operation) throw new Error("The folder change journal is unavailable.");
   return operation;
 };
@@ -188,13 +198,13 @@ export const startFolderOperation = async ({
  * can wait for it and the tree holds more than BACKGROUND_FOLDER_ITEMS.
  */
 export const runFolderChange = async ({
-  ownerUserId,
+  actor,
   folderId,
   idempotencyKey,
   background,
   change,
 }: {
-  ownerUserId: string;
+  actor: FilesActor;
   folderId: string;
   idempotencyKey: string;
   background: boolean;
@@ -204,11 +214,11 @@ export const runFolderChange = async ({
 }) => {
   if (
     background &&
-    (await countFolderTreeItems(ownerUserId, folderId, idempotencyKey)) >
+    (await countFolderTreeItems(actor.actorUserId, folderId, idempotencyKey)) >
       BACKGROUND_FOLDER_ITEMS
   ) {
     return {
-      operation: await startFolderOperation({ ownerUserId, run: change }),
+      operation: await startFolderOperation({ actor, run: change }),
     };
   }
   return { result: await change() };

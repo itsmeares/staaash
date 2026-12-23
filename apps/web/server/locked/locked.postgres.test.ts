@@ -404,6 +404,46 @@ it("answers a repeated request for a Locked item only while Locked is open", asy
   }
 });
 
+it("reports a finished change in Locked without its name while Locked is closed", async () => {
+  const { secret, file, call } = await lockedDrive();
+  const rename = async (item: string, name: string) => {
+    const key = randomUUID();
+    const renamed = await call(
+      `/api/files/${item}/rename`,
+      "POST",
+      { name },
+      {
+        "idempotency-key": key,
+      },
+    );
+    expect(renamed.status).toBe(200);
+    const { id } = await db
+      .selectFrom("StorageMutation")
+      .select("id")
+      .where("idempotencyKey", "=", key)
+      .executeTakeFirstOrThrow();
+    return async () =>
+      (await call(`/api/files/folders/operations/${id}`)).json();
+  };
+  const folderStatus = await rename(`folders/${secret.id}`, "Diary");
+  const fileStatus = await rename(`files/${file.id}`, "diary.txt");
+  const nameless = {
+    operationId: expect.any(String),
+    status: "succeeded",
+    totalCount: expect.any(Number),
+    doneCount: expect.any(Number),
+  };
+
+  expect(await folderStatus()).toMatchObject({
+    status: "succeeded",
+    response: { folder: { name: "Diary" } },
+  });
+  expect((await call("/api/locked/lock", "POST")).status).toBe(200);
+  expect(await folderStatus()).toEqual(nameless);
+  // The page is for folder changes, and says no more than that for a file.
+  expect(await fileStatus()).toEqual(nameless);
+});
+
 it("hides Locked from Files, search, and the move picker even while it is open", async () => {
   const { actor, call, lockedRoot, secret } = await lockedDrive();
 

@@ -701,7 +701,7 @@ const registerChanges = (server: McpServer, session: Session) => {
   ) => {
     const idempotencyKey = randomUUID();
     const { operation } = await runFolderChange({
-      ownerUserId,
+      actor,
       folderId: folder.id,
       idempotencyKey,
       background: true,
