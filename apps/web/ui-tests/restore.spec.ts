@@ -17,7 +17,9 @@ test("a new drive is filled from a backup, also after it stopped once", async ({
   // The newest is picked already. Escape goes back without starting anything.
   await expect(backups.getByRole("radio").first()).toBeChecked();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Restore from a backup" }).click();
+  await page
+    .getByRole("button", { name: "Restore from a backup" })
+    .press("Enter");
 
   // From the first, the arrow keys go around to the oldest.
   await backups.getByRole("radio").first().focus();

@@ -725,7 +725,16 @@ export function FirstRun({
       )}
       {step === "intro" && onRestore ? (
         <div className={styles.nav}>
-          <button className={styles.go} type="button" onClick={onRestore}>
+          {/* Any other click or key on this page starts a new drive. */}
+          <button
+            className={styles.go}
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onRestore();
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
             Restore from a backup
           </button>
         </div>

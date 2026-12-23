@@ -30,10 +30,14 @@ export const waitForFirstUse = async ({
   lookEveryMs?: number;
 }) => {
   const { heartbeatPath } = storagePaths;
+  let announced = false;
   for (;;) {
     await restoreIfAsked(storagePaths, signal);
     await waitForMigrations({ heartbeatPath, signal });
     if (await isInUse()) return;
+    if (!announced)
+      console.info("[worker] Waiting for the first account or a restore.");
+    announced = true;
     await requestBackupCheck();
     const runner = new WorkerRunner({ workerId, storagePaths, lane: "backup" });
     const running = runner.start();
