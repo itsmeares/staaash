@@ -2,22 +2,15 @@ import { ChevronDown, Smartphone } from "lucide-react";
 import { useState } from "react";
 
 import {
+  dialogFrame,
   PasswordScreen,
   RecoveryCodesScreen,
   TwoStepSetup,
-  type TwoStepScreen,
 } from "@/components/two-step";
 import { api, read } from "@/lib/api";
 import { useRefresh } from "@/lib/use-refresh";
 import { Button } from "@staaash/ui/components/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "@staaash/ui/components/dialog";
+import { Dialog, DialogPopup } from "@staaash/ui/components/dialog";
 import {
   Menu,
   MenuItem,
@@ -36,16 +29,6 @@ export type TwoStep = {
 };
 
 type Task = "setup" | "codes" | "off";
-
-const dialogFrame = ({ title, body, action }: TwoStepScreen) => (
-  <>
-    <DialogHeader>
-      <DialogTitle>{title}</DialogTitle>
-    </DialogHeader>
-    <DialogPanel className="grid gap-4">{body}</DialogPanel>
-    {action ? <DialogFooter>{action}</DialogFooter> : null}
-  </>
-);
 
 /** New recovery codes, after the password. */
 function RenewCodes({

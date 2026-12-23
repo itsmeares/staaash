@@ -38,6 +38,8 @@
     "@hono/zod-openapi": "^1.6.4",
     "@modelcontextprotocol/server": "^2.5.0",
     "@playwright/test": "^1.66.0",
+    "@simplewebauthn/browser": "14.2.0",
+    "@simplewebauthn/server": "14.2.1",
     "@staaash/config": "workspace:*",
     "@staaash/db": "workspace:*",
     "@staaash/ui": "workspace:*",

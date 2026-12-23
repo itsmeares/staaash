@@ -219,6 +219,10 @@ const replacePassword = (
         .where("revokedAt", "is", null);
       if (keepSessionId) others = others.where("id", "!=", keepSessionId);
       await others.execute();
+      // A reset by the owner may be for an account that someone got into, and
+      // they could have added a passkey.
+      if (!keepSessionId)
+        await tx.deleteFrom("Passkey").where("userId", "=", userId).execute();
       return user;
     });
 

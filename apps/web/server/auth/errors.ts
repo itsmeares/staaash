@@ -41,8 +41,11 @@ export type AuthErrorCode =
   | "TWO_STEP_SETUP_EXPIRED"
   | "TWO_STEP_OFF"
   | "TWO_STEP_REQUIRED"
-  | "TWO_STEP_NO_PASSWORD"
-  | "PASSWORD_NEEDED";
+  | "NO_PASSWORD"
+  | "PASSWORD_NEEDED"
+  | "PASSKEY_NEEDS_DOMAIN"
+  | "PASSKEY_NOT_ADDED"
+  | "PASSKEY_WRONG";
 
 const authErrorMessages: Record<AuthErrorCode, string> = {
   ACCESS_DENIED: "You do not have access to that surface.",
@@ -96,9 +99,12 @@ const authErrorMessages: Record<AuthErrorCode, string> = {
   TWO_STEP_OFF: "Two-step sign-in is off.",
   TWO_STEP_REQUIRED:
     "The owner of this drive wants everyone to use two-step sign-in.",
-  TWO_STEP_NO_PASSWORD:
-    "Two-step sign-in is for accounts that sign in with a password.",
+  NO_PASSWORD: "This is for accounts that sign in with a password.",
   PASSWORD_NEEDED: "Enter your password first.",
+  PASSKEY_NEEDS_DOMAIN:
+    "Passkeys need a domain name with HTTPS, not a number address.",
+  PASSKEY_NOT_ADDED: "That passkey could not be added. Try again.",
+  PASSKEY_WRONG: "That passkey doesn't work here. Use your password.",
 };
 
 const authErrorStatuses: Record<AuthErrorCode, number> = {
@@ -144,8 +150,11 @@ const authErrorStatuses: Record<AuthErrorCode, number> = {
   TWO_STEP_SETUP_EXPIRED: 400,
   TWO_STEP_OFF: 409,
   TWO_STEP_REQUIRED: 403,
-  TWO_STEP_NO_PASSWORD: 409,
+  NO_PASSWORD: 409,
   PASSWORD_NEEDED: 403,
+  PASSKEY_NEEDS_DOMAIN: 409,
+  PASSKEY_NOT_ADDED: 400,
+  PASSKEY_WRONG: 401,
 };
 
 export class AuthError extends Error {

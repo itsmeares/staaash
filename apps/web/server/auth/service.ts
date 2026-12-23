@@ -1,5 +1,9 @@
 import { randomInt } from "node:crypto";
 
+import type {
+  AuthenticationResponseJSON,
+  RegistrationResponseJSON,
+} from "@simplewebauthn/server";
 import { z } from "zod";
 
 import { env, type OidcEnv } from "@/lib/env";
@@ -11,6 +15,13 @@ import {
 } from "@/server/auth/crypto";
 import { AuthError } from "@/server/auth/errors";
 import type { KnownBrowser } from "@/server/auth/known-browser";
+import {
+  addPasskey,
+  checkPasskey,
+  deletePasskey,
+  startPasskey,
+  type PasskeyHost,
+} from "@/server/auth/passkeys";
 import {
   checkSignInCode,
   confirmTwoStep,
@@ -237,16 +248,16 @@ export const createAuthService = ({
     !session.deviceSessionId &&
     (await getSystemSettings()).requireTwoStep;
 
-  /** Two-step sign-in guards the password, so it is set up by the person who has it. */
-  const requireTwoStepUser = (session: AuthSession) => {
+  /** Two-step sign-in and passkeys are for a browser of someone with a password. */
+  const requirePasswordUser = (session: AuthSession) => {
     if (session.deviceName || session.key) throw new AuthError("ACCESS_DENIED");
     if (!passwordLogin || !session.user.hasPassword) {
-      throw new AuthError("TWO_STEP_NO_PASSWORD");
+      throw new AuthError("NO_PASSWORD");
     }
   };
 
-  /** Someone who typed the password a moment ago is not asked for it again. */
-  const justTypedPassword = (session: AuthSession) =>
+  /** Someone who signed in here a moment ago is not asked for the password again. */
+  const justSignedIn = (session: AuthSession) =>
     !session.viaOidc &&
     !session.deviceSessionId &&
     now().getTime() - session.createdAt.getTime() < PASSWORD_FRESH_MS;
@@ -271,6 +282,24 @@ export const createAuthService = ({
     }
     await clearTries(tryKey);
   };
+
+  /** For what can change how an account is opened: the password, unless it is fresh. */
+  const confirmUser = async (
+    session: AuthSession,
+    password: string | undefined,
+    knownBrowser: KnownBrowser | null,
+  ) => {
+    requirePasswordUser(session);
+    if (password) {
+      await confirmPassword(session.user.id, password, knownBrowser);
+    } else if (!justSignedIn(session)) {
+      throw new AuthError("PASSWORD_NEEDED");
+    }
+  };
+
+  const readInstanceName = async () =>
+    (await (await resolveRepo()).getSetupState()).instanceName?.trim() ||
+    "Staaash";
 
   const provisionUserStorage = async (user: AuthUser) => {
     if (repo) {
@@ -877,22 +906,12 @@ export const createAuthService = ({
       password: string | undefined,
       knownBrowser: KnownBrowser | null,
     ) {
-      requireTwoStepUser(session);
-      if (password) {
-        await confirmPassword(session.user.id, password, knownBrowser);
-      } else if (!justTypedPassword(session)) {
-        throw new AuthError("PASSWORD_NEEDED");
-      }
-      const { instanceName } = await (await resolveRepo()).getSetupState();
-      return startTwoStep(
-        session.user,
-        instanceName?.trim() || "Staaash",
-        now(),
-      );
+      await confirmUser(session, password, knownBrowser);
+      return startTwoStep(session.user, await readInstanceName(), now());
     },
 
     async confirmTwoStep(session: AuthSession, setup: string, code: string) {
-      requireTwoStepUser(session);
+      requirePasswordUser(session);
       return confirmTwoStep(session.user.id, setup, code, now());
     },
 
@@ -901,7 +920,7 @@ export const createAuthService = ({
       password: string,
       knownBrowser: KnownBrowser | null,
     ) {
-      requireTwoStepUser(session);
+      requirePasswordUser(session);
       await confirmPassword(session.user.id, password, knownBrowser);
       return renewRecoveryCodes(session.user.id);
     },
@@ -911,12 +930,50 @@ export const createAuthService = ({
       password: string,
       knownBrowser: KnownBrowser | null,
     ) {
-      requireTwoStepUser(session);
+      requirePasswordUser(session);
       if ((await getSystemSettings()).requireTwoStep) {
         throw new AuthError("TWO_STEP_REQUIRED");
       }
       await confirmPassword(session.user.id, password, knownBrowser);
       await turnOffTwoStep(session.user.id);
+    },
+
+    async startPasskey(
+      session: AuthSession,
+      password: string | undefined,
+      knownBrowser: KnownBrowser | null,
+      host: PasskeyHost,
+    ) {
+      await confirmUser(session, password, knownBrowser);
+      return startPasskey(session.user, await readInstanceName(), host, now());
+    },
+
+    async addPasskey(
+      session: AuthSession,
+      response: RegistrationResponseJSON,
+      host: PasskeyHost,
+      name: string,
+    ) {
+      requirePasswordUser(session);
+      await addPasskey(session.user.id, response, host, name, now());
+    },
+
+    async deletePasskey(session: AuthSession, passkeyId: string) {
+      requirePasswordUser(session);
+      await deletePasskey(session.user.id, passkeyId);
+    },
+
+    /** In place of the password and the code. */
+    async signInWithPasskey(
+      response: AuthenticationResponseJSON,
+      host: PasskeyHost,
+      metadata?: SessionMetadata,
+    ): Promise<AuthResult> {
+      requirePasswordLogin();
+      const userId = await checkPasskey(response, host, now());
+      const user = await (await resolveRepo()).findUserById(userId);
+      if (!user) throw new AuthError("PASSKEY_WRONG");
+      return createSessionForUser(user, metadata);
     },
 
     /** For someone who lost both their phone and their recovery codes. */

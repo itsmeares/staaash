@@ -1,6 +1,6 @@
 ---
 title: Your Account
-description: Your profile, password, two-step sign-in, appearance, time zone, storage, signed-in devices and PIN.
+description: Your profile, password, two-step sign-in, passkeys, appearance, time zone, storage, signed-in devices and PIN.
 ---
 
 Click your picture in the top right corner, then **Settings**. The same menu has **Keyboard shortcuts**, **Get the desktop app** and **Sign out**.
@@ -15,6 +15,7 @@ Changes in Appearance and Date and time wait for you to press **Save**. **Reset 
 - **Edit** changes your name and photo. **Upload photo** picks a picture, and **Remove photo** goes back to your initials.
 - **Change** next to **Password** sets a new password of at least 12 characters. All your other devices are signed out when you do, and your keys are deleted.
 - **Turn on** next to **Two-step sign-in** asks for a code from your phone after your password. See [Two-step sign-in](#two-step-sign-in). <mark>Coming in v2.3.0</mark>
+- **Add** next to **Passkeys** lets your fingerprint, face or screen lock sign you in. See [Passkeys](#passkeys). <mark>Coming in v2.3.0</mark>
 - If your drive uses [single sign-on](/docs/single-sign-on/), **Connect** next to the provider's name lets you sign in with it. **Disconnect** shows only while you also have a password.
 - **Role** shows whether you are the owner or a member.
 
@@ -38,6 +39,22 @@ Under **Manage**:
 - **Turn off** goes back to the password alone. It is not there when the owner asks everyone to use two-step sign-in.
 
 Browsers and desktop apps that are signed in already stay signed in. API keys and single sign-on never ask for a code. If you lost your phone and your recovery codes, ask the owner to [turn it off for you](/docs/user-management/#two-step-sign-in).
+
+## Passkeys
+
+<mark>Coming in v2.3.0</mark> A passkey signs you in with your fingerprint, your face, or the PIN of your device. You type no email, no password and no code. Phones, computers, security keys and most password managers can hold one.
+
+1. Open **Settings**, and press **Add** next to **Passkeys**.
+2. Follow the window of your browser or device.
+
+From then on, the sign-in page has **Sign in with a passkey**. Your password keeps working too.
+
+**Manage** lists your passkeys and when each was last used. **Delete** ends one. Delete it on your device too, or it keeps offering it.
+
+- Passkeys need HTTPS and a domain name, such as `https://drive.example.com`. At an address like `http://192.168.1.10:2113`, Staaash does not offer them. See [Reverse Proxy](/docs/reverse-proxy/).
+- A passkey works only at the address where you made it. If your drive moves to a new address, sign in with your password and add a new one.
+- A new password that you set yourself keeps your passkeys. When the owner resets your password, they are deleted.
+- When only [single sign-on](/docs/single-sign-on/) is allowed, there are no passkeys here. Your provider may have its own.
 
 ## Appearance
 

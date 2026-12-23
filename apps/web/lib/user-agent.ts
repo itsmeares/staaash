@@ -28,7 +28,7 @@ const SYSTEMS: Array<[RegExp, string]> = [
 /** "Firefox on Linux", from a session's user agent. */
 // Each fallback is one short branch; splitting them hides the order.
 // fallow-ignore-next-line complexity
-function describeDevice(userAgent: string | null | undefined) {
+export function describeDevice(userAgent: string | null | undefined) {
   if (!userAgent) return "Unknown browser";
   const browser = BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1];
   const system = SYSTEMS.find(([pattern]) => pattern.test(userAgent))?.[1];

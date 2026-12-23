@@ -36,6 +36,11 @@ import { getFoundBackups, getRestoreView } from "@/server/restores";
 import { isRestoring } from "@/server/startup";
 import { canAccessAdminSurface } from "@/server/access";
 import { toKeyViews } from "@/server/auth/keys";
+import {
+  hasPasskeysFor,
+  listPasskeys,
+  readPasskeyHost,
+} from "@/server/auth/passkeys";
 import { authService } from "@/server/auth/service";
 import type { AuthUser } from "@/server/auth/types";
 import { filesRepository } from "@/server/files/repository";
@@ -617,6 +622,10 @@ const userViews = user
                   required: (await getSystemSettings()).requireTwoStep,
                 }
               : null,
+          passkeys:
+            session.user.hasPassword && passwordLogin()
+              ? await listPasskeys(session.user.id)
+              : null,
           sso: env.oidc
             ? {
                 name: env.oidc.providerName,
@@ -864,6 +873,9 @@ const entryView = router().get("/api/views/entry", async (c) => {
     state: "sign-in" as const,
     instanceName: name,
     sso: ssoView(),
+    passkeys:
+      passwordLogin() &&
+      (await hasPasskeysFor(readPasskeyHost(c.req.raw.headers))),
   });
 });
 

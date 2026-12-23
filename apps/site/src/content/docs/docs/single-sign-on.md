@@ -67,7 +67,7 @@ Nothing changes. **Sign in with browser** opens the browser. If the browser is n
 
 ## Turn passwords off
 
-With `OIDC_PASSWORD_LOGIN=false`, the sign-in page shows only the provider's button. **Change password** and **Reset password** go away, and invites always use invite links.
+With `OIDC_PASSWORD_LOGIN=false`, the sign-in page shows only the provider's button. **Change password**, **Reset password** and passkeys go away, and invites always use invite links.
 
 :::caution[Connect yourself first]
 Press **Connect** in Settings before you turn passwords off. If your provider is down, nobody can sign in until you set `OIDC_PASSWORD_LOGIN=true` and run `docker compose up -d`.

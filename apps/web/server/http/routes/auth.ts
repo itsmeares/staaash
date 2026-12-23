@@ -3,12 +3,17 @@ import { keyInputSchema, preferencesInputSchema } from "@/server/auth/schema";
 import { createRoute, z } from "@hono/zod-openapi";
 import { describeSetupStorageError } from "@staaash/config";
 
+import type {
+  AuthenticationResponseJSON,
+  RegistrationResponseJSON,
+} from "@simplewebauthn/server";
 import type { Context } from "hono";
 import { deleteCookie, getCookie } from "hono/cookie";
 import { validator } from "hono/validator";
 
 import { env } from "@/lib/env";
 import { getSafeLocalPath } from "@/lib/local-path";
+import { describeDevice } from "@/lib/user-agent";
 import { getAuthSecret } from "@/server/auth/crypto";
 import { getRequestSession } from "@/server/auth/guards";
 import {
@@ -36,6 +41,7 @@ import {
 } from "@/server/auth/device";
 import { AuthError } from "@/server/auth/errors";
 import { createKey } from "@/server/auth/keys";
+import { askForPasskey, readPasskeyHost } from "@/server/auth/passkeys";
 import { authService } from "@/server/auth/service";
 import type { AuthSession, OidcIdentity } from "@/server/auth/types";
 import {
@@ -272,6 +278,13 @@ const deviceWebSession = createRoute({
 });
 
 const TwoStepPasswordBody = z.object({ password: z.string().min(1).max(128) });
+/** A browser's answer. The library reads it and refuses what does not fit. */
+const passkeyAnswer = <T extends { id: string }>() =>
+  z.object({
+    response: z.custom<T>(
+      (value) => z.looseObject({ id: z.string() }).safeParse(value).success,
+    ),
+  });
 const TwoStepStartBody = TwoStepPasswordBody.partial();
 const TwoStepConfirmBody = z.object({
   setup: z.string().max(400),
@@ -570,6 +583,62 @@ export const authRoutes = router()
       return c.json({ ok: true as const });
     },
   )
+  // Passkeys, for the browser only: a program has nothing to answer them with.
+  .post("/api/auth/passkey/options", async (c) =>
+    c.json(await askForPasskey(readPasskeyHost(c.req.raw.headers))),
+  )
+  .post(
+    "/api/auth/passkey",
+    validator("json", (value) =>
+      passkeyAnswer<AuthenticationResponseJSON>().parse(value),
+    ),
+    async (c) => {
+      const result = await authService.signInWithPasskey(
+        c.req.valid("json").response,
+        readPasskeyHost(c.req.raw.headers),
+        getRequestSessionMetadata(c.req.raw.headers),
+      );
+      setSignedInCookies(c, result);
+      return c.json({
+        user: { preferences: result.user.preferences },
+        twoStepDue: result.session.twoStepDue,
+      });
+    },
+  )
+  .post(
+    "/api/user/passkeys/options",
+    requireUser,
+    validator("json", (value) => TwoStepStartBody.parse(value)),
+    async (c) =>
+      c.json(
+        await authService.startPasskey(
+          c.var.session,
+          c.req.valid("json").password,
+          await knownBrowser(c),
+          readPasskeyHost(c.req.raw.headers),
+        ),
+      ),
+  )
+  .post(
+    "/api/user/passkeys",
+    requireUser,
+    validator("json", (value) =>
+      passkeyAnswer<RegistrationResponseJSON>().parse(value),
+    ),
+    async (c) => {
+      await authService.addPasskey(
+        c.var.session,
+        c.req.valid("json").response,
+        readPasskeyHost(c.req.raw.headers),
+        describeDevice(c.req.header("user-agent")),
+      );
+      return c.json({ ok: true as const });
+    },
+  )
+  .delete("/api/user/passkeys/:passkeyId", requireUser, async (c) => {
+    await authService.deletePasskey(c.var.session, c.req.param("passkeyId"));
+    return c.json({ ok: true as const });
+  })
   // The approval page's button. A browser session approves, never a device.
   .post(
     "/api/auth/device/approve",
