@@ -13,15 +13,19 @@ export type StoredItem = {
   missing: boolean;
   /** In Locked, so its name stays out of what the owner reads. */
   locked: boolean;
+  /** Found on the disk for a change that stopped halfway. No row names it. */
+  unlisted?: true;
 };
+
+/** A path of a change that waits for a retry or for the owner. */
+type UnsettledPath = { id: string; leaseToken: bigint; key: string };
 
 export type BackupSnapshot = {
   /** Every original, trashed file and older version at this moment. */
   items: StoredItem[];
   /** Every folder, also the empty ones. */
   folderKeys: string[];
-  /** The paths of changes that wait for a retry or for the owner. */
-  unsettledKeys: string[];
+  unsettled: UnsettledPath[];
   dumpDatabase: (target: string, signal: AbortSignal) => Promise<void>;
 };
 
@@ -72,15 +76,29 @@ const listFolderKeys = async (client: Db) =>
     `.execute(client)
   ).rows.map(({ key }) => key);
 
-const listUnsettledKeys = async (client: Db) =>
+const listUnsettledPaths = async (client: Db) =>
   (
-    await sql<{ key: string }>`
-      SELECT DISTINCT key FROM "StorageMutation" mutation
+    await sql<UnsettledPath>`
+      SELECT DISTINCT mutation.id, mutation."leaseToken", key FROM "StorageMutation" mutation
         JOIN "StorageMutationStep" step ON step."mutationId" = mutation.id
         CROSS JOIN LATERAL (VALUES (step."sourceKey"), (step."targetKey")) AS paths(key)
        WHERE mutation.status IN ('retrying', 'recovery_required') AND key IS NOT NULL
     `.execute(client)
-  ).rows.map(({ key }) => key);
+  ).rows;
+
+/** Whether one of these changes was tried again, which may move its files. */
+export const wasTriedAgain = async (paths: UnsettledPath[]) => {
+  for (const { id, leaseToken } of paths) {
+    const same = await getDb()
+      .selectFrom("StorageMutation")
+      .select("id")
+      .where("id", "=", id)
+      .where("leaseToken", "=", leaseToken)
+      .executeTakeFirst();
+    if (!same) return true;
+  }
+  return false;
+};
 
 /**
  * A change between its first and last step has files and rows that do not match
@@ -161,7 +179,17 @@ const runPostgresTool = async (
  * that. The drive stays in use: file changes wait only until the moment is
  * taken, not while the database is written out.
  */
-export const withBackupSnapshot = async <T>(
+export const withBackupSnapshot = <T>(
+  work: (snapshot: BackupSnapshot) => Promise<T>,
+  signal: AbortSignal,
+) =>
+  // Taken before the lock. File changes must not wait for a free connection.
+  getDb()
+    .connection()
+    .execute((connection) => freezeAndWork(connection, work, signal));
+
+const freezeAndWork = async <T>(
+  connection: Db,
   work: (snapshot: BackupSnapshot) => Promise<T>,
   signal: AbortSignal,
 ) => {
@@ -175,7 +203,7 @@ export const withBackupSnapshot = async <T>(
   await atQuietMoment(async () => {
     // A transaction of its own. The one with the lock saw the database before
     // it got the lock, so its view may be older than the last change.
-    result = getDb()
+    result = connection
       .transaction()
       .setIsolationLevel("repeatable read")
       .execute(async (tx) => {
@@ -185,7 +213,7 @@ export const withBackupSnapshot = async <T>(
         return work({
           items: await listStoredItems(tx),
           folderKeys: await listFolderKeys(tx),
-          unsettledKeys: await listUnsettledKeys(tx),
+          unsettled: await listUnsettledPaths(tx),
           dumpDatabase: (target, stop) =>
             runPostgresTool(
               "pg_dump",

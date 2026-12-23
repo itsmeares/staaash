@@ -36,6 +36,7 @@ import {
 import { backupsToKeep, type KeepRules } from "./retention.js";
 import {
   listStoredItems,
+  wasTriedAgain,
   withBackupSnapshot,
   type BackupSnapshot,
   type StoredItem,
@@ -237,7 +238,10 @@ const moved = async ({ storageKey, checksum }: StoredItem) =>
  * which no row lists. They go along, so the owner can still settle the change
  * after a restore.
  */
-const findUnsettledFiles = async (filesRoot: string, storageKeys: string[]) => {
+const findUnsettledFiles = async (
+  filesRoot: string,
+  storageKeys: Set<string>,
+) => {
   const found = new Map<string, StoredItem>();
   const visit = async (storageKey: string): Promise<void> => {
     const item = resolveMutationStoragePath(filesRoot, storageKey);
@@ -256,6 +260,7 @@ const findUnsettledFiles = async (filesRoot: string, storageKeys: string[]) => {
         sizeBytes: BigInt(info.size),
         missing: false,
         locked: storageKey.split("/").includes(LOCKED_FOLDER_NAME),
+        unlisted: true,
       });
   };
   for (const storageKey of storageKeys) await visit(storageKey);
@@ -265,10 +270,12 @@ const findUnsettledFiles = async (filesRoot: string, storageKeys: string[]) => {
 /** Copies a file the way the frozen database has it, or says what is wrong. */
 const copyFrozen = async (run: Run, item: StoredItem, problems: string[]) => {
   const copied = item.missing ? null : await copyItem(run, item.storageKey);
-  if (copied && (!item.checksum || copied.checksum === item.checksum))
+  if (copied && (item.unlisted || copied.checksum === item.checksum))
     return copied;
   // Moved away, or replaced: the frozen file is an older version by now.
   if (!item.missing && (await moved(item))) throw new ItemMovedError();
+  // An older file, from before checksums were kept.
+  if (copied && !item.checksum) return copied;
   // Damaged bytes are all there is, so they are kept.
   problems.push(
     `${copied ? "Damaged" : "Missing"} on your drive: ${labelOf(item)}`,
@@ -278,7 +285,7 @@ const copyFrozen = async (run: Run, item: StoredItem, problems: string[]) => {
 
 const writeLibrary = async (
   run: Run,
-  { items, folderKeys, unsettledKeys }: BackupSnapshot,
+  { items, folderKeys, unsettled }: BackupSnapshot,
   folder: string,
 ) => {
   const { library, fileList } = backupPaths(folder);
@@ -318,10 +325,18 @@ const writeLibrary = async (
     for (const key of folderKeys)
       await folders.make(resolveMutationStoragePath(library, key));
     const listed = new Set(items.map(({ storageKey }) => storageKey));
-    const unsettled = (
-      await findUnsettledFiles(run.filesRoot, unsettledKeys)
-    ).filter(({ storageKey }) => !listed.has(storageKey));
-    await inParallel([...items, ...unsettled], save);
+    const unsettledFiles = await findUnsettledFiles(
+      run.filesRoot,
+      new Set(unsettled.map(({ key }) => key)),
+    );
+    await inParallel(
+      unsettledFiles.filter(({ storageKey }) => !listed.has(storageKey)),
+      save,
+    );
+    // A retry may have moved a file from a path not yet looked at to one that
+    // was, and then it is in neither.
+    if (await wasTriedAgain(unsettled)) throw new ItemMovedError();
+    await inParallel(items, save);
   } catch (error) {
     list.destroy();
     await listDone.catch(() => undefined);
@@ -383,7 +398,11 @@ export const backUpToDrive = async ({
   const damagedCopies = await checkOldCopies(run, items, checkedPart);
   const neededBytes = bytesToCopy(items, contents);
   totalBytes = Number(neededBytes);
-  backups = await makeRoom(drive, backups, neededBytes);
+  // The database is written later. The last one says about how big it gets.
+  const databaseBytes = backups[0]
+    ? (await stat(backupPaths(backups[0].folder).database)).size
+    : 0;
+  backups = await makeRoom(drive, backups, neededBytes + BigInt(databaseBytes));
   run.onProgress();
   await copyNewContents(run);
 

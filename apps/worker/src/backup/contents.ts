@@ -120,8 +120,9 @@ export const openContents = async (
         // ext4 allows 65,000 names per file, and a drive full of empty files
         // gets there. A second copy starts a new count.
         if (errorCode(error) !== "EMLINK") throw error;
-        await copyWithChecksum(source, target, signal);
+        const { sizeBytes } = await copyWithChecksum(source, target, signal);
         held.set(checksum, target);
+        added.set(checksum, (added.get(checksum) ?? 0) + sizeBytes);
       }
       return true;
     },

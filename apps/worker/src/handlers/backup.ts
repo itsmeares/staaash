@@ -178,9 +178,21 @@ const PLAIN_ERRORS: Record<string, string> = {
   ENODEV: "The drive stopped answering. It may be unplugged or failing.",
 };
 
-const explain = (error: unknown) =>
-  PLAIN_ERRORS[(error as NodeJS.ErrnoException).code ?? ""] ??
-  getErrorMessage(error);
+/** What the owner reads. Never a path: it may name a file in someone's Locked. */
+const explain = (error: unknown, filesRoot: string) => {
+  const {
+    code = "",
+    path: file,
+    syscall,
+  } = error as Partial<NodeJS.ErrnoException>;
+  // Only files that are being backed up are read here.
+  if (syscall === "read" || file?.startsWith(filesRoot))
+    return `Staaash could not read one of your files (${code}). The disk they are on may be failing.`;
+  return (
+    PLAIN_ERRORS[code] ??
+    (file ? `The drive refused a file (${code}).` : getErrorMessage(error))
+  );
+};
 
 /** Backs up to each picked drive. One that fails does not stop the others. */
 export const handleBackupRun = async (
@@ -215,7 +227,8 @@ export const handleBackupRun = async (
     } catch (error) {
       // Staaash is stopping. The next start goes on from here.
       context.signal.throwIfAborted();
-      const message = explain(error);
+      console.warn("[worker] A backup failed.", { drive: record.name, error });
+      const message = explain(error, storagePaths.filesRoot);
       await saveBackupResult(record.name, message);
       failures.push(`${record.name}: ${message}`);
     }

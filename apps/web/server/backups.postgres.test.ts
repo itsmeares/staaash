@@ -55,7 +55,7 @@ import { getStoragePath } from "./storage";
 const dump = vi.hoisted(() => ({
   before: async () => {},
   /** Runs once the database is frozen, before the last files are copied. */
-  frozen: async () => {},
+  frozen: async (_folder: string) => {},
   fail: false,
 }));
 
@@ -117,7 +117,7 @@ vi.mock("../../worker/src/backup/contents.js", async (importOriginal) => {
       return {
         ...maker,
         make: async (folder: string) => {
-          await dump.frozen();
+          await dump.frozen(folder);
           await maker.make(folder);
         },
       };
@@ -313,31 +313,37 @@ it("matches the files to the database when the drive changes meanwhile", async (
   ).toEqual(["first.txt"]);
 });
 
-it("takes a new moment when a file is replaced before it is copied", async () => {
-  await mkdir(folderOf("disk"));
-  const owner = await createOwner();
-  const file = await createStoredFile(owner, owner.rootId, "a.txt");
-  const key = `files/${owner.id}/a.txt`;
-  // Not known by checksum, so it is copied after the database is frozen.
-  await sql(`UPDATE "File" SET "contentChecksum" = $1 WHERE id = $2`, [
-    "0".repeat(64),
-    file.id,
-  ]);
-  const checksum = createHash("sha256").update("new bytes").digest("hex");
-  dump.frozen = async () => {
-    dump.frozen = async () => {};
-    await writeFile(getStoragePath(key), "new bytes");
+it.each([
+  ["an unknown", "0".repeat(64)],
+  ["no", null],
+])(
+  "takes a new moment when a file with %s checksum is replaced",
+  async (_name, before) => {
+    await mkdir(folderOf("disk"));
+    const owner = await createOwner();
+    const file = await createStoredFile(owner, owner.rootId, "a.txt");
+    const key = `files/${owner.id}/a.txt`;
+    // Not known by checksum, so it is copied after the database is frozen.
     await sql(`UPDATE "File" SET "contentChecksum" = $1 WHERE id = $2`, [
-      checksum,
+      before,
       file.id,
     ]);
-  };
-  const [backup] = await direct();
-  expect(backup!.problems).toEqual([]);
-  expect(
-    await readFile(path.join(backup!.folder, "library", key), "utf8"),
-  ).toBe("new bytes");
-});
+    const checksum = createHash("sha256").update("new bytes").digest("hex");
+    dump.frozen = async () => {
+      dump.frozen = async () => {};
+      await writeFile(getStoragePath(key), "new bytes");
+      await sql(`UPDATE "File" SET "contentChecksum" = $1 WHERE id = $2`, [
+        checksum,
+        file.id,
+      ]);
+    };
+    const [backup] = await direct();
+    expect(backup!.problems).toEqual([]);
+    expect(
+      await readFile(path.join(backup!.folder, "library", key), "utf8"),
+    ).toBe("new bytes");
+  },
+);
 
 it("waits for a change that is halfway", async () => {
   await mkdir(folderOf("disk"));
@@ -386,6 +392,51 @@ it("brings along the files of a change that waits for the owner", async () => {
   const [backup] = await direct();
   expect(
     await readFile(path.join(backup!.folder, "library", waiting), "utf8"),
+  ).toBe("do not lose me");
+});
+
+it("takes a new moment when such a change is tried again meanwhile", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const change = await insert("StorageMutation", {
+    kind: "file_rename",
+    status: "retrying",
+    ownerUserId: owner.id,
+    requestHash: "x",
+    intentJson: {},
+  });
+  const source = `tmp/waiting-${change.id}`;
+  const target = `files/${owner.id}/moved.txt`;
+  await insert("StorageMutationStep", {
+    mutationId: change.id,
+    ordinal: 0,
+    action: "rename",
+    sourceKey: source,
+    targetKey: target,
+  });
+  await mkdir(path.dirname(getStoragePath(target)), { recursive: true });
+  await mkdir(path.dirname(getStoragePath(source)), { recursive: true });
+  await writeFile(getStoragePath(source), "do not lose me");
+  // The first look finds it at neither path, as when it moves from one that is
+  // looked at late to one that was looked at early.
+  const between = `${getStoragePath(source)}-between`;
+  let moment = 0;
+  dump.frozen = async (folder) => {
+    if (path.basename(folder) !== "library") return;
+    moment += 1;
+    if (moment === 1) {
+      await rename(getStoragePath(source), between);
+      await sql(
+        `UPDATE "StorageMutation" SET "leaseToken" = "leaseToken" + 1 WHERE id = $1`,
+        [change.id],
+      );
+    } else await rename(between, getStoragePath(target));
+  };
+
+  const [backup] = await direct();
+  expect(moment).toBe(2);
+  expect(
+    await readFile(path.join(backup!.folder, "library", target), "utf8"),
   ).toBe("do not lose me");
 });
 
@@ -600,6 +651,26 @@ it("never names a Locked file in what the owner reads", async () => {
   await rm(getStoragePath(`files/${owner.id}/.staaash-locked/Tax return.pdf`));
   const [backup] = await direct();
   expect(backup!.problems).toEqual(["Missing on your drive: Locked item"]);
+});
+
+it("never names a file when a backup stops", async () => {
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "Tax return.pdf");
+  await pick("disk");
+  const key = getStoragePath(`files/${owner.id}/Tax return.pdf`);
+  dump.frozen = async () => {
+    throw Object.assign(
+      new Error(`ENAMETOOLONG: name too long, open '${key}'`),
+      {
+        code: "ENAMETOOLONG",
+        path: path.join(folderOf("disk"), "Tax return.pdf"),
+      },
+    );
+  };
+  await backUp();
+  expect((await drive("disk")).lastError).toBe(
+    "The drive refused a file (ENAMETOOLONG).",
+  );
 });
 
 it("keeps a backup that was started while the worker planned its jobs", async () => {
