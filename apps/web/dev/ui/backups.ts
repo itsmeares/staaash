@@ -7,19 +7,30 @@ import {
 } from "./backup-samples";
 import type { State } from "./state";
 
+type Target = BackupsView["drives"][number];
+
+const addBackup = (target: Target, keepsHistory: boolean) => {
+  const now = new Date().toISOString();
+  const backup = sampleBackup(0, RUN_BYTES);
+  if (!target.backups.length) backup.addedBytes = backup.sizeBytes;
+  target.backups.unshift({
+    ...backup,
+    name: now.slice(0, 19).replace("T", "_").replaceAll(":", "-"),
+    finishedAt: now,
+  });
+  if (!keepsHistory) target.backups.length = 1;
+  target.usedBytes = String(Number(target.usedBytes) + backup.addedBytes);
+  target.freeBytes = String(Number(target.freeBytes) - backup.addedBytes);
+};
+
 /** Moves the sample run along, and adds its backup once it is through. */
-const settleRun = (state: State) => {
-  const { backups } = state;
+const settleRun = ({ backups }: State) => {
   if (!backups.startedAt || Date.now() - backups.startedAt < RUN_MS) return;
   backups.startedAt = null;
-  const now = new Date().toISOString();
+  const { keepDays, keepWeeks, keepMonths } = backups.settings;
   for (const target of backups.drives)
     if (target.enabled && target.status === "ready")
-      target.backups.unshift({
-        ...sampleBackup(0, RUN_BYTES),
-        name: now.slice(0, 19).replace("T", "_").replaceAll(":", "-"),
-        finishedAt: now,
-      });
+      addBackup(target, keepDays + keepWeeks + keepMonths > 0);
 };
 
 const nextRun = ({ schedule, weekdays, runTime }: BackupsView["settings"]) => {

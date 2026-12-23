@@ -206,7 +206,7 @@ function KeepCard({ current, saved, set }: CardProps) {
         changed={isHistory !== total(saved) > 0}
         hint={
           isHistory
-            ? "Files that didn't change are stored once"
+            ? "Files that didn't change are stored once. A full drive loses its oldest backups first"
             : "The one before is deleted after each new backup"
         }
         htmlFor="backup-keep"

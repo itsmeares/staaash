@@ -129,7 +129,9 @@ export const saveBackupSettings = async (settings: Partial<BackupSettings>) => {
     .values({ id: "singleton", ...values })
     .onConflict((conflict) => conflict.column("id").doUpdateSet(values))
     .execute();
-  await forgetPlannedBackup();
+  // Not for how many to keep: a backup that is due right now would be skipped.
+  if (settings.schedule || settings.weekdays || settings.runTime)
+    await forgetPlannedBackup();
 };
 
 export const setBackupDrive = async (name: string, enabled: boolean) => {

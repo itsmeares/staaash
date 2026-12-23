@@ -43,3 +43,13 @@ test("the owner turns on a drive, picks days and backs up", async ({
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByText("Backing up to blue-drive")).toBeHidden();
 });
+
+test("a finished backup shows up on a new drive", async ({ page }) => {
+  await page.goto("/admin/backups");
+  await page.getByRole("switch", { name: "Back up to garage" }).click();
+  await page.getByRole("button", { name: "Back up now" }).click();
+  await expect(
+    page.getByRole("button", { name: "1 backup", exact: true }),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Backups use 238 GB")).toBeVisible();
+});

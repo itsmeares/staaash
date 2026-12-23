@@ -1065,6 +1065,10 @@ it("shows the owner the drives, the next backup and what failed", async () => {
   const planned = (await getBackupsView()).nextRunAt;
   expect(planned).not.toBeNull();
 
+  // How many to keep has no say in when. A backup that is due stays.
+  await saveBackupSettings({ keepDays: 5 });
+  expect((await getBackupsView()).nextRunAt).toEqual(planned);
+
   // A new time replaces the plan that was already made.
   await saveBackupSettings({
     schedule: "custom",

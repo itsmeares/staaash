@@ -145,8 +145,9 @@ function BackupRow({ backup }: { backup: Backup }) {
             {count(problems.length, "file")} had a problem
           </summary>
           <ul className="m-0 mt-1.5 grid list-none gap-1 p-0 wrap-anywhere text-muted-foreground">
-            {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
+            {problems.map((problem, index) => (
+              // The list never changes, and Locked files all read the same.
+              <li key={index}>{problem}</li>
             ))}
           </ul>
         </details>

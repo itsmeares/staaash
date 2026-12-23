@@ -406,7 +406,13 @@ function BackupsRow({ backups }: Pick<Summary, "backups">) {
             : "None yet"
       }
       label="Backups"
-      tone={backups.failing.length ? "error" : "ok"}
+      tone={
+        backups.failing.length
+          ? "error"
+          : backups.fileProblems
+            ? "warning"
+            : "ok"
+      }
     />
   );
 }

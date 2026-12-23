@@ -12,7 +12,7 @@ const GB = 1024 ** 3;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long a sample backup takes, and what it copies. */
 export const RUN_MS = 12_000;
-export const RUN_BYTES = 6.4 * GB;
+export const RUN_BYTES = Math.round(6.4 * GB);
 
 const at = (daysAgo: number) => {
   const date = new Date(Date.now() - daysAgo * DAY_MS);

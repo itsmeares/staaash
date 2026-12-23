@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { HardDriveDownload } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { CopyBlock } from "@/components/copy-block";
 import { PageHeader } from "@/components/page-header";
@@ -47,8 +47,10 @@ function RunCard({
   isOwner: boolean;
 }) {
   const act = useBackupAction();
+  const [isStopping, setIsStopping] = useState(false);
   const { title, detail, percent } = progressOf(run);
   const stop = async () => {
+    setIsStopping(true);
     const stopped = await act(() =>
       read(
         api.api.admin.jobs[":jobId"].cancel.$post({ param: { jobId: run.id } }),
@@ -59,6 +61,7 @@ function RunCard({
         description:
           "The next one goes on from here. Wait a few seconds before you unplug the drive.",
       });
+    setIsStopping(false);
   };
   return (
     <SettingsCard>
@@ -72,7 +75,12 @@ function RunCard({
             {detail}
           </span>
           {isOwner ? (
-            <Button size="sm" variant="outline" onClick={() => void stop()}>
+            <Button
+              disabled={isStopping}
+              size="sm"
+              variant="outline"
+              onClick={() => void stop()}
+            >
               Stop
             </Button>
           ) : null}
