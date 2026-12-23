@@ -78,8 +78,13 @@ const eachListedFile = async (
   use: (file: ListedFile) => void,
 ) => {
   const input = createReadStream(backupPaths(backup.folder).fileList);
-  for await (const line of createInterface({ input }))
-    use(parseLine(backup, line));
+  try {
+    for await (const line of createInterface({ input }))
+      use(parseLine(backup, line));
+  } finally {
+    // Left open, a damaged list could not be moved off the drive.
+    input.destroy();
+  }
 };
 
 const readContents = async (backup: Backup) => {

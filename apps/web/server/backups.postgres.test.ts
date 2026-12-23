@@ -7,6 +7,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  readlink,
   rename,
   rm,
   stat,
@@ -765,12 +766,23 @@ it("says which backup is damaged, and not what is in it", async () => {
   const [backup] = await finished("disk");
   await writeFile(
     path.join(backup!.folder, "files.jsonl"),
-    'Tax return.pdf","checksum":',
+    // Long enough that it is not read in one go.
+    'Tax return.pdf","checksum":\n'.repeat(10_000),
   );
   await backUp();
   expect((await drive("disk")).lastError).toBe(
     `The list of files in the backup ${backup!.name} is damaged. Move that folder off the drive, then back up again.`,
   );
+  // Nothing holds it open, or Windows would not let it be moved.
+  if (process.platform === "linux")
+    await vi.waitFor(async () => {
+      const open = await Promise.all(
+        (await readdir("/proc/self/fd")).map((fd) =>
+          readlink(`/proc/self/fd/${fd}`).catch(() => ""),
+        ),
+      );
+      expect(open.filter((file) => file.startsWith(root))).toEqual([]);
+    });
 });
 
 it("never takes a file from outside of the last backup", async () => {
