@@ -10,6 +10,8 @@ process.env.STAAASH_DESKTOP_UI_PORT = desktopPort;
 /** Retakes the brand kit screenshots and banners from the frontend preview. */
 export default defineConfig(uiConfig, {
   testDir: "brand",
+  fullyParallel: false,
+  workers: 1,
   timeout: 300_000,
   // The full browser, because headless shell has no PDF viewer.
   use: {

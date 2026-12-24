@@ -958,6 +958,31 @@ describe("database-free sample drive", () => {
       )?.name,
     ).toBe("Coast.jpg");
   });
+  it("tells only the drive that changed", async () => {
+    const preview = createNodePreviewApp();
+    const a = browser(preview),
+      b = browser(preview);
+    const cursor = async (client: typeof a) =>
+      (await client.read<{ cursor: string }>("/api/sync/changes")).cursor;
+    expect([await cursor(a), await cursor(b)]).toEqual(["0", "0"]);
+    await a.post("/api/files/files/owner-coast/rename", { name: "New.jpg" });
+    expect([await cursor(a), await cursor(b)]).toEqual(["1", "0"]);
+  });
+  it("keeps a drive in use while many others open", async () => {
+    const preview = createNodePreviewApp();
+    const client = browser(preview);
+    await client.post("/api/files/files/owner-coast/rename", {
+      name: "Still here.jpg",
+    });
+    for (let i = 0; i < 20; i++) {
+      await browser(preview).read("/api/views/files");
+      expect(
+        (await client.read<Files>("/api/views/files")).listing.files.find(
+          (f) => f.id === "owner-coast",
+        )?.name,
+      ).toBe("Still here.jpg");
+    }
+  });
   it("creates and moves folders and rejects cycles and duplicate names", async () => {
     const client = browser();
     const created = await client.post("/api/files/folders", {

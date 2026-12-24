@@ -24,7 +24,6 @@ import {
   beforeEach,
   describe,
   expect,
-  inject,
   it,
   vi,
 } from "vite-plus/test";
@@ -84,9 +83,9 @@ const storagePaths = {
 };
 
 const assertTestIsolation = () => {
-  const databaseName = inject("postgresDatabaseName");
-  const databaseUrl = inject("postgresDatabaseUrl");
-  expect(process.env.UPLOAD_LOCATION).toBe(inject("postgresStorageRoot"));
+  const databaseName = process.env.POSTGRES_TEST_DATABASE_NAME!;
+  const databaseUrl = process.env.DATABASE_URL!;
+  expect(process.env.UPLOAD_LOCATION).toBe(storageRoot);
   assertIsolatedPostgresTestTarget({ databaseUrl, databaseName });
 };
 

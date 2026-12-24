@@ -1,43 +1,67 @@
-import type { Plugin } from "vite-plus";
+import path from "node:path";
+import {
+  createServer,
+  type Plugin,
+  type PreviewServer,
+  type ViteDevServer,
+} from "vite-plus";
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { handlesRequest } from "./requests";
+
+async function answerRequests(
+  server: ViteDevServer | PreviewServer,
+  load: ViteDevServer["ssrLoadModule"],
+) {
+  const { createNodePreviewApp } = (await load(
+    "/dev/ui/node.ts",
+  )) as typeof import("./node");
+  const preview = createNodePreviewApp();
+  // The real editor files when `pnpm office:prepare` built them. Outside
+  // the sample drive: the locked editor frame sends no cookie.
+  const { mountOfficeEditor } = (await load(
+    "/server/office-editor.ts",
+  )) as typeof import("../../server/office-editor");
+  const editor = new Hono();
+  mountOfficeEditor(editor);
+  const editorListener = getRequestListener(editor.fetch);
+  // Only the page's live socket: Vite's own reload socket shares the server.
+  server.httpServer?.on("upgrade", (request, socket, head) => {
+    if (request.url?.startsWith("/api/live"))
+      preview.server.emit("upgrade", request, socket, head);
+  });
+  const listener = getRequestListener(preview.app.fetch);
+  server.middlewares.use((request, response, next) => {
+    const { pathname } = new URL(request.url ?? "/", "http://preview.invalid");
+    if (pathname.startsWith("/office-editor/")) {
+      void editorListener(request, response);
+    } else if (pathname === "/__ui") {
+      request.url = "/dev/ui/index.html";
+      next();
+    } else if (handlesRequest(pathname, request.method ?? "GET")) {
+      void listener(request, response);
+    } else next();
+  });
+}
 
 export function uiPreview(): Plugin {
   return {
     name: "staaash-ui-preview",
     apply: "serve",
-    async configureServer(server) {
-      const { createNodePreviewApp } = (await server.ssrLoadModule(
-        "/dev/ui/node.ts",
-      )) as typeof import("./node");
-      const preview = createNodePreviewApp();
-      // The real editor files when `pnpm office:prepare` built them. Outside
-      // the sample drive: the locked editor frame sends no cookie.
-      const { mountOfficeEditor } = (await server.ssrLoadModule(
-        "/server/office-editor.ts",
-      )) as typeof import("../../server/office-editor");
-      const editor = new Hono();
-      mountOfficeEditor(editor);
-      const editorListener = getRequestListener(editor.fetch);
-      // Only the page's live socket: Vite's own reload socket shares the server.
-      server.httpServer?.on("upgrade", (request, socket, head) => {
-        if (request.url?.startsWith("/api/live"))
-          preview.server.emit("upgrade", request, socket, head);
+    configureServer: (server) =>
+      answerRequests(server, (url) => server.ssrLoadModule(url)),
+    // The browser tests open a built app. Its server cannot load TypeScript,
+    // so one without a page or a port does that for the sample API.
+    async configurePreviewServer(server) {
+      const loader = await createServer({
+        configFile: false,
+        root: server.config.root,
+        appType: "custom",
+        resolve: { alias: { "@": path.resolve(server.config.root) } },
+        server: { middlewareMode: true, ws: false, watch: null },
+        optimizeDeps: { noDiscovery: true },
       });
-      const listener = getRequestListener(preview.app.fetch);
-      server.middlewares.use((request, response, next) => {
-        const path = new URL(request.url ?? "/", "http://preview.invalid")
-          .pathname;
-        if (path.startsWith("/office-editor/")) {
-          void editorListener(request, response);
-        } else if (path === "/__ui") {
-          request.url = "/dev/ui/index.html";
-          next();
-        } else if (handlesRequest(path, request.method ?? "GET")) {
-          void listener(request, response);
-        } else next();
-      });
+      await answerRequests(server, (url) => loader.ssrLoadModule(url));
     },
   };
 }

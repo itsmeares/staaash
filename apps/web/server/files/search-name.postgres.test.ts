@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
-import { expect, inject, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
 import { getSearchPage } from "@/server/retrieval/search-page";
 import {
@@ -174,7 +174,7 @@ it("keeps indexed candidates complete for literal normalized name matching acros
 
 it("backfills legacy names without changing revisions, and rolls back renames atomically", async () => {
   const client = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   const schema = `search_migration_${randomUUID().replaceAll("-", "")}`;
   await client.connect();

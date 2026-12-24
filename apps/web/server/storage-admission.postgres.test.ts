@@ -2,7 +2,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
-import { beforeAll, describe, expect, inject, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
 import {
   getDb,
   getPostgresPool,
@@ -82,7 +82,7 @@ const rowCounts = async (id: string) =>
     .execute(db)
     .then(({ rows }) => rows.map((row) => Number(row.count)));
 const lockOwner = async (id: string) => {
-  const lock = new Client({ connectionString: inject("postgresDatabaseUrl") });
+  const lock = new Client({ connectionString: process.env.DATABASE_URL! });
   await lock.connect();
   await lock.query("BEGIN");
   await lock.query('SELECT id FROM "User" WHERE id=$1 FOR UPDATE', [id]);
@@ -151,7 +151,7 @@ describe("readiness and operational history", () => {
       .returningAll()
       .executeTakeFirstOrThrow();
     try {
-      const queue = await getQueueBacklogSummary(inject("postgresDatabaseUrl"));
+      const queue = await getQueueBacklogSummary(process.env.DATABASE_URL!);
       const summary = buildInstanceHealthSummary({
         databaseStatus: "healthy",
         storageStatus: "healthy",
@@ -210,7 +210,7 @@ describe("readiness and operational history", () => {
       .returningAll()
       .executeTakeFirstOrThrow();
     try {
-      const queue = await getQueueBacklogSummary(inject("postgresDatabaseUrl"));
+      const queue = await getQueueBacklogSummary(process.env.DATABASE_URL!);
       expect(queue).toMatchObject({ dead: 0, failed: 0, status: "healthy" });
     } finally {
       await db
@@ -231,7 +231,7 @@ describe("storage admission on real PostgreSQL", () => {
     const fn = `qa_prepare_timeout_fn_${suffix}`;
     const trigger = `qa_prepare_timeout_trigger_${suffix}`;
     const fault = new Client({
-      connectionString: inject("postgresDatabaseUrl"),
+      connectionString: process.env.DATABASE_URL!,
     });
     await fault.connect();
     try {
@@ -260,7 +260,7 @@ describe("storage admission on real PostgreSQL", () => {
         .executeTakeFirstOrThrow();
       expect(
         await readFile(
-          path.join(inject("postgresStorageRoot"), file.storageKey),
+          path.join(process.env.UPLOAD_LOCATION!, file.storageKey),
           "utf8",
         ),
       ).toBe("original bytes");
@@ -460,7 +460,7 @@ describe("storage admission on real PostgreSQL", () => {
         .executeTakeFirstOrThrow();
       expect(
         await readFile(
-          path.join(inject("postgresStorageRoot"), stored.storageKey),
+          path.join(process.env.UPLOAD_LOCATION!, stored.storageKey),
           "utf8",
         ),
       ).toBe("original bytes");
@@ -498,7 +498,7 @@ describe("storage admission on real PostgreSQL", () => {
     const fixture = await createOwner();
     const release = await lockOwner(fixture.owner.id);
     const start = Date.now();
-    const tmp = path.join(inject("postgresStorageRoot"), "tmp");
+    const tmp = path.join(process.env.UPLOAD_LOCATION!, "tmp");
     const before = await readdir(tmp, { recursive: true }).catch(() => []);
     try {
       await expect(upload(fixture)).rejects.toBeInstanceOf(

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
-import { expect, inject, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { getDb, toJson } from "@staaash/db/client";
 
 const migrationPath = new URL(
@@ -75,7 +75,7 @@ it("releases only recovery records made for abandoned generated temps", async ()
   );
 
   const client = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   await client.connect();
   try {

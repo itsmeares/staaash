@@ -16,6 +16,8 @@
     "openapi": "UPDATE_OPENAPI=1 vp test run server/http/openapi.test.ts",
     "preui": "vp run -w build:deps",
     "ui": "vp dev --mode ui",
+    "preui:built": "vp run -w build:deps",
+    "ui:built": "vp build --mode ui --logLevel warn && vp preview --mode ui",
     "predemo:build": "vp run -w build:deps",
     "demo:build": "vp build --mode demo",
     "pretest:ui": "vp run -w build:deps",

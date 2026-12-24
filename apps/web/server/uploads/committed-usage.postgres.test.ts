@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
-import { expect, inject, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import { filesService } from "@/server/files/service";
@@ -227,7 +227,7 @@ it("quarantines a mismatched counter and blocks both admission and file growth",
 
 it("backfills existing bytes without changing file metadata or user dates, including old-version writes", async () => {
   const client = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   const schema = `usage_${randomUUID().replaceAll("-", "")}`;
   await client.connect();

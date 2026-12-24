@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, inject, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
 
@@ -15,8 +15,8 @@ const created: string[] = [];
 
 const reset = async () => {
   assertIsolatedPostgresTestTarget({
-    databaseUrl: inject("postgresDatabaseUrl"),
-    databaseName: inject("postgresDatabaseName"),
+    databaseUrl: process.env.DATABASE_URL!,
+    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
   });
   const userIds = created.splice(0);
   await getDb()

@@ -23,13 +23,13 @@ const assets: Assets = {
 
 /**
  * The dev preview: one sample drive per browser cookie, kept in memory. Its
- * live socket tells every open page after any change, so a second tab shows
- * it; the sample drive keeps no change log, so open files never say changed.
+ * live socket tells the drive's open pages after any change, so a second tab
+ * shows it; the sample drive keeps no change log, so open files never say
+ * changed.
  */
 export function createNodePreviewApp() {
   const sessions = new Map<string, { state: State; lastSeen: number }>();
-  const sockets = new Set<WSContext>();
-  let seq = 0;
+  const live = new WeakMap<State, { seq: number; sockets: Set<WSContext> }>();
   const { app } = createPreviewApp(async (c, next) => {
     for (const [id, session] of sessions)
       if (Date.now() - session.lastSeen > 2 * 60 * 60 * 1000)
@@ -38,7 +38,9 @@ export function createNodePreviewApp() {
     if (!id || !sessions.has(id)) {
       if (sessions.size >= 16) sessions.delete(sessions.keys().next().value!);
       id = crypto.randomUUID();
-      sessions.set(id, { state: seedState(assets), lastSeen: Date.now() });
+      const state = seedState(assets);
+      live.set(state, { seq: 0, sockets: new Set() });
+      sessions.set(id, { state, lastSeen: Date.now() });
       setCookie(c, "staaash_ui_session", id, {
         httpOnly: true,
         sameSite: "Lax",
@@ -47,14 +49,20 @@ export function createNodePreviewApp() {
     }
     const session = sessions.get(id)!;
     session.lastSeen = Date.now();
+    // Back in last, so a full map drops the drive nobody has used the longest.
+    sessions.delete(id);
+    sessions.set(id, session);
     c.set("state", session.state);
     c.set("assets", assets);
     c.set("site", new URL(c.req.url).origin);
     await next();
     if (announcesChange(c.req.method, c.req.path, c.res.ok)) {
-      seq++;
-      for (const socket of sockets)
-        socket.send(JSON.stringify({ type: "changes", data: String(seq) }));
+      const drive = live.get(session.state)!;
+      drive.seq++;
+      for (const socket of drive.sockets)
+        socket.send(
+          JSON.stringify({ type: "changes", data: String(drive.seq) }),
+        );
     }
   });
   app.get(
@@ -62,6 +70,7 @@ export function createNodePreviewApp() {
     upgradeWebSocket((c) => {
       const owner = requireUser(c.var.state).role === "owner";
       const update = owner ? updateView(c.var.state) : null;
+      const { seq, sockets } = live.get(c.var.state)!;
       return {
         onOpen(_event, ws) {
           sockets.add(ws);
@@ -75,7 +84,11 @@ export function createNodePreviewApp() {
     }),
   );
   app.get("/api/sync/changes", (c) =>
-    c.json({ changes: [], cursor: String(seq), hasMore: false }),
+    c.json({
+      changes: [],
+      cursor: String(live.get(c.var.state)!.seq),
+      hasMore: false,
+    }),
   );
   // Never listens: Vite's server hands it the page's live socket.
   const server = createAdaptorServer({

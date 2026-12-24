@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { getDb } from "@staaash/db/client";
 import { Client } from "pg";
-import { afterAll, expect, inject, it } from "vite-plus/test";
+import { afterAll, expect, it } from "vite-plus/test";
 
 import { getSharesPage } from "./page";
 
@@ -23,11 +23,11 @@ const resetPools = async () => {
 };
 
 const setDatabaseTimezone = async (timezone: string) => {
-  const admin = new Client({ connectionString: inject("postgresDatabaseUrl") });
+  const admin = new Client({ connectionString: process.env.DATABASE_URL! });
   await admin.connect();
   try {
     await admin.query(
-      `ALTER DATABASE "${inject("postgresDatabaseName")}" SET timezone = '${timezone}'`,
+      `ALTER DATABASE "${process.env.POSTGRES_TEST_DATABASE_NAME!}" SET timezone = '${timezone}'`,
     );
   } finally {
     await admin.end();

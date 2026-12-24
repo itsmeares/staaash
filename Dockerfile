@@ -15,9 +15,7 @@ COPY packages/ui/package.json ./packages/ui/
 RUN corepack install && pnpm install --frozen-lockfile
 
 # ── Build ─────────────────────────────────────────────────────────────────────
-FROM base AS build
-WORKDIR /app
-COPY --from=install /app /app
+FROM install AS build
 COPY . .
 RUN pnpm build && \
     pnpm --filter web deploy --prod --legacy /deploy/web && \
