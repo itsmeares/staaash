@@ -34,7 +34,7 @@ Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`) files open full screen 
 - Each time you open a file and edit it, Staaash keeps one [older version](/docs/trash-and-versions/#older-versions), plus one more for each half hour you keep editing, not one per save.
 - If the file changed somewhere else while you were editing, your edits go into a copy next to it, like `report (1).docx`, and you keep editing the copy.
 - OpenDocument files (`.odt`, `.ods`, `.odp`) and old Office files (`.doc`, `.xls`, `.ppt`) open read-only. **Edit as .docx**, **.xlsx** or **.pptx** makes a copy in the newer format and opens it. The original stays as it is.
-- A PDF has **Edit** in the PDF viewer, which opens it in the same editor. **Back** returns to the PDF.
+- A PDF has **Edit** in the PDF viewer, which opens it in the same editor. Click a form field to fill it in. **Back** returns to the PDF.
 - Files in Locked open read-only, and so do files over 128 MB.
 - If the editor can't open a file, you get **Open on this computer** and **Download** instead. That happens to Word files with a linked picture, and to Word files with ruby text (furigana) or tables nested very deep, which the editor would change when saving.
 

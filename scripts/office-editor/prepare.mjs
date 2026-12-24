@@ -112,6 +112,25 @@ const PATCHES = [
     to: "",
   },
   {
+    why: "Opening a PDF from bytes drops its lock, so form fields move instead of taking text.",
+    files: ["web-apps/apps/pdfeditor/main/app.js"],
+    find: ";this.api.loadDocumentData(e),this.api.asyncServerIdEndLoaded()",
+    to: ";const lock=this.api.restrictions;this.api.loadDocumentData(e),this.api.asc_setRestriction(lock),this.api.asyncServerIdEndLoaded()",
+  },
+  {
+    // Only a Word setting uses that width.
+    why: "Typing a space in a PDF loads 29 MB of Chinese and Korean fonts to measure it for those languages.",
+    files: ["sdkjs/word/sdk-all.js"],
+    find: "q=e(n.Name,n.Style);h.SetGrapheme(this.MaskSymbol",
+    to: "q=Asc.editor.isPdfEditor()?0:e(n.Name,n.Style);h.SetGrapheme(this.MaskSymbol",
+  },
+  {
+    why: "A form field drops the letters typed while a fallback font loads, for a € say. Wait only for its own font.",
+    files: ["sdkjs/word/sdk-all.js"],
+    find: /(checkFieldFont=function\(u,w\)\{)([^}]*\}[\s\S]{0,900}?)if\(!y\.length\)return!0;var A=this;this\.fontLoader\.LoadFonts\(x,function\(\)\{A\.loadedFonts=A\.loadedFonts\.concat\(y\);w&&w\(\)\}\);return!1\}/,
+    to: "$1const field=u;$2if(!y.length)return!0;const A=this,own=z[0];if(y.includes(own)){this.fontLoader.LoadFonts({[own]:!0},function(){A.loadedFonts.push(own);w&&w()});return!1}this.loadedFonts=this.loadedFonts.concat(y);this.fontLoader.LoadFonts(x,function(){field.SetNeedRecalc(!0);field.AddToRedraw()});return!0}",
+  },
+  {
     // A failed or dropped download already rejects at once.
     why: "ranuts gives the 10 MB converter a minute to load, which runs out below about 170 KB/s.",
     files: ["sdkjs/common/wasm/x2t/x2t_helper.js"],
