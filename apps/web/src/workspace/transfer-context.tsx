@@ -403,22 +403,16 @@ const ensureUploadFolders = async ({
 /** The first folder of a path, or the whole of it. */
 const topOf = (path: string) => path.split("/")[0]!;
 
-/** The dropped files whose names can't be taken, as their folder is new. */
-const filesInNewFolders = async (
+/** The dropped files that can't clash, as the name they come under is free. */
+const filesUnderFreeNames = async (
   folderId: string,
   files: FolderUploadSelection["files"],
 ) => {
-  const inFolders = files.filter(({ relativePath }) =>
-    relativePath.includes("/"),
-  );
-  const tops = new Set(
-    inFolders.map(({ relativePath }) => topOf(relativePath)),
-  );
+  const tops = new Set(files.map(({ relativePath }) => topOf(relativePath)));
   const taken = await findNameConflicts(folderId, [...tops]).catch(() => null);
   // Without an answer nothing is made, so no empty folder stays behind.
-  if (!taken) return files;
-  const old = new Set(taken.map(({ name }) => name));
-  return inFolders.filter(({ relativePath }) => !old.has(topOf(relativePath)));
+  const old = new Set(taken?.map(({ name }) => name));
+  return files.filter(({ relativePath }) => !old.has(topOf(relativePath)));
 };
 
 const groupBody = (
@@ -1215,7 +1209,9 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     ) => {
       let shortage = await findShortage(files);
       if (shortage && folderUpload) {
-        shortage = await findShortage(await filesInNewFolders(folderId, files));
+        shortage = await findShortage(
+          await filesUnderFreeNames(folderId, files),
+        );
       }
       if (shortage) {
         toast.error(shortage);
