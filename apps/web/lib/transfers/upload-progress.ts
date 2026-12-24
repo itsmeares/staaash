@@ -36,14 +36,6 @@ export class UploadRateTracker {
   }
 }
 
-export const calculateUploadProgress = (
-  acknowledgedBytes: number,
-  totalBytes: number,
-) =>
-  totalBytes > 0
-    ? Math.min(100, Math.round((acknowledgedBytes / totalBytes) * 100))
-    : 100;
-
 export const calculateLiveUploadedBytes = (
   acknowledgedBytes: number,
   inFlightChunkBytes: Iterable<number>,
@@ -57,12 +49,3 @@ export const calculateLiveUploadedBytes = (
         0,
       ),
   );
-
-/**
- * Drops finished uploads once nothing is uploading. While a batch runs they stay, so its
- * count, progress and "uploaded" toast cover every file in it.
- */
-export const settleUploads = <T extends { status: string }>(uploads: T[]) =>
-  uploads.some((upload) => upload.status === "uploading")
-    ? uploads
-    : uploads.filter((upload) => upload.status !== "done");

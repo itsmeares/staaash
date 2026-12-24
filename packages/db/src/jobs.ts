@@ -899,6 +899,20 @@ export const scheduleZipArchiveGenerate = async ({
     transaction,
   });
 
+/** What the worker last said about a zip it is packing now. */
+export const findZipArchiveProgress = async (
+  archiveId: string,
+): Promise<unknown> =>
+  (
+    await getDb()
+      .selectFrom("BackgroundJob")
+      .select("progressJson")
+      .where("kind", "=", ZIP_ARCHIVE_GENERATE_JOB_KIND)
+      .where("dedupeKey", "=", `${ZIP_ARCHIVE_GENERATE_JOB_KIND}:${archiveId}`)
+      .where("status", "=", "running")
+      .executeTakeFirst()
+  )?.progressJson ?? null;
+
 export const registerWorkerInstance = async ({
   id,
   hostname,

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, type ReadStream } from "node:fs";
 
 import { z } from "zod";
 import { createZipArchiveStream } from "@staaash/config/zip";
@@ -30,6 +30,8 @@ import {
   runWorkerStorageMutation,
   StorageMutationOwnedError,
 } from "../durable-storage-mutation.js";
+
+const PROGRESS_MS = 1_000;
 
 type ZipArchiveGeneratePayload = {
   archiveId: string;
@@ -133,21 +135,48 @@ export const handleZipArchiveGenerate = async (
       }
     };
     assertContentMatches(selection.contentKey);
-    await context?.updateProgress({
-      stage: "writing_archive",
-      archiveId,
-      fileCount: filesToZip.length,
-    });
+    const totalBytes = filesToZip.reduce(
+      (total, file) => total + file.sizeBytes,
+      0n,
+    );
+    let packedBytes = 0;
+    let source: ReadStream | undefined;
+    const reportProgress = () =>
+      context?.updateProgress({
+        stage: "writing_archive",
+        archiveId,
+        fileCount: filesToZip.length,
+        processedBytes: String(packedBytes + (source?.bytesRead ?? 0)),
+        totalBytes: String(totalBytes),
+      });
+    await reportProgress();
     const entries = selection.entries.map(({ file, archivePath }) => ({
       filePath: safeResolveStoragePath(storagePaths.filesRoot, file.storageKey),
       archivePath,
     }));
 
-    const output = await createZipArchiveStream(entries, directories);
+    const output = await createZipArchiveStream(
+      entries,
+      directories,
+      (next) => {
+        packedBytes += source?.bytesRead ?? 0;
+        source = next;
+      },
+    );
 
     // Write zip stream to temp file
     wroteTemporaryOutput = true;
-    await pipeline(output, createWriteStream(tmpPath));
+    // Only a number for the person waiting: the runner keeps the lease.
+    const progressTimer = setInterval(
+      () => void reportProgress()?.catch(() => undefined),
+      PROGRESS_MS,
+    );
+    try {
+      await pipeline(output, createWriteStream(tmpPath));
+    } finally {
+      clearInterval(progressTimer);
+    }
+    await reportProgress();
 
     assertContentMatches(
       (await readArchiveSelection(userId, fileIds, folderIds, locked))

@@ -8,6 +8,8 @@
 // HTTP/2 and 3 carry every request on one connection without that cap, so
 // uploads there send more at once.
 
+import { serverAnswers, waitForServer } from "./connection";
+
 const multiplexed = /^h[23]$/.test(
   (
     performance.getEntriesByType("navigation")[0] as
@@ -177,11 +179,54 @@ export function queuedFetch(
   init: RequestInit | undefined,
   opts: FetchRetryOptions = {},
 ): Promise<Response> {
+  const run = () => fetchWithRetry(input, init, opts);
   return withTransferSlot(
     lane,
-    () => fetchWithRetry(input, init, opts),
+    lane === "upload" ? () => throughLostConnections(run, opts.signal) : run,
     opts.signal,
   );
+}
+
+// What a proxy answers while the server behind it is away.
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
+
+/**
+ * Sends again once the server is back, however long that takes. A request the
+ * server refuses while it is up still fails, after one more try.
+ */
+// Lost, refused and cancelled requests each end differently.
+// fallow-ignore-next-line complexity
+async function throughLostConnections<T extends { status: number }>(
+  run: () => Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  for (let again = false; ; again = true) {
+    try {
+      const result = await run();
+      if (!GATEWAY_STATUSES.has(result.status) || (await serverAnswers())) {
+        return result;
+      }
+    } catch (error) {
+      if (signal?.aborted || !(error instanceof TypeError)) throw error;
+      if (await serverAnswers()) {
+        if (again) throw error;
+        continue;
+      }
+    }
+    await untilAborted(waitForServer(), signal);
+  }
+}
+
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined) {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => {
+      signal.removeEventListener("abort", onAbort);
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -189,10 +234,16 @@ export function queuedFetch(
 // participating in the upload concurrency budget.
 // ---------------------------------------------------------------------------
 
-export type XhrUploadOptions = {
+let wireBytes = 0;
+
+/** Bytes every upload together has put on the wire; only ever grows. */
+export const uploadedWireBytes = () => wireBytes;
+
+type XhrUploadOptions = {
   url: string;
   method?: string;
-  body: XMLHttpRequestBodyInit | Document;
+  /** A function is called when the request's turn comes, and on each retry. */
+  body: XMLHttpRequestBodyInit | (() => XMLHttpRequestBodyInit);
   signal?: AbortSignal;
   onProgress?: (loaded: number, total: number) => void;
   headers?: Record<string, string>;
@@ -210,7 +261,8 @@ export function queuedXhrUpload(
 ): Promise<XhrUploadResult> {
   return withTransferSlot(
     "upload",
-    () => runXhrUploadWithRetry(opts),
+    () =>
+      throughLostConnections(() => runXhrUploadWithRetry(opts), opts.signal),
     opts.signal,
   );
 }
@@ -241,7 +293,8 @@ function shouldRetryXhrStatus(
   attempt: number,
   retries: number,
 ) {
-  return status >= 500 && status < 600 && attempt < retries;
+  // 507 is a full disk: sending the same bytes again cannot help.
+  return status >= 500 && status < 507 && attempt < retries;
 }
 
 function shouldRetryXhrError(
@@ -263,10 +316,11 @@ function runXhrUpload(opts: XhrUploadOptions): Promise<XhrUploadResult> {
     const onAbort = () => xhr.abort();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
 
+    let counted = 0;
     xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && opts.onProgress) {
-        opts.onProgress(ev.loaded, ev.total);
-      }
+      wireBytes += ev.loaded - counted;
+      counted = ev.loaded;
+      if (ev.lengthComputable) opts.onProgress?.(ev.loaded, ev.total);
     };
     xhr.onload = () => {
       opts.signal?.removeEventListener("abort", onAbort);
@@ -288,7 +342,7 @@ function runXhrUpload(opts: XhrUploadOptions): Promise<XhrUploadResult> {
         xhr.setRequestHeader(k, v);
       }
     }
-    xhr.send(opts.body);
+    xhr.send(typeof opts.body === "function" ? opts.body() : opts.body);
   });
 }
 

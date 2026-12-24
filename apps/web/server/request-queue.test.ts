@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { isConnectionDown } from "@/lib/transfers/connection";
 import { queuedXhrUpload } from "@/lib/transfers/request-queue";
 
 class MockXMLHttpRequest {
@@ -60,6 +61,8 @@ afterEach(() => {
   MockXMLHttpRequest.responses = [];
   globalThis.XMLHttpRequest = originalXMLHttpRequest;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("queuedXhrUpload", () => {
@@ -106,5 +109,47 @@ describe("queuedXhrUpload", () => {
 
     expect(MockXMLHttpRequest.instances).toHaveLength(2);
     expect(result.status).toBe(200);
+  });
+
+  it("waits for a lost connection and builds the body again", async () => {
+    vi.useFakeTimers();
+    globalThis.XMLHttpRequest =
+      MockXMLHttpRequest as unknown as typeof XMLHttpRequest;
+    MockXMLHttpRequest.responses = [
+      { status: 502, responseText: "" },
+      { status: 201, responseText: "{}" },
+    ];
+    vi.stubGlobal("window", new EventTarget());
+    let up = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: up ? 200 : 502 })),
+    );
+    const body = vi.fn(() => new ArrayBuffer(10));
+
+    const sending = queuedXhrUpload({ url: "/api/files/files", body });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(isConnectionDown()).toBe(true);
+    expect(body).toHaveBeenCalledTimes(1);
+
+    up = true;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await sending).status).toBe(201);
+    expect(isConnectionDown()).toBe(false);
+    expect(body).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not send again when the server says its disk is full", async () => {
+    globalThis.XMLHttpRequest =
+      MockXMLHttpRequest as unknown as typeof XMLHttpRequest;
+    MockXMLHttpRequest.responses = [{ status: 507, responseText: "{}" }];
+    const result = await queuedXhrUpload({
+      url: "/api/files/files",
+      body: new ArrayBuffer(10),
+      retries: 3,
+      backoffMs: 0,
+    });
+    expect(result.status).toBe(507);
+    expect(MockXMLHttpRequest.instances).toHaveLength(1);
   });
 });

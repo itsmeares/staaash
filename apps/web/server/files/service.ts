@@ -5192,18 +5192,21 @@ export const createFilesService = ({
         storageRevision: number;
         lostContent: { sizeBytes: number; checksum: string | null } | null;
       }> = [];
-      for (const name of new Set(names)) {
-        let normalized: string;
+      const normalizedByName = new Map<string, string>();
+      for (const name of names) {
         try {
-          normalized = normalizeFileName(name);
+          normalizedByName.set(name, normalizeFileName(name));
         } catch {
-          continue;
+          // The upload itself says what is wrong with the name.
         }
-        const conflict = await activeRepo.findActiveNameConflict({
-          ownerUserId: folder.ownerUserId,
-          parentId: folder.id,
-          name: normalized,
-        });
+      }
+      const conflicts = await activeRepo.findActiveNameConflicts({
+        ownerUserId: folder.ownerUserId,
+        parentId: folder.id,
+        names: [...new Set(normalizedByName.values())],
+      });
+      for (const [name, normalized] of normalizedByName) {
+        const conflict = conflicts.get(normalized);
         if (conflict) {
           taken.push({
             name,

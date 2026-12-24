@@ -79,7 +79,7 @@ for (const theme of ["dark", "light"] as const) {
           buffer: Buffer.alloc(48 * 1024 * 1024),
         });
       await page.waitForTimeout(5000);
-      await page.getByRole("button", { name: /^Transfers/ }).click();
+      await page.getByRole("button", { name: "Show files" }).click();
       await page.waitForTimeout(800);
       await shoot("upload");
     });

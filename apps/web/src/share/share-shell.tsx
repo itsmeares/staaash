@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ShortDate } from "@/components/time-provider";
 import { appPath } from "@/lib/app-path";
 import { entryQuery } from "@/src/queries";
-import { Transfers } from "@/src/workspace/transfers";
+import { TransferCard } from "@/src/workspace/transfer-card";
 import { DriveGlyph } from "@staaash/ui/drive-glyph";
 import { cn } from "@staaash/ui/utils";
 
@@ -54,7 +54,7 @@ export function PanelShell({
   note,
   actions,
   expiresAt,
-  status,
+  transfers = <TransferCard />,
   variant = "folder",
   children,
 }: {
@@ -64,8 +64,8 @@ export function PanelShell({
   note?: ReactNode;
   actions: ReactNode;
   expiresAt: Date | string;
-  /** What is being sent, at the end of the bar. */
-  status?: ReactNode;
+  /** What is being sent; without it, only what the desktop app saves. */
+  transfers?: ReactNode;
   variant?: "folder" | "file";
   children: ReactNode;
 }) {
@@ -91,10 +91,6 @@ export function PanelShell({
         <span className="ms-auto shrink-0 text-label text-muted-foreground">
           Open until <ShortDate value={expiresAt} />
         </span>
-        {typeof window !== "undefined" && window.staaashDownloads ? (
-          <Transfers />
-        ) : null}
-        {status}
       </header>
       <main
         className={cn(
@@ -117,6 +113,7 @@ export function PanelShell({
         </div>
         {children}
       </main>
+      {transfers}
     </div>
   );
 }

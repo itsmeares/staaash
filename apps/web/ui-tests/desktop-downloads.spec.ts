@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type {
   BrowserDownload,
   DesktopDownloads,
@@ -13,6 +13,9 @@ const active: BrowserDownload = {
   state: "downloading",
   canResume: false,
 };
+
+const transfers = (page: Page) =>
+  page.getByRole("region", { name: "Transfers" });
 
 test("starts a ready archive once when the current folder changes", async ({
   page,
@@ -53,10 +56,7 @@ test("starts a ready archive once when the current folder changes", async ({
     })
     .dblclick();
   await expect(page).toHaveURL(/\/files\/f\/owner-documents$/);
-  await expect(page.getByRole("button", { name: /^Transfers/ })).toHaveCount(
-    0,
-    { timeout: 10000 },
-  );
+  await expect(transfers(page)).toHaveCount(0, { timeout: 10000 });
   expect(downloads).toBe(1);
 });
 
@@ -107,9 +107,7 @@ for (const route of ["/files", "/s/owner-photo"])
       await page.waitForFunction(
         () => document.documentElement.dataset.downloadsReady === "true",
       );
-      await expect(
-        page.getByRole("button", { name: /^Transfers/ }),
-      ).toHaveCount(0);
+      await expect(transfers(page)).toHaveCount(0);
       await page.evaluate(
         (download) =>
           window.dispatchEvent(
@@ -118,16 +116,14 @@ for (const route of ["/files", "/s/owner-photo"])
         active,
       );
       await expect(
-        page.getByText("96.0 MB of 240 MB", { exact: true }),
+        transfers(page).getByText("96.0 MB of 240 MB", { exact: true }),
       ).toBeVisible();
+      await expect(page).toHaveTitle("40% · Autumn trip.zip");
+      await expect(page.getByRole("button", { name: "Close" })).toHaveCount(0);
+      await page.getByRole("button", { name: "Show files" }).click();
       await expect(
         page.getByRole("progressbar", { name: "Autumn trip.zip download" }),
       ).toHaveAttribute("aria-valuenow", "40");
-      await page.getByRole("button", { name: "Close transfers" }).click();
-      await page.getByRole("button", { name: /^Transfers 40%/ }).click();
-      await expect(
-        page.getByText("96.0 MB of 240 MB", { exact: true }),
-      ).toBeVisible();
       const completed = {
         ...active,
         id: "completed",
@@ -149,36 +145,26 @@ for (const route of ["/files", "/s/owner-photo"])
         "data-revealed",
         "completed",
       );
-      await page.getByRole("button", { name: "Clear", exact: true }).click();
-      await expect(
-        page.getByRole("button", { name: "Open folder", exact: true }),
-      ).toHaveCount(0);
-      await expect(
-        page.getByRole("button", { name: "Cancel Autumn trip.zip" }),
-      ).toBeVisible();
       await page
         .getByRole("button", { name: "Cancel Autumn trip.zip" })
         .click();
       await expect(
-        page.getByText("Cancelled", { exact: true }).first(),
+        transfers(page).getByText("Cancelled", { exact: true }).first(),
       ).toBeVisible();
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(transfers(page)).toHaveCount(0);
     });
 
 test("does not add desktop controls to the ordinary web drive", async ({
   page,
 }) => {
   await page.goto("/files");
-  await expect(
-    page.getByRole("button", { name: "Close transfers" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Open folder", exact: true }),
-  ).toHaveCount(0);
+  await expect(transfers(page)).toHaveCount(0);
   const hold = () => {
     let release!: () => void;
     const promise = new Promise<void>((resolve) => {
@@ -206,19 +192,27 @@ test("does not add desktop controls to the ordinary web drive", async ({
     });
   };
   await choose("First upload.txt");
-  await page.getByRole("button", { name: /^Transfers/ }).click();
-  await expect(page.locator('[data-slot="popover-popup"]')).toBeVisible();
+  await transfers(page).getByRole("button", { name: "Show files" }).click();
+  await expect(
+    page.getByRole("button", { name: "Cancel all", exact: true }),
+  ).toBeVisible();
   upload.release();
   await expect(
     page.getByRole("button", { name: "Actions for First upload.txt" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Transfers/ })).toHaveCount(
+  await expect(transfers(page).getByText("1 file uploaded")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open folder" })).toHaveCount(
     0,
-    { timeout: 10000 },
   );
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(transfers(page)).toHaveCount(0);
   upload = hold();
   await choose("Second upload.txt");
-  await expect(page.getByRole("button", { name: /^Transfers/ })).toBeVisible();
-  await expect(page.locator('[data-slot="popover-popup"]')).toHaveCount(0);
+  // The next upload starts folded, and leaves by itself once it is done.
+  await expect(
+    transfers(page).getByRole("button", { name: "Show files" }),
+  ).toBeVisible();
   upload.release();
+  await expect(transfers(page).getByText("1 file uploaded")).toBeVisible();
+  await expect(transfers(page)).toHaveCount(0, { timeout: 12000 });
 });

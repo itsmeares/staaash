@@ -99,6 +99,7 @@ import {
   pinnedFavorites,
   toFavoriteClientItem,
 } from "@/src/workspace/favorites/favorites-helpers";
+import { uploadDiskMarginBytes } from "@/server/uploads/disk-margin";
 import { folderBatchItems } from "@/src/workspace/files/folder-batch";
 import {
   toActivityClientItem,
@@ -232,6 +233,10 @@ const userViews = user
           limitBytes: user.storageLimitBytes,
           diskUsedBytes: diskInfo?.usedBytes ?? null,
           diskCapacityBytes: diskInfo?.capacityBytes ?? null,
+          // Uploads can't use the last part of the disk.
+          diskMarginBytes: diskInfo
+            ? uploadDiskMarginBytes(diskInfo.capacityBytes)
+            : null,
         },
         updateState,
         nodeVersion: process.version,

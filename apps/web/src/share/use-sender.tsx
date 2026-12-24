@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ShareSenderName } from "@staaash/db/client";
 
 import { randomClientId } from "@/lib/client-id";
@@ -15,6 +9,12 @@ import {
   getUploadDirectoryPath,
   type FolderUploadSelection,
 } from "@/lib/transfers/folder-upload";
+import {
+  createTransferStore,
+  isUnderWay,
+  useTransfers,
+  type TransferFile,
+} from "@/lib/transfers/transfer-list";
 import {
   Field,
   FieldDescription,
@@ -27,15 +27,9 @@ import { cn } from "@staaash/ui/utils";
 import { prepareLinkUpload, sendLinkFile } from "./link-upload";
 
 /** One file a visitor sends. */
-export type SentFile = {
-  key: string;
-  name: string;
-  file: File;
+export type SentFile = TransferFile & {
   /** The shared folder that was open when it was added. */
   into: string | undefined;
-  status: "waiting" | "sending" | "sent" | "failed";
-  sentBytes: number;
-  error?: string;
 };
 
 type Job = { key: string; file: File; folderId: string };
@@ -48,31 +42,18 @@ const errorText = (error: unknown) =>
 
 /** What one link's visitor sends. */
 class LinkUploads {
-  rows: SentFile[] = [];
+  readonly list = createTransferStore<SentFile>();
   senderName = "";
   private waiting: Job[] = [];
   private running = new Map<string, AbortController>();
   private retryable = new Map<string, Job>();
-  // Rows stopped while their folders were still being prepared.
+  // Files stopped while their folders were still being prepared.
   private stopped = new Set<string>();
-  private listeners = new Set<() => void>();
 
   constructor(private token: string) {}
 
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => void this.listeners.delete(listener);
-  };
-
-  private setRows(rows: SentFile[]) {
-    this.rows = rows;
-    for (const listener of this.listeners) listener();
-  }
-
-  private update(key: string, patch: Partial<SentFile>) {
-    this.setRows(
-      this.rows.map((row) => (row.key === key ? { ...row, ...patch } : row)),
-    );
+  private update(key: string, change: Partial<SentFile>) {
+    this.list.patch([key], () => change);
   }
 
   private pump() {
@@ -80,7 +61,7 @@ class LinkUploads {
       const { key, file, folderId } = this.waiting.shift()!;
       const controller = new AbortController();
       this.running.set(key, controller);
-      this.update(key, { status: "sending", sentBytes: 0, error: undefined });
+      this.update(key, { status: "sending" });
       sendLinkFile({
         token: this.token,
         folderId,
@@ -102,13 +83,21 @@ class LinkUploads {
     }
   }
 
-  add(rows: SentFile[]) {
-    this.setRows([...this.rows, ...rows]);
+  add(files: SentFile[]) {
+    // A batch that just finished does not count toward this one.
+    this.list.set((current) => [
+      ...(current.some(isUnderWay)
+        ? current
+        : current.filter((file) => file.status !== "sent")),
+      ...files,
+    ]);
   }
 
   fail(keys: string[], error: unknown) {
-    for (const key of keys)
-      this.update(key, { status: "failed", error: errorText(error) });
+    this.list.patch(keys, () => ({
+      status: "failed",
+      error: errorText(error),
+    }));
   }
 
   start(jobs: Job[]) {
@@ -118,29 +107,31 @@ class LinkUploads {
     this.pump();
   }
 
-  canRetry(key: string) {
-    return this.retryable.has(key);
-  }
+  canRetry = ({ key }: { key: string }) => this.retryable.has(key);
 
-  retry(key: string) {
-    const job = this.retryable.get(key);
-    if (!job) return;
-    this.update(key, { status: "waiting", sentBytes: 0, error: undefined });
-    this.waiting.push(job);
+  retry = (keys: string[]) => {
+    const jobs = keys.flatMap((key) => this.retryable.get(key) ?? []);
+    this.list.patch(
+      jobs.map(({ key }) => key),
+      () => ({ status: "waiting", sentBytes: 0, error: undefined }),
+    );
+    this.waiting.push(...jobs);
     this.pump();
-  }
+  };
 
-  /** Stops a file on its way, or takes a failed one off the list. */
-  stop(key: string) {
-    this.stopped.add(key);
-    this.running.get(key)?.abort();
-    this.waiting = this.waiting.filter((job) => job.key !== key);
-    this.retryable.delete(key);
-    this.setRows(this.rows.filter((row) => row.key !== key));
-  }
+  /** Stops files on their way, or takes failed ones off the list. */
+  stop = (keys: string[]) => {
+    const leaving = new Set(keys);
+    this.waiting = this.waiting.filter(({ key }) => !leaving.has(key));
+    for (const key of keys) {
+      this.stopped.add(key);
+      this.running.get(key)?.abort();
+      this.retryable.delete(key);
+    }
+    this.list.set((current) => current.filter(({ key }) => !leaving.has(key)));
+  };
 
-  clearSent = () =>
-    this.setRows(this.rows.filter((row) => row.status !== "sent"));
+  clear = () => this.list.set((current) => current.filter(isUnderWay));
 }
 
 // Outside React, so sending goes on while the visitor opens a subfolder.
@@ -225,21 +216,10 @@ export function useSender({
   enabled?: boolean;
 }) {
   const uploads = uploadsOf(token);
-  const getRows = () => uploads.rows;
-  const rows = useSyncExternalStore(uploads.subscribe, getRows, getRows);
+  const files = useTransfers(uploads.list, (all) => all);
   const [senderName, setSenderName] = useState(uploads.senderName);
   const [nameMissing, setNameMissing] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
-
-  const busy = rows.some(
-    (row) => row.status === "waiting" || row.status === "sending",
-  );
-  useEffect(() => {
-    if (!busy) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [busy]);
 
   const send = async (selection: FolderUploadSelection) => {
     if (selection.files.length === 0) return;
@@ -329,7 +309,7 @@ export function useSender({
       </Field>
     );
 
-  return { uploads, rows, dragging, send, nameField };
+  return { uploads, files, dragging, send, nameField };
 }
 
 export type Sender = ReturnType<typeof useSender>;

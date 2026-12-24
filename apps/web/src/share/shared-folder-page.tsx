@@ -27,7 +27,7 @@ import { Button } from "@staaash/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@staaash/ui/components/empty";
 
 import { AddFilesButton, DropArea, DropCurtain, LinkNote } from "./add-files";
-import { SendingButton, sendingCells } from "./sending";
+import { SendingCard, sendingCells } from "./sending";
 import { PanelShell } from "./share-shell";
 import { useSender, type Sender, type SentFile } from "./use-sender";
 
@@ -311,7 +311,7 @@ export function SharedFolderPage({
     folderId: currentFolder.id,
     enabled: upload !== null,
   });
-  useSentFilesShown(token, sender.rows);
+  useSentFilesShown(token, sender.files);
 
   const viewable = files.filter((file) => file.viewerKind !== null);
   const viewer = useFileViewer({
@@ -337,7 +337,7 @@ export function SharedFolderPage({
   });
   const sending = sendingCells({
     uploads: sender.uploads,
-    rows: sender.rows,
+    files: sender.files,
     folderId: currentFolder.id,
     listedNames: new Set(items.map((item) => item.name)),
     view,
@@ -369,7 +369,13 @@ export function SharedFolderPage({
         formatBytes(folderSizeBytes),
       ].join(", ")}
       note={<LinkNote>{upload?.note ?? null}</LinkNote>}
-      status={<SendingButton rows={sender.rows} uploads={sender.uploads} />}
+      transfers={
+        <SendingCard
+          destination={currentFolder.name}
+          files={sender.files}
+          uploads={sender.uploads}
+        />
+      }
       title={currentFolder.name}
     >
       <div className="max-w-sm empty:hidden">{sender.nameField}</div>

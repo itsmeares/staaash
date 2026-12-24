@@ -379,6 +379,7 @@ export function shellView(
       limitBytes: user.storageLimitBytes,
       diskUsedBytes: sampleDisk.usedBytes,
       diskCapacityBytes: sampleDisk.capacityBytes,
+      diskMarginBytes: null,
     },
     updateState: user.role === "owner" ? updates : null,
     nodeVersion: globalThis.process?.version ?? "In your browser",

@@ -197,6 +197,10 @@ const updateFolderRow = async (
   return readFolder(db, id);
 };
 
+type NameConflict =
+  | { kind: "folder"; item: FolderSummary }
+  | { kind: "file"; item: StoredFile };
+
 export type FilesRepository = {
   findActiveNameConflict(input: {
     ownerUserId: string;
@@ -204,11 +208,15 @@ export type FilesRepository = {
     name: string;
     excludeFolderId?: string;
     excludeFileId?: string;
-  }): Promise<
-    | { kind: "folder"; item: FolderSummary }
-    | { kind: "file"; item: StoredFile }
-    | null
-  >;
+  }): Promise<NameConflict | null>;
+  /** What holds each of these names in the folder, by the name asked for. */
+  findActiveNameConflicts(input: {
+    ownerUserId: string;
+    parentId: string;
+    names: string[];
+    excludeFolderId?: string;
+    excludeFileId?: string;
+  }): Promise<Map<string, NameConflict>>;
   ensureFilesRoot(ownerUserId: string): Promise<FolderSummary>;
   findFilesRoot(ownerUserId: string): Promise<FolderSummary | null>;
   findLockedRoot(ownerUserId: string): Promise<FolderSummary | null>;
@@ -302,37 +310,61 @@ export const createFilesRepository = (
   };
 
   return {
-    async findActiveNameConflict({
+    async findActiveNameConflict({ name, ...input }) {
+      const found = await this.findActiveNameConflicts({
+        ...input,
+        names: [name],
+      });
+      return found.get(name) ?? null;
+    },
+    async findActiveNameConflicts({
       ownerUserId,
       parentId,
-      name,
+      names,
       excludeFolderId,
       excludeFileId,
     }) {
       const ignoresCase = await namesIgnoreCase();
+      const asked = sql<{ name: string }>`unnest(${names}::text[])`.as<"asked">(
+        sql`asked(name)`,
+      );
       const isNamed = (column: "Folder.name" | "File.originalName") =>
         ignoresCase
-          ? sql<boolean>`lower(upper(${sql.ref(column)})) = lower(upper(${name}))`
-          : sql<boolean>`${sql.ref(column)} = ${name}`;
+          ? sql<boolean>`lower(upper(${sql.ref(column)})) = lower(upper(asked.name))`
+          : sql<boolean>`${sql.ref(column)} = asked.name`;
       let folders = selectFolders(getDb())
+        .innerJoin(asked, (join) => join.on(isNamed("Folder.name")))
+        .select("asked.name as askedName")
         .where("Folder.ownerUserId", "=", ownerUserId)
         .where("Folder.parentId", "=", parentId)
-        .where(isNamed("Folder.name"))
         .where("Folder.deletedAt", "is", null);
       if (excludeFolderId)
         folders = folders.where("Folder.id", "!=", excludeFolderId);
       let files = selectFiles(getDb())
+        .innerJoin(asked, (join) => join.on(isNamed("File.originalName")))
+        .select("asked.name as askedName")
         .where("File.ownerUserId", "=", ownerUserId)
         .where("File.folderId", "=", parentId)
-        .where(isNamed("File.originalName"))
         .where("File.deletedAt", "is", null);
       if (excludeFileId) files = files.where("File.id", "!=", excludeFileId);
-      const [folder, file] = await Promise.all([
-        folders.orderBy("Folder.createdAt").limit(1).executeTakeFirst(),
-        files.orderBy("File.createdAt").limit(1).executeTakeFirst(),
+      const [folderRows, fileRows] = await Promise.all([
+        folders.orderBy("Folder.createdAt").execute(),
+        files.orderBy("File.createdAt").execute(),
       ]);
-      if (folder) return { kind: "folder", item: toFolderSummary(folder) };
-      return file ? { kind: "file", item: toStoredFile(file) } : null;
+      // A folder comes before a file, and the oldest of each before the rest.
+      const found = new Map<string, NameConflict>();
+      for (const { askedName, ...folder } of folderRows) {
+        if (!found.has(askedName))
+          found.set(askedName, {
+            kind: "folder",
+            item: toFolderSummary(folder),
+          });
+      }
+      for (const { askedName, ...file } of fileRows) {
+        if (!found.has(askedName))
+          found.set(askedName, { kind: "file", item: toStoredFile(file) });
+      }
+      return found;
     },
     async findLockedRoot(ownerUserId) {
       const folder = await selectFolders(getDb())

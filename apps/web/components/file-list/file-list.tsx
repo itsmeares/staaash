@@ -849,7 +849,7 @@ export function FileList<T extends FileListItem>({
         className="relative min-h-40 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring/60"
         role={hasRows ? "grid" : "region"}
       >
-        {view === "list" && head && !isEmpty && columns.length > 0 ? (
+        {view === "list" && head && hasRows && columns.length > 0 ? (
           <div
             className={cn(
               gridCols,
@@ -929,7 +929,10 @@ export function FileList<T extends FileListItem>({
           />
         ) : null}
       </div>
-      {loading ? <ListLoadingRow {...loading} /> : null}
+      {loading ? (
+        // Files on their way in already fill an empty folder.
+        <ListLoadingRow {...loading} total={loading.total || leading.length} />
+      ) : null}
       {itemMenu.menu}
       <SharedMoreMenu actionsFor={actionsFor} ref={moreMenu} />
       <WorkspaceActionSheet

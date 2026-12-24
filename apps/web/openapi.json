@@ -6463,6 +6463,20 @@
                         "null"
                       ]
                     },
+                    "processedBytes": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Bytes of the files packed so far, while the zip is being made."
+                    },
+                    "totalBytes": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Bytes of all files that go into the zip."
+                    },
                     "error": {
                       "type": [
                         "string",
@@ -6474,6 +6488,8 @@
                     "status",
                     "fileCount",
                     "sizeBytes",
+                    "processedBytes",
+                    "totalBytes",
                     "error"
                   ]
                 }

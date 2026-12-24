@@ -168,7 +168,9 @@ test.describe("clipboard uploads", () => {
       page.getByRole("button", { name: "Actions for Pasted.txt", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("dialog").filter({ hasText: "1 file uploaded" }),
+      page
+        .getByRole("region", { name: "Transfers" })
+        .getByText("1 file uploaded"),
     ).toBeVisible();
     expect(
       await pasteFiles(page, [

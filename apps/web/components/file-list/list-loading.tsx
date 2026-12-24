@@ -12,6 +12,7 @@ export type ListLoading = {
 };
 
 export function ListLoadingRow({
+  total,
   hasMore,
   loading,
   error,
@@ -32,7 +33,8 @@ export function ListLoadingRow({
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, [hasMore, loading, error, loadMore]);
-  if (!hasMore && !loading && !error) return null;
+  // A complete list that looks for changes is not loading more.
+  if (!hasMore && !error && !(loading && total === 0)) return null;
   return (
     <div
       ref={ref}

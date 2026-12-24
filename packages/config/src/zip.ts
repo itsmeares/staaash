@@ -61,6 +61,8 @@ const relativeEntry = (archivePath: string) =>
 export const createZipArchiveStream = async (
   files: { filePath: string; archivePath: string }[],
   directories: string[] = [],
+  /** Hears about each file as its bytes start to go into the zip. */
+  onSource?: (source: ReadStream) => void,
 ) => {
   const entries: ((typeof files)[number] & {
     options: Pick<yazl.ReadStreamOptions, "size" | "mtime" | "mode">;
@@ -105,6 +107,7 @@ export const createZipArchiveStream = async (
             return callback(new Error("Archive stream closed."), output);
           source = createReadStream(entry.filePath);
           source.on("error", (error) => output.destroy(error));
+          onSource?.(source);
           callback(null, source);
         },
       );
