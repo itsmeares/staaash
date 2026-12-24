@@ -325,8 +325,7 @@ launch() {
   write_run_info
 
   # Docker's shared builder keeps the steps that did not change since the last demo.
-  docker buildx build \
-    --builder default \
+  docker build \
     --load \
     --tag "$STAAASH_VERIFY_IMAGE" \
     "$REPO_ROOT" >"$EVIDENCE_DIR/build.log" 2>&1
