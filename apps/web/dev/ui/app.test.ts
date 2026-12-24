@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { WebSocket } from "ws";
 import type { InferResponseType } from "hono/client";
 import type { api } from "../../lib/api";
 import { createNodePreviewApp } from "./node";
@@ -981,6 +984,47 @@ describe("database-free sample drive", () => {
           (f) => f.id === "owner-coast",
         )?.name,
       ).toBe("Still here.jpg");
+    }
+  });
+  it("connects an open page to its new drive after the old one was dropped", async () => {
+    const preview = createNodePreviewApp();
+    await once(preview.server.listen(0, "127.0.0.1"), "listening");
+    const { port } = preview.server.address() as AddressInfo;
+    const first = await fetch(`http://127.0.0.1:${port}/api/views/files`);
+    const headers = { cookie: first.headers.get("set-cookie")!.split(";")[0]! };
+    const connect = () =>
+      new WebSocket(`ws://127.0.0.1:${port}/api/live`, { headers });
+    const page = connect();
+    try {
+      await once(page, "message");
+      for (let i = 0; i < 16; i++)
+        await browser(preview).read("/api/views/files");
+      await once(page, "close");
+
+      const again = connect();
+      await once(again, "message");
+      const told = once(again, "message");
+      const renamed = await fetch(
+        `http://127.0.0.1:${port}/api/files/files/owner-coast/rename`,
+        {
+          method: "POST",
+          headers: {
+            ...headers,
+            "content-type": "application/json",
+            origin: `http://127.0.0.1:${port}`,
+          },
+          body: JSON.stringify({ name: "New.jpg" }),
+        },
+      );
+      expect(renamed.status).toBe(200);
+      expect(JSON.parse(String((await told)[0]))).toEqual({
+        type: "changes",
+        data: "1",
+      });
+      again.terminate();
+    } finally {
+      page.terminate();
+      preview.server.close();
     }
   });
   it("creates and moves folders and rejects cycles and duplicate names", async () => {

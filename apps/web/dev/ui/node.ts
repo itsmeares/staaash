@@ -30,14 +30,20 @@ const assets: Assets = {
 export function createNodePreviewApp() {
   const sessions = new Map<string, { state: State; lastSeen: number }>();
   const live = new WeakMap<State, { seq: number; sockets: Set<WSContext> }>();
+  // Its open pages connect again, to the drive their next request gets.
+  const drop = (id: string) => {
+    for (const socket of live.get(sessions.get(id)!.state)!.sockets)
+      socket.close();
+    sessions.delete(id);
+  };
   const { app } = createPreviewApp(async (c, next) => {
     for (const [id, session] of sessions)
-      if (Date.now() - session.lastSeen > 2 * 60 * 60 * 1000)
-        sessions.delete(id);
+      if (Date.now() - session.lastSeen > 2 * 60 * 60 * 1000) drop(id);
     let id = getCookie(c, "staaash_ui_session");
     if (!id || !sessions.has(id)) {
-      if (sessions.size >= 16) sessions.delete(sessions.keys().next().value!);
-      id = crypto.randomUUID();
+      if (sessions.size >= 16) drop(sessions.keys().next().value!);
+      // A known browser keeps its id, so all its pages meet in one new drive.
+      id ||= crypto.randomUUID();
       const state = seedState(assets);
       live.set(state, { seq: 0, sockets: new Set() });
       sessions.set(id, { state, lastSeen: Date.now() });
