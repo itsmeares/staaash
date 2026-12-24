@@ -18,7 +18,7 @@ You can get back a file you deleted, and the old content of a file you changed. 
 ![The Versions list in a file's details](./images/versions-light.png)
 ![The Versions list in a file's details](./images/versions-dark.png)
 
-When you upload a file whose name is already taken, Staaash asks whether to **Replace** it or **Keep both**. Keep both saves the upload with a number added, like `notes (1).txt`. When several names clash, you can also **Skip** a file, or turn on the switch to give the same answer for the rest.
+When you upload a file whose name is already taken, Staaash asks whether to **Replace** it or **Keep both**. Keep both saves the upload with a number added, like `notes (1).txt`. When several names clash, you can also **Skip** a file, or turn on the switch to give the same answer for the rest. A folder asks once for all its files with a taken name. <mark>Coming in v2.3.0</mark>
 
 When you replace or edit a file, or the desktop app, a script or an AI app does, Staaash keeps the old content as an older version. Uploading the exact same content again makes no new version. Open a file's details with the **i** button or the **i** key, and look under **Versions**.
 

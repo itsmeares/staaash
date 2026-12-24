@@ -12,6 +12,7 @@ import {
 } from "@staaash/ui/components/dialog";
 import { Label } from "@staaash/ui/components/label";
 import { Switch } from "@staaash/ui/components/switch";
+import { countFiles } from "@/lib/transfers/transfer-list";
 
 export type UploadConflictChoice = "replace" | "keep" | "skip";
 
@@ -24,6 +25,8 @@ type Question = {
   contentMissing: boolean;
   /** Clashes still to ask about after this one. */
   remaining: number;
+  /** One answer for a dropped folder: its files with a taken name, and the rest. */
+  dropped?: { taken: number; free: number };
 };
 
 type Answer = { choice: UploadConflictChoice; forAll: boolean };
@@ -42,6 +45,25 @@ export function askUploadConflict(question: Question): Promise<Answer> {
     show({ ...question, resolve });
   });
 }
+
+const whatIsTaken = ({ name, dropped }: Question) =>
+  dropped && dropped.taken > 1
+    ? `${countFiles(dropped.taken)} already exist`
+    : `${name} already exists`;
+
+const whatHappens = ({ takenByFolder, contentMissing, dropped }: Question) => {
+  if (takenByFolder) {
+    return "A folder has this name. Keep both saves the upload with a number added.";
+  }
+  if (contentMissing) {
+    return "The content of that file is missing from storage. Replace puts your upload in its place, and links to it open your upload.";
+  }
+  const replaces =
+    "Replace keeps the current content as an older version, so nothing is lost.";
+  return dropped?.free
+    ? `${replaces} Skip uploads only the other ${dropped.free === 1 ? "file" : countFiles(dropped.free)}.`
+    : replaces;
+};
 
 /** Mounted once in the app shell; renders whatever askUploadConflict asks. */
 export function UploadConflictHost() {
@@ -73,15 +95,9 @@ export function UploadConflictHost() {
         <DialogPopup className="sm:max-w-110" showCloseButton={false}>
           <DialogHeader>
             <DialogTitle className="break-all">
-              {request.name} already exists in {request.folderName}
+              {whatIsTaken(request)} in {request.folderName}
             </DialogTitle>
-            <DialogDescription>
-              {request.takenByFolder
-                ? "A folder has this name. Keep both saves the upload with a number added."
-                : request.contentMissing
-                  ? "The content of that file is missing from storage. Replace puts your upload in its place, and links to it open your upload."
-                  : "Replace keeps the current content as an older version, so nothing is lost."}
-            </DialogDescription>
+            <DialogDescription>{whatHappens(request)}</DialogDescription>
           </DialogHeader>
           {many ? (
             <DialogPanel scrollFade={false}>
@@ -94,7 +110,7 @@ export function UploadConflictHost() {
             </DialogPanel>
           ) : null}
           <ConflictButtons
-            many={many}
+            skips={many || request.dropped !== undefined}
             takenByFolder={request.takenByFolder}
             onAnswer={answer}
           />
@@ -105,18 +121,19 @@ export function UploadConflictHost() {
 }
 
 function ConflictButtons({
-  many,
+  skips,
   takenByFolder,
   onAnswer,
 }: {
-  many: boolean;
+  /** Leaves out some files instead of the whole upload. */
+  skips: boolean;
   takenByFolder: boolean;
   onAnswer: (choice: UploadConflictChoice) => void;
 }) {
   return (
     <DialogFooter>
       <Button variant="ghost" onClick={() => onAnswer("skip")}>
-        {many ? "Skip" : "Cancel"}
+        {skips ? "Skip" : "Cancel"}
       </Button>
       <Button
         autoFocus={takenByFolder}
