@@ -12,6 +12,9 @@ const dropTrip = async (page: Page, folder: string, names: string[]) => {
   await page.locator("input[webkitdirectory]").setInputFiles(trip);
 };
 
+// The page may still be reading its numbers when a test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test("a dropped folder asks once about all its taken names", async ({
   page,
 }, testInfo) => {
@@ -130,4 +133,41 @@ test("a dropped folder keeps both when one name check fails", async ({
   await expect(
     page.getByRole("button", { name: /^Actions for one.*\.txt$/ }),
   ).toHaveCount(2);
+});
+
+test("a dropped folder counts only the files that will be sent", async ({
+  page,
+}, testInfo) => {
+  const setRoom = (left: number) =>
+    page.route("**/api/views/shell", async (route) => {
+      const response = await route.fetch();
+      const shell = await response.json();
+      shell.info.usedBytes = String(1000 - left);
+      shell.info.limitBytes = "1000";
+      await route.fulfill({ response, json: shell });
+    });
+  const folder = testInfo.outputPath("drop");
+  // Each file holds 19 bytes.
+  await setRoom(1);
+  await page.goto("/files/f/owner-empty");
+  await expect(page.getByText("This folder is empty")).toBeVisible();
+  await dropTrip(page, folder, ["one.txt", "two.txt"]);
+  await expect(
+    page.getByText(/^This needs 38 B and you have 1 B/),
+  ).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  await page.unroute("**/api/views/shell");
+  await startWithTrip(page, folder, ["one.txt", "two.txt"]);
+
+  await setRoom(30);
+  await page.reload();
+  await dropTrip(page, folder, ["new.txt"]);
+  const question = page.getByRole("dialog");
+  await question.getByRole("button", { name: "Keep both" }).click();
+  await expect(card(page).getByText("3 files didn't upload")).toBeVisible();
+  await page.getByRole("button", { name: "Close transfers" }).click();
+
+  await dropTrip(page, folder, []);
+  await question.getByRole("button", { name: "Skip" }).click();
+  await expect(card(page).getByText("1 file uploaded")).toBeVisible();
 });
