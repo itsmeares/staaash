@@ -40,7 +40,7 @@ describe("files in a form body", () => {
     ];
     const { body, type } = await encode(files);
     for (const size of [1, 7, 64, body.size]) {
-      const read = await readFormFiles(inPieces(body, size), type);
+      const read = await readFormFiles(inPieces(body, size), type, 0);
       expect(read.map(({ name }) => name)).toEqual(
         files.map(({ name }) => name),
       );
@@ -56,7 +56,7 @@ describe("files in a form body", () => {
       new File(["whole"], "whole.txt"),
       new File(["cut off"], "cut.txt"),
     ]);
-    const read = await readFormFiles(body.slice(0, body.size - 60), type);
+    const read = await readFormFiles(body.slice(0, body.size - 60), type, 0);
     expect(read.map(({ name }) => name)).toEqual(["whole.txt"]);
   });
 });

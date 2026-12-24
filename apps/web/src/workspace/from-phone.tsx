@@ -54,8 +54,12 @@ export function FromPhone() {
     const save = async (kept: Cache, key: Request, asked: () => void) => {
       const response = await kept.match(key);
       if (!response) return;
-      const type = response.headers.get("content-type") ?? "";
-      const files = await readFormFiles(await response.blob(), type);
+      const files = await readFormFiles(
+        await response.blob(),
+        response.headers.get("content-type") ?? "",
+        // The same each time, so a large upload carries on where it stopped.
+        Date.parse(response.headers.get("last-modified") ?? "") || 0,
+      );
       if (files.length === 0) {
         toast.error("The files didn't arrive. Share them again.");
       } else {
@@ -65,12 +69,13 @@ export function FromPhone() {
         );
         asked();
         if (folder) {
-          await begin.current(
+          const hasRoom = await begin.current(
             folder.id,
             "",
             createFolderUploadSelection(files),
             folder.name,
           );
+          if (!hasRoom) return;
           await untilSent(uploads, files);
         }
       }

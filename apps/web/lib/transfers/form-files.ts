@@ -32,9 +32,14 @@ const HEADERS_MAX_BYTES = 16 * 1024;
 
 /**
  * The files in a multipart form body. Each one points into the body, so a
- * large video is never held in memory.
+ * large video is never held in memory. Forms carry no file dates, so they all
+ * get `lastModified`.
  */
-export async function readFormFiles(body: Blob, contentType: string) {
+export async function readFormFiles(
+  body: Blob,
+  contentType: string,
+  lastModified: number,
+) {
   const boundary = /boundary="?([^";]+)/i.exec(contentType)?.[1];
   if (!boundary) return [];
   const mark = bytes(`\r\n--${boundary}`);
@@ -55,7 +60,7 @@ export async function readFormFiles(body: Blob, contentType: string) {
         [body.slice(start + headEnd + 4, end)],
         // Browsers write a quote in a name this way.
         name.replaceAll("%22", '"') || "Shared file",
-        { type },
+        { type, lastModified },
       ),
     );
   }

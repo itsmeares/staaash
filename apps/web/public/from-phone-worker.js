@@ -16,7 +16,10 @@ async function keep(request) {
     await kept.put(
       `/from-phone/${crypto.randomUUID()}`,
       new Response(request.body, {
-        headers: { "content-type": request.headers.get("content-type") },
+        headers: {
+          "content-type": request.headers.get("content-type"),
+          "last-modified": new Date().toUTCString(),
+        },
       }),
     );
     return Response.redirect("/files", 303);
