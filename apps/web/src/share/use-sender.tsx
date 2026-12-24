@@ -131,7 +131,13 @@ class LinkUploads {
     this.list.set((current) => current.filter(({ key }) => !leaving.has(key)));
   };
 
-  clear = () => this.list.set((current) => current.filter(isUnderWay));
+  clear = () =>
+    this.stop(
+      this.list
+        .get()
+        .filter((file) => !isUnderWay(file))
+        .map(({ key }) => key),
+    );
 }
 
 // Outside React, so sending goes on while the visitor opens a subfolder.

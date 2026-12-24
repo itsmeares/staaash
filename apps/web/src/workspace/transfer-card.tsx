@@ -220,7 +220,8 @@ function FileRows({
   onCancelAll: () => void;
 } & RowActions) {
   const [opened, setOpened] = useState<"failed" | "waiting" | null>(null);
-  const { failed, waiting, busy, sent, count, sentBytes, totalBytes } = summary;
+  const { failed, sending, waiting, busy, sent, count, sentBytes, totalBytes } =
+    summary;
   const byKey = useMemo(
     () => new Map(files.map((file) => [file.key, file])),
     [files],
@@ -232,7 +233,9 @@ function FileRows({
     places.length - extraRows - (folder ? 1 : 0) - (failed.length ? 1 : 0),
   );
   const shown = places.slice(0, free);
-  const later = waiting.filter((file) => !shown.includes(file));
+  const later = [...sending, ...waiting].filter(
+    (file) => !shown.includes(file),
+  );
   const toggle = (part: "failed" | "waiting") =>
     setOpened(opened === part ? null : part);
   return (
@@ -561,7 +564,11 @@ export function TransferCard({
   return (
     <>
       <p aria-live="polite" className="sr-only">
-        {files.length ? spoken(summary, offline) : ""}
+        {files.length
+          ? spoken(summary, offline)
+          : zips.length
+            ? zipsNow(zips).title
+            : ""}
       </p>
       {now ? (
         <section

@@ -186,8 +186,20 @@ const PLACES = 4;
  * The files in the open list's few places. A place keeps its file until that
  * file is through or gone, then takes the next one, so rows never move.
  */
-export function refillPlaces(places: string[], files: TransferFile[]) {
+export function refillPlaces(before: string[], files: TransferFile[]) {
   const byKey = new Map(files.map((file) => [file.key, file]));
+  const size = Math.min(
+    PLACES,
+    files.filter((file) => file.status !== "failed").length,
+  );
+  // With fewer places than before, the files that are left move up.
+  const places =
+    before.length > size
+      ? before.filter((key) => {
+          const file = byKey.get(key);
+          return file && file.status !== "failed";
+        })
+      : before;
   const onTheWire = (file: TransferFile | undefined) =>
     file?.status === "sending" && file.sentBytes < file.file.size;
   const taken = new Set(places.filter((key) => onTheWire(byKey.get(key))));
@@ -198,10 +210,6 @@ export function refillPlaces(places: string[], files: TransferFile[]) {
   );
   const rest = files.filter(
     (file) => file.status !== "failed" && !places.includes(file.key),
-  );
-  const size = Math.min(
-    PLACES,
-    files.filter((file) => file.status !== "failed").length,
   );
   return Array.from({ length: size }, (_, place) => {
     const key = places[place];

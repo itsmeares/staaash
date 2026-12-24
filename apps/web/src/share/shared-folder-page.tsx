@@ -199,18 +199,26 @@ const columnsAt = (now: Date, timeZone: string): FileListColumn<Item>[] => [
   },
 ];
 
+/** Files may still be on their way into a folder opened before this one. */
+const destinationOf = (
+  files: SentFile[],
+  { id, name }: { id: string; name: string },
+) => (files.every(({ into }) => into === id) ? name : undefined);
+
 /** Shows what was sent without a reload of the page. */
 function useSentFilesShown(token: string, rows: SentFile[]) {
   const queryClient = useQueryClient();
   const sent = rows.filter((row) => row.status === "sent").length;
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
+    // The next batch takes sent files off the list, but they still need a look.
     if (!sent) return;
+    clearTimeout(timer.current);
     // Small files arrive in bursts; one look at the folder covers them.
-    const timer = setTimeout(
+    timer.current = setTimeout(
       () => void queryClient.invalidateQueries({ queryKey: ["share", token] }),
       300,
     );
-    return () => clearTimeout(timer);
   }, [sent, queryClient, token]);
 }
 
@@ -371,7 +379,7 @@ export function SharedFolderPage({
       note={<LinkNote>{upload?.note ?? null}</LinkNote>}
       transfers={
         <SendingCard
-          destination={currentFolder.name}
+          destination={destinationOf(sender.files, currentFolder)}
           files={sender.files}
           uploads={sender.uploads}
         />

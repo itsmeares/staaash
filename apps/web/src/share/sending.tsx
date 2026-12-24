@@ -90,7 +90,7 @@ export function SendingCard({
   uploads,
   files,
   destination,
-}: Pick<Sender, "uploads" | "files"> & { destination: string }) {
+}: Pick<Sender, "uploads" | "files"> & { destination?: string }) {
   return (
     <>
       <TransferCard

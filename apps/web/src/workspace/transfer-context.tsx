@@ -590,6 +590,9 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
 
   // ---- Upload ----
 
+  const saySaved = (name: string) =>
+    toast.error(`${name} was already uploaded, so it stayed in the folder.`);
+
   /** A file cancelled after its bytes were sent goes to the trash instead. */
   const trashCancelled = async (fileId: string, name: string) => {
     // Revision 0 is a file this upload made. An older one it repaired stays.
@@ -599,9 +602,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       { method: "POST", headers: { Accept: "application/json" } },
       { retries: 3, backoffMs: 500 },
     ).catch(() => null);
-    if (!response?.ok) {
-      toast.error(`${name} was already uploaded, so it stayed in the folder.`);
-    }
+    if (!response?.ok) saySaved(name);
     refreshSoon();
   };
 
@@ -630,7 +631,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         uploadAbortControllers.current.delete(key);
       return remaining;
     };
-    let inRequest = members;
+    let inRequest: UploadRequest[] | null = null;
 
     let result: Awaited<ReturnType<typeof queuedXhrUpload>>;
     try {
@@ -640,20 +641,22 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         retries: 3,
         backoffMs: 500,
         // Built when its turn comes, so files cancelled while they waited
-        // are left out and the rest never starts over for them.
+        // are left out and the rest never starts over for them. A retry sends
+        // the same files: the server may have saved them all before.
         body: () => {
-          inRequest = owned();
+          inRequest ??= owned();
           groupsUnderWay.current.add(controller);
           return groupBody(inRequest, folderId, currentPath);
         },
         onProgress: (loaded, total) => {
+          const sending = inRequest ?? members;
           const sent = groupSentBytes(
-            inRequest.map(({ file }) => file.size),
+            sending.map(({ file }) => file.size),
             loaded,
             total,
           );
           const sentBytes = new Map(
-            inRequest.map(({ key }, index) => [key, sent[index]!]),
+            sending.map(({ key }, index) => [key, sent[index]!]),
           );
           uploads.patch(sentBytes.keys(), (upload) =>
             isUnderWay(upload)
@@ -705,17 +708,20 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     // Saved files come back in request order, without the conflicts.
+    const submitted = inRequest ?? members;
     const fileIds = new Map(
-      inRequest
+      submitted
         .filter(({ key }) => !conflicted.has(key))
         .map(({ key }, index) => [key, body.uploadedFiles?.[index]?.id]),
     );
     const kept = new Set(remaining.map(({ key }) => key));
-    for (const { key, file, replace } of inRequest) {
+    for (const { key, file, replace } of submitted) {
       const fileId = fileIds.get(key);
-      if (kept.has(key) || !fileId || replace) continue;
+      if (kept.has(key) || !fileId) continue;
       fileIds.delete(key);
-      void trashCancelled(fileId, file.name);
+      // A replaced file can't go to the trash: it is the person's own file.
+      if (replace) saySaved(file.name);
+      else void trashCancelled(fileId, file.name);
     }
     if (fileIds.size > 0) markSent(fileIds);
     markFailed(

@@ -24,10 +24,8 @@ const draw = async (file: File) => {
   canvas.height = full.height;
   canvas.getContext("2d")?.drawImage(full, 0, 0);
   full.close();
-  const small = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/webp", 0.8),
-  );
-  return small && URL.createObjectURL(small);
+  // Unlike a blob URL, this goes away with the file it belongs to.
+  return canvas.toDataURL("image/webp", 0.8);
 };
 
 /**

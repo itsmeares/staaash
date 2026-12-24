@@ -1,7 +1,5 @@
 import { appPath } from "@/lib/app-path";
 
-const DOWNLOAD_FRAME_ID = "staaash-download-frame";
-
 type ErrorPayload = {
   error?: string;
   message?: string;
@@ -10,18 +8,21 @@ type ErrorPayload = {
 export async function startValidatedDownload(
   url: string,
   fallbackMessage = "Download failed",
+  signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch(url, {
     headers: {
       Accept: "application/octet-stream, application/json",
       Range: "bytes=0-0",
     },
+    signal,
   });
 
   if (!res.ok) {
     throw new Error(await downloadErrorMessage(res, fallbackMessage));
   }
 
+  signal?.throwIfAborted();
   startBrowserDownload(url);
 }
 
@@ -40,7 +41,7 @@ async function downloadErrorMessage(
 }
 
 function startBrowserDownload(url: string) {
-  const frame = ensureDownloadFrame();
+  const frame = ensureDownloadFrame(url);
   const a = document.createElement("a");
   a.href = appPath(url);
   a.target = frame.name;
@@ -50,13 +51,15 @@ function startBrowserDownload(url: string) {
   document.body.removeChild(a);
 }
 
-function ensureDownloadFrame(): HTMLIFrameElement {
-  const existing = document.getElementById(DOWNLOAD_FRAME_ID);
+// One per file: a second download in the same frame stops the first.
+function ensureDownloadFrame(url: string): HTMLIFrameElement {
+  const id = `staaash-download:${url}`;
+  const existing = document.getElementById(id);
   if (existing instanceof HTMLIFrameElement) return existing;
 
   const frame = document.createElement("iframe");
-  frame.id = DOWNLOAD_FRAME_ID;
-  frame.name = DOWNLOAD_FRAME_ID;
+  frame.id = id;
+  frame.name = id;
   frame.style.display = "none";
   frame.setAttribute("aria-hidden", "true");
   document.body.appendChild(frame);

@@ -167,6 +167,11 @@ describe("refillPlaces", () => {
     expect(places).toEqual(["e", "b", "c", "d"]);
   });
 
+  it("keeps showing the last file when the others are cancelled", () => {
+    const left = [upload("d", "sending", 100, 10)];
+    expect(refillPlaces(["a", "b", "c", "d"], left)).toEqual(["d"]);
+  });
+
   it("keeps the last files once everything is in", () => {
     const files = ["a", "b", "c", "d", "e"].map((key) => upload(key, "sent"));
     expect(refillPlaces(["b", "c", "d", "e"], files)).toEqual([

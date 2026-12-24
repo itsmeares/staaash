@@ -47,6 +47,7 @@ const claim = (archiveId: string) => {
 export function useZipDownloads() {
   const [zips, setZips] = useState<ZipDownload[]>([]);
   const polls = useRef(new Map<string, AbortController>());
+  const following = useRef(new Set<string>());
 
   const patch = (key: string, change: Partial<ZipDownload>) =>
     setZips((current) =>
@@ -62,16 +63,21 @@ export function useZipDownloads() {
     toast.error(message);
   };
 
-  const download = async (key: string, archiveId: string) => {
-    polls.current.delete(key);
+  const download = async (
+    key: string,
+    archiveId: string,
+    signal: AbortSignal,
+  ) => {
     try {
       await startValidatedDownload(
         `/api/files/archives/${archiveId}/download`,
         "Archive download failed",
+        signal,
       );
       patch(key, { started: true });
       setTimeout(() => drop(key), 3000);
     } catch (error) {
+      if (signal.aborted) return;
       fail(
         key,
         error instanceof Error ? error.message : "Archive download failed",
@@ -84,15 +90,20 @@ export function useZipDownloads() {
     archiveId: string,
     signal: AbortSignal,
   ) => {
-    const result = await pollArchiveStatus({
-      archiveId,
-      signal,
-      onProcessing: (progress) => patch(key, progress),
-    });
-    if (!result) return;
-    if (!claim(archiveId)) return drop(key);
-    if (result.status === "ready") return download(key, archiveId);
-    fail(key, result.message);
+    following.current.add(archiveId);
+    try {
+      const result = await pollArchiveStatus({
+        archiveId,
+        signal,
+        onProcessing: (progress) => patch(key, progress),
+      });
+      if (!result) return;
+      if (!claim(archiveId)) return drop(key);
+      if (result.status !== "ready") return fail(key, result.message);
+      await download(key, archiveId, signal);
+    } finally {
+      following.current.delete(archiveId);
+    }
   };
 
   const add = (archiveId?: string) => {
@@ -140,10 +151,10 @@ export function useZipDownloads() {
         archiveId: string;
         status: string;
       };
-      if (status === "ready") return await download(key, archiveId);
       // The same selection again: its zip is already on the list.
-      if (readPacking().includes(archiveId)) return drop(key);
-      writePacking([...readPacking(), archiveId]);
+      if (following.current.has(archiveId)) return drop(key);
+      if (status === "ready") return await download(key, archiveId, signal);
+      writePacking([...new Set([...readPacking(), archiveId])]);
       patch(key, { archiveId });
       await follow(key, archiveId, signal);
     } catch (error) {

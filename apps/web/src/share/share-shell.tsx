@@ -97,7 +97,7 @@ export function PanelShell({
           "flex min-h-0 flex-1 flex-col gap-4 px-4 sm:px-6",
           file
             ? "pt-1 pb-4 sm:pb-6"
-            : "rounded-t-3xl border border-b-0 border-border bg-card pt-5 pb-10 sm:mx-3",
+            : "rounded-t-3xl border border-b-0 border-border bg-card pt-5 pb-10 sm:mx-3 [body:has([data-slot=transfer-card])_&]:pb-44 sm:[body:has([data-slot=transfer-card])_&]:pb-28",
         )}
       >
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">

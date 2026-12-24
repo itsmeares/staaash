@@ -60,6 +60,40 @@ test("starts a ready archive once when the current folder changes", async ({
   expect(downloads).toBe(1);
 });
 
+test("two zips that are ready together both download", async ({ page }) => {
+  const saved: string[] = [];
+  page.on("download", (file) => void saved.push(file.suggestedFilename()));
+  let archives = 0;
+  await page.route("**/api/files/archives", (route) =>
+    route.fulfill({
+      json: { archiveId: `zip-${(archives += 1)}`, status: "ready" },
+    }),
+  );
+  await page.route("**/api/files/archives/*/download", async (route) => {
+    const name = route.request().url().split("/").at(-2);
+    // The second one starts while the browser still waits for the first.
+    if (route.request().isNavigationRequest())
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.fulfill({
+      contentType: "application/zip",
+      headers: { "content-disposition": `attachment; filename="${name}.zip"` },
+      body: Buffer.from("Sample archive bytes"),
+    });
+  });
+  await page.goto("/files");
+  for (const folder of ["Documents", "Photos"]) {
+    await page
+      .getByRole("button", { name: `Actions for ${folder}`, exact: true })
+      .click();
+    await page
+      .getByRole("menuitem", { name: "Download as zip", exact: true })
+      .click();
+  }
+  await expect
+    .poll(() => [...saved].sort())
+    .toEqual(["zip-1.zip", "zip-2.zip"]);
+});
+
 for (const route of ["/files", "/s/owner-photo"])
   for (const width of [400, 1280])
     test(`shows desktop downloads in ${route} at ${width}px`, async ({
