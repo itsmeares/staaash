@@ -24,6 +24,7 @@ type WorkspaceActionItem = {
   contentMissing?: boolean;
   folderId?: string | null;
   parentId?: string | null;
+  ifRevision?: number;
 };
 
 const kindPath = (item: WorkspaceActionItem) =>
@@ -75,8 +76,14 @@ export function useWorkspaceItemActions(redirectTo: string) {
     void navigate({ href: parent ? `/files/f/${parent}` : "/files" });
   };
 
-  const trash = (items: WorkspaceActionItem[]) =>
-    moveToTrash.trash(items.filter((item) => !item.storageMutationStatus));
+  const trash = (
+    items: WorkspaceActionItem[],
+    retry?: Parameters<typeof moveToTrash.trash>[1],
+  ) =>
+    moveToTrash.trash(
+      items.filter((item) => !item.storageMutationStatus),
+      retry,
+    );
 
   const restore = (item: WorkspaceActionItem) => moveToTrash.restore([item]);
 

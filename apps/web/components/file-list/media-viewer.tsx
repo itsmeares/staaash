@@ -570,9 +570,9 @@ export function MediaViewer({
         <div
           className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center px-4 pb-4 sm:px-16"
           onClick={(event) => {
-            // The second half of a double tap on a button that showed this file,
-            // and moved away with it.
-            if (event.timeStamp < shownAt.current + 400) return;
+            // The second half of a double tap on a panel button that showed this
+            // file, and moved away with it.
+            if (panel && event.timeStamp < shownAt.current + 400) return;
             // Back to the files, with the song still playing.
             if (event.target === event.currentTarget) (minimize ?? onClose)();
           }}

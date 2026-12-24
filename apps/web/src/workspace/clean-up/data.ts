@@ -14,20 +14,39 @@ export const duplicatesQuery = queryOptions({
   queryFn: () => read(cleanUp.duplicates.$get()),
 });
 
-/** The 1,000 files of this type that take the most. */
+const BIG_FILES = 1000;
+
+/**
+ * The files of this type that take the most: 1,000 that are not in the
+ * duplicates, which the page leaves out.
+ */
 export const bigFilesQuery = (filter: WorkspaceItemFilterType) =>
   queryOptions({
     queryKey: ["clean-up", "big", filter],
-    queryFn: () =>
-      loadRecent("added", {
-        sort: "size",
-        direction: "desc",
-        filter,
-        filesOnly: true,
-        liveOnly: true,
-        usableOnly: true,
-        limit: 1000,
-      }),
+    queryFn: async ({ client }) => {
+      const { groups } = await client.ensureQueryData(duplicatesQuery);
+      const elsewhere = new Set(
+        groups.flatMap(({ kept, items }) =>
+          kept ? [] : items.map(({ id }) => id),
+        ),
+      );
+      const files: Row[] = [];
+      for (let offset = 0; ; offset += BIG_FILES) {
+        const { items, total } = await loadRecent("added", {
+          sort: "size",
+          direction: "desc",
+          filter,
+          filesOnly: true,
+          liveOnly: true,
+          usableOnly: true,
+          limit: BIG_FILES,
+          offset,
+        });
+        files.push(...items);
+        const found = files.filter(({ id }) => !elsewhere.has(id)).length;
+        if (found >= BIG_FILES || offset + BIG_FILES >= total) return files;
+      }
+    },
   });
 
 export const saveKeepAll = (ids: string[], keep: boolean) =>

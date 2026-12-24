@@ -13,7 +13,13 @@ import { followFolderOperation } from "@/src/workspace/folder-operation";
 import type { ClearTrashOperationResponse } from "@/server/files/types";
 import { toast, toastManager } from "@staaash/ui/components/toast";
 
-type Item = { id: string; kind: "file" | "folder"; name?: string };
+type Item = {
+  id: string;
+  kind: "file" | "folder";
+  name?: string;
+  /** Trash it only if it is still at this revision. */
+  ifRevision?: number;
+};
 type TrashAction = "trash" | "restore";
 
 const kindPath = (item: Item) => (item.kind === "folder" ? "folders" : "files");
@@ -56,9 +62,13 @@ const keyOf = (item: Item, of: TrashAction) => `${of}:${item.kind}:${item.id}`;
 
 // A large folder answers 202 and moves in the background.
 async function moveOne(item: Item, action: TrashAction) {
+  const only =
+    action === "trash" && item.ifRevision !== undefined
+      ? `?ifRevision=${item.ifRevision}`
+      : "";
   const submit = () =>
     submitStorageMutationPost({
-      action: `/api/files/${kindPath(item)}/${item.id}/${action}`,
+      action: `/api/files/${kindPath(item)}/${item.id}/${action}${only}`,
       logicalAction: keyOf(item, action),
       headers: item.kind === "folder" ? { Prefer: "respond-async" } : undefined,
     });
@@ -256,7 +266,10 @@ export function useMoveToTrash(refresh: () => void) {
       return next;
     });
 
-  const trash = async (items: Item[]) => {
+  const trash = async (
+    items: Item[],
+    retry: (left: Item[]) => void = (left) => void trash(left),
+  ) => {
     if (items.length === 0) return;
     setHiddenIds((current) => new Set([...current, ...items.map((i) => i.id)]));
     const { moved, failed } = await moveTrash(items, "trash");
@@ -270,7 +283,7 @@ export function useMoveToTrash(refresh: () => void) {
         .filter((failure) => !open(failure))
         .map((failure) => failure.item.id),
     );
-    reportFailures(failed, "trash", (left) => void trash(left));
+    reportFailures(failed, "trash", retry);
     if (moved.length > 0 || failed.some(open)) refresh();
     showUndo({
       items: moved,

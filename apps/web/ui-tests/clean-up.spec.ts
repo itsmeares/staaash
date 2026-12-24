@@ -23,10 +23,15 @@ const trashExtras = async (page: Page, beforeYes?: () => Promise<unknown>) => {
     .getByRole("button", { name: "Trash extra copies" })
     .click();
 };
+/** A press right after a file shows is taken for the one before it. */
+const lookFirst = async (page: Page) => {
+  // The browser may still be drawing the picture.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await page.waitForTimeout(500);
+};
 /** Like a hand: the second press does not wait for the page. */
 const pressTwice = async (page: Page, target: Locator) => {
-  // A press this soon after a file shows is taken for the last file's.
-  await page.waitForTimeout(500);
+  await lookFirst(page);
   const box = (await target.boundingBox())!;
   const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
   await page.mouse.click(...at);
@@ -122,10 +127,10 @@ for (const phone of [false, true])
     await pressTwice(page, button(page, "Skip"));
     await expect(viewer(page)).toContainText("3 of 4");
     await expect(viewer(page)).toHaveAccessibleName("Floor plan.pdf");
-    await page.waitForTimeout(500);
+    await lookFirst(page);
     await button(page, "Keep all").click();
     await expect(viewer(page)).toHaveAccessibleName("Cat.jpg");
-    await page.waitForTimeout(500);
+    await lookFirst(page);
     await button(page, "Keep Cat (2).jpg").click();
 
     await expect(viewer(page)).toBeHidden();
@@ -186,6 +191,90 @@ test("never trashes the last copy when files changed somewhere else", async ({
       ...(await copiesOf(page, "VID_")),
     ])
     .toHaveLength(1);
+});
+
+test("checks the copies again on Retry", async ({ page }) => {
+  await open(page, "/clean-up?in=duplicates");
+  await expect(items(page)).toHaveCount(4);
+  const asked: string[] = [];
+  // Refused once, and the copy that stayed goes to trash in another window.
+  await page.route(/\/trash\?/, async (route) => {
+    asked.push(new URL(route.request().url()).search);
+    await route.fulfill({ status: 409, json: { error: "It changed." } });
+  });
+  await items(page, "Cat").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Trash extra copies" }).click();
+  await expect(page.getByText(/^Couldn't move Cat/)).toBeVisible();
+  expect(asked).toHaveLength(2);
+  for (const query of asked) expect(query).toMatch(/^\?ifRevision=\d+$/);
+  await page.unroute(/\/trash\?/);
+  const [stays] = await copiesOf(page, "Cat.jpg");
+  await page.request.post(`/api/files/files/${stays!.id}/trash`, { data: {} });
+
+  // Without a fresh look, both of the others would go too.
+  await button(page, "Retry").click();
+  await expect(page.getByText("Moved 1 item to trash")).toBeVisible();
+  expect(await copiesOf(page, "Cat")).toHaveLength(1);
+});
+
+test("leaves files alone that were kept somewhere else", async ({ page }) => {
+  await open(page, "/clean-up?in=duplicates");
+  await expect(items(page)).toHaveCount(4);
+  const ids = (await copiesOf(page, "Cat")).map((file) => file.id);
+  await trashExtras(page, () =>
+    page.request.post("/api/views/clean-up/keep-all", {
+      data: { ids, keep: true },
+    }),
+  );
+  await expect(items(page)).toHaveCount(1);
+  await expect.poll(() => copiesOf(page, "VID_")).toHaveLength(0);
+  expect(await copiesOf(page, "Cat")).toHaveLength(3);
+});
+
+test("shows the copies of the file in the picture", async ({ page }) => {
+  // The first file lost its content, so the viewer leaves it out.
+  await page.route("**/api/views/clean-up/duplicates", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      groups: { items: { name: string; contentMissing?: boolean }[] }[];
+    };
+    for (const { items } of body.groups)
+      if (items.some(({ name }) => name.startsWith("Kitchen")))
+        for (const item of items) item.contentMissing = true;
+    await route.fulfill({ response, json: body });
+  });
+  await open(page, "/clean-up?in=duplicates");
+  await items(page, "Cat").dblclick();
+  await expect(viewer(page)).toHaveAccessibleName("Cat.jpg");
+  await expect(button(page, "Keep Cat (2).jpg")).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("finds big files behind a thousand duplicates", async ({ page }) => {
+  await page.route("**/api/views/recent/added", async (route) => {
+    const { query } = route.request().postDataJSON() as {
+      query: { offset?: number };
+    };
+    const response = await route.fetch({
+      postData: { query: { ...query, offset: 0 } },
+    });
+    const body = (await response.json()) as {
+      items: { name: string }[];
+      total: number;
+    };
+    const copy = ({ name }: { name: string }) =>
+      /^(Kitchen|VID_|IMG_4183|Floor|Cat)/.test(name);
+    await route.fulfill({
+      response,
+      json: {
+        items: body.items.filter((item) => copy(item) === !query.offset),
+        total: 1000 + body.total,
+      },
+    });
+  });
+  await open(page, "/clean-up?in=big");
+  await expect(items(page).first()).toContainText("Laptop backup.zip");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("asks before the last copy of a big file goes", async ({ page }) => {

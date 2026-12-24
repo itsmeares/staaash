@@ -85,7 +85,7 @@ Open **Settings**, then **Storage**, and click **Open** next to **Clean up space
 - **Trash extra copies** keeps one copy of each file. The copy you use stays: one that is shared, a favorite, pinned or has older versions. If you use more than one, the file is left for you to choose. If you use none, a copy named like `photo (1).jpg` goes first, then the newer ones.
 - **Go one by one** opens each file, so you can look at its copies. **Keep** keeps that copy and trashes the others. **Keep all** trashes nothing, and the file leaves the list until a new copy appears.
 
-Everything you remove here goes to the trash first.
+Files you remove from **Duplicates** and **Biggest files** go to the trash first. Older versions are deleted for good.
 
 ## Locked
 

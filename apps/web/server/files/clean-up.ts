@@ -17,6 +17,7 @@ type CopyRow = {
   /** "Keep all" was chosen, and no copy is new or changed since. */
   kept: boolean;
   createdAt: Date;
+  storageRevision: number;
   versions: number;
   shared: "link" | "folder" | null;
   /** There are more to review than fit. */
@@ -51,7 +52,7 @@ const listCopies = async (userId: string) =>
       UNION
       SELECT child.id FROM "Folder" child JOIN shared_folders ON child."parentId" = shared_folders.id
     )
-    SELECT f.id, groups.checksum, groups.size AS "sizeBytes", groups.kept, f."createdAt",
+    SELECT f.id, groups.checksum, groups.size AS "sizeBytes", groups.kept, f."createdAt", f."storageRevision",
       (SELECT count(*)::int FROM "FileVersion" version WHERE version."fileId" = f.id) AS versions,
       CASE WHEN f.id IN (SELECT "fileId" FROM links) THEN 'link'
         WHEN f."folderId" IN (SELECT id FROM shared_folders) THEN 'folder' END AS shared,
@@ -97,7 +98,9 @@ export async function getDuplicates(userId: string) {
   >();
   for (const row of rows) {
     const item = items.get(row.id);
-    if (!item) continue;
+    // Replaced or moved since the copies were compared.
+    if (item?.kind !== "file" || item.storageRevision !== row.storageRevision)
+      continue;
     const { checksum, kept } = row;
     const group = groups.get(checksum) ?? {
       checksum,

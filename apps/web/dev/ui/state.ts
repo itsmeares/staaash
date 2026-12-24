@@ -1093,6 +1093,7 @@ export function recentItem(
       folderId: item.folderId,
       mimeType: item.mimeType,
       sizeBytes: item.sizeBytes,
+      storageRevision: item.storageRevision ?? 0,
       contentMissing: item.contentMissing,
       locationLabel: pathOf(state, item.folderId),
     };

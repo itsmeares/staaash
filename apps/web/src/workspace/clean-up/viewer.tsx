@@ -40,6 +40,13 @@ export function useViewer(rows: Row[], setOf: SetOf) {
   const [answered, setAnswered] = useState<string[]>([]);
   const files = open ? toViewerFiles(rows, setOf, open) : [];
   const index = files.findIndex((file) => file.id === open);
+  // Not rows[index]: the viewer leaves out files it can't show.
+  const row =
+    files[index] &&
+    rows.find(
+      (row) =>
+        row.id === open || setOf(row)?.items.some(({ id }) => id === open),
+    );
   // An undone one is back in the list, so it no longer counts.
   const left = new Set(rows.map((row) => row.id));
   const done = answered.filter((id) => !left.has(id)).length;
@@ -61,10 +68,8 @@ export function useViewer(rows: Row[], setOf: SetOf) {
     files,
     index,
     /** The row being looked at, or the copy of it. */
-    row: rows[index],
-    copy: setOf(files[index] ?? { id: "" })?.items.find(
-      ({ id }) => id === open,
-    ),
+    row,
+    copy: row && setOf(row)?.items.find(({ id }) => id === open),
     caption: `${index + done + 1} of ${files.length + done}`,
     close,
     move: (to: number) => void show(files[to]?.id, true),
@@ -81,8 +86,7 @@ export function useViewer(rows: Row[], setOf: SetOf) {
      * and the viewer closes and opens again.
      */
     answer: async (act: () => void) => {
-      const id = rows[index]!.id;
-      setAnswered((ids) => [...ids, id]);
+      setAnswered((ids) => [...ids, row!.id]);
       await next();
       act();
     },

@@ -87,7 +87,7 @@ export function useCleanUp(show?: Show) {
   const setById = new Map(
     all.flatMap((set) => set.items.map((item) => [item.id, set] as const)),
   );
-  const files = (big?.items ?? []).filter(
+  const files = (big ?? []).filter(
     (file) =>
       !actions.trashedIds.has(file.id) &&
       // Copies are on their own page, until all of them stay.
@@ -107,6 +107,8 @@ export function useCleanUp(show?: Show) {
     const seen = new Set(from.flatMap((set) => set.items.map(({ id }) => id)));
     setChecking((now) => new Set([...now, ...files]));
     try {
+      // One that was already on its way may have read the files before a change.
+      await queryClient.cancelQueries({ queryKey: duplicatesQuery.queryKey });
       const { groups } = await queryClient.fetchQuery({
         ...duplicatesQuery,
         staleTime: 0,
@@ -123,7 +125,18 @@ export function useCleanUp(show?: Show) {
         );
       if (going.length) {
         setCleaned(true);
-        void actions.trash(going.flat());
+        void actions.trash(
+          going
+            .flat()
+            .map((item) => ({ ...item, ifRevision: item.storageRevision })),
+          (left) => {
+            const ids = new Set(left.map((item) => item.id));
+            void trashCopies(
+              from.filter((set) => set.items.some(({ id }) => ids.has(id))),
+              pick,
+            );
+          },
+        );
       }
     } catch {
       toast.error("Couldn't check the copies", {
@@ -216,7 +229,8 @@ export function useCleanUp(show?: Show) {
     trashExtras: (from: CopySet[]) =>
       void trashCopies(
         from.filter((set) => set.extras.length),
-        (set) => set.extras,
+        // "Keep all" may have been chosen somewhere else by now.
+        (set) => (set.kept ? [] : set.extras),
       ),
     keep: (set: CopySet, one: Copy) =>
       void trashCopies([set], ({ items }) =>
