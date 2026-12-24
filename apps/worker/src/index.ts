@@ -42,7 +42,7 @@ const workerVersion = resolveWorkerVersion();
 const workerHeartbeatMs = 30_000;
 const maintenanceMs = 60_000;
 const workers = (
-  ["general", "small-archive", "small-media", "text"] as const
+  ["general", "small-archive", "small-media", "text", "backup"] as const
 ).map((lane) => {
   const id = `${workerId}-${lane}`;
   return { id, lane };
@@ -185,6 +185,11 @@ const main = async () => {
     storagePaths,
     lane: "text",
   });
+  const backupRunner = new WorkerRunner({
+    workerId: workers[4].id,
+    storagePaths,
+    lane: "backup",
+  });
 
   const stop = async (signal: NodeJS.Signals) => {
     console.info("[worker] Shutdown requested.", { signal });
@@ -195,6 +200,7 @@ const main = async () => {
       smallArchiveRunner.stop(),
       smallMediaRunner.stop(),
       textRunner.stop(),
+      backupRunner.stop(),
     ]);
     await Promise.all(
       workers.map(({ id }) =>
@@ -212,6 +218,7 @@ const main = async () => {
     smallArchiveRunner.start(),
     smallMediaRunner.start(),
     textRunner.start(),
+    backupRunner.start(),
   ]);
 };
 

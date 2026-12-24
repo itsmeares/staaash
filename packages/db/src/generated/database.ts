@@ -101,6 +101,23 @@ interface BackgroundJobEvent {
   workerId: string | null;
 }
 
+interface BackupDrive {
+  backupsJson: Filled<Json>;
+  checkedAt: Filled<Time>;
+  createdAt: Filled<Time>;
+  driveId: string | null;
+  enabled: Filled<boolean>;
+  freeBytes: BigInteger | null;
+  lastError: string | null;
+  lastFailedAt: Time | null;
+  name: string;
+  neededBytes: BigInteger | null;
+  sameDisk: Filled<boolean>;
+  status: string;
+  totalBytes: BigInteger | null;
+  usedBytes: BigInteger | null;
+}
+
 interface DeviceAuthCode {
   codeChallenge: string | null;
   codeHash: string;
@@ -430,6 +447,9 @@ interface StorageUsedKey {
 }
 
 interface SystemSettings {
+  backupKeep: Filled<number>;
+  backupRunTime: Filled<string>;
+  backupWeekdays: Filled<number[]>;
   createdAt: Filled<Time>;
   fileVersionRetentionDays: Filled<number>;
   id: Filled<string>;
@@ -592,6 +612,7 @@ interface ZipArchive {
 export interface DB {
   BackgroundJob: BackgroundJob;
   BackgroundJobEvent: BackgroundJobEvent;
+  BackupDrive: BackupDrive;
   DeviceAuthCode: DeviceAuthCode;
   FavoriteFile: FavoriteFile;
   FavoriteFolder: FavoriteFolder;

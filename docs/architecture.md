@@ -23,14 +23,15 @@ Guides for people running Staaash are at
 
 - cleanup, reconciliation, media derivatives, zip archives, and other queued
   work, visible in admin health
-- one general job slot, one small-archive slot, one small-media slot and one
-  text slot per worker process, with separate lease owners and health records
+- one general job slot, one small-archive slot, one small-media slot, one text
+  slot and one backup slot per worker process, with separate lease owners and
+  health records
 - the small-archive slot accepts ZIPs of at most 32 directly selected files and
   8 MiB of source data, using metadata from the authorized selection
 - folders and unknown sizes stay in the general slot; batch-move recovery keeps
   its own separate limit
 
-All four job slots use the default database queue. The small-media slot accepts
+All five job slots use the default database queue. The small-media slot accepts
 thumbnail and photo preview jobs, including existing queued jobs and retries,
 and finishes poster jobs left by older releases without generating anything. Full video
 previews and unknown payload kinds stay in the general slot. Payload validation
@@ -67,6 +68,8 @@ Tesseract reads scans, on one thread, with 60 seconds per file and two minutes
 per scanned page. Files over 100 MB, other than plain text, are not read. Each
 file keeps at most 1 MiB of text. A worker without Poppler or Tesseract skips
 what needs it and says so in its health record.
+
+The backup slot runs only `backup.run`, since a first backup can take hours.
 
 ### PostgreSQL
 
@@ -229,6 +232,42 @@ recovery can change files while accounting is inconsistent. NULL also blocks
 quota admission and file growth in an already running process. An operator must
 investigate and rebuild usage with all writers stopped. See the repair procedure in
 [resumable uploads](resumable-uploads.md#repairing-committed-usage).
+
+## Backups
+
+The worker copies everything to the drives the owner picked. Each drive is a
+folder under `/backups`, one mount per drive, or an entry in `BACKUP_FOLDERS`
+on the Windows server.
+
+- **One folder per backup.** `library/` mirrors `UPLOAD_LOCATION`,
+  `database.dump` is a `pg_dump` archive, `files.jsonl` lists every file with
+  its checksum, and `backup.json` describes the backup. `backup.json` comes
+  last and the folder gets its name in one rename, so a folder with a date for
+  a name is always complete.
+  Why: people can open a backup without Staaash.
+- **One copy per content.** Backups on a drive share files through hard links,
+  matched by checksum. A renamed or moved file is not copied again. A drive
+  that cannot hold hard links is refused.
+  Why: a history costs only what changed.
+- **Files and database match.** Most files are copied while the drive is in
+  use. Then the worker takes the storage admission lock, waits up to three
+  seconds until no journal change is halfway, exports a database snapshot and
+  lets go. The dump and the last files come from that snapshot. If a file left
+  its path or was replaced before it was copied, the worker takes a new
+  snapshot.
+- **Unsettled changes go along.** Files of a change that waits for a retry or
+  for the owner are copied where they are, so it can be settled after a restore.
+- **Previews and ZIP files are left out.** They can be rebuilt.
+- **An unplugged drive is never written to.** `staaash-backups.json` marks the
+  drive as soon as the owner picks it. When the mark is gone, the folder is taken for the
+  empty mount point and the run fails.
+- **Space.** 25 GB stays free, or a tenth of a drive smaller than 250 GB. The
+  oldest backups are deleted for room, but only after counting that it is
+  enough, and never the newest.
+- **Damage.** Each run reads one part in 28 of the copies it would use again.
+  When one is damaged, the new backup gets a fresh copy from the live file.
+  Older backups keep the damaged one, and files that only they have are not
+  checked.
 
 ## Locked
 

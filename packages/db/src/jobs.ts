@@ -16,6 +16,8 @@ export const ZIP_ARCHIVE_CLEANUP_JOB_KIND = "zip.archive.cleanup" as const;
 export const FILE_TEXT_READ_JOB_KIND = "file.text.read" as const;
 export const FILE_VERSION_RETENTION_JOB_KIND = "file.version.retention";
 export const ACCOUNT_DELETE_JOB_KIND = "account.delete" as const;
+export const BACKUP_RUN_JOB_KIND = "backup.run" as const;
+export const BACKUP_CHECK_JOB_KIND = "backup.check" as const;
 
 export const DEFAULT_BACKGROUND_JOB_QUEUE = "default";
 const SMALL_ARCHIVE_PRIORITY = 1;
@@ -23,7 +25,8 @@ export type BackgroundJobLane =
   | "general"
   | "small-archive"
   | "small-media"
-  | "text";
+  | "text"
+  | "backup";
 export const STAGING_CLEANUP_SCHEDULE_WINDOW_MS = 15 * 60 * 1000;
 export const BACKGROUND_JOB_LEASE_MS = 60_000;
 export const BACKGROUND_JOB_RETRY_DELAY_MS = 30_000;
@@ -41,7 +44,9 @@ export type SupportedBackgroundJobKind =
   | typeof ZIP_ARCHIVE_CLEANUP_JOB_KIND
   | typeof FILE_TEXT_READ_JOB_KIND
   | typeof FILE_VERSION_RETENTION_JOB_KIND
-  | typeof ACCOUNT_DELETE_JOB_KIND;
+  | typeof ACCOUNT_DELETE_JOB_KIND
+  | typeof BACKUP_RUN_JOB_KIND
+  | typeof BACKUP_CHECK_JOB_KIND;
 
 export const ALL_SUPPORTED_JOB_KINDS: SupportedBackgroundJobKind[] = [
   STAGING_CLEANUP_JOB_KIND,
@@ -55,6 +60,8 @@ export const ALL_SUPPORTED_JOB_KINDS: SupportedBackgroundJobKind[] = [
   FILE_TEXT_READ_JOB_KIND,
   FILE_VERSION_RETENTION_JOB_KIND,
   ACCOUNT_DELETE_JOB_KIND,
+  BACKUP_RUN_JOB_KIND,
+  BACKUP_CHECK_JOB_KIND,
 ];
 
 export type BackgroundJobStatus = JobStatus;
@@ -202,14 +209,16 @@ const isSmallMedia = sql<boolean>`(
   kind = ${MEDIA_DERIVATIVE_GENERATE_JOB_KIND}
   AND "payloadJson"->>'kind' IN ('thumbnail', 'poster', 'photo')
 )`;
-// Reading text takes hours on a new drive, so it has its own lane.
+// Reading text and copying a backup take hours on a large drive, so each has a
+// lane of its own.
 const GENERAL_JOB_KINDS = ALL_SUPPORTED_JOB_KINDS.filter(
-  (kind) => kind !== FILE_TEXT_READ_JOB_KIND,
+  (kind) => kind !== FILE_TEXT_READ_JOB_KIND && kind !== BACKUP_RUN_JOB_KIND,
 );
 const LANE_FILTERS = {
   "small-archive": isSmallArchive,
   "small-media": isSmallMedia,
   text: sql<boolean>`kind = ${FILE_TEXT_READ_JOB_KIND}`,
+  backup: sql<boolean>`kind = ${BACKUP_RUN_JOB_KIND}`,
   // The payload may not name a kind. IS NOT TRUE keeps those jobs here.
   general: sql<boolean>`
     kind = ANY(${GENERAL_JOB_KINDS})

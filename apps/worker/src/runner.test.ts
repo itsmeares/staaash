@@ -263,6 +263,7 @@ describe("worker idle wake-up", () => {
       "small-archive": ["small-one", "small-two"],
       "small-media": ["thumb-one", "thumb-two"],
       text: [],
+      backup: [],
     };
     const active = new Map<string, () => void>();
     mocks.claim.mockImplementation(
