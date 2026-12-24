@@ -156,7 +156,12 @@ export function useZipDownloads() {
       if (status === "ready") {
         // Another tab that waits for it leaves it to this one.
         claim(archiveId);
-        return await download(key, archiveId, signal);
+        following.current.add(archiveId);
+        try {
+          return await download(key, archiveId, signal);
+        } finally {
+          following.current.delete(archiveId);
+        }
       }
       writePacking([...new Set([...readPacking(), archiveId])]);
       patch(key, { archiveId });

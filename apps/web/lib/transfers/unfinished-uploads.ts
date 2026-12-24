@@ -33,7 +33,8 @@ export const sessionStorageKeys = (
 export const hasSession = (file: File) =>
   Object.keys(localStorage).some(
     (key) =>
-      key.startsWith(PREFIX) && key.includes(`:${file.name}:${file.size}`),
+      key.startsWith(PREFIX) &&
+      `${key}:`.includes(`:${file.name}:${file.size}:`),
   );
 
 const read = (storageKey: string): Partial<StoredUploadSession> | null => {

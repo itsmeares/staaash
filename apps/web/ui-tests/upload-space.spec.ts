@@ -65,6 +65,20 @@ test("an unfinished upload already has its space", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("an unfinished upload of another size does not count", async ({
+  page,
+}) => {
+  await openWithSpace(page, 95, 100);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "staaash:upload-session:owner-empty:Notes.txt:100:1",
+      JSON.stringify({ sessionId: "earlier" }),
+    ),
+  );
+  await pick(page);
+  await expect(page.getByText(/^This needs 10 B/)).toBeVisible();
+});
+
 test("room that came free since the page opened counts", async ({ page }) => {
   await openWithSpace(page, 95, 100);
   await page.unroute("**/api/views/shell");

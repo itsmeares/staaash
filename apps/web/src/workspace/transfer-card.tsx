@@ -564,11 +564,10 @@ export function TransferCard({
   return (
     <>
       <p aria-live="polite" className="sr-only">
-        {files.length
-          ? spoken(summary, offline)
-          : zips.length
-            ? zipsNow(zips).title
-            : ""}
+        {files.length ? spoken(summary, offline) : ""}
+      </p>
+      <p aria-live="polite" className="sr-only">
+        {zips.length ? zipsNow(zips).title : ""}
       </p>
       {now ? (
         <section

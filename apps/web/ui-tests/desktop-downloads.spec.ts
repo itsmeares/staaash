@@ -94,6 +94,55 @@ test("two zips that are ready together both download", async ({ page }) => {
     .toEqual(["zip-1.zip", "zip-2.zip"]);
 });
 
+test("a ready zip asked for twice downloads once, next to a failed upload", async ({
+  page,
+}) => {
+  let downloads = 0;
+  page.on("download", () => void (downloads += 1));
+  await page.route("**/api/files/files", (route) =>
+    route.fulfill({ status: 400, json: { error: "Not now." } }),
+  );
+  let asked = 0;
+  let release = () => {};
+  const both = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/files/archives", async (route) => {
+    await route.fulfill({ json: { archiveId: "ready", status: "ready" } });
+    if (++asked === 2) release();
+  });
+  await page.route("**/api/files/archives/ready/download", async (route) => {
+    await both;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.fulfill({
+      contentType: "application/zip",
+      headers: { "content-disposition": 'attachment; filename="ready.zip"' },
+      body: Buffer.from("Sample archive bytes"),
+    });
+  });
+  await page.goto("/files");
+  const spoken = (text: string) =>
+    expect(page.locator("p[aria-live]", { hasText: text })).toHaveCount(1);
+  await page
+    .locator("input[type=file]:not([webkitdirectory])")
+    .first()
+    .setInputFiles({
+      name: "Failed.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("x"),
+    });
+  await spoken("1 file didn't upload");
+  for (let clicks = 0; clicks < 2; clicks++) {
+    await page
+      .getByRole("button", { name: "Actions for Documents", exact: true })
+      .click();
+    await page
+      .getByRole("menuitem", { name: "Download as zip", exact: true })
+      .click();
+  }
+  await spoken("Download started");
+  await page.waitForTimeout(500);
+  expect(downloads).toBe(1);
+});
+
 test("the same zip asked for twice downloads once and is announced", async ({
   page,
 }) => {

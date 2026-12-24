@@ -110,7 +110,12 @@ class LinkUploads {
   canRetry = ({ key }: { key: string }) => this.retryable.has(key);
 
   retry = (keys: string[]) => {
-    const jobs = keys.flatMap((key) => this.retryable.get(key) ?? []);
+    // The button can stay a moment after the first click.
+    const again = new Set(keys);
+    const jobs = this.list
+      .get()
+      .filter(({ key, status }) => again.has(key) && status === "failed")
+      .flatMap(({ key }) => this.retryable.get(key) ?? []);
     this.list.patch(
       jobs.map(({ key }) => key),
       () => ({ status: "waiting", sentBytes: 0, error: undefined }),
