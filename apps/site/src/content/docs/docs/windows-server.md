@@ -179,10 +179,23 @@ it again, so remove the newer program first:
 
 These steps need a copy made by hand. A scheduled backup
 (<mark>Coming in v2.3.0</mark>) goes into an empty Staaash instead, and the
-older version has to be v2.3.0 or newer. In step 2, move the data folder aside
-and leave its place empty. After step 3, connect the backup drive again as in
-[Back up to another drive](#back-up-to-another-drive), but instead of turning it
-on, press **Restore from a backup** on the welcome page.
+older version has to be v2.3.0 or newer:
+
+1. Uninstall Staaash Server.
+2. Rename the data folder, for example to `Staaash old`. Keep it until
+   everything is back.
+3. Run the installer of the older version and pick the usual data folder. Don't
+   create an account.
+4. Copy your settings, such as single sign-on and `BACKUP_FOLDERS`, from the old
+   `staaash.env` into the new one. Keep the new `DATABASE_URL`, because the old
+   one belongs to the old database.
+5. Restart both services:
+
+   ```powershell
+   Restart-Service StaaashWeb, StaaashWorker
+   ```
+
+6. Open Staaash and press **Restore from a backup** on the welcome page.
 
 ## Uninstall
 
