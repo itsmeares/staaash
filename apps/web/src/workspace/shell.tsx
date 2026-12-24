@@ -15,6 +15,7 @@ import { shellQuery } from "@/src/queries";
 import { ToastProvider } from "@staaash/ui/components/toast";
 
 import { AppRail, AppSidebar } from "./app-sidebar";
+import { FromPhone } from "./from-phone";
 import { useLiveRefresh } from "./live-refresh";
 import { useLockedWatch } from "./locked/locked-client";
 import { MiniPlayer } from "./mini-player";
@@ -106,6 +107,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <ConfirmHost />
           <UploadConflictHost />
           <MoveHost />
+          <FromPhone />
         </UpdatesProvider>
       </DefaultViewProvider>
     </TimeProvider>

@@ -20,6 +20,19 @@ Uploads show their progress while they run. Staaash checks every file after it a
 
 To make a folder, click **New**, then **New folder**. **New text file** and **New Markdown file** make an empty file and open it for editing. **New document**, **New spreadsheet** and **New presentation** make a blank Word, Excel or PowerPoint file and open it in the [office editor](/docs/open-and-edit/#edit-office-files). <mark>Coming in v2.3.0</mark>
 
+## On your phone
+
+<mark>Coming in v2.3.0</mark>
+
+Put Staaash on your home screen, and it opens full screen like an app. You need a drive address that starts with `https://`. See [Remote Access](/docs/remote-access/).
+
+- **Android:** open your drive in Chrome, tap **⋮**, then **Add to Home screen**, then **Install**.
+- **iPhone and iPad:** open your drive in Safari, tap **Share**, then **Add to Home Screen**.
+
+On Android you can then upload from any app. Select photos or files, tap **Share**, pick **Staaash** and choose a folder. Keep Staaash open until the upload is done. If it closes early, it asks again the next time you open it.
+
+iPhones and iPads don't let web apps into their Share menu. There, open Staaash and tap **+**, then **Upload files**.
+
 ## Work with files and folders
 
 Click the **⋯** button on an item, or right-click it, to see what you can do:

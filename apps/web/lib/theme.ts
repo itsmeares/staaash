@@ -24,6 +24,14 @@ function applyResolvedTheme(theme: ResolvedTheme) {
   const html = document.documentElement;
   html.classList.remove(...THEME_CLASS_NAMES);
   html.classList.add(theme);
+  matchBrowserBar();
+}
+
+/** The installed app's status bar takes the color of the page. */
+function matchBrowserBar() {
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", getComputedStyle(document.body).backgroundColor);
 }
 
 /**
@@ -37,6 +45,7 @@ export function applyTheme(theme: Theme) {
 
 /** Follow OS changes while the preference is "system". */
 export function watchSystemTheme() {
+  matchBrowserBar();
   const media = window.matchMedia("(prefers-color-scheme: dark)");
   const onChange = () => {
     if (document.documentElement.dataset.theme === "system") {

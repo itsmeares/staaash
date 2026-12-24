@@ -61,7 +61,15 @@ const withClient = async () => {
     }),
   );
 
-  // A link preview shows the shared item, so share pages carry its tags.
+  // Only when the browser lost the worker that takes these files. The page
+  // sets it up again.
+  app.post("/from-phone", (c) => {
+    const error = "The files didn't arrive. Share them again.";
+    return c.redirect(`/files?${new URLSearchParams({ error })}`, 303);
+  });
+
+  // A link preview shows the shared item, so share pages carry its tags. A
+  // visitor who adds one to the home screen wants that page, not the drive.
   const sharePage =
     (kind?: "folder" | "file"): Handler =>
     async (c) => {
@@ -80,6 +88,7 @@ const withClient = async () => {
         indexHtml
           .replace(/<title>.*?<\/title>\s*/, "")
           .replace(/<meta\s+name="description"[^>]*>\s*/, "")
+          .replace(/<link\s+rel="manifest"[^>]*>\s*/, "")
           .replace("<!--share-meta-->", toMetaTags(metadata)),
       );
     };

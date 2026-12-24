@@ -11,6 +11,8 @@
     "apps/web/dev/ui/controls.tsx",
     // The demo build bundles the service worker from its path.
     "apps/web/dev/ui/service-worker.ts",
+    // Browsers load it by path; from-phone.tsx registers it.
+    "apps/web/public/from-phone-worker.js",
     "apps/web/playwright.system.config.ts",
     "packages/config/src/release.ts",
     "scripts/release/index.mjs",

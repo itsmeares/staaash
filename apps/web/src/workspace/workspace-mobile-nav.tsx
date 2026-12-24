@@ -27,6 +27,7 @@ import {
 } from "@staaash/ui/components/drawer";
 
 import { UpdateNote, VersionButton, type ShellInfo } from "./app-sidebar";
+import { forgetFilesFromPhone } from "./from-phone";
 import { NewTiles } from "./new-menu";
 import { WorkspaceStorage } from "./workspace-storage";
 import {
@@ -193,7 +194,11 @@ export function WorkspaceMobileNav({
               <UpdateNote />
               <div className="flex items-center justify-between">
                 <VersionButton />
-                <form action={appPath("/api/auth/sign-out")} method="post">
+                <form
+                  action={appPath("/api/auth/sign-out")}
+                  method="post"
+                  onSubmit={forgetFilesFromPhone}
+                >
                   <Button type="submit" variant="ghost-muted">
                     <LogOut aria-hidden />
                     Sign out

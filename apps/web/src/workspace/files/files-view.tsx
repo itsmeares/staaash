@@ -1489,7 +1489,7 @@ export function FilesView({
         name: getItemName(item),
         parentId: listing.currentFolder.id,
       })),
-      { locked, copy: true },
+      { locked, action: "Copy" },
     );
     if (destination) void copyItems(items, destination);
   };
@@ -1604,7 +1604,7 @@ export function FilesView({
     const files = Array.from(clipboard.files);
     if (files.length > 0) {
       event.preventDefault();
-      beginUpload(
+      void beginUpload(
         listing.currentFolder.id,
         currentPath,
         createFolderUploadSelection(nameClipboardFiles(files)),
@@ -1710,7 +1710,7 @@ export function FilesView({
     setIsDragOver(false);
     setDropTargetId(null);
     const upload = (selection: FolderUploadSelection) =>
-      beginUpload(folder.id, currentPath, selection, folder.name);
+      void beginUpload(folder.id, currentPath, selection, folder.name);
     const entries = getDirectoryDropEntries(Array.from(dataTransfer.items));
     const flatFileFallback = createFolderUploadSelection(
       Array.from(dataTransfer.files),
@@ -1865,7 +1865,7 @@ export function FilesView({
       Array.from(e.target.files ?? []),
     );
     if (selection.files.length > 0) {
-      beginUpload(
+      void beginUpload(
         listing.currentFolder.id,
         currentPath,
         selection,
