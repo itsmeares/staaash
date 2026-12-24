@@ -39,10 +39,6 @@ load_run() {
     staaash-verify:*) ;;
     *) die "run file does not name an isolated verification image" ;;
   esac
-  case "$STAAASH_VERIFY_BUILDER" in
-    staaash-verify-builder-*) ;;
-    *) die "run file does not name an isolated verification builder" ;;
-  esac
   STATE_DIR="$(dirname -- "$run_file")"
   case "${STAAASH_VERIFY_SHARE:-}" in
     localhost|tailnet) ;;
@@ -118,7 +114,6 @@ write_run_env() {
   cat >"$STATE_DIR/run.env" <<EOF
 STAAASH_VERIFY_PROJECT=$STAAASH_VERIFY_PROJECT
 STAAASH_VERIFY_IMAGE=$STAAASH_VERIFY_IMAGE
-STAAASH_VERIFY_BUILDER=$STAAASH_VERIFY_BUILDER
 STAAASH_VERIFY_EVIDENCE_DIR="$STAAASH_VERIFY_EVIDENCE_DIR"
 STAAASH_VERIFY_SHARE=$STAAASH_VERIFY_SHARE
 STAAASH_VERIFY_TAILNET_IP=$STAAASH_VERIFY_TAILNET_IP
@@ -168,7 +163,6 @@ write_run_info() {
   cat >"$EVIDENCE_DIR/run-info.txt" <<EOF
 project=$STAAASH_VERIFY_PROJECT
 image=$STAAASH_VERIFY_IMAGE
-builder=$STAAASH_VERIFY_BUILDER
 share=$STAAASH_VERIFY_SHARE
 web_port=$STAAASH_VERIFY_WEB_PORT
 tailnet_port=$STAAASH_VERIFY_TAILNET_PORT
@@ -197,11 +191,6 @@ remove_resources() {
   fi
   if docker image inspect "$STAAASH_VERIFY_IMAGE" >/dev/null 2>&1; then
     if ! docker image rm "$STAAASH_VERIFY_IMAGE" >>"$EVIDENCE_DIR/cleanup.log" 2>&1; then
-      failed=1
-    fi
-  fi
-  if docker buildx inspect "$STAAASH_VERIFY_BUILDER" >/dev/null 2>&1; then
-    if ! docker buildx rm "$STAAASH_VERIFY_BUILDER" >>"$EVIDENCE_DIR/cleanup.log" 2>&1; then
       failed=1
     fi
   fi
@@ -303,7 +292,6 @@ launch() {
   STATE_DIR="$DATA_ROOT/$STAAASH_VERIFY_PROJECT"
   STAAASH_VERIFY_EVIDENCE_DIR="$DATA_ROOT/evidence-$STAAASH_VERIFY_PROJECT"
   STAAASH_VERIFY_IMAGE="staaash-verify:$run_id"
-  STAAASH_VERIFY_BUILDER="staaash-verify-builder-$run_id"
   STAAASH_VERIFY_SHARE="$share"
   STAAASH_VERIFY_TAILNET_IP=''
   if [[ "$STAAASH_VERIFY_SHARE" == tailnet ]]; then
@@ -336,10 +324,9 @@ launch() {
   trap 'exit 130' INT TERM
   write_run_info
 
-  docker buildx create --name "$STAAASH_VERIFY_BUILDER" --driver docker-container \
-    >"$EVIDENCE_DIR/builder-create.log" 2>&1
+  # Docker's shared builder keeps the steps that did not change since the last demo.
   docker buildx build \
-    --builder "$STAAASH_VERIFY_BUILDER" \
+    --builder default \
     --load \
     --tag "$STAAASH_VERIFY_IMAGE" \
     "$REPO_ROOT" >"$EVIDENCE_DIR/build.log" 2>&1

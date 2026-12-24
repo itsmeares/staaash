@@ -10,13 +10,13 @@ run from the current checkout. PostgreSQL and the file store are new for every
 run.
 
 The helper needs Bash, Docker, curl, OpenSSL, Node.js, and pnpm. On Windows,
-run it from WSL. Each run builds the image from zero, so a run takes a few
-minutes.
+run it from WSL. Docker keeps the build steps between runs, so only the first
+run builds the image from zero.
 The helper uses Docker to choose free host ports, so it does not need `ss`.
 
 The helper refuses to use the live `staaash` project. It creates a unique
-project name, network, volumes, image tag, and Buildx builder. It uses fake
-account data only. Never replace its project name with an existing one.
+project name, network, volumes, and image tag. It uses fake account data only.
+Never replace its project name with an existing one.
 
 ## Launch
 
@@ -142,10 +142,11 @@ Run cleanup after every drive, including a failed drive:
 .agents/skills/verify-staaash/run-demo.sh cleanup "$RUN_ENV"
 ```
 
-Cleanup uses only the saved project, container names, volumes, image tag, and
-Buildx builder from that run. It removes the containers, named volumes,
-network, image, builder, and scratch state directory. It does not remove any
-other Docker object. It never stops containers by name pattern.
+Cleanup uses only the saved project, container names, volumes, and image tag
+from that run. It removes the containers, named volumes, network, image, and
+scratch state directory. It does not remove any other Docker object, and it
+leaves the build steps for the next run. It never stops containers by name
+pattern.
 
 Cleanup does not remove the evidence directory. The helper prints its exact
 path before it removes the scratch state. Save that path, then check the proof
