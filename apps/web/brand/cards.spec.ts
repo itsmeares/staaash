@@ -81,9 +81,6 @@ const features: Feature[] = [
       await app.getByRole("button", { name: "Invite" }).click();
       await app.getByPlaceholder("name@example.com").fill("lotte@devries.home");
       await app.getByPlaceholder("No limit").fill("50");
-      await app
-        .locator("body")
-        .evaluate(() => (document.activeElement as HTMLElement).blur());
     },
   },
   {
@@ -134,7 +131,7 @@ const card = (f: Feature, t: Theme, flip: boolean) => {
       `body { width: ${w}px; height: ${h}px; }
        .copy { position: absolute; top: 50%; transform: translateY(-50%); width: ${copyWidth}px; left: ${copyLeft}px; }
        .label { display: block; color: ${themes[t].accent}; font-weight: 600; font-size: 15px; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 12px; }
-       h3 { font-family: "Cabinet Grotesk"; font-weight: 800; font-size: 40px; line-height: 1.08; letter-spacing: -0.02em; text-wrap: balance; }
+       h3 { font-family: "Cabinet Grotesk"; font-weight: 800; font-size: 40px; line-height: 1.08; text-wrap: balance; }
        p { color: ${themes[t].muted}; font-size: 20px; line-height: 1.5; margin-top: 16px; text-wrap: pretty; }
        code { font-family: ui-monospace, monospace; font-size: 17px; background: ${themes[t].code}; color: ${themes[t].text}; padding: 2px 6px; border-radius: 6px; }
        .v { position: absolute; left: ${visualLeft}px; top: ${(h - vh) / 2}px; transform: scale(${scale}); transform-origin: 0 0; }`,
@@ -158,7 +155,7 @@ const phoneCard = (f: Feature, t: Theme) => {
       `<div class="copy"><span class="label">${f.label}</span><h3>${f.title}</h3><p>${f.text}</p></div><div class="box" style="width:${f.width * scale}px;height:${f.height * scale}px"><div class="v">${f.visual(t)}</div></div>`,
       `body { width: ${w}px; padding: 8px 0 56px; }
        .label { display: block; color: ${themes[t].accent}; font-weight: 600; font-size: 22px; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 14px; }
-       h3 { font-family: "Cabinet Grotesk"; font-weight: 800; font-size: 54px; line-height: 1.05; letter-spacing: -0.02em; text-wrap: balance; }
+       h3 { font-family: "Cabinet Grotesk"; font-weight: 800; font-size: 54px; line-height: 1.05; text-wrap: balance; }
        p { color: ${themes[t].muted}; font-size: 30px; line-height: 1.45; margin-top: 18px; text-wrap: pretty; }
        .box { margin: 40px auto 0; }
        .v { transform: scale(${scale}); transform-origin: 0 0; width: ${f.width}px; }`,
@@ -189,6 +186,9 @@ async function shoot(
   await settle(tab);
   for (const frame of tab.frames().slice(1)) await settle(frame);
   await f.after?.(tab);
+  // No focus ring on a button or field nobody is using.
+  for (const frame of tab.frames().slice(1))
+    await frame.evaluate(() => (document.activeElement as HTMLElement).blur());
   await tab.mouse.move(0, 0);
   await tab.waitForTimeout(800);
   const height =

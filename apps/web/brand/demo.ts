@@ -10,6 +10,19 @@ export const demoShareToken = "home-renovation";
 
 /** Waits until the screen has its data, fonts, and images, and nothing moves. */
 export async function settle(page: Page | Frame) {
+  // The app is blank until it starts, and its loading screen has no words.
+  // An open file is a dialog over an empty page.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.querySelector("[role=dialog]") !== null ||
+          [...document.querySelectorAll("#root, main")].every(
+            (part) => part.textContent,
+          ),
+      ),
+    )
+    .toBe(true);
   await expect(
     page.getByRole("status", { name: "Loading", exact: true }),
   ).toHaveCount(0);
