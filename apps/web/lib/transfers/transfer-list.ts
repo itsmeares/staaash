@@ -72,14 +72,15 @@ export function useTransfers<T extends TransferFile, Part>(
   isEqual: (a: Part, b: Part) => boolean = Object.is,
 ) {
   const last = useRef<{ value: Part } | null>(null);
-  return useSyncExternalStore(store.subscribe, () => {
+  const read = () => {
     const next = select(store.snapshot());
     if (last.current && isEqual(last.current.value, next)) {
       return last.current.value;
     }
     last.current = { value: next };
     return next;
-  });
+  };
+  return useSyncExternalStore(store.subscribe, read, read);
 }
 
 /**

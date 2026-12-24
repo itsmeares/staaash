@@ -8,7 +8,7 @@ import { uploadedWireBytes } from "@/lib/transfers/request-queue";
 import { UploadRateTracker } from "@/lib/transfers/upload-progress";
 
 export const useConnectionDown = () =>
-  useSyncExternalStore(onConnectionChange, isConnectionDown);
+  useSyncExternalStore(onConnectionChange, isConnectionDown, () => false);
 
 /** Bytes a second over the last 5 seconds, new once a second. */
 export function useUploadSpeed(running: boolean) {

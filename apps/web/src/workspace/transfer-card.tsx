@@ -69,6 +69,7 @@ const useOpen = () =>
       return () => openListeners.delete(listener);
     },
     () => open,
+    () => false,
   );
 
 /** On smaller screens an open card would sit under the bar for a selection. */
