@@ -994,16 +994,25 @@ describe("database-free sample drive", () => {
     const headers = { cookie: first.headers.get("set-cookie")!.split(";")[0]! };
     const connect = () =>
       new WebSocket(`ws://127.0.0.1:${port}/api/live`, { headers });
+    // The server also sends other messages, such as the update notice.
+    const told = (socket: WebSocket, position: string) =>
+      new Promise<void>((resolve) =>
+        socket.on("message", (message) => {
+          const { type, data } = JSON.parse(String(message));
+          if (type === "changes" && data === position) resolve();
+        }),
+      );
     const page = connect();
+    let again: WebSocket | undefined;
     try {
-      await once(page, "message");
+      await told(page, "0");
       for (let i = 0; i < 16; i++)
         await browser(preview).read("/api/views/files");
       await once(page, "close");
 
-      const again = connect();
-      await once(again, "message");
-      const told = once(again, "message");
+      again = connect();
+      await told(again, "0");
+      const change = told(again, "1");
       const renamed = await fetch(
         `http://127.0.0.1:${port}/api/files/files/owner-coast/rename`,
         {
@@ -1017,13 +1026,10 @@ describe("database-free sample drive", () => {
         },
       );
       expect(renamed.status).toBe(200);
-      expect(JSON.parse(String((await told)[0]))).toEqual({
-        type: "changes",
-        data: "1",
-      });
-      again.terminate();
+      await change;
     } finally {
       page.terminate();
+      again?.terminate();
       preview.server.close();
     }
   });
