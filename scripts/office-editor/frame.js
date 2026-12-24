@@ -364,15 +364,15 @@ function save(ext) {
   point = capturePoint();
   try {
     api.asc_DownloadAs(new w.Asc.asc_CDownloadOptions(FORMAT[ext]));
-    goBack();
   } catch (error) {
     point = null;
     post({ staaash: "save-failed", message: String(error).slice(0, 300) });
   }
+  goBack();
 }
 // Text typed in a spreadsheet cell or a PDF field is not in the document
 // until it closes, so the page hears about an open one and asks to commit it
-// before leaving or saving.
+// before leaving, saving or downloading.
 let cellOpen = false;
 const isCellOpen = () =>
   !!w.Asc?.editor?.wb?.getCellEditMode?.() || hasOpenPdfText();
@@ -388,7 +388,10 @@ function commitCell() {
   if (hasOpenPdfText()) pdfDoc().BlurActiveObject();
   else if (isCellOpen()) api.asc_closeCellEditor?.(false);
   cellOpen = isCellOpen();
-  post({ staaash: "cell", open: cellOpen, committed: true });
+  // The editor reports an edit a moment late; the page needs to know now.
+  api?.CheckChangedDocument?.();
+  const dirty = !!api?.isDocumentModified?.();
+  post({ staaash: "cell", open: cellOpen, committed: true, dirty });
 }
 function patchSaveButton() {
   const api = w.Asc?.editor;

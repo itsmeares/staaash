@@ -62,6 +62,11 @@ test("a PDF form keeps everything typed while it saves", async ({ page }) => {
   // Longer than the 3 seconds after which the editor saves by itself.
   const typed = "Ada Lovelace, 12 St James Square, London, England";
   await page.keyboard.type(typed, { delay: 120 });
+  await expect(editor.getByText("Saved", { exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+  // Back right after a letter still saves that letter.
+  await page.keyboard.type("!");
   await editor.getByRole("button", { name: "Back" }).click();
   await expect(editor.locator("iframe")).toHaveCount(0, { timeout: 60_000 });
 
@@ -69,7 +74,7 @@ test("a PDF form keeps everything typed while it saves", async ({ page }) => {
   const saved = await downloadBytes(page, name);
   // The value is UTF-16, with the zero byte of each letter written as "\000".
   expect(saved.toString("latin1").replaceAll("\\000", "")).toContain(
-    `/V (\u00fe\u00ff${typed})`,
+    `/V (\u00fe\u00ff${typed}!)`,
   );
 });
 

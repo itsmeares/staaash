@@ -128,7 +128,7 @@ const PATCHES = [
     why: "A form field drops the letters typed while a fallback font loads, for a € say. Wait only for its own font.",
     files: ["sdkjs/word/sdk-all.js"],
     find: /(checkFieldFont=function\(u,w\)\{)([^}]*\}[\s\S]{0,900}?)if\(!y\.length\)return!0;var A=this;this\.fontLoader\.LoadFonts\(x,function\(\)\{A\.loadedFonts=A\.loadedFonts\.concat\(y\);w&&w\(\)\}\);return!1\}/,
-    to: "$1const field=u;$2if(!y.length)return!0;const A=this,own=z[0];if(y.includes(own)){this.fontLoader.LoadFonts({[own]:!0},function(){A.loadedFonts.push(own);w&&w()});return!1}this.loadedFonts=this.loadedFonts.concat(y);this.fontLoader.LoadFonts(x,function(){field.SetNeedRecalc(!0);field.AddToRedraw()});return!0}",
+    to: "$1const field=u;$2if(!y.length)return!0;const A=this,own=z[0];if(y.includes(own)){this.fontLoader.LoadFonts({[own]:!0},function(){A.loadedFonts.push(own);w&&w()});return!1}const asked=this.askedFonts??=new Set;if(y.some(f=>!asked.has(f))){y.forEach(f=>asked.add(f));this.fontLoader.LoadFonts(x,function(){A.loadedFonts=A.loadedFonts.concat(y);field.SetNeedRecalc(!0);field.AddToRedraw()})}return!0}",
   },
   {
     // A failed or dropped download already rejects at once.
