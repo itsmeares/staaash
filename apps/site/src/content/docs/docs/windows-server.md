@@ -177,6 +177,13 @@ it again, so remove the newer program first:
 3. Run the installer of the version that made that backup and pick the same
    data folder. It reuses the settings and database in the backup.
 
+These steps need a copy made by hand. A scheduled backup
+(<mark>Coming in v2.3.0</mark>) goes into an empty Staaash instead, and the
+older version has to be v2.3.0 or newer. In step 2, move the data folder aside
+and leave its place empty. After step 3, connect the backup drive again as in
+[Back up to another drive](#back-up-to-another-drive), but instead of turning it
+on, press **Restore from a backup** on the welcome page.
+
 ## Uninstall
 
 Use Apps & features, or run `Uninstall.exe` in the program folder. It removes

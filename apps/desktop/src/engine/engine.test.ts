@@ -899,6 +899,24 @@ describe("a drive that went back to a backup", () => {
     expect(engine.status().activity).toEqual([]);
   });
 
+  it("ends the pass when there is no folder to start over from", async () => {
+    let asked = 0;
+    replies.changes = (response) => {
+      asked += 1;
+      // Gives up in the end, so a loop fails this test instead of hanging it.
+      if (asked > 5) return FEED_OK(response);
+      json(410, { details: { restored: true } })(response);
+    };
+    await syncOnce([]);
+    // One per pass; a second pass may have started by now.
+    expect(asked).toBeLessThan(5);
+    // A folder added after that still syncs.
+    replies.changes = FEED_OK;
+    const pair = pairOf("b");
+    await syncOnce([pair]);
+    expect(existsSync(path.join(pair.localPath, "docs"))).toBe(true);
+  });
+
   it("still deletes a file that was deleted on the server", async () => {
     await syncedBefore(false);
     expect(trashed).toHaveLength(1);

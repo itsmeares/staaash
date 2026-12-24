@@ -761,6 +761,9 @@ export class SyncEngine {
         for (const pair of config.pairs) {
           await snapshotPair(pair);
         }
+        // Without a folder to read, asking again gets the same answer: the
+        // next pass tries again.
+        if (this.store.getMeta("cursor") === null) return;
         continue;
       }
       const reveal: string[] = [];
