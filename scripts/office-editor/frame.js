@@ -384,13 +384,19 @@ setInterval(() => {
 }, 250);
 function commitCell() {
   const api = w.Asc?.editor;
-  // A half-typed formula refuses to close and stays open.
-  if (hasOpenPdfText()) pdfDoc().BlurActiveObject();
-  else if (isCellOpen()) api.asc_closeCellEditor?.(false);
+  let dirty = true;
+  // The page waits for this answer, so an error must not keep it back.
+  try {
+    // A half-typed formula refuses to close and stays open.
+    if (hasOpenPdfText()) pdfDoc().BlurActiveObject();
+    else if (isCellOpen()) api.asc_closeCellEditor?.(false);
+    // The editor reports an edit a moment late; the page needs to know now.
+    api.CheckChangedDocument?.();
+    dirty = !!api.isDocumentModified?.();
+  } catch (error) {
+    console.error(error);
+  }
   cellOpen = isCellOpen();
-  // The editor reports an edit a moment late; the page needs to know now.
-  api?.CheckChangedDocument?.();
-  const dirty = !!api?.isDocumentModified?.();
   post({ staaash: "cell", open: cellOpen, committed: true, dirty });
 }
 function patchSaveButton() {

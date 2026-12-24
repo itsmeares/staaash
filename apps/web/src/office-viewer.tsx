@@ -513,8 +513,6 @@ function useFrameMessages(
 // After a save fails for a reason that passes, the next try waits this long;
 // the last wait repeats.
 const RETRY_MS = [5_000, 15_000, 30_000, 60_000];
-// How long the frame gets to close an open spreadsheet cell.
-const COMMIT_WAIT_MS = 2_000;
 
 /**
  * Saves the editor's edits: after a pause, one at a time, and again after a
@@ -604,19 +602,10 @@ function useEditorSaves({
    */
   const commitCell = async () => {
     if (readOnly || !state.current.opened) return true;
-    const answer = new Promise<boolean>((resolve) =>
-      committing.current.push(resolve),
-    );
-    toFrame({ staaash: "commit" });
-    return Promise.race([
-      answer,
-      new Promise<boolean>((resolve) =>
-        window.setTimeout(
-          () => resolve(!state.current.cellOpen),
-          COMMIT_WAIT_MS,
-        ),
-      ),
-    ]);
+    return new Promise<boolean>((resolve) => {
+      committing.current.push(resolve);
+      toFrame({ staaash: "commit" });
+    });
   };
 
   const onCell = (open: boolean, committed: boolean, dirty: boolean) => {
@@ -649,14 +638,22 @@ function useEditorSaves({
     if (clean) {
       s.dirty = false;
       setStatus({ kind: "saved" });
-      settle(true);
+      releaseDownload();
+      // Leaving waits for the download too.
+      if (!s.awaiting) settle(true);
     } else {
       setStatus({ kind: "edited" });
       // Typing on would otherwise upload the whole file over and over.
       if (pending.current.length > 0) requestSave();
       else schedule(IDLE_SAVE_MS);
+      releaseDownload();
     }
-    releaseDownload();
+  };
+
+  /** A download is done or failed: goes on with what waited for it. */
+  const afterDownload = () => {
+    if (state.current.dirty) requestSave();
+    else settle(true);
   };
 
   const onSaveFailed = (message: string) => {
@@ -667,6 +664,7 @@ function useEditorSaves({
       s.download = false;
       toast.error("Your edits couldn't be downloaded.");
     }
+    if (awaiting?.use === "download") afterDownload();
     if (awaiting?.use === "save") fail({ message, retry: false });
     if (awaiting?.use === "copy") {
       toast.error("The copy couldn't be made.");
@@ -689,14 +687,11 @@ function useEditorSaves({
     if (!awaiting || !fileName.toLowerCase().endsWith(`.${awaiting.ext}`))
       return downloadBytes(bytes, fileName);
     s.awaiting = null;
-    if (awaiting.use === "download") {
-      s.download = false;
-      downloadBytes(bytes, saver.current.name);
-    }
-    if (awaiting.use === "save") void finishSave(bytes);
-    else if (awaiting.use === "copy") void finishCopy(bytes, awaiting.ext);
-    // A save asked for meanwhile waited for these bytes.
-    else if (s.dirty || pending.current.length > 0) requestSave();
+    if (awaiting.use === "save") return void finishSave(bytes);
+    if (awaiting.use === "copy") return void finishCopy(bytes, awaiting.ext);
+    s.download = false;
+    downloadBytes(bytes, saver.current.name);
+    afterDownload();
   };
 
   const onEdited = (dirty: boolean) => {
@@ -720,10 +715,7 @@ function useEditorSaves({
   };
 
   /** Whether edits wait to be saved, asked from the editor itself. */
-  const hasEdits = async () => {
-    await commitCell();
-    return unsaved();
-  };
+  const hasEdits = async () => !(await commitCell()) || unsaved();
 
   /** The editor's latest bytes as a download, saved or not. */
   const downloadEdits = async () => {
@@ -763,12 +755,12 @@ function useEditorSaves({
     if (!(await commitCell())) return false;
     const saved = await new Promise<boolean>((resolve) => {
       const s = state.current;
-      if (!s.dirty && !s.saving) return resolve(true);
+      if (!unsaved() && s.awaiting?.use !== "download") return resolve(true);
       pending.current.push(resolve);
       if (!s.saving) requestSave();
     });
-    // A cell opened while the save ran.
-    return saved && state.current.cellOpen ? flush() : saved;
+    // Typed while the save ran.
+    return saved && (await hasEdits()) ? flush() : saved;
   };
 
   /** The file in its modern format, as a new file beside it. */
@@ -915,6 +907,7 @@ function useOfficeEditor(file: ViewerFile, edit: OfficeEdit | undefined) {
       // A file the editor couldn't open.
       // falls through
       case "refused":
+        saves.state.current.opened = false;
         return setStatus({ kind: "refused" });
     }
   });
