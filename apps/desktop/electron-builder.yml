@@ -32,7 +32,8 @@ publish:
   owner: itsmeares
   repo: staaash
 mac:
-  icon: resources/mac-icon.png
+  # One look per macOS icon style. Building it needs Xcode 26.
+  icon: resources/mac-icon.icon
   target:
     - target: dmg
       arch: universal
