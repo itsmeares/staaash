@@ -21,7 +21,7 @@ type Question = {
   folderName: string;
   /** A folder holds the name, so only Keep both can work. */
   takenByFolder: boolean;
-  /** The file with the name has lost its content, so Replace repairs it. */
+  /** A file with the name has lost its content, so Replace repairs it. */
   contentMissing: boolean;
   /** Clashes still to ask about after this one. */
   remaining: number;
@@ -55,11 +55,12 @@ const whatHappens = ({ takenByFolder, contentMissing, dropped }: Question) => {
   if (takenByFolder) {
     return "A folder has this name. Keep both saves the upload with a number added.";
   }
-  if (contentMissing) {
+  if (contentMissing && !dropped) {
     return "The content of that file is missing from storage. Replace puts your upload in its place, and links to it open your upload.";
   }
-  const replaces =
-    "Replace keeps the current content as an older version, so nothing is lost.";
+  const replaces = contentMissing
+    ? "Replace keeps the current content as an older version, except where it is already missing from storage."
+    : "Replace keeps the current content as an older version, so nothing is lost.";
   return dropped?.free
     ? `${replaces} Skip uploads only the other ${dropped.free === 1 ? "file" : countFiles(dropped.free)}.`
     : replaces;
@@ -71,12 +72,16 @@ export function UploadConflictHost() {
   const [forAll, setForAll] = useState(false);
 
   useEffect(() => {
+    let asked: Request | null = null;
     show = (next) => {
+      asked = next;
       setForAll(false);
       setRequest(next);
     };
     return () => {
       show = null;
+      // Later uploads wait for this answer, and keeping both loses nothing.
+      asked?.resolve({ choice: "keep", forAll: true });
     };
   }, []);
 

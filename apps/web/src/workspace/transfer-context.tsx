@@ -302,7 +302,7 @@ const findDroppedConflicts = async (
           folderId,
           group.map(({ file }) => file.name),
         ),
-      ).catch(() => []); // Without an answer every upload keeps both.
+      );
       const byName = new Map(taken.map((item) => [item.name, item]));
       return group.flatMap((row) => {
         const conflict = byName.get(row.file.name);
@@ -312,6 +312,7 @@ const findDroppedConflicts = async (
           ? {
               key: row.key,
               name: row.file.name,
+              contentMissing: conflict.lostContent !== null,
               replace: {
                 fileId: conflict.id,
                 revision: conflict.storageRevision,
@@ -332,19 +333,25 @@ const settleDroppedFolder = (
   folderName: string,
   rows: Upload[],
   folderIdOf: (row: Upload) => string,
+  isCancelled: (row: { key: string }) => boolean,
 ) => {
   const run = asking.then(async () => {
-    const clashes = await findDroppedConflicts(rows, folderIdOf);
+    // Without every answer the whole folder keeps both, which loses nothing.
+    const found = await findDroppedConflicts(
+      rows.filter((row) => !isCancelled(row)),
+      folderIdOf,
+    ).catch(() => []);
+    const clashes = found.filter((clash) => !isCancelled(clash));
     if (clashes.length === 0) return new Map<string, ReplaceTarget | null>();
     const { choice } = await askUploadConflict({
       name: clashes[0]!.name,
       folderName,
       takenByFolder: false,
-      contentMissing: false,
+      contentMissing: clashes.some(({ contentMissing }) => contentMissing),
       remaining: 0,
       dropped: {
         taken: clashes.length,
-        free: rows.length - clashes.length,
+        free: rows.filter((row) => !isCancelled(row)).length - clashes.length,
       },
     });
     return new Map(
@@ -1284,6 +1291,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
           top || (dropped[0]?.destination ?? "this folder"),
           dropped,
           ({ key }) => targets.get(key)!,
+          ({ key }) => cancelledKeys.current.has(key),
         );
         for (const [key, replace] of settled) {
           if (replace) replacing.set(key, replace);
