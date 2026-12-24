@@ -138,7 +138,9 @@ test("a ready zip asked for twice downloads once, next to a failed upload", asyn
       .getByRole("menuitem", { name: "Download as zip", exact: true })
       .click();
   }
+  await expect.poll(() => downloads).toBe(1);
   await spoken("Download started");
+  // A second download would start right behind the first.
   await page.waitForTimeout(500);
   expect(downloads).toBe(1);
 });
