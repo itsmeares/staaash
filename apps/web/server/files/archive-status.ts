@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { findZipArchiveProgress } from "@staaash/db/jobs";
 import {
   ZIP_ARCHIVE_STATUS_PROCESSING,
   ZIP_ARCHIVE_STATUS_READY,
@@ -25,4 +27,25 @@ export async function getReadableArchiveStatus(archive: {
     }
     return ZIP_ARCHIVE_STATUS_PROCESSING;
   }
+}
+
+// A worker from before this version leaves the byte counts out.
+const progressSchema = z.object({
+  fileCount: z.number().nullable().catch(null),
+  processedBytes: z.string().nullable().catch(null),
+  totalBytes: z.string().nullable().catch(null),
+});
+
+const NO_PROGRESS = { fileCount: null, processedBytes: null, totalBytes: null };
+
+/** How far a zip is, in bytes of the files that go into it. */
+export async function getArchiveProgress(archive: {
+  id: string;
+  status: string;
+}): Promise<z.infer<typeof progressSchema>> {
+  if (archive.status !== ZIP_ARCHIVE_STATUS_PROCESSING) return NO_PROGRESS;
+  const parsed = progressSchema.safeParse(
+    await findZipArchiveProgress(archive.id),
+  );
+  return parsed.success ? parsed.data : NO_PROGRESS;
 }

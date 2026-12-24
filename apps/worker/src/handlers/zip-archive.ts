@@ -1,7 +1,7 @@
 import path from "node:path";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, type ReadStream } from "node:fs";
 
 import { z } from "zod";
 import { createZipArchiveStream } from "@staaash/config/zip";
@@ -30,6 +30,8 @@ import {
   runWorkerStorageMutation,
   StorageMutationOwnedError,
 } from "../durable-storage-mutation.js";
+
+const PROGRESS_MS = 1_000;
 
 type ZipArchiveGeneratePayload = {
   archiveId: string;
@@ -133,21 +135,47 @@ export const handleZipArchiveGenerate = async (
       }
     };
     assertContentMatches(selection.contentKey);
-    await context?.updateProgress({
-      stage: "writing_archive",
-      archiveId,
-      fileCount: filesToZip.length,
-    });
+    const totalBytes = filesToZip.reduce(
+      (total, file) => total + file.sizeBytes,
+      0n,
+    );
+    let packedBytes = 0;
+    let source: ReadStream | undefined;
+    const reportProgress = async () =>
+      context?.updateProgress({
+        stage: "writing_archive",
+        archiveId,
+        fileCount: filesToZip.length,
+        processedBytes: String(packedBytes + (source?.bytesRead ?? 0)),
+        totalBytes: String(totalBytes),
+      });
+    // From here on it is only a number for the person waiting.
+    const showProgress = () => reportProgress().catch(() => undefined);
+    // Fails when another worker has the job, before any packing.
+    await reportProgress();
     const entries = selection.entries.map(({ file, archivePath }) => ({
       filePath: safeResolveStoragePath(storagePaths.filesRoot, file.storageKey),
       archivePath,
     }));
 
-    const output = await createZipArchiveStream(entries, directories);
+    const output = await createZipArchiveStream(
+      entries,
+      directories,
+      (next) => {
+        packedBytes += source?.bytesRead ?? 0;
+        source = next;
+      },
+    );
 
     // Write zip stream to temp file
     wroteTemporaryOutput = true;
-    await pipeline(output, createWriteStream(tmpPath));
+    const progressTimer = setInterval(() => void showProgress(), PROGRESS_MS);
+    try {
+      await pipeline(output, createWriteStream(tmpPath));
+    } finally {
+      clearInterval(progressTimer);
+    }
+    await showProgress();
 
     assertContentMatches(
       (await readArchiveSelection(userId, fileIds, folderIds, locked))
@@ -234,7 +262,10 @@ export const handleZipArchiveGenerate = async (
         },
       ],
     });
-    await context?.updateProgress({ stage: "ready", archiveId });
+    // The zip is published, so a failure here must not mark it as failed.
+    await context
+      ?.updateProgress({ stage: "ready", archiveId })
+      .catch(() => undefined);
   } catch (error) {
     if (
       error instanceof StorageMutationOwnedError ||

@@ -5,11 +5,18 @@ export type ArchivePollResult =
   | { status: "failed"; message: string }
   | { status: "rejected"; message: string };
 
+/** What the worker has said so far; bytes are of the files, not of the zip. */
+export type ArchiveProgress = {
+  fileCount?: number;
+  processedBytes?: number;
+  totalBytes?: number;
+};
+
 type PollArchiveStatusOptions = {
   archiveId: string;
   /** Cancelling resolves the poll with `null` and aborts requests in flight. */
   signal: AbortSignal;
-  onProcessing: (fileCount: number) => void;
+  onProcessing: (progress: ArchiveProgress) => void;
   intervalMs?: number;
   fetchStatus?: (archiveId: string, signal: AbortSignal) => Promise<Response>;
 };
@@ -24,7 +31,7 @@ const fetchArchiveStatus = (archiveId: string, signal: AbortSignal) =>
 
 type PollOutcome =
   | ArchivePollResult
-  | { status: "processing"; fileCount?: number };
+  | { status: "processing"; progress: ArchiveProgress };
 
 async function readOutcome(res: Response): Promise<PollOutcome> {
   if (!res.ok) {
@@ -36,16 +43,24 @@ async function readOutcome(res: Response): Promise<PollOutcome> {
 
   const data = (await res.json()) as {
     status: string;
-    fileCount?: number;
+    fileCount?: number | null;
+    processedBytes?: string | null;
+    totalBytes?: string | null;
     error?: string;
   };
   if (data.status === "ready") return { status: "ready" };
   if (data.status === "failed") {
     return { status: "failed", message: data.error ?? "Zip creation failed." };
   }
+  const bytes = (value: string | null | undefined) =>
+    value == null ? undefined : Number(value);
   return {
     status: "processing",
-    fileCount: data.status === "processing" ? data.fileCount : undefined,
+    progress: {
+      fileCount: data.fileCount ?? undefined,
+      processedBytes: bytes(data.processedBytes),
+      totalBytes: bytes(data.totalBytes),
+    },
   };
 }
 
@@ -83,7 +98,7 @@ export function pollArchiveStatus({
         const outcome = await readOutcome(res);
         if (settled) return;
         if (outcome.status !== "processing") finish(outcome);
-        else if (outcome.fileCount != null) onProcessing(outcome.fileCount);
+        else onProcessing(outcome.progress);
       } catch {
         // Transient network errors are retried inside fetchStatus; anything
         // still surfacing here (aborts, bad JSON) just waits for the next tick.

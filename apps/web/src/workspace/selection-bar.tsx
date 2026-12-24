@@ -1,4 +1,5 @@
 import { MoreHorizontal, X, type LucideIcon } from "lucide-react";
+import { useEffect } from "react";
 
 import { Button } from "@staaash/ui/components/button";
 import {
@@ -8,6 +9,8 @@ import {
   MenuTrigger,
 } from "@staaash/ui/components/menu";
 import { cn } from "@staaash/ui/utils";
+
+import { foldTransferCard } from "./transfer-card";
 
 export type SelectionBarAction = {
   label: string;
@@ -19,7 +22,7 @@ export type SelectionBarAction = {
 
 /** The look of bars that float over a list: selection, cut items. */
 export const floatingBarClass =
-  "fixed bottom-[calc(92px+env(safe-area-inset-bottom))] left-1/2 z-38 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 animate-in items-center gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-selection-bar duration-260 ease-out fade-in slide-in-from-bottom-2 motion-reduce:animate-none [body:has([data-slot=mini-player])_&]:bottom-[calc(10.5rem+env(safe-area-inset-bottom))] sm:bottom-6 sm:[body:has([data-slot=mini-player])_&]:bottom-28 rail:left-[calc(50%+var(--spacing-rail)/2)] desk:left-[calc(50%+var(--spacing-sidebar)/2)]";
+  "fixed bottom-[calc(92px+env(safe-area-inset-bottom))] left-1/2 z-38 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 animate-in items-center gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-selection-bar duration-260 ease-out fade-in slide-in-from-bottom-2 motion-reduce:animate-none [body:has([data-slot=mini-player])_&]:bottom-[calc(10.5rem+env(safe-area-inset-bottom))] sm:bottom-6 sm:[body:has([data-slot=mini-player])_&]:bottom-28 [body:has([data-slot=transfer-card])_&]:bottom-[calc(10.5rem+env(safe-area-inset-bottom))] sm:[body:has([data-slot=transfer-card])_&]:bottom-28 [body:has([data-slot=transfer-card]):has([data-slot=mini-player])_&]:bottom-[calc(15.75rem+env(safe-area-inset-bottom))] sm:[body:has([data-slot=transfer-card]):has([data-slot=mini-player])_&]:bottom-48 xl:[body:has([data-slot=transfer-card])_&]:bottom-6 xl:[body:has([data-slot=transfer-card]):has([data-slot=mini-player])_&]:bottom-6 xl:[body:has([data-slot=transfer-card])_&]:left-[calc(50%-4.75rem)] rail:left-[calc(50%+var(--spacing-rail)/2)] desk:left-[calc(50%+var(--spacing-sidebar)/2)]";
 
 const tabClass =
   "flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 text-tab text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50 [&_svg]:size-5";
@@ -114,7 +117,11 @@ export function SelectionBar({
   onClear: () => void;
   onSelectAll?: () => void;
 }) {
-  if (count === 0) return null;
+  const selecting = count > 0;
+  useEffect(() => {
+    if (selecting) foldTransferCard();
+  }, [selecting]);
+  if (!selecting) return null;
   return (
     <>
       <PhoneSelection

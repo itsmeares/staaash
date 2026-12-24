@@ -80,7 +80,7 @@ describe("archive routes", () => {
     expect(findZipArchiveById).not.toHaveBeenCalled();
   });
 
-  it("returns the existing status payload to the archive owner", async () => {
+  it("returns the status payload to the archive owner", async () => {
     getRequestSession.mockResolvedValueOnce({
       user: { id: "alice", role: "member" },
     });
@@ -99,6 +99,8 @@ describe("archive routes", () => {
       fileCount: 2,
       sizeBytes: "1234",
       error: null,
+      processedBytes: null,
+      totalBytes: null,
     });
   });
 

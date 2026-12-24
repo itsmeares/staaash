@@ -91,6 +91,7 @@ import {
   getDirectoryDropEntries,
   type FolderUploadSelection,
 } from "@/lib/transfers/folder-upload";
+import { isUnderWay } from "@/lib/transfers/transfer-list";
 import type {
   BatchMoveItem,
   BatchMoveOperationResponse,
@@ -114,7 +115,7 @@ import {
   type DraggedItems,
 } from "../drag-items";
 import { SelectionBar, floatingBarClass } from "../selection-bar";
-import { uploadCells } from "../transfers";
+import { useLanding } from "../landing-cells";
 import { WorkspacePage } from "../workspace-page";
 import {
   WORKSPACE_ITEM_FILTERS,
@@ -271,9 +272,6 @@ const nameInListing = (
         (folder) => folder.id === id,
       )?.name;
 
-const sameKeys = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((key, index) => key === b[index]);
-
 // The Files page wires list, selection, moves, uploads, and the viewer; the logic lives in hooks and helpers.
 // fallow-ignore-next-line complexity
 export function FilesView({
@@ -305,12 +303,11 @@ export function FilesView({
   // ---- Transfer context (upload + download state lives in WorkspaceProvider) ----
   const { beginUpload, handleDownload, registerFileInput } =
     useTransferContext();
-  const uploading = useUploads((uploads) =>
-    uploads.some((upload) => upload.status === "uploading"),
-  );
+  const uploading = useUploads((uploads) => uploads.some(isUnderWay));
   useKeepLockedOpenWhileUploading(locked && uploading);
   const { now, timeZone } = useTime();
   const [view, setView] = useViewMode("files");
+  const landing = useLanding(initialListing.currentFolder.id, view);
   const details = useDetailsPanel();
   const {
     continuous,
@@ -613,6 +610,7 @@ export function FilesView({
   // Moving items stay in place, faded, until the move is done.
   const hidden = (item: FolderSummary | FileSummary) =>
     trashedIds.has(item.id) ||
+    landing.hiddenIds.has(item.id) ||
     optimisticallyMovedIds.has(item.id) ||
     isLeavingForTrash(item.storageMutation);
   const visibleFolders = listing.childFolders.filter((f) => !hidden(f));
@@ -676,6 +674,7 @@ export function FilesView({
         (item) =>
           !item.data.storageMutation &&
           !trashedIds.has(item.id) &&
+          !landing.hiddenIds.has(item.id) &&
           !optimisticallyMovedIds.has(item.id) &&
           !movingIds.has(item.id),
       )
@@ -2113,7 +2112,7 @@ export function FilesView({
       item.kind === "folder" ||
       ("viewerKind" in item.data && Boolean(item.data.viewerKind));
     const downloadAll = () =>
-      void handleDownload(targets.map((target) => target.id));
+      handleDownload(targets.map((target) => target.id));
     return buildItemActions({
       name: item.name,
       kind: item.kind,
@@ -2248,7 +2247,7 @@ export function FilesView({
                   variant="outline"
                   onClick={() =>
                     detailsItem.kind === "folder"
-                      ? void handleDownload([detailsItem.id])
+                      ? handleDownload([detailsItem.id])
                       : void downloadFile(detailsItem.id)
                   }
                 >
@@ -2347,19 +2346,6 @@ export function FilesView({
   const lostSelected =
     selectedItems.length > 0 &&
     listItems.every((item) => !selectedIds.has(item.id) || isLost(item.data));
-  // Files on their way into this folder show before they land.
-  const uploadsHere = useUploads(
-    (uploads) =>
-      uploads
-        .filter(
-          (upload) =>
-            upload.status === "uploading" &&
-            upload.folderId === listing.currentFolder.id &&
-            !upload.name.includes("/"),
-        )
-        .map((upload) => upload.clientKey),
-    sameKeys,
-  );
 
   // ---------------------------------------------------------------------------
   // Render
@@ -2447,7 +2433,7 @@ export function FilesView({
                   })
                 : undefined
             }
-            leading={uploadCells(uploadsHere, view)}
+            leading={landing.cells}
             coarse={isCoarsePointer}
             columns={columns}
             empty={
@@ -2635,7 +2621,7 @@ export function FilesView({
               label: "Download",
               icon: Download,
               disabled: lostSelected,
-              onClick: () => void handleDownload(getSelectedItemIds()),
+              onClick: () => handleDownload(getSelectedItemIds()),
             },
             {
               label: "Move",

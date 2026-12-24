@@ -159,6 +159,22 @@ it("ignores letter case when the storage disk does", async () => {
     kind: "folder",
     item: { id: folder.id },
   });
+  const several = await createFilesRepository(
+    async () => true,
+  ).findActiveNameConflicts({
+    ownerUserId: owner.id,
+    parentId: root.id,
+    names: ["photo_1.jpg", "PHOTO_1.JPG", "free.txt", "trips"],
+  });
+  expect(
+    new Map([...several].map(([name, { item }]) => [name, item.id])),
+  ).toEqual(
+    new Map([
+      ["photo_1.jpg", file.id],
+      ["PHOTO_1.JPG", file.id],
+      ["trips", folder.id],
+    ]),
+  );
   await db
     .insertInto("File")
     .values({

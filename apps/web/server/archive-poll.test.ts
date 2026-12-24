@@ -84,14 +84,23 @@ describe("pollArchiveStatus", () => {
 
   it("reports progress, then resolves when the archive is ready", async () => {
     const responses = [
-      json(200, { status: "processing", fileCount: 3 }),
+      json(200, {
+        status: "processing",
+        fileCount: 3,
+        processedBytes: "40",
+        totalBytes: "100",
+      }),
       json(200, { status: "ready" }),
     ];
     const { result, onProcessing } = poll(async () => responses.shift()!);
 
     await vi.advanceTimersByTimeAsync(2000);
     await expect(result).resolves.toEqual({ status: "ready" });
-    expect(onProcessing).toHaveBeenCalledExactlyOnceWith(3);
+    expect(onProcessing).toHaveBeenCalledExactlyOnceWith({
+      fileCount: 3,
+      processedBytes: 40,
+      totalBytes: 100,
+    });
   });
 
   it("ignores an older success that lands after a newer error", async () => {

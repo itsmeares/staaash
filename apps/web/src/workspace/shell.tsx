@@ -22,6 +22,7 @@ import { MoveHost } from "./move-dialog";
 import { RecoveredNotice } from "./recovered-notice";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { TopbarActions } from "./topbar-actions";
+import { Transfers } from "./transfers";
 import { UpdatesProvider } from "./updates";
 import { WorkspaceMobileNav } from "./workspace-mobile-nav";
 import { WorkspaceSearch } from "./workspace-search";
@@ -76,7 +77,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               {isDemo ? <DemoBar /> : null}
 
               <main
-                className="min-h-0 w-full min-w-0 flex-1 scrollbar-thin overflow-x-hidden overflow-y-auto bg-card px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] max-sm:border-t max-sm:border-border sm:me-3 sm:mb-3 sm:w-auto sm:rounded-xl sm:border sm:border-border sm:pb-12 desk:px-6 desk:pt-5 [body:has([data-slot=mini-player])_&]:pb-44 sm:[body:has([data-slot=mini-player])_&]:pb-28"
+                className="min-h-0 w-full min-w-0 flex-1 scrollbar-thin overflow-x-hidden overflow-y-auto bg-card px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] max-sm:border-t max-sm:border-border sm:me-3 sm:mb-3 sm:w-auto sm:rounded-xl sm:border sm:border-border sm:pb-12 desk:px-6 desk:pt-5 [body:has([data-slot=mini-player])_&]:pb-44 sm:[body:has([data-slot=mini-player])_&]:pb-28 [body:has([data-slot=transfer-card])_&]:pb-44 sm:[body:has([data-slot=transfer-card])_&]:pb-28 [body:has([data-slot=transfer-card]):has([data-slot=mini-player])_&]:pb-64 sm:[body:has([data-slot=transfer-card]):has([data-slot=mini-player])_&]:pb-48"
                 data-workspace-content
                 id="main-content"
                 tabIndex={-1}
@@ -94,6 +95,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           />
           <ShortcutsDialog />
           <MiniPlayer />
+          <Transfers />
 
           {/* Kept outside the shell grid: fixed elements still take a grid cell. */}
           <ToastProvider position="bottom-right" />

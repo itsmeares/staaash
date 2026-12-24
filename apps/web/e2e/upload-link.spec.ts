@@ -52,12 +52,14 @@ test("visitors send files through an upload-only link without seeing the folder"
   const files = visitor.locator('input[type="file"]:not([webkitdirectory])');
   const file = { name: "report.txt", mimeType: "text/plain" };
   await files.setInputFiles({ ...file, buffer: sent });
-  const done = visitor.getByRole("listitem").filter({ hasText: "Sent" });
-  await expect(done).toHaveCount(1);
+  const transfers = visitor.getByRole("region", { name: "Transfers" });
+  await expect(transfers.getByText("1 file uploaded")).toBeVisible();
   await expectNoSeriousA11yViolations(visitor);
+  await transfers.getByRole("button", { name: "Close transfers" }).click();
+  await expect(transfers).toHaveCount(0);
   // A taken name gets a free one instead of replacing the first file.
   await files.setInputFiles({ ...file, buffer: Buffer.from("Second copy.") });
-  await expect(done).toHaveCount(2);
+  await expect(transfers.getByText("1 file uploaded")).toBeVisible();
   await expect(visitor.getByText("private.txt")).toHaveCount(0);
 
   // The share window stays open in the first tab.

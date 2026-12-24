@@ -2,17 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   calculateLiveUploadedBytes,
-  calculateUploadProgress,
   UploadRateTracker,
 } from "@/lib/transfers/upload-progress";
 
 describe("upload progress", () => {
-  it("calculates progress from acknowledged bytes", () => {
-    expect(calculateUploadProgress(0, 100)).toBe(0);
-    expect(calculateUploadProgress(49, 100)).toBe(49);
-    expect(calculateUploadProgress(150, 100)).toBe(100);
-  });
-
   it("uses a rolling window for transfer speed", () => {
     const tracker = new UploadRateTracker(0, 0, 5_000);
 

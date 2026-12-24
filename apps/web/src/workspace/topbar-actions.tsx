@@ -32,7 +32,6 @@ import {
 import { bugReportUrl, helpLinks } from "@/lib/help-links";
 
 import { openShortcuts } from "./shortcuts-dialog";
-import { Transfers } from "./transfers";
 import { useUpdates } from "./updates";
 import { isAdminPath } from "./workspace-nav";
 
@@ -128,8 +127,6 @@ export function TopbarActions({
   const pathname = useLocation({ select: (location) => location.pathname });
   return (
     <div className="flex shrink-0 items-center gap-1">
-      <Transfers />
-
       <Menu>
         <MenuTrigger
           aria-label="Profile menu"

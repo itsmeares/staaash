@@ -3,7 +3,7 @@ import type { Plain } from "@/lib/plain";
 import type { PublicShareView } from "@/server/sharing/public-view";
 
 import { DropArea, DropCurtain, LinkNote } from "./add-files";
-import { SendingList } from "./sending";
+import { SendingCard } from "./sending";
 import { ShareShell } from "./share-shell";
 import { useSender } from "./use-sender";
 
@@ -17,11 +17,10 @@ export function UploadLinkPage({
   link: UploadLink;
   token: string;
 }) {
-  const { uploads, rows, dragging, send, nameField } = useSender({
+  const { uploads, files, dragging, send, nameField } = useSender({
     token,
     asks: link.senderName,
   });
-  const sent = rows.filter((row) => row.status === "sent").length;
   return (
     <ShareShell>
       <div className="grid gap-6 rounded-2xl border border-border bg-card p-5 sm:p-7">
@@ -33,14 +32,11 @@ export function UploadLinkPage({
         </div>
         {nameField}
         <DropArea send={send} />
-        <span aria-live="polite" className="sr-only">
-          {rows.length ? `${sent} of ${rows.length} files sent` : ""}
-        </span>
-        {rows.length ? <SendingList rows={rows} uploads={uploads} /> : null}
       </div>
       <p className="m-0 text-center text-label text-muted-foreground">
         Open until <ShortDate value={link.expiresAt} />
       </p>
+      <SendingCard destination={link.title} files={files} uploads={uploads} />
       <DropCurtain dragging={dragging} />
     </ShareShell>
   );

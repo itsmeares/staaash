@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ShortDate } from "@/components/time-provider";
 import { appPath } from "@/lib/app-path";
 import { entryQuery } from "@/src/queries";
-import { Transfers } from "@/src/workspace/transfers";
+import { TransferCard } from "@/src/workspace/transfer-card";
 import { DriveGlyph } from "@staaash/ui/drive-glyph";
 import { cn } from "@staaash/ui/utils";
 
@@ -54,7 +54,7 @@ export function PanelShell({
   note,
   actions,
   expiresAt,
-  status,
+  transfers = <TransferCard />,
   variant = "folder",
   children,
 }: {
@@ -64,8 +64,8 @@ export function PanelShell({
   note?: ReactNode;
   actions: ReactNode;
   expiresAt: Date | string;
-  /** What is being sent, at the end of the bar. */
-  status?: ReactNode;
+  /** What is being sent; without it, only what the desktop app saves. */
+  transfers?: ReactNode;
   variant?: "folder" | "file";
   children: ReactNode;
 }) {
@@ -91,17 +91,13 @@ export function PanelShell({
         <span className="ms-auto shrink-0 text-label text-muted-foreground">
           Open until <ShortDate value={expiresAt} />
         </span>
-        {typeof window !== "undefined" && window.staaashDownloads ? (
-          <Transfers />
-        ) : null}
-        {status}
       </header>
       <main
         className={cn(
           "flex min-h-0 flex-1 flex-col gap-4 px-4 sm:px-6",
           file
             ? "pt-1 pb-4 sm:pb-6"
-            : "rounded-t-3xl border border-b-0 border-border bg-card pt-5 pb-10 sm:mx-3",
+            : "rounded-t-3xl border border-b-0 border-border bg-card pt-5 pb-10 sm:mx-3 [body:has([data-slot=transfer-card])_&]:pb-44 sm:[body:has([data-slot=transfer-card])_&]:pb-28",
         )}
       >
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
@@ -117,6 +113,7 @@ export function PanelShell({
         </div>
         {children}
       </main>
+      {transfers}
     </div>
   );
 }

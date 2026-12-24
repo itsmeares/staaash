@@ -27,7 +27,7 @@ import { Button } from "@staaash/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@staaash/ui/components/empty";
 
 import { AddFilesButton, DropArea, DropCurtain, LinkNote } from "./add-files";
-import { SendingButton, sendingCells } from "./sending";
+import { SendingCard, sendingCells } from "./sending";
 import { PanelShell } from "./share-shell";
 import { useSender, type Sender, type SentFile } from "./use-sender";
 
@@ -199,18 +199,26 @@ const columnsAt = (now: Date, timeZone: string): FileListColumn<Item>[] => [
   },
 ];
 
+/** Files may still be on their way into a folder opened before this one. */
+const destinationOf = (
+  files: SentFile[],
+  { id, name }: { id: string; name: string },
+) => (files.every(({ into }) => into === id) ? name : undefined);
+
 /** Shows what was sent without a reload of the page. */
 function useSentFilesShown(token: string, rows: SentFile[]) {
   const queryClient = useQueryClient();
   const sent = rows.filter((row) => row.status === "sent").length;
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
+    // The next batch takes sent files off the list, but they still need a look.
     if (!sent) return;
+    clearTimeout(timer.current);
     // Small files arrive in bursts; one look at the folder covers them.
-    const timer = setTimeout(
+    timer.current = setTimeout(
       () => void queryClient.invalidateQueries({ queryKey: ["share", token] }),
       300,
     );
-    return () => clearTimeout(timer);
   }, [sent, queryClient, token]);
 }
 
@@ -311,7 +319,7 @@ export function SharedFolderPage({
     folderId: currentFolder.id,
     enabled: upload !== null,
   });
-  useSentFilesShown(token, sender.rows);
+  useSentFilesShown(token, sender.files);
 
   const viewable = files.filter((file) => file.viewerKind !== null);
   const viewer = useFileViewer({
@@ -337,7 +345,7 @@ export function SharedFolderPage({
   });
   const sending = sendingCells({
     uploads: sender.uploads,
-    rows: sender.rows,
+    files: sender.files,
     folderId: currentFolder.id,
     listedNames: new Set(items.map((item) => item.name)),
     view,
@@ -369,7 +377,13 @@ export function SharedFolderPage({
         formatBytes(folderSizeBytes),
       ].join(", ")}
       note={<LinkNote>{upload?.note ?? null}</LinkNote>}
-      status={<SendingButton rows={sender.rows} uploads={sender.uploads} />}
+      transfers={
+        <SendingCard
+          destination={destinationOf(sender.files, currentFolder)}
+          files={sender.files}
+          uploads={sender.uploads}
+        />
+      }
       title={currentFolder.name}
     >
       <div className="max-w-sm empty:hidden">{sender.nameField}</div>

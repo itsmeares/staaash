@@ -317,6 +317,8 @@ export function mountFiles(app: Hono<PreviewEnv>) {
       status: c.var.state.scenario === "error" ? "failed" : "ready",
       fileCount: 1,
       sizeBytes: String(c.var.assets.size("sample.zip")),
+      processedBytes: null,
+      totalBytes: null,
       error: c.var.state.scenario === "error" ? "Sample archive failed." : null,
     }),
   );

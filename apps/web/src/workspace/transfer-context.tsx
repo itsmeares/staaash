@@ -1,6 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useRefresh } from "@/lib/use-refresh";
-import { formatBytes } from "@/lib/format-bytes";
 import {
   createContext,
   startTransition,
@@ -9,8 +8,6 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
-  type SetStateAction,
 } from "react";
 import { toast } from "@staaash/ui/components/toast";
 import { api, read } from "@/lib/api";
@@ -19,49 +16,54 @@ import {
   type UploadConflictChoice,
 } from "@/components/upload-conflict-dialog";
 import { randomClientId } from "@/lib/client-id";
+import { formatBytes } from "@/lib/format-bytes";
 import { hashFileInBackground } from "@/lib/transfers/background-checksum";
-import { pollArchiveStatus } from "@/lib/transfers/archive-poll";
 import {
-  fetchWithRetry,
   queuedFetch,
   queuedXhrUpload,
   readResponseError,
 } from "@/lib/transfers/request-queue";
 import {
-  calculateLiveUploadedBytes,
-  calculateUploadProgress,
-  settleUploads,
-  UploadRateTracker,
-} from "@/lib/transfers/upload-progress";
+  cancelInRequest,
+  createTransferStore,
+  isUnderWay,
+  useTransfers,
+  type TransferFile,
+  type TransferStore,
+} from "@/lib/transfers/transfer-list";
+import {
+  dropSession,
+  hasSession,
+  markSessionsAlive,
+  sessionStorageKeys,
+  type StoredUploadSession,
+} from "@/lib/transfers/unfinished-uploads";
+import { calculateLiveUploadedBytes } from "@/lib/transfers/upload-progress";
 import { UploadTaskPool } from "@/lib/transfers/upload-task-pool";
 import { groupSentBytes, groupUploads } from "@/lib/transfers/upload-groups";
 import {
   getUploadDirectoryPath,
   type FolderUploadSelection,
 } from "@/lib/transfers/folder-upload";
+import { useRefresh } from "@/lib/use-refresh";
+import { shellQuery } from "@/src/queries";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+import { useZipDownloads, type ZipDownload } from "./use-zip-downloads";
 
-export type UploadingFile = {
-  clientKey: string;
+/** A file on its way into the drive. */
+export type Upload = TransferFile & {
   storageMutationKey: string;
-  name: string;
-  size: number;
-  status: "uploading" | "done" | "error";
-  progress: number;
-  transferredBytes: number;
-  speed: number;
-  error?: string;
-  resumeHint?: string;
-  statusLabel?: string;
-  fileRef?: File;
   fileId?: string;
   folderId?: string;
   folderUploadRootId?: string;
-  /** The folder's name the person uploaded into, for "Uploading to …". */
+  /** The folder's name the person uploaded into. */
   destination?: string;
+  /** The folder a dropped folder made, when it was not there before. */
+  newFolderId?: string;
+  /** Where its unfinished session is kept, for a file sent in pieces. */
+  sessionKey?: string;
+  /** Its batch is over, so the folder's own list speaks for it. */
+  landed?: boolean;
   /** The file the person chose to replace, kept for a retry. */
   replace?: ReplaceTarget;
 };
@@ -69,57 +71,9 @@ export type UploadingFile = {
 /** An existing file an upload takes the place of, as the person saw it. */
 type ReplaceTarget = { fileId: string; revision: number };
 
-export type DownloadProgressState =
-  | { status: "queued" }
-  | { status: "processing"; fileCount?: number }
-  | { status: "ready"; archiveId: string };
-
-/**
- * The upload list lives outside React state: progress changes it many times a
- * second, and only the parts that show progress should draw again.
- */
-type UploadStore = ReturnType<typeof createUploadStore>;
-
-function createUploadStore() {
-  let uploads: UploadingFile[] = [];
-  const listeners = new Set<() => void>();
-  return {
-    get: () => uploads,
-    set: (next: SetStateAction<UploadingFile[]>) => {
-      uploads = typeof next === "function" ? next(uploads) : next;
-      for (const listener of listeners) listener();
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-}
-
-const isBatchSettled = (uploads: UploadingFile[]) =>
-  !uploads.some((upload) => upload.status === "uploading") &&
-  uploads.some((upload) => upload.status === "done");
-
-/** Reads part of the upload list, and draws again only when that part changes. */
-function useUploadStore<T>(
-  store: UploadStore,
-  select: (uploads: UploadingFile[]) => T,
-  isEqual: (a: T, b: T) => boolean = Object.is,
-) {
-  const last = useRef<{ value: T } | null>(null);
-  return useSyncExternalStore(store.subscribe, () => {
-    const next = select(store.get());
-    if (last.current && isEqual(last.current.value, next)) {
-      return last.current.value;
-    }
-    last.current = { value: next };
-    return next;
-  });
-}
-
 type TransferContextValue = {
-  uploads: UploadStore;
-  activeDownload: { archiveId: string; state: DownloadProgressState } | null;
+  uploads: TransferStore<Upload>;
+  zips: ZipDownload[];
   currentFilesViewFolderId: string | null;
   beginUpload: (
     folderId: string,
@@ -127,43 +81,24 @@ type TransferContextValue = {
     selection: FolderUploadSelection,
     destination?: string,
   ) => void;
-  dismissUpload: (clientKey: string) => void;
-  retryUpload: (clientKey: string) => void;
-  handleDownload: (ids: string[]) => Promise<void>;
-  dismissDownload: () => void;
+  cancelUploads: (keys: string[]) => void;
+  retryUploads: (keys: string[]) => void;
+  /** Takes finished and failed files off the list. */
+  clearUploads: () => void;
+  handleDownload: (ids: string[]) => void;
+  dismissZip: (key: string) => void;
   registerFileInput: (el: HTMLInputElement | null, folderId?: string) => void;
 };
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-const UPLOAD_SESSION_KEY_PREFIX = "staaash:upload-session";
-const ACTIVE_DOWNLOAD_KEY = "staaash:active-download";
-
-// Another tab may have replaced the pointer with its own archive since this
-// poll started, so only clear it when it still names the polled archive.
-const clearActiveDownloadPointer = (archiveId: string) => {
-  try {
-    const saved = localStorage.getItem(ACTIVE_DOWNLOAD_KEY);
-    if (saved && JSON.parse(saved).archiveId !== archiveId) return;
-  } catch {
-    // Unreadable pointer: fall through and clear it.
-  }
-  localStorage.removeItem(ACTIVE_DOWNLOAD_KEY);
-};
 // One resumable piece: no browser request goes over Cloudflare's 100 MiB cap.
 const CHUNKED_UPLOAD_THRESHOLD = 32 * 1024 * 1024;
 const CHUNK_SIZE = 10 * 1024 * 1024;
 const PARALLEL_UPLOAD_CHUNKS = 3;
+const REFRESH_MS = 3_000;
+const ALIVE_EVERY_MS = 10_000;
 
-type StoredUploadSession = {
-  sessionId: string;
-  expectedChecksum?: string;
-  fileName?: string;
-  fileSize?: number;
-  lastModified?: number;
-};
+const CHECKING = "Checking the file";
+const PREPARING = "Preparing folders";
 
 type CompletedUploadChunk = {
   chunkIndex: number;
@@ -188,34 +123,50 @@ type EnsureFolderPathsResponse = {
   }>;
 };
 
-type UploadRequest = {
-  clientKey: string;
-  storageMutationKey: string;
-  file: File;
-  replace?: ReplaceTarget;
-};
+type UploadRequest = Pick<
+  Upload,
+  "key" | "storageMutationKey" | "file" | "replace"
+>;
 
 /**
  * A failed Replace may have failed because the file changed after the person
- * chose, so a retry asks again with what is there now. Null means skip.
+ * chose. A retry asks again about those, and keeps the answer for the rest.
+ * Null means skip.
  */
-const askReplaceAgain = async (upload: UploadingFile, file: File) => {
-  const { replace, storageMutationKey, folderId } = upload;
-  if (!replace || !folderId) return { replace, storageMutationKey };
-  const [settled] = await settleNameConflicts(
+const askReplaceAgain = async (folderId: string, rows: Upload[]) => {
+  const taken = await findNameConflicts(
     folderId,
-    upload.destination ?? "this folder",
-    [{ file }],
+    rows.map(({ file }) => file.name),
+  ).catch(() => null);
+  const byName = new Map(taken?.map((item) => [item.name, item]));
+  const changed = rows.filter(({ file, replace }) => {
+    const now = byName.get(file.name);
+    return (
+      taken &&
+      (now?.id !== replace?.fileId ||
+        now?.storageRevision !== replace?.revision)
+    );
+  });
+  if (changed.length === 0) return rows;
+  const settled = await settleNameConflicts(
+    folderId,
+    getUploadDirectoryPath(rows[0]!.name).split("/").at(-1) ||
+      (rows[0]!.destination ?? "this folder"),
+    changed.map(({ key, file }) => ({ key, file })),
   );
-  if (!settled) return null;
-  const same =
-    settled.replace?.fileId === replace.fileId &&
-    settled.replace?.revision === replace.revision;
-  return {
-    replace: settled.replace,
+  const answers = new Map(settled.map((answer) => [answer.key, answer]));
+  return rows.map((row) => {
+    if (!changed.includes(row)) return row;
+    const answer = answers.get(row.key);
     // A new target is a new change; the old key would replay the old one.
-    storageMutationKey: same ? storageMutationKey : randomClientId(),
-  };
+    return answer
+      ? {
+          ...row,
+          replace: answer.replace,
+          storageMutationKey: randomClientId(),
+        }
+      : null;
+  });
 };
 
 const NAME_CHECK_BATCH = 1000;
@@ -248,6 +199,8 @@ const mayRepair = (
  * Asks about every name already taken in the folder. Skipped files drop out;
  * the others carry the file they replace, or nothing to keep both.
  */
+// One branch per answer the person can give.
+// fallow-ignore-next-line complexity
 const askNameConflicts = async <T extends { file: File }>(
   folderId: string,
   folderName: string,
@@ -323,6 +276,18 @@ const settleNameConflicts = <T extends { file: File }>(
   return run;
 };
 
+const groupBy = <T,>(items: T[], keyOf: (item: T) => string | undefined) => {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key === undefined) continue;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return groups;
+};
+
 const isAbortError = (error: unknown) =>
   error instanceof DOMException && error.name === "AbortError";
 
@@ -353,6 +318,37 @@ const ensureUploadFolders = async ({
     );
   }
   return (await response.json()) as EnsureFolderPathsResponse;
+};
+
+/** The first folder of a path, or the whole of it. */
+const topOf = (path: string) => path.split("/")[0]!;
+
+const groupBody = (
+  members: UploadRequest[],
+  folderId: string,
+  currentPath: string,
+) => {
+  const formData = new FormData();
+  formData.append("folderId", folderId);
+  formData.append("redirectTo", currentPath);
+  formData.append(
+    "manifest",
+    JSON.stringify(
+      members.map(({ key, storageMutationKey, file, replace }) => ({
+        clientKey: key,
+        idempotencyKey: storageMutationKey,
+        originalName: file.name,
+        // A name taken after the person was asked keeps both.
+        conflictStrategy: replace ? "replace" : "safeRename",
+        ...(replace
+          ? { ifFileId: replace.fileId, ifRevision: replace.revision }
+          : {}),
+        clientModifiedAt: new Date(file.lastModified).toISOString(),
+      })),
+    ),
+  );
+  for (const { file } of members) formData.append("files", file);
+  return formData;
 };
 
 const createResumableUploadSession = async ({
@@ -493,34 +489,6 @@ const completeResumableUploadSession = async ({
 };
 
 // ---------------------------------------------------------------------------
-// Helpers (also exported for use in display components)
-// ---------------------------------------------------------------------------
-
-// One branch per time unit.
-// fallow-ignore-next-line complexity
-export function formatEta(
-  totalBytes: number,
-  transferredBytes: number,
-  speed: number,
-): string {
-  if (speed <= 0 || transferredBytes >= totalBytes) return "";
-  const remainingBytes = totalBytes - transferredBytes;
-  const seconds = Math.round(remainingBytes / speed);
-  if (seconds < 60)
-    return `${seconds} ${seconds === 1 ? "second" : "seconds"} left`;
-  if (seconds < 3600) {
-    const m = Math.round(seconds / 60);
-    return `${m} ${m === 1 ? "minute" : "minutes"} left`;
-  }
-  if (seconds < 86400) {
-    const h = Math.round(seconds / 3600);
-    return `${h} ${h === 1 ? "hour" : "hours"} left`;
-  }
-  const d = Math.round(seconds / 86400);
-  return `${d} ${d === 1 ? "day" : "days"} left`;
-}
-
-// ---------------------------------------------------------------------------
 // Context
 // ---------------------------------------------------------------------------
 
@@ -534,94 +502,90 @@ export function useTransferContext() {
 }
 
 export function useUploads<T>(
-  select: (uploads: UploadingFile[]) => T,
+  select: (uploads: Upload[]) => T,
   isEqual?: (a: T, b: T) => boolean,
 ) {
-  return useUploadStore(useTransferContext().uploads, select, isEqual);
+  return useTransfers(useTransferContext().uploads, select, isEqual);
 }
 
 // ---------------------------------------------------------------------------
 // Provider
 // ---------------------------------------------------------------------------
 
+// Every step of an upload shares the same list, keys and requests.
+// fallow-ignore-next-line complexity
 export function TransferProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const refresh = useRefresh();
-  const [uploads] = useState(createUploadStore);
-  const setUploadingFiles = uploads.set;
-  const [activeDownload, setActiveDownload] = useState<{
-    archiveId: string;
-    state: DownloadProgressState;
-  } | null>(null);
-  const downloadAbortRef = useRef<AbortController | null>(null);
+  const queryClient = useQueryClient();
+  const [uploads] = useState(() => createTransferStore<Upload>());
+  const { zips, handleDownload, dismissZip } = useZipDownloads();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const uploadAbortControllers = useRef<Map<string, AbortController>>(
-    new Map(),
-  );
-  const cancelledUploadKeys = useRef(new Set<string>());
+  const uploadAbortControllers = useRef(new Map<string, AbortController>());
+  // Requests for a group whose files have started to travel.
+  const groupsUnderWay = useRef(new WeakSet<AbortController>());
+  const groupsSentOnce = useRef(new WeakSet<AbortController>());
+  const cancelledKeys = useRef(new Set<string>());
+  const activeSessions = useRef(new Set<string>());
   const [currentFilesViewFolderId, setCurrentFilesViewFolderId] = useState<
     string | null
   >(null);
 
-  const updateUploadingFile = (
-    clientKey: string,
-    update: Partial<UploadingFile>,
-  ) => {
-    setUploadingFiles((current) =>
-      current.map((upload) =>
-        upload.clientKey === clientKey ? { ...upload, ...update } : upload,
-      ),
-    );
-  };
+  const patch = (key: string, change: Partial<Upload>) =>
+    uploads.patch([key], () => change);
 
-  const markUploadsFailed = (clientKeys: Set<string>, error: unknown) => {
-    const failure = {
-      status: "error" as const,
+  const markFailed = (keys: Iterable<string>, error: unknown) =>
+    uploads.patch(keys, () => ({
+      status: "failed",
       error: error instanceof Error ? error.message : "Upload failed",
-      statusLabel: undefined,
-    };
-    setUploadingFiles((current) =>
-      current.map((upload) =>
-        clientKeys.has(upload.clientKey) ? { ...upload, ...failure } : upload,
-      ),
-    );
+      note: undefined,
+    }));
+
+  const markSent = (fileIds: Map<string, string | undefined>) => {
+    uploads.patch(fileIds.keys(), (upload) => ({
+      status: "sent",
+      sentBytes: upload.file.size,
+      fileId: fileIds.get(upload.key),
+      note: undefined,
+    }));
+    refreshSoon();
   };
 
-  const markUploadFailed = (clientKey: string, error: unknown) =>
-    markUploadsFailed(new Set([clientKey]), error);
-
-  const markUploadComplete = ({
-    clientKey,
-    file,
-    fileId,
-    sessionStorageKeys = [],
-  }: {
-    clientKey: string;
-    file: File;
-    fileId?: string;
-    sessionStorageKeys?: string[];
-  }) => {
-    cancelledUploadKeys.current.delete(clientKey);
-    for (const storageKey of sessionStorageKeys) {
-      localStorage.removeItem(storageKey);
-    }
-    updateUploadingFile(clientKey, {
-      status: "done",
-      progress: 100,
-      transferredBytes: file.size,
-      fileId,
-      statusLabel: undefined,
-    });
-    startTransition(() => void refresh());
+  // The page shows each file in its place already, so the list behind it only
+  // needs a look now and then until the last one is in.
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const refreshSoon = () => {
+    refreshTimer.current ??= setTimeout(() => {
+      refreshTimer.current = undefined;
+      startTransition(() => void refresh());
+    }, REFRESH_MS);
   };
 
-  // Finished rows stay until their batch settles, then leave together.
-  const batchSettled = useUploadStore(uploads, isBatchSettled);
+  const busy = useTransfers(uploads, (files) => files.some(isUnderWay));
   useEffect(() => {
-    if (!batchSettled) return;
-    const timer = setTimeout(() => setUploadingFiles(settleUploads), 1800);
-    return () => clearTimeout(timer);
-  }, [batchSettled, setUploadingFiles]);
+    if (busy) {
+      const stayAlive = () => markSessionsAlive(activeSessions.current);
+      const goQuiet = () => markSessionsAlive(activeSessions.current, 0);
+      const timer = setInterval(stayAlive, ALIVE_EVERY_MS);
+      window.addEventListener("pagehide", goQuiet);
+      return () => {
+        clearInterval(timer);
+        window.removeEventListener("pagehide", goQuiet);
+      };
+    }
+    const landing = uploads
+      .get()
+      .filter((upload) => !upload.landed)
+      .map((upload) => upload.key);
+    if (landing.length === 0) return;
+    clearTimeout(refreshTimer.current);
+    refreshTimer.current = undefined;
+    void refresh().finally(() =>
+      uploads.patch(landing, () => ({ landed: true })),
+    );
+  }, [busy, refresh, uploads]);
 
   const registerFileInput = useCallback(
     (el: HTMLInputElement | null, folderId?: string) => {
@@ -644,112 +608,32 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("staaash:upload-click", handler);
   }, [navigate]);
 
-  // ---- Download poll ----
-
-  // The poll runs under downloadAbortRef's controller: aborting it (new
-  // download, dismiss, unmount) cancels the poll without touching UI state.
-  const startDownloadPoll = (archiveId: string) => {
-    const controller = (downloadAbortRef.current ??= new AbortController());
-    void pollArchiveStatus({
-      archiveId,
-      signal: controller.signal,
-      onProcessing: (fileCount) =>
-        setActiveDownload((prev) =>
-          prev ? { ...prev, state: { status: "processing", fileCount } } : prev,
-        ),
-    }).then((result) => {
-      if (!result) return;
-      clearActiveDownloadPointer(archiveId);
-      if (result.status === "ready") {
-        setActiveDownload({ archiveId, state: { status: "ready", archiveId } });
-      } else {
-        failDownload(result.message);
-      }
-    });
-  };
-
-  // A failed zip leaves the list and stays as a toast until closed.
-  const failDownload = (message: string) => {
-    setActiveDownload(null);
-    toast.error(message);
-  };
-
-  // Resume any in-progress download on mount
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(ACTIVE_DOWNLOAD_KEY);
-      if (!saved) return;
-      const { archiveId } = JSON.parse(saved) as { archiveId: string };
-      if (!archiveId) return;
-      setActiveDownload({ archiveId, state: { status: "processing" } });
-      startDownloadPoll(archiveId);
-    } catch {
-      // ignore
-    }
+    const controllers = uploadAbortControllers.current;
     return () => {
-      downloadAbortRef.current?.abort();
-      downloadAbortRef.current = null;
-      for (const controller of uploadAbortControllers.current.values()) {
-        controller.abort();
-      }
-      uploadAbortControllers.current.clear();
+      for (const controller of controllers.values()) controller.abort();
+      controllers.clear();
+      clearTimeout(refreshTimer.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // One file, a folder, or a zip; each branch is one download kind.
-  // fallow-ignore-next-line complexity
-  const handleDownload = async (ids: string[]) => {
-    downloadAbortRef.current?.abort();
-    const controller = new AbortController();
-    downloadAbortRef.current = controller;
-    setActiveDownload({ archiveId: "", state: { status: "queued" } });
-
-    try {
-      const res = await fetchWithRetry(
-        "/api/files/archives",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids }),
-        },
-        { retries: 2, backoffMs: 500, signal: controller.signal },
-      );
-
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        failDownload(data.error ?? "Failed to start download.");
-        return;
-      }
-
-      const data = (await res.json()) as { archiveId: string; status: string };
-      const { archiveId, status } = data;
-
-      localStorage.setItem(ACTIVE_DOWNLOAD_KEY, JSON.stringify({ archiveId }));
-
-      if (status === "ready") {
-        localStorage.removeItem(ACTIVE_DOWNLOAD_KEY);
-        setActiveDownload({ archiveId, state: { status: "ready", archiveId } });
-      } else {
-        setActiveDownload({ archiveId, state: { status: "processing" } });
-        startDownloadPoll(archiveId);
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      failDownload(err instanceof Error ? err.message : "Download failed.");
-    }
-  };
-
-  const dismissDownload = useCallback(() => {
-    downloadAbortRef.current?.abort();
-    downloadAbortRef.current = null;
-    setActiveDownload(null);
-    localStorage.removeItem(ACTIVE_DOWNLOAD_KEY);
   }, []);
 
   // ---- Upload ----
+
+  const saySaved = (name: string) =>
+    toast.error(`${name} was already uploaded, so it stayed in the folder.`);
+
+  /** A file cancelled after its bytes were sent goes to the trash instead. */
+  const trashCancelled = async (fileId: string, name: string) => {
+    // Revision 0 is a file this upload made. An older one it repaired stays.
+    const response = await queuedFetch(
+      "upload",
+      `/api/files/files/${fileId}/trash?ifRevision=0`,
+      { method: "POST", headers: { Accept: "application/json" } },
+      { retries: 3, backoffMs: 500 },
+    ).catch(() => null);
+    if (!response?.ok) saySaved(name);
+    refreshSoon();
+  };
 
   // One request for a group of small files. Each file keeps its own retry
   // key, so a retry of one file replays what the group saved.
@@ -761,98 +645,75 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     currentPath: string,
   ) => {
     const controller = new AbortController();
-    for (const member of members) {
-      uploadAbortControllers.current.get(member.clientKey)?.abort();
-      uploadAbortControllers.current.set(member.clientKey, controller);
+    for (const { key } of members) {
+      uploadAbortControllers.current.get(key)?.abort();
+      uploadAbortControllers.current.set(key, controller);
     }
-    // A file dismissed from the list no longer belongs to this request.
+    // A file cancelled from the list no longer belongs to this request.
     const owned = () =>
       members.filter(
-        (member) =>
-          uploadAbortControllers.current.get(member.clientKey) === controller,
+        ({ key }) => uploadAbortControllers.current.get(key) === controller,
       );
     const release = () => {
-      for (const member of owned()) {
-        uploadAbortControllers.current.delete(member.clientKey);
-      }
+      const remaining = owned();
+      for (const { key } of remaining)
+        uploadAbortControllers.current.delete(key);
+      return remaining;
     };
-    const startTime = Date.now();
-    const formData = new FormData();
-    formData.append("folderId", folderId);
-    formData.append("redirectTo", currentPath);
-    formData.append(
-      "manifest",
-      JSON.stringify(
-        members.map(({ clientKey, storageMutationKey, file, replace }) => ({
-          clientKey,
-          idempotencyKey: storageMutationKey,
-          originalName: file.name,
-          // A name taken after the person was asked keeps both.
-          conflictStrategy: replace ? "replace" : "safeRename",
-          ...(replace
-            ? { ifFileId: replace.fileId, ifRevision: replace.revision }
-            : {}),
-          clientModifiedAt: new Date(file.lastModified).toISOString(),
-        })),
-      ),
-    );
-    for (const member of members) formData.append("files", member.file);
-    const sizes = members.map((member) => member.file.size);
+    let inRequest: UploadRequest[] | null = null;
 
     let result: Awaited<ReturnType<typeof queuedXhrUpload>>;
     try {
       result = await queuedXhrUpload({
         url: "/api/files/files",
-        body: formData,
         signal: controller.signal,
+        retries: 3,
+        backoffMs: 500,
+        // Built when its turn comes, so files cancelled while they waited
+        // are left out and the rest never starts over for them. A retry sends
+        // the same files: the server may have saved them all before.
+        body: () => {
+          inRequest ??= owned();
+          groupsUnderWay.current.add(controller);
+          return groupBody(inRequest, folderId, currentPath);
+        },
         onProgress: (loaded, total) => {
-          const sentBytes = groupSentBytes(sizes, loaded, total);
-          const sent = new Map(
-            members.map((member, index) => [
-              member.clientKey,
-              sentBytes[index]!,
-            ]),
+          if (loaded >= total) groupsSentOnce.current.add(controller);
+          const sending = inRequest ?? members;
+          const sent = groupSentBytes(
+            sending.map(({ file }) => file.size),
+            loaded,
+            total,
           );
-          const elapsed = (Date.now() - startTime) / 1000;
-          const speed = elapsed > 0 ? loaded / elapsed : 0;
-          const finishing = loaded >= total;
-          setUploadingFiles((prev) =>
-            prev.map((f) => {
-              const transferredBytes = sent.get(f.clientKey);
-              if (transferredBytes === undefined || f.status !== "uploading") {
-                return f;
-              }
-              return {
-                ...f,
-                progress: finishing
-                  ? 100
-                  : calculateUploadProgress(transferredBytes, f.size),
-                transferredBytes,
-                speed,
-                statusLabel: finishing ? "Finishing upload…" : undefined,
-              };
-            }),
+          const sentBytes = new Map(
+            sending.map(({ key }, index) => [key, sent[index]!]),
+          );
+          uploads.patch(sentBytes.keys(), (upload) =>
+            isUnderWay(upload)
+              ? {
+                  status: sentBytes.get(upload.key) ? "sending" : "waiting",
+                  sentBytes: sentBytes.get(upload.key),
+                }
+              : {},
           );
         },
       });
-    } catch (err) {
-      const remaining = owned();
-      release();
-      if (!isAbortError(err)) {
-        markUploadsFailed(
-          new Set(remaining.map((member) => member.clientKey)),
+    } catch (error) {
+      const remaining = release();
+      if (!isAbortError(error)) {
+        markFailed(
+          remaining.map(({ key }) => key),
           new Error("Connection failed"),
         );
       } else if (remaining.length > 0) {
-        // Someone dismissed a file of this group before it was sent: send
-        // the rest again without it.
+        // Someone cancelled a replacement of this group: send the rest again
+        // without it.
         startUploads(remaining, folderId, currentPath);
       }
       return;
     }
 
-    const remaining = owned();
-    release();
+    const remaining = release();
     let body: {
       error?: string;
       uploadedFiles?: Array<{ id?: string }>;
@@ -870,67 +731,80 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       (result.status >= 200 && result.status < 300) ||
       (result.status === 409 && conflicted.size > 0);
     if (!saved) {
-      markUploadsFailed(
-        new Set(remaining.map((member) => member.clientKey)),
+      markFailed(
+        remaining.map(({ key }) => key),
         new Error(body.error ?? "Upload failed"),
       );
       return;
     }
     // Saved files come back in request order, without the conflicts.
+    const submitted = inRequest ?? members;
     const fileIds = new Map(
-      members
-        .filter((member) => !conflicted.has(member.clientKey))
-        .map((member, index) => [
-          member.clientKey,
-          body.uploadedFiles?.[index]?.id,
-        ]),
+      submitted
+        .filter(({ key }) => !conflicted.has(key))
+        .map(({ key }, index) => [key, body.uploadedFiles?.[index]?.id]),
     );
-    const done = remaining.filter((member) => fileIds.has(member.clientKey));
-    if (done.length > 0) {
-      setUploadingFiles((current) =>
-        current.map((upload) =>
-          done.some((member) => member.clientKey === upload.clientKey)
-            ? {
-                ...upload,
-                status: "done",
-                progress: 100,
-                transferredBytes: upload.size,
-                fileId: fileIds.get(upload.clientKey),
-                statusLabel: undefined,
-              }
-            : upload,
-        ),
-      );
-      startTransition(() => void refresh());
+    const kept = new Set(remaining.map(({ key }) => key));
+    for (const { key, file, replace } of submitted) {
+      const fileId = fileIds.get(key);
+      if (kept.has(key) || !fileId) continue;
+      fileIds.delete(key);
+      // A replaced file can't go to the trash: it is the person's own file.
+      if (replace) saySaved(file.name);
+      else void trashCancelled(fileId, file.name);
     }
-    const refused = remaining.filter((member) =>
-      conflicted.has(member.clientKey),
+    if (fileIds.size > 0) markSent(fileIds);
+    markFailed(
+      remaining.map(({ key }) => key).filter((key) => conflicted.has(key)),
+      new Error(body.error ?? "Upload failed"),
     );
-    if (refused.length > 0) {
-      markUploadsFailed(
-        new Set(refused.map((member) => member.clientKey)),
-        new Error(body.error ?? "Upload failed"),
-      );
-    }
   };
 
   // Resume, retry, and verify steps of one resumable upload, in order.
   // fallow-ignore-next-line complexity
   const uploadLargeFile = async (
-    clientKey: string,
-    file: File,
+    { key, file, storageMutationKey, replace }: UploadRequest,
     folderId: string,
     signal: AbortSignal,
-    storageMutationKey: string,
-    replace?: ReplaceTarget,
   ) => {
     // A session is created for one choice, so Keep both never resumes a Replace.
-    const choice = replace
-      ? `:replace:${replace.fileId}:${replace.revision}`
-      : "";
-    const sessionStorageKey = `${UPLOAD_SESSION_KEY_PREFIX}:${folderId}:${file.name}:${file.size}:${file.lastModified}${choice}`;
-    const legacySessionStorageKey = `${UPLOAD_SESSION_KEY_PREFIX}:${folderId}:${file.name}:${file.size}`;
+    const { current: sessionKey, legacy: legacySessionKey } =
+      sessionStorageKeys(
+        folderId,
+        file,
+        replace ? `:replace:${replace.fileId}:${replace.revision}` : "",
+      );
+    const forgetSession = () => {
+      localStorage.removeItem(sessionKey);
+      localStorage.removeItem(legacySessionKey);
+    };
     let sessionId: string | null = null;
+    const rememberSession = (session: StoredUploadSession) => {
+      localStorage.setItem(
+        sessionKey,
+        JSON.stringify({ ...session, aliveAt: Date.now() }),
+      );
+      activeSessions.current.add(sessionKey);
+      patch(key, { sessionKey });
+    };
+    /** Cancelled for good, so the server can let go of the bytes it has. */
+    const stopped = () => {
+      if (!cancelledKeys.current.has(key)) return;
+      dropUnlessShared(sessionKey);
+      localStorage.removeItem(legacySessionKey);
+    };
+    const finish = () => {
+      activeSessions.current.delete(sessionKey);
+      markSessionsAlive([sessionKey], 0);
+      if (uploadAbortControllers.current.get(key)?.signal === signal) {
+        uploadAbortControllers.current.delete(key);
+      }
+    };
+    const details = {
+      fileName: file.name,
+      fileSize: file.size,
+      lastModified: file.lastModified,
+    };
     let receivedBytes = 0;
     let protocolVersion = 2;
     let chunkSizeBytes = CHUNK_SIZE;
@@ -939,28 +813,16 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const storedRaw =
-        localStorage.getItem(sessionStorageKey) ??
-        (replace ? null : localStorage.getItem(legacySessionStorageKey));
+        localStorage.getItem(sessionKey) ??
+        (replace ? null : localStorage.getItem(legacySessionKey));
       const stored = JSON.parse(
         storedRaw ?? "null",
       ) as StoredUploadSession | null;
       if (stored?.sessionId) {
         if (stored.expectedChecksum) {
-          setUploadingFiles((prev) =>
-            prev.map((f) =>
-              f.clientKey === clientKey
-                ? {
-                    ...f,
-                    statusLabel: "Checking existing upload…",
-                    resumeHint: undefined,
-                  }
-                : f,
-            ),
-          );
+          patch(key, { note: CHECKING });
           const selectedChecksum = await hashFileInBackground(file, signal);
           if (selectedChecksum !== stored.expectedChecksum) {
-            localStorage.removeItem(sessionStorageKey);
-            localStorage.removeItem(legacySessionStorageKey);
             throw new Error("LEGACY_UPLOAD_FILE_MISMATCH");
           }
           legacyExpectedChecksum = stored.expectedChecksum;
@@ -978,54 +840,30 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
           protocolVersion = data.protocolVersion ?? 1;
           chunkSizeBytes = data.chunkSizeBytes ?? CHUNK_SIZE;
           completedChunks = data.completedChunks ?? [];
-          localStorage.setItem(
-            sessionStorageKey,
-            JSON.stringify({
-              sessionId,
-              expectedChecksum: stored.expectedChecksum,
-              fileName: file.name,
-              fileSize: file.size,
-              lastModified: file.lastModified,
-            }),
-          );
-          localStorage.removeItem(legacySessionStorageKey);
+          localStorage.removeItem(legacySessionKey);
+          rememberSession({
+            sessionId,
+            expectedChecksum: stored.expectedChecksum,
+            ...details,
+          });
           if (receivedBytes > 0) {
-            setUploadingFiles((prev) =>
-              prev.map((f) =>
-                f.clientKey === clientKey
-                  ? {
-                      ...f,
-                      progress: calculateUploadProgress(
-                        receivedBytes,
-                        file.size,
-                      ),
-                      transferredBytes: receivedBytes,
-                      resumeHint: `Resuming from ${formatBytes(receivedBytes)}`,
-                      statusLabel: undefined,
-                    }
-                  : f,
-              ),
-            );
+            patch(key, {
+              sentBytes: receivedBytes,
+              note: `Resuming from ${formatBytes(receivedBytes)}`,
+            });
           }
         } else {
-          localStorage.removeItem(sessionStorageKey);
-          localStorage.removeItem(legacySessionStorageKey);
+          forgetSession();
         }
       }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        uploadAbortControllers.current.delete(clientKey);
+    } catch (error) {
+      if (isAbortError(error)) {
+        stopped();
+        finish();
         return;
       }
-      localStorage.removeItem(sessionStorageKey);
-      localStorage.removeItem(legacySessionStorageKey);
-      setUploadingFiles((prev) =>
-        prev.map((f) =>
-          f.clientKey === clientKey
-            ? { ...f, statusLabel: undefined, resumeHint: undefined }
-            : f,
-        ),
-      );
+      forgetSession();
+      patch(key, { note: undefined });
     }
 
     if (!sessionId) {
@@ -1042,22 +880,10 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         protocolVersion = data.protocolVersion;
         chunkSizeBytes = data.chunkSizeBytes ?? CHUNK_SIZE;
         completedChunks = data.completedChunks;
-        localStorage.setItem(
-          sessionStorageKey,
-          JSON.stringify({
-            sessionId,
-            fileName: file.name,
-            fileSize: file.size,
-            lastModified: file.lastModified,
-          }),
-        );
+        rememberSession({ sessionId, ...details });
       } catch (error) {
-        if (isAbortError(error)) {
-          uploadAbortControllers.current.delete(clientKey);
-          return;
-        }
-        markUploadFailed(clientKey, error);
-        uploadAbortControllers.current.delete(clientKey);
+        if (!isAbortError(error)) markFailed([key], error);
+        finish();
         return;
       }
     }
@@ -1065,22 +891,9 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     if (protocolVersion < 2) {
       try {
         if (!legacyExpectedChecksum) {
-          setUploadingFiles((prev) =>
-            prev.map((f) =>
-              f.clientKey === clientKey
-                ? {
-                    ...f,
-                    statusLabel: "Checking existing upload…",
-                    resumeHint: undefined,
-                  }
-                : f,
-            ),
-          );
+          patch(key, { note: CHECKING });
           await hashFileInBackground(file, signal);
         }
-        const sessionStartBytes = receivedBytes;
-        const uploadStartTime = Date.now();
-
         while (receivedBytes < file.size) {
           const chunkEnd = Math.min(receivedBytes + CHUNK_SIZE, file.size);
           const data = await uploadResumableChunk({
@@ -1092,46 +905,26 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
             signal,
           });
           receivedBytes = data.receivedBytes;
-          const elapsed = (Date.now() - uploadStartTime) / 1000;
-          const speed =
-            elapsed > 0 ? (receivedBytes - sessionStartBytes) / elapsed : 0;
-          setUploadingFiles((prev) =>
-            prev.map((f) =>
-              f.clientKey === clientKey
-                ? {
-                    ...f,
-                    progress: calculateUploadProgress(receivedBytes, file.size),
-                    transferredBytes: receivedBytes,
-                    speed,
-                    resumeHint: undefined,
-                    statusLabel: undefined,
-                  }
-                : f,
-            ),
-          );
+          patch(key, {
+            status: "sending",
+            sentBytes: receivedBytes,
+            note: undefined,
+          });
         }
 
-        updateUploadingFile(clientKey, {
-          progress: 100,
-          transferredBytes: file.size,
-          speed: 0,
-          statusLabel: "Verifying upload…",
-        });
+        patch(key, { sentBytes: file.size, note: CHECKING });
         const data = await completeResumableUploadSession({
           sessionId,
           replace,
           signal,
         });
-        markUploadComplete({
-          clientKey,
-          file,
-          fileId: data.id,
-          sessionStorageKeys: [sessionStorageKey, legacySessionStorageKey],
-        });
+        forgetSession();
+        markSent(new Map([[key, data.id]]));
       } catch (error) {
-        if (!isAbortError(error)) markUploadFailed(clientKey, error);
+        if (isAbortError(error)) stopped();
+        else markFailed([key], error);
       } finally {
-        uploadAbortControllers.current.delete(clientKey);
+        finish();
       }
       return;
     }
@@ -1143,37 +936,21 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       (total, chunk) => total + chunk.sizeBytes,
       0,
     );
-    const initialAcknowledgedBytes = acknowledgedBytes;
     const inFlightChunkBytes = new Map<number, number>();
-    const rateTracker = new UploadRateTracker();
     const pipelineController = new AbortController();
     const abortPipeline = () => pipelineController.abort();
     signal.addEventListener("abort", abortPipeline, { once: true });
     const taskPool = new UploadTaskPool(PARALLEL_UPLOAD_CHUNKS, abortPipeline);
-    const publishParallelProgress = () => {
-      const transferredBytes = calculateLiveUploadedBytes(
-        acknowledgedBytes,
-        inFlightChunkBytes.values(),
-        file.size,
-      );
-      const speed = rateTracker.record(
-        transferredBytes - initialAcknowledgedBytes,
-      );
-      setUploadingFiles((prev) =>
-        prev.map((f) =>
-          f.clientKey === clientKey
-            ? {
-                ...f,
-                progress: calculateUploadProgress(transferredBytes, file.size),
-                transferredBytes,
-                speed,
-                resumeHint: undefined,
-                statusLabel: undefined,
-              }
-            : f,
+    const publishParallelProgress = () =>
+      patch(key, {
+        status: "sending",
+        sentBytes: calculateLiveUploadedBytes(
+          acknowledgedBytes,
+          inFlightChunkBytes.values(),
+          file.size,
         ),
-      );
-    };
+        note: undefined,
+      });
 
     try {
       const checksum = hashFileInBackground(file, pipelineController.signal);
@@ -1216,64 +993,105 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         });
       }
       await taskPool.drain();
-      updateUploadingFile(clientKey, {
-        progress: 100,
-        transferredBytes: file.size,
-        speed: 0,
-        statusLabel: "Preparing checksum…",
-      });
+      patch(key, { status: "sending", sentBytes: file.size, note: CHECKING });
       const expectedChecksum = await checksum;
-
-      updateUploadingFile(clientKey, { statusLabel: "Verifying upload…" });
       const data = await completeResumableUploadSession({
         sessionId,
         expectedChecksum,
         replace,
         signal,
       });
-      markUploadComplete({
-        clientKey,
-        file,
-        fileId: data.id,
-        sessionStorageKeys: [sessionStorageKey, legacySessionStorageKey],
-      });
+      forgetSession();
+      markSent(new Map([[key, data.id]]));
     } catch (error) {
-      if (isAbortError(error)) return;
-      markUploadFailed(clientKey, error);
+      if (signal.aborted) stopped();
+      else markFailed([key], error);
     } finally {
       signal.removeEventListener("abort", abortPipeline);
       pipelineController.abort();
-      uploadAbortControllers.current.delete(clientKey);
+      finish();
     }
   };
 
+  /** Two rows of one file send into one session, so the last one drops it. */
+  const dropUnlessShared = (
+    sessionKey: string,
+    leaving: ReadonlySet<string> = cancelledKeys.current,
+  ) => {
+    const shared = uploads
+      .get()
+      .some(
+        (other) => other.sessionKey === sessionKey && !leaving.has(other.key),
+      );
+    if (!shared) dropSession(sessionKey);
+  };
+
   const startUploads = (
-    uploads: UploadRequest[],
+    requests: UploadRequest[],
     folderId: string,
     currentPath: string,
   ) => {
     const small: UploadRequest[] = [];
-    for (const upload of uploads) {
-      if (upload.file.size < CHUNKED_UPLOAD_THRESHOLD) {
-        small.push(upload);
+    for (const request of requests) {
+      if (request.file.size < CHUNKED_UPLOAD_THRESHOLD) {
+        small.push(request);
         continue;
       }
-      const { clientKey, file, replace, storageMutationKey } = upload;
-      uploadAbortControllers.current.get(clientKey)?.abort();
+      uploadAbortControllers.current.get(request.key)?.abort();
       const controller = new AbortController();
-      uploadAbortControllers.current.set(clientKey, controller);
-      void uploadLargeFile(
-        clientKey,
-        file,
-        folderId,
-        controller.signal,
-        storageMutationKey,
-        replace,
-      );
+      uploadAbortControllers.current.set(request.key, controller);
+      void uploadLargeFile(request, folderId, controller.signal);
     }
     for (const group of groupUploads(small)) {
       void uploadGroup(group, folderId, currentPath);
     }
+  };
+
+  const readSpace = async () =>
+    (await queryClient.fetchQuery({ ...shellQuery, staleTime: 0 })).info;
+
+  /** What to say when the files can't fit, before any of them is sent. */
+  // Quota, disk space and what is on its way all count.
+  // fallow-ignore-next-line complexity
+  const shortageIn = (
+    info: Awaited<ReturnType<typeof readSpace>>,
+    files: Array<{ file: File; replace?: ReplaceTarget }>,
+  ) => {
+    const { usedBytes, limitBytes, diskUsedBytes, diskCapacityBytes } = info;
+    const left = Math.min(
+      // No limit is null or 0.
+      Number(limitBytes) > 0
+        ? Number(limitBytes) - Number(usedBytes)
+        : Infinity,
+      diskUsedBytes === null || diskCapacityBytes === null
+        ? Infinity
+        : Number(diskCapacityBytes) -
+            Number(diskUsedBytes) -
+            Number(info.diskMarginBytes ?? 0),
+    );
+    // The space used already counts a file with a session.
+    const onTheWay = uploads
+      .get()
+      .filter((upload) => isUnderWay(upload) && !hasSession(upload.file))
+      .reduce((sum, upload) => sum + upload.file.size - upload.sentBytes, 0);
+    const room = Math.max(0, left - onTheWay);
+    // The server knows if a replacement has the same content, which is free.
+    const needed = files
+      .filter(({ file, replace }) => !replace && !hasSession(file))
+      .reduce((sum, { file }) => sum + file.size, 0);
+    return needed > room
+      ? `This needs ${formatBytes(needed)} and you have ${formatBytes(room)} left.`
+      : null;
+  };
+
+  const findShortage = async (
+    files: Array<{ file: File; replace?: ReplaceTarget }>,
+  ) => {
+    const known = queryClient.getQueryData(shellQuery.queryKey)?.info;
+    if (!known || !shortageIn(known, files)) return null;
+    // Space may have come free since. Without an answer the server decides.
+    const now = await readSpace().catch(() => null);
+    return now && shortageIn(now, files);
   };
 
   const beginUpload = (
@@ -1285,24 +1103,106 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     if (selection.files.length === 0 && selection.directoryPaths.length === 0) {
       return;
     }
+    const start = async (
+      files: Array<
+        FolderUploadSelection["files"][number] & { replace?: ReplaceTarget }
+      >,
+    ) => {
+      const shortage = await findShortage(files);
+      if (shortage) {
+        toast.error(shortage);
+        return;
+      }
+      queueUpload(folderId, currentPath, { ...selection, files }, destination);
+    };
     // Folder uploads keep today's rule; plain files ask about taken names.
-    if (selection.directoryPaths.length > 0) {
-      queueUpload(folderId, currentPath, selection, destination);
-      return;
-    }
-    void settleNameConflicts(
-      folderId,
-      destination ?? "this folder",
-      selection.files,
-    ).then((files) =>
-      queueUpload(
-        folderId,
-        currentPath,
-        { files, directoryPaths: [] },
-        destination,
-      ),
-    );
+    // What the person skips needs no room, so the question comes first.
+    void (selection.directoryPaths.length > 0
+      ? start(selection.files)
+      : settleNameConflicts(
+          folderId,
+          destination ?? "this folder",
+          selection.files,
+        ).then(start));
   };
+
+  /** Makes the folders a dropped folder needs, and says which ones are new. */
+  const prepareFolders = async (
+    rootFolderId: string,
+    directoryPaths: string[],
+  ) => {
+    const tops = [...new Set(directoryPaths.map(topOf))];
+    const taken = await findNameConflicts(rootFolderId, tops).catch(() => null);
+    const { folders } = await ensureUploadFolders({
+      folderId: rootFolderId,
+      paths: directoryPaths,
+    });
+    const ids = new Map(folders.map(({ path, folderId }) => [path, folderId]));
+    const isNew = (top: string) =>
+      taken !== null && !taken.some((item) => item.name === top);
+    return {
+      idOf: (path: string) => (path === "" ? rootFolderId : ids.get(path)),
+      newFolderIdOf: (top: string) => (isNew(top) ? ids.get(top) : undefined),
+    };
+  };
+
+  /** Sends rows that are on the list, after making the folders they go into. */
+  // Folders come first, then the files that go into them.
+  // fallow-ignore-next-line complexity
+  const sendRows = async (
+    rows: Upload[],
+    currentPath: string,
+    directoryPaths: string[] = [],
+  ) => {
+    const byRoot = groupBy(rows, (row) =>
+      row.folderId ? undefined : row.folderUploadRootId,
+    );
+    const targets = new Map(rows.map((row) => [row.key, row.folderId]));
+    for (const [rootFolderId, inRoot] of byRoot) {
+      const folders = await prepareFolders(rootFolderId, [
+        ...new Set([
+          // Names the empty folders too, which no file leads to.
+          ...directoryPaths,
+          ...inRoot
+            .map(({ name }) => getUploadDirectoryPath(name))
+            .filter((path) => path !== ""),
+        ]),
+      ]);
+      for (const { key, name } of inRoot) {
+        const target = folders.idOf(getUploadDirectoryPath(name));
+        if (!target) {
+          throw new Error("The upload folder could not be prepared.");
+        }
+        targets.set(key, target);
+      }
+      uploads.patch(
+        inRoot.map(({ key }) => key),
+        ({ key, name }) => ({
+          folderId: targets.get(key),
+          newFolderId: name.includes("/")
+            ? folders.newFolderIdOf(topOf(name))
+            : undefined,
+          note: undefined,
+        }),
+      );
+      refreshSoon();
+    }
+    const byFolder = groupBy(
+      rows.filter(({ key }) => !cancelledKeys.current.has(key)),
+      ({ key }) => targets.get(key),
+    );
+    for (const [folderId, group] of byFolder) {
+      startUploads(group, folderId, currentPath);
+    }
+  };
+
+  const failRows = (rows: Upload[], error: unknown) =>
+    markFailed(
+      rows
+        .map(({ key }) => key)
+        .filter((key) => !cancelledKeys.current.has(key)),
+      error,
+    );
 
   const queueUpload = (
     folderId: string,
@@ -1316,225 +1216,155 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     destination?: string,
   ) => {
     const folderUpload = selection.directoryPaths.length > 0;
-    if (selection.files.length === 0 && !folderUpload) return;
-    const uploadKeys = selection.files.map(
-      ({ file, relativePath, replace }) => ({
-        clientKey: randomClientId(),
+    if (selection.files.length === 0) {
+      if (folderUpload) {
+        ensureUploadFolders({ folderId, paths: selection.directoryPaths })
+          .then(() => refresh())
+          .catch((error: unknown) =>
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : "Failed to prepare upload folders",
+            ),
+          );
+      }
+      return;
+    }
+    const rows = selection.files.map(
+      ({ file, relativePath, replace }): Upload => ({
+        key: randomClientId(),
         storageMutationKey: randomClientId(),
         file,
-        relativePath,
+        name: relativePath,
         replace,
+        status: "waiting",
+        sentBytes: 0,
+        destination,
+        folderId: folderUpload ? undefined : folderId,
+        folderUploadRootId: folderUpload ? folderId : undefined,
+        note: folderUpload ? PREPARING : undefined,
       }),
     );
-    // One update for the whole batch: a large selection is thousands of
-    // rows, and adding them one at a time copies the list for each.
     // A batch that just finished does not count toward this one.
-    setUploadingFiles((prev) => [
-      ...settleUploads(prev),
-      ...uploadKeys.map(
-        ({ clientKey, storageMutationKey, file, relativePath, replace }) => ({
-          clientKey,
-          storageMutationKey,
-          replace,
-          name: relativePath,
-          size: file.size,
-          status: "uploading" as const,
-          progress: 0,
-          transferredBytes: 0,
-          speed: 0,
-          fileRef: file,
-          destination,
-          folderId: folderUpload ? undefined : folderId,
-          folderUploadRootId: folderUpload ? folderId : undefined,
-          statusLabel: folderUpload ? "Preparing folders…" : undefined,
-        }),
-      ),
+    uploads.set((current) => [
+      ...(current.some(isUnderWay)
+        ? current
+        : current.filter((upload) => upload.status !== "sent")),
+      ...rows,
     ]);
-
-    // Request wiring; each branch is one response.
-    // fallow-ignore-next-line complexity
-    void (async () => {
-      const folderIds = new Map<string, string>();
-      if (folderUpload) {
-        const result = await ensureUploadFolders({
-          folderId,
-          paths: selection.directoryPaths,
-        });
-        for (const folder of result.folders) {
-          folderIds.set(folder.path, folder.folderId);
-        }
-      }
-
-      const targets = new Map<string, string>();
-      for (const upload of uploadKeys) {
-        if (cancelledUploadKeys.current.has(upload.clientKey)) continue;
-        const uploadDirectoryPath = getUploadDirectoryPath(upload.relativePath);
-        const targetFolderId =
-          !folderUpload || uploadDirectoryPath === ""
-            ? folderId
-            : folderIds.get(uploadDirectoryPath);
-        if (!targetFolderId) {
-          throw new Error("The upload folder could not be prepared.");
-        }
-        targets.set(upload.clientKey, targetFolderId);
-      }
-      // Plain files already carry their folder.
-      if (folderUpload) {
-        setUploadingFiles((current) =>
-          current.map((upload) => {
-            const target = targets.get(upload.clientKey);
-            return target
-              ? { ...upload, folderId: target, statusLabel: undefined }
-              : upload;
-          }),
-        );
-      }
-      const uploadsByFolder = new Map<string, UploadRequest[]>();
-      for (const upload of uploadKeys) {
-        const targetFolderId = targets.get(upload.clientKey);
-        if (!targetFolderId) continue;
-        uploadsByFolder.set(targetFolderId, [
-          ...(uploadsByFolder.get(targetFolderId) ?? []),
-          upload,
-        ]);
-      }
-      for (const [targetFolderId, uploads] of uploadsByFolder) {
-        startUploads(uploads, targetFolderId, currentPath);
-      }
-
-      if (uploadKeys.length === 0) startTransition(() => void refresh());
-    })().catch((error) => {
-      if (uploadKeys.length === 0) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Failed to prepare upload folders",
-        );
-      }
-      markUploadsFailed(
-        new Set(
-          uploadKeys
-            .map((upload) => upload.clientKey)
-            .filter((key) => !cancelledUploadKeys.current.has(key)),
-        ),
-        error,
-      );
-    });
+    void sendRows(rows, currentPath, selection.directoryPaths).catch((error) =>
+      failRows(rows, error),
+    );
   };
 
-  const dismissUpload = (clientKey: string) => {
-    cancelledUploadKeys.current.add(clientKey);
-    const controller = uploadAbortControllers.current.get(clientKey);
-    if (controller) {
-      const upload = uploads.get().find((item) => item.clientKey === clientKey);
-      const waiting = upload?.status === "uploading" && upload.progress >= 100;
-      uploadAbortControllers.current.delete(clientKey);
-      const sharedWithGroup = [...uploadAbortControllers.current.values()].some(
-        (other) => other === controller,
-      );
-      // Once a group is sent, stopping it would not stop the server, only
-      // the replies for the other files.
-      if (!(waiting && sharedWithGroup)) controller.abort();
-      if (waiting) {
-        markUploadFailed(
-          clientKey,
-          new Error(
-            "Stopped waiting for confirmation. The file may still finish saving. Retry checks the same upload.",
-          ),
-        );
-        startTransition(() => void refresh());
-        return;
+  // Waiting, moving, sent and failed files each need their own cleanup.
+  // fallow-ignore-next-line complexity
+  const cancelUploads = (keys: string[]) => {
+    const leaving = new Set(keys);
+    const byKey = new Map(uploads.get().map((upload) => [upload.key, upload]));
+    const requests = new Map<AbortController, Upload[]>();
+    for (const [key, controller] of uploadAbortControllers.current) {
+      const upload = byKey.get(key);
+      if (!upload) continue;
+      requests.set(controller, [...(requests.get(controller) ?? []), upload]);
+    }
+    for (const key of keys) {
+      cancelledKeys.current.add(key);
+      uploadAbortControllers.current.delete(key);
+      const { status, sessionKey } = byKey.get(key) ?? {};
+      if (status === "failed" && sessionKey) {
+        dropUnlessShared(sessionKey, leaving);
       }
     }
-    setUploadingFiles((prev) => prev.filter((f) => f.clientKey !== clientKey));
-  };
 
-  const retryUpload = (clientKey: string) => {
-    const file = uploads.get().find((f) => f.clientKey === clientKey);
-    if (!file?.fileRef) return;
-    const fileRef = file.fileRef;
-    const uploadDirectoryPath = file.folderUploadRootId
-      ? getUploadDirectoryPath(file.name)
-      : "";
-    if (!file.folderId && !file.folderUploadRootId) return;
-    cancelledUploadKeys.current.delete(clientKey);
-    setUploadingFiles((prev) =>
-      prev.map((f) =>
-        f.clientKey === clientKey
-          ? {
-              ...f,
-              status: "uploading",
-              progress: 0,
-              transferredBytes: 0,
-              speed: 0,
-              error: undefined,
-              statusLabel:
-                f.folderUploadRootId &&
-                !f.folderId &&
-                getUploadDirectoryPath(f.name) !== ""
-                  ? "Preparing folders…"
-                  : undefined,
-            }
-          : f,
-      ),
-    );
-    void (async () => {
-      const again = await askReplaceAgain(file, fileRef);
-      if (!again) return dismissUpload(clientKey);
-      const { replace, storageMutationKey } = again;
-      updateUploadingFile(clientKey, { replace, storageMutationKey });
-      let targetFolderId = file.folderId;
-      if (!targetFolderId && file.folderUploadRootId) {
-        if (uploadDirectoryPath === "") {
-          targetFolderId = file.folderUploadRootId;
-        } else {
-          const result = await ensureUploadFolders({
-            folderId: file.folderUploadRootId,
-            paths: [uploadDirectoryPath],
-          });
-          targetFolderId = result.folders.find(
-            (folder) => folder.path === uploadDirectoryPath,
-          )?.folderId;
+    // The server may still save a file whose last step was asked for.
+    const unsure = new Set<string>();
+    for (const [controller, members] of requests) {
+      const outcome = members.some(({ key }) => leaving.has(key))
+        ? cancelInRequest(
+            members,
+            leaving,
+            groupsUnderWay.current.has(controller),
+            groupsSentOnce.current.has(controller),
+          )
+        : "carry on";
+      if (outcome !== "carry on") controller.abort();
+      if (outcome === "stop, may be saved") {
+        for (const { key } of members) {
+          unsure.add(key);
+          cancelledKeys.current.delete(key);
         }
       }
-      if (!targetFolderId) {
-        throw new Error("The upload folder could not be prepared.");
-      }
-      if (cancelledUploadKeys.current.has(clientKey)) return;
-      updateUploadingFile(clientKey, {
-        folderId: targetFolderId,
-        statusLabel: undefined,
-      });
-      startUploads(
-        [
-          {
-            clientKey,
-            storageMutationKey,
-            file: fileRef,
-            replace,
-          },
-        ],
-        targetFolderId,
-        "",
+    }
+    uploads.set((current) =>
+      current.filter(({ key }) => !leaving.has(key) || unsure.has(key)),
+    );
+    if (unsure.size > 0) {
+      markFailed(
+        unsure,
+        new Error(
+          "Stopped waiting for confirmation. The file may still finish saving. Retry checks the same upload.",
+        ),
       );
-    })().catch((error) => {
-      if (!cancelledUploadKeys.current.has(clientKey)) {
-        markUploadFailed(clientKey, error);
+      refreshSoon();
+    }
+  };
+
+  const retryUploads = (keys: string[]) => {
+    const again = new Set(keys);
+    const rows = uploads
+      .get()
+      .filter(({ key, status }) => again.has(key) && status === "failed");
+    for (const { key } of rows) cancelledKeys.current.delete(key);
+    uploads.patch(
+      rows.map(({ key }) => key),
+      (upload) => ({
+        status: "waiting",
+        sentBytes: 0,
+        landed: false,
+        error: undefined,
+        note:
+          upload.folderUploadRootId && !upload.folderId ? PREPARING : undefined,
+      }),
+    );
+    const asksAgain = (row: Upload) => row.replace && row.folderId;
+    const send = (some: Upload[]) =>
+      sendRows(some, "").catch((error) => failRows(some, error));
+    void send(rows.filter((row) => !asksAgain(row)));
+    void (async () => {
+      const byFolder = groupBy(rows.filter(asksAgain), (row) => row.folderId);
+      for (const [folderId, group] of byFolder) {
+        try {
+          const settled = await askReplaceAgain(folderId, group);
+          const ready = settled.filter((row) => row !== null);
+          const kept = new Set(ready.map(({ key }) => key));
+          cancelUploads(
+            group.map(({ key }) => key).filter((key) => !kept.has(key)),
+          );
+          for (const { key, replace, storageMutationKey } of ready) {
+            patch(key, { replace, storageMutationKey });
+          }
+          void send(ready);
+        } catch (error) {
+          failRows(group, error);
+        }
       }
-    });
+    })();
   };
 
   return (
     <TransferContext.Provider
       value={{
         uploads,
-        activeDownload,
+        zips,
         currentFilesViewFolderId,
         beginUpload,
-        dismissUpload,
-        retryUpload,
+        cancelUploads,
+        retryUploads,
+        clearUploads: () =>
+          uploads.set((current) => current.filter(isUnderWay)),
         handleDownload,
-        dismissDownload,
+        dismissZip,
         registerFileInput,
       }}
     >

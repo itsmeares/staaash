@@ -30,6 +30,7 @@ import {
 const saveReplies = new WeakMap<State, Map<string, unknown>>();
 
 const conflictSchema = z.object({
+  originalName: z.string().optional(),
   conflictStrategy: z.enum(["fail", "safeRename", "replace"]).optional(),
   ifFileId: z.string().optional(),
   ifRevision: z.number().int().optional(),
@@ -88,6 +89,7 @@ async function writeChunk(
   return { receivedBytes: upload.received, chunkIndex: start / (1024 * 1024) };
 }
 export function mountUploads(app: Hono<PreviewEnv>) {
+  app.get("/api/health/live", (c) => c.json({ status: "ok" }));
   app.post("/api/files/folders/ensure", async (c) => {
     const body = z
       .object({ folderId: z.string(), paths: z.array(z.string()).max(100) })
@@ -131,7 +133,7 @@ export function mountUploads(app: Hono<PreviewEnv>) {
           addFile(
             c.var.state,
             folderId,
-            file.name,
+            manifest[index]?.originalName ?? file.name,
             file.type || "application/octet-stream",
             new Uint8Array(await file.arrayBuffer()),
             manifest[index],

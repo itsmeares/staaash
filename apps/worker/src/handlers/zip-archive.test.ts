@@ -173,13 +173,25 @@ describe("zip archive handler", () => {
       ]),
     };
 
-    await handleZipArchiveGenerate(createJob(), {
+    const storagePaths = {
       filesRoot,
       tmpRoot,
       heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
       pendingDeleteRoot: path.join(tmpRoot, "pending-delete"),
       uploadStagingTtlMs: 1,
+    };
+    let progressWrites = 0;
+    await handleZipArchiveGenerate(createJob(), storagePaths, {
+      signal: new AbortController().signal,
+      workerId: "worker-1",
+      storagePaths,
+      emitEvent: async () => {},
+      // Once packing has started, a lost progress number must not fail the zip.
+      updateProgress: async () => {
+        if ((progressWrites += 1) > 2) throw new Error("Connection lost");
+      },
     });
+    expect(mocks.updateZipArchiveFailed).not.toHaveBeenCalled();
 
     expect(mocks.listBlockingStorageMutationsForEntities).toHaveBeenCalledWith({
       entityType: "file",
@@ -321,6 +333,44 @@ describe("zip archive handler", () => {
     await handleZipArchiveGenerate(createJob(), storagePaths);
     expect(mocks.runWorkerStorageMutation).toHaveBeenCalledTimes(2);
     expect(mocks.updateZipArchiveFailed).not.toHaveBeenCalled();
+  });
+
+  it("packs nothing when another worker has the job", async () => {
+    tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-lost-"));
+    await writeFile(path.join(tempRoot, "source.txt"), "source bytes");
+    mocks.tables = {
+      File: async () => [
+        {
+          id: "file-1",
+          originalName: "source.txt",
+          storageKey: "source.txt",
+          storageRevision: 0,
+        },
+      ],
+    };
+    const storagePaths = {
+      filesRoot: tempRoot,
+      tmpRoot: path.join(tempRoot, "tmp"),
+      heartbeatPath: path.join(tempRoot, "heartbeat.json"),
+      pendingDeleteRoot: path.join(tempRoot, "pending-delete"),
+      uploadStagingTtlMs: 1,
+    };
+    const lost = new Error("Background job job-1 lease could not be renewed.");
+    await expect(
+      handleZipArchiveGenerate(createJob(), storagePaths, {
+        signal: new AbortController().signal,
+        workerId: "worker-1",
+        storagePaths,
+        emitEvent: async () => {},
+        updateProgress: async ({ stage }) => {
+          if (stage === "writing_archive") throw lost;
+        },
+      }),
+    ).rejects.toBe(lost);
+    expect(mocks.runWorkerStorageMutation).not.toHaveBeenCalled();
+    await expect(
+      readFile(path.join(tempRoot, "tmp/archives/archive-1.zip.tmp")),
+    ).rejects.toThrow("ENOENT");
   });
 
   it("tells the person the disk is full instead of the raw error", async () => {

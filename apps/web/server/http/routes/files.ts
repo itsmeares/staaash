@@ -29,7 +29,10 @@ import {
   assertArchiveCurrent,
   requestArchive,
 } from "@/server/files/archive-request";
-import { getReadableArchiveStatus } from "@/server/files/archive-status";
+import {
+  getArchiveProgress,
+  getReadableArchiveStatus,
+} from "@/server/files/archive-status";
 import {
   batchMoveRequestSchema,
   startBatchMove,
@@ -751,6 +754,13 @@ const archiveStatus = createRoute({
         status: ArchiveStatus,
         fileCount: z.number().int().nullable(),
         sizeBytes: z.string().nullable(),
+        processedBytes: z.string().nullable().openapi({
+          description:
+            "Bytes of the files packed so far, while the zip is being made.",
+        }),
+        totalBytes: z.string().nullable().openapi({
+          description: "Bytes of all files that go into the zip.",
+        }),
         error: z.string().nullable(),
       }),
       "The archive.",
@@ -1478,11 +1488,14 @@ export const filesRoutes = router()
     const archive = await findZipArchiveById(c.req.valid("param").archiveId);
     if (!archive) throw new FilesError("FILE_NOT_FOUND");
     assertArchiveAccess(actorOf(c.var.session), archive);
+    const progress = await getArchiveProgress(archive);
     return c.json(
       {
         status: await getReadableArchiveStatus(archive),
-        fileCount: archive.fileCount,
+        fileCount: archive.fileCount ?? progress.fileCount,
         sizeBytes: archive.sizeBytes?.toString() ?? null,
+        processedBytes: progress.processedBytes,
+        totalBytes: progress.totalBytes,
         error: archive.error,
       },
       200,

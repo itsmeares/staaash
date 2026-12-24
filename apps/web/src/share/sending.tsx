@@ -1,29 +1,17 @@
-import { useEffect } from "react";
 import { Check, CircleAlert, X } from "lucide-react";
 
+import { ConfirmHost } from "@/components/confirm-dialog";
 import { ItemIcon } from "@/components/file-list/file-list";
 import { MiddleName } from "@/components/file-list/middle-name";
 import type { ViewMode } from "@/components/view-toggle";
 import { formatBytes } from "@/lib/format-bytes";
-import { ProgressRing, UploadThumb } from "@/src/workspace/transfers";
-import { useMediaQuery } from "@/src/workspace/use-media-query";
+import { TransferCard } from "@/src/workspace/transfer-card";
+import { sentPercent } from "@/src/workspace/transfer-rows";
+import { ProgressRing, UploadThumb } from "@/src/workspace/upload-thumb";
 import { Button } from "@staaash/ui/components/button";
-import {
-  Popover,
-  PopoverPopup,
-  PopoverTrigger,
-} from "@staaash/ui/components/popover";
 import { cn } from "@staaash/ui/utils";
 
 import type { Sender, SentFile } from "./use-sender";
-
-const count = (rows: SentFile[], status: SentFile["status"]) =>
-  rows.filter((row) => row.status === status).length;
-
-const files = (total: number) => `${total} ${total === 1 ? "file" : "files"}`;
-
-const percentOf = (sent: number, total: number) =>
-  total ? Math.round((sent / total) * 100) : 100;
 
 function StatusMark({ row }: { row: SentFile }) {
   return row.status === "failed" ? (
@@ -31,7 +19,7 @@ function StatusMark({ row }: { row: SentFile }) {
   ) : row.status === "sent" ? (
     <Check aria-hidden className="size-5 text-success-foreground" />
   ) : (
-    <ProgressRing value={percentOf(row.sentBytes, row.file.size)} />
+    <ProgressRing value={sentPercent(row)} />
   );
 }
 
@@ -71,14 +59,14 @@ function StatusText({
 /** Try again on a failed file, and a way to stop or dismiss one. */
 function useRowButtons(uploads: Sender["uploads"], row: SentFile) {
   const failed = row.status === "failed";
-  const canRetry = failed && uploads.canRetry(row.key);
+  const canRetry = failed && uploads.canRetry(row);
   return {
     canRetry,
     retry: canRetry ? (
       <Button
         size="xs"
         variant="outline"
-        onClick={() => uploads.retry(row.key)}
+        onClick={() => uploads.retry([row.key])}
       >
         Try again
       </Button>
@@ -89,7 +77,7 @@ function useRowButtons(uploads: Sender["uploads"], row: SentFile) {
           aria-label={`${failed ? "Remove" : "Stop"} ${row.name}`}
           size="icon-sm"
           variant={variant}
-          onClick={() => uploads.stop(row.key)}
+          onClick={() => uploads.stop([row.key])}
         >
           <X aria-hidden />
         </Button>
@@ -97,164 +85,23 @@ function useRowButtons(uploads: Sender["uploads"], row: SentFile) {
   };
 }
 
-function SendingRow({
+/** What this link's visitor sends, in the corner like the drive's own. */
+export function SendingCard({
   uploads,
-  row,
-}: {
-  uploads: Sender["uploads"];
-  row: SentFile;
-}) {
-  const { canRetry, retry, stop } = useRowButtons(uploads, row);
-  return (
-    <li className="flex min-h-14 items-center gap-3 border-t border-border py-2 first:border-t-0">
-      <ItemIcon
-        item={{ kind: "file", mimeType: row.file.type, name: row.name }}
-      />
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <MiddleName className="text-body" name={row.name} />
-        <StatusText canRetry={canRetry} row={row} />
-      </span>
-      <StatusMark row={row} />
-      {retry}
-      {stop("ghost-muted")}
-    </li>
-  );
-}
-
-export function SendingList({
-  uploads,
-  rows,
-}: Pick<Sender, "uploads" | "rows">) {
-  return (
-    <ul aria-label="Your files" className="m-0 list-none p-0">
-      {rows.map((row) => (
-        <SendingRow key={row.key} row={row} uploads={uploads} />
-      ))}
-    </ul>
-  );
-}
-
-const statusOf = (rows: SentFile[]) => {
-  const failed = count(rows, "failed");
-  const done = count(rows, "sent");
-  const busy = rows.length - failed - done;
-  const counted = rows.filter((row) => row.status !== "failed");
-  const total = counted.reduce((sum, row) => sum + row.file.size, 0);
-  const sent = counted.reduce((sum, row) => sum + row.sentBytes, 0);
-  return {
-    busy: busy > 0,
-    failed: failed > 0,
-    text: busy
-      ? `Sending ${done + 1} of ${busy + done}`
-      : failed
-        ? `${files(failed)} not sent`
-        : `${files(done)} sent`,
-    bytes: `${formatBytes(sent)} of ${formatBytes(total)}`,
-    percent: percentOf(sent, total),
-  };
-};
-type Status = ReturnType<typeof statusOf>;
-
-function OverallMark({ busy, failed, percent }: Status) {
-  if (!busy)
-    return failed ? (
-      <CircleAlert
-        aria-hidden
-        className="size-4.5 text-destructive-foreground"
-      />
-    ) : (
-      <Check aria-hidden className="size-4.5 text-success-foreground" />
-    );
+  files,
+  destination,
+}: Pick<Sender, "uploads" | "files"> & { destination?: string }) {
   return (
     <>
-      <span className="relative">
-        <ProgressRing value={percent} />
-        {failed ? (
-          <span
-            aria-hidden
-            className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-destructive ring-2 ring-background"
-          />
-        ) : null}
-      </span>
-      <span className="tabular-nums">{percent}%</span>
-    </>
-  );
-}
-
-function OverallProgress({ busy, text, bytes, percent }: Status) {
-  return (
-    <div className="grid gap-2 pb-1">
-      <p className="m-0 flex items-baseline justify-between gap-3 text-body font-medium tabular-nums">
-        {text}
-        {busy ? (
-          <span className="text-label font-normal text-muted-foreground">
-            {bytes}
-          </span>
-        ) : null}
-      </p>
-      {busy ? (
-        <span className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
-          <span
-            className="block h-full rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none"
-            style={{ width: `${percent}%` }}
-          />
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * Everything being sent, behind one ring in the top bar like the drive's own
- * uploads. The folder shows each file's progress in its place.
- */
-export function SendingButton({
-  uploads,
-  rows,
-}: Pick<Sender, "uploads" | "rows">) {
-  const phone = useMediaQuery("(max-width: 39.99rem)");
-  const status = statusOf(rows);
-  const { busy, text, percent } = status;
-  const done = rows.length > 0 && !busy && !status.failed;
-  useEffect(() => {
-    if (!done) return;
-    const timer = setTimeout(uploads.clearSent, 5000);
-    return () => clearTimeout(timer);
-  }, [done, uploads]);
-
-  return (
-    <>
-      <span aria-live="polite" className="sr-only">
-        {rows.length ? text : ""}
-      </span>
-      {rows.length ? (
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button
-                aria-label={busy ? `${text}, ${percent}%` : text}
-                size="sm"
-                variant="ghost-muted"
-              />
-            }
-          >
-            <OverallMark {...status} />
-          </PopoverTrigger>
-          <PopoverPopup
-            align="end"
-            className={phone ? undefined : "w-96"}
-            sheet={phone}
-            side="bottom"
-          >
-            <div className="grid gap-1">
-              <OverallProgress {...status} />
-              <div className="max-h-[60dvh] overflow-y-auto">
-                <SendingList rows={rows} uploads={uploads} />
-              </div>
-            </div>
-          </PopoverPopup>
-        </Popover>
-      ) : null}
+      <TransferCard
+        canRetry={uploads.canRetry}
+        destination={destination}
+        files={files}
+        onCancel={uploads.stop}
+        onClear={uploads.clear}
+        onRetry={uploads.retry}
+      />
+      <ConfirmHost />
     </>
   );
 }
@@ -265,16 +112,16 @@ const SENDING_CELLS = 6;
 /** Files on their way into the open folder, as cells of its list. */
 export function sendingCells({
   uploads,
-  rows,
+  files,
   folderId,
   listedNames,
   view,
-}: Pick<Sender, "uploads" | "rows"> & {
+}: Pick<Sender, "uploads" | "files"> & {
   folderId: string;
   listedNames: Set<string>;
   view: ViewMode;
 }) {
-  const here = rows.filter(
+  const here = files.filter(
     (row) =>
       row.into === folderId &&
       // The folder's own list shows it from here on.
@@ -285,7 +132,7 @@ export function sendingCells({
     ...here.filter((row) => row.status !== "failed"),
   ].slice(0, SENDING_CELLS);
   const more = here.length - shown.length;
-  const Cell = view === "grid" ? SendingCard : SendingLine;
+  const Cell = view === "grid" ? SendingTile : SendingLine;
   return [
     ...shown.map((row) => <Cell key={row.key} row={row} uploads={uploads} />),
     ...(more > 0
@@ -306,7 +153,7 @@ export function sendingCells({
 
 type CellProps = { uploads: Sender["uploads"]; row: SentFile };
 
-function SendingCard({ uploads, row }: CellProps) {
+function SendingTile({ uploads, row }: CellProps) {
   const { canRetry, retry, stop } = useRowButtons(uploads, row);
   return (
     <div

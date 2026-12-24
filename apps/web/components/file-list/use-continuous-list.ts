@@ -170,13 +170,18 @@ export function useContinuousList<T extends { id: string }>({
   }, [key, initial]);
 
   useEffect(() => {
-    const reload = () => {
+    const shown = async () => {
+      // New page data may start another reload in place of this one.
+      while (pending.current) await pending.current.catch(() => {});
+    };
+    const reload = (event: Event) => {
       current.current.generation++;
       pending.current = null;
       const wanted = Math.max(100, current.current.browsed);
       void execute(() =>
         readPrefix(loader.current, queryRef.current, wanted),
       ).catch(() => {});
+      (event as CustomEvent<Array<Promise<void>>>).detail.push(shown());
     };
     window.addEventListener(LIST_REFRESH_EVENT, reload);
     return () => window.removeEventListener(LIST_REFRESH_EVENT, reload);
