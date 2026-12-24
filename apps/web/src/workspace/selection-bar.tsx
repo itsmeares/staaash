@@ -108,11 +108,14 @@ function PhoneSelection({
 /** Floats over the list while items are selected; takes over the bars on phones. */
 export function SelectionBar({
   count,
+  size,
   actions,
   onClear,
   onSelectAll,
 }: {
   count: number;
+  /** How much the selected files take, on lists about space. */
+  size?: string;
   actions: SelectionBarAction[];
   onClear: () => void;
   onSelectAll?: () => void;
@@ -146,6 +149,9 @@ export function SelectionBar({
         </Button>
         <span className="px-1.5 text-body font-semibold whitespace-nowrap tabular-nums">
           {count} selected
+          {size ? (
+            <span className="font-normal text-muted-foreground"> · {size}</span>
+          ) : null}
         </span>
         <span aria-hidden className="mx-1 h-5 w-px bg-border" />
         {actions.map(

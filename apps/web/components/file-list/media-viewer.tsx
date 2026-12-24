@@ -167,7 +167,13 @@ export function MediaViewer({
   openOnComputer,
   blocked,
   miniPlayer = false,
+  panel,
+  caption,
 }: {
+  /** Shown beside the file, or under it on phones, in the filmstrip's place. */
+  panel?: ReactNode;
+  /** Instead of "3 of 15". */
+  caption?: string;
   /** The page behind has a mini player, where a song can go on. */
   miniPlayer?: boolean;
   /** Why this file can't be shown, on a link that holds something back. */
@@ -299,6 +305,11 @@ export function MediaViewer({
     return () => document.removeEventListener("keydown", onKey);
   }, [canNext, position, onClose, navigate]);
 
+  const shownAt = useRef(0);
+  useEffect(() => {
+    shownAt.current = performance.now();
+  }, [file?.id]);
+
   if (!file) return null;
 
   // FLIP: start the image at the thumbnail's box, then let it settle.
@@ -386,7 +397,7 @@ export function MediaViewer({
           alt={file.name}
           className="max-h-full max-w-full object-contain select-none"
           draggable={false}
-          key={`${file.id}:${attempt}`}
+          key={`${href}:${attempt}`}
           onError={fail}
           onLoad={(event) => growFromOrigin(event.currentTarget)}
           src={href}
@@ -398,7 +409,7 @@ export function MediaViewer({
         autoPlay
         downloadHref={download}
         gestures={gestures}
-        key={file.id}
+        key={href}
         src={href}
         statusUrl={beside(href, "video-copy")}
       />
@@ -408,7 +419,7 @@ export function MediaViewer({
         downloadHref={download}
         // Nothing outside the page may name a song in Locked or on a link.
         id={miniPlayer && !file.locked ? file.id : null}
-        key={file.id}
+        key={href}
         name={file.name}
         src={href}
         onMinimize={minimize}
@@ -432,12 +443,12 @@ export function MediaViewer({
     ) : file.viewerKind === "pdf" ? (
       <embed
         className="size-full rounded-lg bg-white"
-        key={file.id}
+        key={href}
         src={href}
         type="application/pdf"
       />
     ) : isGcodeFile(file.name) ? (
-      <Suspense key={file.id}>
+      <Suspense key={href}>
         <GcodeViewer
           contentHref={href}
           name={file.name}
@@ -504,10 +515,9 @@ export function MediaViewer({
         </Button>
         <div className="grid min-w-0 flex-1 px-1">
           <MiddleName className="text-body font-medium" name={file.name} />
-          {count > 1 ? (
+          {caption || count > 1 ? (
             <span className="text-label text-white/80 tabular-nums">
-              {position + 1} of {count}
-              {hasMore ? "+" : ""}
+              {caption ?? `${position + 1} of ${count}${hasMore ? "+" : ""}`}
             </span>
           ) : null}
         </div>
@@ -556,55 +566,72 @@ export function MediaViewer({
         ) : null}
       </header>
 
-      <div
-        className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-4 sm:px-16"
-        onClick={(event) => {
-          // Back to the files, with the song still playing.
-          if (event.target === event.currentTarget) (minimize ?? onClose)();
-        }}
-      >
-        {reason ? (
-          <ViewerNotice
-            downloadHref={download}
-            pictureUrl={file.thumbnailUrl}
-            title={reason}
-          />
-        ) : (
-          content
-        )}
-        {changed ? (
-          // On the dark viewer in both themes, solid over a photo.
-          <div className="dark absolute inset-x-4 top-0 z-20 flex justify-center">
-            <div className="rounded-xl bg-popover shadow-lg">
-              <FileChangedNotice onAction={() => void refresh()} />
+      <div className="flex min-h-0 flex-1 max-md:flex-col">
+        <div
+          className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center px-4 pb-4 sm:px-16"
+          onClick={(event) => {
+            // The second half of a double tap on a panel button that showed this
+            // file, and moved away with it.
+            if (panel && event.timeStamp < shownAt.current + 400) return;
+            // Back to the files, with the song still playing.
+            if (event.target === event.currentTarget) (minimize ?? onClose)();
+          }}
+        >
+          {reason ? (
+            <ViewerNotice
+              downloadHref={download}
+              pictureUrl={file.thumbnailUrl}
+              title={reason}
+            />
+          ) : (
+            content
+          )}
+          {changed ? (
+            // On the dark viewer in both themes, solid over a photo.
+            <div className="dark absolute inset-x-4 top-0 z-20 flex justify-center">
+              <div className="rounded-xl bg-popover shadow-lg">
+                <FileChangedNotice onAction={() => void refresh()} />
+              </div>
             </div>
+          ) : null}
+          {position > 0 ? (
+            <Button
+              aria-label="Previous"
+              className={cn("left-2 max-sm:hidden", hideable)}
+              size="icon-lg"
+              variant="media-navigation"
+              onClick={() => navigate(position - 1)}
+            >
+              <ChevronLeft aria-hidden />
+            </Button>
+          ) : null}
+          {canNext ? (
+            <Button
+              aria-label="Next"
+              className={cn("right-2 max-sm:hidden", hideable)}
+              size="icon-lg"
+              variant="media-navigation"
+              onClick={() => navigate(position + 1)}
+            >
+              <ChevronRight aria-hidden />
+            </Button>
+          ) : null}
+        </div>
+
+        {panel ? (
+          <div
+            data-viewer-panel
+            className={cn(
+              "dark flex max-h-[52%] shrink-0 flex-col rounded-2xl bg-popover p-4 text-popover-foreground max-md:mx-3 max-md:mb-3 md:mr-4 md:max-h-[calc(100%-1rem)] md:w-84 md:self-center",
+              hideable,
+            )}
+          >
+            {panel}
           </div>
-        ) : null}
-        {position > 0 ? (
-          <Button
-            aria-label="Previous"
-            className={cn("left-2 max-sm:hidden", hideable)}
-            size="icon-lg"
-            variant="media-navigation"
-            onClick={() => navigate(position - 1)}
-          >
-            <ChevronLeft aria-hidden />
-          </Button>
-        ) : null}
-        {canNext ? (
-          <Button
-            aria-label="Next"
-            className={cn("right-2 max-sm:hidden", hideable)}
-            size="icon-lg"
-            variant="media-navigation"
-            onClick={() => navigate(position + 1)}
-          >
-            <ChevronRight aria-hidden />
-          </Button>
         ) : null}
       </div>
 
-      {count > 1 ? (
+      {count > 1 && !panel ? (
         <ViewerFilmstrip
           className={cn("shrink-0 px-4 pb-4 max-sm:hidden", hideable)}
           files={files}
@@ -620,7 +647,7 @@ export function MediaViewer({
       <PhoneViewerBar
         actions={actions?.(file)}
         className={hideable}
-        count={count}
+        count={panel ? 1 : count}
         index={position}
       />
     </div>,

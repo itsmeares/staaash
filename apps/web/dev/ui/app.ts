@@ -17,6 +17,7 @@ import { owned } from "./mutations";
 import { jsonBody } from "./request";
 import type { Assets } from "./media";
 import { mountAuth } from "./auth";
+import { mountCleanUp } from "./clean-up";
 import { mountViews } from "./routes";
 import { mountFiles } from "./files";
 import { mountVersions } from "./versions";
@@ -146,6 +147,7 @@ export function createPreviewApp(session: MiddlewareHandler<PreviewEnv>) {
       expiresAt: Date.now() + 120_000,
     });
   });
+  mountCleanUp(app);
   mountViews(app);
   mountVersions(app);
   // Before mountFiles, whose catch-all would take the name check.

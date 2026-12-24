@@ -155,6 +155,7 @@ interface File {
   deletedAt: Time | null;
   folderId: string | null;
   id: Filled<string>;
+  keptChecksum: string | null;
   mimeType: string;
   modifiedAt: Computed<Time>;
   originalName: string;

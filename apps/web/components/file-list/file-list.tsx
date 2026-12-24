@@ -77,6 +77,12 @@ type FileListSort = {
 
 type FileListGroup<T> = { label: string; items: T[] };
 
+/** A large card that a page draws itself. */
+export type FileListCard<T> = {
+  className: (selected: boolean) => string;
+  render: (item: T, parts: { check: ReactNode; more: ReactNode }) => ReactNode;
+};
+
 type FileListProps<T extends FileListItem> = {
   label: string;
   loading?: ListLoading;
@@ -105,6 +111,8 @@ type FileListProps<T extends FileListItem> = {
   quickActionsWidth?: string;
   /** Grid cards as square tiles: photos and videos without a caption. */
   tiles?: boolean;
+  /** Grid cards drawn by the page, with the list's selection and menus. */
+  card?: FileListCard<T>;
   empty?: ReactNode;
   /** Rendered after the items, inside the list. */
   children?: ReactNode;
@@ -574,6 +582,7 @@ export function FileList<T extends FileListItem>({
   subline = "narrow",
   quickActionsWidth,
   tiles = false,
+  card,
   empty,
   children,
   leading: after = [],
@@ -668,6 +677,26 @@ export function FileList<T extends FileListItem>({
       />
     ) : null;
 
+    if (view === "grid" && card && real)
+      return (
+        <div
+          key={item.id}
+          {...base}
+          className={cn(
+            "group/item relative min-w-0 cursor-default outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+            card.className(selected),
+          )}
+          role="row"
+        >
+          <div className="contents" role="gridcell">
+            {card.render(real, {
+              check:
+                coarse && !selected ? null : <CheckMark selected={selected} />,
+              more: coarse ? null : moreActions,
+            })}
+          </div>
+        </div>
+      );
     return view === "grid" ? (
       <div
         key={item.id}
@@ -898,8 +927,15 @@ export function FileList<T extends FileListItem>({
             browse={loading?.browse}
             label={section.label}
             items={section.items}
-            view={view}
-            tiles={tiles}
+            layout={
+              view === "list"
+                ? "list"
+                : card
+                  ? "large"
+                  : tiles
+                    ? "tiles"
+                    : "grid"
+            }
             leading={index === 0 ? leading : []}
             renderItem={renderItem}
           />

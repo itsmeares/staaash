@@ -63,6 +63,8 @@ function Toasts({
           // Vertical positioning
           "data-[position*=top]:top-(--toast-inset)",
           "data-[position*=bottom]:bottom-(--toast-inset)",
+          // Phones: above the picture, not over the buttons under it.
+          "max-md:[body:has([data-viewer-panel])_&]:top-32 max-md:[body:has([data-viewer-panel])_&]:bottom-auto",
           // Above the song that plays in the corner.
           "[body:has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-37 sm:[body:has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-20",
           // Above the transfers there too, which say how tall they are.
