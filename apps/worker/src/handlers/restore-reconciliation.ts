@@ -18,6 +18,7 @@ import {
   buildTrackedStorageKeys,
   isStorageKeyTracked,
 } from "../storage-key-tracking.js";
+import { requireFiles } from "../files-folder.js";
 import { recoverPendingDeletes } from "../storage-maintenance.js";
 import { recoverStorageMutations } from "./storage-mutation-recovery.js";
 import {
@@ -674,6 +675,8 @@ export const handleRestoreReconciliation = async (
   details.recoveryRequiredMutations = context.recoveryRequired.map(
     ({ id, kind }) => ({ id, kind }),
   );
+  if (details.missingOriginals.length)
+    await requireFiles(storagePaths.filesRoot);
   const checkedAt = new Date();
 
   await markReconciledStorageStatus({

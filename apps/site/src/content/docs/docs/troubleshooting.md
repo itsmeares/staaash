@@ -74,6 +74,33 @@ Thumbnails and video previews come from the worker.
 1. Open admin **Jobs**. If it warns that no worker is online, run `docker compose logs worker` and `docker compose up -d`.
 2. On the **Create preview files** row, press the failed count to see each failed run and whose file it was. A single broken video can fail without harming anything else.
 
+## Staaash can't find its files
+
+Staaash keeps a small hidden file named `.staaash` in your files folder. If it is gone and your files are not there either, the disk is most likely not connected. Staaash then closes, so nothing is saved in the wrong place. <mark>Coming in v2.3.0</mark>
+
+1. Check that the disk is connected, and that you see your files in the folder that `UPLOAD_LOCATION` in `.env` names.
+2. Restart Staaash, because Docker only looks for the disk when it starts:
+
+   ```console
+   docker compose restart staaash worker
+   ```
+
+   On a Windows server, run `Restart-Service StaaashWeb, StaaashWorker` instead.
+
+The page goes away by itself when the files are back.
+
+**The disk is lost, and you have a backup?** Set up a new Staaash and [restore the backup](/docs/backup-and-restore/).
+
+**You want to go on without the old files?** Make an empty file named `.staaash` in the new files folder, then restart Staaash. Your old files stay in the list, but they can't be opened.
+
+```console
+sudo touch <your UPLOAD_LOCATION folder>/.staaash
+```
+
+:::caution
+Only do this when you are sure that this is the right folder. New files are saved there from then on.
+:::
+
 ## A file says "Content missing"
 
 Staaash still knows the file, but its data is gone from the server's disk. The file stays in its folder, so you can bring it back. <mark>Coming in v2.3.0</mark>

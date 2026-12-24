@@ -54,6 +54,7 @@ vi.mock("@staaash/db/media-derivatives", async (importOriginal) => ({
 
 vi.mock("@/server/storage", () => ({
   getStoragePath: mocks.getStoragePath,
+  getStorageRoot: () => "/files",
 }));
 
 vi.mock("@/server/sharing/service", () => ({

@@ -150,6 +150,8 @@ select "entity"."mutationId" from "StorageMutationEntity" as "entity" inner join
 
 select "entityType", "entityId" from "StorageMutationEntity" where "mutationId" = $1 and "entityType" = any(["file","folder"]);
 
+select "filesFolderId" from "Instance" where "id" = "singleton";
+
 select "id" from "TrashEntry" where "storageRootKey" = any($1) limit $2;
 
 select "id", "fileId", "kind", "profile", "storageKey" from "MediaDerivative";

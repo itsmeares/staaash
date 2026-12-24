@@ -17,6 +17,7 @@ const loadUnlockRoute = async () => {
     env: {
       NODE_ENV: "production",
       SECURE_COOKIES: undefined,
+      UPLOAD_LOCATION: "/files",
     },
   }));
 

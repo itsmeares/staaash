@@ -4,6 +4,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { compareSemanticVersions } from "@staaash/config";
+import { claimFilesFolder } from "@staaash/db/files-folder";
 import { refillDatabase, runMigrations } from "@staaash/db/migrate";
 import {
   finishRestore,
@@ -277,6 +278,7 @@ const runRestore = async (
   if (await orNullWhenGone(stat(waiting)))
     await moveInto(waiting, storagePaths.filesRoot);
   await rm(root, { recursive: true, force: true });
+  await claimFilesFolder(storagePaths.filesRoot);
   await finishRestore();
 };
 

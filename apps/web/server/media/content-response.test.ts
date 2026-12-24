@@ -17,6 +17,7 @@ vi.mock("node:fs/promises", () => ({
 
 vi.mock("@/server/storage", () => ({
   getStoragePath: getStoragePathMock,
+  getStorageRoot: () => "/files",
 }));
 
 vi.mock("@/server/files/repository", () => ({

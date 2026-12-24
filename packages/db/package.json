@@ -35,6 +35,10 @@
       "types": "./dist/restores.d.ts",
       "default": "./dist/restores.js"
     },
+    "./files-folder": {
+      "types": "./dist/files-folder.d.ts",
+      "default": "./dist/files-folder.js"
+    },
     "./health": {
       "types": "./dist/health.d.ts",
       "default": "./dist/health.js"

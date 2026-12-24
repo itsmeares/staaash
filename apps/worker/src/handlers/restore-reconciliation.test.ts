@@ -9,6 +9,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { fakePool } from "@staaash/db/fake-pool";
 
+vi.mock("@staaash/db/files-folder", () => ({
+  isFilesFolderThere: async () => true,
+}));
 vi.mock("@staaash/db/reconciliation", () => ({
   verifyCommittedStorageUsage: vi.fn(async () => {}),
   completeRestoreReconciliationRun: vi.fn(async (value) => value),

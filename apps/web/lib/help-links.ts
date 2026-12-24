@@ -4,6 +4,8 @@ const REPO = "https://github.com/itsmeares/staaash";
 
 export const helpLinks = {
   guides: "https://staaash.org/docs/",
+  filesMissing:
+    "https://staaash.org/docs/troubleshooting/#staaash-cant-find-its-files",
   question: `${REPO}/discussions`,
   repo: REPO,
 };

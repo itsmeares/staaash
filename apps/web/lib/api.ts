@@ -37,6 +37,14 @@ export const isStorageBusy = (error: unknown) =>
 /** Fired when the server says Locked is closed, so the page asks for the PIN. */
 export const LOCKED_CLOSED_EVENT = "staaash:locked-closed";
 
+/** Fired when the server can't find its files, so the page says so. */
+export const FILES_MISSING_EVENT = "staaash:files-missing";
+
+const EVENTS: Record<string, string> = {
+  LOCKED: LOCKED_CLOSED_EVENT,
+  FILES_DISK_MISSING: FILES_MISSING_EVENT,
+};
+
 /** The body of a successful call; anything else throws an `ApiError`. */
 export const read = async <R extends ClientResponse<unknown>>(
   call: Promise<R>,
@@ -47,9 +55,10 @@ export const read = async <R extends ClientResponse<unknown>>(
     unknown
   > | null;
   if (response.ok) return body as Success<R>;
-  // The desktop app reads replies here too, with no page to ask for the PIN.
-  if (body?.code === "LOCKED" && typeof window !== "undefined")
-    window.dispatchEvent(new Event(LOCKED_CLOSED_EVENT));
+  const event = typeof body?.code === "string" && EVENTS[body.code];
+  // The desktop app reads replies here too, with no page to show them.
+  if (event && typeof window !== "undefined")
+    window.dispatchEvent(new Event(event));
   throw new ApiError(
     response.status,
     typeof body?.error === "string"

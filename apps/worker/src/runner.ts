@@ -25,6 +25,7 @@ import {
 } from "@staaash/db/reconciliation";
 import { StorageAdmissionCancelledError } from "@staaash/db/storage-transactions";
 
+import { areFilesThere } from "./files-folder.js";
 import type { WorkerStoragePaths } from "./storage-maintenance.js";
 import {
   getJobRegistryEntry,
@@ -165,13 +166,15 @@ export class WorkerRunner {
       this.storageWaits.add(wait);
       let waitMs: number;
       try {
-        const recovered = await recoverStorageMutations({
-          storagePaths: this.options.storagePaths,
-          leaseOwner: `${leaseOwner}:${this.options.workerId}`,
-          kinds: [kind],
-          take: concurrency,
-          concurrency,
-        });
+        const recovered =
+          (await areFilesThere(this.options.storagePaths.filesRoot)) &&
+          (await recoverStorageMutations({
+            storagePaths: this.options.storagePaths,
+            leaseOwner: `${leaseOwner}:${this.options.workerId}`,
+            kinds: [kind],
+            take: concurrency,
+            concurrency,
+          }));
         idleDelayMs = recovered
           ? MIN_IDLE_DELAY_MS
           : Math.min(idleDelayMs * 2, MAX_IDLE_DELAY_MS);
@@ -222,6 +225,8 @@ export class WorkerRunner {
   }
 
   async processNextJob(): Promise<boolean> {
+    if (!(await areFilesThere(this.options.storagePaths.filesRoot)))
+      return false;
     const job = await claimDueBackgroundJob({
       workerId: this.options.workerId,
       lane: this.options.lane,

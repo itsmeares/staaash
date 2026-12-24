@@ -1,3 +1,7 @@
+import { isFilesFolderThere } from "@staaash/db/files-folder";
+
+import { FilesDiskMissingError } from "@/server/startup";
+import { getStorageRoot } from "@/server/storage";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
 
 import { filesRepository } from "./repository";
@@ -8,7 +12,8 @@ import type { StoredFile } from "./types";
  * changed since it was read: a running change moves the bytes before it raises
  * the revision, so only no running change and the same revision mean the
  * content is really gone. The write checks the revision itself, so it cannot
- * undo a repair that finishes in between.
+ * undo a repair that finishes in between. When the whole disk is gone, no file
+ * is marked.
  */
 export const markContentMissing = async (
   file: Pick<StoredFile, "id" | "storageRevision">,
@@ -18,5 +23,7 @@ export const markContentMissing = async (
   > = filesRepository,
 ) => {
   await assertStorageEntityReadable("file", file.id);
+  if (!(await isFilesFolderThere(getStorageRoot())))
+    throw new FilesDiskMissingError();
   return repo.markFileStorageMissing(file.id, file.storageRevision ?? 0);
 };

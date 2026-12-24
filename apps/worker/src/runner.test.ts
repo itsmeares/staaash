@@ -47,6 +47,9 @@ vi.mock("node:timers/promises", () => ({
       else signal?.addEventListener("abort", abort, { once: true });
     }),
 }));
+vi.mock("@staaash/db/files-folder", () => ({
+  isFilesFolderThere: async () => true,
+}));
 vi.mock("@staaash/db/jobs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@staaash/db/jobs")>()),
   claimDueBackgroundJob: mocks.claim,

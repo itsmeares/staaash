@@ -55,6 +55,8 @@ function EntryPage() {
       />
     );
   }
+  // The root shows its page instead.
+  if (data.state === "files-missing") return null;
   if (data.state === "restoring") {
     return <RestoreScreen restore={data.restore} />;
   }
