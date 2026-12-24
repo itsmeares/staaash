@@ -82,7 +82,7 @@ vi.mock("@staaash/db/storage-mutation-executor", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@staaash/db/storage-mutation-executor")
   >()),
-  assertStorageFilesystemSupported: vi.fn(),
+  assertStorageFilesystemSupported: vi.fn(async () => null),
 }));
 vi.mock("@/server/storage", () => ({
   ensureStorageDirectories: vi.fn(),

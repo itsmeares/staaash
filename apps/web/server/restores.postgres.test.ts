@@ -5,6 +5,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  rename,
   rm,
   stat,
   writeFile,
@@ -295,6 +296,39 @@ it("goes on where it stopped, also after the drive is unplugged", async () => {
   expect(
     await readFile(getStoragePath(`files/${OWNER}/Trip/a.txt`), "utf8"),
   ).toBe("first");
+  expect((await entry()).state).toBe("sign-in");
+});
+
+it("does not open on an empty folder when the files disk goes away", async () => {
+  const folder = await writeBackup("monday");
+  await writeFile(
+    path.join(folder, "database.dump"),
+    `${DUMP};
+    INSERT INTO "File" ("ownerUserId", "folderId", "originalName", "storageKey", "mimeType", "sizeBytes")
+      SELECT '${OWNER}', id, 'a.txt', 'files/${OWNER}/Trip/a.txt', 'text/plain', 5 FROM "Folder"`,
+  );
+  await look();
+  await ask();
+  const filesRoot = getStoragePath(".");
+  const realDisk = `${filesRoot}.real`;
+  tool.during = async () => {
+    await rename(filesRoot, realDisk);
+    await mkdir(filesRoot);
+  };
+  void startWorker();
+  await soon(async () => expect((await readRestore())?.error).toBeTruthy());
+  await stopWorker();
+  expect(await entry()).toMatchObject({
+    state: "restoring",
+    restore: { error: expect.stringContaining("is not connected") },
+  });
+  expect(await readdir(filesRoot)).not.toContain(".staaash");
+
+  await rm(filesRoot, { recursive: true });
+  await rename(realDisk, filesRoot);
+  await startWorker();
+  for (const [key, bytes] of Object.entries(FILES))
+    expect(await readFile(getStoragePath(key), "utf8")).toBe(bytes);
   expect((await entry()).state).toBe("sign-in");
 });
 

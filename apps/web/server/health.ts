@@ -17,6 +17,7 @@ import { formatBytes } from "@/lib/format-bytes";
 import { resolveAppVersion } from "@/server/app-version";
 import { deriveUpdateState } from "@/server/admin/updates";
 import { getSystemSettings } from "@/server/settings";
+import { areFilesMissing, FilesDiskMissingError } from "@/server/startup";
 import { buildRestoreReconciliationHealthSummary } from "@/server/restore";
 import {
   describeDiskMargin,
@@ -117,6 +118,8 @@ const readWorkerHeartbeat = async () => {
 
 const probeStorage = async () => {
   try {
+    // First, so that no folders are made in the place of a missing disk.
+    if (await areFilesMissing()) throw new FilesDiskMissingError();
     await ensureStorageDirectories();
     await access(getStorageRoot(), constants.R_OK | constants.W_OK);
     await assertStorageFilesystemSupported(getStorageRoot());

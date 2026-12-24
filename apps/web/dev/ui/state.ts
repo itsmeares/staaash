@@ -40,6 +40,7 @@ export const scenarios = {
   empty: "Owner with an empty drive",
   error: "Failed jobs and unavailable admin health",
   busy: "Storage recovery and generating previews",
+  "files-missing": "The disk with the files is not connected",
   lost: "Files whose content is missing",
   update: "An update is available",
   review: "Storage changes that need review",

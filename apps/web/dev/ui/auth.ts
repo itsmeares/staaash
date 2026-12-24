@@ -218,6 +218,11 @@ export function mountAuth(app: Hono<PreviewEnv>) {
   app.get("/api/views/entry", (c) => {
     const state = c.var.state;
     const user = state.users.find((u) => u.id === state.userId);
+    if (state.scenario === "files-missing")
+      return c.json({
+        state: "files-missing",
+        instanceName: state.instanceName,
+      });
     return c.json(
       user
         ? {

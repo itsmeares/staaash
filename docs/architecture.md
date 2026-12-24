@@ -233,6 +233,30 @@ quota admission and file growth in an already running process. An operator must
 investigate and rebuild usage with all writers stopped. See the repair procedure in
 [resumable uploads](resumable-uploads.md#repairing-committed-usage).
 
+## The files folder
+
+A disk that is not mounted leaves an empty folder in its place, and Staaash
+would fill it. So `.staaash` in the files folder holds an ID that
+`Instance.filesFolderId` has too. Like the worker's heartbeat, it is Staaash's
+own file and not in the journal.
+
+- **No match closes the drive.** The web server answers only the health checks
+  and the page that says so, and the worker starts no work. Each looks again by
+  itself: the web server every five seconds, the worker before each job.
+- **A folder without that ID is still taken, and marked,** when at least half of
+  a sample of 100 known files is in it, whatever its mark says: the paths hold
+  random user IDs, so the files prove more than the mark. It is also taken
+  when there are no files yet and no folder was ever marked. That covers setup,
+  updates and a mark deleted by accident. Files that are listed as missing
+  count, because a missing disk may have caused that. A file that a stopped
+  change has moved already counts at its new path.
+- **An empty mark is the owner's yes** to a folder without the files.
+- **A restore marks the folder it filled.** It leaves an empty mark before it
+  fills the database, so it can't finish on another folder. Backups leave the
+  mark out.
+- **Long work looks twice.** A backup or restore check that found files missing
+  asks again before it reports them.
+
 ## Backups
 
 The worker copies everything to the drives the owner picked. Each drive is a

@@ -15,6 +15,7 @@ import {
   syncFile,
 } from "@staaash/db/storage-mutation-executor";
 
+import { requireFiles } from "../files-folder.js";
 import {
   bytesOnlyIn,
   folderMaker,
@@ -394,6 +395,7 @@ const writeLibrary = async (
       ),
       save,
     );
+    if (problems.length) await requireFiles(run.filesRoot);
   } catch (error) {
     list.destroy();
     await listDone.catch(() => undefined);

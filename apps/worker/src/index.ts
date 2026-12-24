@@ -17,6 +17,7 @@ import {
   recoverPendingDeletes,
   writeHeartbeat,
 } from "./storage-maintenance.js";
+import { areFilesThere } from "./files-folder.js";
 import { detectFfmpeg } from "./ffmpeg.js";
 import { detectLibraw, removeStaleRawWorkFolders } from "./raw.js";
 import { detectTextTools } from "./text/read.js";
@@ -47,6 +48,7 @@ const workers = (
 });
 
 const runMaintenance = async () => {
+  if (!(await areFilesThere(storagePaths.filesRoot))) return;
   await recoverPendingDeletes({
     filesRoot: storagePaths.filesRoot,
     pendingDeleteRoot: storagePaths.pendingDeleteRoot,

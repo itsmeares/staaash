@@ -809,7 +809,8 @@ CREATE TABLE public."Instance" (
     "storageProtocolVersion" integer DEFAULT 2 NOT NULL,
     "updateCheckError" text,
     "updateReleases" jsonb,
-    "changesStartAt" bigint DEFAULT 0 NOT NULL
+    "changesStartAt" bigint DEFAULT 0 NOT NULL,
+    "filesFolderId" text
 );
 
 CREATE TABLE public."MediaDerivative" (

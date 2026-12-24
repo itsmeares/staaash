@@ -23,6 +23,7 @@ import { queueCardPicture } from "@/server/sharing/chat-media";
 import { createRangeResponseFromPath } from "@/server/downloads/range-response";
 import { markContentMissing } from "@/server/files/content-missing";
 import { ShareError, isShareError } from "@/server/sharing/errors";
+import { FilesDiskMissingError } from "@/server/startup";
 import type { ShareDownloadResult } from "@/server/sharing/types";
 import {
   assertStorageEntityReadable,
@@ -79,9 +80,10 @@ export const createShareErrorResponse = (error: unknown) => {
       },
     });
   }
-  const normalized = isShareError(error)
-    ? error
-    : new ShareError("SHARE_INVALID");
+  const normalized =
+    isShareError(error) || error instanceof FilesDiskMissingError
+      ? error
+      : new ShareError("SHARE_INVALID");
 
   return new Response(normalized.message, {
     status: normalized.status,

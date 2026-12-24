@@ -14,7 +14,8 @@ import {
   createOwner,
   createStoredFile,
 } from "./plain-sql.test-helper";
-import { getStoragePath } from "./storage";
+import { claimFilesFolder } from "@staaash/db/files-folder";
+import { getStoragePath, getStorageRoot } from "./storage";
 
 /**
  * A wrong lock or filter in this SQL can lose a file and still pass a test, so
@@ -23,6 +24,7 @@ import { getStoragePath } from "./storage";
  */
 it("sends the reviewed SQL for storage changes and restore checks", async () => {
   await createInstance();
+  await claimFilesFolder(getStorageRoot());
   const service = createFilesService();
   const owner = await createOwner();
   const { actor, rootId } = owner;

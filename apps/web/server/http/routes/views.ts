@@ -33,7 +33,7 @@ import { getStorageChangeView } from "@/server/admin/storage-review";
 import { getUpdateState } from "@/server/admin/updates";
 import { resolveAppVersion } from "@/server/app-version";
 import { getFoundBackups, getRestoreView } from "@/server/restores";
-import { isRestoring } from "@/server/startup";
+import { areFilesMissing, isRestoring } from "@/server/startup";
 import { canAccessAdminSurface } from "@/server/access";
 import { toKeyViews } from "@/server/auth/keys";
 import {
@@ -848,6 +848,8 @@ const entryView = router().get("/api/views/entry", async (c) => {
     getSystemSettings(),
   ]);
   const name = setup.instanceName?.trim() || "Staaash";
+  if (await areFilesMissing())
+    return c.json({ state: "files-missing" as const, instanceName: name });
   if (session) {
     const kind = firstRunKind(session.user);
     return c.json({

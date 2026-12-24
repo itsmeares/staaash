@@ -226,6 +226,7 @@ interface Instance {
   authSecret: string | null;
   changesStartAt: Filled<BigInteger>;
   createdAt: Filled<Time>;
+  filesFolderId: string | null;
   id: Filled<string>;
   lastUpdateCheckAt: Time | null;
   name: string;

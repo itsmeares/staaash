@@ -5,10 +5,22 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { FILES_MISSING_EVENT } from "@/lib/api";
 import { isDemo } from "@/lib/demo";
 import { CrashPage } from "@/src/workspace/crash-page";
+import { entryQuery } from "@/src/queries";
 import { queryClient } from "./query-client";
 import { routeTree } from "./routeTree.gen";
+
+// Here and not in a component: the first page loads before any is shown.
+window.addEventListener(
+  FILES_MISSING_EVENT,
+  () =>
+    void queryClient.fetchQuery({ ...entryQuery, staleTime: 0 }).catch(
+      // The page that got the answer shows its own error.
+      () => undefined,
+    ),
+);
 
 const router = createRouter({
   routeTree,

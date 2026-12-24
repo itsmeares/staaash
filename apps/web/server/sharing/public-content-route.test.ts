@@ -13,6 +13,7 @@ import {
 } from "vite-plus/test";
 
 import type { StoredFile } from "@/server/files/types";
+import { FilesDiskMissingError } from "@/server/startup";
 import { ShareError, type ShareErrorCode } from "@/server/sharing/errors";
 
 const PUBLIC_SHARE_CONTENT_SECURITY_POLICY =
@@ -467,6 +468,25 @@ describe("public share content routes", () => {
       expect(mocks.getStoragePath).not.toHaveBeenCalled();
     },
   );
+
+  it("does not call a link wrong when the files disk is gone", async () => {
+    mocks.getSharedFileContent.mockResolvedValue({
+      file: makeFile({ mimeType: "text/plain", name: "file.txt" }),
+      downloadDisabled: false,
+    });
+    mocks.getStoragePath.mockReturnValue("/gone/file.txt");
+    mocks.markFileStorageMissing.mockRejectedValueOnce(
+      new FilesDiskMissingError(),
+    );
+    const { app } = await import("@/server/http/app");
+
+    const response = await app.request(
+      new Request("http://localhost/s/token/content"),
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain("can't find its files");
+  });
 
   it("preserves nested containment rejection", async () => {
     mocks.getSharedNestedFileContent.mockRejectedValue(

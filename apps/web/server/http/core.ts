@@ -14,7 +14,11 @@ import { isKeyToken } from "@/server/auth/keys";
 import { SESSION_COOKIE_NAME } from "@/server/auth/session";
 import type { SessionKey } from "@/server/auth/types";
 import { getBaseUrl } from "@/server/request";
-import { isRestoring } from "@/server/startup";
+import {
+  areFilesMissing,
+  FilesDiskMissingError,
+  isRestoring,
+} from "@/server/startup";
 import {
   attachStorageMutationHeader,
   readStorageIdempotencyKey,
@@ -189,17 +193,27 @@ export const requireAppVersion = (c: Context<AppEnv>, oldest: string) => {
 };
 
 // The page asks these while the drive is closed.
-const OPEN_WHILE_RESTORING =
-  /^\/api\/(?:health\/|restore(?:\/|$)|views\/entry$)/;
+const OPEN_WHILE_CLOSED = /^\/api\/(?:health\/|restore(?:\/|$)|views\/entry$)/;
 
-/** Every other answer would come from tables that are being replaced. */
-const closedWhileRestoring = defineMiddleware(async (c, next) => {
-  if (!OPEN_WHILE_RESTORING.test(c.req.path) && (await isRestoring()))
-    throw httpError(
-      503,
-      "RESTORING",
-      "A backup is being put back. The drive opens when it is done.",
-    );
+// These only build the page, which then says that the files are missing.
+const SHARE_PAGE = /^\/s\/[^/]+(?:\/(?:f|files)\/[^/]+)?\/?$/;
+
+/**
+ * During a restore, every other answer would come from tables that are being
+ * replaced. Without the files disk, uploads would go to the empty folder in its
+ * place, and opening a file would mark it as lost.
+ */
+const closedDrive = defineMiddleware(async (c, next) => {
+  if (!OPEN_WHILE_CLOSED.test(c.req.path)) {
+    if (await isRestoring())
+      throw httpError(
+        503,
+        "RESTORING",
+        "A backup is being put back. The drive opens when it is done.",
+      );
+    if (!SHARE_PAGE.test(c.req.path) && (await areFilesMissing()))
+      throw new FilesDiskMissingError();
+  }
   await next();
 });
 
@@ -454,8 +468,8 @@ export const createApp = () => {
   );
   app.use("/api/*", sameOrigin);
   app.use("/s/*", sameOrigin);
-  app.use("/api/*", closedWhileRestoring);
-  app.use("/s/*", closedWhileRestoring);
-  app.use(MCP_PATH, closedWhileRestoring);
+  app.use("/api/*", closedDrive);
+  app.use("/s/*", closedDrive);
+  app.use(MCP_PATH, closedDrive);
   return app;
 };
