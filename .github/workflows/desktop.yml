@@ -38,7 +38,7 @@ jobs:
             cpu: --cpu=x64 --cpu=arm64
           # One universal app for Intel and Apple silicon.
           - name: macOS
-            runner: macos-15
+            runner: macos-26
             build: --mac
             cpu: --cpu=x64 --cpu=arm64
     runs-on: ${{ matrix.runner }}

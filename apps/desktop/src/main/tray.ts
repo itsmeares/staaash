@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { app, Menu, nativeImage, nativeTheme, Tray } from "electron";
+import { app, Menu, nativeImage, Tray } from "electron";
 
 import { PAUSE_CHOICES } from "../shared/pause";
 import { statusLine } from "../shared/status";
@@ -39,20 +39,14 @@ const iconFor = (state: AppState): TrayIcon => {
   return "idle";
 };
 
-const image = (icon: TrayIcon) => {
-  // macOS tints "Template" images for light and dark menu bars itself. The
-  // icon sits on the taskbar, so on Windows it follows the taskbar's theme,
-  // not the app's; Linux has no way to tell the two apart.
-  const darkBar =
-    process.platform === "win32"
-      ? nativeTheme.shouldUseDarkColorsForSystemIntegratedUI
-      : nativeTheme.shouldUseDarkColors;
-  const file =
-    process.platform === "darwin"
-      ? `${icon}Template.png`
-      : `${icon}-${darkBar ? "light" : "dark"}.png`;
-  return nativeImage.createFromPath(path.join(iconDir(), file));
-};
+// macOS tints "Template" images for light and dark menu bars itself. Windows
+// picks the size for the display's scale, which only works from an ICO.
+const SUFFIX =
+  { darwin: "Template.png", win32: ".ico" }[process.platform as string] ??
+  ".png";
+
+const image = (icon: TrayIcon) =>
+  nativeImage.createFromPath(path.join(iconDir(), `${icon}${SUFFIX}`));
 
 /**
  * Electron looks for a tray bar once, when the icon is created, and never again
@@ -161,15 +155,14 @@ export const createTray = (actions: TrayActions) => {
 
   let shownIcon: TrayIcon | null = null;
   let shownLine = "";
-  const refresh = (next: AppState | null = state) => {
+  const update = (next: AppState) => {
     state = next;
-    if (!state) return;
-    const icon = iconFor(state);
+    const icon = iconFor(next);
     if (icon !== shownIcon) {
       tray.setImage(image(icon));
       shownIcon = icon;
     }
-    const line = statusLine(state, true);
+    const line = statusLine(next, true);
     if (line !== shownLine) {
       shownLine = line;
       tray.setToolTip(`Staaash · ${line}`);
@@ -177,12 +170,8 @@ export const createTray = (actions: TrayActions) => {
       if (process.platform === "linux") tray.setContextMenu(menu());
     }
   };
-  nativeTheme.on("updated", () => {
-    shownIcon = null;
-    refresh();
-  });
   return {
-    update: (next: AppState) => refresh(next),
+    update,
     /** Settings changes that alter the menu but not the status line. */
     rebuild: () => {
       if (process.platform === "linux") tray.setContextMenu(menu());
