@@ -48,6 +48,7 @@ import { filesService } from "@/server/files/service";
 import { loadFilesViewProps } from "@/server/files/view-props";
 import { getAccessiblePrivateFile } from "@/server/files/viewer";
 import { getViewerWindow } from "@/server/files/viewer-window";
+import { getDuplicates, keepAllCopies } from "@/server/files/clean-up";
 import { FilesError } from "@/server/files/errors";
 import {
   actorOf,
@@ -482,6 +483,20 @@ const userViews = user
           await resolveActivitySelection(c.var.session.user.id, query, ids),
         ),
       );
+    },
+  )
+  .get("/clean-up/duplicates", async (c) =>
+    c.json(await getDuplicates(c.var.session.user.id)),
+  )
+  .post(
+    "/clean-up/keep-all",
+    validator("json", (value) =>
+      z.object({ ids: z.array(z.string()), keep: z.boolean() }).parse(value),
+    ),
+    async (c) => {
+      const { ids, keep } = c.req.valid("json");
+      await keepAllCopies(c.var.session.user.id, ids, keep);
+      return c.json({ ok: true as const });
     },
   )
   .post("/trash", trashJson, async (c) => {

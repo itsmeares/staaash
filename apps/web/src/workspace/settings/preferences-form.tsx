@@ -643,7 +643,7 @@ function TimeSettings({ draft }: { draft: Draft }) {
 const countLabel = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
-async function deleteAllVersions(
+export async function deleteAllVersions(
   storage: StorageBreakdown,
   refresh: () => unknown,
 ) {
@@ -671,19 +671,20 @@ async function deleteAllVersions(
   }
 }
 
-function StorageSettings({ storage }: { storage: StorageBreakdown }) {
-  const refresh = useRefresh();
+/** Space used and how it splits by kind. */
+export function StorageBar({
+  storage,
+  title = true,
+}: {
+  storage: StorageBreakdown;
+  title?: boolean;
+}) {
   const kinds = KINDS.filter((kind) => storage.byKind[kind.key] > 0);
   // Without a limit the bar shows how the used space splits.
   const scale = storage.limitBytes ?? Math.max(1, storage.usedBytes);
-
-  const search = useSettingsSearch(
-    "Space used",
-    KINDS.map((kind) => kind.label).join(" "),
-  );
   return (
-    <SettingsCard>
-      <div className="grid gap-2.5 px-4 py-3.5" {...search}>
+    <>
+      {title ? (
         <span className="text-body">
           <b className="font-semibold tabular-nums">
             {formatBytes(storage.usedBytes)}
@@ -694,30 +695,55 @@ function StorageSettings({ storage }: { storage: StorageBreakdown }) {
               : "used"}
           </span>
         </span>
-        <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-hover">
-          {kinds.map((kind) => (
-            <span
-              key={kind.key}
-              style={{
-                width: `${(storage.byKind[kind.key] / scale) * 100}%`,
-                background: kind.color,
-              }}
-            />
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-label text-muted-foreground">
-          {kinds.map((kind) => (
-            <span className="inline-flex items-center gap-1.5" key={kind.key}>
-              <span
-                aria-hidden
-                className="size-2 rounded-xs"
-                style={{ background: kind.color }}
-              />
-              {kind.label} {formatBytes(storage.byKind[kind.key])}
-            </span>
-          ))}
-        </div>
+      ) : null}
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-hover">
+        {kinds.map((kind) => (
+          <span
+            key={kind.key}
+            style={{
+              width: `${(storage.byKind[kind.key] / scale) * 100}%`,
+              background: kind.color,
+            }}
+          />
+        ))}
       </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-label text-muted-foreground">
+        {kinds.map((kind) => (
+          <span className="inline-flex items-center gap-1.5" key={kind.key}>
+            <span
+              aria-hidden
+              className="size-2 rounded-xs"
+              style={{ background: kind.color }}
+            />
+            {kind.label} {formatBytes(storage.byKind[kind.key])}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function StorageSettings({ storage }: { storage: StorageBreakdown }) {
+  const refresh = useRefresh();
+
+  const search = useSettingsSearch(
+    "Space used",
+    KINDS.map((kind) => kind.label).join(" "),
+  );
+  return (
+    <SettingsCard>
+      <div className="grid gap-2.5 px-4 py-3.5" {...search}>
+        <StorageBar storage={storage} />
+      </div>
+      <SettingsRow hint="Duplicates and biggest files" label="Clean up space">
+        <Button
+          render={<AppLink href="/clean-up" />}
+          size="sm"
+          variant="outline"
+        >
+          Open
+        </Button>
+      </SettingsRow>
       <SettingsRow
         hint={
           storage.trashItems

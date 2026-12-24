@@ -14,31 +14,40 @@ const layouts = {
   // Phones keep two cards a row even when 10.5rem would fit only one.
   grid: "grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,calc(50%-4px)),1fr))] gap-2",
   tiles: "grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2",
+  large:
+    "grid grid-cols-[repeat(auto-fill,minmax(min(15rem,calc(50%-8px)),1fr))] gap-4",
 };
-const layoutFor = (grid: boolean, tiles: boolean) =>
-  layouts[grid ? (tiles ? "tiles" : "grid") : "list"];
+type ListLayout = keyof typeof layouts;
 
-const GAP = 8;
+/** The classes above in pixels, for placing rows that are not mounted. */
+const sizes = {
+  list: null,
+  grid: { min: 168, gap: 8, columns: 2 },
+  tiles: { min: 112, gap: 8, columns: 1 },
+  large: { min: 240, gap: 16, columns: 2 },
+};
 
 /** Columns the auto-fill grid makes at this width; one for a list. */
-const columnsFor = (width: number, grid: boolean, tiles: boolean) =>
-  grid
+const columnsFor = (width: number, layout: ListLayout) => {
+  const size = sizes[layout];
+  return size
     ? Math.max(
-        tiles ? 1 : 2,
-        Math.floor((width + GAP) / ((tiles ? 112 : 168) + GAP)),
+        size.columns,
+        Math.floor((width + size.gap) / (size.min + size.gap)),
       )
     : 1;
+};
 
 const rowHeight = (
   width: number,
   columns: number,
-  grid: boolean,
-  tiles: boolean,
+  layout: ListLayout,
   mobile: boolean,
 ) => {
-  if (!grid) return mobile ? 56 : 44;
-  const cardWidth = (width - (columns - 1) * GAP) / columns;
-  return tiles ? cardWidth + GAP : cardWidth * 0.75 + 76;
+  const size = sizes[layout];
+  if (!size) return mobile ? 56 : 44;
+  const cardWidth = (width - (columns - 1) * size.gap) / columns;
+  return layout === "tiles" ? cardWidth + size.gap : cardWidth * 0.75 + 76;
 };
 
 /** The cells the mounted rows hold, and where the first row starts. */
@@ -58,15 +67,13 @@ const cellKey = (cell: number, leadingCells: number, items: { id: string }[]) =>
  */
 function VirtualRows<T extends { id: string }>({
   items,
-  grid,
-  tiles,
+  layout,
   leading,
   renderItem,
   browse,
 }: {
   items: T[];
-  grid: boolean;
-  tiles: boolean;
+  layout: ListLayout;
   leading: ReactNode[];
   renderItem: (item: T, index: number, items: T[]) => ReactNode;
   browse?: (id: string) => void;
@@ -76,12 +83,12 @@ function VirtualRows<T extends { id: string }>({
   const [offset, setOffset] = useState(0);
   const [width, setWidth] = useState(800);
   const mobile = useMediaQuery("(width < 48rem)");
-  const columns = columnsFor(width, grid, tiles);
+  const columns = columnsFor(width, layout);
   // Leading cells (a new-folder row, files still uploading) come first, and
   // are mounted only near the screen like items, however many there are.
   const leadingCells = leading.length;
   const cells = leadingCells + items.length;
-  const gap = grid ? GAP : 0;
+  const gap = sizes[layout]?.gap ?? 0;
   // A row is keyed by its first cell, so a row that a change above moves
   // keeps its measured height and its watched element.
   const getItemKey = useCallback(
@@ -92,7 +99,7 @@ function VirtualRows<T extends { id: string }>({
     count: Math.ceil(cells / columns),
     getItemKey,
     getScrollElement: () => scroller,
-    estimateSize: () => rowHeight(width, columns, grid, tiles, mobile) + gap,
+    estimateSize: () => rowHeight(width, columns, layout, mobile) + gap,
     measureElement: (element) => element.getBoundingClientRect().height + gap,
     overscan: 6,
     scrollMargin: offset,
@@ -117,10 +124,7 @@ function VirtualRows<T extends { id: string }>({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(
-    () => virtualizer.measure(),
-    [virtualizer, width, grid, tiles, mobile],
-  );
+  useEffect(() => virtualizer.measure(), [virtualizer, width, layout, mobile]);
 
   const mounted = mountedCells(virtualizer.getVirtualItems(), columns, cells);
   const lastItem = items[mounted.last - leadingCells - 1];
@@ -192,8 +196,7 @@ function VirtualRows<T extends { id: string }>({
 export function VirtualSection<T extends { id: string }>({
   items,
   label,
-  view,
-  tiles,
+  layout,
   leading,
   renderItem,
   virtual,
@@ -202,8 +205,7 @@ export function VirtualSection<T extends { id: string }>({
   virtual: boolean;
   items: T[];
   label: string;
-  view: "list" | "grid";
-  tiles: boolean;
+  layout: ListLayout;
   leading: ReactNode[];
   renderItem: (item: T, index: number, items: T[]) => ReactNode;
   browse?: (id: string) => void;
@@ -219,14 +221,13 @@ export function VirtualSection<T extends { id: string }>({
         {virtual && items.length + leading.length > 0 ? (
           <VirtualRows
             browse={browse}
-            grid={view === "grid"}
             items={items}
+            layout={layout}
             leading={leading}
             renderItem={renderItem}
-            tiles={tiles}
           />
         ) : (
-          <div className={layoutFor(view === "grid", tiles)}>
+          <div className={layouts[layout]}>
             {leading}
             {items.map(renderItem)}
           </div>

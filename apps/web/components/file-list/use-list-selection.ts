@@ -67,6 +67,8 @@ export type ListSelectionOptions = {
   loadAllIds?: () => Promise<string[]>;
   loadNextIds?: () => Promise<string[]>;
   onFind?: () => void;
+  /** A drag that starts on an item selects too, for pages without moving. */
+  bandOnItems?: boolean;
   /** Runs first; return true when the key was handled. */
   onKey?: (event: KeyboardEvent<HTMLElement>, selected: string[]) => boolean;
 };
@@ -81,6 +83,7 @@ export function useListSelection({
   loadAllIds,
   loadNextIds,
   onFind,
+  bandOnItems = false,
 }: ListSelectionOptions) {
   const [state, setState] = useState<SelectionState>(emptySelection);
   const [rubberBand, setRubberBand] = useState<RubberBand | null>(null);
@@ -296,6 +299,19 @@ export function useListSelection({
       const target = event.target as HTMLElement;
       // Portaled menus bubble through React but are not inside the list.
       if (!event.currentTarget.contains(target)) return;
+      if (
+        bandOnItems &&
+        target.closest("[data-list-item]") &&
+        !target.closest(BAND_BLOCKERS)
+      ) {
+        // The press stays a click until the pointer moves.
+        const rect = event.currentTarget.getBoundingClientRect();
+        bandStart.current = {
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top,
+        };
+        return;
+      }
       if (
         target.closest(`[data-list-item], [data-list-head], ${BAND_BLOCKERS}`)
       ) {
@@ -516,6 +532,7 @@ export function useItemSelection<T extends { id: string }>({
   loadAll,
   loadNext,
   onFind,
+  bandOnItems,
 }: {
   items: T[];
   coarse: boolean;
@@ -524,6 +541,7 @@ export function useItemSelection<T extends { id: string }>({
   loadAll?: () => Promise<T[]>;
   loadNext?: () => Promise<T[]>;
   onFind?: () => void;
+  bandOnItems?: boolean;
 }) {
   const selection = useListSelection({
     ids: items.map((item) => item.id),
@@ -532,6 +550,7 @@ export function useItemSelection<T extends { id: string }>({
     loadNextIds:
       loadNext && (async () => (await loadNext()).map((item) => item.id)),
     onFind,
+    bandOnItems,
     coarse,
     onOpen: (id) => {
       const item = items.find((candidate) => candidate.id === id);

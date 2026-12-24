@@ -74,6 +74,19 @@ A file you move to the trash waits there for 30 days, unless your owner changed 
 
 When you replace or edit a file, Staaash keeps the old content. See [Older versions](/docs/trash-and-versions/#older-versions).
 
+## Clean up space
+
+<mark>Coming in v2.3.0</mark>
+
+Open **Settings**, then **Storage**, and click **Open** next to **Clean up space**. It shows what takes space: extra copies of the same file, your biggest files, the trash and older versions.
+
+**Duplicates** lists files that are in your drive more than once. Only exact copies count, also when their names differ. Files in [Locked](/docs/locked/) are never listed.
+
+- **Trash extra copies** keeps one copy of each file. The copy you use stays: one that is shared, a favorite, pinned or has older versions. If you use more than one, the file is left for you to choose. If you use none, a copy named like `photo (1).jpg` goes first, then the newer ones.
+- **Go one by one** opens each file, so you can look at its copies. **Keep** keeps that copy and trashes the others. **Keep all** trashes nothing, and the file leaves the list until a new copy appears.
+
+Everything you remove here goes to the trash first.
+
 ## Locked
 
 Keep private files behind a PIN. See [Locked](/docs/locked/).

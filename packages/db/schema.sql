@@ -742,7 +742,8 @@ CREATE TABLE public."File" (
     "trashEntryId" text,
     "searchName" text DEFAULT ''::text NOT NULL,
     "clientModifiedAt" timestamp(3) with time zone,
-    "modifiedAt" timestamp(3) with time zone GENERATED ALWAYS AS (COALESCE("clientModifiedAt", "updatedAt")) NOT NULL
+    "modifiedAt" timestamp(3) with time zone GENERATED ALWAYS AS (COALESCE("clientModifiedAt", "updatedAt")) NOT NULL,
+    "keptChecksum" text
 );
 
 CREATE TABLE public."FileText" (

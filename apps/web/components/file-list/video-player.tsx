@@ -193,7 +193,7 @@ export function VideoPlayer({
   const tell = (next: Did) =>
     setDid((last) => ({ ...next, id: (last?.id ?? 0) + 1 }));
   const [menuOpen, setMenuOpen] = useState(false);
-  const [size, setSize] = useState({ width: 1280, height: 720 });
+  const [size, setSize] = useState<{ width: number; height: number }>();
   const shown = awake || !state.playing || menuOpen;
 
   useMediaKeys(box, ref, (key) => {
@@ -221,10 +221,15 @@ export function VideoPlayer({
           "dark @container pointer-events-auto relative overflow-hidden bg-black text-white outline-none",
           fill ? "size-full" : "rounded-lg",
           !shown && "cursor-none",
+          // Until the video tells its shape, the box would be a wrong one that
+          // jumps. It shows only when that takes long.
+          !size && !fill && "animate-in delay-600 fill-mode-backwards fade-in",
         )}
         ref={box}
         role="group"
-        style={fill ? undefined : ownShape(size)}
+        style={
+          fill ? undefined : ownShape(size ?? { width: 1280, height: 720 })
+        }
         tabIndex={-1}
         onPointerLeave={sleep}
         onPointerMove={(event) => event.pointerType === "mouse" && wake()}

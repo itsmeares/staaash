@@ -7,6 +7,10 @@ import type { InferResponseType } from "hono/client";
 import type { api } from "../../lib/api";
 import type { Plain } from "../../lib/plain";
 import { plain } from "../../lib/plain";
+import {
+  resolveUploadMimeType,
+  resolveViewerKind,
+} from "@staaash/config/media-types";
 import { formatBytes } from "../../lib/format-bytes";
 import type { KeyView } from "../../server/auth/keys";
 import type { FileSummary, FolderSummary } from "../../server/files/types";
@@ -38,6 +42,7 @@ export const scenarios = {
   "admin-unavailable": "Admin pages unavailable",
   password: "Change a temporary password",
   empty: "Owner with an empty drive",
+  duplicates: "Owner with extra copies to clean up",
   error: "Failed jobs and unavailable admin health",
   busy: "Storage recovery and generating previews",
   "files-missing": "The disk with the files is not connected",
@@ -361,6 +366,8 @@ export function createState(scenario: Scenario = "owner") {
     uploads: new Map<string, Upload>(),
     blobs: new Map<string, Uint8Array<ArrayBuffer>>(),
     versions: new Map<string, SampleVersion[]>(),
+    /** Copies kept on purpose, by the content they had. */
+    keptCopies: new Map<string, string>(),
     previewStates: new Map<
       string,
       import("../../lib/media-preview-status").MediaPreviewStatus
@@ -620,6 +627,8 @@ function seedDrive(state: State, user: User) {
   const root = folder("root", "Files", null);
   state.folders.push(root);
   if (state.scenario === "empty") return;
+  if (state.scenario === "duplicates")
+    return seedDuplicates(state, folder("backup", "Phone backup", root.id));
   state.folders.push(
     folder("photos", "Photos", root.id, "blue"),
     folder("documents", "Documents", root.id, "violet"),
@@ -710,6 +719,64 @@ function seedDrive(state: State, user: User) {
         (file) => file.id === `${user.id}-${suffix}`,
       )!.contentMissing = true;
   seedShares(state, user);
+}
+/** Each line is one content: its size, then its copies, the oldest first. */
+const duplicates: [string, number, ...(readonly [string, Partial<File>?])[]][] =
+  [
+    [
+      "film.mp4",
+      1840,
+      ["VID_20260719 (1).mp4"],
+      ["Kitchen walkthrough.mp4"],
+      ["Kitchen walkthrough (1).mp4"],
+    ],
+    // One copy in use, so that one stays.
+    ["coast.jpg", 18.4, ["IMG_4183.jpg"], ["IMG_4183.jpg", { favorite: true }]],
+    // Two in use, so nothing goes on its own.
+    [
+      "guide.pdf",
+      14.8,
+      ["Floor plan.pdf", { pinned: true, favorite: true }],
+      ["Floor plan.pdf", { favorite: true }],
+    ],
+    // Small on its own, not with its copies.
+    ["cat.jpg", 0.7, ["Cat.jpg"], ["Cat (1).jpg"], ["Cat (2).jpg"]],
+    ["desk.jpg", 0.2, ["Desk.jpg"], ["Desk copy.jpg"]],
+    ["backup.bin", 5870, ["Laptop backup.zip"]],
+    ["market.jpg", 12, ["Saturday market.jpg"]],
+  ];
+
+function seedDuplicates(state: State, backup: Folder) {
+  const added = (day: number) =>
+    new Date(Date.parse(timestamp) - (90 - day) * DAY_MS).toISOString();
+  state.folders.push(backup);
+  duplicates.forEach(([asset, megabytes, ...copies], line) =>
+    copies.forEach(([name, values], index) => {
+      const mimeType = resolveUploadMimeType("", name);
+      const at = added(line * 5 + index);
+      state.files.push({
+        id: `${backup.ownerUserId}-copy-${line}-${index}`,
+        name,
+        mimeType,
+        viewerKind: resolveViewerKind(mimeType, name),
+        asset,
+        thumbnailAsset: asset === "film.mp4" ? "film-poster.jpg" : undefined,
+        folderId: index % 2 ? backup.id : backup.parentId,
+        ownerUserId: backup.ownerUserId,
+        ownerStorageId: backup.ownerStorageId,
+        sizeBytes: 0,
+        shownSizeBytes: Math.round(megabytes * 1024 ** 2),
+        deletedAt: null,
+        createdAt: at,
+        updatedAt: at,
+        modifiedAt: at,
+        storageRevision: 1,
+        favorite: false,
+        pinned: false,
+        ...values,
+      });
+    }),
+  );
 }
 function seedPhotos(state: State, user: User) {
   const original = state.files.find((file) => file.id === `${user.id}-coast`)!;

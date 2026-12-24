@@ -53,6 +53,8 @@ const listQuery = z.object({
     .default("all"),
   find: z.string().default(""),
   grouped: z.boolean().optional(),
+  filesOnly: z.boolean().default(false),
+  liveOnly: z.boolean().default(false),
 });
 export function windowItems<
   T extends {
@@ -62,6 +64,7 @@ export function windowItems<
     locationLabel: string;
     mimeType?: string;
     sizeBytes?: number;
+    deletedAt?: string | null;
     at?: string;
   },
 >(items: T[], input: unknown = {}, all = false, foldersFirst = false) {
@@ -69,8 +72,11 @@ export function windowItems<
   const matching = filterWorkspaceItems(
     items,
     q.filter as WorkspaceItemFilterType,
-  ).filter((i) =>
-    i.name.toLocaleLowerCase().includes(q.find.toLocaleLowerCase()),
+  ).filter(
+    (i) =>
+      i.name.toLocaleLowerCase().includes(q.find.toLocaleLowerCase()) &&
+      !(q.filesOnly && i.kind === "folder") &&
+      !(q.liveOnly && i.deletedAt),
   );
   const sorted = sortWorkspaceItems(
     matching,

@@ -15,6 +15,7 @@ import { Route as WorkspaceRouteImport } from './routes/_workspace'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as WorkspaceAdminRouteImport } from './routes/_workspace/admin'
+import { Route as WorkspaceCleanUpRouteImport } from './routes/_workspace/clean-up'
 import { Route as WorkspaceFavoritesRouteImport } from './routes/_workspace/favorites'
 import { Route as WorkspaceHomeRouteImport } from './routes/_workspace/home'
 import { Route as WorkspaceLockedRouteImport } from './routes/_workspace/locked'
@@ -76,6 +77,11 @@ const SetupRoute = SetupRouteImport.update({
 const WorkspaceAdminRoute = WorkspaceAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
+const WorkspaceCleanUpRoute = WorkspaceCleanUpRouteImport.update({
+  id: '/clean-up',
+  path: '/clean-up',
   getParentRoute: () => WorkspaceRoute,
 } as any)
 const WorkspaceFavoritesRoute = WorkspaceFavoritesRouteImport.update({
@@ -260,6 +266,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AccountRoute
   '/setup': typeof SetupRoute
   '/admin': typeof WorkspaceAdminRouteWithChildren
+  '/clean-up': typeof WorkspaceCleanUpRoute
   '/favorites': typeof WorkspaceFavoritesRoute
   '/home': typeof WorkspaceHomeRoute
   '/locked': typeof WorkspaceLockedRouteWithChildren
@@ -299,6 +306,7 @@ export interface FileRoutesByTo {
   '/$': typeof SplatRoute
   '/account': typeof AccountRoute
   '/setup': typeof SetupRoute
+  '/clean-up': typeof WorkspaceCleanUpRoute
   '/favorites': typeof WorkspaceFavoritesRoute
   '/home': typeof WorkspaceHomeRoute
   '/recent': typeof WorkspaceRecentRoute
@@ -339,6 +347,7 @@ export interface FileRoutesById {
   '/account': typeof AccountRoute
   '/setup': typeof SetupRoute
   '/_workspace/admin': typeof WorkspaceAdminRouteWithChildren
+  '/_workspace/clean-up': typeof WorkspaceCleanUpRoute
   '/_workspace/favorites': typeof WorkspaceFavoritesRoute
   '/_workspace/home': typeof WorkspaceHomeRoute
   '/_workspace/locked': typeof WorkspaceLockedRouteWithChildren
@@ -381,6 +390,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/setup'
     | '/admin'
+    | '/clean-up'
     | '/favorites'
     | '/home'
     | '/locked'
@@ -420,6 +430,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/account'
     | '/setup'
+    | '/clean-up'
     | '/favorites'
     | '/home'
     | '/recent'
@@ -459,6 +470,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/setup'
     | '/_workspace/admin'
+    | '/_workspace/clean-up'
     | '/_workspace/favorites'
     | '/_workspace/home'
     | '/_workspace/locked'
@@ -546,6 +558,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof WorkspaceAdminRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/_workspace/clean-up': {
+      id: '/_workspace/clean-up'
+      path: '/clean-up'
+      fullPath: '/clean-up'
+      preLoaderRoute: typeof WorkspaceCleanUpRouteImport
       parentRoute: typeof WorkspaceRoute
     }
     '/_workspace/favorites': {
@@ -839,6 +858,7 @@ const WorkspaceLockedRouteWithChildren = WorkspaceLockedRoute._addFileChildren(
 
 interface WorkspaceRouteChildren {
   WorkspaceAdminRoute: typeof WorkspaceAdminRouteWithChildren
+  WorkspaceCleanUpRoute: typeof WorkspaceCleanUpRoute
   WorkspaceFavoritesRoute: typeof WorkspaceFavoritesRoute
   WorkspaceHomeRoute: typeof WorkspaceHomeRoute
   WorkspaceLockedRoute: typeof WorkspaceLockedRouteWithChildren
@@ -855,6 +875,7 @@ interface WorkspaceRouteChildren {
 
 const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceAdminRoute: WorkspaceAdminRouteWithChildren,
+  WorkspaceCleanUpRoute: WorkspaceCleanUpRoute,
   WorkspaceFavoritesRoute: WorkspaceFavoritesRoute,
   WorkspaceHomeRoute: WorkspaceHomeRoute,
   WorkspaceLockedRoute: WorkspaceLockedRouteWithChildren,
