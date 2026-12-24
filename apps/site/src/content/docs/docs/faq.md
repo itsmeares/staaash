@@ -9,7 +9,7 @@ Yes. Use Docker Desktop and follow [Installation](/docs/installation/). You can 
 
 ## Is there a phone app?
 
-Not yet. It is on the [roadmap](/roadmap/). Until then, open Staaash in your phone's browser. The pages fit a small screen. For syncing folders there is a [Desktop App](/docs/desktop-app/) for Windows, macOS and Linux.
+Not yet. It is on the [roadmap](/roadmap/). Until then, open Staaash in your phone's browser. The pages fit a small screen, and you can [put it on your home screen](/docs/using-the-drive/#on-your-phone). <mark>Coming in v2.3.0</mark> For syncing folders there is a [Desktop App](/docs/desktop-app/) for Windows, macOS and Linux.
 
 ## Where are my files stored?
 

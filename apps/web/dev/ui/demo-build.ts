@@ -45,17 +45,20 @@ export function demoBuild(): Plugin {
       base = config.base;
     },
     transformIndexHtml: (html) => ({
-      html: html.replace(
-        "<!--share-meta-->",
-        [
-          `<meta property="og:type" content="website" />`,
-          `<meta property="og:title" content="Try Staaash" />`,
-          `<meta property="og:description" content="A self-hosted cloud drive. This demo runs in your browser, so nothing you upload leaves your computer." />`,
-          `<meta property="og:url" content="${siteUrl}" />`,
-          `<meta property="og:image" content="${new URL("preview-card.jpg", siteUrl)}" />`,
-          `<meta name="twitter:card" content="summary_large_image" />`,
-        ].join("\n    "),
-      ),
+      // The demo is not a drive to install.
+      html: html
+        .replace(/<link\s+rel="manifest"[^>]*>\s*/, "")
+        .replace(
+          "<!--share-meta-->",
+          [
+            `<meta property="og:type" content="website" />`,
+            `<meta property="og:title" content="Try Staaash" />`,
+            `<meta property="og:description" content="A self-hosted cloud drive. This demo runs in your browser, so nothing you upload leaves your computer." />`,
+            `<meta property="og:url" content="${siteUrl}" />`,
+            `<meta property="og:image" content="${new URL("preview-card.jpg", siteUrl)}" />`,
+            `<meta name="twitter:card" content="summary_large_image" />`,
+          ].join("\n    "),
+        ),
       tags: [
         // Umami on stats.staaash.org counts visits and heatmaps, only on the
         // public demo's own domain.

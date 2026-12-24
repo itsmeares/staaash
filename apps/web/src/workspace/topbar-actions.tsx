@@ -31,6 +31,7 @@ import {
 
 import { bugReportUrl, helpLinks } from "@/lib/help-links";
 
+import { forgetFilesFromPhone } from "./from-phone";
 import { openShortcuts } from "./shortcuts-dialog";
 import { useUpdates } from "./updates";
 import { isAdminPath } from "./workspace-nav";
@@ -173,6 +174,7 @@ export function TopbarActions({
             action={appPath("/api/auth/sign-out")}
             className="contents"
             method="post"
+            onSubmit={forgetFilesFromPhone}
           >
             <MenuItem
               className="w-full"

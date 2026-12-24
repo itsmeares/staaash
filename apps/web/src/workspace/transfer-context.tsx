@@ -81,7 +81,7 @@ type TransferContextValue = {
     currentPath: string,
     selection: FolderUploadSelection,
     destination?: string,
-  ) => void;
+  ) => Promise<boolean>;
   cancelUploads: (keys: string[]) => void;
   retryUploads: (keys: string[]) => void;
   /** Takes finished and failed files off the list. */
@@ -1192,14 +1192,15 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     return now && shortageIn(now, files);
   };
 
-  const beginUpload = (
+  /** Resolves once the files are on the list, or with false without room. */
+  const beginUpload = async (
     folderId: string,
     currentPath: string,
     selection: FolderUploadSelection,
     destination?: string,
   ) => {
     if (selection.files.length === 0 && selection.directoryPaths.length === 0) {
-      return;
+      return true;
     }
     const folderUpload = selection.directoryPaths.length > 0;
     const start = async (
@@ -1215,13 +1216,14 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       }
       if (shortage) {
         toast.error(shortage);
-        return;
+        return false;
       }
       queueUpload(folderId, currentPath, { ...selection, files }, destination);
+      return true;
     };
     // What the person skips needs no room, so the question comes first. A
     // dropped folder asks once its folders exist and counts again after that.
-    void (folderUpload
+    return await (folderUpload
       ? start(selection.files)
       : settleNameConflicts(
           folderId,

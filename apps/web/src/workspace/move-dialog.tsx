@@ -32,25 +32,30 @@ type MoveRequestItem = {
 
 type Destination = { id: string; name: string };
 
+/** Only a move can't go to the folder the items are in. */
+type Action = "Move" | "Copy" | "Save";
+
 type Request = {
   items: MoveRequestItem[];
   /** Picks among Locked's folders instead of Files. */
   locked: boolean;
-  /** Copies instead: the folder the items are in is a fine target. */
-  copy: boolean;
+  action: Action;
   resolve: (destination: Destination | null) => void;
 };
 
 let show: ((request: Request) => void) | null = null;
 
-/** Asks where to move or copy items. Resolves with the folder, or null on Cancel. */
+/** Asks where to move, copy or save items. Resolves with the folder, or null on Cancel. */
 export function chooseMoveDestination(
   items: MoveRequestItem[],
-  { locked = false, copy = false }: { locked?: boolean; copy?: boolean } = {},
+  {
+    locked = false,
+    action = "Move",
+  }: { locked?: boolean; action?: Action } = {},
 ): Promise<Destination | null> {
   return new Promise((resolve) => {
     if (!show || items.length === 0) return resolve(null);
-    show({ items, locked, copy, resolve });
+    show({ items, locked, action, resolve });
   });
 }
 
@@ -163,17 +168,17 @@ function useFolderTree(here: string | null, locked: boolean) {
 function MovePicker({
   items,
   locked,
-  copy,
+  action,
   onDone,
 }: {
   items: MoveRequestItem[];
   locked: boolean;
-  copy: boolean;
+  action: Action;
   onDone: (destination: Destination | null) => void;
 }) {
+  const copy = action !== "Move";
   const parents = [...new Set(items.map((item) => item.parentId ?? null))];
   const here = parents.length === 1 && !copy ? (parents[0] ?? null) : null;
-  const verb = copy ? "Copy" : "Move";
   const movingIds = new Set(
     items.filter((item) => item.kind === "folder").map((item) => item.id),
   );
@@ -325,8 +330,8 @@ function MovePicker({
       <DialogHeader>
         <DialogTitle>
           {items.length === 1
-            ? `${verb} "${items[0]?.name}"`
-            : `${verb} ${items.length} items`}
+            ? `${action} "${items[0]?.name}"`
+            : `${action} ${items.length} items`}
         </DialogTitle>
       </DialogHeader>
       <div className="grid min-h-0 gap-2 px-6 max-sm:px-4">
@@ -362,7 +367,9 @@ function MovePicker({
           disabled={!valid}
           onClick={() => picked && onDone({ id: picked, name: nameOf(picked) })}
         >
-          {valid && picked ? `${verb} to ${nameOf(picked)}` : `${verb} here`}
+          {valid && picked
+            ? `${action} to ${nameOf(picked)}`
+            : `${action} here`}
         </Button>
       </DialogFooter>
     </>
@@ -395,7 +402,7 @@ export function MoveHost() {
           <MovePicker
             items={request.items}
             locked={request.locked}
-            copy={request.copy}
+            action={request.action}
             onDone={close}
           />
         </DialogPopup>
