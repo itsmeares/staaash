@@ -141,14 +141,18 @@ export const handleZipArchiveGenerate = async (
     );
     let packedBytes = 0;
     let source: ReadStream | undefined;
+    // Only a number for the person waiting, so it never fails a good zip. The
+    // runner keeps the lease.
     const reportProgress = () =>
-      context?.updateProgress({
-        stage: "writing_archive",
-        archiveId,
-        fileCount: filesToZip.length,
-        processedBytes: String(packedBytes + (source?.bytesRead ?? 0)),
-        totalBytes: String(totalBytes),
-      });
+      context
+        ?.updateProgress({
+          stage: "writing_archive",
+          archiveId,
+          fileCount: filesToZip.length,
+          processedBytes: String(packedBytes + (source?.bytesRead ?? 0)),
+          totalBytes: String(totalBytes),
+        })
+        .catch(() => undefined);
     await reportProgress();
     const entries = selection.entries.map(({ file, archivePath }) => ({
       filePath: safeResolveStoragePath(storagePaths.filesRoot, file.storageKey),
@@ -166,11 +170,7 @@ export const handleZipArchiveGenerate = async (
 
     // Write zip stream to temp file
     wroteTemporaryOutput = true;
-    // Only a number for the person waiting: the runner keeps the lease.
-    const progressTimer = setInterval(
-      () => void reportProgress()?.catch(() => undefined),
-      PROGRESS_MS,
-    );
+    const progressTimer = setInterval(() => void reportProgress(), PROGRESS_MS);
     try {
       await pipeline(output, createWriteStream(tmpPath));
     } finally {

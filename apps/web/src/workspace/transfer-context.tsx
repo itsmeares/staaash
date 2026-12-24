@@ -33,6 +33,7 @@ import {
   type TransferStore,
 } from "@/lib/transfers/transfer-list";
 import {
+  hasSession,
   markSessionsAlive,
   sessionStorageKeys,
   type StoredUploadSession,
@@ -1008,19 +1009,25 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     if (!info) return null;
     const { usedBytes, limitBytes, diskUsedBytes, diskCapacityBytes } = info;
     const left = Math.min(
-      limitBytes === null ? Infinity : Number(limitBytes) - Number(usedBytes),
+      // No limit is null or 0.
+      Number(limitBytes) > 0
+        ? Number(limitBytes) - Number(usedBytes)
+        : Infinity,
       diskUsedBytes === null || diskCapacityBytes === null
         ? Infinity
         : Number(diskCapacityBytes) -
             Number(diskUsedBytes) -
             Number(info.diskMarginBytes ?? 0),
     );
+    // The space used already counts a file with a session.
     const onTheWay = uploads
       .get()
-      .filter(isUnderWay)
+      .filter((upload) => isUnderWay(upload) && !hasSession(upload.file))
       .reduce((sum, upload) => sum + upload.file.size - upload.sentBytes, 0);
     const room = Math.max(0, left - onTheWay);
-    const needed = files.reduce((sum, file) => sum + file.size, 0);
+    const needed = files
+      .filter((file) => !hasSession(file))
+      .reduce((sum, file) => sum + file.size, 0);
     return needed > room
       ? `This needs ${formatBytes(needed)} and you have ${formatBytes(room)} left.`
       : null;

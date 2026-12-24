@@ -173,12 +173,22 @@ describe("zip archive handler", () => {
       ]),
     };
 
-    await handleZipArchiveGenerate(createJob(), {
+    const storagePaths = {
       filesRoot,
       tmpRoot,
       heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
       pendingDeleteRoot: path.join(tmpRoot, "pending-delete"),
       uploadStagingTtlMs: 1,
+    };
+    await handleZipArchiveGenerate(createJob(), storagePaths, {
+      signal: new AbortController().signal,
+      workerId: "worker-1",
+      storagePaths,
+      emitEvent: async () => {},
+      // A lost progress number must not fail the zip.
+      updateProgress: async ({ stage }) => {
+        if (stage === "writing_archive") throw new Error("Connection lost");
+      },
     });
 
     expect(mocks.listBlockingStorageMutationsForEntities).toHaveBeenCalledWith({

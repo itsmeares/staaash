@@ -27,6 +27,13 @@ export const sessionStorageKeys = (
   return { legacy, current: `${legacy}:${file.lastModified}${choice}` };
 };
 
+/** This browser started a resumable upload of the file, into any folder. */
+export const hasSession = (file: File) =>
+  Object.keys(localStorage).some(
+    (key) =>
+      key.startsWith(PREFIX) && key.includes(`:${file.name}:${file.size}`),
+  );
+
 const read = (storageKey: string): Partial<StoredUploadSession> | null => {
   try {
     return JSON.parse(localStorage.getItem(storageKey) ?? "null");
