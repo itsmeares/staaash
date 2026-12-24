@@ -141,18 +141,17 @@ export const handleZipArchiveGenerate = async (
     );
     let packedBytes = 0;
     let source: ReadStream | undefined;
-    // Only a number for the person waiting, so it never fails a good zip. The
-    // runner keeps the lease.
-    const reportProgress = () =>
-      context
-        ?.updateProgress({
-          stage: "writing_archive",
-          archiveId,
-          fileCount: filesToZip.length,
-          processedBytes: String(packedBytes + (source?.bytesRead ?? 0)),
-          totalBytes: String(totalBytes),
-        })
-        .catch(() => undefined);
+    const reportProgress = async () =>
+      context?.updateProgress({
+        stage: "writing_archive",
+        archiveId,
+        fileCount: filesToZip.length,
+        processedBytes: String(packedBytes + (source?.bytesRead ?? 0)),
+        totalBytes: String(totalBytes),
+      });
+    // From here on it is only a number for the person waiting.
+    const showProgress = () => reportProgress().catch(() => undefined);
+    // Fails when another worker has the job, before any packing.
     await reportProgress();
     const entries = selection.entries.map(({ file, archivePath }) => ({
       filePath: safeResolveStoragePath(storagePaths.filesRoot, file.storageKey),
@@ -170,13 +169,13 @@ export const handleZipArchiveGenerate = async (
 
     // Write zip stream to temp file
     wroteTemporaryOutput = true;
-    const progressTimer = setInterval(() => void reportProgress(), PROGRESS_MS);
+    const progressTimer = setInterval(() => void showProgress(), PROGRESS_MS);
     try {
       await pipeline(output, createWriteStream(tmpPath));
     } finally {
       clearInterval(progressTimer);
     }
-    await reportProgress();
+    await showProgress();
 
     assertContentMatches(
       (await readArchiveSelection(userId, fileIds, folderIds, locked))
@@ -263,7 +262,10 @@ export const handleZipArchiveGenerate = async (
         },
       ],
     });
-    await context?.updateProgress({ stage: "ready", archiveId });
+    // The zip is published, so a failure here must not mark it as failed.
+    await context
+      ?.updateProgress({ stage: "ready", archiveId })
+      .catch(() => undefined);
   } catch (error) {
     if (
       error instanceof StorageMutationOwnedError ||
