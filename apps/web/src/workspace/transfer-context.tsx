@@ -22,6 +22,7 @@ import {
   queuedFetch,
   queuedXhrUpload,
   readResponseError,
+  withTransferSlot,
 } from "@/lib/transfers/request-queue";
 import {
   cancelInRequest,
@@ -288,6 +289,85 @@ const groupBy = <T,>(items: T[], keyOf: (item: T) => string | undefined) => {
   return groups;
 };
 
+/** The files of a dropped folder whose names are taken, with what holds them. */
+const findDroppedConflicts = async (
+  rows: Upload[],
+  folderIdOf: (row: Upload) => string,
+) => {
+  const byFolder = groupBy(rows, folderIdOf);
+  const found = await Promise.all(
+    [...byFolder].map(async ([folderId, group]) => {
+      const taken = await withTransferSlot("poll", () =>
+        findNameConflicts(
+          folderId,
+          group.map(({ file }) => file.name),
+        ),
+      );
+      const byName = new Map(taken.map((item) => [item.name, item]));
+      return group.flatMap((row) => {
+        const conflict = byName.get(row.file.name);
+        if (!conflict) return [];
+        // Next to a folder with the name, a file can only keep both.
+        const canReplace =
+          conflict.kind === "file" &&
+          !mayRepair(row.file, conflict.lostContent);
+        return {
+          key: row.key,
+          name: row.file.name,
+          contentMissing: canReplace && conflict.lostContent !== null,
+          replace: canReplace
+            ? { fileId: conflict.id, revision: conflict.storageRevision }
+            : undefined,
+        };
+      });
+    }),
+  );
+  return found.flat();
+};
+
+/**
+ * Asks once for a whole dropped folder. Says what each file with a taken name
+ * replaces, or null for a file to leave out; the rest keeps both.
+ */
+const settleDroppedFolder = (
+  folderName: string,
+  rows: Upload[],
+  folderIdOf: (row: Upload) => string,
+  isCancelled: (row: { key: string }) => boolean,
+) => {
+  const run = asking.then(async () => {
+    // Without every answer the whole folder keeps both, which loses nothing.
+    const found = await findDroppedConflicts(
+      rows.filter((row) => !isCancelled(row)),
+      folderIdOf,
+    ).catch(() => []);
+    const clashes = found.filter((clash) => !isCancelled(clash));
+    const first = clashes.find(({ replace }) => replace);
+    if (!first) return new Map<string, ReplaceTarget | undefined | null>();
+    const { choice } = await askUploadConflict({
+      name: first.name,
+      folderName,
+      takenByFolder: false,
+      contentMissing: clashes.some(({ contentMissing }) => contentMissing),
+      remaining: 0,
+      dropped: {
+        taken: clashes.length,
+        free: rows.filter((row) => !isCancelled(row)).length - clashes.length,
+      },
+    });
+    return new Map(
+      choice === "keep"
+        ? []
+        : clashes.map(({ key, replace }) => [
+            key,
+            choice === "replace" ? replace : null,
+          ]),
+    );
+  });
+  asking = run.catch(() => undefined);
+  return run;
+};
+
 const isAbortError = (error: unknown) =>
   error instanceof DOMException && error.name === "AbortError";
 
@@ -322,6 +402,18 @@ const ensureUploadFolders = async ({
 
 /** The first folder of a path, or the whole of it. */
 const topOf = (path: string) => path.split("/")[0]!;
+
+/** The dropped files that can't clash, as the name they come under is free. */
+const filesUnderFreeNames = async (
+  folderId: string,
+  files: FolderUploadSelection["files"],
+) => {
+  const tops = new Set(files.map(({ relativePath }) => topOf(relativePath)));
+  const taken = await findNameConflicts(folderId, [...tops]).catch(() => null);
+  // Without an answer nothing is made, so no empty folder stays behind.
+  const old = new Set(taken?.map(({ name }) => name));
+  return files.filter(({ relativePath }) => !old.has(topOf(relativePath)));
+};
 
 const groupBody = (
   members: UploadRequest[],
@@ -1069,10 +1161,16 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
             Number(diskUsedBytes) -
             Number(info.diskMarginBytes ?? 0),
     );
+    const asked = new Set(files.map(({ file }) => file));
     // The space used already counts a file with a session.
     const onTheWay = uploads
       .get()
-      .filter((upload) => isUnderWay(upload) && !hasSession(upload.file))
+      .filter(
+        (upload) =>
+          isUnderWay(upload) &&
+          !asked.has(upload.file) &&
+          !hasSession(upload.file),
+      )
       .reduce((sum, upload) => sum + upload.file.size - upload.sentBytes, 0);
     const room = Math.max(0, left - onTheWay);
     // The server knows if a replacement has the same content, which is free.
@@ -1103,21 +1201,27 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     if (selection.files.length === 0 && selection.directoryPaths.length === 0) {
       return;
     }
+    const folderUpload = selection.directoryPaths.length > 0;
     const start = async (
       files: Array<
         FolderUploadSelection["files"][number] & { replace?: ReplaceTarget }
       >,
     ) => {
-      const shortage = await findShortage(files);
+      let shortage = await findShortage(files);
+      if (shortage && folderUpload) {
+        shortage = await findShortage(
+          await filesUnderFreeNames(folderId, files),
+        );
+      }
       if (shortage) {
         toast.error(shortage);
         return;
       }
       queueUpload(folderId, currentPath, { ...selection, files }, destination);
     };
-    // Folder uploads keep today's rule; plain files ask about taken names.
-    // What the person skips needs no room, so the question comes first.
-    void (selection.directoryPaths.length > 0
+    // What the person skips needs no room, so the question comes first. A
+    // dropped folder asks once its folders exist and counts again after that.
+    void (folderUpload
       ? start(selection.files)
       : settleNameConflicts(
           folderId,
@@ -1158,6 +1262,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       row.folderId ? undefined : row.folderUploadRootId,
     );
     const targets = new Map(rows.map((row) => [row.key, row.folderId]));
+    const replacing = new Map<string, ReplaceTarget>();
     for (const [rootFolderId, inRoot] of byRoot) {
       const folders = await prepareFolders(rootFolderId, [
         ...new Set([
@@ -1175,10 +1280,31 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         }
         targets.set(key, target);
       }
+      // A folder that is new here can't hold a taken name.
+      const intoOld = groupBy(
+        inRoot.filter(({ name }) => !folders.newFolderIdOf(topOf(name))),
+        ({ name }) => (name.includes("/") ? topOf(name) : ""),
+      );
+      for (const [top, dropped] of intoOld) {
+        const settled = await settleDroppedFolder(
+          top || (dropped[0]?.destination ?? "this folder"),
+          dropped,
+          ({ key }) => targets.get(key)!,
+          ({ key }) => cancelledKeys.current.has(key),
+        );
+        for (const [key, replace] of settled) {
+          if (replace) replacing.set(key, replace);
+          else if (replace === null) cancelledKeys.current.add(key);
+        }
+      }
+      uploads.set((current) =>
+        current.filter(({ key }) => !cancelledKeys.current.has(key)),
+      );
       uploads.patch(
         inRoot.map(({ key }) => key),
         ({ key, name }) => ({
           folderId: targets.get(key),
+          replace: replacing.get(key),
           newFolderId: name.includes("/")
             ? folders.newFolderIdOf(topOf(name))
             : undefined,
@@ -1187,10 +1313,18 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       );
       refreshSoon();
     }
-    const byFolder = groupBy(
-      rows.filter(({ key }) => !cancelledKeys.current.has(key)),
-      ({ key }) => targets.get(key),
-    );
+    const ready = () =>
+      rows
+        .filter(({ key }) => !cancelledKeys.current.has(key))
+        .map((row) => ({
+          ...row,
+          replace: replacing.get(row.key) ?? row.replace,
+        }));
+    if (byRoot.size > 0) {
+      const shortage = await findShortage(ready());
+      if (shortage) throw new Error(shortage);
+    }
+    const byFolder = groupBy(ready(), ({ key }) => targets.get(key));
     for (const [folderId, group] of byFolder) {
       startUploads(group, folderId, currentPath);
     }

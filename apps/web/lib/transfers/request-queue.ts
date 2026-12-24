@@ -86,7 +86,7 @@ function laneFor(lane: TransferLane): Lane {
   return lane === "upload" ? uploadLane : pollLane;
 }
 
-async function withTransferSlot<T>(
+export async function withTransferSlot<T>(
   lane: TransferLane,
   fn: () => Promise<T>,
   signal?: AbortSignal,
