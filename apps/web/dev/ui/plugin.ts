@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import {
   createServer,
@@ -35,12 +36,25 @@ async function answerRequests(
     const { pathname } = new URL(request.url ?? "/", "http://preview.invalid");
     if (pathname.startsWith("/office-editor/")) {
       void editorListener(request, response);
-    } else if (pathname === "/__ui") {
-      request.url = "/dev/ui/index.html";
-      next();
-    } else if (handlesRequest(pathname, request.method ?? "GET")) {
+    } else if (
+      pathname !== "/__ui" &&
+      handlesRequest(pathname, request.method ?? "GET")
+    ) {
       void listener(request, response);
-    } else next();
+    } else {
+      // A new browser gets its drive's id with the page. The page's first
+      // requests go out together, and each would open a drive of its own.
+      if (
+        request.headers.accept?.includes("text/html") &&
+        !request.headers.cookie?.includes("staaash_ui_session=")
+      )
+        response.setHeader(
+          "Set-Cookie",
+          `staaash_ui_session=${randomUUID()}; Path=/; HttpOnly; SameSite=Lax`,
+        );
+      if (pathname === "/__ui") request.url = "/dev/ui/index.html";
+      next();
+    }
   });
 }
 
