@@ -1,5 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
+import type { LocalEntry } from "./local";
+
 /** A server item as the change feed last described it. */
 export type RemoteItem = {
   id: string;
@@ -312,16 +314,24 @@ export class Store {
     for (const row of this.db.prepare("SELECT key FROM meta").all() as {
       key: string;
     }[]) {
-      const pairId = /^(?:ready|gone|allow-emptied|sizes):(.+)$/.exec(
-        row.key,
-      )?.[1];
+      const pairId =
+        /^(?:ready|gone|allow-emptied|sizes|restored|left-open):(.+)$/.exec(
+          row.key,
+        )?.[1];
       if (pairId) known.add(pairId);
     }
     this.transaction(() => {
       for (const pairId of known) {
         if (kept.has(pairId)) continue;
         this.clearPair(pairId);
-        for (const key of ["ready", "gone", "allow-emptied", "sizes"]) {
+        for (const key of [
+          "ready",
+          "gone",
+          "allow-emptied",
+          "sizes",
+          "restored",
+          "left-open",
+        ]) {
           this.setMeta(`${key}:${pairId}`, null);
         }
       }
@@ -338,6 +348,49 @@ export class Store {
     });
   }
 
+  /**
+   * The drive went back to a backup, so what this computer knew of it is not
+   * true anymore. Each pair starts over as if it was just added: what only this
+   * computer has is new, and two versions of a file are both kept.
+   */
+  startOver(pairIds: string[]) {
+    this.transaction(() => {
+      this.setMeta("cursor", null);
+      for (const pairId of pairIds) {
+        this.setMeta(`ready:${pairId}`, null);
+        this.setMeta(`restored:${pairId}`, "1");
+      }
+    });
+  }
+
+  /**
+   * Before the pair is ready again, so no pass sees the old state. `leftOpen`
+   * are the opened files that the restored drive does not have there.
+   */
+  forgetBaseAfterRestore(pairId: string, leftOpen: string[]) {
+    if (!this.getMeta(`restored:${pairId}`)) return;
+    this.transaction(() => {
+      // Another restore can come before the files of the last one went up.
+      this.setLeftOpen(pairId, [
+        ...new Set([...this.leftOpen(pairId), ...leftOpen]),
+      ]);
+      this.db.prepare("DELETE FROM base WHERE pairId = ?").run(pairId);
+      this.setMeta(`restored:${pairId}`, null);
+    });
+  }
+
+  /** Opened files that only this computer has since a restore. They go up as new. */
+  leftOpen(pairId: string) {
+    return JSON.parse(this.getMeta(`left-open:${pairId}`) ?? "[]") as string[];
+  }
+
+  setLeftOpen(pairId: string, rels: string[]) {
+    this.setMeta(
+      `left-open:${pairId}`,
+      rels.length ? JSON.stringify(rels) : null,
+    );
+  }
+
   /** Synced items whose server copy went into Locked, by their server ids. */
   markLockedAway(remoteIds: string[]) {
     const statement = this.db.prepare(
@@ -345,6 +398,13 @@ export class Store {
         SELECT pairId, rel, type, size, mtimeMs, ino FROM base WHERE remoteId = ?`,
     );
     for (const id of remoteIds) statement.run(id);
+  }
+
+  /** The same for an item without a record yet, as it is on this computer. */
+  putLockedAway(pairId: string, entry: LocalEntry) {
+    this.db
+      .prepare("INSERT OR REPLACE INTO locked_away VALUES (?, ?, ?, ?, ?, ?)")
+      .run(pairId, entry.rel, entry.type, entry.size, entry.mtimeMs, entry.ino);
   }
 
   lockedAway(pairId: string) {

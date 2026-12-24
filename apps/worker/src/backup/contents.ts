@@ -36,10 +36,11 @@ const hasAllNames = async (error: unknown, file: string) =>
     (await lstat(file)).nlink >= WINDOWS_MAX_NAMES);
 
 /** Copies one file and returns what was really written. */
-const copyWithChecksum = async (
+export const copyWithChecksum = async (
   source: string,
   target: string,
   signal: AbortSignal,
+  mode = COPY_MODE,
 ) => {
   const hash = createHash("sha256");
   let sizeBytes = 0;
@@ -53,7 +54,7 @@ const copyWithChecksum = async (
         done(null, chunk);
       },
     }),
-    createWriteStream(target, { flags: "wx", mode: COPY_MODE }),
+    createWriteStream(target, { flags: "wx", mode }),
     { signal },
   );
   await utimes(target, mtime, mtime);

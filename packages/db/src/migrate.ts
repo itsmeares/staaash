@@ -170,6 +170,26 @@ export const runMigrations = (
     return waiting.map(({ name }) => name);
   });
 
+/**
+ * Empties the tables of a Staaash nobody uses yet and lets `fill` put a backup
+ * in their place. A web server that starts meanwhile waits for the lock before
+ * it touches the database. `fill` saves everything or nothing, so when it is
+ * stopped this can run again. Asked again under the lock whether it is in use,
+ * because what this drops cannot come back.
+ */
+export const refillDatabase = (
+  databaseUrl: string,
+  isInUse: () => Promise<boolean>,
+  fill: () => Promise<void>,
+) =>
+  withConnection(databaseUrl, async (client) => {
+    await takeLock(client);
+    if (await isInUse()) return;
+    await client.query("DROP SCHEMA IF EXISTS public CASCADE");
+    await client.query("CREATE SCHEMA public");
+    await fill();
+  });
+
 /** Settles an update an older version left unfinished, on the owner's word. */
 export const resolveFailedMigration = (
   databaseUrl: string,

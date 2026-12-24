@@ -54,7 +54,7 @@ const CHECK_PARTS = 28;
 /** A file moved or was replaced between freezing the database and copying it. */
 class ItemMovedError extends Error {}
 
-type ListedFile = { key: string; checksum: string; size: number };
+export type ListedFile = { key: string; checksum: string; size: number };
 
 const parseLine = (backup: Backup, line: string) => {
   try {
@@ -72,7 +72,7 @@ const parseLine = (backup: Backup, line: string) => {
 
 // shortcut: every checksum on the drive is in memory, about 200 bytes per file.
 // Merge sorted lists instead if drives reach many millions of files.
-const eachListedFile = async (
+export const eachListedFile = async (
   backup: Backup,
   use: (file: ListedFile) => void,
 ) => {
@@ -113,7 +113,7 @@ export const measureBackups = async (backups: Backup[]) => {
   return BigInt(bytes);
 };
 
-const inParallel = async <T>(
+export const inParallel = async <T>(
   items: T[],
   work: (item: T) => Promise<unknown>,
 ) => {
@@ -135,7 +135,7 @@ const inParallel = async <T>(
     if (result.status === "rejected") throw result.reason;
 };
 
-const inGigabytes = (bytes: bigint) =>
+export const inGigabytes = (bytes: bigint) =>
   `${(Number(bytes) / 1024 ** 3).toFixed(1)} GB`;
 
 const bytesToCopy = (items: StoredItem[], contents: Contents) => {

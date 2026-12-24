@@ -1,14 +1,13 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { AlertTriangle, Check, HardDriveDownload, Power } from "lucide-react";
+import { AlertTriangle, Check, Power } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { CopyBlock } from "@/components/copy-block";
+import { AddBackupDrive, BACKUP_GUIDE } from "@/components/add-backup-drive";
 import { PageHeader } from "@/components/page-header";
 import { SettingsCard } from "@/components/settings-layout";
 import { useTime } from "@/components/time-provider";
 import { api, read } from "@/lib/api";
 import { formatBytes } from "@/lib/format-bytes";
-import { helpLinks } from "@/lib/help-links";
 import { formatNearTime } from "@/lib/time";
 import { adminBackupsQuery } from "@/src/queries";
 import { AdminGroup, AdminPage } from "@/src/workspace/admin/admin-panel";
@@ -91,57 +90,6 @@ function RunCard({
         <Progress aria-label={title} value={percent} />
       </div>
     </SettingsCard>
-  );
-}
-
-const GUIDE = `${helpLinks.guides}backup-and-restore/`;
-const DOCKER_LINES = `services:
-  worker:
-    volumes:
-      - /mnt/backup-drive:/backups/backup-drive`;
-const WINDOWS_LINES = "BACKUP_FOLDERS='E:\\Staaash backups'";
-
-function AddDrive({ isWindows }: { isWindows: boolean }) {
-  return (
-    <div className="grid gap-4 px-5 py-5">
-      <div className="flex items-start gap-3.5">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/14 text-primary-ink">
-          <HardDriveDownload aria-hidden className="size-4" />
-        </span>
-        <div className="grid gap-1">
-          <h2 className="m-0 text-body font-semibold">Add a backup drive</h2>
-          <p className="m-0 text-meta text-muted-foreground">
-            {isWindows ? (
-              <>
-                Add this line to <code className="text-label">staaash.env</code>{" "}
-                with your own folder, then restart the Staaash worker. Separate
-                more folders with a semicolon.
-              </>
-            ) : (
-              <>
-                Add the last line to{" "}
-                <code className="text-label">docker-compose.yml</code> with your
-                own folder before the colon, then run{" "}
-                <code className="text-label">docker compose up -d</code>. Use
-                one line per drive.
-              </>
-            )}
-          </p>
-        </div>
-      </div>
-      <CopyBlock
-        label="settings"
-        text={isWindows ? WINDOWS_LINES : DOCKER_LINES}
-      />
-      <Button
-        className="justify-self-start"
-        render={<a href={GUIDE} rel="noopener noreferrer" target="_blank" />}
-        size="sm"
-        variant="outline"
-      >
-        Read the guide
-      </Button>
-    </div>
   );
 }
 
@@ -262,7 +210,7 @@ function NoDrives({ data }: { data: BackupsData }) {
             Looking for backup drives…
           </div>
         ) : (
-          <AddDrive isWindows={data.isWindows} />
+          <AddBackupDrive isWindows={data.isWindows} />
         )}
       </SettingsCard>
     </AdminPage>
@@ -308,7 +256,7 @@ export function BackupsPage() {
         </SettingsCard>
         <a
           className="justify-self-start text-meta text-muted-foreground hover:text-foreground"
-          href={GUIDE}
+          href={BACKUP_GUIDE}
           rel="noopener noreferrer"
           target="_blank"
         >

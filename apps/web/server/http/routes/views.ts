@@ -32,6 +32,8 @@ import { getAdminStorageSummary } from "@/server/admin/storage";
 import { getStorageChangeView } from "@/server/admin/storage-review";
 import { getUpdateState } from "@/server/admin/updates";
 import { resolveAppVersion } from "@/server/app-version";
+import { getFoundBackups, getRestoreView } from "@/server/restores";
+import { isRestoring } from "@/server/startup";
 import { canAccessAdminSurface } from "@/server/access";
 import { toKeyViews } from "@/server/auth/keys";
 import { authService } from "@/server/auth/service";
@@ -811,6 +813,13 @@ const adminViews = admin
   });
 
 const entryView = router().get("/api/views/entry", async (c) => {
+  const restore = (await isRestoring()) ? await getRestoreView() : null;
+  if (restore)
+    return c.json({
+      state: "restoring" as const,
+      instanceName: "Staaash",
+      restore,
+    });
   // Any session, onboarded or not: this page finishes onboarding.
   const [setup, session, settings] = await Promise.all([
     authService.getSetupState(),
@@ -834,8 +843,14 @@ const entryView = router().get("/api/views/entry", async (c) => {
       },
     });
   }
+  if (!setup.isBootstrapped)
+    return c.json({
+      state: "setup" as const,
+      instanceName: name,
+      found: await getFoundBackups(),
+    });
   return c.json({
-    state: setup.isBootstrapped ? ("sign-in" as const) : ("setup" as const),
+    state: "sign-in" as const,
     instanceName: name,
     sso: ssoView(),
   });

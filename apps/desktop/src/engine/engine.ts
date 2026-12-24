@@ -59,6 +59,11 @@ const POLL_MS = 60_000;
 const FULL_PASS_MS = 10 * 60_000;
 const DEBOUNCE_MS = 1500;
 const RETRY_SOON_MS = 5000;
+/** The server says so when a backup was put back since the last change read. */
+const wentBack = (error: ApiError) =>
+  (error.body?.details as { restored?: boolean } | undefined)?.restored ===
+  true;
+
 /** An opened file's copy goes this long after it was last opened or saved. */
 const KEEP_OPEN_MS = 7 * 24 * 60 * 60_000;
 
@@ -704,11 +709,40 @@ export class SyncEngine {
         if (!(error instanceof ApiError) || error.status !== 404) throw error;
       }
     };
-    const snapshotPair = async (pairId: string, folderId: string) => {
+    // After a restore, or before a first sync has finished, files here have no
+    // record yet. Without one, a file that goes into Locked looks new and
+    // would go up as an ordinary file.
+    const keepUnrecordedAway = async (itemId: string) => {
+      for (const pair of config.pairs) {
+        const recorded = new Set(this.store.baseRemoteIds(pair.id));
+        for (const id of this.tree.subtree(itemId)) {
+          const item = this.tree.items.get(id);
+          const rel = relUnder(this.tree, pair.remoteFolderId, id);
+          if (!item || !rel || recorded.has(id)) continue;
+          const here = await statLocal(pair.localPath, rel).catch(() => null);
+          if (
+            here?.type === item.type &&
+            (item.type === "folder" || here.size === item.size)
+          )
+            this.store.putLockedAway(pair.id, here);
+        }
+      }
+    };
+    // Only opened files sync in the open files folder, each by its server id.
+    const leftOpen = ({ id, opened, remoteFolderId }: SyncPair) =>
+      (opened ? this.store.openedFiles() : []).flatMap(({ fileId }) => {
+        const rel = this.store.fileBase(id, fileId)?.rel;
+        return rel && relUnder(this.tree, remoteFolderId, fileId) !== rel
+          ? [rel]
+          : [];
+      });
+    const snapshotPair = async (pair: SyncPair) => {
+      const { id: pairId, remoteFolderId: folderId } = pair;
       try {
         const result = await snapshot(folderId);
         this.tree.replaceUnder(folderId, result.items);
         await keepLockedAway(pairId);
+        this.store.forgetBaseAfterRestore(pairId, leftOpen(pair));
         lowerCursor(result.changeCursor);
         this.store.setMeta(`ready:${pairId}`, "1");
         this.store.setMeta(`gone:${pairId}`, null);
@@ -720,7 +754,7 @@ export class SyncEngine {
 
     for (const pair of config.pairs) {
       if (!this.store.getMeta(`ready:${pair.id}`)) {
-        await snapshotPair(pair.id, pair.remoteFolderId);
+        await snapshotPair(pair);
       }
     }
     const roots = new Map(
@@ -734,12 +768,27 @@ export class SyncEngine {
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 410) throw error;
         // Too old, or the server was restored to an earlier point: start over.
+        if (wentBack(error)) {
+          // The app leaves the open files out while it moves their folder.
+          this.store.startOver([
+            ...config.pairs.map((pair) => pair.id),
+            OPEN_FILES_PAIR,
+          ]);
+        }
         this.store.setMeta("cursor", null);
         this.tree.clear();
         for (const pair of config.pairs) {
-          await snapshotPair(pair.id, pair.remoteFolderId);
+          await snapshotPair(pair);
         }
+        // Without a folder to read, asking again gets the same answer: the
+        // next pass tries again.
+        if (this.store.getMeta("cursor") === null) return;
         continue;
+      }
+      // Before the changes are applied: the tree still says where each item is.
+      for (const change of page.changes as StorageChange[]) {
+        if (change.kind === "deleted" && change.reason === "locked")
+          await keepUnrecordedAway(change.itemId);
       }
       const reveal: string[] = [];
       // Reconnects with backoff until stopped or signed out.
@@ -773,7 +822,7 @@ export class SyncEngine {
       }
       for (const pair of config.pairs) {
         if (!this.store.getMeta(`ready:${pair.id}`)) {
-          await snapshotPair(pair.id, pair.remoteFolderId);
+          await snapshotPair(pair);
         }
       }
       this.store.setMeta("cursor", page.cursor);

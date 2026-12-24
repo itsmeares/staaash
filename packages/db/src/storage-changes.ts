@@ -362,12 +362,29 @@ const globalSeq = async (client: Db, order: "asc" | "desc") =>
       .executeTakeFirst()
   )?.seq ?? null;
 
+/** Zero, or far above every cursor handed out before the last restore. */
+const changesStartAt = async (client: Db) =>
+  (
+    await client
+      .selectFrom("Instance")
+      .select("changesStartAt")
+      .where("id", "=", "singleton")
+      .executeTakeFirst()
+  )?.changesStartAt ?? 0n;
+
+const lastSeqHandedOut = async (client: Db) =>
+  (
+    await sql<{ last: bigint }>`
+      SELECT last_value AS last FROM "StorageChange_seq_seq"`.execute(client)
+  ).rows[0]!.last;
+
 /** The cursor for "everything up to now". Cursors are instance-wide seqs. */
 export const currentStorageChangeCursor = async (client: Db) =>
-  (await globalSeq(client, "desc")) ?? 0n;
+  (await globalSeq(client, "desc")) ?? (await changesStartAt(client));
 
 export class StorageChangesExpiredError extends Error {
-  constructor() {
+  /** `restored`: the drive went back to a backup since the cursor was read. */
+  constructor(readonly restored: boolean) {
     super("The cursor is outside the current change log.");
   }
 }
@@ -386,10 +403,14 @@ export const readStorageChanges = async (
 ) => {
   const oldest = await globalSeq(client, "asc");
   const head = await currentStorageChangeCursor(client);
-  // A client ahead of the head can happen when the database was restored.
+  // Every cursor of this database is between the two. Any other is from before
+  // a backup was put back.
+  const restored =
+    after < (await changesStartAt(client)) ||
+    after > (await lastSeqHandedOut(client));
   // Anything before the oldest kept row was pruned.
-  if (after > head || (oldest !== null && after < oldest - 1n)) {
-    throw new StorageChangesExpiredError();
+  if (restored || after > head || (oldest !== null && after < oldest - 1n)) {
+    throw new StorageChangesExpiredError(restored);
   }
   const rows = await client
     .selectFrom("StorageChange")

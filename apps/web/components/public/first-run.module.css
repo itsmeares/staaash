@@ -417,6 +417,62 @@
   }
 }
 
+/* Restoring: a list to pick a backup from. */
+.panel {
+  width: 100%;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 16px;
+  background: rgb(20 19 18 / 0.88);
+  text-align: start;
+}
+
+.backups {
+  max-height: min(22rem, 46dvh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* Holds its hidden input, so the arrow keys scroll the list to it. */
+.backup {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1.25rem;
+  border-inline-start: 3px solid transparent;
+  cursor: pointer;
+}
+
+.backup + .backup {
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+
+.backup:hover,
+.backup:focus-within {
+  background: rgb(255 255 255 / 0.05);
+}
+
+.backup:has(input:checked) {
+  border-inline-start-color: #d9b77e;
+  background: rgb(217 183 126 / 0.12);
+}
+
+.backup:has(input:focus-visible) {
+  outline: 2px solid #f3d9a6;
+  outline-offset: -2px;
+}
+
+.backup[data-off] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.backupNote {
+  color: rgb(243 241 238 / 0.8);
+  font-size: 0.9rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .step,
   .half,

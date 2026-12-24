@@ -17,7 +17,7 @@ On your server's disk, in the `library` folder by default. Inside it, each perso
 
 ## Is Staaash a backup?
 
-No. It is a drive. If the disk dies or you delete a file for good, it is gone. Back up both the `library` and `postgres` folders. See [Backup and Restore](/docs/backup-and-restore/).
+Not by itself. If the disk dies or you delete a file for good, it is gone. Turn on backups to another drive in admin <mark>Coming in v2.3.0</mark>, or copy both the `library` and `postgres` folders by hand. See [Backup and Restore](/docs/backup-and-restore/).
 
 ## How do I move to another computer?
 

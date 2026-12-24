@@ -19,6 +19,7 @@ import {
   errorResponses,
   httpError,
   MIN_CLIENT_VERSION,
+  requireAppVersion,
   requireUser,
   router,
   sessionToken,
@@ -28,6 +29,8 @@ import { FileMutationSchema, json, jsonBody } from "@/server/http/schemas";
 import { findLockedIds } from "@/server/locked/service";
 
 const HEARTBEAT_MS = 25_000;
+/** The first desktop app that keeps its files when the drive goes back. */
+const KNOWS_RESTORES = "2.3.0";
 
 const Cursor = z
   .string()
@@ -135,8 +138,12 @@ const changes = createRoute({
       "Changes.",
     ),
     410: json(
-      z.object({ error: z.string(), code: z.literal("CHANGES_EXPIRED") }),
-      "The cursor is outside the current change log. Take a new snapshot.",
+      z.object({
+        error: z.string(),
+        code: z.literal("CHANGES_EXPIRED"),
+        details: z.object({ restored: z.literal(true) }).optional(),
+      }),
+      "The cursor is outside the current change log. Take a new snapshot. With `details.restored`, the drive went back to a backup since then: a file that is missing or older in the snapshot was not deleted or edited, so keep your copy.",
     ),
     ...errorResponses,
   },
@@ -275,7 +282,13 @@ export const syncRoutes = router()
       );
     } catch (error) {
       if (error instanceof StorageChangesExpiredError) {
-        throw httpError(410, "CHANGES_EXPIRED", error.message);
+        // An older app would take files the backup does not have for deleted
+        // ones, and delete them on the computer too.
+        if (error.restored) requireAppVersion(c, KNOWS_RESTORES);
+        throw Object.assign(
+          httpError(410, "CHANGES_EXPIRED", error.message),
+          error.restored && { details: { restored: true } },
+        );
       }
       throw error;
     }

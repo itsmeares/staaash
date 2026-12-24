@@ -14,6 +14,7 @@ import { isKeyToken } from "@/server/auth/keys";
 import { SESSION_COOKIE_NAME } from "@/server/auth/session";
 import type { SessionKey } from "@/server/auth/types";
 import { getBaseUrl } from "@/server/request";
+import { isRestoring } from "@/server/startup";
 import {
   attachStorageMutationHeader,
   readStorageIdempotencyKey,
@@ -50,9 +51,12 @@ const release = (version: string) =>
   /^(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number) ?? null;
 
 /** A candidate counts as its release, as the desktop app counts it. */
-const isSupportedClient = (version: string | undefined) => {
+const isSupportedClient = (
+  version: string | undefined,
+  oldest = MIN_CLIENT_VERSION,
+) => {
   const have = release(version ?? "");
-  const need = release(MIN_CLIENT_VERSION);
+  const need = release(oldest);
   if (!have || !need) return false;
   const differs = have.findIndex((part, index) => part !== need[index]);
   return differs === -1 || have[differs] > need[differs];
@@ -163,6 +167,42 @@ const securityHeaders = defineMiddleware(async (c, next) => {
   c.header("referrer-policy", "same-origin");
 });
 
+const appTooOld = (oldest: string) =>
+  httpError(
+    426,
+    "APP_TOO_OLD",
+    `This server needs Staaash for desktop ${oldest} or newer. Quit and reopen the app to update it.`,
+  );
+
+/**
+ * Turns away a desktop app that is too old for one thing the server has to
+ * tell it. Other callers of the API get the answer.
+ */
+export const requireAppVersion = (c: Context<AppEnv>, oldest: string) => {
+  const { deviceName, key } = c.var.session;
+  if (
+    deviceName &&
+    !key &&
+    !isSupportedClient(c.req.header(CLIENT_VERSION_HEADER), oldest)
+  )
+    throw appTooOld(oldest);
+};
+
+// The page asks these while the drive is closed.
+const OPEN_WHILE_RESTORING =
+  /^\/api\/(?:health\/|restore(?:\/|$)|views\/entry$)/;
+
+/** Every other answer would come from tables that are being replaced. */
+const closedWhileRestoring = defineMiddleware(async (c, next) => {
+  if (!OPEN_WHILE_RESTORING.test(c.req.path) && (await isRestoring()))
+    throw httpError(
+      503,
+      "RESTORING",
+      "A backup is being put back. The drive opens when it is done.",
+    );
+  await next();
+});
+
 /**
  * A signed-in, onboarded user. A browser opening a file link while signed out
  * goes to sign-in and comes back; API callers get 401.
@@ -195,11 +235,7 @@ export const requireUser = defineMiddleware<AppEnv>(async (c, next) => {
     bearerToken(c.req.raw) &&
     !isSupportedClient(c.req.header(CLIENT_VERSION_HEADER))
   ) {
-    throw httpError(
-      426,
-      "APP_TOO_OLD",
-      `This server needs Staaash for desktop ${MIN_CLIENT_VERSION} or newer. Quit and reopen the app to update it.`,
-    );
+    throw appTooOld(MIN_CLIENT_VERSION);
   }
   c.set("session", session);
   await next();
@@ -418,5 +454,8 @@ export const createApp = () => {
   );
   app.use("/api/*", sameOrigin);
   app.use("/s/*", sameOrigin);
+  app.use("/api/*", closedWhileRestoring);
+  app.use("/s/*", closedWhileRestoring);
+  app.use(MCP_PATH, closedWhileRestoring);
   return app;
 };

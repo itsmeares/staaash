@@ -10848,7 +10848,7 @@
             }
           },
           "410": {
-            "description": "The cursor is outside the current change log. Take a new snapshot.",
+            "description": "The cursor is outside the current change log. Take a new snapshot. With `details.restored`, the drive went back to a backup since then: a file that is missing or older in the snapshot was not deleted or edited, so keep your copy.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10861,6 +10861,20 @@
                       "type": "string",
                       "enum": [
                         "CHANGES_EXPIRED"
+                      ]
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "restored": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      },
+                      "required": [
+                        "restored"
                       ]
                     }
                   },

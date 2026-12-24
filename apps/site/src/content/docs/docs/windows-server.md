@@ -81,9 +81,38 @@ The installer refuses to install an older version over a newer one: a newer
 version may have changed the database in ways an older one cannot read. To go
 back, see [Go back to an older version](#go-back-to-an-older-version).
 
-## Backup and restore
+## Back up to another drive
 
-The rules in [Backup and Restore](/docs/backup-and-restore/) apply. On Windows, in an
+<mark>Coming in v2.3.0</mark> Staaash copies everything to other drives on a schedule. How it works and how
+to put a backup into a new Staaash is in
+[Backup and Restore](/docs/backup-and-restore/). On Windows, connect the drives
+like this:
+
+1. Make a folder for this Staaash on each NTFS drive, such as
+   `E:\Staaash backups`.
+2. Let only Staaash and administrators open it. Other people who use this
+   computer could read every file in it otherwise. In an administrator
+   PowerShell:
+
+   ```powershell
+   icacls 'E:\Staaash backups' /inheritance:r /grant:r '*S-1-5-20:(OI)(CI)M' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+   ```
+
+3. Add the folders to `staaash.env`, separated by a semicolon:
+
+   ```txt title="staaash.env"
+   BACKUP_FOLDERS='E:\Staaash backups;F:\Staaash backups'
+   ```
+
+4. Restart the worker, then turn the drives on in admin **Backups**:
+
+   ```powershell
+   Restart-Service StaaashWorker
+   ```
+
+## Copy by hand
+
+The rules in [Backup and Restore](/docs/backup-and-restore/#copy-by-hand) apply. On Windows, in an
 administrator PowerShell, with the default folders:
 
 1. Stop the web service so no new change can start. `Stop-Service` returns
@@ -147,6 +176,26 @@ it again, so remove the newer program first:
 2. Replace the data folder with the backup you made before updating.
 3. Run the installer of the version that made that backup and pick the same
    data folder. It reuses the settings and database in the backup.
+
+These steps need a copy made by hand. A scheduled backup
+(<mark>Coming in v2.3.0</mark>) goes into an empty Staaash instead, and the
+older version has to be v2.3.0 or newer:
+
+1. Uninstall Staaash Server.
+2. Rename the data folder, for example to `Staaash old`. Keep it until
+   everything is back.
+3. Run the installer of the older version and pick the usual data folder. Don't
+   create an account.
+4. Copy your settings, such as single sign-on and `BACKUP_FOLDERS`, from the old
+   `staaash.env` into the new one. Keep the new `DATABASE_URL`, because the old
+   one belongs to the old database.
+5. Restart both services:
+
+   ```powershell
+   Restart-Service StaaashWeb, StaaashWorker
+   ```
+
+6. Open Staaash and press **Restore from a backup** on the welcome page.
 
 ## Uninstall
 

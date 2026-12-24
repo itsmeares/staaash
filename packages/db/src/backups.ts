@@ -9,6 +9,8 @@ import {
 export type BackupSummary = {
   name: string;
   finishedAt: string;
+  /** The Staaash that made it. Null for one built from source. */
+  appVersion: string | null;
   fileCount: number;
   sizeBytes: number;
   addedBytes: number;

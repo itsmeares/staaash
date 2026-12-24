@@ -3,7 +3,13 @@ import { randomBytes } from "node:crypto";
 import { getDb } from "@staaash/db/client";
 
 // Pre-warm from env var if set (test environments set AUTH_SECRET directly)
-let _authSecret: string | null = process.env.AUTH_SECRET?.trim() || null;
+const secretFromEnv = () => process.env.AUTH_SECRET?.trim() || null;
+let _authSecret = secretFromEnv();
+
+/** Reads it again on the next use, after a restore replaced the database. */
+export const forgetAuthSecret = () => {
+  _authSecret = secretFromEnv();
+};
 
 export const getAuthSecret = async (): Promise<string> => {
   if (_authSecret) return _authSecret;

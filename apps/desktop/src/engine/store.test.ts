@@ -43,6 +43,16 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+it("remembers opened files over two restores before they went up", () => {
+  const store = new Store(file);
+  store.setMeta("restored:p", "1");
+  store.forgetBaseAfterRestore("p", ["a"]);
+  store.setMeta("restored:p", "1");
+  store.forgetBaseAfterRestore("p", ["b"]);
+  expect(store.leftOpen("p")).toEqual(["a", "b"]);
+  store.close();
+});
+
 it("keeps an upload saved by an older app, so it can still resume", () => {
   const db = new DatabaseSync(file);
   db.exec(`CREATE TABLE upload (

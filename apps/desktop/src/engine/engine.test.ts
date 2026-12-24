@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   rmSync,
   statSync,
+  utimesSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -56,7 +57,10 @@ let cancelled: string[];
 let onCancel: (() => void) | null;
 let onServer: Set<string>;
 let inLocked: Set<string>;
+/** What the server has in folder "a". */
+let inFolderA: object[];
 let askedLocked: string[][];
+let trashed: string[];
 
 const docsFolder = {
   id: "docs",
@@ -348,7 +352,9 @@ beforeEach(async () => {
   onCancel = null;
   onServer = new Set(["root-a", "root-b"]);
   inLocked = new Set();
+  inFolderA = [];
   askedLocked = [];
+  trashed = [];
   server = createServer((request, response) => {
     const { pathname, searchParams } = new URL(request.url ?? "", "http://x");
     if (
@@ -377,7 +383,7 @@ beforeEach(async () => {
       if (!onServer.has(searchParams.get("folderId") ?? ""))
         return json(404, {})(response);
       const items =
-        searchParams.get("folderId") === "root-b" ? [docsFolder] : [];
+        searchParams.get("folderId") === "root-b" ? [docsFolder] : inFolderA;
       return json(200, { items, changeCursor: "1", next: null })(response);
     }
     return json(404, {})(response);
@@ -390,7 +396,7 @@ beforeEach(async () => {
         if (event.type === "status")
           emitted.push(structuredClone(event.status));
       },
-      trash: async () => {},
+      trash: async (file) => void trashed.push(file),
       watch: async () => () => {},
       log: (stage, error) => logged.push({ stage, error }),
     },
@@ -837,6 +843,143 @@ describe("a new snapshot after the change history ran out", () => {
     db.close();
     expect(engine.status()).toMatchObject({ state: "idle", issues: [] });
     expect(existsSync(file)).toBe(true);
+  });
+});
+
+describe("a drive that went back to a backup", () => {
+  /** A synced file that is gone from the server's next snapshot. */
+  const syncedBefore = async (
+    restored: boolean,
+    { opened = false, locked = false } = {},
+  ) => {
+    if (locked) inLocked.add("photo-id");
+    const pair = { ...pairOf("a"), mode: "two-way" as const, opened };
+    await syncOnce([pair]);
+    const file = path.join(pair.localPath, "photo.jpg");
+    writeFileSync(file, "made after the backup");
+    // Old enough to be sent at once.
+    utimesSync(file, 1_700_000_000, 1_700_000_000);
+    const stats = statSync(file, { bigint: true });
+    const db = new DatabaseSync(path.join(root, "data", "sync.db"));
+    db.prepare(
+      "INSERT INTO base VALUES ('a', 'photo.jpg', 'file', 'photo-id', 1, 'c', ?, ?, ?)",
+    ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
+    if (opened)
+      db.prepare("INSERT INTO opened VALUES ('photo-id', ?)").run(Date.now());
+    let expired = true;
+    replies.changes = (response) => {
+      if (!expired) return FEED_OK(response);
+      expired = false;
+      json(410, { details: restored ? { restored: true } : undefined })(
+        response,
+      );
+    };
+    await engine.syncNow();
+    const known = db.prepare("SELECT rel FROM base").all();
+    db.close();
+    return { known };
+  };
+
+  it("keeps a file the backup does not have", async () => {
+    const { known } = await syncedBefore(true);
+    expect(trashed).toEqual([]);
+    // Not taken for synced anymore, so it goes up as a new file.
+    expect(known).toEqual([]);
+  });
+
+  it("still syncs an opened file the backup does not have", async () => {
+    await syncedBefore(true, { opened: true });
+    expect(trashed).toEqual([]);
+    expect(engine.status().activity).toContainEqual(
+      expect.objectContaining({ rel: "photo.jpg", direction: "up" }),
+    );
+  });
+
+  it("never sends a file back that the backup has in Locked", async () => {
+    await syncedBefore(true, { locked: true });
+    expect(trashed).toEqual([]);
+    expect(engine.status()).toMatchObject({ state: "idle", issues: [] });
+    expect(engine.status().activity).toEqual([]);
+  });
+
+  /** A file on both sides goes into Locked before this computer compared it. */
+  const lockedEarly = async (restored: boolean, onServerSize?: number) => {
+    const pair = pairOf("a");
+    if (restored) await syncOnce([pair]);
+    const file = path.join(pair.localPath, "photo.jpg");
+    writeFileSync(file, "private");
+    utimesSync(file, 1_700_000_000, 1_700_000_000);
+    const item = {
+      parentId: "root-a",
+      name: "photo.jpg",
+      sizeBytes: onServerSize ?? statSync(file).size,
+      contentChecksum: "c",
+      storageRevision: 1,
+      clientModifiedAt: null,
+    };
+    inFolderA = [{ ...item, id: "photo-id", type: "file" }];
+    const locked = json(200, {
+      changes: [
+        {
+          ...item,
+          itemId: "photo-id",
+          itemType: "file",
+          storageRevision: 2,
+          kind: "deleted",
+          reason: "locked",
+        },
+      ],
+      cursor: "2",
+      hasMore: false,
+    });
+    const answers = [
+      ...(restored ? [json(410, { details: { restored: true } })] : []),
+      locked,
+    ];
+    replies.changes = (response) => (answers.shift() ?? FEED_OK)(response);
+    await syncOnce([pair]);
+    expect(trashed).toEqual([]);
+    expect(existsSync(file)).toBe(true);
+    return engine.status().activity;
+  };
+
+  it.each([
+    ["right after a restore", true],
+    ["before the first sync is done", false],
+  ])(
+    "never sends a file back that goes into Locked %s",
+    async (_, restored) => {
+      expect(await lockedEarly(restored)).toEqual([]);
+    },
+  );
+
+  it("still sends another file at the path of one in Locked", async () => {
+    expect(await lockedEarly(true, 1)).toContainEqual(
+      expect.objectContaining({ rel: "photo.jpg", direction: "up" }),
+    );
+  });
+
+  it("ends the pass when there is no folder to start over from", async () => {
+    let asked = 0;
+    replies.changes = (response) => {
+      asked += 1;
+      // Gives up in the end, so a loop fails this test instead of hanging it.
+      if (asked > 5) return FEED_OK(response);
+      json(410, { details: { restored: true } })(response);
+    };
+    await syncOnce([]);
+    // One per pass; a second pass may have started by now.
+    expect(asked).toBeLessThan(5);
+    // A folder added after that still syncs.
+    replies.changes = FEED_OK;
+    const pair = pairOf("b");
+    await syncOnce([pair]);
+    expect(existsSync(path.join(pair.localPath, "docs"))).toBe(true);
+  });
+
+  it("still deletes a file that was deleted on the server", async () => {
+    await syncedBefore(false);
+    expect(trashed).toHaveLength(1);
   });
 });
 

@@ -7,7 +7,7 @@ The admin area is where you check that your drive is healthy. Open it from the s
 
 Being the owner means you run the box. It does not mean you can read other people's files. Members stay private.
 
-The admin area has five screens: Overview, Users, Jobs, Maintenance and Settings.
+The admin area has these screens: Overview, Users, Jobs, Maintenance, Backups and Settings.
 
 ## Overview
 
@@ -47,6 +47,7 @@ Jobs are tasks the worker does in the background. Each row says when the job las
 | Create preview files    | Makes video preview files.                                                                        | Automatic only |
 | Clean preview files     | Removes old preview files.                                                                        | Automatic only |
 | Clean zip files         | Removes old zip files.                                                                            | Automatic only |
+| Back up to other drives | Copies files and the database to the drives in **Backups**. <mark>Coming in v2.3.0</mark>         | In **Backups** |
 | Read words in files     | Reads the text inside files for search, and scans if Search settings allow it and the server can. | Automatic only |
 
 Press **Details** to see a job's latest runs. Press a run to see each step it took. When runs fail, the row shows how many. Press that count to open the failed runs and **Retry** or **Dismiss** each one, or all at once. A failed preview names whose file it was, not the file, and it never stops the file itself from working.
@@ -59,6 +60,10 @@ One line per check, each with one button.
 
 - **Storage changes.** A file move, rename or delete is written down before it happens, so a crash cannot lose a file. If one stopped halfway, press **Review** to choose what to keep. See [Storage Check](/docs/storage-check/).
 - **Restore check.** Compares files on disk with the database. Press **Run** after a restore.
+
+## Backups
+
+<mark>Coming in v2.3.0</mark> Copies everything to other drives on a schedule. Each drive shows its backups, how much space they take, and what went wrong if one failed. Turn a drive on to use it, pick the days and time, and choose how many old backups to keep. Press **Back up now** to start one at once. How to connect a drive is in [Backup and Restore](/docs/backup-and-restore/).
 
 ## Settings
 

@@ -8,7 +8,7 @@ export type BackupsView = InferResponseType<
 >;
 type Drive = BackupsView["drives"][number];
 
-const GB = 1024 ** 3;
+export const GB = 1024 ** 3;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long a sample backup takes, and what it copies. */
 export const RUN_MS = 12_000;
@@ -23,6 +23,7 @@ const at = (daysAgo: number) => {
 export const sampleBackup = (daysAgo: number, addedBytes: number) => ({
   name: at(daysAgo).slice(0, 19).replace("T", "_").replaceAll(":", "-"),
   finishedAt: at(daysAgo),
+  appVersion: "2.3.0",
   fileCount: 2_395 - daysAgo,
   sizeBytes: 238 * GB - daysAgo * 0.4 * GB,
   addedBytes,

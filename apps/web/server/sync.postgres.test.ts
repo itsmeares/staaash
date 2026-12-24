@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
-import { getDb, toJson } from "@staaash/db/client";
+import { getDb, toJson, sql } from "@staaash/db/client";
 import {
   appendStorageChanges,
   currentStorageChangeCursor,
@@ -524,16 +524,11 @@ it("logs an update when a file is replaced by the same bytes", async () => {
   ]);
 });
 
-it("answers 410 once the cursor is older than the kept log", async () => {
-  const { user } = await createOwner();
-  await db
-    .updateTable("StorageChange")
-    .set({ createdAt: new Date(Date.now() - 100 * 86_400_000) })
-    .execute();
-  const kept = await db
+const recordChange = (ownerUserId: string) =>
+  db
     .insertInto("StorageChange")
     .values({
-      ownerUserId: user.id,
+      ownerUserId,
       kind: "created",
       itemType: "folder",
       itemId: randomUUID(),
@@ -543,6 +538,14 @@ it("answers 410 once the cursor is older than the kept log", async () => {
     })
     .returningAll()
     .executeTakeFirstOrThrow();
+
+it("answers 410 once the cursor is older than the kept log", async () => {
+  const { user } = await createOwner();
+  await db
+    .updateTable("StorageChange")
+    .set({ createdAt: new Date(Date.now() - 100 * 86_400_000) })
+    .execute();
+  const kept = await recordChange(user.id);
   await pruneStorageChanges(getDb());
   await expect(
     readStorageChanges(getDb(), { ownerUserId: user.id, after: 0n, limit: 10 }),
@@ -557,6 +560,7 @@ it("answers 410 once the cursor is older than the kept log", async () => {
 
 it("answers 410 when the client cursor is ahead of the current log", async () => {
   const { user } = await createOwner();
+  await recordChange(user.id);
   const { sessionToken } = await authService.createSession(user.id, {});
   const after = (await currentStorageChangeCursor(getDb())) + 1n;
   const response = await app.request(
@@ -571,7 +575,33 @@ it("answers 410 when the client cursor is ahead of the current log", async () =>
   );
 
   expect(response.status).toBe(410);
-  expect(await response.json()).toMatchObject({ code: "CHANGES_EXPIRED" });
+  expect(await response.json()).toMatchObject({
+    code: "CHANGES_EXPIRED",
+    details: { restored: true },
+  });
+});
+
+it("tells a cursor from before a restore from one that is only old", async () => {
+  const { user } = await createOwner();
+  await recordChange(user.id);
+  const read = (after: bigint) =>
+    readStorageChanges(getDb(), { ownerUserId: user.id, after, limit: 10 });
+  const before = await currentStorageChangeCursor(getDb());
+  await db.deleteFrom("StorageChange").execute();
+  // Quiet for so long that the whole log was pruned.
+  await expect(read(before)).rejects.toMatchObject({ restored: false });
+  const startAt = (changesStartAt: bigint) =>
+    db.updateTable("Instance").set({ changesStartAt }).execute();
+  await sql`SELECT setval('"StorageChange_seq_seq"', ${before + 9n})`.execute(
+    db,
+  );
+  await startAt(before + 9n);
+  try {
+    await expect(read(before)).rejects.toMatchObject({ restored: true });
+    expect((await read(before + 9n)).cursor).toBe(before + 9n);
+  } finally {
+    await startAt(0n);
+  }
 });
 
 it("answers a repeated upload completion with the finished file", async () => {
@@ -733,12 +763,17 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
 
   const statusOf = async (path: string) =>
     (await app.request(path, { headers: bearer })).status;
-  const ahead = await app.request(
-    "/api/sync/changes?after=9223372036854775807",
-    { headers: bearer },
-  );
-  expect(ahead.status).toBe(410);
-  expect(await ahead.json()).toMatchObject({ code: "CHANGES_EXPIRED" });
+  // Its position is from before a restore. An app that does not know what that
+  // means has to update first.
+  const ahead = "/api/sync/changes?after=9223372036854775807";
+  expect(await statusOf(ahead)).toBe(426);
+  expect(
+    (
+      await app.request(ahead, {
+        headers: { ...bearer, "x-staaash-client": "2.3.0" },
+      })
+    ).status,
+  ).toBe(410);
   expect(await statusOf("/api/sync/changes?after=9223372036854775808")).toBe(
     400,
   );

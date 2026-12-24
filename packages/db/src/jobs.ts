@@ -218,7 +218,9 @@ const LANE_FILTERS = {
   "small-archive": isSmallArchive,
   "small-media": isSmallMedia,
   text: sql<boolean>`kind = ${FILE_TEXT_READ_JOB_KIND}`,
-  backup: sql<boolean>`kind = ${BACKUP_RUN_JOB_KIND}`,
+  // The general lane looks at the drives too, so a long backup is not in the
+  // way. This one is all that a Staaash without an owner runs.
+  backup: sql<boolean>`kind IN (${BACKUP_RUN_JOB_KIND}, ${BACKUP_CHECK_JOB_KIND})`,
   // The payload may not name a kind. IS NOT TRUE keeps those jobs here.
   general: sql<boolean>`
     kind = ANY(${GENERAL_JOB_KINDS})

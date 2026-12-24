@@ -160,7 +160,7 @@ test(
     // Its next step queries the database and waits for the owner account.
     await waitForLog(
       "worker",
-      /Storage protocol cutover waiting for instance setup/,
+      /Waiting for the first account or a restore/,
       "the worker's first queries",
     );
     const worker = inspect("worker");

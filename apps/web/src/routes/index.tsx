@@ -1,17 +1,36 @@
 import { appPath } from "@/lib/app-path";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
+import { raiseCurtain } from "@/components/curtain";
 import { startPath } from "@/lib/start-page";
 import { SignIn } from "@/components/public/entry-experience";
 import { FirstRun } from "@/components/public/first-run";
+import { RestorePicker } from "@/components/public/restore-picker";
+import { RestoreScreen } from "@/components/public/restore-progress";
 import { getSafeLocalPath } from "@/lib/local-path";
 import { entryQuery } from "@/src/queries";
 
+const POLL_MS = 1_500;
+
 function EntryPage() {
   const { next, error } = Route.useSearch();
-  const { data } = useSuspenseQuery(entryQuery);
+  const [isPicking, setIsPicking] = useState(false);
+  const { data } = useSuspenseQuery({
+    ...entryQuery,
+    refetchInterval: ({ state }) =>
+      state.data?.state === "restoring" || isPicking ? POLL_MS : false,
+  });
+  const stopPicking = useCallback(() => setIsPicking(false), []);
+  const wasRestoring = useRef(false);
+  useEffect(() => {
+    if (wasRestoring.current && data.state === "sign-in")
+      raiseCurtain("Your drive is back.", "/");
+    wasRestoring.current = data.state === "restoring";
+    if (data.state === "restoring") setIsPicking(false);
+  }, [data.state]);
 
   if (data.state === "signed-in") {
     return (
@@ -24,8 +43,20 @@ function EntryPage() {
       />
     );
   }
+  if (data.state === "restoring") {
+    return <RestoreScreen restore={data.restore} />;
+  }
+  if (data.state === "setup" && isPicking) {
+    return <RestorePicker found={data.found} onBack={stopPicking} />;
+  }
   if (data.state === "setup") {
-    return <FirstRun instanceName={data.instanceName} kind="owner-setup" />;
+    return (
+      <FirstRun
+        instanceName={data.instanceName}
+        kind="owner-setup"
+        onRestore={() => setIsPicking(true)}
+      />
+    );
   }
   return (
     <SignIn
