@@ -94,6 +94,49 @@ test("two zips that are ready together both download", async ({ page }) => {
     .toEqual(["zip-1.zip", "zip-2.zip"]);
 });
 
+test("the same zip asked for twice downloads once and is announced", async ({
+  page,
+}) => {
+  let downloads = 0;
+  page.on("download", () => void (downloads += 1));
+  let ready = false;
+  await page.route("**/api/files/archives", (route) =>
+    route.fulfill({
+      json: { archiveId: "slow", status: ready ? "ready" : "processing" },
+    }),
+  );
+  await page.route("**/api/files/archives/slow", (route) =>
+    route.fulfill({
+      json: { status: ready ? "ready" : "processing", fileCount: 3 },
+    }),
+  );
+  await page.route("**/api/files/archives/slow/download", (route) =>
+    route.fulfill({
+      contentType: "application/zip",
+      headers: { "content-disposition": 'attachment; filename="slow.zip"' },
+      body: Buffer.from("Sample archive bytes"),
+    }),
+  );
+  await page.goto("/files");
+  const zip = async () => {
+    await page
+      .getByRole("button", { name: "Actions for Documents", exact: true })
+      .click();
+    await page
+      .getByRole("menuitem", { name: "Download as zip", exact: true })
+      .click();
+  };
+  const spoken = (text: string) =>
+    expect(page.locator("p[aria-live]", { hasText: text })).toHaveCount(1);
+  await zip();
+  await spoken("Packing 3 files");
+  ready = true;
+  await zip();
+  await spoken("Download started");
+  await expect(transfers(page)).toHaveCount(0, { timeout: 10000 });
+  expect(downloads).toBe(1);
+});
+
 for (const route of ["/files", "/s/owner-photo"])
   for (const width of [400, 1280])
     test(`shows desktop downloads in ${route} at ${width}px`, async ({

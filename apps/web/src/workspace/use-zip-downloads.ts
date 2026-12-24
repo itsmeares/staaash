@@ -153,7 +153,11 @@ export function useZipDownloads() {
       };
       // The same selection again: its zip is already on the list.
       if (following.current.has(archiveId)) return drop(key);
-      if (status === "ready") return await download(key, archiveId, signal);
+      if (status === "ready") {
+        // Another tab that waits for it leaves it to this one.
+        claim(archiveId);
+        return await download(key, archiveId, signal);
+      }
       writePacking([...new Set([...readPacking(), archiveId])]);
       patch(key, { archiveId });
       await follow(key, archiveId, signal);

@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  dropSession,
   readUnfinishedUploads,
   type UnfinishedUpload,
 } from "@/lib/transfers/unfinished-uploads";
@@ -30,7 +31,7 @@ function useUnfinishedUploads(uploads: Upload[]) {
     };
   }, [look, uploads.length]);
   const forget = (item: UnfinishedUpload) => {
-    localStorage.removeItem(item.storageKey);
+    dropSession(item.storageKey);
     look();
   };
   // A file on the list says for itself how it went.

@@ -15,7 +15,6 @@ import {
   askUploadConflict,
   type UploadConflictChoice,
 } from "@/components/upload-conflict-dialog";
-import { appPath } from "@/lib/app-path";
 import { randomClientId } from "@/lib/client-id";
 import { formatBytes } from "@/lib/format-bytes";
 import { hashFileInBackground } from "@/lib/transfers/background-checksum";
@@ -33,6 +32,7 @@ import {
   type TransferStore,
 } from "@/lib/transfers/transfer-list";
 import {
+  dropSession,
   hasSession,
   markSessionsAlive,
   sessionStorageKeys,
@@ -130,27 +130,43 @@ type UploadRequest = Pick<
 
 /**
  * A failed Replace may have failed because the file changed after the person
- * chose, so a retry asks again with what is there now. Null means skip.
+ * chose. A retry asks again about those, and keeps the answer for the rest.
+ * Null means skip.
  */
-// Each guard is one way the file changed since the first answer.
-// fallow-ignore-next-line complexity
-const askReplaceAgain = async (upload: Upload) => {
-  const { file, replace, storageMutationKey, folderId } = upload;
-  if (!replace || !folderId) return { replace, storageMutationKey };
-  const [settled] = await settleNameConflicts(
+const askReplaceAgain = async (folderId: string, rows: Upload[]) => {
+  const taken = await findNameConflicts(
     folderId,
-    upload.destination ?? "this folder",
-    [{ file }],
+    rows.map(({ file }) => file.name),
+  ).catch(() => null);
+  const byName = new Map(taken?.map((item) => [item.name, item]));
+  const changed = rows.filter(({ file, replace }) => {
+    const now = byName.get(file.name);
+    return (
+      taken &&
+      (now?.id !== replace?.fileId ||
+        now?.storageRevision !== replace?.revision)
+    );
+  });
+  if (changed.length === 0) return rows;
+  const settled = await settleNameConflicts(
+    folderId,
+    getUploadDirectoryPath(rows[0]!.name).split("/").at(-1) ||
+      (rows[0]!.destination ?? "this folder"),
+    changed.map(({ key, file }) => ({ key, file })),
   );
-  if (!settled) return null;
-  const same =
-    settled.replace?.fileId === replace.fileId &&
-    settled.replace?.revision === replace.revision;
-  return {
-    replace: settled.replace,
+  const answers = new Map(settled.map((answer) => [answer.key, answer]));
+  return rows.map((row) => {
+    if (!changed.includes(row)) return row;
+    const answer = answers.get(row.key);
     // A new target is a new change; the old key would replay the old one.
-    storageMutationKey: same ? storageMutationKey : randomClientId(),
-  };
+    return answer
+      ? {
+          ...row,
+          replace: answer.replace,
+          storageMutationKey: randomClientId(),
+        }
+      : null;
+  });
 };
 
 const NAME_CHECK_BATCH = 1000;
@@ -258,6 +274,18 @@ const settleNameConflicts = <T extends { file: File }>(
   );
   asking = run.catch(() => undefined);
   return run;
+};
+
+const groupBy = <T,>(items: T[], keyOf: (item: T) => string | undefined) => {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key === undefined) continue;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return groups;
 };
 
 const isAbortError = (error: unknown) =>
@@ -496,6 +524,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
   const uploadAbortControllers = useRef(new Map<string, AbortController>());
   // Requests for a group whose files have started to travel.
   const groupsUnderWay = useRef(new WeakSet<AbortController>());
+  const groupsSentOnce = useRef(new WeakSet<AbortController>());
   const cancelledKeys = useRef(new Set<string>());
   const activeSessions = useRef(new Set<string>());
   const [currentFilesViewFolderId, setCurrentFilesViewFolderId] = useState<
@@ -649,6 +678,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
           return groupBody(inRequest, folderId, currentPath);
         },
         onProgress: (loaded, total) => {
+          if (loaded >= total) groupsSentOnce.current.add(controller);
           const sending = inRequest ?? members;
           const sent = groupSentBytes(
             sending.map(({ file }) => file.size),
@@ -760,11 +790,8 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     /** Cancelled for good, so the server can let go of the bytes it has. */
     const stopped = () => {
       if (!cancelledKeys.current.has(key)) return;
-      forgetSession();
-      if (!sessionId) return;
-      void fetch(appPath(`/api/uploads/sessions/${sessionId}`), {
-        method: "DELETE",
-      }).catch(() => undefined);
+      dropUnlessShared(sessionKey);
+      localStorage.removeItem(legacySessionKey);
     };
     const finish = () => {
       activeSessions.current.delete(sessionKey);
@@ -986,6 +1013,19 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  /** Two rows of one file send into one session, so the last one drops it. */
+  const dropUnlessShared = (
+    sessionKey: string,
+    leaving: ReadonlySet<string> = cancelledKeys.current,
+  ) => {
+    const shared = uploads
+      .get()
+      .some(
+        (other) => other.sessionKey === sessionKey && !leaving.has(other.key),
+      );
+    if (!shared) dropSession(sessionKey);
+  };
+
   const startUploads = (
     requests: UploadRequest[],
     folderId: string,
@@ -1007,12 +1047,16 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const readSpace = async () =>
+    (await queryClient.fetchQuery({ ...shellQuery, staleTime: 0 })).info;
+
   /** What to say when the files can't fit, before any of them is sent. */
   // Quota, disk space and what is on its way all count.
   // fallow-ignore-next-line complexity
-  const findShortage = (files: File[]) => {
-    const info = queryClient.getQueryData(shellQuery.queryKey)?.info;
-    if (!info) return null;
+  const shortageIn = (
+    info: Awaited<ReturnType<typeof readSpace>>,
+    files: Array<{ file: File; replace?: ReplaceTarget }>,
+  ) => {
     const { usedBytes, limitBytes, diskUsedBytes, diskCapacityBytes } = info;
     const left = Math.min(
       // No limit is null or 0.
@@ -1031,12 +1075,23 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       .filter((upload) => isUnderWay(upload) && !hasSession(upload.file))
       .reduce((sum, upload) => sum + upload.file.size - upload.sentBytes, 0);
     const room = Math.max(0, left - onTheWay);
+    // The server knows if a replacement has the same content, which is free.
     const needed = files
-      .filter((file) => !hasSession(file))
-      .reduce((sum, file) => sum + file.size, 0);
+      .filter(({ file, replace }) => !replace && !hasSession(file))
+      .reduce((sum, { file }) => sum + file.size, 0);
     return needed > room
       ? `This needs ${formatBytes(needed)} and you have ${formatBytes(room)} left.`
       : null;
+  };
+
+  const findShortage = async (
+    files: Array<{ file: File; replace?: ReplaceTarget }>,
+  ) => {
+    const known = queryClient.getQueryData(shellQuery.queryKey)?.info;
+    if (!known || !shortageIn(known, files)) return null;
+    // Space may have come free since. Without an answer the server decides.
+    const now = await readSpace().catch(() => null);
+    return now && shortageIn(now, files);
   };
 
   const beginUpload = (
@@ -1048,28 +1103,27 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     if (selection.files.length === 0 && selection.directoryPaths.length === 0) {
       return;
     }
-    const shortage = findShortage(selection.files.map(({ file }) => file));
-    if (shortage) {
-      toast.error(shortage);
-      return;
-    }
+    const start = async (
+      files: Array<
+        FolderUploadSelection["files"][number] & { replace?: ReplaceTarget }
+      >,
+    ) => {
+      const shortage = await findShortage(files);
+      if (shortage) {
+        toast.error(shortage);
+        return;
+      }
+      queueUpload(folderId, currentPath, { ...selection, files }, destination);
+    };
     // Folder uploads keep today's rule; plain files ask about taken names.
-    if (selection.directoryPaths.length > 0) {
-      queueUpload(folderId, currentPath, selection, destination);
-      return;
-    }
-    void settleNameConflicts(
-      folderId,
-      destination ?? "this folder",
-      selection.files,
-    ).then((files) =>
-      queueUpload(
-        folderId,
-        currentPath,
-        { files, directoryPaths: [] },
-        destination,
-      ),
-    );
+    // What the person skips needs no room, so the question comes first.
+    void (selection.directoryPaths.length > 0
+      ? start(selection.files)
+      : settleNameConflicts(
+          folderId,
+          destination ?? "this folder",
+          selection.files,
+        ).then(start));
   };
 
   /** Makes the folders a dropped folder needs, and says which ones are new. */
@@ -1100,13 +1154,9 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     currentPath: string,
     directoryPaths: string[] = [],
   ) => {
-    const byRoot = new Map<string, Upload[]>();
-    for (const row of rows) {
-      if (row.folderId || !row.folderUploadRootId) continue;
-      const group = byRoot.get(row.folderUploadRootId);
-      if (group) group.push(row);
-      else byRoot.set(row.folderUploadRootId, [row]);
-    }
+    const byRoot = groupBy(rows, (row) =>
+      row.folderId ? undefined : row.folderUploadRootId,
+    );
     const targets = new Map(rows.map((row) => [row.key, row.folderId]));
     for (const [rootFolderId, inRoot] of byRoot) {
       const folders = await prepareFolders(rootFolderId, [
@@ -1137,14 +1187,10 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       );
       refreshSoon();
     }
-    const byFolder = new Map<string, Upload[]>();
-    for (const row of rows) {
-      const folderId = targets.get(row.key);
-      if (!folderId || cancelledKeys.current.has(row.key)) continue;
-      const group = byFolder.get(folderId);
-      if (group) group.push(row);
-      else byFolder.set(folderId, [row]);
-    }
+    const byFolder = groupBy(
+      rows.filter(({ key }) => !cancelledKeys.current.has(key)),
+      ({ key }) => targets.get(key),
+    );
     for (const [folderId, group] of byFolder) {
       startUploads(group, folderId, currentPath);
     }
@@ -1227,7 +1273,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       uploadAbortControllers.current.delete(key);
       const { status, sessionKey } = byKey.get(key) ?? {};
       if (status === "failed" && sessionKey) {
-        localStorage.removeItem(sessionKey);
+        dropUnlessShared(sessionKey, leaving);
       }
     }
 
@@ -1239,6 +1285,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
             members,
             leaving,
             groupsUnderWay.current.has(controller),
+            groupsSentOnce.current.has(controller),
           )
         : "carry on";
       if (outcome !== "carry on") controller.abort();
@@ -1280,19 +1327,29 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
           upload.folderUploadRootId && !upload.folderId ? PREPARING : undefined,
       }),
     );
+    const asksAgain = (row: Upload) => row.replace && row.folderId;
+    const send = (some: Upload[]) =>
+      sendRows(some, "").catch((error) => failRows(some, error));
+    void send(rows.filter((row) => !asksAgain(row)));
     void (async () => {
-      const ready: Upload[] = [];
-      for (const row of rows) {
-        const change = await askReplaceAgain(row);
-        if (!change) {
-          cancelUploads([row.key]);
-          continue;
+      const byFolder = groupBy(rows.filter(asksAgain), (row) => row.folderId);
+      for (const [folderId, group] of byFolder) {
+        try {
+          const settled = await askReplaceAgain(folderId, group);
+          const ready = settled.filter((row) => row !== null);
+          const kept = new Set(ready.map(({ key }) => key));
+          cancelUploads(
+            group.map(({ key }) => key).filter((key) => !kept.has(key)),
+          );
+          for (const { key, replace, storageMutationKey } of ready) {
+            patch(key, { replace, storageMutationKey });
+          }
+          void send(ready);
+        } catch (error) {
+          failRows(group, error);
         }
-        patch(row.key, change);
-        ready.push({ ...row, ...change });
       }
-      await sendRows(ready, "");
-    })().catch((error) => failRows(rows, error));
+    })();
   };
 
   return (

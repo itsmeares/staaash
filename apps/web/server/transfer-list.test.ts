@@ -122,12 +122,15 @@ describe("cancelInRequest", () => {
     files: Parameters<typeof cancelInRequest>[0],
     keys: string[],
     isGroup: boolean,
-  ) => cancelInRequest(files, new Set(keys), isGroup);
+    sentBefore?: boolean,
+  ) => cancelInRequest(files, new Set(keys), isGroup, sentBefore);
 
   it("lets a group carry on when only one of its files is cancelled", () => {
     expect(cancel(sending, ["a"], true)).toBe("carry on");
     expect(cancel(sending, ["a", "b"], true)).toBe("stop");
     expect(cancel(sent, ["a", "b"], true)).toBe("carry on");
+    // Sent again after a lost reply: the server may have both already.
+    expect(cancel(sending, ["a", "b"], true, true)).toBe("carry on");
   });
 
   it("stops a group before a cancelled replacement can land", () => {

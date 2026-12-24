@@ -9,18 +9,27 @@ const openWithSpace = async (page: Page, used: number, limit: number) => {
     await route.fulfill({ response, json: shell });
   });
   await page.goto("/files/f/owner-empty");
-  await expect(page.getByText("This folder is empty")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Empty folder" }),
+  ).toBeVisible();
 };
 
-const pick = (page: Page) =>
+const pick = (page: Page, ...names: string[]) =>
   page
     .locator("input[type=file]:not([webkitdirectory])")
     .first()
-    .setInputFiles({
-      name: "Notes.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("Ten bytes!"),
-    });
+    .setInputFiles(
+      (names.length ? names : ["Notes.txt"]).map((name) => ({
+        name,
+        mimeType: "text/plain",
+        buffer: Buffer.from("Ten bytes!"),
+      })),
+    );
+
+const card = (page: Page) => page.getByRole("region", { name: "Transfers" });
+
+// The page may still be reading its numbers when a test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 test("files that don't fit are not sent", async ({ page }) => {
   await openWithSpace(page, 95, 100);
@@ -54,4 +63,46 @@ test("an unfinished upload already has its space", async ({ page }) => {
       .getByRole("region", { name: "Transfers" })
       .getByText("1 file uploaded"),
   ).toBeVisible();
+});
+
+test("room that came free since the page opened counts", async ({ page }) => {
+  await openWithSpace(page, 95, 100);
+  await page.unroute("**/api/views/shell");
+  await pick(page);
+  await expect(card(page).getByText("1 file uploaded")).toBeVisible();
+});
+
+test("a skipped file needs no room", async ({ page }) => {
+  await openWithSpace(page, 0, 100);
+  await pick(page);
+  await expect(card(page).getByText("1 file uploaded")).toBeVisible();
+  await page.getByRole("button", { name: "Close transfers" }).click();
+
+  await openWithSpace(page, 85, 100);
+  await pick(page, "Notes.txt", "New.txt");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(card(page).getByText("1 file uploaded")).toBeVisible();
+  await expect(page.getByText(/^This needs/)).toHaveCount(0);
+});
+
+test("retrying failed replacements keeps the answer", async ({ page }) => {
+  await openWithSpace(page, 0, 0);
+  await pick(page, "a.txt", "b.txt");
+  await expect(card(page).getByText("2 files uploaded")).toBeVisible();
+  await page.getByRole("button", { name: "Close transfers" }).click();
+
+  await page.route("**/api/files/files", (route) =>
+    route.fulfill({ status: 400, json: { error: "Not now." } }),
+  );
+  await pick(page, "a.txt", "b.txt");
+  const question = page.getByRole("dialog");
+  await question.getByText("Do this for the other file too").click();
+  await question.getByRole("button", { name: "Replace" }).click();
+  const retry = card(page).getByRole("button", { name: "Retry 2" });
+  await expect(retry).toBeVisible();
+
+  await page.unroute("**/api/files/files");
+  await retry.click();
+  await expect(card(page).getByText("2 files uploaded")).toBeVisible();
+  await expect(question).toHaveCount(0);
 });

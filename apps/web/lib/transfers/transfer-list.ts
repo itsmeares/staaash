@@ -93,10 +93,13 @@ export function cancelInRequest(
   members: Array<TransferFile & { replace?: unknown }>,
   leaving: ReadonlySet<string>,
   isGroup: boolean,
+  /** The server got every byte once and may have saved them already. */
+  sentBefore = false,
 ): "carry on" | "stop" | "stop, may be saved" {
   const dropped = members.filter(({ key }) => leaving.has(key));
   const alone = dropped.length === members.length;
-  const allSent = members.every((file) => file.sentBytes >= file.file.size);
+  const allSent =
+    sentBefore || members.every((file) => file.sentBytes >= file.file.size);
   if (isGroup) {
     const replaces = dropped.some((file) => file.replace);
     return !allSent && (alone || replaces) ? "stop" : "carry on";

@@ -101,6 +101,8 @@ export default defineConfig(async ({ command, mode }) => {
         "server/**/*.postgres.test.ts",
       ],
     },
+    // Found on the first upload, it would reload the page in the middle of it.
+    optimizeDeps: { include: ["hash-wasm"] },
     resolve: {
       alias: {
         "@": path.resolve(__dirname),

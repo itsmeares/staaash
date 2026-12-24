@@ -108,8 +108,10 @@ function FileRow({
           Retry
         </Button>
       ) : null}
-      {/* Keeps its room on a finished file, so the ring never moves. */}
+      {/* Keeps its room on a finished file, so the ring never moves. Its key
+          takes the focus away when another file comes, so Enter can't hit it. */}
       <Button
+        key={`x-${file.key}`}
         aria-label={`${failed ? "Remove" : "Cancel"} ${file.name}`}
         className={cn(file.status === "sent" && "invisible")}
         size="icon-xs"
@@ -123,24 +125,31 @@ function FileRow({
 }
 
 /**
- * One place in the list. Under the pointer it holds on to its file, so a click
- * on the X never lands on the file that came next.
+ * One place in the list. Under the pointer or with the focus it holds on to
+ * its file, so the X never hits the file that came next.
  */
 export function Place({
   file,
   byKey,
   ...actions
 }: { file: TransferFile; byKey: Map<string, TransferFile> } & RowActions) {
-  const [heldKey, setHeldKey] = useState<string | null>(null);
-  const held = heldKey === null ? undefined : byKey.get(heldKey);
+  const [pointed, setPointed] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const withFocus = byKey.get(focused ?? "");
+  const shown =
+    byKey.get(pointed ?? "") ??
+    (withFocus?.status === "sent" ? undefined : withFocus) ??
+    file;
   return (
     <div
+      onBlur={() => setFocused(null)}
+      onFocus={() => setFocused(shown.key)}
       onPointerEnter={(event) =>
-        event.pointerType === "mouse" && setHeldKey(file.key)
+        event.pointerType === "mouse" && setPointed(file.key)
       }
-      onPointerLeave={() => setHeldKey(null)}
+      onPointerLeave={() => setPointed(null)}
     >
-      <FileRow {...actions} file={held ?? file} />
+      <FileRow {...actions} file={shown} />
     </div>
   );
 }

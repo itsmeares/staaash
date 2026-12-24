@@ -1,6 +1,8 @@
 // A resumable upload leaves its session in localStorage, so picking the same
 // file again after a reload carries on from where it stopped.
 
+import { appPath } from "@/lib/app-path";
+
 const PREFIX = "staaash:upload-session:";
 
 // Browsers let a hidden tab's timers run only once a minute.
@@ -50,6 +52,16 @@ const nameOf = (
   if (typeof stored?.fileName === "string") return stored.fileName;
   const rest = storageKey.slice(PREFIX.length);
   return rest.slice(rest.indexOf(":") + 1, rest.lastIndexOf(":"));
+};
+
+/** Forgets an upload for good, so the server lets go of its space too. */
+export const dropSession = (storageKey: string) => {
+  const sessionId = read(storageKey)?.sessionId;
+  localStorage.removeItem(storageKey);
+  if (!sessionId) return;
+  void fetch(appPath(`/api/uploads/sessions/${sessionId}`), {
+    method: "DELETE",
+  }).catch(() => undefined);
 };
 
 /** Uploads no tab is sending any more, in any folder. */

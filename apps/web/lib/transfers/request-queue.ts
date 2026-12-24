@@ -187,8 +187,9 @@ export function queuedFetch(
   );
 }
 
-// What a proxy answers while the server behind it is away.
-const GATEWAY_STATUSES = new Set([502, 503, 504]);
+/** What a proxy answers while the server is away. Cloudflare has its own. */
+const isGatewayStatus = (status: number) =>
+  (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
 
 /**
  * Sends again once the server is back, however long that takes. A request the
@@ -203,7 +204,7 @@ async function throughLostConnections<T extends { status: number }>(
   for (let again = false; ; again = true) {
     try {
       const result = await run();
-      if (!GATEWAY_STATUSES.has(result.status) || (await serverAnswers())) {
+      if (!isGatewayStatus(result.status) || (await serverAnswers())) {
         return result;
       }
     } catch (error) {
@@ -294,7 +295,7 @@ function shouldRetryXhrStatus(
   retries: number,
 ) {
   // 507 is a full disk: sending the same bytes again cannot help.
-  return status >= 500 && status < 507 && attempt < retries;
+  return status >= 500 && status !== 507 && attempt < retries;
 }
 
 function shouldRetryXhrError(
