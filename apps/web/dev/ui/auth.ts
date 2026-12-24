@@ -22,6 +22,7 @@ import {
   preferencesInputSchema,
 } from "../../server/auth/schema";
 import { isDemo } from "../../lib/demo";
+import { describeDevice } from "../../lib/user-agent";
 
 const RESTORE_MS = 12_000;
 /** The copy ends here, then come the database and the last checks. */
@@ -126,6 +127,93 @@ function mountTwoStep(app: Hono<PreviewEnv>) {
   });
 }
 
+const randomText = () => crypto.randomUUID().replaceAll("-", "");
+
+/** The browser's own passkey window opens; what comes back is not checked. */
+function mountPasskeys(app: Hono<PreviewEnv>) {
+  const hostOf = (c: Context) => new URL(c.req.url).hostname;
+  app.post("/api/auth/passkey/options", (c) =>
+    c.json({
+      rpId: hostOf(c),
+      challenge: randomText(),
+      userVerification: "required",
+    }),
+  );
+  app.post("/api/auth/passkey", async (c) => {
+    const state = c.var.state;
+    const { response } = await jsonBody(c.req.raw);
+    const { id } = z.object({ id: z.string() }).parse(response);
+    const owner = [...state.passkeys].find(([, passkeys]) =>
+      passkeys.some((passkey) => passkey.id === id),
+    );
+    if (!owner)
+      throw new PreviewError(
+        401,
+        "That passkey doesn't work here. Use your password.",
+        "PASSKEY_WRONG",
+      );
+    state.userId = owner[0];
+    return c.json({
+      twoStepDue: twoStepDue(state),
+      user: {
+        preferences: {
+          ...signedInUser(state).prefs,
+          onboardingCompletedAt: timestamp,
+        },
+      },
+    });
+  });
+  app.post("/api/user/passkeys/options", async (c) => {
+    const state = c.var.state;
+    const user = requireUser(state);
+    const { password } = await jsonBody(c.req.raw);
+    if (!password)
+      throw new PreviewError(403, "Enter your password.", "PASSWORD_NEEDED");
+    checkPassword(password, state.passwords.get(user.id));
+    return c.json({
+      rp: { id: hostOf(c), name: state.instanceName },
+      user: { id: randomText(), name: user.email, displayName: user.email },
+      challenge: randomText(),
+      pubKeyCredParams: [
+        { alg: -7, type: "public-key" },
+        { alg: -257, type: "public-key" },
+      ],
+      authenticatorSelection: {
+        residentKey: "required",
+        userVerification: "required",
+      },
+    });
+  });
+  app.post("/api/user/passkeys", async (c) => {
+    const state = c.var.state;
+    const user = requireUser(state);
+    const { response } = await jsonBody(c.req.raw);
+    const { id } = z.object({ id: z.string() }).parse(response);
+    state.passkeys.set(user.id, [
+      {
+        id,
+        name: describeDevice(c.req.header("user-agent")),
+        host: hostOf(c),
+        createdAt: timestamp,
+        lastUsedAt: null,
+      },
+      ...(state.passkeys.get(user.id) ?? []),
+    ]);
+    return c.json({ ok: true as const });
+  });
+  app.delete("/api/user/passkeys/:passkeyId", (c) => {
+    const state = c.var.state;
+    const user = requireUser(state);
+    state.passkeys.set(
+      user.id,
+      (state.passkeys.get(user.id) ?? []).filter(
+        ({ id }) => id !== c.req.param("passkeyId"),
+      ),
+    );
+    return c.json({ ok: true as const });
+  });
+}
+
 export function mountAuth(app: Hono<PreviewEnv>) {
   app.get("/api/views/entry", (c) => {
     const state = c.var.state;
@@ -150,6 +238,9 @@ export function mountAuth(app: Hono<PreviewEnv>) {
             state: "sign-in",
             instanceName: state.instanceName,
             sso: null,
+            passkeys:
+              !isDemo &&
+              [...state.passkeys.values()].some(({ length }) => length),
           }),
     );
   });
@@ -260,6 +351,7 @@ export function mountAuth(app: Hono<PreviewEnv>) {
   });
   app.get("/auth/device-callback", (c) => c.redirect("/", 303));
   mountTwoStep(app);
+  mountPasskeys(app);
   app.use("/api/*", async (c, next) => {
     requireUser(c.var.state);
     await next();

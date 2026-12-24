@@ -260,6 +260,19 @@ interface MediaDerivative {
   width: number | null;
 }
 
+interface Passkey {
+  counter: BigInteger;
+  createdAt: Filled<Time>;
+  credentialId: string;
+  host: string;
+  id: Filled<string>;
+  lastUsedAt: Time | null;
+  name: string;
+  publicKey: string;
+  transports: string[];
+  userId: string;
+}
+
 interface PasswordTry {
   key: string;
   retryAt: Time | null;
@@ -628,6 +641,7 @@ export interface DB {
   Folder: Folder;
   Instance: Instance;
   MediaDerivative: MediaDerivative;
+  Passkey: Passkey;
   PasswordTry: PasswordTry;
   RecentFile: RecentFile;
   RecentFolder: RecentFolder;

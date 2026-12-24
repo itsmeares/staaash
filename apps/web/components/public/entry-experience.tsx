@@ -1,11 +1,14 @@
 import { appPath } from "@/lib/app-path";
+import { Fingerprint } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 
 import { raiseCurtain } from "@/components/curtain";
+import { useTry } from "@/components/two-step";
 import { Button } from "@staaash/ui/components/button";
 import { Input } from "@staaash/ui/components/input";
 import { Separator } from "@staaash/ui/components/separator";
 import { demoAccount, isDemo } from "@/lib/demo";
+import { canUsePasskeys, signInWithPasskey } from "@/lib/passkeys";
 import { startPath } from "@/lib/start-page";
 import { applyTheme, type Theme } from "@/lib/theme";
 import { cn } from "@staaash/ui/utils";
@@ -65,11 +68,14 @@ export function SignIn({
   instanceName = "Staaash",
   next,
   sso = null,
+  passkeys = false,
   initialError,
 }: {
   instanceName?: string;
   next?: string;
   sso?: Sso | null;
+  /** Someone has a passkey for this address. */
+  passkeys?: boolean;
   /** A reason from the single sign-on trip, such as no account. */
   initialError?: string;
 }) {
@@ -99,6 +105,7 @@ export function SignIn({
         <PasswordSignIn
           instanceName={instanceName}
           next={next}
+          passkeys={passkeys && canUsePasskeys()}
           sso={sso}
           ssoError={initialError}
         />
@@ -111,15 +118,7 @@ export function SignIn({
  * A wrong password shakes the field once, says so under it and clears it.
  * Two-step sign-in swaps the fields for one that takes a code.
  */
-function PasswordSignIn({
-  next,
-  ...form
-}: {
-  instanceName: string;
-  next: string | undefined;
-  sso: Sso | null;
-  ssoError?: string;
-}) {
+function PasswordSignIn({ next, ...form }: Ways & { instanceName: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   // The right password, kept while the code is asked for.
@@ -243,8 +242,9 @@ const demoNote = isDemo ? (
   </p>
 ) : null;
 
-const field =
-  "border-white/18 bg-black/30 backdrop-blur-sm placeholder:text-white/40";
+// Readable over the dots.
+const onDots = "border-white/18 bg-black/30 backdrop-blur-sm";
+const field = `${onDots} placeholder:text-white/40`;
 
 const ssoHref = (next: string | undefined) =>
   appPath(
@@ -266,12 +266,45 @@ function SsoButton({
   return (
     <>
       <Button
-        className="w-full"
+        className={cn("w-full", !primary && onDots)}
         render={<a href={ssoHref(next)} />}
         size="lg"
         variant={primary ? "default" : "outline"}
       >
         Sign in with {sso.name}
+      </Button>
+      {error ? (
+        <span
+          className="text-center text-label text-destructive-foreground"
+          role="alert"
+        >
+          {error}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** The browser asks for the finger, face or PIN, and shows its own window. */
+function PasskeyButton({ next }: { next: string | undefined }) {
+  const { busy, error, attempt } = useTry();
+  return (
+    <>
+      <Button
+        className={cn("w-full", onDots)}
+        disabled={busy}
+        size="lg"
+        type="button"
+        variant="outline"
+        onClick={() =>
+          void attempt(async () => {
+            const signedIn = await signInWithPasskey();
+            if (signedIn) enterDrive(signedIn as SignInResponse, next);
+          })
+        }
+      >
+        <Fingerprint aria-hidden />
+        Sign in with a passkey
       </Button>
       {error ? (
         <span
@@ -313,23 +346,42 @@ function SsoOnly({
   );
 }
 
+/** What can sit under the password fields. */
+type Ways = {
+  passkeys: boolean;
+  sso: Sso | null;
+  ssoError?: string;
+  next: string | undefined;
+};
+
+function OtherWays({ passkeys, sso, ssoError, next }: Ways) {
+  if (!passkeys && !sso) return null;
+  return (
+    <>
+      <div className="flex items-center gap-3 text-label text-foreground/80">
+        <Separator className="flex-1 bg-white/18" />
+        or
+        <Separator className="flex-1 bg-white/18" />
+      </div>
+      {passkeys ? <PasskeyButton next={next} /> : null}
+      {sso ? <SsoButton error={ssoError} next={next} sso={sso} /> : null}
+    </>
+  );
+}
+
 function SignInForm({
   instanceName,
   error,
   pending,
   emailRef,
   passwordRef,
-  sso,
-  ssoError,
   next,
   onSubmit,
-}: {
+  ...others
+}: Ways & {
   instanceName: string;
   error: string | null;
   pending: boolean;
-  sso: Sso | null;
-  ssoError?: string;
-  next: string | undefined;
   emailRef: React.RefObject<HTMLInputElement | null>;
   passwordRef: React.RefObject<HTMLInputElement | null>;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -401,16 +453,7 @@ function SignInForm({
       >
         {pending ? "Signing in…" : submitLabel}
       </Button>
-      {sso ? (
-        <>
-          <div className="flex items-center gap-3 text-label text-foreground/80">
-            <Separator className="flex-1 bg-white/18" />
-            or
-            <Separator className="flex-1 bg-white/18" />
-          </div>
-          <SsoButton error={ssoError} next={next} sso={sso} />
-        </>
-      ) : null}
+      <OtherWays {...others} next={next} />
       {demoNote}
     </form>
   );

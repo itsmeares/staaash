@@ -97,9 +97,11 @@ test("a late answer never lands on the other kind of code", async ({
   const other = page.getByRole("button", { name: "Use a recovery code" });
   await expect(other).toBeDisabled();
   await expect(page.getByRole("button", { name: "Back" })).toBeDisabled();
+  await expect(code).not.toBeEditable();
   release();
   await expect(page.getByRole("alert")).toContainText("not right");
   await expect(other).toBeEnabled();
+  await expect(code).toBeEditable();
 });
 
 test("the recovery codes stay when the page asks again who is signed in", async ({
@@ -150,7 +152,7 @@ test("a setup that failed or ran out starts again", async ({ page }) => {
   await expect(qr).toBeVisible();
 });
 
-test("the window waits for new recovery codes", async ({ page }) => {
+test("the window waits for the answer", async ({ page }) => {
   await open(page, "owner");
   await page.goto("/settings");
   await page.getByRole("button", { name: "Turn on", exact: true }).click();
@@ -169,4 +171,30 @@ test("the window waits for new recovery codes", async ({ page }) => {
   ).toBeVisible();
   await dialog.getByRole("button", { name: "I wrote them down" }).click();
   await expect(dialog).toBeHidden();
+
+  await page.getByRole("button", { name: "Manage" }).click();
+  await page.getByRole("menuitem", { name: "Turn off" }).click();
+  const releaseOff = await hold(page, "**/api/user/two-step/off");
+  await dialog.getByLabel("Your password").fill("preview-password");
+  await dialog.getByRole("button", { name: "Turn off" }).click();
+  await expect(dialog.getByRole("button", { name: "Turn off" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  releaseOff();
+  await expect(
+    page.getByRole("button", { name: "Turn on", exact: true }),
+  ).toBeVisible();
+});
+
+test("connecting an app waits for the setup", async ({ page }) => {
+  await signIn(page, "admin@staaash.test");
+  await expect(page.getByRole("img", { name: /QR code/ })).toBeVisible();
+  await page.goto(
+    "/auth/device?redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fdone&code_challenge=abc&device_name=Laptop",
+  );
+  await page.getByLabel("6-digit code").fill("123456");
+  await page.getByRole("button", { name: "I wrote them down" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Connect Laptop?" }),
+  ).toBeVisible();
 });

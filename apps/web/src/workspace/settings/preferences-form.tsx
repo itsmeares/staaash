@@ -23,7 +23,9 @@ import { submitStorageMutationPost } from "@/src/storage-mutation-submit";
 import { DeviceList } from "@/components/device-list";
 import { KeyList } from "@/components/key-list";
 import type { KeyView } from "@/server/auth/keys";
+import { canUsePasskeys } from "@/lib/passkeys";
 import { NewKeyButton } from "./new-key";
+import { type Passkey, PasskeysTile } from "./passkeys-tile";
 import { SignInTile, SignInTiles } from "./sign-in-tiles";
 import { type TwoStep, TwoStepTile } from "./two-step-tile";
 import { formText, lockedQuery } from "../locked/locked-client";
@@ -115,6 +117,7 @@ type Profile = {
   canChangePassword: boolean;
   /** Null for an account without a password. */
   twoStep: TwoStep | null;
+  passkeys: Passkey[] | null;
   sso: { name: string; linked: boolean; canDisconnect: boolean } | null;
 };
 
@@ -499,6 +502,9 @@ function ProfileSettings({ profile }: { profile: Profile }) {
             </SignInTile>
           ) : null}
           {profile.twoStep ? <TwoStepTile twoStep={profile.twoStep} /> : null}
+          {profile.passkeys && (profile.passkeys.length || canUsePasskeys()) ? (
+            <PasskeysTile passkeys={profile.passkeys} />
+          ) : null}
           {profile.sso ? <SsoTile sso={profile.sso} /> : null}
         </SignInTiles>
         <CollapsiblePanel>

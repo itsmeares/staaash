@@ -36,6 +36,11 @@ import { getFoundBackups, getRestoreView } from "@/server/restores";
 import { isRestoring } from "@/server/startup";
 import { canAccessAdminSurface } from "@/server/access";
 import { toKeyViews } from "@/server/auth/keys";
+import {
+  hasPasskeysFor,
+  listPasskeys,
+  readPasskeyHost,
+} from "@/server/auth/passkeys";
 import { authService } from "@/server/auth/service";
 import type { AuthUser } from "@/server/auth/types";
 import { filesRepository } from "@/server/files/repository";
@@ -617,6 +622,10 @@ const userViews = user
                   required: (await getSystemSettings()).requireTwoStep,
                 }
               : null,
+          passkeys:
+            session.user.hasPassword && passwordLogin()
+              ? await listPasskeys(session.user.id)
+              : null,
           sso: env.oidc
             ? {
                 name: env.oidc.providerName,
@@ -748,13 +757,14 @@ const adminViews = admin
   .get("/users/:userId", async (c) => {
     const { session } = c.var;
     const userId = c.req.param("userId");
-    const [user, sessions, usage, storageSummary, hasLockedPin] =
+    const [user, sessions, usage, storageSummary, hasLockedPin, passkeys] =
       await Promise.all([
         authService.getUser(session.user.id, userId),
         authService.listUserSessions(session.user.id, userId),
         getUserStorageUsed(userId),
         getAdminStorageSummary(),
         lockedService.hasPin(userId).catch(() => false),
+        listPasskeys(userId),
       ]);
     const row = storageSummary.rows.find((entry) => entry.userId === user.id);
     const removal = await getAccountRemovalView(user);
@@ -777,6 +787,7 @@ const adminViews = admin
           canClearLockedPin: hasLockedPin && userId !== session.user.id,
           // Your own turns off in Settings, which asks for the password.
           canTurnOffTwoStep: user.twoStepOn && userId !== session.user.id,
+          hasPasskeys: passkeys.length > 0,
           note: accountNote(user, Boolean(removal.stuck)),
         },
         sso: ssoView(),
@@ -864,6 +875,9 @@ const entryView = router().get("/api/views/entry", async (c) => {
     state: "sign-in" as const,
     instanceName: name,
     sso: ssoView(),
+    passkeys:
+      passwordLogin() &&
+      (await hasPasskeysFor(readPasskeyHost(c.req.raw.headers))),
   });
 });
 

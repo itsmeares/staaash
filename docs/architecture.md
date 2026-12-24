@@ -362,6 +362,24 @@ every storage rule above still holds inside Locked.
 Why: a stolen password alone must not open a drive, and a lost phone must not
 close one.
 
+## Passkeys
+
+- A passkey stands in for the password and the code, so the device must check
+  the person each time (`userVerification: required`). The server refuses an
+  answer without it.
+- It belongs to one host name. `Passkey.host` keeps it, because the browser
+  never uses it anywhere else.
+- The challenge carries its own end time and signature, so the server keeps
+  nothing until someone answers. Each answer works once. A challenge for
+  signing in is no good for adding a passkey, or for another person, and a
+  restart ends all of them.
+- Adding one asks for the password, unless they signed in within the last 10
+  minutes.
+- The password stays a way in. With passwords off, passkeys are off too, or
+  someone removed at the provider could still sign in.
+- A password reset by the owner ends sessions and keys but keeps passkeys. The
+  owner can delete them with it, for an account that someone else got into.
+
 ## Removing an account
 
 - `User.disabledAt` turns an account off. The same transaction revokes every

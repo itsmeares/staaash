@@ -836,6 +836,19 @@ CREATE TABLE public."MediaDerivative" (
     "generationJobId" text
 );
 
+CREATE TABLE public."Passkey" (
+    id text DEFAULT (uuidv7())::text NOT NULL,
+    "userId" text NOT NULL,
+    "credentialId" text NOT NULL,
+    "publicKey" text NOT NULL,
+    counter bigint NOT NULL,
+    transports text[] NOT NULL,
+    host text NOT NULL,
+    name text NOT NULL,
+    "createdAt" timestamp(3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "lastUsedAt" timestamp(3) with time zone
+);
+
 CREATE TABLE public."PasswordTry" (
     key text NOT NULL,
     tries integer NOT NULL,
@@ -1260,6 +1273,9 @@ ALTER TABLE ONLY public."Instance"
 ALTER TABLE ONLY public."MediaDerivative"
     ADD CONSTRAINT "MediaDerivative_pkey" PRIMARY KEY (id);
 
+ALTER TABLE ONLY public."Passkey"
+    ADD CONSTRAINT "Passkey_pkey" PRIMARY KEY (id);
+
 ALTER TABLE ONLY public."PasswordTry"
     ADD CONSTRAINT "PasswordTry_pkey" PRIMARY KEY (key);
 
@@ -1397,6 +1413,10 @@ CREATE UNIQUE INDEX "MediaDerivative_fileId_kind_profile_key" ON public."MediaDe
 CREATE INDEX "MediaDerivative_status_updatedAt_idx" ON public."MediaDerivative" USING btree (status, "updatedAt");
 
 CREATE UNIQUE INDEX "MediaDerivative_storageKey_key" ON public."MediaDerivative" USING btree ("storageKey");
+
+CREATE UNIQUE INDEX "Passkey_credentialId_key" ON public."Passkey" USING btree ("credentialId");
+
+CREATE INDEX "Passkey_userId_idx" ON public."Passkey" USING btree ("userId");
 
 CREATE UNIQUE INDEX "RecentFile_userId_fileId_key" ON public."RecentFile" USING btree ("userId", "fileId");
 
@@ -1654,6 +1674,9 @@ ALTER TABLE ONLY public."Folder"
 
 ALTER TABLE ONLY public."MediaDerivative"
     ADD CONSTRAINT "MediaDerivative_fileId_fkey" FOREIGN KEY ("fileId") REFERENCES public."File"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE ONLY public."Passkey"
+    ADD CONSTRAINT "Passkey_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."User"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE ONLY public."RecentFile"
     ADD CONSTRAINT "RecentFile_fileId_fkey" FOREIGN KEY ("fileId") REFERENCES public."File"(id) ON UPDATE CASCADE ON DELETE CASCADE;

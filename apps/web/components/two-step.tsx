@@ -7,6 +7,12 @@ import { QrCode } from "@/components/qr-code";
 import { api, ApiError, read } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { Button } from "@staaash/ui/components/button";
+import {
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogTitle,
+} from "@staaash/ui/components/dialog";
 import { Field, FieldError, FieldLabel } from "@staaash/ui/components/field";
 import { Input } from "@staaash/ui/components/input";
 import { Spinner } from "@staaash/ui/components/spinner";
@@ -24,8 +30,19 @@ export type TwoStepScreen = {
 
 type Frame = (screen: TwoStepScreen) => ReactNode;
 
+/** The screen inside a dialog. */
+export const dialogFrame = ({ title, body, action }: TwoStepScreen) => (
+  <>
+    <DialogHeader>
+      <DialogTitle>{title}</DialogTitle>
+    </DialogHeader>
+    <DialogPanel className="grid gap-4">{body}</DialogPanel>
+    {action ? <DialogFooter>{action}</DialogFooter> : null}
+  </>
+);
+
 /** Runs one request at a time and keeps the reason the last one failed. */
-const useTry = (onBusy?: (busy: boolean) => void) => {
+export const useTry = (onBusy?: (busy: boolean) => void) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attempt = async (run: () => Promise<void>) => {

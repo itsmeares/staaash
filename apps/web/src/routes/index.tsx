@@ -75,6 +75,7 @@ function EntryPage() {
       initialError={error}
       instanceName={data.instanceName}
       next={next}
+      passkeys={data.passkeys}
       sso={data.sso}
     />
   );

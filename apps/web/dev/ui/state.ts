@@ -10,6 +10,7 @@ import { plain } from "../../lib/plain";
 import { formatBytes } from "../../lib/format-bytes";
 import type { KeyView } from "../../server/auth/keys";
 import type { FileSummary, FolderSummary } from "../../server/files/types";
+import type { Passkey } from "../../src/workspace/settings/passkeys-tile";
 import type { RecentClientItem } from "../../src/workspace/recent/recent-helpers";
 import {
   settingsSchema,
@@ -250,6 +251,38 @@ const sampleTwoStep = (scenario: Scenario) =>
       : [],
   );
 
+const samplePasskeys = (scenario: Scenario) =>
+  new Map<string, Passkey[]>(
+    scenario === "two-step"
+      ? [
+          [
+            "owner",
+            [
+              {
+                id: "passkey-phone",
+                name: "Safari on iPhone",
+                host: "drive.example.com",
+                createdAt: "2026-09-02T09:30:00.000Z",
+                lastUsedAt: timestamp,
+              },
+            ],
+          ],
+          [
+            "member",
+            [
+              {
+                id: "passkey-laptop",
+                name: "Chrome on Windows",
+                host: "drive.example.com",
+                createdAt: "2026-10-14T18:05:00.000Z",
+                lastUsedAt: null,
+              },
+            ],
+          ],
+        ]
+      : [],
+  );
+
 export function createState(scenario: Scenario = "owner") {
   const demo = scenario === "demo";
   const people = demo
@@ -356,6 +389,7 @@ export function createState(scenario: Scenario = "owner") {
     keys: sampleKeys(scenario),
     /** Who uses two-step sign-in, and how many recovery codes they have left. */
     twoStep: sampleTwoStep(scenario),
+    passkeys: samplePasskeys(scenario),
     settings: {
       ...plain(defaultSettings()),
       requireTwoStep: scenario === "two-step",

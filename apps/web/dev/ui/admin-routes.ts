@@ -119,6 +119,7 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
           user.id !== state.userId && Boolean(state.locked.get(user.id)?.pin),
         canTurnOffTwoStep:
           user.id !== state.userId && state.twoStep.has(user.id),
+        hasPasskeys: Boolean(state.passkeys.get(user.id)?.length),
         note: accessNote(user),
       },
       removal: {
@@ -474,11 +475,15 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
   app.post("/api/admin/users/:id/password-reset", async (c) => {
     const user = editableUser(c.var.state, c.req.param("id"));
     const body = temporaryPasswordInputSchema
-      .extend({ generateTemporaryPassword: z.boolean().default(true) })
+      .extend({
+        generateTemporaryPassword: z.boolean().default(true),
+        deletePasskeys: z.boolean().default(false),
+      })
       .parse(await jsonBody(c.req.raw));
     const temporaryPassword = sampleTemporaryPassword(body);
     c.var.state.passwords.set(user.id, temporaryPassword);
     c.var.state.keys.delete(user.id);
+    if (body.deletePasskeys) c.var.state.passkeys.delete(user.id);
     const firstRun = c.var.state.firstRuns.get(user.id);
     if (body.requirePasswordChange !== false) {
       c.var.state.firstRuns.set(

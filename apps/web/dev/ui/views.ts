@@ -30,6 +30,7 @@ import {
   fileHref,
   folderHref,
 } from "./state";
+import { isDemo } from "../../lib/demo";
 import { assertLockedOpen } from "./locked";
 
 const listQuery = z.object({
@@ -456,6 +457,8 @@ export function settingsView(state: State) {
         recoveryCodesLeft: state.twoStep.get(user.id) ?? 0,
         required: state.settings.requireTwoStep,
       },
+      // The public demo must not leave a passkey on a visitor's device.
+      passkeys: isDemo ? null : (state.passkeys.get(user.id) ?? []),
       sso: null,
     },
   } satisfies InferResponseType<typeof api.api.views.settings.$get, 200>;
