@@ -42,8 +42,12 @@ FROM node:24.24.0-alpine AS tessdata
 ARG TESSDATA_COMMIT=87416418657359cb625c412a48b6e1d6d41c29bd
 WORKDIR /tessdata
 COPY scripts/tessdata.sha256 /tmp/tessdata.sha256
+# GitHub sometimes answers 503. The checksums catch a file that never arrived.
 RUN for model in $(awk '{print $2}' /tmp/tessdata.sha256); do \
-      wget -q -O "$model" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/$TESSDATA_COMMIT/$model" || exit 1; \
+      for attempt in 1 2 3 4 5; do \
+        wget -q -O "$model" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/$TESSDATA_COMMIT/$model" && break; \
+        sleep $((attempt * 3)); \
+      done; \
     done && sha256sum -c /tmp/tessdata.sha256
 
 # ── Runner ────────────────────────────────────────────────────────────────────
