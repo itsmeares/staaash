@@ -23,15 +23,19 @@ account data only. Never replace its project name with an existing one.
 Run these commands from the repository root:
 
 ```bash
-RUN_ENV="$(.agents/skills/verify-staaash/run-demo.sh launch)"
-.agents/skills/verify-staaash/run-demo.sh doctor "$RUN_ENV"
+RUN_ENV="$(.agents/skills/verify-staaash/run-demo.sh launch)" &&
+  .agents/skills/verify-staaash/run-demo.sh doctor "$RUN_ENV"
 ```
+
+If `launch` fails, it prints no path and `RUN_ENV` is empty. Stop there. An
+empty value in a container filter or an address matches other apps.
 
 `launch` builds the image and starts PostgreSQL, the web app and the worker. The
 web app runs the migrations before it listens, and the worker waits for them in
-its own code, with no deadline. Launch checks the usable first-run page and
-worker database registration. An empty instance reports `503` readiness until
-its owner exists. After setup, `doctor` requires the ready endpoint to return
+its own code, with no deadline. Launch checks the usable first-run page and that
+the worker finished its first look for backups. The worker registers in the
+database only after the first account exists. An empty instance reports `503`
+readiness until its owner exists. After setup, `doctor` requires the ready endpoint to return
 `200`. Launch binds the web port to `127.0.0.1` by default and prints a localhost
 URL. Docker chooses the host port and the helper records it with `docker port`.
 
@@ -75,9 +79,10 @@ Run `doctor` before driving the app and again after the drive:
 ```
 
 It checks the exact Compose project, the three running containers, the image
-tag, the published ports requested by the run, both health endpoints, worker database
-registration from the current container start, and the auth session. It rejects wildcard bindings such as `0.0.0.0` and `::`. Before setup,
-it checks that the first-run page is present. After `drive` it checks the fake
+tag, the published ports requested by the run, both health endpoints, the
+worker's work since its current container start, and the auth session. Before
+setup that work is the look for backups, and after it the database registration.
+It rejects wildcard bindings such as `0.0.0.0` and `::`. Before setup, it checks that the first-run page is present. After `drive` it checks the fake
 owner session from a scratch cookie file. It writes the check results to the
 evidence directory.
 

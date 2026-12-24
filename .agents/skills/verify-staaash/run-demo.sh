@@ -264,6 +264,14 @@ SELECT EXISTS (
   SELECT 1 FROM "WorkerInstance"
   WHERE hostname = :'hostname' AND "startedAt" >= :'started_at'::timestamptz
     AND "stoppedAt" IS NULL AND status <> 'stopped'
+) OR (
+  -- The worker registers after the first account. Until then it looks for backups.
+  NOT EXISTS (SELECT 1 FROM "Instance") AND NOT EXISTS (SELECT 1 FROM "User")
+  AND EXISTS (
+    SELECT 1 FROM "BackgroundJob"
+    WHERE kind = 'backup.check' AND status = 'succeeded'
+      AND "completedAt" >= :'started_at'::timestamptz
+  )
 );
 SQL
     then
@@ -274,7 +282,7 @@ SQL
     sleep 1
   done
   capture_logs
-  die "worker did not register; see $EVIDENCE_DIR/compose.log"
+  die "worker did not get to work; see $EVIDENCE_DIR/compose.log"
 }
 
 launch() {
@@ -312,10 +320,11 @@ launch() {
   STAAASH_VERIFY_WEB_PORT=''
   STAAASH_VERIFY_TAILNET_PORT=''
   STAAASH_VERIFY_DB_PORT=''
-  STAAASH_VERIFY_LOOPBACK_URL='http://127.0.0.1'
+  # Blank until Docker picks the ports: an address without a port is another app.
+  STAAASH_VERIFY_LOOPBACK_URL=''
   STAAASH_VERIFY_TAILNET_URL=''
-  STAAASH_VERIFY_URL="$STAAASH_VERIFY_LOOPBACK_URL"
-  STAAASH_VERIFY_PROBE_URL="$STAAASH_VERIFY_LOOPBACK_URL"
+  STAAASH_VERIFY_URL=''
+  STAAASH_VERIFY_PROBE_URL=''
   set_resource_defaults
 
   mkdir -p -- "$STATE_DIR" "$STAAASH_VERIFY_EVIDENCE_DIR"
@@ -323,7 +332,8 @@ launch() {
   write_compose_network
 
   load_run "$STATE_DIR/run.env"
-  trap cleanup_failed_launch EXIT INT TERM
+  trap cleanup_failed_launch EXIT
+  trap 'exit 130' INT TERM
   write_run_info
 
   docker buildx create --name "$STAAASH_VERIFY_BUILDER" --driver docker-container \
