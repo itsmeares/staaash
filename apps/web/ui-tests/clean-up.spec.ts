@@ -217,6 +217,48 @@ test("checks the copies again on Retry", async ({ page }) => {
   expect(await copiesOf(page, "Cat")).toHaveLength(1);
 });
 
+test("Retry leaves a copy alone that came back with Undo", async ({ page }) => {
+  await open(page, "/clean-up?in=duplicates");
+  const last = (await copiesOf(page, "Cat (2)"))[0]!.id;
+  await page.route(new RegExp(`${last}/trash`), (route) =>
+    route.fulfill({ status: 409, json: { error: "It changed." } }),
+  );
+  await items(page, "Cat").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Trash extra copies" }).click();
+  await button(page, "Undo").click();
+  await expect.poll(() => copiesOf(page, "Cat")).toHaveLength(3);
+  await page.unroute(new RegExp(`${last}/trash`));
+
+  await button(page, "Retry").click();
+  await expect
+    .poll(async () => (await copiesOf(page, "Cat")).map((f) => f.name).sort())
+    .toEqual(["Cat (1).jpg", "Cat.jpg"]);
+});
+
+test("does not swap the copy that goes after a rename", async ({ page }) => {
+  await open(page, "/clean-up?in=duplicates");
+  await expect(items(page)).toHaveCount(4);
+  // The copy that stays now looks like the extra one.
+  const stays = (await copiesOf(page, "Desk.jpg"))[0]!.id;
+  await page.getByRole("tab", { name: "Any size" }).click();
+  await expect(items(page, "Desk")).toHaveCount(1);
+  await trashExtras(page, async () => {
+    for (const [id, name] of [
+      [(await copiesOf(page, "Desk copy"))[0]!.id, "Desk new.jpg"],
+      [stays, "Desk (1).jpg"],
+    ])
+      expect(
+        (
+          await page.request.post(`/api/files/files/${id}/rename`, {
+            data: { name },
+          })
+        ).status(),
+      ).toBe(200);
+  });
+  await expect(page.getByText("A file changed")).toBeVisible();
+  expect(await copiesOf(page, "Desk")).toHaveLength(2);
+});
+
 test("leaves files alone that were kept somewhere else", async ({ page }) => {
   await open(page, "/clean-up?in=duplicates");
   await expect(items(page)).toHaveCount(4);

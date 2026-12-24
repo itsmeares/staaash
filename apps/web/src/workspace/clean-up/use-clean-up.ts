@@ -97,14 +97,15 @@ export function useCleanUp(show?: Show) {
 
   /**
    * Files can change somewhere else while this page is open. So what goes is
-   * picked from a fresh list, where a copy to keep is still there.
+   * picked again from a fresh list, where a copy to keep is still there. Only
+   * a copy that was going before that can go.
    */
   const trashCopies = async (
     from: CopySet[],
     pick: (set: CopySet) => Copy[],
   ) => {
     const files = new Set(from.map((set) => set.checksum));
-    const seen = new Set(from.flatMap((set) => set.items.map(({ id }) => id)));
+    const agreed = new Set(from.flatMap(pick).map(({ id }) => id));
     setChecking((now) => new Set([...now, ...files]));
     try {
       // One that was already on its way may have read the files before a change.
@@ -115,7 +116,7 @@ export function useCleanUp(show?: Show) {
       });
       const going = toSets(groups, actions.trashedIds)
         .filter((set) => files.has(set.checksum))
-        .map((set) => pick(set).filter((item) => seen.has(item.id)))
+        .map((set) => pick(set).filter((item) => agreed.has(item.id)))
         .filter((items) => items.length);
       const changed = files.size - going.length;
       if (changed)
@@ -133,7 +134,7 @@ export function useCleanUp(show?: Show) {
             const ids = new Set(left.map((item) => item.id));
             void trashCopies(
               from.filter((set) => set.items.some(({ id }) => ids.has(id))),
-              pick,
+              (set) => pick(set).filter(({ id }) => ids.has(id)),
             );
           },
         );
