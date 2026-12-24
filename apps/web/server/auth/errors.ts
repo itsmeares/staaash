@@ -35,7 +35,14 @@ export type AuthErrorCode =
   | "ACCOUNT_DELETING"
   | "TURN_OFF_FIRST"
   | "DELETE_CONFIRM_MISMATCH"
-  | "DELETE_RUNNING";
+  | "DELETE_RUNNING"
+  | "CODE_REQUIRED"
+  | "CODE_WRONG"
+  | "TWO_STEP_SETUP_EXPIRED"
+  | "TWO_STEP_OFF"
+  | "TWO_STEP_REQUIRED"
+  | "TWO_STEP_NO_PASSWORD"
+  | "PASSWORD_NEEDED";
 
 const authErrorMessages: Record<AuthErrorCode, string> = {
   ACCESS_DENIED: "You do not have access to that surface.",
@@ -83,6 +90,15 @@ const authErrorMessages: Record<AuthErrorCode, string> = {
   TURN_OFF_FIRST: "Turn the account off before you delete it.",
   DELETE_CONFIRM_MISMATCH: "Type their email exactly as shown to delete.",
   DELETE_RUNNING: "The delete is still running.",
+  CODE_REQUIRED: "Enter the code from your authenticator app.",
+  CODE_WRONG: "That code is not right, or it was used already.",
+  TWO_STEP_SETUP_EXPIRED: "This setup is no longer good. Start again.",
+  TWO_STEP_OFF: "Two-step sign-in is off.",
+  TWO_STEP_REQUIRED:
+    "The owner of this drive wants everyone to use two-step sign-in.",
+  TWO_STEP_NO_PASSWORD:
+    "Two-step sign-in is for accounts that sign in with a password.",
+  PASSWORD_NEEDED: "Enter your password first.",
 };
 
 const authErrorStatuses: Record<AuthErrorCode, number> = {
@@ -123,6 +139,13 @@ const authErrorStatuses: Record<AuthErrorCode, number> = {
   TURN_OFF_FIRST: 409,
   DELETE_CONFIRM_MISMATCH: 400,
   DELETE_RUNNING: 409,
+  CODE_REQUIRED: 401,
+  CODE_WRONG: 401,
+  TWO_STEP_SETUP_EXPIRED: 400,
+  TWO_STEP_OFF: 409,
+  TWO_STEP_REQUIRED: 403,
+  TWO_STEP_NO_PASSWORD: 409,
+  PASSWORD_NEEDED: 403,
 };
 
 export class AuthError extends Error {

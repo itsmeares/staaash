@@ -317,6 +317,7 @@ interface Session {
   updatedAt: Filled<Time>;
   userAgent: string | null;
   userId: string;
+  viaOidc: Filled<boolean>;
 }
 
 interface ShareLink {
@@ -467,6 +468,7 @@ interface SystemSettings {
   mediaThumbnailsEnabled: Filled<boolean>;
   ocrLanguages: Filled<string[] | null>;
   ocrMode: string | null;
+  requireTwoStep: Filled<boolean>;
   resumableMaxReservedBytesInstance: Filled<BigInteger>;
   resumableMaxReservedBytesPerUser: Filled<BigInteger>;
   sessionMaxAgeDays: Filled<number>;
@@ -554,10 +556,13 @@ interface User {
   oidcSubject: string | null;
   passwordChangeRequiredAt: Time | null;
   passwordHash: string | null;
+  recoveryCodeHashes: Filled<string[]>;
   storageId: string;
   storageLimitBytes: BigInteger | null;
   temporaryPasswordIssuedAt: Time | null;
   temporaryPasswordIssuedByUserId: string | null;
+  twoStepLastSlot: number | null;
+  twoStepSecret: string | null;
   updatedAt: Filled<Time>;
 }
 

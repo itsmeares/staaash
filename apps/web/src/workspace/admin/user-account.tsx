@@ -410,18 +410,60 @@ function LockedPinRow({ userId }: { userId: string }) {
   );
 }
 
-/** Single sign-on, password reset and Locked PIN rows, with the result shown once. */
+/** The way back in for a member who lost the phone and the recovery codes. */
+function TwoStepOffRow({ userId }: { userId: string }) {
+  const refresh = useRefresh();
+  const turnOff = async () => {
+    const ok = await confirmAction({
+      title: "Turn off their two-step sign-in?",
+      description:
+        "Their password alone signs them in until they set it up again. Make sure it is really them who asked.",
+      confirmLabel: "Turn off",
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await sendAdmin(`/api/admin/users/${userId}/two-step/off`, "POST");
+      toastManager.add({ title: "Two-step sign-in is off", type: "success" });
+      void refresh();
+    } catch (caught) {
+      toastManager.add({
+        title: caught instanceof Error ? caught.message : "Request failed.",
+        type: "error",
+      });
+    }
+  };
+  return (
+    <SettingsRow
+      hint="For a lost phone and lost recovery codes"
+      label="Two-step sign-in"
+    >
+      <Button
+        aria-label="Turn off two-step sign-in"
+        size="sm"
+        variant="outline"
+        onClick={() => void turnOff()}
+      >
+        Turn off
+      </Button>
+    </SettingsRow>
+  );
+}
+
+/** Single sign-on, password reset, two-step and Locked PIN rows, with the result shown once. */
 export function SignInRows({
   userId,
   signInUrl,
   sso,
   oidcLinked,
+  canTurnOffTwoStep,
   canClearLockedPin,
 }: {
   userId: string;
   signInUrl: string;
   sso: Sso | null;
   oidcLinked: boolean;
+  canTurnOffTwoStep: boolean;
   canClearLockedPin: boolean;
 }) {
   const [result, setResult] = useState<SignInDetails | null>(null);
@@ -445,6 +487,7 @@ export function SignInRows({
           onReset={setResult}
         />
       ) : null}
+      {canTurnOffTwoStep ? <TwoStepOffRow userId={userId} /> : null}
       {canClearLockedPin ? <LockedPinRow userId={userId} /> : null}
       <SignInDetailsDialog result={result} onClose={() => setResult(null)} />
     </>

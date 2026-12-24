@@ -80,6 +80,10 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
   app.get("/api/views/admin/users", (c) =>
     c.json(adminUsers(c.var.state, c.var.site)),
   );
+  app.post("/api/admin/users/:id/two-step/off", (c) => {
+    c.var.state.twoStep.delete(c.req.param("id"));
+    return c.json({ ok: true as const });
+  });
   app.post("/api/admin/users/:id/locked-pin/clear", (c) => {
     const state = c.var.state;
     const locked = state.locked.get(c.req.param("id"));
@@ -113,6 +117,8 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
         oidcLinked: false,
         canClearLockedPin:
           user.id !== state.userId && Boolean(state.locked.get(user.id)?.pin),
+        canTurnOffTwoStep:
+          user.id !== state.userId && state.twoStep.has(user.id),
         note: accessNote(user),
       },
       removal: {
@@ -355,7 +361,13 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
     const { instanceName, ...settings } = parsed.data;
     Object.assign(c.var.state.settings, plain(settings));
     c.var.state.instanceName = instanceName;
-    return c.json({ success: true, values: toSettingsValues(parsed.data) });
+    return c.json({
+      success: true,
+      values: toSettingsValues({
+        ...parsed.data,
+        requireTwoStep: c.var.state.settings.requireTwoStep,
+      }),
+    });
   });
   app.post("/api/admin/users", async (c) => {
     if (requireUser(c.var.state).role !== "owner")

@@ -347,6 +347,13 @@ export const adminRoutes = admin
     );
     return c.json({ ok: true as const });
   })
+  .post("/users/:userId/two-step/off", async (c) => {
+    await authService.turnOffUserTwoStep(
+      c.var.session.user.id,
+      c.req.param("userId"),
+    );
+    return c.json({ ok: true as const });
+  })
   .patch("/users/:userId", json(UpdateUserBody), async (c) => {
     const user = await authService.updateUser(
       c.var.session.user.id,

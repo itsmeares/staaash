@@ -39,7 +39,29 @@ After five wrong tries, Staaash makes you wait before the next one: 1 minute, th
 
 - A browser that signed in with your password before has its own count. Someone guessing your password somewhere else does not make your own browsers wait.
 - Each share link has its own count.
+- Wrong codes for two-step sign-in have their own count too. <mark>Coming in v2.3.0</mark>
 - If you forgot your password, ask the owner to press you in **Admin → Users**, then **Reset password**. A new password ends the wait in every browser.
+
+## A two-step code is always wrong
+
+<mark>Coming in v2.3.0</mark> The codes depend on the time. When the clocks of the phone and the server are too far apart, no code fits. Turn on automatic time on both. Each code works once, so wait for the next one if you just used it. A recovery code works with any clock.
+
+## The owner lost the phone for two-step sign-in
+
+<mark>Coming in v2.3.0</mark> Sign in with a recovery code. If you do not have one, turn two-step sign-in off on the server, with your own email:
+
+```bash
+docker compose exec staaash node dist/server/two-step-off.mjs you@example.com
+```
+
+With the Windows server, in an administrator PowerShell and with the default folders:
+
+```powershell
+$staaash = 'C:\Program Files\Staaash Server'
+& "$staaash\node\node.exe" --env-file=C:\ProgramData\Staaash\staaash.env "$staaash\app\web\dist\server\two-step-off.mjs" you@example.com
+```
+
+Your password alone signs you in then.
 
 ## Share links have the wrong address
 

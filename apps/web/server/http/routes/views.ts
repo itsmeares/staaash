@@ -609,6 +609,14 @@ const userViews = user
           avatarUrl: session.user.avatarUrl,
           role: roleLabel(session.user.role),
           canChangePassword: session.user.hasPassword && passwordLogin(),
+          twoStep:
+            session.user.hasPassword && passwordLogin()
+              ? {
+                  on: session.user.twoStepOn,
+                  recoveryCodesLeft: session.user.recoveryCodesLeft,
+                  required: (await getSystemSettings()).requireTwoStep,
+                }
+              : null,
           sso: env.oidc
             ? {
                 name: env.oidc.providerName,
@@ -767,6 +775,8 @@ const adminViews = admin
           oidcLinked: user.oidcLinked,
           // Your own PIN resets on Forgot PIN, never here.
           canClearLockedPin: hasLockedPin && userId !== session.user.id,
+          // Your own turns off in Settings, which asks for the password.
+          canTurnOffTwoStep: user.twoStepOn && userId !== session.user.id,
           note: accountNote(user, Boolean(removal.stuck)),
         },
         sso: ssoView(),
@@ -833,6 +843,7 @@ const entryView = router().get("/api/views/entry", async (c) => {
       state: "signed-in" as const,
       instanceName: name,
       firstRun: kind,
+      twoStepDue: session.twoStepDue,
       startPage: session.user.preferences?.startPage ?? "files",
       displayName: session.user.displayName,
       previews: {

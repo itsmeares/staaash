@@ -122,6 +122,20 @@ describe("admin settings validation", () => {
     expect(mocks.save.mock.calls[0][0]).not.toHaveProperty("instanceName");
   });
 
+  it("leaves two-step sign-in for everyone alone when it was not touched", async () => {
+    mocks.findUnique.mockResolvedValue({ ...defaults, requireTwoStep: true });
+    const data = form();
+    data.delete("requireTwoStep");
+    const untouched = await saveSystemSettings(Object.fromEntries(data));
+    expect(mocks.save.mock.calls[0][0].requireTwoStep).toBeUndefined();
+    expect(untouched.values?.requireTwoStep).toBe("on");
+
+    data.set("requireTwoStep", "");
+    const off = await saveSystemSettings(Object.fromEntries(data));
+    expect(mocks.save.mock.calls[1][0].requireTwoStep).toBe(false);
+    expect(off.values?.requireTwoStep).toBe("");
+  });
+
   it("keeps the setup rules for the drive name", async () => {
     for (const [name, message] of [
       ["   ", "Give your drive a name."],

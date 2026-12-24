@@ -338,6 +338,30 @@ Locked is one PIN-gated folder per person.
 Why: a person can hide private files from someone at their open browser, while
 every storage rule above still holds inside Locked.
 
+## Two-step sign-in
+
+- The code comes after the right password, in the same request. No session
+  exists before both are right.
+- A code works once: the statement that accepts it also moves
+  `User.twoStepLastSlot` on, or takes the recovery code's hash out.
+- Wrong codes have their own counter, with the same waits as wrong passwords.
+  A right password never clears it, or someone who knows the password could
+  guess codes without end.
+- The secret is saved only after a code proves that the app has it. A setup is
+  signed together with the secret it replaces, so it works once and never
+  after a newer one or a turn-off. The secret is stored as it is, because the
+  key that would encrypt it is in the same database. Recovery codes are stored
+  as hashes.
+- When the owner asks everyone for it, `getRequestSession` refuses a browser session
+  of someone without it. Only the entry page and the setup routes accept such
+  a session. Sessions made by single sign-on, desktop devices and API keys are
+  left alone.
+- The way back in never depends on one thing: ten recovery codes, the owner
+  for a member, and a command on the server for the owner.
+
+Why: a stolen password alone must not open a drive, and a lost phone must not
+close one.
+
 ## Removing an account
 
 - `User.disabledAt` turns an account off. The same transaction revokes every

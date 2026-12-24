@@ -55,6 +55,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "hash-wasm": "^4.13.0",
     "hono": "^5.0.5",
+    "lean-qr": "2.7.4",
     "lucide-react": "^1.90.0",
     "openid-client": "^6.9.1",
     "react": "19.3.1",

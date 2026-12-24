@@ -5,6 +5,7 @@ import {
   HardDrive,
   KeyRound,
   LockKeyhole,
+  LogIn,
   Palette,
   PencilLine,
   RefreshCw,
@@ -23,6 +24,8 @@ import { DeviceList } from "@/components/device-list";
 import { KeyList } from "@/components/key-list";
 import type { KeyView } from "@/server/auth/keys";
 import { NewKeyButton } from "./new-key";
+import { SignInTile, SignInTiles } from "./sign-in-tiles";
+import { type TwoStep, TwoStepTile } from "./two-step-tile";
 import { formText, lockedQuery } from "../locked/locked-client";
 import { NewPinFields, PinField } from "../locked/pin-fields";
 import type { Device } from "@/lib/user-agent";
@@ -110,6 +113,8 @@ type Profile = {
   avatarUrl: string | null;
   role: string;
   canChangePassword: boolean;
+  /** Null for an account without a password. */
+  twoStep: TwoStep | null;
   sso: { name: string; linked: boolean; canDisconnect: boolean } | null;
 };
 
@@ -327,7 +332,7 @@ function PasswordEditor({ onDone }: { onDone: () => void }) {
   const refresh = useRefresh();
   return (
     <form
-      className={editPanel}
+      className={cn(editPanel, "border-t-0")}
       onSubmit={async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -392,24 +397,26 @@ function PasswordEditor({ onDone }: { onDone: () => void }) {
 }
 
 /** Connect goes through the provider and back; Disconnect only while a password is left. */
-function SsoRow({ sso }: { sso: NonNullable<Profile["sso"]> }) {
+function SsoTile({ sso }: { sso: NonNullable<Profile["sso"]> }) {
   const refresh = useRefresh();
   if (!sso.linked) {
     return (
-      <SettingsRow
-        hint="Sign in with it instead of a password"
-        label={sso.name}
+      <SignInTile
+        detail="Sign in with it instead of a password"
+        icon={LogIn}
+        isOn={false}
+        name={sso.name}
       >
         <form action={appPath("/api/auth/oidc/connect")} method="post">
           <Button size="sm" type="submit" variant="outline">
             Connect
           </Button>
         </form>
-      </SettingsRow>
+      </SignInTile>
     );
   }
   return (
-    <SettingsRow hint="Connected" label={sso.name}>
+    <SignInTile detail="Connected" icon={LogIn} isOn name={sso.name}>
       {sso.canDisconnect ? (
         <Button
           size="sm"
@@ -427,7 +434,7 @@ function SsoRow({ sso }: { sso: NonNullable<Profile["sso"]> }) {
           Disconnect
         </Button>
       ) : null}
-    </SettingsRow>
+    </SignInTile>
   );
 }
 
@@ -442,56 +449,65 @@ function ProfileSettings({ profile }: { profile: Profile }) {
 
   const search = useSettingsSearch("Profile", "Name Email Photo");
   return (
-    <SettingsCard>
-      <Collapsible
-        className={expandRow}
-        open={editing === "profile"}
-        onOpenChange={toggle("profile")}
-        {...search}
-      >
-        <div className="flex items-center gap-3 px-4 py-3">
-          <Avatar
-            avatarUrl={profile.avatarUrl}
-            initials={getInitials(profile.name, profile.email)}
-          />
-          <span className="grid min-w-0 flex-1">
-            <span className="truncate text-body font-medium">
-              {profile.name ?? profile.email}
-            </span>
-            <span className="truncate text-label text-muted-foreground">
-              {profile.email}
-            </span>
-          </span>
-          <CollapsibleTrigger render={<Button size="sm" variant="outline" />}>
-            <PencilLine aria-hidden />
-            Edit
-          </CollapsibleTrigger>
-        </div>
-        <CollapsiblePanel>
-          <ProfileEditor profile={profile} onDone={done} />
-        </CollapsiblePanel>
-      </Collapsible>
-      {profile.canChangePassword ? (
+    <>
+      <SettingsCard>
         <Collapsible
           className={expandRow}
-          open={editing === "password"}
-          onOpenChange={toggle("password")}
+          open={editing === "profile"}
+          onOpenChange={toggle("profile")}
+          {...search}
         >
-          <SettingsRow label="Password">
+          <div className="flex items-center gap-3 px-4 py-3">
+            <Avatar
+              avatarUrl={profile.avatarUrl}
+              initials={getInitials(profile.name, profile.email)}
+            />
+            <span className="grid min-w-0 flex-1">
+              <span className="truncate text-body font-medium">
+                {profile.name ?? profile.email}
+              </span>
+              <span className="truncate text-label text-muted-foreground">
+                {profile.email}
+              </span>
+            </span>
             <CollapsibleTrigger render={<Button size="sm" variant="outline" />}>
-              Change
+              <PencilLine aria-hidden />
+              Edit
             </CollapsibleTrigger>
-          </SettingsRow>
+          </div>
           <CollapsiblePanel>
-            <PasswordEditor onDone={done} />
+            <ProfileEditor profile={profile} onDone={done} />
           </CollapsiblePanel>
         </Collapsible>
-      ) : null}
-      {profile.sso ? <SsoRow sso={profile.sso} /> : null}
-      <SettingsRow label="Role">
-        <Badge variant="neutral">{profile.role}</Badge>
-      </SettingsRow>
-    </SettingsCard>
+        <SettingsRow label="Role">
+          <Badge variant="neutral">{profile.role}</Badge>
+        </SettingsRow>
+      </SettingsCard>
+      <Collapsible
+        className="grid gap-3"
+        open={editing === "password"}
+        onOpenChange={toggle("password")}
+      >
+        <SignInTiles>
+          {profile.canChangePassword ? (
+            <SignInTile detail="Set" icon={KeyRound} isOn name="Password">
+              <CollapsibleTrigger
+                render={<Button size="sm" variant="outline" />}
+              >
+                Change
+              </CollapsibleTrigger>
+            </SignInTile>
+          ) : null}
+          {profile.twoStep ? <TwoStepTile twoStep={profile.twoStep} /> : null}
+          {profile.sso ? <SsoTile sso={profile.sso} /> : null}
+        </SignInTiles>
+        <CollapsiblePanel>
+          <SettingsCard>
+            <PasswordEditor onDone={done} />
+          </SettingsCard>
+        </CollapsiblePanel>
+      </Collapsible>
+    </>
   );
 }
 

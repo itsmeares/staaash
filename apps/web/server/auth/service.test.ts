@@ -85,6 +85,8 @@ const makeUser = (overrides: Partial<FakeUser>): FakeUser => {
       overrides.passwordHash === undefined ? "hash" : overrides.passwordHash,
     oidcIssuer: overrides.oidcIssuer ?? null,
     oidcSubject: overrides.oidcSubject ?? null,
+    twoStepOn: overrides.twoStepOn ?? false,
+    recoveryCodesLeft: overrides.recoveryCodesLeft ?? 0,
     disabledAt: overrides.disabledAt ?? null,
     deletingAt: overrides.deletingAt ?? null,
     deleteStop: overrides.deleteStop ?? null,
@@ -244,6 +246,7 @@ const createRepo = (state: State): AuthRepository => ({
       ipAddress: params.metadata?.ipAddress ?? null,
       deviceName: params.metadata?.deviceName ?? null,
       deviceSessionId: params.metadata?.deviceSessionId ?? null,
+      viaOidc: params.metadata?.viaOidc ?? false,
       key: null,
       lastSeenAt: params.now,
       createdAt: params.now,
@@ -357,6 +360,38 @@ describe("auth service", () => {
     });
 
     expect(signIn.user.email).toBe("owner@example.com");
+  });
+
+  it("keeps the password alone out when two-step sign-in turns on meanwhile", async () => {
+    const state: State = { users: [], sessions: [] };
+    const repo = createRepo(state);
+    const service = createAuthService({
+      repo: {
+        ...repo,
+        async findUserByEmail(email) {
+          const before = await repo.findUserByEmail(email);
+          for (const user of state.users) user.twoStepOn = true;
+          return before && { ...before, twoStepOn: false };
+        },
+      },
+      now: () => now,
+      sessionMaxAgeDays: 30,
+    });
+    const account = {
+      email: "owner@example.com",
+      password: "long-owner-password",
+    };
+    await service.bootstrap({ instanceName: "Test Staaash", ...account });
+    const signedInBefore = state.sessions.length;
+
+    await expect(service.signIn(account)).rejects.toMatchObject({
+      code: "CODE_REQUIRED",
+    });
+    expect(
+      state.sessions
+        .slice(signedInBefore)
+        .every(({ revokedAt }) => revokedAt !== null),
+    ).toBe(true);
   });
 
   it("signs in when storage provisioning is unavailable", async () => {
@@ -484,6 +519,7 @@ describe("auth service", () => {
       ipAddress: "127.0.0.1",
       deviceName: null,
       deviceSessionId: null,
+      viaOidc: false,
       key: null,
       lastSeenAt: now,
       createdAt: now,
@@ -858,6 +894,7 @@ describe("auth service", () => {
       ipAddress: null,
       deviceName: null,
       deviceSessionId: null,
+      viaOidc: false,
       key: null,
       lastSeenAt: now,
       createdAt: now,
@@ -873,6 +910,7 @@ describe("auth service", () => {
       ipAddress: null,
       deviceName: null,
       deviceSessionId: null,
+      viaOidc: false,
       key: null,
       lastSeenAt: unchangedUpdatedAt,
       createdAt: unchangedUpdatedAt,
@@ -950,6 +988,7 @@ describe("auth service", () => {
           ipAddress: null,
           deviceName: null,
           deviceSessionId: null,
+          viaOidc: false,
           key: null,
           lastSeenAt: now,
           createdAt: now,
@@ -965,6 +1004,7 @@ describe("auth service", () => {
           ipAddress: null,
           deviceName: null,
           deviceSessionId: null,
+          viaOidc: false,
           key: null,
           lastSeenAt: now,
           createdAt: now,

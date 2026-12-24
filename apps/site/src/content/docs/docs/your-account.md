@@ -1,6 +1,6 @@
 ---
 title: Your Account
-description: Your profile, password, appearance, time zone, storage, signed-in devices and PIN.
+description: Your profile, password, two-step sign-in, appearance, time zone, storage, signed-in devices and PIN.
 ---
 
 Click your picture in the top right corner, then **Settings**. The same menu has **Keyboard shortcuts**, **Get the desktop app** and **Sign out**.
@@ -14,10 +14,30 @@ Changes in Appearance and Date and time wait for you to press **Save**. **Reset 
 
 - **Edit** changes your name and photo. **Upload photo** picks a picture, and **Remove photo** goes back to your initials.
 - **Change** next to **Password** sets a new password of at least 12 characters. All your other devices are signed out when you do, and your keys are deleted.
+- **Turn on** next to **Two-step sign-in** asks for a code from your phone after your password. See [Two-step sign-in](#two-step-sign-in). <mark>Coming in v2.3.0</mark>
 - If your drive uses [single sign-on](/docs/single-sign-on/), **Connect** next to the provider's name lets you sign in with it. **Disconnect** shows only while you also have a password.
 - **Role** shows whether you are the owner or a member.
 
 Your email address is your sign-in name. Only the owner can change it, in **Admin → Users**.
+
+## Two-step sign-in
+
+<mark>Coming in v2.3.0</mark> With two-step sign-in, your password alone does not open your drive. Staaash also asks for a code of 6 digits from an app on your phone. Any authenticator app works, such as Google Authenticator, Authy, 2FAS, or the one in your password manager.
+
+1. Open **Settings**, and press **Turn on** next to **Two-step sign-in**.
+2. Scan the QR code with the app. On your phone, press **Open in an app on this phone**. If neither works, press **Can't scan it?** and copy the key into the app.
+3. Type the code that the app shows. The last digit turns it on.
+4. Save the ten recovery codes, for example in your password manager or on paper. Staaash shows them once.
+
+A recovery code signs you in without your phone. On the sign-in page, press **Use a recovery code**. Each one works once, and Settings shows how many are left.
+
+Under **Manage**:
+
+- **New recovery codes** makes ten new ones. The old ones stop working.
+- **Use another app** shows a new QR code, for a new phone. The old app works until you type the first code from the new one.
+- **Turn off** goes back to the password alone. It is not there when the owner asks everyone to use two-step sign-in.
+
+Browsers and desktop apps that are signed in already stay signed in. API keys and single sign-on never ask for a code. If you lost your phone and your recovery codes, ask the owner to [turn it off for you](/docs/user-management/#two-step-sign-in).
 
 ## Appearance
 

@@ -10,10 +10,11 @@ const hasCompletedOnboarding = (
 ): session is OnboardedSession =>
   Boolean(
     session?.user.preferences?.onboardingCompletedAt &&
-    !session.user.passwordChangeRequiredAt,
+    !session.user.passwordChangeRequiredAt &&
+    !session.twoStepDue,
   );
 
-/** The session for API calls: signed in, onboarded, and not owing a new password. */
+/** The session for API calls: signed in, onboarded, and with nothing left to set up. */
 export const getRequestSession = async (token: string | null) => {
   const session = await authService.getSession(token);
 

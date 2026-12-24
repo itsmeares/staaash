@@ -1,6 +1,6 @@
 ---
 title: User Management
-description: Invite people, set storage limits, give admin access, reset passwords, and turn off or delete accounts.
+description: Invite people, set storage limits, give admin access, reset passwords, ask for two-step sign-in, and turn off or delete accounts.
 ---
 
 You decide who can use your drive. This page is for the owner.
@@ -53,6 +53,16 @@ A limit stops a person from storing more than it. The list shows each person's u
 3. Send it to them.
 
 Resetting signs them out everywhere and deletes their keys. You can also sign out a single device, or delete a single key, from the same screen.
+
+## Two-step sign-in
+
+<mark>Coming in v2.3.0</mark> Everyone can turn on [two-step sign-in](/docs/your-account/#two-step-sign-in) for themselves.
+
+To ask it from everyone, open admin **Settings**, then **Sessions**, and turn on **Two-step sign-in for everyone**. People who do not have it yet, you too, set it up before they can open the drive again. People who sign in with [single sign-on](/docs/single-sign-on/) are not asked, because their provider does that part. Desktop apps and keys that are connected already keep working.
+
+Someone lost their phone and their recovery codes? Press the person, then **Turn off** next to **Two-step sign-in**. Their password signs them in again, so first make sure that it is really them who asks. When it is on for everyone, they set it up again at the next sign-in.
+
+If you are the one who is locked out, see [Troubleshooting](/docs/troubleshooting/#the-owner-lost-the-phone-for-two-step-sign-in).
 
 ## Clear a Locked PIN
 

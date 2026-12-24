@@ -63,27 +63,32 @@ export const clearTries = async (key: string) => {
 };
 
 /**
- * The count a password check for this account uses. A browser that signed in
- * here with the password before has its own; everyone else shares one.
+ * The count a password or code check for this account uses. A browser that
+ * signed in here before has its own; everyone else shares one.
  */
 export const signInTryKey = (
   userId: string,
   knownBrowser?: KnownBrowser | null,
+  step: "sign-in" | "code" = "sign-in",
 ) =>
   knownBrowser?.userId === userId
-    ? `sign-in:${userId}:${knownBrowser.browserId}`
-    : `sign-in:${userId}`;
+    ? `${step}:${userId}:${knownBrowser.browserId}`
+    : `${step}:${userId}`;
 
 /** A new password from the owner: every browser may try again at once. */
 export const clearSignInTries = async (userId: string) => {
-  const key = signInTryKey(userId);
   await getDb()
     .deleteFrom("PasswordTry")
     .where((eb) =>
-      eb.or([
-        eb("key", "=", key),
-        eb(eb.fn("starts_with", ["key", eb.val(`${key}:`)]), "=", true),
-      ]),
+      eb.or(
+        (["sign-in", "code"] as const).flatMap((step) => {
+          const key = signInTryKey(userId, null, step);
+          return [
+            eb("key", "=", key),
+            eb(eb.fn("starts_with", ["key", eb.val(`${key}:`)]), "=", true),
+          ];
+        }),
+      ),
     )
     .execute();
 };
