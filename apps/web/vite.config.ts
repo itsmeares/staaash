@@ -24,17 +24,15 @@ function setDevelopmentDefaults() {
     "postgresql://staaash:staaash@localhost:5432/staaash";
 }
 
-export default defineConfig(async ({ command, mode }) => {
+export default defineConfig(async ({ mode }) => {
   const ui = mode === "ui";
   if (!ui) setDevelopmentDefaults();
-  if (ui && command !== "serve")
-    throw new Error(
-      "UI preview mode is development-only. Use the normal build for releases.",
-    );
   return {
     cacheDir: ui ? UI_CACHE_DIR : undefined,
     plugins: [
-      ...(ui ? [(await import("./dev/ui/plugin")).uiPreview()] : []),
+      ...(ui
+        ? [(await import("./dev/ui/plugin")).uiPreview(UI_CACHE_DIR)]
+        : []),
       demoBuild(),
       tanstackRouter({
         target: "react",

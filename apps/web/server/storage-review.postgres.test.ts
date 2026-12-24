@@ -41,7 +41,6 @@ import {
   beforeEach,
   describe,
   expect,
-  inject,
   it,
 } from "vite-plus/test";
 
@@ -53,7 +52,7 @@ import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
 import { countRows } from "./count-rows.test-helper";
 
 const db = getDb();
-const storageRoot = () => inject("postgresStorageRoot");
+const storageRoot = () => process.env.UPLOAD_LOCATION!;
 const storagePaths = () => ({
   filesRoot: storageRoot(),
   tmpRoot: path.join(storageRoot(), "tmp"),
@@ -70,8 +69,8 @@ const COPY_STAMP = String.raw`\(recovered, \d{4}-\d{2}-\d{2} \d{2}-\d{2}\)`;
 
 const assertTestIsolation = () =>
   assertIsolatedPostgresTestTarget({
-    databaseUrl: inject("postgresDatabaseUrl"),
-    databaseName: inject("postgresDatabaseName"),
+    databaseUrl: process.env.DATABASE_URL!,
+    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
   });
 
 const expectMissing = (key: string) =>

@@ -15,13 +15,16 @@ COPY packages/ui/package.json ./packages/ui/
 RUN corepack install && pnpm install --frozen-lockfile
 
 # ── Build ─────────────────────────────────────────────────────────────────────
-FROM base AS build
-WORKDIR /app
-COPY --from=install /app /app
+FROM install AS build
 COPY . .
-RUN pnpm build && \
-    pnpm --filter web deploy --prod --legacy /deploy/web && \
-    pnpm --filter worker deploy --prod --legacy /deploy/worker && \
+RUN pnpm build
+
+# Two stages, so Docker packs both apps at the same time.
+FROM build AS deploy-web
+RUN pnpm --filter web deploy --prod --legacy /deploy/web
+
+FROM build AS deploy-worker
+RUN pnpm --filter worker deploy --prod --legacy /deploy/worker && \
     cp -r apps/worker/dist /deploy/worker/dist
 
 # ── Office editor ─────────────────────────────────────────────────────────────
@@ -57,7 +60,7 @@ ENV NODE_ENV=production
 ENV NODE_OPTIONS=--max-semi-space-size=2
 
 # Web server and the built app it serves (self-contained via pnpm deploy)
-COPY --from=build /deploy/web ./
+COPY --from=deploy-web /deploy/web ./
 COPY --link --from=office-editor /office-editor/ ./dist/office-editor/
 
 # The v2.0.0 compose file updates the database with `prisma migrate deploy`.
@@ -65,7 +68,7 @@ COPY --link --from=office-editor /office-editor/ ./dist/office-editor/
 COPY --chmod=755 scripts/prisma-command.sh /usr/local/bin/prisma
 
 # Worker (self-contained via pnpm deploy)
-COPY --from=build /deploy/worker /worker
+COPY --from=deploy-worker /deploy/worker /worker
 
 EXPOSE 2113
 # exec hands the server Docker's stop signal; sh would swallow it.

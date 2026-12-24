@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
-import { expect, inject, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { getDb } from "@staaash/db/client";
 
 const migrationPath = new URL(
@@ -59,7 +59,7 @@ it("gives generic uploads their type from the name and keeps folder dates", asyn
     .execute();
 
   const client = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   await client.connect();
   try {

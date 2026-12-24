@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
-import { expect, inject, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
 import { rebuildFolderSizeTotals } from "@staaash/db/reconciliation";
 import { getFolderSizeBytes } from "./folder-size";
@@ -207,7 +207,7 @@ it("commits simultaneous mixed file and folder writes in either order", async ()
   const first = await tree();
   const second = await tree();
   const clients = [0, 1].map(
-    () => new Client({ connectionString: inject("postgresDatabaseUrl") }),
+    () => new Client({ connectionString: process.env.DATABASE_URL! }),
   );
   await Promise.all(clients.map((client) => client.connect()));
   try {
@@ -267,10 +267,10 @@ it("rebuilds totals while a favorite transaction also changes a file", async () 
   const { db, user, root, file } = await tree();
   const favoriteId = randomUUID();
   const writer = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   const rebuilder = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   await Promise.all([writer.connect(), rebuilder.connect()]);
   try {
@@ -339,7 +339,7 @@ it("rebuilds totals while a favorite transaction also changes a file", async () 
 
 it("backfills old nested metadata without changing revisions or timestamps", async () => {
   const client = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   const schema = `size_migration_${randomUUID().replaceAll("-", "")}`;
   await client.connect();
@@ -566,7 +566,7 @@ it("changes folders without reading unrelated files at the root or in another br
     )
     .execute();
   const client = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   await client.connect();
   try {

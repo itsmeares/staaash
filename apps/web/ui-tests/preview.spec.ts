@@ -67,6 +67,24 @@ for (const route of routes)
     ).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+test("gives a new browser one drive for all its first requests", async ({
+  page,
+}) => {
+  const drives = new Set<string>();
+  page.on("response", async (response) => {
+    const cookie = await response.headerValue("set-cookie");
+    if (cookie?.startsWith("staaash_ui_session="))
+      drives.add(cookie.split(";")[0]!);
+  });
+  await page.goto("/__ui");
+  await Promise.all(
+    ["/__ui/state", "/api/views/files", "/api/views/shell"].map((path) =>
+      page.request.get(path),
+    ),
+  );
+  const [cookie] = await page.context().cookies();
+  expect([...drives]).toEqual([`${cookie!.name}=${cookie!.value}`]);
+});
 test("creates a folder through the real controls and keeps it after refresh", async ({
   page,
 }) => {

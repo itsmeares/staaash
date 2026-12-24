@@ -3,7 +3,6 @@ import {
   beforeEach,
   describe,
   expect,
-  inject,
   it,
   vi,
 } from "vite-plus/test";
@@ -12,8 +11,8 @@ import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
 
 const resetPostgresState = async () => {
   assertIsolatedPostgresTestTarget({
-    databaseUrl: inject("postgresDatabaseUrl"),
-    databaseName: inject("postgresDatabaseName"),
+    databaseUrl: process.env.DATABASE_URL!,
+    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
   });
 
   const { getDb } = await import("@staaash/db/client");

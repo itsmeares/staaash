@@ -53,13 +53,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.upgrade && '["browser", "integration", "upgrade"]' || '["browser", "integration"]') }}
+        suite: ${{ fromJSON(inputs.upgrade && '["browser-1", "browser-2", "startup", "integration", "upgrade"]' || '["browser-1", "browser-2", "startup", "integration"]') }}
     runs-on: ${{ inputs.runner }}
     env:
       STAAASH_TEST_IMAGE: staaash-test:${{ github.sha }}
-      STAAASH_TEST_MODE: ${{ matrix.suite == 'browser' && 'browser' || 'system' }}
+      STAAASH_TEST_MODE: ${{ startsWith(matrix.suite, 'browser') && 'browser' || 'system' }}
       STAAASH_TEST_UPGRADE: ${{ matrix.suite == 'upgrade' }}
       STAAASH_TEST_RECOVERY: ${{ inputs.recovery }}
+      SHARD: ${{ matrix.suite == 'browser-1' && '--shard=1/2' || matrix.suite == 'browser-2' && '--shard=2/2' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
@@ -73,7 +74,7 @@ jobs:
       - name: Load test image
         run: zstd -dc /tmp/staaash-test-image.tar.zst | docker load
       - name: Install browser
-        if: matrix.suite == 'browser'
+        if: startsWith(matrix.suite, 'browser')
         run: vp exec --filter web playwright install --with-deps --only-shell chromium
       - name: Resolve immutable stable release
         if: matrix.suite == 'upgrade'
@@ -81,10 +82,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/resolve-stable.mjs
       - name: Check production startup order
-        if: matrix.suite == 'integration'
+        if: matrix.suite == 'startup'
         run: node --test scripts/ci/production-startup.test.mjs
       - name: Run native suite
-        run: node scripts/ci/stack.mjs
+        if: matrix.suite != 'startup'
+        run: node scripts/ci/stack.mjs $SHARD
       - name: Save test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

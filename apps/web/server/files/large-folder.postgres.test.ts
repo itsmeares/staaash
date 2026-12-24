@@ -19,7 +19,7 @@ import {
   StorageMutationConflictError,
   type StorageMetadataOperation,
 } from "@staaash/db/storage-mutations";
-import { beforeAll, expect, inject, it, vi } from "vite-plus/test";
+import { beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { assertStorageEntityReadable } from "../storage-read-guard";
@@ -1110,7 +1110,7 @@ it("keeps a partial restore asynchronous when the accepted request is retried", 
 
 const runSql = async (sql: string) => {
   const client = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   await client.connect();
   try {
@@ -1125,7 +1125,7 @@ it("finishes a large change while another connection holds its row for a moment"
   const { mutation, files, targetKey } = await prepareLargeRename(id, root.id);
   // A commit on a slow disk keeps the change's row locked for seconds.
   const holder = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
   await holder.connect();
   let released: Promise<unknown> | undefined;

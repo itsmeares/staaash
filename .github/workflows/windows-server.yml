@@ -65,9 +65,13 @@ jobs:
           retention-days: 7
 
   install:
-    name: Install, update, and uninstall on Windows
+    name: ${{ matrix.part }} on Windows
     needs: installer
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [Install and uninstall, Update and restore]
     runs-on: windows-2025
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -76,11 +80,13 @@ jobs:
         with:
           name: windows-server-installer
           path: installer
-      - name: Install, reinstall over it, uninstall, update v2.2.2, back up, and restore
+      # Install, reinstall over it, uninstall; or update v2.2.2, back up, restore.
+      - name: ${{ matrix.part }}
         if: steps.download.outcome == 'success'
         shell: pwsh
         env:
           LOGS_UPDATE: ${{ needs.installer.outputs.logs_update }}
+          PART: ${{ matrix.part }}
         run: |
           $ErrorActionPreference = "Stop"
           $installer = (Get-ChildItem installer\Staaash-Server-*.exe).FullName
@@ -107,13 +113,16 @@ jobs:
             while ((Get-Service StaaashWeb -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
             if (Get-Service StaaashWeb, StaaashWorker, StaaashPostgres -ErrorAction SilentlyContinue) { throw "Services remain after uninstall." }
           }
-          Install-Staaash $installer $data
-          New-Item -ItemType File "$data\files\keep.txt" | Out-Null
-          # The same installer again takes the update path.
-          Install-Staaash $installer $data
-          Uninstall-Staaash
-          if (-not (Test-Path "$data\files\keep.txt")) { throw "Uninstall removed the data folder." }
-          if (-not (Test-Path "$data\postgres\PG_VERSION")) { throw "Uninstall removed the database." }
+          if ($env:PART -eq "Install and uninstall") {
+            Install-Staaash $installer $data
+            New-Item -ItemType File "$data\files\keep.txt" | Out-Null
+            # The same installer again takes the update path.
+            Install-Staaash $installer $data
+            Uninstall-Staaash
+            if (-not (Test-Path "$data\files\keep.txt")) { throw "Uninstall removed the data folder." }
+            if (-not (Test-Path "$data\postgres\PG_VERSION")) { throw "Uninstall removed the database." }
+            exit 0
+          }
 
           # A used v2.2.2 has the old database layout. Its PostgreSQL takes the
           # computer's time zone, so a zone far from UTC shows a shifted time.
@@ -209,7 +218,7 @@ jobs:
         if: failure() && steps.download.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-server-logs
+          name: windows-server-logs-${{ matrix.part }}
           path: C:\staaash-ci*\logs
           retention-days: 7
 

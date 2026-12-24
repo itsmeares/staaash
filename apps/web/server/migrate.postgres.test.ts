@@ -4,11 +4,11 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { resolveFailedMigration, runMigrations } from "@staaash/db/migrate";
 import { Client } from "pg";
-import { afterEach, beforeEach, expect, inject, it } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it } from "vite-plus/test";
 
 // Each test updates a database of its own, the way a starting server does.
 
-const controlUrl = new URL(inject("postgresDatabaseUrl"));
+const controlUrl = new URL(process.env.DATABASE_URL!);
 let databaseUrl: string;
 let database: string;
 

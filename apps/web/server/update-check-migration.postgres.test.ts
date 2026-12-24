@@ -1,14 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { Client } from "pg";
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  inject,
-  it,
-} from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 const migrationPath = new URL(
   "../../../packages/db/prisma/migrations/20260831000000_add_instance_checked_version/migration.sql",
@@ -17,7 +10,7 @@ const migrationPath = new URL(
 
 describe("checkedVersion migration", () => {
   const client = new Client({
-    connectionString: inject("postgresDatabaseUrl"),
+    connectionString: process.env.DATABASE_URL!,
   });
 
   beforeAll(() => client.connect());

@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { WebSocket } from "ws";
 import type { InferResponseType } from "hono/client";
 import type { api } from "../../lib/api";
 import { createNodePreviewApp } from "./node";
@@ -957,6 +960,78 @@ describe("database-free sample drive", () => {
         (f) => f.id === "owner-coast",
       )?.name,
     ).toBe("Coast.jpg");
+  });
+  it("tells only the drive that changed", async () => {
+    const preview = createNodePreviewApp();
+    const a = browser(preview),
+      b = browser(preview);
+    const cursor = async (client: typeof a) =>
+      (await client.read<{ cursor: string }>("/api/sync/changes")).cursor;
+    expect([await cursor(a), await cursor(b)]).toEqual(["0", "0"]);
+    await a.post("/api/files/files/owner-coast/rename", { name: "New.jpg" });
+    expect([await cursor(a), await cursor(b)]).toEqual(["1", "0"]);
+  });
+  it("keeps a drive in use while many others open", async () => {
+    const preview = createNodePreviewApp();
+    const client = browser(preview);
+    await client.post("/api/files/files/owner-coast/rename", {
+      name: "Still here.jpg",
+    });
+    for (let i = 0; i < 20; i++) {
+      await browser(preview).read("/api/views/files");
+      expect(
+        (await client.read<Files>("/api/views/files")).listing.files.find(
+          (f) => f.id === "owner-coast",
+        )?.name,
+      ).toBe("Still here.jpg");
+    }
+  });
+  it("connects an open page to its new drive after the old one was dropped", async () => {
+    const preview = createNodePreviewApp();
+    await once(preview.server.listen(0, "127.0.0.1"), "listening");
+    const { port } = preview.server.address() as AddressInfo;
+    const first = await fetch(`http://127.0.0.1:${port}/api/views/files`);
+    const headers = { cookie: first.headers.get("set-cookie")!.split(";")[0]! };
+    const connect = () =>
+      new WebSocket(`ws://127.0.0.1:${port}/api/live`, { headers });
+    // The server also sends other messages, such as the update notice.
+    const told = (socket: WebSocket, position: string) =>
+      new Promise<void>((resolve) =>
+        socket.on("message", (message) => {
+          const { type, data } = JSON.parse(String(message));
+          if (type === "changes" && data === position) resolve();
+        }),
+      );
+    const page = connect();
+    let again: WebSocket | undefined;
+    try {
+      await told(page, "0");
+      for (let i = 0; i < 16; i++)
+        await browser(preview).read("/api/views/files");
+      await once(page, "close");
+
+      again = connect();
+      await told(again, "0");
+      const change = told(again, "1");
+      const renamed = await fetch(
+        `http://127.0.0.1:${port}/api/files/files/owner-coast/rename`,
+        {
+          method: "POST",
+          headers: {
+            ...headers,
+            "content-type": "application/json",
+            origin: `http://127.0.0.1:${port}`,
+          },
+          body: JSON.stringify({ name: "New.jpg" }),
+        },
+      );
+      expect(renamed.status).toBe(200);
+      await change;
+    } finally {
+      page.terminate();
+      again?.terminate();
+      preview.server.close();
+    }
   });
   it("creates and moves folders and rejects cycles and duplicate names", async () => {
     const client = browser();

@@ -22,9 +22,16 @@ const parsePostgresUrl = (value: string) => {
 };
 
 const generatedDatabaseName = () =>
-  `${POSTGRES_TEST_DATABASE_PREFIX}${randomUUID().replaceAll("-", "")}`;
+  workerDatabaseName(
+    `${POSTGRES_TEST_DATABASE_PREFIX}${randomUUID().replaceAll("-", "")}`,
+    0,
+  );
 
-const databaseIdentifier = (databaseName: string) => {
+/** The database of one test worker, next to the prepared one it copies. */
+export const workerDatabaseName = (databaseName: string, worker: number) =>
+  `${databaseName.slice(0, -4)}${worker.toString(16).padStart(4, "0")}`;
+
+export const databaseIdentifier = (databaseName: string) => {
   if (
     !new RegExp(`^${POSTGRES_TEST_DATABASE_PREFIX}[a-f0-9]{32}$`).test(
       databaseName,
@@ -49,7 +56,7 @@ export const assertIsolatedPostgresTestTarget = ({
   }
 };
 
-const buildUrls = (baseUrl: string, databaseName: string) => {
+export const buildUrls = (baseUrl: string, databaseName: string) => {
   const controlUrl = parsePostgresUrl(baseUrl);
   controlUrl.searchParams.delete("schema");
   const isolatedUrl = new URL(controlUrl);
@@ -64,22 +71,22 @@ const buildUrls = (baseUrl: string, databaseName: string) => {
   };
 };
 
-const dropGeneratedDatabase = async ({
-  controlUrl,
-  isolatedUrl,
-  databaseName,
-}: {
-  controlUrl: string;
-  isolatedUrl: string;
-  databaseName: string;
-}) => {
-  assertIsolatedPostgresTestTarget({ databaseUrl: isolatedUrl, databaseName });
+/** Drops the prepared database and the copies the workers made of it. */
+const dropGeneratedDatabases = async (
+  controlUrl: string,
+  databaseName: string,
+) => {
   const client = new Client({ connectionString: controlUrl });
   await client.connect();
   try {
-    await client.query(
-      `DROP DATABASE ${databaseIdentifier(databaseName)} WITH (FORCE)`,
+    const { rows } = await client.query<{ datname: string }>(
+      "SELECT datname FROM pg_database WHERE starts_with(datname, $1)",
+      [workerDatabaseName(databaseName, 0).slice(0, -4)],
     );
+    for (const { datname } of rows)
+      await client.query(
+        `DROP DATABASE ${databaseIdentifier(datname)} WITH (FORCE)`,
+      );
   } finally {
     await client.end();
   }
@@ -131,24 +138,22 @@ export default async function setup(project: GlobalSetupProject) {
   } catch (error) {
     await client.end().catch(() => undefined);
     if (databaseCreated) {
-      await dropGeneratedDatabase({
-        controlUrl,
-        isolatedUrl,
-        databaseName,
-      }).catch(() => undefined);
+      await dropGeneratedDatabases(controlUrl, databaseName).catch(
+        () => undefined,
+      );
     }
     await removeGeneratedStorage(storageRoot).catch(() => undefined);
     throw error;
   }
 
-  project.provide("postgresDatabaseUrl", isolatedUrl);
+  project.provide("postgresControlUrl", controlUrl);
   project.provide("postgresDatabaseName", databaseName);
   project.provide("postgresStorageRoot", storageRoot);
 
   return async () => {
     let cleanupError: unknown;
     try {
-      await dropGeneratedDatabase({ controlUrl, isolatedUrl, databaseName });
+      await dropGeneratedDatabases(controlUrl, databaseName);
     } catch (error) {
       cleanupError = error;
     }

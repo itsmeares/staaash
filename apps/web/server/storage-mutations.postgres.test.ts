@@ -59,7 +59,6 @@ import {
   beforeEach,
   describe,
   expect,
-  inject,
   it,
 } from "vite-plus/test";
 
@@ -69,7 +68,7 @@ import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
 import { countRows } from "./count-rows.test-helper";
 
 const db = getDb();
-const storageRoot = () => inject("postgresStorageRoot");
+const storageRoot = () => process.env.UPLOAD_LOCATION!;
 const storagePaths = () => ({
   filesRoot: storageRoot(),
   tmpRoot: path.join(storageRoot(), "tmp"),
@@ -80,8 +79,8 @@ const storagePaths = () => ({
 
 const assertTestIsolation = () =>
   assertIsolatedPostgresTestTarget({
-    databaseUrl: inject("postgresDatabaseUrl"),
-    databaseName: inject("postgresDatabaseName"),
+    databaseUrl: process.env.DATABASE_URL!,
+    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
   });
 
 const createUser = async () => {
@@ -1509,7 +1508,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
   it("wakes the worker once a handed-off move is committed", async () => {
     const user = await createUser();
     const listener = new Client({
-      connectionString: inject("postgresDatabaseUrl"),
+      connectionString: process.env.DATABASE_URL!,
     });
     await listener.connect();
     try {
