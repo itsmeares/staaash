@@ -11,15 +11,15 @@ import { handlesRequest } from "./requests";
 
 async function answerRequests(
   server: ViteDevServer | PreviewServer,
-  load: ViteDevServer["ssrLoadModule"],
+  loader: ViteDevServer,
 ) {
-  const { createNodePreviewApp } = (await load(
+  const { createNodePreviewApp } = (await loader.ssrLoadModule(
     "/dev/ui/node.ts",
   )) as typeof import("./node");
   const preview = createNodePreviewApp();
   // The real editor files when `pnpm office:prepare` built them. Outside
   // the sample drive: the locked editor frame sends no cookie.
-  const { mountOfficeEditor } = (await load(
+  const { mountOfficeEditor } = (await loader.ssrLoadModule(
     "/server/office-editor.ts",
   )) as typeof import("../../server/office-editor");
   const editor = new Hono();
@@ -44,12 +44,22 @@ async function answerRequests(
   });
 }
 
-export function uiPreview(): Plugin {
+export function uiPreview(cacheDir: string): Plugin {
   return {
     name: "staaash-ui-preview",
-    apply: "serve",
-    configureServer: (server) =>
-      answerRequests(server, (url) => server.ssrLoadModule(url)),
+    config(_, { command }) {
+      if (command === "build" && !process.env.STAAASH_UI_TEST_PORT)
+        throw new Error(
+          "UI preview mode is for development and its tests. Use the normal build for releases.",
+        );
+      return {
+        build: {
+          outDir: path.join(cacheDir, "dist"),
+          rolldownOptions: { input: ["index.html", "dev/ui/index.html"] },
+        },
+      };
+    },
+    configureServer: (server) => answerRequests(server, server),
     // The browser tests open a built app. Its server cannot load TypeScript,
     // so one without a page or a port does that for the sample API.
     async configurePreviewServer(server) {
@@ -61,7 +71,7 @@ export function uiPreview(): Plugin {
         server: { middlewareMode: true, ws: false, watch: null },
         optimizeDeps: { noDiscovery: true },
       });
-      await answerRequests(server, (url) => loader.ssrLoadModule(url));
+      await answerRequests(server, loader);
     },
   };
 }

@@ -24,17 +24,15 @@ function setDevelopmentDefaults() {
     "postgresql://staaash:staaash@localhost:5432/staaash";
 }
 
-export default defineConfig(async ({ command, mode }) => {
+export default defineConfig(async ({ mode }) => {
   const ui = mode === "ui";
   if (!ui) setDevelopmentDefaults();
-  if (ui && command !== "serve" && !process.env.STAAASH_UI_TEST_PORT)
-    throw new Error(
-      "UI preview mode is for development and its tests. Use the normal build for releases.",
-    );
   return {
     cacheDir: ui ? UI_CACHE_DIR : undefined,
     plugins: [
-      ...(ui ? [(await import("./dev/ui/plugin")).uiPreview()] : []),
+      ...(ui
+        ? [(await import("./dev/ui/plugin")).uiPreview(UI_CACHE_DIR)]
+        : []),
       demoBuild(),
       tanstackRouter({
         target: "react",
@@ -62,12 +60,7 @@ export default defineConfig(async ({ command, mode }) => {
       },
       ...(ui && { port: 3002, proxy: undefined }),
     },
-    build: ui
-      ? {
-          outDir: path.join(UI_CACHE_DIR, "dist"),
-          rolldownOptions: { input: ["index.html", "dev/ui/index.html"] },
-        }
-      : { outDir: "dist/client" },
+    build: { outDir: "dist/client" },
     // The server bundles everything but pg, which loads at runtime with require.
     pack: {
       entry: [
