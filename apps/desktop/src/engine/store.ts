@@ -1,5 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
+import type { LocalEntry } from "./local";
+
 /** A server item as the change feed last described it. */
 export type RemoteItem = {
   id: string;
@@ -396,6 +398,13 @@ export class Store {
         SELECT pairId, rel, type, size, mtimeMs, ino FROM base WHERE remoteId = ?`,
     );
     for (const id of remoteIds) statement.run(id);
+  }
+
+  /** The same for an item without a record yet, as it is on this computer. */
+  putLockedAway(pairId: string, entry: LocalEntry) {
+    this.db
+      .prepare("INSERT OR REPLACE INTO locked_away VALUES (?, ?, ?, ?, ?, ?)")
+      .run(pairId, entry.rel, entry.type, entry.size, entry.mtimeMs, entry.ino);
   }
 
   lockedAway(pairId: string) {

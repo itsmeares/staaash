@@ -709,6 +709,25 @@ export class SyncEngine {
         if (!(error instanceof ApiError) || error.status !== 404) throw error;
       }
     };
+    // After a restore, or before a first sync has finished, files here have no
+    // record yet. Without one, a file that goes into Locked looks new and
+    // would go up as an ordinary file.
+    const keepUnrecordedAway = async (itemId: string) => {
+      for (const pair of config.pairs) {
+        const recorded = new Set(this.store.baseRemoteIds(pair.id));
+        for (const id of this.tree.subtree(itemId)) {
+          const item = this.tree.items.get(id);
+          const rel = relUnder(this.tree, pair.remoteFolderId, id);
+          if (!item || !rel || recorded.has(id)) continue;
+          const here = await statLocal(pair.localPath, rel).catch(() => null);
+          if (
+            here?.type === item.type &&
+            (item.type === "folder" || here.size === item.size)
+          )
+            this.store.putLockedAway(pair.id, here);
+        }
+      }
+    };
     // Only opened files sync in the open files folder, each by its server id.
     const leftOpen = ({ id, opened, remoteFolderId }: SyncPair) =>
       (opened ? this.store.openedFiles() : []).flatMap(({ fileId }) => {
@@ -765,6 +784,11 @@ export class SyncEngine {
         // next pass tries again.
         if (this.store.getMeta("cursor") === null) return;
         continue;
+      }
+      // Before the changes are applied: the tree still says where each item is.
+      for (const change of page.changes as StorageChange[]) {
+        if (change.kind === "deleted" && change.reason === "locked")
+          await keepUnrecordedAway(change.itemId);
       }
       const reveal: string[] = [];
       // Reconnects with backoff until stopped or signed out.

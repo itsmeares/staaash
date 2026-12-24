@@ -57,6 +57,8 @@ let cancelled: string[];
 let onCancel: (() => void) | null;
 let onServer: Set<string>;
 let inLocked: Set<string>;
+/** What the server has in folder "a". */
+let inFolderA: object[];
 let askedLocked: string[][];
 let trashed: string[];
 
@@ -350,6 +352,7 @@ beforeEach(async () => {
   onCancel = null;
   onServer = new Set(["root-a", "root-b"]);
   inLocked = new Set();
+  inFolderA = [];
   askedLocked = [];
   trashed = [];
   server = createServer((request, response) => {
@@ -380,7 +383,7 @@ beforeEach(async () => {
       if (!onServer.has(searchParams.get("folderId") ?? ""))
         return json(404, {})(response);
       const items =
-        searchParams.get("folderId") === "root-b" ? [docsFolder] : [];
+        searchParams.get("folderId") === "root-b" ? [docsFolder] : inFolderA;
       return json(200, { items, changeCursor: "1", next: null })(response);
     }
     return json(404, {})(response);
@@ -897,6 +900,63 @@ describe("a drive that went back to a backup", () => {
     expect(trashed).toEqual([]);
     expect(engine.status()).toMatchObject({ state: "idle", issues: [] });
     expect(engine.status().activity).toEqual([]);
+  });
+
+  /** A file on both sides goes into Locked before this computer compared it. */
+  const lockedEarly = async (restored: boolean, onServerSize?: number) => {
+    const pair = pairOf("a");
+    if (restored) await syncOnce([pair]);
+    const file = path.join(pair.localPath, "photo.jpg");
+    writeFileSync(file, "private");
+    utimesSync(file, 1_700_000_000, 1_700_000_000);
+    const item = {
+      parentId: "root-a",
+      name: "photo.jpg",
+      sizeBytes: onServerSize ?? statSync(file).size,
+      contentChecksum: "c",
+      storageRevision: 1,
+      clientModifiedAt: null,
+    };
+    inFolderA = [{ ...item, id: "photo-id", type: "file" }];
+    const locked = json(200, {
+      changes: [
+        {
+          ...item,
+          itemId: "photo-id",
+          itemType: "file",
+          storageRevision: 2,
+          kind: "deleted",
+          reason: "locked",
+        },
+      ],
+      cursor: "2",
+      hasMore: false,
+    });
+    const answers = [
+      ...(restored ? [json(410, { details: { restored: true } })] : []),
+      locked,
+    ];
+    replies.changes = (response) => (answers.shift() ?? FEED_OK)(response);
+    await syncOnce([pair]);
+    expect(trashed).toEqual([]);
+    expect(existsSync(file)).toBe(true);
+    return engine.status().activity;
+  };
+
+  it.each([
+    ["right after a restore", true],
+    ["before the first sync is done", false],
+  ])(
+    "never sends a file back that goes into Locked %s",
+    async (_, restored) => {
+      expect(await lockedEarly(restored)).toEqual([]);
+    },
+  );
+
+  it("still sends another file at the path of one in Locked", async () => {
+    expect(await lockedEarly(true, 1)).toContainEqual(
+      expect.objectContaining({ rel: "photo.jpg", direction: "up" }),
+    );
   });
 
   it("ends the pass when there is no folder to start over from", async () => {
