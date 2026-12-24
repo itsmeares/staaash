@@ -21,6 +21,8 @@ database and one local storage volume.
   within a major version they only gain routes and fields.
 - `apps/worker` contains background jobs: cleanup, trash retention, media
   derivatives, zip archives, and restore reconciliation.
+- `apps/desktop` contains the desktop app, which syncs folders between a
+  computer and the drive.
 - `packages/db` contains the migrations, the schema they add up to
   (`schema.sql`), the table types, and the query code.
 - `packages/ui` contains the shared components, design tokens, styles, and
@@ -30,6 +32,9 @@ database and one local storage volume.
 - `apps/site` contains staaash.org: the landing page and the guides for
   people running Staaash, in `src/content/docs/docs/`. Cloudflare builds and
   deploys it from `main`.
+- `design` contains the brand kit: logos, banners, and screenshots of the app.
+  Put new ones there. Pictures for a guide stay with the guides in `apps/site`.
+  `pnpm --filter web brand` retakes the screenshots.
 - `scripts` contains local maintenance and release tooling.
 - `docs/architecture.md` contains the locked storage, sharing, and restore
   rules. Read it before changing those areas.
@@ -83,7 +88,8 @@ smallest diff.
 Prefer deleting code over adding another layer. When replacing an old path,
 remove it in the same change. Do not leave parallel implementations, fallback
 chains, wrappers, compatibility shims, or feature flags unless a released
-version still needs them.
+version still needs them. Only 2.x is supported, so do not add code for data or
+upgrades from before v2.0.0.
 
 Before adding code, check whether the need can be removed or handled by code
 already in the repository, the standard library, the platform, or an installed
@@ -167,6 +173,8 @@ behavior depends on them, check the relevant paths:
 - a crash or restart mid-upload or mid-mutation;
 - quota, resumable upload limits, overlong paths, and a full disk;
 - `pnpm web:dev` and the Docker image on AMD64 and ARM64;
+- the Windows server, which runs without Docker;
+- the desktop app, when the API or sync changes;
 - light and dark themes, wide and narrow screens;
 - the way back out: trash needs restore, share needs revoke.
 
@@ -197,7 +205,8 @@ Run checks for the changed area only:
 - `pnpm lint` runs the Vite+ linter with type checking, and the style check.
 - `pnpm --filter web test:postgres <files>` for database behavior. It needs a
   reachable PostgreSQL.
-- `pnpm quality:fallow`, which only checks new code against `origin/main`.
+- `pnpm quality:fallow`, which only checks new code against `origin/main`. The
+  pre-push hook and CI run it too.
 
 Do not run repo-wide `pnpm test`, `pnpm lint`, `pnpm build`, or the full e2e
 suite unless the user asks. CI runs them. Use the browser when UI work needs
@@ -207,12 +216,6 @@ passed unless it was run and passed.
 
 Before finishing, search for callers and leftovers from any path that was
 replaced. Remove dead code and report what was checked and what was not.
-
-## Agent mistake checks
-
-| Rule                                             | Check                                                                     |
-| ------------------------------------------------ | ------------------------------------------------------------------------- |
-| Run the changed-code Fallow gate before pushing. | `.vite-hooks/pre-push` runs `pnpm quality:fallow`; CI runs the same gate. |
 
 ## Taste
 
@@ -234,8 +237,7 @@ Use a short conventional commit title in plain language, such as
 `fix(files): keep uploads after restart`. Fill in the
 [PR template](.github/pull_request_template.md). Call out schema, auth,
 storage, or restore changes. List the checks that were run and any relevant
-checks that were not. End the body with the model and agent tool that did the
-work.
+checks that were not. End with the model, harness and the app it ran in.
 
 For a visible UI change, include before and after images. Use a short video when
 movement or timing matters. Upload review-only evidence to the pull request; do

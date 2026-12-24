@@ -18,4 +18,4 @@ For visible UI changes, include before and after images. Include a short video w
 
 <!-- List known gaps, follow-up work, and related issues. Use "Closes #123" when this PR should close an issue. If none, say "None". -->
 
-<!-- If you used an agent, end with the model and agent tool. -->
+<!-- If you used an agent, end with the model, harness and the app it ran in. -->
