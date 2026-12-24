@@ -9,7 +9,7 @@ index before driving the app, then use the matching feature file.
 - Use the tailnet URL printed by the helper.
 - Run `doctor` before the feature journey.
 - Use fake accounts and fake files only.
-- Keep the run's project, network, volumes, image, builder, and state separate
+- Keep the run's project, network, volumes, image, and state separate
   from every existing Staaash installation.
 - Save screenshots, logs, and traces in the evidence directory before cleanup.
 
