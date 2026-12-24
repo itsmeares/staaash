@@ -17,14 +17,16 @@ Everyone else sees "You don't have an account here."
 
 Staaash needs a fixed web address for this. Set `STAAASH_PUBLIC_URL` in `.env` first, for example `https://drive.example.com`. The callback URL is that address plus `/api/auth/oidc/callback`.
 
-In Pocket ID:
+In Pocket ID 3:
 
-1. Open **Administration**, then **OIDC Clients**, then **Add OIDC Client**.
+1. Open **Administration → Clients** and press **Add client**.
 2. Name it **Staaash** and add the callback URL, for example `https://drive.example.com/api/auth/oidc/callback`.
-3. Press **Create**. Copy the **Client ID** and the **Client secret**. The secret is shown only once.
-4. Optional: under **Allowed User Groups**, pick the groups that may sign in.
+3. Press **Create client**. Copy the **Client ID** and the **Client secret**. The secret is shown only once.
+4. On the **Access** tab, choose who may sign in: **All users**, or the groups you pick under **Allowed groups**. A new client lets nobody in until you do this.
 
 Staaash always uses PKCE, so you can turn on **PKCE** for the client too.
+
+Pocket ID 3 refuses callback URLs that start with `http://`. Put Staaash behind HTTPS, or set `ALLOW_INSECURE_CALLBACK_URLS=true` on Pocket ID if you only use it on your home network.
 
 ## 2. Tell Staaash about it
 
@@ -40,16 +42,16 @@ OIDC_PROVIDER_NAME=Pocket ID
 
 Then run `docker compose up -d`. The sign-in page now has a **Sign in with Pocket ID** button. The server log prints the callback URL, so you can check it matches.
 
-| Setting                         | What it does                                                                                                         | Default |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------- |
-| `OIDC_ISSUER_URL`               | Your provider's address. The **OIDC Discovery URL** that Pocket ID shows works too. Setting it turns the button on.  | not set |
-| `OIDC_CLIENT_ID`                | The client ID from your provider.                                                                                    | not set |
-| `OIDC_CLIENT_SECRET`            | The client secret. Leave it empty for a public client.                                                               | not set |
-| `OIDC_PROVIDER_NAME`            | The name on the button: "Sign in with ...".                                                                          | `SSO`   |
-| `OIDC_AUTO_REGISTER`            | `true` makes a member account the first time someone signs in. Use it with **Allowed User Groups** at your provider. | `false` |
-| `OIDC_DEFAULT_STORAGE_LIMIT_GB` | The storage limit for accounts made that way. Empty means no limit.                                                  | not set |
-| `OIDC_ADMIN_GROUP`              | People in this provider group get **Admin access**. Staaash checks it at every sign-in.                              | not set |
-| `OIDC_PASSWORD_LOGIN`           | `false` turns Staaash passwords off, so everyone signs in through the provider.                                      | `true`  |
+| Setting                         | What it does                                                                                                        | Default |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------- |
+| `OIDC_ISSUER_URL`               | Your provider's address. The **OIDC Discovery URL** that Pocket ID shows works too. Setting it turns the button on. | not set |
+| `OIDC_CLIENT_ID`                | The client ID from your provider.                                                                                   | not set |
+| `OIDC_CLIENT_SECRET`            | The client secret. Leave it empty for a public client.                                                              | not set |
+| `OIDC_PROVIDER_NAME`            | The name on the button: "Sign in with ...".                                                                         | `SSO`   |
+| `OIDC_AUTO_REGISTER`            | `true` makes a member account the first time someone signs in. Choose who may sign in at your provider first.       | `false` |
+| `OIDC_DEFAULT_STORAGE_LIMIT_GB` | The storage limit for accounts made that way. Empty means no limit.                                                 | not set |
+| `OIDC_ADMIN_GROUP`              | People in this provider group get **Admin access**. Staaash checks it at every sign-in.                             | not set |
+| `OIDC_PASSWORD_LOGIN`           | `false` turns Staaash passwords off, so everyone signs in through the provider.                                     | `true`  |
 
 A missing or broken setting stops Staaash from starting, and the log says which one. If the provider is down, the button shows an error and password sign-in keeps working.
 
