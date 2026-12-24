@@ -163,6 +163,15 @@ export const adminJobsQuery = queryOptions({
   queryFn: () => read(admin.jobs.$get()),
 });
 
+export const adminBackupsQuery = queryOptions({
+  queryKey: ["admin", "backups"],
+  queryFn: () => read(admin.backups.$get()),
+  staleTime: 0,
+  // Nothing pushes how far a copy is, or that the worker planned the next one.
+  refetchInterval: ({ state: { data } }) =>
+    data?.run || data?.isChecking ? 1_500 : 20_000,
+});
+
 export const adminSettingsQuery = queryOptions({
   queryKey: ["admin", "settings"],
   queryFn: () => read(admin.settings.$get()),

@@ -41,6 +41,9 @@ vi.mock("@staaash/db/instance", () => ({
 vi.mock("@staaash/db/file-text", () => ({
   scheduleFileTextRead: mocks.scheduleRead,
 }));
+vi.mock("@staaash/db/backups", () => ({
+  forgetPlannedBackup: async () => {},
+}));
 vi.mock("@/server/admin/updates", () => ({
   enqueueAdminUpdateCheck: mocks.enqueueCheck,
 }));

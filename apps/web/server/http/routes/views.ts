@@ -22,6 +22,7 @@ import {
   toJsonAdminJobStateSnapshot,
 } from "@/server/admin/jobs";
 import { getAdminHealthSummary } from "@/server/health";
+import { getBackupsView } from "@/server/admin/backups";
 import { getAdminOverviewSummary } from "@/server/admin/overview";
 import {
   findStuckDeletes,
@@ -684,6 +685,14 @@ const adminViews = admin
       }),
     );
   })
+  .get("/backups", async (c) =>
+    c.json(
+      plain({
+        ...(await getBackupsView()),
+        isOwner: c.var.session.user.isOwner,
+      }),
+    ),
+  )
   .get("/storage/changes/:mutationId", async (c) => {
     const change = await getStorageChangeView(c.req.param("mutationId"));
     if (!change) {

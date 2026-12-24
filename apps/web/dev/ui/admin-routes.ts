@@ -13,6 +13,8 @@ import {
   timestamp,
 } from "./state";
 import { devices } from "./views";
+import { backupsView } from "./backups";
+import { backupSettingsSchema } from "../../server/admin/backup-settings";
 import {
   accessNote,
   adminOverview,
@@ -262,6 +264,10 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
   });
   app.post("/api/admin/jobs/:id/:action", (c) => {
     const state = c.var.state;
+    if (c.req.param("id") === "sample-backup") {
+      state.backups.startedAt = null;
+      return c.json({ message: "Job cancelled.", jobId: "sample-backup" });
+    }
     const job = state.jobs.find((j) => j.id === c.req.param("id"));
     if (!job) throw new PreviewError(404, "Job not found.");
     const action = c.req.param("action");
@@ -288,6 +294,26 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
       actionApplied: true,
       status: job.status,
     });
+  });
+  app.get("/api/views/admin/backups", (c) => c.json(backupsView(c.var.state)));
+  app.post("/api/admin/backups/check", (c) => c.json({ ok: true as const }));
+  app.post("/api/admin/backups/run", (c) => {
+    c.var.state.backups.startedAt ??= Date.now();
+    return c.json({ ok: true as const });
+  });
+  app.put("/api/admin/backups/settings", async (c) => {
+    const settings = backupSettingsSchema.parse(await jsonBody(c.req.raw));
+    Object.assign(c.var.state.backups.settings, settings);
+    return c.json({ ok: true as const });
+  });
+  app.put("/api/admin/backups/drive", async (c) => {
+    const { name, enabled } = z
+      .object({ name: z.string(), enabled: z.boolean() })
+      .parse(await jsonBody(c.req.raw));
+    const drive = c.var.state.backups.drives.find((d) => d.name === name);
+    if (!drive) throw new PreviewError(404, "This drive is gone.");
+    Object.assign(drive, { enabled, lastError: null, lastFailedAt: null });
+    return c.json({ ok: true as const });
   });
   app.get("/api/admin/updates", (c) => c.json(updateView(c.var.state)));
   app.post("/api/admin/updates/check", (c) =>

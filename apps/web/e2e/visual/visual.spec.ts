@@ -43,6 +43,7 @@ const WORKSPACE_ROUTES = [
 
 const ADMIN_ROUTES = [
   "/admin",
+  "/admin/backups",
   "/admin/jobs",
   "/admin/maintenance",
   "/admin/users",

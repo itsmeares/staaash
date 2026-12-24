@@ -5,6 +5,7 @@ import { getAdminHealthSummary } from "@/server/health";
 import { UploadAdmissionError } from "@/server/uploads/admission";
 import { getUserStorageUsed } from "@/server/user-storage";
 
+import { getBackupsStatus } from "./backups";
 import { getAdminStorageSummary } from "./storage";
 import { getUpdateState } from "./updates";
 import type { AdminOverviewSummary } from "./types";
@@ -16,18 +17,20 @@ export const getAdminOverviewSummary = async (
   actorUserId: string,
 ): Promise<AdminOverviewSummary> => {
   const now = new Date();
-  const [health, storage, updates, users, shareLinks] = await Promise.all([
-    getAdminHealthSummary(),
-    getAdminStorageSummary(),
-    getUpdateState(),
-    authService.listUsers(actorUserId),
-    getDb()
-      .selectFrom("ShareLink")
-      .select((eb) => eb.fn.countAll().as("count"))
-      .where("revokedAt", "is", null)
-      .where("expiresAt", ">", now)
-      .executeTakeFirstOrThrow(),
-  ]);
+  const [health, storage, updates, users, backups, shareLinks] =
+    await Promise.all([
+      getAdminHealthSummary(),
+      getAdminStorageSummary(),
+      getUpdateState(),
+      authService.listUsers(actorUserId),
+      getBackupsStatus(),
+      getDb()
+        .selectFrom("ShareLink")
+        .select((eb) => eb.fn.countAll().as("count"))
+        .where("revokedAt", "is", null)
+        .where("expiresAt", ">", now)
+        .executeTakeFirstOrThrow(),
+    ]);
 
   const owners = users.filter((user) => user.isOwner).length;
   const admins = users.filter((user) => user.isAdmin && !user.isOwner).length;
@@ -53,6 +56,7 @@ export const getAdminOverviewSummary = async (
 
   return {
     health,
+    backups,
     storage: {
       totalUsers: storage.totalUsers,
       retainedFileCount: storage.retainedFileCount,

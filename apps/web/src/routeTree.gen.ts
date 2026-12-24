@@ -26,6 +26,7 @@ import { Route as WorkspaceTrashRouteImport } from './routes/_workspace/trash'
 import { Route as AuthDeviceRouteImport } from './routes/auth.device'
 import { Route as STokenRouteImport } from './routes/s.$token'
 import { Route as WorkspaceAdminIndexRouteImport } from './routes/_workspace/admin.index'
+import { Route as WorkspaceAdminBackupsRouteImport } from './routes/_workspace/admin.backups'
 import { Route as WorkspaceAdminJobsRouteImport } from './routes/_workspace/admin.jobs'
 import { Route as WorkspaceAdminSettingsRouteImport } from './routes/_workspace/admin.settings'
 import { Route as WorkspaceAdminStorageRouteImport } from './routes/_workspace/admin.storage'
@@ -130,6 +131,11 @@ const STokenRoute = STokenRouteImport.update({
 const WorkspaceAdminIndexRoute = WorkspaceAdminIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => WorkspaceAdminRoute,
+} as any)
+const WorkspaceAdminBackupsRoute = WorkspaceAdminBackupsRouteImport.update({
+  id: '/backups',
+  path: '/backups',
   getParentRoute: () => WorkspaceAdminRoute,
 } as any)
 const WorkspaceAdminJobsRoute = WorkspaceAdminJobsRouteImport.update({
@@ -264,6 +270,7 @@ export interface FileRoutesByFullPath {
   '/trash': typeof WorkspaceTrashRoute
   '/auth/device': typeof AuthDeviceRoute
   '/s/$token': typeof STokenRouteWithChildren
+  '/admin/backups': typeof WorkspaceAdminBackupsRoute
   '/admin/jobs': typeof WorkspaceAdminJobsRoute
   '/admin/settings': typeof WorkspaceAdminSettingsRoute
   '/admin/storage': typeof WorkspaceAdminStorageRoute
@@ -300,6 +307,7 @@ export interface FileRoutesByTo {
   '/shared': typeof WorkspaceSharedRoute
   '/trash': typeof WorkspaceTrashRoute
   '/auth/device': typeof AuthDeviceRoute
+  '/admin/backups': typeof WorkspaceAdminBackupsRoute
   '/admin/jobs': typeof WorkspaceAdminJobsRoute
   '/admin/settings': typeof WorkspaceAdminSettingsRoute
   '/admin/storage': typeof WorkspaceAdminStorageRoute
@@ -341,6 +349,7 @@ export interface FileRoutesById {
   '/_workspace/trash': typeof WorkspaceTrashRoute
   '/auth/device': typeof AuthDeviceRoute
   '/s/$token': typeof STokenRouteWithChildren
+  '/_workspace/admin/backups': typeof WorkspaceAdminBackupsRoute
   '/_workspace/admin/jobs': typeof WorkspaceAdminJobsRoute
   '/_workspace/admin/settings': typeof WorkspaceAdminSettingsRoute
   '/_workspace/admin/storage': typeof WorkspaceAdminStorageRoute
@@ -382,6 +391,7 @@ export interface FileRouteTypes {
     | '/trash'
     | '/auth/device'
     | '/s/$token'
+    | '/admin/backups'
     | '/admin/jobs'
     | '/admin/settings'
     | '/admin/storage'
@@ -418,6 +428,7 @@ export interface FileRouteTypes {
     | '/shared'
     | '/trash'
     | '/auth/device'
+    | '/admin/backups'
     | '/admin/jobs'
     | '/admin/settings'
     | '/admin/storage'
@@ -458,6 +469,7 @@ export interface FileRouteTypes {
     | '/_workspace/trash'
     | '/auth/device'
     | '/s/$token'
+    | '/_workspace/admin/backups'
     | '/_workspace/admin/jobs'
     | '/_workspace/admin/settings'
     | '/_workspace/admin/storage'
@@ -613,6 +625,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceAdminIndexRouteImport
       parentRoute: typeof WorkspaceAdminRoute
     }
+    '/_workspace/admin/backups': {
+      id: '/_workspace/admin/backups'
+      path: '/backups'
+      fullPath: '/admin/backups'
+      preLoaderRoute: typeof WorkspaceAdminBackupsRouteImport
+      parentRoute: typeof WorkspaceAdminRoute
+    }
     '/_workspace/admin/jobs': {
       id: '/_workspace/admin/jobs'
       path: '/jobs'
@@ -764,6 +783,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface WorkspaceAdminRouteChildren {
+  WorkspaceAdminBackupsRoute: typeof WorkspaceAdminBackupsRoute
   WorkspaceAdminJobsRoute: typeof WorkspaceAdminJobsRoute
   WorkspaceAdminSettingsRoute: typeof WorkspaceAdminSettingsRoute
   WorkspaceAdminStorageRoute: typeof WorkspaceAdminStorageRoute
@@ -777,6 +797,7 @@ interface WorkspaceAdminRouteChildren {
 }
 
 const WorkspaceAdminRouteChildren: WorkspaceAdminRouteChildren = {
+  WorkspaceAdminBackupsRoute: WorkspaceAdminBackupsRoute,
   WorkspaceAdminJobsRoute: WorkspaceAdminJobsRoute,
   WorkspaceAdminSettingsRoute: WorkspaceAdminSettingsRoute,
   WorkspaceAdminStorageRoute: WorkspaceAdminStorageRoute,

@@ -87,6 +87,8 @@ export function useSettingsSearch(label: ReactNode, hint?: ReactNode) {
 /** Unsaved changes: the bar under the categories saves or drops them. */
 export type SettingsPending = {
   saving: boolean;
+  /** Something has to be fixed before it can be saved. */
+  invalid?: boolean;
   onDiscard: () => void;
   /** Left out inside a form, where Save submits it. */
   onSave?: () => void;
@@ -128,7 +130,7 @@ export function SaveBar({
         Discard
       </Button>
       <Button
-        disabled={pending.saving}
+        disabled={pending.saving || pending.invalid}
         size="sm"
         type={pending.onSave ? "button" : "submit"}
         onClick={pending.onSave}

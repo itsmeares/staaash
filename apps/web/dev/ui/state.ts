@@ -1,4 +1,5 @@
 import type { FirstRunKind } from "../../components/public/first-run";
+import { sampleBackups } from "./backup-samples";
 import { photoSamples, sampleFiles } from "./fixtures";
 import { demoFiles, demoFolders, demoPeople, type DemoFolderKey } from "./demo";
 import { demoAccount, demoShareToken } from "../../lib/demo";
@@ -61,6 +62,8 @@ export const jobKinds = [
   "media.derivative.cleanup",
   "zip.archive.cleanup",
   "file.text.read",
+  "backup.run",
+  "backup.check",
 ] as const;
 type Job = InferResponseType<
   typeof api.api.views.admin.jobs.$get,
@@ -339,6 +342,7 @@ export function createState(scenario: Scenario = "owner") {
       createdAt: timestamp,
       updatedAt: timestamp,
     },
+    backups: sampleBackups(scenario, sampleDisk),
     recovering: scenario === "busy",
     fixedChanges: [] as import("./storage-review").FixedChange[],
     recoveredNotice: scenario === "recovered",

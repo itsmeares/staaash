@@ -14,6 +14,8 @@ import {
   CloudDownload,
   Copy,
   Film,
+  HardDrive,
+  HardDriveDownload,
   History,
   ScanSearch,
   ScanText,
@@ -41,12 +43,7 @@ import { toastManager } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 import { PageHeader } from "@/components/page-header";
 import { useTime } from "@/components/time-provider";
-import {
-  calendarDaysUntil,
-  formatClock,
-  formatDateTime,
-  zonedHour,
-} from "@/lib/time";
+import { formatClock, formatNearTime } from "@/lib/time";
 import { copyText } from "@/lib/clipboard";
 import { subscribeLive } from "@/lib/live-events";
 
@@ -196,6 +193,19 @@ const JOB_META: Record<
     icon: ScanText,
     group: "Make",
   },
+  "backup.run": {
+    name: "Back up",
+    desc: "Copies files and the database to your backup drives.",
+    idle: "Runs once you turn on a drive in Backups.",
+    icon: HardDriveDownload,
+    group: "Make",
+  },
+  "backup.check": {
+    name: "Look at backup drives",
+    desc: "Checks which backup drives are there and how full they are.",
+    icon: HardDrive,
+    group: "Check",
+  },
 };
 
 const MANUAL_RUN_JOB_KINDS = new Set([
@@ -215,25 +225,6 @@ function effectiveStatus(
     return "cancelled";
   }
   return job.status;
-}
-
-// "14:05 today", "01:30 tonight" (early tomorrow), "09:00 tomorrow", or the
-// full date and time further out.
-function formatTimelineDate(
-  dateStr: string,
-  nowMs: number,
-  timeZone: string,
-  clock: string,
-) {
-  const date = new Date(dateStr);
-  if (Number.isNaN(date.getTime())) return dateStr;
-  const days = calendarDaysUntil(date, new Date(nowMs), timeZone);
-  const time = formatClock(date, timeZone, clock);
-  if (days === 0) return `${time} today`;
-  if (days === 1) {
-    return `${time} ${zonedHour(date, timeZone) < 6 ? "tonight" : "tomorrow"}`;
-  }
-  return formatDateTime(date, timeZone, clock);
 }
 
 function formatJobKind(kind: string) {
@@ -330,7 +321,7 @@ function getJobSentence(
 ) {
   if (!job || !status) return JOB_META[kind]?.idle ?? "Hasn't run yet.";
   const when = (value: string | null | undefined) =>
-    formatTimelineDate(value ?? job.updatedAt, nowMs, timeZone, clock);
+    formatNearTime(value ?? job.updatedAt, new Date(nowMs), timeZone, clock);
   if (status === "dead") {
     return `Gave up after ${job.attemptCount} tries.${reasonOf(job.lastError)}`;
   }
@@ -401,7 +392,7 @@ function runTitle(
   clock: string,
 ): { what: string; why?: string } {
   const when = (value: string) =>
-    formatTimelineDate(value, nowMs, timeZone, clock);
+    formatNearTime(value, new Date(nowMs), timeZone, clock);
   if (status === "dead") {
     return {
       // Retry keeps the try count, so more tries than allowed means an admin
@@ -476,7 +467,7 @@ const runMeta = (
   const at = job.completedAt ?? job.cancelledAt ?? job.startedAt;
   return [
     ...ownerPart(job),
-    ...(at ? [formatTimelineDate(at, nowMs, timeZone, clock)] : []),
+    ...(at ? [formatNearTime(at, new Date(nowMs), timeZone, clock)] : []),
     ...tookPart(job),
   ].join(" · ");
 };

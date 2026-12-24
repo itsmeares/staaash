@@ -73,6 +73,29 @@ export function formatDateTime(
   return `${formatDate(value, timeZone)}, ${formatClock(value, timeZone, clock)}`;
 }
 
+/**
+ * "14:05 today", "01:30 tonight" (early tomorrow), "09:00 tomorrow",
+ * "03:00 yesterday", or the full date and time further away.
+ */
+export function formatNearTime(
+  value: DateInput,
+  now: Date,
+  timeZone: string,
+  clock = "24h",
+) {
+  const time = formatClock(value, timeZone, clock);
+  switch (calendarDaysUntil(value, now, timeZone)) {
+    case -1:
+      return `${time} yesterday`;
+    case 0:
+      return `${time} today`;
+    case 1:
+      return `${time} ${zonedHour(value, timeZone) < 6 ? "tonight" : "tomorrow"}`;
+    default:
+      return formatDateTime(value, timeZone, clock);
+  }
+}
+
 /** "29 Oct" this year, "29 Oct 2025" in another year. */
 export function formatShortDate(value: DateInput, now: Date, timeZone: string) {
   const year = (at: DateInput) =>
@@ -101,7 +124,7 @@ export function formatClock(value: DateInput, timeZone: string, clock = "24h") {
 }
 
 /** The hour of day, 0 to 23, that `value` falls on in `timeZone`. */
-export function zonedHour(value: DateInput, timeZone: string) {
+function zonedHour(value: DateInput, timeZone: string) {
   return Number(
     formatter({ hour: "numeric", hourCycle: "h23", timeZone }).format(
       toDate(value),

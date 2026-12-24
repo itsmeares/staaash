@@ -1,3 +1,4 @@
+import type { getBackupsStatus } from "./backups";
 import type {
   AdminBackgroundJobListResult as DbAdminBackgroundJobListResult,
   AdminStorageUsageSummary as DbAdminStorageUsageSummary,
@@ -32,6 +33,7 @@ export type AdminIntegritySummary = {
 
 export type AdminOverviewSummary = {
   health: InstanceHealthSummary;
+  backups: Awaited<ReturnType<typeof getBackupsStatus>>;
   storage: Pick<
     AdminStorageSummary,
     "totalUsers" | "retainedFileCount" | "retainedFolderCount" | "retainedBytes"
