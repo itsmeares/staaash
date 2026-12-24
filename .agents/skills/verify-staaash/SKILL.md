@@ -10,8 +10,10 @@ run from the current checkout. PostgreSQL and the file store are new for every
 run.
 
 The helper needs Bash, Docker, curl, OpenSSL, Node.js, and pnpm. On Windows,
-run it from WSL. Each run builds the image from zero, so a run takes a few
-minutes.
+run it from WSL. Each run builds its own image, which takes a minute or two.
+The installed packages and the runtime around the app are kept in
+`~/.local/share/staaash-qa/build-cache` for the next run, and removed a week
+after their last use.
 The helper uses Docker to choose free host ports, so it does not need `ss`.
 
 The helper refuses to use the live `staaash` project. It creates a unique

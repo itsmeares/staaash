@@ -4,6 +4,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
 DATA_ROOT="${XDG_DATA_HOME:-${HOME:?HOME is not set}/.local/share}/staaash-qa"
+BUILD_CACHE_ROOT="$DATA_ROOT/build-cache"
 
 die() {
   printf 'verify-staaash: %s\n' "$*" >&2
@@ -228,6 +229,52 @@ cleanup_failed_launch() {
   exit "$status"
 }
 
+# The image's slow steps that rarely change are kept between runs: the installed
+# packages and the runtime around the app. Each folder is named after what went
+# into it, written once and then only read, so runs never wait for each other.
+build_cache_dir() {
+  local key
+  key="$(cd -- "$REPO_ROOT" && cat Dockerfile package.json pnpm-lock.yaml pnpm-workspace.yaml \
+    apps/web/package.json apps/worker/package.json packages/{config,db,ui}/package.json \
+    scripts/office-editor/* scripts/tessdata.sha256 | git hash-object --stdin)"
+  printf '%s\n' "$BUILD_CACHE_ROOT/$key"
+}
+
+build_image() {
+  local cache=$1
+  local -a cache_args=()
+  if [[ -d "$cache" ]]; then
+    touch -- "$cache"
+    cache_args=(--cache-from "type=local,src=$cache")
+  fi
+  # Uncompressed: the image only travels to this computer's Docker.
+  docker buildx build \
+    --builder "$STAAASH_VERIFY_BUILDER" \
+    "${cache_args[@]}" \
+    --output type=docker,compression=uncompressed \
+    --tag "$STAAASH_VERIFY_IMAGE" \
+    "$REPO_ROOT" >"$EVIDENCE_DIR/build.log" 2>&1
+}
+
+# A run that cannot save the cache still works; the next one is just slower.
+save_build_cache() {
+  local cache=$1
+  local partial="$cache.$STAAASH_VERIFY_PROJECT"
+  [[ ! -d "$cache" ]] || return 0
+  mkdir -p -- "$BUILD_CACHE_ROOT"
+  find "$BUILD_CACHE_ROOT" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf -- {} +
+  if docker buildx build \
+    --builder "$STAAASH_VERIFY_BUILDER" \
+    --target runtime \
+    --output type=cacheonly \
+    --cache-to "type=local,dest=$partial,mode=max,compression=zstd" \
+    "$REPO_ROOT" >"$EVIDENCE_DIR/build-cache.log" 2>&1 && [[ ! -d "$cache" ]]; then
+    mv -- "$partial" "$cache"
+  else
+    rm -rf -- "$partial"
+  fi
+}
+
 wait_for_app() {
   local attempt max_attempts
   max_attempts="${STAAASH_VERIFY_READY_ATTEMPTS:-180}"
@@ -338,18 +385,18 @@ launch() {
 
   docker buildx create --name "$STAAASH_VERIFY_BUILDER" --driver docker-container \
     >"$EVIDENCE_DIR/builder-create.log" 2>&1
-  docker buildx build \
-    --builder "$STAAASH_VERIFY_BUILDER" \
-    --load \
-    --tag "$STAAASH_VERIFY_IMAGE" \
-    "$REPO_ROOT" >"$EVIDENCE_DIR/build.log" 2>&1
+  local cache
+  cache="$(build_cache_dir)"
+  build_image "$cache"
   compose up --detach db staaash worker >"$EVIDENCE_DIR/compose-up.log" 2>&1
   read_published_ports
   write_run_env
   load_run "$STATE_DIR/run.env"
   write_run_info
+  save_build_cache "$cache" &
   wait_for_app
   wait_for_worker
+  wait
 
   trap - EXIT INT TERM
   printf 'verify-staaash: project=%s\n' "$STAAASH_VERIFY_PROJECT" >&2
