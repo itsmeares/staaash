@@ -6,6 +6,15 @@ import { cn } from "@staaash/ui/utils";
 /** The empty edge scanners need around a code, in squares. */
 const EDGE = 4;
 
+/** The same code as a PNG to save, sharp enough to print. */
+export const qrCodePicture = (text: string) =>
+  generate(text).toDataURL({
+    off: [255, 255, 255],
+    padX: EDGE,
+    padY: EDGE,
+    scale: 24,
+  });
+
 /** A QR code. Black on white in both themes, since many scanners need that. */
 export function QrCode({
   text,

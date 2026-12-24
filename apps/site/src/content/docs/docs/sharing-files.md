@@ -14,6 +14,8 @@ A share link lets someone open a file or folder without an account. You choose h
 
 Anyone with the link can open it, unless you set a password. Treat the link like a key.
 
+To open the link on a phone, press the QR code button next to **Copy link** and scan the code. **Save picture** saves the code for printing, and the button next to it copies the code as a picture. Browsers only allow that copy over HTTPS. <mark>Coming in v2.3.0</mark>
+
 ## Choose what people can do
 
 A file link shows the file. A folder link does one of three things:

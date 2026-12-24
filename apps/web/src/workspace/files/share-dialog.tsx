@@ -9,15 +9,18 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Download,
   Eye,
   FolderInput,
   Link2Off,
   Plus,
+  QrCode as QrCodeIcon,
   TriangleAlert,
   Upload,
 } from "lucide-react";
 import type { ShareAccess } from "@staaash/db/client";
 
+import { QrCode, qrCodePicture } from "@/components/qr-code";
 import { ShortDate } from "@/components/time-provider";
 import { copyText } from "@/lib/clipboard";
 import { Button } from "@staaash/ui/components/button";
@@ -42,6 +45,11 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "@staaash/ui/components/menu";
+import {
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
+} from "@staaash/ui/components/popover";
 import { toast } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 
@@ -212,29 +220,92 @@ function FirstLink({ links, onMade }: AddProps) {
   );
 }
 
-function CopyLink({ url, compact }: { url: string; compact?: boolean }) {
+function CopyButton({
+  thing,
+  copy,
+  compact,
+  variant = compact ? "ghost" : "default",
+}: {
+  thing: "link" | "picture";
+  copy: () => Promise<void>;
+  compact?: boolean;
+  variant?: "default" | "ghost" | "outline";
+}) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
-  const text = copied ? "Copied" : "Copy link";
+  const text = copied ? "Copied" : `Copy ${thing}`;
   return (
     <Button
       aria-label={compact ? text : undefined}
       size={compact ? "icon" : undefined}
-      variant={compact ? "ghost" : "default"}
+      variant={variant}
       onClick={() =>
-        void copyText(url).then(
+        void copy().then(
           () => setCopied(true),
-          () => toast.error("The link could not be copied."),
+          () => toast.error(`The ${thing} could not be copied.`),
         )
       }
     >
       {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
       {compact ? null : text}
     </Button>
+  );
+}
+
+function QrCodeActions({ url, name }: { url: string; name?: string }) {
+  const picture = qrCodePicture(url);
+  return (
+    <div className="mt-3 flex gap-2">
+      <Button
+        className="flex-1"
+        render={
+          <a
+            download={name ? `${name} QR code.png` : "QR code.png"}
+            href={picture}
+          />
+        }
+        variant="outline"
+      >
+        <Download aria-hidden />
+        Save picture
+      </Button>
+      {/* Browsers copy pictures only over HTTPS. */}
+      {window.isSecureContext ? (
+        <CopyButton
+          compact
+          copy={() =>
+            navigator.clipboard.write([
+              // Safari only allows this when the write starts in the click.
+              new ClipboardItem({
+                "image/png": fetch(picture).then((response) => response.blob()),
+              }),
+            ])
+          }
+          thing="picture"
+          variant="outline"
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function LinkQrCode({ url, name }: { url: string; name?: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={<Button aria-label="QR code" size="icon" variant="outline" />}
+      >
+        <QrCodeIcon aria-hidden />
+      </PopoverTrigger>
+      <PopoverPopup aria-label="QR code">
+        <QrCode className="size-48" label="QR code for this link" text={url} />
+        <QrCodeActions name={name} url={url} />
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -369,7 +440,8 @@ function LinkDetails({
           value={link.shareUrl}
           onFocus={(event) => event.currentTarget.select()}
         />
-        <CopyLink url={link.shareUrl} />
+        <LinkQrCode name={folderName} url={link.shareUrl} />
+        <CopyButton copy={() => copyText(link.shareUrl)} thing="link" />
       </div>
       <ShareLinkSettings folderName={folderName} link={link} links={links} />
       <div>
@@ -439,7 +511,11 @@ function LinkRow({
         {active ? (
           <>
             <span className="max-sm:hidden">{accessMenu("ghost-muted")}</span>
-            <CopyLink compact url={link.shareUrl} />
+            <CopyButton
+              compact
+              copy={() => copyText(link.shareUrl)}
+              thing="link"
+            />
           </>
         ) : null}
         <Button

@@ -488,6 +488,34 @@ test("saves a size in the unit picked last, with and without a Save button", asy
   expect((await second).postDataJSON().uploadLimitBytes).toBe(2 * terabyte);
 });
 
+test("shows a share link as a QR code to save or copy as a picture", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/shared");
+  await page
+    .getByRole("main")
+    .getByText("Family", { exact: true })
+    .first()
+    .dblclick();
+  const share = page.getByRole("dialog", { name: /^Share "/ });
+  await share.getByRole("button", { name: "QR code" }).click();
+  await expect(
+    page.getByRole("img", { name: "QR code for this link" }),
+  ).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByText("Save picture").click();
+  expect((await download).suggestedFilename()).toBe("Documents QR code.png");
+  await page.getByRole("button", { name: "Copy picture" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(
+    await page.evaluate(
+      async () => (await navigator.clipboard.read())[0]?.types,
+    ),
+  ).toEqual(["image/png"]);
+});
+
 test("unlocks a nested public file and renders the actual image", async ({
   page,
 }) => {
