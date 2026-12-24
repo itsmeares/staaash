@@ -47,7 +47,7 @@ const banner = (theme: Theme) => {
   body { width: 1280px; height: 640px; overflow: hidden; position: relative; background: ${c.background}; color: ${c.text}; font-family: Switzer; }
   .copy { position: absolute; left: 84px; top: 124px; width: 470px; }
   .copy svg { width: 92px; display: block; margin-left: -6px; }
-  h1 { font-family: "Cabinet Grotesk"; font-weight: 800; font-size: 118px; line-height: 1; letter-spacing: -0.035em; margin-top: 14px; }
+  h1 { font-family: "Cabinet Grotesk"; font-weight: 800; font-size: 118px; line-height: 1; letter-spacing: -0.01em; margin-top: 14px; }
   h2 { font-weight: 500; font-size: 33px; letter-spacing: -0.01em; margin-top: 30px; }
   p { color: ${c.muted}; font-size: 22px; line-height: 1.42; margin-top: 16px; width: 400px; }
   .stage { position: absolute; left: 610px; top: 70px; perspective: 1800px; }

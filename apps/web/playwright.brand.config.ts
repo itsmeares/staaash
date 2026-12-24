@@ -23,6 +23,9 @@ export default defineConfig(uiConfig, {
         // The PDF viewer runs in its own process, which ignores the emulated
         // scale and draws a 2x page into half of its box.
         "--force-device-scale-factor=2",
+        // Otherwise letters get the blue and orange edges meant for one kind
+        // of monitor, which show once a picture is scaled.
+        "--disable-lcd-text",
       ],
     },
   },

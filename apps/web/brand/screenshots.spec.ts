@@ -38,11 +38,12 @@ for (const theme of ["dark", "light"] as const) {
       await shoot("photo");
 
       await openFile(page, "owner-beach-sunset");
-      await playFrom(page, 1);
+      await playFrom(page, 0);
       await shoot("video");
 
       await openFile(page, "owner-taxes");
-      await page.waitForTimeout(1500);
+      // The browser's own PDF viewer draws the page a moment later.
+      await page.waitForTimeout(4000);
       await shoot("pdf");
 
       await openFile(page, "owner-piano");

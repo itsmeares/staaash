@@ -56,7 +56,7 @@ const page = (t: keyof typeof themes, phone: boolean) => {
   html, body { background: transparent; }
   body { color: ${c.text}; font-family: Switzer; }
   i { display: grid; place-items: center; flex: none; border-radius: 16px; background: ${c.tile}; box-shadow: inset 0 0 0 1.5px ${c.ring}; color: ${c.accent}; }
-  h3 { font-family: "Cabinet Grotesk"; font-weight: 800; letter-spacing: -0.015em; }
+  h3 { font-family: "Cabinet Grotesk"; font-weight: 800; }
   p { color: ${c.muted}; line-height: 1.5; text-wrap: pretty; }
   ${
     phone
