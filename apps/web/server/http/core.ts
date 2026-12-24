@@ -195,6 +195,9 @@ export const requireAppVersion = (c: Context<AppEnv>, oldest: string) => {
 // The page asks these while the drive is closed.
 const OPEN_WHILE_CLOSED = /^\/api\/(?:health\/|restore(?:\/|$)|views\/entry$)/;
 
+// These only build the page, which then says that the files are missing.
+const SHARE_PAGE = /^\/s\/[^/]+(?:\/(?:f|files)\/[^/]+)?$/;
+
 /**
  * During a restore, every other answer would come from tables that are being
  * replaced. Without the files disk, uploads would go to the empty folder in its
@@ -208,7 +211,8 @@ const closedDrive = defineMiddleware(async (c, next) => {
         "RESTORING",
         "A backup is being put back. The drive opens when it is done.",
       );
-    if (await areFilesMissing()) throw new FilesDiskMissingError();
+    if (!SHARE_PAGE.test(c.req.path) && (await areFilesMissing()))
+      throw new FilesDiskMissingError();
   }
   await next();
 });

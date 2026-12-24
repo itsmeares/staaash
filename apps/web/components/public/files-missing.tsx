@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 
-import { FILES_MISSING_EVENT } from "@/lib/api";
 import { helpLinks } from "@/lib/help-links";
 import { entryQuery } from "@/src/queries";
 import { cn } from "@staaash/ui/utils";
@@ -55,15 +54,6 @@ export function FilesMissingGate({ children }: { children: ReactNode }) {
     refetchInterval: POLL_MS,
   });
   const isMissing = data?.state === "files-missing";
-  useEffect(() => {
-    const ask = () =>
-      void queryClient.fetchQuery({ ...entryQuery, staleTime: 0 }).catch(
-        // The page that got the answer shows its own error.
-        () => undefined,
-      );
-    window.addEventListener(FILES_MISSING_EVENT, ask);
-    return () => window.removeEventListener(FILES_MISSING_EVENT, ask);
-  }, [queryClient]);
   const wasMissing = useRef(false);
   useEffect(() => {
     if (wasMissing.current && !isMissing) {

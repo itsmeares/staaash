@@ -395,13 +395,13 @@ const writeLibrary = async (
       ),
       save,
     );
+    if (problems.length) await requireFiles(run.filesRoot);
   } catch (error) {
     list.destroy();
     await listDone.catch(() => undefined);
     throw error;
   }
 
-  if (problems.length) await requireFiles(run.filesRoot);
   list.end();
   await listDone;
   await syncFile(fileList);

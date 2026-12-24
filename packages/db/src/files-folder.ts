@@ -25,6 +25,18 @@ const markerPath = (filesRoot: string) => path.join(filesRoot, MARKER);
 const readMarker = async (filesRoot: string) =>
   (await readFile(markerPath(filesRoot), "utf8")).trim();
 
+const writeMarker = async (filesRoot: string, id: string) => {
+  const draft = `${markerPath(filesRoot)}.new`;
+  await writeFile(draft, id && `${id}\n`);
+  await syncFile(draft);
+  await rename(draft, markerPath(filesRoot));
+  await syncDirectory(filesRoot);
+};
+
+/** Says yes to this folder before the database that will know its ID is there. */
+export const reserveFilesFolder = (filesRoot: string) =>
+  writeMarker(filesRoot, "");
+
 /** Makes this folder the one that belongs to this Staaash. */
 export const claimFilesFolder = (filesRoot: string) =>
   getDb()
@@ -42,17 +54,36 @@ export const claimFilesFolder = (filesRoot: string) =>
         instance.filesFolderId ||
         (await readMarker(filesRoot).catch(() => "")) ||
         randomUUID();
-      const draft = `${markerPath(filesRoot)}.new`;
-      await writeFile(draft, `${id}\n`);
-      await syncFile(draft);
-      await rename(draft, markerPath(filesRoot));
-      await syncDirectory(filesRoot);
+      await writeMarker(filesRoot, id);
       await tx
         .updateTable("Instance")
         .set({ filesFolderId: id })
         .where("id", "=", "singleton")
         .execute();
     });
+
+/**
+ * Where a file is when a crash stopped its move between the disk and the
+ * database: recovery finishes the move, but only once the folder is known.
+ */
+const readHalfDoneMoves = async () => {
+  const moves = await getDb()
+    .selectFrom("StorageMutationStep as step")
+    .innerJoin("StorageMutation as mutation", "mutation.id", "step.mutationId")
+    .select(["step.sourceKey", "step.targetKey"])
+    .where("step.action", "=", "rename")
+    .where("mutation.metadataCommittedAt", "is", null)
+    .where("mutation.status", "!=", "aborted")
+    .execute();
+  return (key: string) =>
+    moves.flatMap(({ sourceKey, targetKey }) =>
+      sourceKey &&
+      targetKey &&
+      (key === sourceKey || key.startsWith(`${sourceKey}/`))
+        ? [targetKey + key.slice(sourceKey.length)]
+        : [],
+    );
+};
 
 /**
  * Whether at least half of a sample of the known files is here. Files marked
@@ -66,12 +97,17 @@ const holdsKnownFiles = async (filesRoot: string) => {
     .limit(SAMPLE_SIZE)
     .execute();
   if (!files.length) return null;
+  const isHere = (key: string) =>
+    lstat(resolveMutationStoragePath(filesRoot, key)).then(
+      () => true,
+      isRefused,
+    );
+  const movedTo = await readHalfDoneMoves();
   const found = await Promise.all(
-    files.map(({ storageKey }) =>
-      lstat(resolveMutationStoragePath(filesRoot, storageKey)).then(
-        () => true,
-        isRefused,
-      ),
+    files.map(async ({ storageKey }) =>
+      (
+        await Promise.all([storageKey, ...movedTo(storageKey)].map(isHere))
+      ).includes(true),
     ),
   );
   return found.filter(Boolean).length * 2 >= files.length;

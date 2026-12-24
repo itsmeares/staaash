@@ -4,7 +4,10 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { compareSemanticVersions } from "@staaash/config";
-import { claimFilesFolder } from "@staaash/db/files-folder";
+import {
+  isFilesFolderThere,
+  reserveFilesFolder,
+} from "@staaash/db/files-folder";
 import { refillDatabase, runMigrations } from "@staaash/db/migrate";
 import {
   finishRestore,
@@ -213,6 +216,7 @@ const copyFiles = async ({
   const { filesRoot, tmpRoot } = storagePaths;
   for (const folder of [path.dirname(waiting), tmpRoot, filesRoot])
     await syncDirectory(folder);
+  await reserveFilesFolder(filesRoot);
   await report(progress);
 };
 
@@ -274,11 +278,15 @@ const runRestore = async (
   await updateRestore({ step: "finishing" });
   // A backup of an older Staaash has older tables.
   await runMigrations(databaseUrl);
+  // Without its disk, `waiting` is missing too, as if all files were moved.
+  if (!(await isFilesFolderThere(storagePaths.filesRoot)))
+    throw new PlainError(
+      "The disk for your files is not connected. Connect it, then restart Staaash.",
+    );
   const { root, waiting } = restoreFolders(storagePaths);
   if (await orNullWhenGone(stat(waiting)))
     await moveInto(waiting, storagePaths.filesRoot);
   await rm(root, { recursive: true, force: true });
-  await claimFilesFolder(storagePaths.filesRoot);
   await finishRestore();
 };
 

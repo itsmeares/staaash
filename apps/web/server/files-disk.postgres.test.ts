@@ -21,6 +21,7 @@ import {
   createInstance,
   createOwner,
   createStoredFile,
+  insert,
   row,
   rows,
   sql,
@@ -90,6 +91,32 @@ it("marks the folder of an older Staaash only when its files are in it", async (
   expect(await knownId()).toBeTruthy();
 });
 
+it("knows the folder of an older Staaash that stopped halfway through a rename", async () => {
+  await addFiles("Trip/a.txt", "Trip/b.txt");
+  const [sourceKey, targetKey] = ["Trip", "Holiday"].map(
+    (name) => `files/${owner.id}/${name}`,
+  );
+  const mutation = await insert("StorageMutation", {
+    ownerUserId: owner.id,
+    kind: "rename",
+    status: "running",
+    intentJson: {},
+  });
+  await insert("StorageMutationStep", {
+    mutationId: mutation.id,
+    ordinal: 0,
+    action: "rename",
+    sourceKey,
+    targetKey,
+  });
+  await rename(path.join(root, sourceKey!), path.join(root, targetKey!));
+
+  await unmount();
+  expect(await isThere()).toBe(false);
+  await mount();
+  expect(await isThere()).toBe(true);
+});
+
 it("marks the folder again when only the mark is gone", async () => {
   await addFiles("a.txt");
   await isThere();
@@ -136,6 +163,13 @@ it("closes the web server without making folders, and opens by itself", async ()
     state: "files-missing",
     instanceName: "Test drive",
   });
+  // The page of a share says so itself; only the app that builds pages has it.
+  for (const url of [
+    "/s/some-link",
+    "/s/some-link/f/1",
+    "/s/some-link/files/1",
+  ])
+    expect([url, (await get(url)).status]).toEqual([url, 404]);
   expect((await get("/api/health/live")).status).toBe(200);
   const ready = await get("/api/health/ready");
   expect(ready.status).toBe(503);
