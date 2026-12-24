@@ -46,9 +46,8 @@ RUN for model in $(awk '{print $2}' /tmp/tessdata.sha256); do \
       wget -q -O "$model" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/$TESSDATA_COMMIT/$model" || exit 1; \
     done && sha256sum -c /tmp/tessdata.sha256
 
-# ── Runtime ───────────────────────────────────────────────────────────────────
-# Everything the app needs around it. None of it changes with the app's code.
-FROM node:24.24.0-alpine AS runtime
+# ── Runner ────────────────────────────────────────────────────────────────────
+FROM node:24.24.0-alpine AS runner
 # Poppler reads PDFs and Tesseract reads scans, for search. LibRaw reads
 # camera RAW photos for their previews. The PostgreSQL tools write and read the
 # database part of a backup, and must not be older than the database.
@@ -59,12 +58,10 @@ ENV NODE_ENV=production
 # A smaller young heap keeps the web server and worker about 25 MB lighter
 # each after a burst of uploads, with no measurable cost to upload speed.
 ENV NODE_OPTIONS=--max-semi-space-size=2
-COPY --link --from=office-editor /office-editor/ ./dist/office-editor/
 
-# ── Runner ────────────────────────────────────────────────────────────────────
-FROM runtime AS runner
 # Web server and the built app it serves (self-contained via pnpm deploy)
 COPY --from=deploy-web /deploy/web ./
+COPY --link --from=office-editor /office-editor/ ./dist/office-editor/
 
 # The v2.0.0 compose file updates the database with `prisma migrate deploy`.
 # Remove this command in v3.

@@ -29,7 +29,8 @@ export default defineConfig({
   // Every browser gets its own sample drive, so tests never meet.
   fullyParallel: true,
   workers,
-  timeout: 30_000,
+  // The longest test took 27 s next to others on a busy computer.
+  timeout: 60_000,
   // Playwright's 5 s default failed at random when the computer was busy.
   expect: { timeout: 15_000 },
   use: { baseURL, trace: "retain-on-failure" },

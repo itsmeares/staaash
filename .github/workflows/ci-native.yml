@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.upgrade && '["browser-1", "browser-2", "integration", "upgrade"]' || '["browser-1", "browser-2", "integration"]') }}
+        suite: ${{ fromJSON(inputs.upgrade && '["browser-1", "browser-2", "startup", "integration", "upgrade"]' || '["browser-1", "browser-2", "startup", "integration"]') }}
     runs-on: ${{ inputs.runner }}
     env:
       STAAASH_TEST_IMAGE: staaash-test:${{ github.sha }}
@@ -82,9 +82,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/resolve-stable.mjs
       - name: Check production startup order
-        if: matrix.suite == 'integration'
+        if: matrix.suite == 'startup'
         run: node --test scripts/ci/production-startup.test.mjs
       - name: Run native suite
+        if: matrix.suite != 'startup'
         run: node scripts/ci/stack.mjs $SHARD
       - name: Save test evidence
         if: always()
