@@ -650,7 +650,7 @@ export function TransferCard({
               </Button>
               {working ? null : (
                 <Button
-                  aria-label="Close"
+                  aria-label="Close transfers"
                   size="icon-sm"
                   variant="ghost-muted"
                   onClick={close}

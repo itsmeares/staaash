@@ -97,7 +97,11 @@ function FileRow({
         <ProgressRing key={`ring-${file.key}`} value={sentPercent(file)} />
       ) : null}
       {file.status === "sent" ? (
-        <Check aria-hidden className="size-5 text-success-foreground" />
+        <Check
+          aria-label="Uploaded"
+          className="size-5 text-success-foreground"
+          role="img"
+        />
       ) : null}
       {failed && canRetry(file) ? (
         <Button size="xs" variant="outline" onClick={() => onRetry([file.key])}>

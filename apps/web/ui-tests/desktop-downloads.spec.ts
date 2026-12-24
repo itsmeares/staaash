@@ -119,7 +119,9 @@ for (const route of ["/files", "/s/owner-photo"])
         transfers(page).getByText("96.0 MB of 240 MB", { exact: true }),
       ).toBeVisible();
       await expect(page).toHaveTitle("40% · Autumn trip.zip");
-      await expect(page.getByRole("button", { name: "Close" })).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Close transfers" }),
+      ).toHaveCount(0);
       await page.getByRole("button", { name: "Show files" }).click();
       await expect(
         page.getByRole("progressbar", { name: "Autumn trip.zip download" }),
@@ -156,7 +158,7 @@ for (const route of ["/files", "/s/owner-photo"])
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
-      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await page.getByRole("button", { name: "Close transfers" }).click();
       await expect(transfers(page)).toHaveCount(0);
     });
 
@@ -204,7 +206,7 @@ test("does not add desktop controls to the ordinary web drive", async ({
   await expect(page.getByRole("button", { name: "Open folder" })).toHaveCount(
     0,
   );
-  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Close transfers" }).click();
   await expect(transfers(page)).toHaveCount(0);
   upload = hold();
   await choose("Second upload.txt");
