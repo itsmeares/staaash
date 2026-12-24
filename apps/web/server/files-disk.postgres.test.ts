@@ -166,6 +166,7 @@ it("closes the web server without making folders, and opens by itself", async ()
   // The page of a share says so itself; only the app that builds pages has it.
   for (const url of [
     "/s/some-link",
+    "/s/some-link/",
     "/s/some-link/f/1",
     "/s/some-link/files/1",
   ])

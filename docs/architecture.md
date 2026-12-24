@@ -243,11 +243,13 @@ own file and not in the journal.
 - **No match closes the drive.** The web server answers only the health checks
   and the page that says so, and the worker starts no work. Each looks again by
   itself: the web server every five seconds, the worker before each job.
-- **A folder with no mark is marked** when at least half of a sample of 100
-  known files is in it, or when there are no files yet and no folder was ever
-  marked. That covers setup, updates and a mark deleted by accident. Files that
-  are listed as missing count, because a missing disk may have caused that. A
-  file that a stopped change has moved already counts at its new path.
+- **A folder without that ID is still taken, and marked,** when at least half of
+  a sample of 100 known files is in it, whatever its mark says: the paths hold
+  random user IDs, so the files prove more than the mark. It is also taken
+  when there are no files yet and no folder was ever marked. That covers setup,
+  updates and a mark deleted by accident. Files that are listed as missing
+  count, because a missing disk may have caused that. A file that a stopped
+  change has moved already counts at its new path.
 - **An empty mark is the owner's yes** to a folder without the files.
 - **A restore marks the folder it filled.** It leaves an empty mark before it
   fills the database, so it can't finish on another folder. Backups leave the

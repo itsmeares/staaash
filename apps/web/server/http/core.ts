@@ -196,7 +196,7 @@ export const requireAppVersion = (c: Context<AppEnv>, oldest: string) => {
 const OPEN_WHILE_CLOSED = /^\/api\/(?:health\/|restore(?:\/|$)|views\/entry$)/;
 
 // These only build the page, which then says that the files are missing.
-const SHARE_PAGE = /^\/s\/[^/]+(?:\/(?:f|files)\/[^/]+)?$/;
+const SHARE_PAGE = /^\/s\/[^/]+(?:\/(?:f|files)\/[^/]+)?\/?$/;
 
 /**
  * During a restore, every other answer would come from tables that are being
