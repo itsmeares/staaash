@@ -205,8 +205,8 @@ Run checks for the changed area only:
 - `pnpm lint` runs the Vite+ linter with type checking, and the style check.
 - `pnpm --filter web test:postgres <files>` for database behavior. It needs a
   reachable PostgreSQL.
-- `pnpm quality:fallow`, which only checks new code against `origin/main`. The
-  pre-push hook and CI run it too.
+- Leave `pnpm quality:fallow` to the pre-push hook and CI. Run it by hand only
+  to look into a failure.
 
 Do not run repo-wide `pnpm test`, `pnpm lint`, `pnpm build`, or the full e2e
 suite unless the user asks. CI runs them. Use the browser when UI work needs
