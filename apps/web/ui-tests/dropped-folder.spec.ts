@@ -116,6 +116,32 @@ test("the question leaves out files cancelled before it", async ({
   await expect(card(page).getByText("1 file uploaded")).toBeVisible();
 });
 
+test("Skip also leaves out a file whose name a folder holds", async ({
+  page,
+}, testInfo) => {
+  const folder = testInfo.outputPath("drop");
+  await startWithTrip(page, folder, ["one.txt", "two.txt"]);
+  await page.route(nameChecks, async (route) => {
+    const response = await route.fetch();
+    const { taken } = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        taken: taken.map((item: { name: string }) =>
+          item.name === "two.txt" ? { ...item, kind: "folder" } : item,
+        ),
+      },
+    });
+  });
+  await dropTrip(page, folder, ["new.txt"]);
+  const question = page.getByRole("dialog");
+  await expect(
+    question.getByText("2 files already exist in Trip"),
+  ).toBeVisible();
+  await question.getByRole("button", { name: "Skip" }).click();
+  await expect(card(page).getByText("1 file uploaded")).toBeVisible();
+});
+
 test("a dropped folder keeps both when one name check fails", async ({
   page,
 }, testInfo) => {
@@ -156,6 +182,14 @@ test("a dropped folder counts only the files that will be sent", async ({
     page.getByText(/^This needs 38 B and you have 1 B/),
   ).toBeVisible();
   await expect(card(page)).toHaveCount(0);
+
+  // Also when nobody can say if the folder is new.
+  await page.route(nameChecks, (route) => route.abort());
+  await page.reload();
+  await dropTrip(page, folder, []);
+  await expect(page.getByText(/^This needs 38 B/)).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  await page.unroute(nameChecks);
   await page.unroute("**/api/views/shell");
   await startWithTrip(page, folder, ["one.txt", "two.txt"]);
 

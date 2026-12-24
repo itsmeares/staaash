@@ -306,19 +306,19 @@ const findDroppedConflicts = async (
       const byName = new Map(taken.map((item) => [item.name, item]));
       return group.flatMap((row) => {
         const conflict = byName.get(row.file.name);
+        if (!conflict) return [];
         // Next to a folder with the name, a file can only keep both.
-        return conflict?.kind === "file" &&
-          !mayRepair(row.file, conflict.lostContent)
-          ? {
-              key: row.key,
-              name: row.file.name,
-              contentMissing: conflict.lostContent !== null,
-              replace: {
-                fileId: conflict.id,
-                revision: conflict.storageRevision,
-              },
-            }
-          : [];
+        const canReplace =
+          conflict.kind === "file" &&
+          !mayRepair(row.file, conflict.lostContent);
+        return {
+          key: row.key,
+          name: row.file.name,
+          contentMissing: canReplace && conflict.lostContent !== null,
+          replace: canReplace
+            ? { fileId: conflict.id, revision: conflict.storageRevision }
+            : undefined,
+        };
       });
     }),
   );
@@ -342,9 +342,10 @@ const settleDroppedFolder = (
       folderIdOf,
     ).catch(() => []);
     const clashes = found.filter((clash) => !isCancelled(clash));
-    if (clashes.length === 0) return new Map<string, ReplaceTarget | null>();
+    const first = clashes.find(({ replace }) => replace);
+    if (!first) return new Map<string, ReplaceTarget | undefined | null>();
     const { choice } = await askUploadConflict({
-      name: clashes[0]!.name,
+      name: first.name,
       folderName,
       takenByFolder: false,
       contentMissing: clashes.some(({ contentMissing }) => contentMissing),
@@ -414,7 +415,9 @@ const filesInNewFolders = async (
     inFolders.map(({ relativePath }) => topOf(relativePath)),
   );
   const taken = await findNameConflicts(folderId, [...tops]).catch(() => null);
-  const old = new Set(taken?.map(({ name }) => name) ?? tops);
+  // Without an answer nothing is made, so no empty folder stays behind.
+  if (!taken) return files;
+  const old = new Set(taken.map(({ name }) => name));
   return inFolders.filter(({ relativePath }) => !old.has(topOf(relativePath)));
 };
 
@@ -1295,7 +1298,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         );
         for (const [key, replace] of settled) {
           if (replace) replacing.set(key, replace);
-          else cancelledKeys.current.add(key);
+          else if (replace === null) cancelledKeys.current.add(key);
         }
       }
       uploads.set((current) =>
