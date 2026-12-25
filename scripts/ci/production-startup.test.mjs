@@ -170,6 +170,30 @@ test(
     assert.equal(web.RestartCount, 0);
     assert.equal(worker.RestartCount, 0, "the worker must wait, not crash");
     assert.doesNotMatch(logs("worker"), /Fatal startup error/);
+
+    const { HostPort } = web.NetworkSettings.Ports["2113/tcp"][0];
+    const origin = `http://127.0.0.1:${HostPort}`;
+    const page = await (await fetch(origin)).text();
+    const script = page.match(/\/assets\/[^"]+\.js/)[0];
+    const load = async (encoding) => {
+      const response = await fetch(`${origin}${script}`, {
+        headers: { "accept-encoding": encoding },
+      });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type"), /javascript/);
+      assert.match(response.headers.get("cache-control"), /immutable/);
+      return {
+        encoding: response.headers.get("content-encoding"),
+        vary: response.headers.get("vary"),
+        text: await response.text(),
+      };
+    };
+    const small = await load("gzip");
+    const plain = await load("identity");
+    assert.equal(small.encoding, "gzip", "built scripts must be sent as gzip");
+    assert.match(small.vary, /accept-encoding/i);
+    assert.equal(plain.encoding, null);
+    assert.equal(small.text, plain.text);
     writeFileSync(
       path.join(evidence, "startup.json"),
       JSON.stringify({ web: web.State, worker: worker.State }),
