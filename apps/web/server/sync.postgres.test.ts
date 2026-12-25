@@ -766,7 +766,12 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
   // Its position is from before a restore. An app that does not know what that
   // means has to update first.
   const ahead = "/api/sync/changes?after=9223372036854775807";
+  const oldestApp = async () =>
+    (await (await app.request("/api/version")).json()).minClientVersion;
+  expect(await oldestApp()).toBe("2.2.0");
   expect(await statusOf(ahead)).toBe(426);
+  // The app asks this next, and says "update" only when it is above its own.
+  expect(await oldestApp()).toBe("2.3.0");
   expect(
     (
       await app.request(ahead, {

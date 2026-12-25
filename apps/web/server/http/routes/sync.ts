@@ -18,7 +18,7 @@ import {
   actorOf,
   errorResponses,
   httpError,
-  MIN_CLIENT_VERSION,
+  oldestSupportedApp,
   requireAppVersion,
   requireUser,
   router,
@@ -249,7 +249,7 @@ export const syncRoutes = router()
     c.json(
       {
         version: resolveAppVersion(),
-        minClientVersion: MIN_CLIENT_VERSION,
+        minClientVersion: oldestSupportedApp(),
         windowsNamesOnly: onlyWindowsNames(),
       },
       200,
