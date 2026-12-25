@@ -7,7 +7,10 @@ import {
   respondWithFile,
 } from "@/server/downloads/range-response";
 import { getStoragePath } from "@/server/storage";
-import { markContentMissing } from "@/server/files/content-missing";
+import {
+  isMissingStorageObject,
+  markContentMissing,
+} from "@/server/files/content-missing";
 import { filesRepository } from "@/server/files/repository";
 import type { StoredFile } from "@/server/files/types";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
@@ -62,11 +65,6 @@ export const createMediaErrorResponse = (error: MediaContentError) =>
       ...error.headers,
     },
   });
-
-const isMissingStorageObject = (error: unknown) => {
-  const code = (error as NodeJS.ErrnoException | null)?.code;
-  return code === "ENOENT" || code === "EISDIR";
-};
 
 const fileChangedError = () =>
   new MediaContentError(

@@ -170,10 +170,6 @@ type FolderSummary = Plain<ServerFolderSummary>;
 type ShareFilesLookup = Plain<ServerShareFilesLookup>;
 type ShareLinkSummary = Plain<ServerShareLinkSummary>;
 
-// ---------------------------------------------------------------------------
-// Persistence helpers
-// ---------------------------------------------------------------------------
-
 const CUT_STATE_KEY = "staaash:cut-items";
 const COPY_MODE_KEY = "staaash:copy-mode";
 // Longer than the mouse spends on a folder it only passes over.
@@ -225,10 +221,6 @@ const clearCutItems = () => {
   sessionStorage.removeItem(CUT_STATE_KEY);
   sessionStorage.removeItem(COPY_MODE_KEY);
 };
-
-// ---------------------------------------------------------------------------
-// Props
-// ---------------------------------------------------------------------------
 
 type FilesListItem = FileListItem & {
   data: FolderSummary | FileSummary;
@@ -302,7 +294,6 @@ export function FilesView({
   );
   const isCoarsePointer = useCoarsePointer();
 
-  // ---- Transfer context (upload + download state lives in WorkspaceProvider) ----
   const { beginUpload, handleDownload, registerFileInput } =
     useTransferContext();
   const uploading = useUploads((uploads) => uploads.some(isUnderWay));
@@ -330,7 +321,6 @@ export function FilesView({
     folderSizeBytes,
   });
 
-  // ---- Optimistic trash ----
   // Items moved to trash leave the list before the server answers, and stay
   // out while the server finishes moving them.
   const trashMoves = useMoveToTrash(() =>
@@ -447,11 +437,9 @@ export function FilesView({
     }
   }, [moveOperations]);
 
-  // ---- Rename ----
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
 
-  // ---- Cut / paste ----
   const [cutItems, setCutItems] = useState<CutItem[]>([]);
   const cutItemsRef = useRef<CutItem[]>([]);
   cutItemsRef.current = cutItems;
@@ -462,7 +450,6 @@ export function FilesView({
   // The held items are copies to make, not items to move.
   const [copyMode, setCopyMode] = useState(false);
 
-  // ---- Folder icons ----
   // Color and icon changes show at once; the refreshed listing confirms them.
   const [appearance, setAppearance] = useState<
     Record<string, { color?: string | null; icon?: string | null }>
@@ -476,7 +463,6 @@ export function FilesView({
       ? (appearance[folder.id]!.icon ?? null)
       : (folder.icon ?? null);
 
-  // ---- Upload drag state ----
   const [isDragOver, setIsDragOver] = useState(false);
   const dragCounterRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -530,7 +516,6 @@ export function FilesView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ---- Paste animation ----
   const [justMovedIds, setJustMovedIds] = useState<Set<string>>(new Set());
   const flash = (items: { id: string }[]) => {
     setJustMovedIds(new Set(items.map((item) => item.id)));
@@ -538,7 +523,6 @@ export function FilesView({
   };
   const [shownId, setShownId] = useState<string>();
 
-  // ---- Share dialog ----
   const [shareDialogTarget, setShareDialogTarget] = useState<{
     targetType: "file" | "folder";
     targetId: string;
@@ -546,7 +530,6 @@ export function FilesView({
     name?: string;
   } | null>(null);
 
-  // ---- New folder or file ----
   const [newItem, setNewItem] = useState<NewItemKind | null>(null);
   // The New menu, Home and ⌘⇧N all ask the open folder for a new item.
   useEffect(() => {
@@ -574,7 +557,6 @@ export function FilesView({
       });
   };
 
-  // ---- Sets ----
   const favoriteFileSet = new Set(favoriteFileIds);
   const favoriteFolderSet = new Set(favoriteFolderIds);
   const storageMutationItemIds = getStorageMutationItemIds(listing);
@@ -695,17 +677,14 @@ export function FilesView({
       target: { id, kind },
     });
 
-  // ---- Load persisted state ----
   useEffect(() => {
     const saved = loadCutItems();
     if (saved.length > 0) updateCutItems(saved);
     setCopyMode(sessionStorage.getItem(COPY_MODE_KEY) === "1");
   }, []);
 
-  // ---------------------------------------------------------------------------
   // Keyboard: the shared list handles moving and selecting; these are Files'
   // own keys.
-  // ---------------------------------------------------------------------------
 
   // The Files keyboard map: one branch per shortcut.
   // fallow-ignore-next-line complexity
@@ -748,10 +727,6 @@ export function FilesView({
     }
     return false;
   };
-
-  // ---------------------------------------------------------------------------
-  // Item actions
-  // ---------------------------------------------------------------------------
 
   const downloadFile = async (id: string) => {
     try {
@@ -812,11 +787,9 @@ export function FilesView({
     else void downloadFile(file.id);
   };
 
-  // ---------------------------------------------------------------------------
   // Viewer: opens over the list. The URL shows /files/view/<id> (a masked
   // route, the list stays mounted), so links, Back and refresh work; refresh
   // loads the standalone viewer page.
-  // ---------------------------------------------------------------------------
 
   const viewerOrigin = useRef<DOMRect | null>(null);
   const pushedViewer = useRef(false);
@@ -1026,66 +999,50 @@ export function FilesView({
   const updateMoveOperation = (
     clientId: string,
     update: (operation: MoveOperation) => MoveOperation,
-    fallback?: MoveOperation,
   ) => {
     setMoveOperations((current) => {
-      const stored = current.get(clientId);
-      const operation =
-        fallback && stored && stored.operationId !== fallback.operationId
-          ? fallback
-          : (stored ?? fallback);
-      if (!operation) return current;
-      const updated = update(operation);
-      if (updated === operation) return current;
-      const next = new Map(current);
-      next.set(clientId, updated);
-      return next;
+      const operation = current.get(clientId);
+      return operation
+        ? new Map(current).set(clientId, update(operation))
+        : current;
     });
   };
 
   // This keeps terminal-result reconciliation in one place for queued moves.
   // fallow-ignore-next-line complexity
   const completeMoveOperation = (
-    clientId: string,
-    operationId: string,
+    operation: MoveOperation,
     operationResponse: BatchMoveOperationResponse,
-    operationOverride?: MoveOperation,
   ) => {
-    const operation =
-      operationOverride ?? moveOperationsRef.current.get(clientId);
-    if (
-      !operation ||
-      (operation.operationId !== null && operation.operationId !== operationId)
-    ) {
-      return;
-    }
-    const updateOperation = (
-      update: (current: MoveOperation) => MoveOperation,
-    ) => updateMoveOperation(clientId, update, operation);
+    const { clientId } = operation;
+    const settle = (outcome: Partial<MoveOperation>) =>
+      setMoveOperations((current) =>
+        new Map(current).set(clientId, {
+          ...operation,
+          ...outcome,
+          retrying: false,
+        }),
+      );
 
     if (operationResponse.status === "recovery_required") {
-      updateOperation((current) => ({
-        ...current,
+      settle({
         status: "recovery_required",
         response: null,
         error:
           operationResponse.error ??
           "This move could not finish. Please check the file state.",
-        retrying: false,
-      }));
+      });
       startTransition(() => void refresh());
       return;
     }
 
     const result = operationResponse.response;
     if (!result) {
-      updateOperation((current) => ({
-        ...current,
+      settle({
         status: "recovery_required",
         response: null,
         error: "The move result is unavailable.",
-        retrying: false,
-      }));
+      });
       startTransition(() => void refresh());
       return;
     }
@@ -1142,8 +1099,7 @@ export function FilesView({
       return;
     }
 
-    updateOperation((current) => ({
-      ...current,
+    settle({
       status: "succeeded",
       response: combinedResponse,
       preservedFailures: [],
@@ -1151,8 +1107,7 @@ export function FilesView({
         response: combinedResponse,
         getItemName,
       }),
-      retrying: false,
-    }));
+    });
   };
 
   useEffect(() => {
@@ -1162,13 +1117,12 @@ export function FilesView({
         (operation.status === "queued" || operation.status === "running"),
     );
     const stop = new AbortController();
-    for (const { clientId, operationId } of activeOperations) {
+    for (const operation of activeOperations) {
       void waitForMove(
-        { operationId: operationId!, status: "queued" },
+        { operationId: operation.operationId!, status: "queued" },
         { signal: stop.signal },
       ).then((result) => {
-        if (!stop.signal.aborted)
-          completeMoveOperation(clientId, result.operationId, result);
+        if (!stop.signal.aborted) completeMoveOperation(operation, result);
       });
     }
     return () => stop.abort();
@@ -1229,22 +1183,17 @@ export function FilesView({
         throw error;
       });
       moveKeys.current.delete(logicalAction);
-      const started = {
-        operationId: result.operationId,
-        status: result.status,
-        response: result.response ?? null,
-        error: result.error ?? null,
-        retrying: false,
-      };
-      updateMoveOperation(clientId, (operation) => ({
-        ...operation,
-        ...started,
-      }));
-      if (result.status !== "queued" && result.status !== "running") {
-        completeMoveOperation(clientId, result.operationId, result, {
-          ...nextOperation,
-          ...started,
-        });
+      const { operationId } = result;
+      if (result.status === "queued" || result.status === "running") {
+        const { status } = result;
+        updateMoveOperation(clientId, (operation) => ({
+          ...operation,
+          operationId,
+          status,
+          retrying: false,
+        }));
+      } else {
+        completeMoveOperation({ ...nextOperation, operationId }, result);
       }
     } catch (error) {
       updateMoveOperation(clientId, (operation) => ({
@@ -1433,10 +1382,6 @@ export function FilesView({
     );
   };
 
-  // ---------------------------------------------------------------------------
-  // Folder icons
-  // ---------------------------------------------------------------------------
-
   const previewAppearance = (
     folderId: string,
     patch: { color?: string | null; icon?: string | null },
@@ -1476,10 +1421,6 @@ export function FilesView({
       name: nameInListing(listing, targetType, targetId),
     });
   };
-  // ---------------------------------------------------------------------------
-  // Upload
-  // ---------------------------------------------------------------------------
-
   const handleClipboardPaste = useEffectEvent((event: ClipboardEvent) => {
     if (viewerId || shouldIgnoreClipboardPaste(event)) return;
     const clipboard = event.clipboardData;
@@ -1849,10 +1790,6 @@ export function FilesView({
       ],
     },
   ];
-  // ---------------------------------------------------------------------------
-  // List items, columns and actions
-  // ---------------------------------------------------------------------------
-
   const cutIds = new Set(copyMode ? [] : cutItems.map((item) => item.id));
   const sharesOf = (kind: "folder" | "file", id: string) =>
     (kind === "folder"
@@ -2031,10 +1968,6 @@ export function FilesView({
         bulk ? void handleTrashSelected() : void trashItem(item.id, item.kind),
     });
   };
-
-  // ---------------------------------------------------------------------------
-  // Details panel
-  // ---------------------------------------------------------------------------
 
   const detailsItem =
     selectedIds.size === 1
@@ -2221,10 +2154,6 @@ export function FilesView({
   const lostSelected =
     selectedItems.length > 0 &&
     listItems.every((item) => !selectedIds.has(item.id) || isLost(item.data));
-
-  // ---------------------------------------------------------------------------
-  // Render
-  // ---------------------------------------------------------------------------
 
   return (
     <div className="flex items-start gap-4">

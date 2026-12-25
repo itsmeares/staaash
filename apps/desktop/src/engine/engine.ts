@@ -443,7 +443,6 @@ export class SyncEngine {
     return localPath(pair.localPath, base.rel);
   }
 
-  /** Opens files again, such as copies with unsent changes from before a sign-out. */
   /**
    * Closes opened files last opened or saved before `before`. Their copies
    * go to the computer's trash. A copy with changes the server doesn't have
@@ -576,14 +575,14 @@ export class SyncEngine {
     }, delay);
   }
 
+  private stopping: Promise<void> | null = null;
+
   /**
    * Ends every loop and closes the store once the work in flight is done. A
    * running pass stops before its next action. Before a sign-out, also
    * cancels unfinished uploads: the server counts them against the
    * person's upload limit until they expire.
    */
-  private stopping: Promise<void> | null = null;
-
   stop({ cancelUploads = false } = {}) {
     this.stopping ??= this.shutDown(cancelUploads);
     return this.stopping;
@@ -631,6 +630,7 @@ export class SyncEngine {
     }
   }
 
+  /** Reconnects with backoff until stopped or signed out. */
   private connectLive() {
     this.live?.abort();
     const controller = new AbortController();
@@ -791,7 +791,6 @@ export class SyncEngine {
           await keepUnrecordedAway(change.itemId);
       }
       const reveal: string[] = [];
-      // Reconnects with backoff until stopped or signed out.
       // fallow-ignore-next-line complexity
       this.store.transaction(() => {
         for (const change of page.changes as StorageChange[]) {

@@ -1,6 +1,6 @@
 /*
- * One stylesheet for every page: Starlight's layout, Staaash's tokens and
- * fonts from packages/ui, and Tailwind utilities for the landing page.
+ * The stylesheet of the guides: Starlight's layout, with Staaash's tokens
+ * and fonts from packages/ui.
  * Tailwind's reset is left out so it does not undo Starlight's own.
  */
 @layer base, starlight, theme, components, utilities;

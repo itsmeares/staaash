@@ -34,7 +34,6 @@ import { saveBackupSettings, setBackupDrive } from "@/server/admin/backups";
 import { requestBackupCheck, requestBackupRun } from "@staaash/db/backups";
 import { env } from "@/lib/env";
 import { issueOidcInvite } from "@/server/auth/oidc";
-import { adminUpdateUserInputSchema } from "@/server/auth/schema";
 import { authService } from "@/server/auth/service";
 import {
   httpError,
@@ -334,7 +333,7 @@ export const adminRoutes = admin
     const user = await authService.updateUser(
       c.var.session.user.id,
       c.req.param("userId"),
-      adminUpdateUserInputSchema.parse(c.req.valid("json")),
+      c.req.valid("json"),
     );
     return c.json({ user: userView(user) });
   })

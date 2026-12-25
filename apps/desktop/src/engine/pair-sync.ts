@@ -92,8 +92,6 @@ export type RunningPass = {
   skip: (pair: SyncPair) => boolean;
 };
 
-/** Enough to find a big file, without a status message the queue's size. */
-
 /**
  * A backup folder keeps what its server copy took into Locked and never sends
  * it back. Neither does a folder that starts over after a restore: its records
@@ -138,6 +136,7 @@ const keptFromLocked = (
     return [];
   });
 };
+/** Enough to find a big file, without a status message the queue's size. */
 const LISTED = 100;
 
 export type PairResult = {

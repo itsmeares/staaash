@@ -1357,7 +1357,7 @@ const recoverStorageMutationParentInternal = async ({
         destinationFolderId: intent.destinationFolderId,
         items: intent.items,
         source: intent.source === "paste" ? "paste" : "direct",
-      } as JsonValue,
+      } as Record<string, JsonValue>,
     });
     return true;
   }

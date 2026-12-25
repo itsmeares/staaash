@@ -39,11 +39,10 @@ export type UpdateState = {
   kind: "major" | "minor" | "patch" | "prerelease" | null;
 };
 
-// Partial on purpose: readiness reads this from settings that may be missing.
 type UpdateSettings = {
-  updateCheckEnabled?: boolean;
-  updateChannel?: string | null;
-  updateCheckRepository?: string;
+  updateCheckEnabled: boolean;
+  updateChannel: string | null;
+  updateCheckRepository: string;
 };
 
 const releaseKind = (from: string, to: string): UpdateState["kind"] => {
@@ -84,7 +83,7 @@ export const deriveUpdateState = ({
   const missed = releases.filter(
     (release) => compareSemanticVersions(release.version, currentVersion) > 0,
   );
-  const enabled = settings.updateCheckEnabled !== false;
+  const enabled = settings.updateCheckEnabled;
   const status: UpdateStatus = !enabled
     ? "off"
     : missed.length > 0
@@ -100,7 +99,7 @@ export const deriveUpdateState = ({
     enabled,
     channel,
     channelChosen,
-    repository: settings.updateCheckRepository?.trim() || null,
+    repository: settings.updateCheckRepository.trim() || null,
     lastCheckedAt: instance.lastUpdateCheckAt?.toISOString() ?? null,
     error: instance.updateCheckError,
     status,

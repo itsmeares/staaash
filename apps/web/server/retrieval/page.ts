@@ -52,10 +52,12 @@ export async function getHomeRecents(userId: string) {
     ) SELECT id, kind FROM ranked
       WHERE place <= 8 OR (kind = 'file' AND place_in_kind <= 6)
       ORDER BY place`.execute(getDb());
-  const { items } = await hydrateRetrievalPage(userId, {
+  const page = await hydrateRetrievalPage(userId, {
     items: rows,
     total: rows.length,
   });
+  // Something can go to the trash between the two reads.
+  const items = page.items.filter((item) => !item.deletedAt);
   return {
     recent: items.slice(0, 8),
     files: items.filter((item) => item.kind === "file").slice(0, 6),

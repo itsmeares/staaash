@@ -47,9 +47,7 @@ export function useViewMode(page: string, fallback?: ViewMode) {
         setView(next);
         return;
       }
-      // Each item morphs from its list row to its grid card. ponytail: every
-      // item in the list is captured; virtualize the list first if huge
-      // folders make the switch stutter.
+      // Each item morphs from its list row to its grid card.
       const root = document.documentElement;
       root.dataset.viewMorph = "";
       const transition = document.startViewTransition(() =>

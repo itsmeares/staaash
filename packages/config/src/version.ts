@@ -1,8 +1,6 @@
 const SEMVER_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
 
-const MOVING_VERSION_ALIASES = new Set(["latest", "main", "master", "edge"]);
-
 type ParsedSemanticVersion = {
   major: number;
   minor: number;
@@ -23,10 +21,6 @@ export const parseSemanticVersion = (
   value: string | null | undefined,
 ): ParsedSemanticVersion | null => {
   const trimmed = value?.trim().replace(/^v/i, "") ?? "";
-
-  if (!trimmed || MOVING_VERSION_ALIASES.has(trimmed.toLowerCase())) {
-    return null;
-  }
 
   const match = SEMVER_PATTERN.exec(trimmed);
   if (!match) return null;

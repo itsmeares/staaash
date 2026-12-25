@@ -1838,19 +1838,6 @@ const commandPublish = async () => {
   verifyRecordedTagIdentity(context);
 };
 
-const handlePrereleaseLatest = async ({ context, imageDigest }) => {
-  const plan = planLatestPromotion({
-    candidateVersion: context.release.version,
-    candidateDigest: imageDigest,
-    candidateRevision: context.releaseSha,
-    latest: null,
-  });
-  if (plan.action !== "skip-prerelease") {
-    throw new Error("Prerelease unexpectedly reached latest promotion.");
-  }
-  await writeSummary("## Docker `latest`\n\nPrerelease: promotion prohibited.");
-};
-
 const toLatestImage = (inspected) =>
   inspected
     ? {
@@ -1962,7 +1949,7 @@ const commandPromoteLatest = async () => {
   const imageDigest = requiredEnv("IMAGE_DIGEST");
   const releaseId = requiredReleaseId();
   return context.release.prerelease
-    ? handlePrereleaseLatest({ context, imageDigest })
+    ? writeSummary("## Docker `latest`\n\nPrerelease: promotion prohibited.")
     : promoteStableLatest({ context, imageDigest, releaseId });
 };
 

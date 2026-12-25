@@ -3067,7 +3067,7 @@ export const completeStorageMutationParent = async ({
   leaseToken,
 }: {
   parentId: string;
-  resultJson: JsonValue;
+  resultJson: Record<string, JsonValue>;
   leaseOwner: string;
   leaseToken: bigint;
 }) => {
@@ -3083,15 +3083,11 @@ export const completeStorageMutationParent = async ({
     Array.isArray((parent.resultJson as { children?: unknown }).children)
       ? (parent.resultJson as { children: JsonValue[] }).children
       : [];
-  const summary =
-    typeof resultJson === "object" && !Array.isArray(resultJson)
-      ? resultJson
-      : { result: resultJson };
   return completeStorageMutation({
     mutationId: parentId,
     leaseOwner,
     leaseToken,
-    resultJson: { ...summary, children },
+    resultJson: { ...resultJson, children },
   });
 };
 

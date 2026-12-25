@@ -7,13 +7,11 @@ import { JobOperations } from "./job-operations";
 export function AdminJobsPage() {
   const data = useSuspenseQuery(adminJobsQuery).data;
   return (
-    <main className="m-0 w-full p-0">
-      <JobOperations
-        initialLastRuns={data.initialLastRuns}
-        initialProblems={data.initialProblems}
-        initialSummary={data.initialSummary}
-        jobKinds={data.jobKinds}
-      />
-    </main>
+    <JobOperations
+      initialLastRuns={data.initialLastRuns}
+      initialProblems={data.initialProblems}
+      initialSummary={data.initialSummary}
+      jobKinds={data.jobKinds}
+    />
   );
 }

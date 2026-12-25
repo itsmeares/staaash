@@ -1,9 +1,6 @@
 import { appPath } from "@/lib/app-path";
 
-type ErrorPayload = {
-  error?: string;
-  message?: string;
-};
+import { readResponseError } from "./request-queue";
 
 export async function startValidatedDownload(
   url: string,
@@ -19,25 +16,13 @@ export async function startValidatedDownload(
   });
 
   if (!res.ok) {
-    throw new Error(await downloadErrorMessage(res, fallbackMessage));
+    throw new Error(
+      await readResponseError(res, `${fallbackMessage} (${res.status})`),
+    );
   }
 
   signal?.throwIfAborted();
   startBrowserDownload(url);
-}
-
-async function downloadErrorMessage(
-  res: Response,
-  fallbackMessage: string,
-): Promise<string> {
-  const payload = (await res.json().catch(() => null)) as ErrorPayload | null;
-  if (payload?.error) return payload.error;
-  if (payload?.message) return payload.message;
-
-  const text = await res.text().catch(() => "");
-  if (text.trim()) return text.trim();
-
-  return `${fallbackMessage} (${res.status})`;
 }
 
 function startBrowserDownload(url: string) {

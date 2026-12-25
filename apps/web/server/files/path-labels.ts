@@ -1,6 +1,6 @@
 import type { FileSummary, FolderSummary } from "./types";
 
-/** What people see in place of that name. */
+/** What people see in place of the name Locked has on disk. */
 export const LOCKED_LABEL = "Locked";
 
 /** Locked has its own pages, so its folders and files open there. */
@@ -74,17 +74,11 @@ export const buildFilePathLabel = ({
   folderMap: Map<string, FolderSummary>;
   filesRoot: FolderSummary;
 }) => {
-  const parent =
-    file.folderId && folderMap.has(file.folderId)
-      ? folderMap.get(file.folderId)
-      : filesRoot;
-  const folderPath = parent
-    ? buildFolderPathLabel({
-        folder: parent,
-        folderMap,
-        filesRoot,
-      })
-    : filesRoot.name;
+  const folderPath = buildFolderPathLabel({
+    folder: folderMap.get(file.folderId ?? "") ?? filesRoot,
+    folderMap,
+    filesRoot,
+  });
 
   return `${folderPath} / ${file.name}`;
 };

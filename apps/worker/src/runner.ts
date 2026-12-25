@@ -355,7 +355,18 @@ export class WorkerRunner {
       jobId: job.id,
       workerId: this.options.workerId,
     });
-    await scheduleNextPeriodicRun(job.kind as never);
+    await this.scheduleNextRun(job);
+  }
+
+  /** The job is over either way, so a failure here says nothing about it. */
+  private async scheduleNextRun(job: BackgroundJobRecord) {
+    await scheduleNextPeriodicRun(job.kind as never).catch((error) => {
+      console.warn("[worker] Failed to schedule the next periodic run.", {
+        jobId: job.id,
+        kind: job.kind,
+        error: getErrorMessage(error),
+      });
+    });
   }
 
   private async handleJobError(job: BackgroundJobRecord, error: unknown) {
@@ -413,15 +424,7 @@ export class WorkerRunner {
     }
 
     if (updatedJob?.status === "dead" || updatedJob?.status === "failed") {
-      await scheduleNextPeriodicRun(job.kind as never).catch(
-        (scheduleError) => {
-          console.warn("[worker] Failed to schedule the next periodic run.", {
-            jobId: job.id,
-            kind: job.kind,
-            error: getErrorMessage(scheduleError),
-          });
-        },
-      );
+      await this.scheduleNextRun(job);
     }
   }
 }
