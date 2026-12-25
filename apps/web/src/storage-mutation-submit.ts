@@ -1,4 +1,5 @@
 import { randomClientId } from "@/lib/client-id";
+import { plural } from "@/lib/plural";
 
 const storageMutationKeys = new Map<
   string,
@@ -156,5 +157,5 @@ export const storageOperationProgress = ({
   totalCount,
 }: StorageOperation) =>
   totalCount > 0
-    ? `${doneCount.toLocaleString("en")} of ${totalCount.toLocaleString("en")} ${totalCount === 1 ? "item" : "items"}`
+    ? `${doneCount.toLocaleString("en-GB")} of ${plural(totalCount, "item")}`
     : undefined;

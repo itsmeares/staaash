@@ -8,6 +8,7 @@ import { FoldersFailed } from "@/components/folders-failed";
 import { useRefresh } from "@/lib/use-refresh";
 import type { KeyView } from "@/server/auth/keys";
 import type { MoveTarget } from "@/server/files/types";
+import { OptionSelect } from "@/components/option-select";
 import { Alert } from "@staaash/ui/components/alert";
 import { Button } from "@staaash/ui/components/button";
 import {
@@ -51,27 +52,27 @@ type Ends = (typeof ENDS)[number]["value"];
 /** How each AI app is told about Staaash. The key goes in a header. */
 const SETUPS = [
   {
-    id: "claude-code",
+    value: "claude-code",
     label: "Claude Code",
     how: "Run this in a terminal.",
     code: (url: string, token: string) =>
       `claude mcp add --transport http staaash ${url} --header "Authorization: Bearer ${token}"`,
   },
   {
-    id: "claude-ai",
+    value: "claude-ai",
     label: "Claude.ai",
     how: "In Claude, open Plugins, press Add, then Add custom connector. Paste this address, which must be your drive's public HTTPS address, and press Continue. Choose API key as the sign-in method, paste the key, and send it as Authorization: Bearer.",
     code: (url: string) => url,
   },
   {
-    id: "codex",
+    value: "codex",
     label: "Codex",
     how: "Add this to ~/.codex/config.toml.",
     code: (url: string, token: string) =>
       `[mcp_servers.staaash]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }`,
   },
   {
-    id: "opencode",
+    value: "opencode",
     label: "OpenCode",
     how: "Add this to opencode.json.",
     code: (url: string, token: string) =>
@@ -94,7 +95,7 @@ const SETUPS = [
       ),
   },
   {
-    id: "claude-desktop",
+    value: "claude-desktop",
     label: "Claude Desktop",
     how: "Add this to claude_desktop_config.json. It needs Node.js.",
     code: (url: string, token: string) =>
@@ -121,14 +122,14 @@ const SETUPS = [
       ),
   },
   {
-    id: "open-webui",
+    value: "open-webui",
     label: "Open WebUI",
     how: "In Admin Panel, open Settings, then External Tools, and add a server. Pick MCP (Streamable HTTP), paste this address, choose Bearer, and paste the key.",
     code: (url: string) => url,
   },
 ] as const;
 
-type SetupId = (typeof SETUPS)[number]["id"];
+type SetupId = (typeof SETUPS)[number]["value"];
 
 /** A row of choices; the picked one's hint shows below. */
 function Choice<T extends string>({
@@ -413,7 +414,7 @@ function KeyMade({ made, onDone }: { made: Made; onDone: () => void }) {
   const [setup, setSetup] = useState<SetupId>("claude-code");
   const origin = window.location.origin;
   const url = `${origin}/mcp`;
-  const chosen = SETUPS.find((entry) => entry.id === setup) ?? SETUPS[0];
+  const chosen = SETUPS.find((entry) => entry.value === setup) ?? SETUPS[0];
 
   return (
     <>
@@ -433,25 +434,13 @@ function KeyMade({ made, onDone }: { made: Made; onDone: () => void }) {
               <span className="text-base/4.5 font-medium sm:text-sm/4">
                 Set up
               </span>
-              <Select
+              <OptionSelect
+                className="w-44"
+                label="AI app"
+                options={SETUPS}
                 value={setup}
-                onValueChange={(next) => setSetup(next as SetupId)}
-              >
-                <SelectTrigger aria-label="AI app" className="w-44" size="sm">
-                  <SelectValue>
-                    {(current: string) =>
-                      SETUPS.find((entry) => entry.id === current)?.label
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent align="end" alignItemWithTrigger={false}>
-                  {SETUPS.map((entry) => (
-                    <SelectItem key={entry.id} value={entry.id}>
-                      {entry.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={setSetup}
+              />
             </div>
             <p className="m-0 text-label text-muted-foreground">{chosen.how}</p>
             <CopyBlock

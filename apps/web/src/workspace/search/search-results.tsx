@@ -1,4 +1,5 @@
 import { blockedLabel } from "../storage-recovery";
+import { ListEmpty } from "../list-empty";
 import { useNavigate } from "@tanstack/react-router";
 import { FolderOpen } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -6,7 +7,6 @@ import { useState, type ReactNode } from "react";
 import { DashboardItemContextMenu } from "@/src/dashboard-context-menu";
 import { useTime } from "@/components/time-provider";
 import { Button } from "@staaash/ui/components/button";
-import { Empty, EmptyHeader, EmptyTitle } from "@staaash/ui/components/empty";
 import {
   FileList,
   Highlight,
@@ -203,11 +203,7 @@ export function SearchResults({
       ) : null}
 
       {folders.length === 0 && files.length === 0 ? (
-        <Empty className="min-h-64">
-          <EmptyHeader>
-            <EmptyTitle>Nothing of that type</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
+        <ListEmpty>Nothing of that type</ListEmpty>
       ) : null}
 
       <SelectionBar

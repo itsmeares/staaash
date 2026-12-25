@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { AlertTriangle, Bug, Check, Copy, RotateCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { AlertTriangle, Bug, RotateCw } from "lucide-react";
+import { useEffect } from "react";
 
 import { formatVersionLabel } from "@staaash/config/version";
 import { Button } from "@staaash/ui/components/button";
@@ -9,6 +9,7 @@ import { Button } from "@staaash/ui/components/button";
 import { copyText } from "@/lib/clipboard";
 import { bugReportUrl } from "@/lib/help-links";
 import { shellQuery } from "@/src/queries";
+import { CopyButton } from "@/components/copy-button";
 
 type Problem = { version: string; page: string; message: string };
 
@@ -39,24 +40,6 @@ function ReportButton({ version, page, message }: Problem) {
   );
 }
 
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      variant="outline"
-      onClick={() =>
-        void copyText(text).then(
-          () => setCopied(true),
-          () => undefined,
-        )
-      }
-    >
-      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-      {copied ? "Copied" : "Copy details"}
-    </Button>
-  );
-}
-
 /**
  * A page threw while drawing. Inside the drive the sidebar and top bar stay.
  * The owner can report it on GitHub; a member copies the details for the
@@ -73,7 +56,11 @@ export function CrashPage({ error }: ErrorComponentProps) {
       ]
     : [
         "Refresh to try again. If it happens again, copy the details and send them to the person who runs this drive.",
-        <CopyButton text={detailsOf(problem)} />,
+        <CopyButton
+          copy={() => copyText(detailsOf(problem))}
+          label="Copy details"
+          variant="outline"
+        />,
       ];
 
   useEffect(() => {

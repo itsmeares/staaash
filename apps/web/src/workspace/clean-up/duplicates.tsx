@@ -1,6 +1,7 @@
 import { CopyCheck, CopyMinus, Files, Undo2 } from "lucide-react";
 
 import { AppLink } from "@/components/app-link";
+import { plural } from "@/lib/plural";
 import { toast } from "@staaash/ui/components/toast";
 
 import { liveItemMenu } from "../use-workspace-item-actions";
@@ -74,8 +75,7 @@ const notesFor = ({ sets, more, kept }: CleanUp) => [
   ...(kept.length
     ? [
         <p className="m-0" key="kept">
-          You keep all copies of{" "}
-          {kept.length === 1 ? "1 file" : `${kept.length} files`}.{" "}
+          You keep all copies of {plural(kept.length, "file")}.{" "}
           <AppLink
             className="font-semibold text-foreground underline-offset-4 hover:underline"
             href="/clean-up?in=kept"

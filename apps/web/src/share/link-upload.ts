@@ -2,10 +2,10 @@ import { appPath } from "@/lib/app-path";
 import { randomClientId } from "@/lib/client-id";
 import { hashFileInBackground } from "@/lib/transfers/background-checksum";
 import {
-  queuedFetch,
-  queuedXhrUpload,
-  readResponseError,
-} from "@/lib/transfers/request-queue";
+  postUploadJson,
+  sendChunk,
+  UploadRefusedError,
+} from "@/lib/transfers/upload-requests";
 
 // A visitor's browser sends each file in pieces to the link's own upload
 // routes, then sends the file's SHA-256 so the server can check every byte.
@@ -13,18 +13,8 @@ import {
 const uploadsPath = (token: string) =>
   `/s/${encodeURIComponent(token)}/uploads`;
 
-/** The server answered, so the outcome is known. */
-class LinkUploadError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
-
 const outcomeUnknown = (error: unknown) =>
-  !(error instanceof LinkUploadError) || error.status >= 500;
+  !(error instanceof UploadRefusedError) || error.status >= 500;
 
 // A file whose completion was sent but never answered. Trying it again asks
 // the same session, which answers a finished upload without saving it twice.
@@ -37,40 +27,17 @@ const unanswered = new WeakMap<
 // so the server gives back that session instead of holding the room twice.
 const startKeys = new WeakMap<File, string>();
 
-const postJson = async <T>(
+const postJson = <T>(
   path: string,
   body: unknown,
   signal?: AbortSignal,
   idempotencyKey = randomClientId(),
-): Promise<T> => {
-  const response = await queuedFetch(
-    "upload",
-    appPath(path),
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        // The same key on every retry: a retry gets back what the first try made.
-        "Idempotency-Key": idempotencyKey,
-      },
-      body: JSON.stringify(body),
-    },
-    {
-      retries: 3,
-      backoffMs: 500,
-      signal,
-      shouldRetry: (response) => response.headers.has("retry-after"),
-    },
-  );
-  if (!response.ok) {
-    throw new LinkUploadError(
-      await readResponseError(response, "Something went wrong. Try again."),
-      response.status,
-    );
-  }
-  return (await response.json()) as T;
-};
+) =>
+  postUploadJson<T>(appPath(path), body, {
+    fallback: "Something went wrong. Try again.",
+    idempotencyKey,
+    signal,
+  });
 
 /** Where the files go: the sender's folder, and any folders being sent. */
 export const prepareLinkUpload = (
@@ -126,29 +93,16 @@ const sendChunks = async (
   checksum.catch(() => undefined);
   try {
     for (let start = 0; start < file.size; start += chunkSize) {
-      const end = Math.min(start + chunkSize, file.size);
-      const result = await queuedXhrUpload({
-        url: appPath(sessionPath),
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
+      await sendChunk(
+        appPath(sessionPath),
+        file,
+        { start, end: Math.min(start + chunkSize, file.size) },
+        {
+          fallback: "The upload stopped. Try again.",
+          signal,
+          onProgress: (loaded) => onProgress(start + loaded),
         },
-        body: file.slice(start, end),
-        signal,
-        onProgress: (loaded) => onProgress(start + loaded),
-        retries: 3,
-        backoffMs: 500,
-      });
-      if (result.status < 200 || result.status >= 300) {
-        let message = "The upload stopped. Try again.";
-        try {
-          message = JSON.parse(result.responseText)?.error ?? message;
-        } catch {
-          // Not JSON: keep the plain message.
-        }
-        throw new Error(message);
-      }
+      );
     }
     onProgress(file.size);
     return await checksum;

@@ -1,4 +1,5 @@
 import { randomClientId } from "@/lib/client-id";
+import { isTyping } from "@/lib/is-typing";
 
 const imageExtensions = new Map([
   ["image/png", "png"],
@@ -11,15 +12,9 @@ const imageExtensions = new Map([
   ["image/tiff", "tiff"],
 ]);
 
-const isEditableTarget = (target: EventTarget | null) => {
-  if (!(target instanceof Element)) return false;
-  if (target.closest("input, textarea, select, [role=textbox]")) return true;
-  return target instanceof HTMLElement && target.isContentEditable;
-};
-
 export const shouldIgnoreClipboardPaste = (event: ClipboardEvent) =>
   event.defaultPrevented ||
-  isEditableTarget(event.target) ||
+  isTyping(event.target) ||
   Array.from(
     document.querySelectorAll<HTMLElement>(
       '[data-slot="dialog-popup"], [role="dialog"][aria-modal="true"], [role="alertdialog"], [role="menu"], [role="listbox"]',

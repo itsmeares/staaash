@@ -51,13 +51,6 @@ import {
 } from "@staaash/ui/components/collapsible";
 import { Form } from "@staaash/ui/components/form";
 import { Input } from "@staaash/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@staaash/ui/components/select";
 import { Switch } from "@staaash/ui/components/switch";
 import { toast, toastManager } from "@staaash/ui/components/toast";
 import { readAvatar } from "@/lib/avatar";
@@ -66,6 +59,9 @@ import { applyTheme, applyThemeWithTransition, type Theme } from "@/lib/theme";
 import { getInitials } from "@/lib/user";
 import { cn } from "@staaash/ui/utils";
 import type { StorageBreakdown } from "@/server/user-storage";
+import { plural } from "@/lib/plural";
+import { OptionSelect } from "@/components/option-select";
+import { api, read } from "@/lib/api";
 
 const THEMES: { value: Theme; label: string }[] = [
   { value: "system", label: "System" },
@@ -121,20 +117,6 @@ type Profile = {
   sso: { name: string; linked: boolean; canDisconnect: boolean } | null;
 };
 
-const post = async (url: string, body: unknown) => {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    const data = (await response.json().catch(() => ({}))) as {
-      error?: string;
-    };
-    throw new Error(data.error ?? "Could not save.");
-  }
-};
-
 const failed = (caught: unknown, fallback: string) =>
   toast.error(caught instanceof Error ? caught.message : fallback);
 
@@ -150,7 +132,7 @@ const useSave = () => {
     },
   ) => {
     try {
-      await post("/api/user/preferences", change);
+      await read(api.api.user.preferences.$post({ json: change }));
       saved();
       void refresh();
       return true;
@@ -223,37 +205,6 @@ const usePreferenceDraft = (initial: Preferences) => {
     : null;
   return { draft, category, pending };
 };
-
-function Choice<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <Select value={value} onValueChange={(next) => onChange(next as T)}>
-      <SelectTrigger aria-label={label} className="w-full sm:w-50" size="sm">
-        <SelectValue>
-          {(current: string) =>
-            options.find((option) => option.value === current)?.label
-          }
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent align="end" alignItemWithTrigger={false}>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
 
 const editPanel = "grid gap-3 border-t border-border bg-hover/40 px-4 py-3.5";
 const fieldLabel = "grid gap-1.5 text-label text-muted-foreground";
@@ -341,9 +292,17 @@ function PasswordEditor({ onDone }: { onDone: () => void }) {
       className={cn(editPanel, "border-t-0")}
       onSubmit={async (event) => {
         event.preventDefault();
-        const data = Object.fromEntries(new FormData(event.currentTarget));
+        const data = new FormData(event.currentTarget);
         try {
-          await post("/api/user/password", data);
+          await read(
+            api.api.user.password.$post({
+              json: {
+                currentPassword: formText(data, "currentPassword"),
+                password: formText(data, "password"),
+                confirmPassword: formText(data, "confirmPassword"),
+              },
+            }),
+          );
           toast.success(
             "Password changed. Other devices were signed out, and your keys were deleted.",
           );
@@ -429,7 +388,7 @@ function SsoTile({ sso }: { sso: NonNullable<Profile["sso"]> }) {
           variant="outline"
           onClick={async () => {
             try {
-              await post("/api/user/oidc/disconnect", {});
+              await read(api.api.user.oidc.disconnect.$post());
               toast.success(`Disconnected from ${sso.name}`);
               void refresh();
             } catch (caught) {
@@ -520,6 +479,32 @@ function ProfileSettings({ profile }: { profile: Profile }) {
   );
 }
 
+function SwitchRow({
+  draft: { values, isChanged, set },
+  name,
+  label,
+  hint,
+}: {
+  draft: Draft;
+  name:
+    | "showFolderPreviews"
+    | "showPinsInSidebar"
+    | "showLockedInSidebar"
+    | "showUpdateNotifications";
+  label: string;
+  hint: string;
+}) {
+  return (
+    <SettingsRow changed={isChanged(name)} hint={hint} label={label}>
+      <Switch
+        aria-label={label}
+        checked={values[name]}
+        onCheckedChange={(next) => set(name, next)}
+      />
+    </SettingsRow>
+  );
+}
+
 function AppearanceSettings({ draft }: { draft: Draft }) {
   const { values, isChanged, set } = draft;
   const search = useSettingsSearch("Theme", "System Light Dark");
@@ -554,41 +539,26 @@ function AppearanceSettings({ draft }: { draft: Draft }) {
           );
         })}
       </div>
-      <SettingsRow
-        changed={isChanged("showFolderPreviews")}
+      <SwitchRow
+        draft={draft}
         hint="Photos peek out of folders in grid view"
         label="Show what's inside folders"
-      >
-        <Switch
-          aria-label="Show what's inside folders"
-          checked={values.showFolderPreviews}
-          onCheckedChange={(next) => set("showFolderPreviews", next)}
-        />
-      </SettingsRow>
-      <SettingsRow
-        changed={isChanged("showPinsInSidebar")}
+        name="showFolderPreviews"
+      />
+      <SwitchRow
+        draft={draft}
         hint="Below Trash, and at the top of More on phones"
         label="Show pins in the sidebar"
-      >
-        <Switch
-          aria-label="Show pins in the sidebar"
-          checked={values.showPinsInSidebar}
-          onCheckedChange={(next) => set("showPinsInSidebar", next)}
-        />
-      </SettingsRow>
-      <SettingsRow
-        changed={isChanged("showLockedInSidebar")}
+        name="showPinsInSidebar"
+      />
+      <SwitchRow
+        draft={draft}
         hint="Above Trash, and in More on phones"
         label="Show Locked in the sidebar"
-      >
-        <Switch
-          aria-label="Show Locked in the sidebar"
-          checked={values.showLockedInSidebar}
-          onCheckedChange={(next) => set("showLockedInSidebar", next)}
-        />
-      </SettingsRow>
+        name="showLockedInSidebar"
+      />
       <SettingsRow changed={isChanged("startPage")} label="Start page">
-        <Choice
+        <OptionSelect
           label="Start page"
           options={[
             { value: "files", label: "Files" },
@@ -603,7 +573,7 @@ function AppearanceSettings({ draft }: { draft: Draft }) {
         hint="Until you switch a page yourself"
         label="Lists open in"
       >
-        <Choice
+        <OptionSelect
           label="Lists open in"
           options={[
             { value: "list", label: "List view" },
@@ -629,7 +599,7 @@ function TimeSettings({ draft }: { draft: Draft }) {
         />
       </SettingsRow>
       <SettingsRow changed={isChanged("clockFormat")} label="Clock">
-        <Choice
+        <OptionSelect
           label="Clock"
           options={[
             { value: "24h", label: "24-hour" },
@@ -642,9 +612,6 @@ function TimeSettings({ draft }: { draft: Draft }) {
     </SettingsCard>
   );
 }
-
-const countLabel = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`;
 
 export async function deleteAllVersions(
   storage: StorageBreakdown,
@@ -662,9 +629,7 @@ export async function deleteAllVersions(
       action: "/api/files/versions/delete-all",
       logicalAction: "delete-all-versions",
     })) as { deletedCount: number };
-    toast.success(
-      `Deleted ${countLabel(deletedCount, "older version", "older versions")}`,
-    );
+    toast.success(`Deleted ${plural(deletedCount, "older version")}`);
   } catch (caught) {
     toast.error("Couldn't delete older versions", {
       description: caught instanceof Error ? caught.message : undefined,
@@ -748,11 +713,7 @@ function StorageSettings({ storage }: { storage: StorageBreakdown }) {
         </Button>
       </SettingsRow>
       <SettingsRow
-        hint={
-          storage.trashItems
-            ? countLabel(storage.trashItems, "file", "files")
-            : "Empty"
-        }
+        hint={storage.trashItems ? plural(storage.trashItems, "file") : "Empty"}
         label="Trash"
       >
         <Button
@@ -767,7 +728,7 @@ function StorageSettings({ storage }: { storage: StorageBreakdown }) {
       <SettingsRow
         hint={
           storage.versionCount
-            ? `${countLabel(storage.versionCount, "version", "versions")} · ${formatBytes(storage.byKind.versions)}`
+            ? `${plural(storage.versionCount, "version")} · ${formatBytes(storage.byKind.versions)}`
             : "None"
         }
         label="Older versions"
@@ -804,20 +765,14 @@ function StorageSettings({ storage }: { storage: StorageBreakdown }) {
 }
 
 function UpdateSettings({ draft }: { draft: Draft }) {
-  const { values, isChanged, set } = draft;
   return (
     <SettingsCard>
-      <SettingsRow
-        changed={isChanged("showUpdateNotifications")}
+      <SwitchRow
+        draft={draft}
         hint="A note in the sidebar and a short announcement"
         label="Tell me about new versions"
-      >
-        <Switch
-          aria-label="Tell me about new versions"
-          checked={values.showUpdateNotifications}
-          onCheckedChange={(next) => set("showUpdateNotifications", next)}
-        />
-      </SettingsRow>
+        name="showUpdateNotifications"
+      />
     </SettingsCard>
   );
 }
@@ -831,10 +786,14 @@ function PinEditor({ onDone }: { onDone: () => void }) {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         try {
-          await post("/api/locked/pin/change", {
-            currentPin: formText(data, "currentPin"),
-            newPin: formText(data, "pin"),
-          });
+          await read(
+            api.api.locked.pin.change.$post({
+              json: {
+                currentPin: formText(data, "currentPin"),
+                newPin: formText(data, "pin"),
+              },
+            }),
+          );
           toast.success("PIN changed. Locked closed in your other browsers.");
           onDone();
         } catch (caught) {
@@ -967,7 +926,9 @@ export function PersonalSettings({
               devices={sessions}
               hasKeys={keys.length > 0}
               onSignOut={(sessionId) =>
-                post("/api/user/sessions/revoke", { sessionId })
+                read(
+                  api.api.user.sessions.revoke.$post({ json: { sessionId } }),
+                )
               }
               onSignOutOthers={async () => {
                 const confirmed =
@@ -979,7 +940,8 @@ export function PersonalSettings({
                     confirmLabel: "Sign out",
                     destructive: true,
                   }));
-                if (confirmed) await post("/api/user/sessions/revoke", {});
+                if (confirmed)
+                  await read(api.api.user.sessions.revoke.$post({ json: {} }));
               }}
             />
           </SettingsGroup>
@@ -988,7 +950,9 @@ export function PersonalSettings({
               empty="A key lets an AI app or a script reach your files."
               keys={keys}
               onDelete={(sessionId) =>
-                post("/api/user/sessions/revoke", { sessionId })
+                read(
+                  api.api.user.sessions.revoke.$post({ json: { sessionId } }),
+                )
               }
             />
           </SettingsGroup>

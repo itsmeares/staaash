@@ -1,8 +1,15 @@
+import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { AppLink } from "@/components/app-link";
+import { Button } from "@staaash/ui/components/button";
 import { cn } from "@staaash/ui/utils";
 
-const DOT = {
+/** "batch_move" as "Batch move". */
+export const words = (value: string) =>
+  value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
+
+export const DOT = {
   ok: "bg-success",
   warning: "bg-warning",
   error: "bg-destructive",
@@ -77,3 +84,24 @@ export const toneFor = (status: string): keyof typeof DOT =>
     : status === "warning" || status === "idle"
       ? status
       : "error";
+
+/** The way up from a detail page. */
+export const BackLink = ({
+  href,
+  label,
+  className,
+}: {
+  href: string;
+  label: string;
+  className?: string;
+}) => (
+  <Button
+    className={cn("-ms-2 justify-self-start", className)}
+    render={<AppLink href={href} />}
+    size="sm"
+    variant="ghost-muted"
+  >
+    <ChevronLeft aria-hidden />
+    {label}
+  </Button>
+);

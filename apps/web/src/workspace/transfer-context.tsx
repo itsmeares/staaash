@@ -21,7 +21,6 @@ import { hashFileInBackground } from "@/lib/transfers/background-checksum";
 import {
   queuedFetch,
   queuedXhrUpload,
-  readResponseError,
   withTransferSlot,
 } from "@/lib/transfers/request-queue";
 import {
@@ -48,6 +47,7 @@ import {
 } from "@/lib/transfers/folder-upload";
 import { useRefresh } from "@/lib/use-refresh";
 import { shellQuery } from "@/src/queries";
+import { postUploadJson, sendChunk } from "@/lib/transfers/upload-requests";
 
 import { useZipDownloads, type ZipDownload } from "./use-zip-downloads";
 
@@ -369,34 +369,12 @@ const settleDroppedFolder = (
 const isAbortError = (error: unknown) =>
   error instanceof DOMException && error.name === "AbortError";
 
-const ensureUploadFolders = async ({
-  folderId,
-  paths,
-}: {
-  folderId: string;
-  paths: string[];
-}): Promise<EnsureFolderPathsResponse> => {
-  const response = await queuedFetch(
-    "upload",
-    "/api/files/folders/ensure",
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "Idempotency-Key": randomClientId(),
-      },
-      body: JSON.stringify({ folderId, paths }),
-    },
-    { retries: 3, backoffMs: 500 },
-  );
-  if (!response.ok) {
-    throw new Error(
-      await readResponseError(response, "Failed to prepare upload folders"),
-    );
-  }
-  return (await response.json()) as EnsureFolderPathsResponse;
-};
+const ensureUploadFolders = (body: { folderId: string; paths: string[] }) =>
+  postUploadJson<EnsureFolderPathsResponse>("/api/files/folders/ensure", body, {
+    fallback: "Failed to prepare upload folders",
+    idempotencyKey: randomClientId(),
+    shouldRetry: ({ status }) => status >= 500,
+  });
 
 /** The first folder of a path, or the whole of it. */
 const topOf = (path: string) => path.split("/")[0]!;
@@ -436,7 +414,7 @@ const groupBody = (members: UploadRequest[], folderId: string) => {
   return formData;
 };
 
-const createResumableUploadSession = async ({
+const createResumableUploadSession = ({
   folderId,
   file,
   replace,
@@ -448,125 +426,21 @@ const createResumableUploadSession = async ({
   replace?: ReplaceTarget;
   idempotencyKey: string;
   signal: AbortSignal;
-}): Promise<ResumableSessionResponse> => {
-  const response = await queuedFetch(
-    "upload",
+}) =>
+  postUploadJson<ResumableSessionResponse>(
     "/api/uploads/sessions",
     {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        // The upload's own key, so a retry or a Retry click after a lost reply
-        // gets the first session back instead of reserving the space again.
-        "Idempotency-Key": idempotencyKey,
-      },
-      body: JSON.stringify({
-        folderId,
-        originalName: file.name,
-        mimeType: file.type || "application/octet-stream",
-        totalSizeBytes: file.size,
-        conflictStrategy: replace ? "replace" : "safeRename",
-        clientModifiedAt: new Date(file.lastModified).toISOString(),
-      }),
+      folderId,
+      originalName: file.name,
+      mimeType: file.type || "application/octet-stream",
+      totalSizeBytes: file.size,
+      conflictStrategy: replace ? "replace" : "safeRename",
+      clientModifiedAt: new Date(file.lastModified).toISOString(),
     },
-    {
-      retries: 3,
-      backoffMs: 500,
-      signal,
-      shouldRetry: (response) => response.headers.has("retry-after"),
-    },
+    // The upload's own key, so a Retry click after a lost reply also gets the
+    // first session back instead of reserving the space again.
+    { fallback: "Failed to start upload", idempotencyKey, signal },
   );
-  if (!response.ok) {
-    throw new Error(
-      await readResponseError(response, "Failed to start upload"),
-    );
-  }
-  return (await response.json()) as ResumableSessionResponse;
-};
-
-const uploadResumableChunk = async ({
-  sessionId,
-  startByte,
-  endByte,
-  totalSizeBytes,
-  body,
-  signal,
-  onProgress,
-}: {
-  sessionId: string;
-  startByte: number;
-  endByte: number;
-  totalSizeBytes: number;
-  body: Blob;
-  signal: AbortSignal;
-  onProgress?: (loaded: number, total: number) => void;
-}): Promise<{ receivedBytes: number }> => {
-  const result = await queuedXhrUpload({
-    url: `/api/uploads/sessions/${sessionId}`,
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/octet-stream",
-      "Content-Range": `bytes ${startByte}-${endByte - 1}/${totalSizeBytes}`,
-    },
-    body,
-    signal,
-    onProgress,
-    retries: 3,
-    backoffMs: 500,
-  });
-  if (result.status < 200 || result.status >= 300) {
-    let message = "Chunk upload failed";
-    try {
-      message = JSON.parse(result.responseText)?.error ?? message;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(message);
-  }
-  return JSON.parse(result.responseText) as { receivedBytes: number };
-};
-
-const completeResumableUploadSession = async ({
-  sessionId,
-  expectedChecksum,
-  replace,
-  signal,
-}: {
-  sessionId: string;
-  expectedChecksum: string;
-  replace?: ReplaceTarget;
-  signal: AbortSignal;
-}): Promise<{ id?: string }> => {
-  const response = await queuedFetch(
-    "upload",
-    `/api/uploads/sessions/${sessionId}/complete`,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        expectedChecksum,
-        ifFileId: replace?.fileId,
-        ifRevision: replace?.revision,
-      }),
-    },
-    {
-      retries: 3,
-      backoffMs: 500,
-      signal,
-      shouldRetry: (response) => response.headers.has("retry-after"),
-    },
-  );
-  if (!response.ok) {
-    throw new Error(
-      await readResponseError(response, "Failed to complete upload"),
-    );
-  }
-  return (await response.json()) as { id?: string };
-};
 
 // ---------------------------------------------------------------------------
 // Context
@@ -709,7 +583,6 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       "upload",
       `/api/files/files/${fileId}/trash?ifRevision=0`,
       { method: "POST", headers: { Accept: "application/json" } },
-      { retries: 3, backoffMs: 500 },
     ).catch(() => null);
     if (!response?.ok) saySaved(name);
     refreshSoon();
@@ -743,8 +616,6 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       result = await queuedXhrUpload({
         url: "/api/files/files",
         signal: controller.signal,
-        retries: 3,
-        backoffMs: 500,
         // Built when its turn comes, so files cancelled while they waited
         // are left out and the rest never starts over for them. A retry sends
         // the same files: the server may have saved them all before.
@@ -888,7 +759,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
           "upload",
           `/api/uploads/sessions/${stored.sessionId}`,
           { headers: { Accept: "application/json" } },
-          { retries: 3, backoffMs: 500, signal },
+          { signal },
         );
         if (res.ok) {
           const data = (await res.json()) as ResumableSessionResponse;
@@ -979,18 +850,19 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
 
         taskPool.start(async () => {
           try {
-            await uploadResumableChunk({
-              sessionId,
-              startByte,
-              endByte,
-              totalSizeBytes: file.size,
-              body: file.slice(startByte, endByte),
-              signal: pipelineController.signal,
-              onProgress: (loaded) => {
-                inFlightChunkBytes.set(chunkIndex, loaded);
-                publishParallelProgress();
+            await sendChunk(
+              `/api/uploads/sessions/${sessionId}`,
+              file,
+              { start: startByte, end: endByte },
+              {
+                fallback: "Chunk upload failed",
+                signal: pipelineController.signal,
+                onProgress: (loaded) => {
+                  inFlightChunkBytes.set(chunkIndex, loaded);
+                  publishParallelProgress();
+                },
               },
-            });
+            );
 
             inFlightChunkBytes.delete(chunkIndex);
             acknowledgedBytes += endByte - startByte;
@@ -1004,12 +876,15 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       await taskPool.drain();
       patch(key, { status: "sending", sentBytes: file.size, note: CHECKING });
       const expectedChecksum = await checksum;
-      const data = await completeResumableUploadSession({
-        sessionId,
-        expectedChecksum,
-        replace,
-        signal,
-      });
+      const data = await postUploadJson<{ id?: string }>(
+        `/api/uploads/sessions/${sessionId}/complete`,
+        {
+          expectedChecksum,
+          ifFileId: replace?.fileId,
+          ifRevision: replace?.revision,
+        },
+        { fallback: "Failed to complete upload", signal },
+      );
       forgetSession();
       markSent(new Map([[key, data.id]]));
     } catch (error) {

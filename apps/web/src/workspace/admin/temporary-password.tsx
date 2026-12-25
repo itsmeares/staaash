@@ -45,24 +45,6 @@ const detailRows = (details: SignInDetails) =>
         ["Password", details.temporaryPassword ?? ""],
       ];
 
-/** JSON to an admin route; the server's error message on failure. */
-export const sendAdmin = async <T,>(
-  url: string,
-  method: "POST" | "PATCH" | "DELETE",
-  body?: unknown,
-) => {
-  const response = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = (await response.json().catch(() => ({}))) as T & {
-    error?: string;
-  };
-  if (!response.ok) throw new Error(data.error ?? "Request failed.");
-  return data;
-};
-
 const formString = (value: FormDataEntryValue | null) =>
   typeof value === "string" ? value : undefined;
 

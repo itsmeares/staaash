@@ -12,6 +12,8 @@ import {
   SettingsRow,
   SettingsText,
 } from "@/components/settings-layout";
+import { api, read } from "@/lib/api";
+import { useAdminAction } from "@/src/workspace/admin/use-admin-action";
 import { BYTES, UnitField } from "@staaash/ui/components/unit-field";
 import { Alert } from "@staaash/ui/components/alert";
 import { Badge } from "@staaash/ui/components/badge";
@@ -26,13 +28,14 @@ import {
 import { AdminGroup } from "./admin-panel";
 import {
   AdminFormDialog,
-  sendAdmin,
   type SignInDetails,
   SignInDetailsDialog,
   type Sso,
   TemporaryPasswordRows,
   temporaryPasswordPayload,
 } from "./temporary-password";
+
+const userApi = api.api.admin.users[":userId"];
 
 type Account = {
   id: string;
@@ -112,14 +115,15 @@ function AccountEditor({
         storageLimitBytes: draft.storageLimitBytes || null,
       };
       // Only what changed, so a stale tab can't put back another edit.
-      await sendAdmin(
-        `/api/admin/users/${account.id}`,
-        "PATCH",
-        Object.fromEntries(
-          Object.entries(values).filter(([key]) =>
-            changed(key as keyof Account),
+      await read(
+        userApi.$patch({
+          param: { userId: account.id },
+          json: Object.fromEntries(
+            Object.entries(values).filter(([key]) =>
+              changed(key as keyof Account),
+            ),
           ),
-        ),
+        }),
       );
       setSaved(draft);
       toastManager.add({ title: "Saved", type: "success", timeout: 1500 });
@@ -238,36 +242,25 @@ function SsoRow({
   signInUrl: string;
   onInvite: (details: SignInDetails) => void;
 }) {
-  const refresh = useRefresh();
-  const act = async (run: () => Promise<void>) => {
-    try {
-      await run();
-      void refresh();
-    } catch (caught) {
-      toastManager.add({
-        title: caught instanceof Error ? caught.message : "Request failed.",
-        type: "error",
-      });
-    }
-  };
-  const disconnect = () =>
-    act(async () => {
-      const ok = await confirmAction({
-        title: `Disconnect from ${sso.name}?`,
-        description:
-          "They can't sign in with it until you send a new invite link.",
-        confirmLabel: "Disconnect",
-        destructive: true,
-      });
-      if (!ok) return;
-      await sendAdmin(`/api/admin/users/${userId}/oidc-disconnect`, "POST");
-      toastManager.add({ title: "Disconnected", type: "success" });
+  const act = useAdminAction();
+  const disconnect = async () => {
+    const ok = await confirmAction({
+      title: `Disconnect from ${sso.name}?`,
+      description:
+        "They can't sign in with it until you send a new invite link.",
+      confirmLabel: "Disconnect",
+      destructive: true,
     });
+    if (!ok) return;
+    await act(
+      () => read(userApi["oidc-disconnect"].$post({ param: { userId } })),
+      "Disconnected",
+    );
+  };
   const invite = () =>
     act(async () => {
-      const body = await sendAdmin<{ email: string; inviteUrl: string }>(
-        `/api/admin/users/${userId}/oidc-invite`,
-        "POST",
+      const body = await read(
+        userApi["oidc-invite"].$post({ param: { userId } }),
       );
       onInvite({ email: body.email, inviteUrl: body.inviteUrl, signInUrl });
     });
@@ -303,13 +296,15 @@ function PasswordResetRow({
 }) {
   const refresh = useRefresh();
   const reset = async (form: FormData) => {
-    const body = await sendAdmin<{
-      user: { email: string };
-      temporaryPassword: string;
-    }>(`/api/admin/users/${userId}/password-reset`, "POST", {
-      ...temporaryPasswordPayload(form),
-      deletePasskeys: form.get("deletePasskeys") === "on",
-    });
+    const body = await read(
+      userApi["password-reset"].$post({
+        param: { userId },
+        json: {
+          ...temporaryPasswordPayload(form),
+          deletePasskeys: form.get("deletePasskeys") === "on",
+        },
+      }),
+    );
     onReset({
       email: body.user.email,
       temporaryPassword: body.temporaryPassword,
@@ -354,9 +349,8 @@ export function MemberKeys({
 }) {
   if (keys.length === 0) return null;
   const remove = async (sessionId: string) => {
-    await sendAdmin(
-      `/api/admin/users/${userId}/sessions/${sessionId}`,
-      "DELETE",
+    await read(
+      userApi.sessions[":sessionId"].$delete({ param: { userId, sessionId } }),
     );
   };
   return (
@@ -374,9 +368,10 @@ function signOutActions(userId: string, canEdit: boolean, devices: Device[]) {
   if (!canEdit) return {};
   return {
     onSignOut: async (sessionId: string) => {
-      await sendAdmin(
-        `/api/admin/users/${userId}/sessions/${sessionId}`,
-        "DELETE",
+      await read(
+        userApi.sessions[":sessionId"].$delete({
+          param: { userId, sessionId },
+        }),
       );
       signedOut("Signed out");
     },
@@ -384,7 +379,7 @@ function signOutActions(userId: string, canEdit: boolean, devices: Device[]) {
     onSignOutOthers: devices.some((device) => device.current)
       ? undefined
       : async () => {
-          await sendAdmin(`/api/admin/users/${userId}/sessions`, "DELETE");
+          await read(userApi.sessions.$delete({ param: { userId } }));
           signedOut("Signed out everywhere");
         },
   };
@@ -392,7 +387,7 @@ function signOutActions(userId: string, canEdit: boolean, devices: Device[]) {
 
 /** The way back into Locked for a member who forgot the PIN and can't reset it. */
 function LockedPinRow({ userId }: { userId: string }) {
-  const refresh = useRefresh();
+  const act = useAdminAction();
   const clear = async () => {
     const ok = await confirmAction({
       title: "Clear their Locked PIN?",
@@ -401,16 +396,10 @@ function LockedPinRow({ userId }: { userId: string }) {
       confirmLabel: "Clear PIN",
     });
     if (!ok) return;
-    try {
-      await sendAdmin(`/api/admin/users/${userId}/locked-pin/clear`, "POST");
-      toastManager.add({ title: "PIN cleared", type: "success" });
-      void refresh();
-    } catch (caught) {
-      toastManager.add({
-        title: caught instanceof Error ? caught.message : "Request failed.",
-        type: "error",
-      });
-    }
+    await act(
+      () => read(userApi["locked-pin"].clear.$post({ param: { userId } })),
+      "PIN cleared",
+    );
   };
   return (
     <SettingsRow hint="For a forgotten PIN" label="Locked PIN">
@@ -423,7 +412,7 @@ function LockedPinRow({ userId }: { userId: string }) {
 
 /** The way back in for a member who lost the phone and the recovery codes. */
 function TwoStepOffRow({ userId }: { userId: string }) {
-  const refresh = useRefresh();
+  const act = useAdminAction();
   const turnOff = async () => {
     const ok = await confirmAction({
       title: "Turn off their two-step sign-in?",
@@ -433,16 +422,10 @@ function TwoStepOffRow({ userId }: { userId: string }) {
       destructive: true,
     });
     if (!ok) return;
-    try {
-      await sendAdmin(`/api/admin/users/${userId}/two-step/off`, "POST");
-      toastManager.add({ title: "Two-step sign-in is off", type: "success" });
-      void refresh();
-    } catch (caught) {
-      toastManager.add({
-        title: caught instanceof Error ? caught.message : "Request failed.",
-        type: "error",
-      });
-    }
+    await act(
+      () => read(userApi["two-step"].off.$post({ param: { userId } })),
+      "Two-step sign-in is off",
+    );
   };
   return (
     <SettingsRow

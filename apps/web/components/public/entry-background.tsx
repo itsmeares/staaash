@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { Halftone } from "@/components/halftone";
+import { prefersReducedMotion } from "@/lib/theme";
 
 // Slow connections and two-core machines get one still frame.
 const SLOW_CONNECTIONS = new Set(["slow-2g", "2g", "3g"]);
@@ -19,7 +20,7 @@ const prefersStill = () =>
   onSlowConnection() ||
   // hardwareConcurrency is 0 or missing where browsers hide it.
   (navigator.hardwareConcurrency || 8) <= 2 ||
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  prefersReducedMotion();
 
 /** The sign-in, setup and onboarding backdrop: the halftone field. */
 export function EntryBackground() {

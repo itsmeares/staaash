@@ -5058,7 +5058,6 @@ export const createFilesService = () => {
       const copyFolder = async (
         plan: Extract<(typeof plans)[number], { kind: "folder" }>,
       ) => {
-        const activeRepo = await resolveRepo();
         const { folder: top } = await this.createFolder({
           ...actor,
           parentId: destination.id,

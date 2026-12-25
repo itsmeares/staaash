@@ -50,10 +50,12 @@ export const read = async <R extends ClientResponse<unknown>>(
   call: Promise<R>,
 ): Promise<Success<R>> => {
   const response = await call;
-  const body = (await response.json().catch(() => null)) as Record<
-    string,
-    unknown
-  > | null;
+  const body = (await response.json().catch((error: Error) => {
+    if (!response.ok || response.status === 204) return null;
+    if (error.name === "AbortError") throw error;
+    // Cut off on the way. An empty answer would look like a real one.
+    throw new Error("The connection was lost. Try again.", { cause: error });
+  })) as Record<string, unknown> | null;
   if (response.ok) return body as Success<R>;
   const event = typeof body?.code === "string" && EVENTS[body.code];
   // The desktop app reads replies here too, with no page to show them.

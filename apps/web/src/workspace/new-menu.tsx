@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { NewItemKind } from "@/src/workspace/files/new-item-row";
 import { currentShortcutText } from "@/lib/platform";
+import { isTyping } from "@/lib/is-typing";
 import { Button } from "@staaash/ui/components/button";
 import {
   Menu,
@@ -30,12 +31,6 @@ import {
 } from "@staaash/ui/components/popover";
 
 import { useTransferContext } from "./transfer-context";
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.tagName === "INPUT" ||
-    target.tagName === "TEXTAREA" ||
-    target.isContentEditable);
 
 /**
  * The one place to create things. Works from every page: uploads go to the

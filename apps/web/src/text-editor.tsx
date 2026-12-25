@@ -1,6 +1,6 @@
 import { ChangeSet, Text } from "@codemirror/state";
 import { useBlocker } from "@tanstack/react-router";
-import { Save, Search, WrapText } from "lucide-react";
+import { Save } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -8,7 +8,6 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -27,9 +26,15 @@ import CodeView, { type CodeViewHandle } from "./code-view";
 import type { ConflictHandle } from "./text-conflict";
 import { dropDraft, saveDraft, type TextDraft } from "./text-drafts";
 import { FORMATTED_MAX_BYTES, isCsvName, isMarkdown } from "./text-editing";
-import { FindField, useFindShortcut } from "./text-find";
+import {
+  FindButton,
+  FindField,
+  useFindShortcut,
+  WrapButton,
+} from "./text-find";
 import { useTime } from "@/components/time-provider";
 import { formatDateTime } from "@/lib/time";
+import { useMediaQuery } from "@/src/workspace/use-media-query";
 import {
   readTextToEdit,
   saveText,
@@ -99,19 +104,6 @@ function draftText(draft: TextDraft) {
     return null;
   }
 }
-
-const narrowQuery = "(max-width: 639px)";
-const subscribeNarrow = (notify: () => void) => {
-  const query = window.matchMedia(narrowQuery);
-  query.addEventListener("change", notify);
-  return () => query.removeEventListener("change", notify);
-};
-const useNarrow = () =>
-  useSyncExternalStore(
-    subscribeNarrow,
-    () => window.matchMedia(narrowQuery).matches,
-    () => false,
-  );
 
 const confirmDiscard = (name: string) =>
   confirmAction({
@@ -233,7 +225,7 @@ function useEditLayout(name: string, mimeType: string) {
   const [layout, setLayout] = useState(readLayout);
   const [wrap, setWrap] = useState(true);
   const toggleWrap = () => setWrap((value) => !value);
-  const narrow = useNarrow();
+  const narrow = useMediaQuery("(max-width: 639px)");
   const choose = (next: Layout) => {
     setLayout(next);
     try {
@@ -806,32 +798,12 @@ function EditToolbar({
             <span aria-live="polite" className="truncate px-1 max-sm:hidden">
               {status}
             </span>
-            {editorShown ? (
-              <Button
-                aria-label="Find"
-                size="sm"
-                variant="ghost-muted"
-                onClick={onFind}
-              >
-                <Search aria-hidden />
-                <span className="max-sm:hidden">Find</span>
-              </Button>
-            ) : null}
+            {editorShown ? <FindButton onFind={onFind} /> : null}
           </>
         )}
+        {/* Phones always wrap: the toolbar has no room for it. */}
         {editorShown ? (
-          <Button
-            aria-label="Wrap"
-            aria-pressed={wrap}
-            // Phones always wrap: the toolbar has no room for it.
-            className="max-sm:hidden"
-            size="sm"
-            variant="ghost-muted"
-            onClick={onWrap}
-          >
-            <WrapText aria-hidden />
-            <span className="max-sm:hidden">Wrap</span>
-          </Button>
+          <WrapButton className="max-sm:hidden" wrap={wrap} onWrap={onWrap} />
         ) : null}
         <Button size="sm" variant="ghost-muted" onClick={onDone}>
           Done

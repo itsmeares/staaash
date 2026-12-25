@@ -13,6 +13,7 @@ import { Button } from "@staaash/ui/components/button";
 import { Kbd } from "@staaash/ui/components/kbd";
 import { cn } from "@staaash/ui/utils";
 import { currentKeyLabel, currentShortcutText } from "@/lib/platform";
+import { plural } from "@/lib/plural";
 
 type Result = {
   id: string;
@@ -477,7 +478,7 @@ export function WorkspaceSearch() {
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={seeAll}
                 >
-                  See all {total} result{total === 1 ? "" : "s"}
+                  See all {plural(total, "result")}
                   <Kbd className="max-sm:hidden">
                     {currentShortcutText("⇧↵")}
                   </Kbd>

@@ -1,6 +1,5 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronLeft } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { AppLink } from "@/components/app-link";
@@ -12,14 +11,14 @@ import { plural } from "@/lib/plural";
 import { formatBytes } from "@/lib/format-bytes";
 import { formatDateTime } from "@/lib/time";
 import { useTime } from "@/components/time-provider";
-import { AdminGroup, AdminPage } from "./admin-panel";
+import { AdminGroup, AdminPage, BackLink, words } from "./admin-panel";
 import { adminStorageChangeQuery } from "@/src/queries";
+import { CopyButton } from "@/components/copy-button";
+import { copyText } from "@/lib/clipboard";
 import { Badge } from "@staaash/ui/components/badge";
 import { Button } from "@staaash/ui/components/button";
 import { Spinner } from "@staaash/ui/components/spinner";
 import { toastManager } from "@staaash/ui/components/toast";
-
-import { UserDetailCopyButton } from "./user-detail-copy-button";
 
 type Change = Awaited<
   ReturnType<ReturnType<typeof adminStorageChangeQuery>["queryFn"] & {}>
@@ -27,9 +26,6 @@ type Change = Awaited<
 type Inspection = NonNullable<Change["inspection"]>;
 type Place = Inspection["places"][number];
 type ChoiceId = Inspection["choices"][number]["id"];
-
-const words = (value: string) =>
-  value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 
 const sizeOf = (place: Place) =>
   place.sizeBytes === null
@@ -477,15 +473,7 @@ function ChangeHeader({
   };
   return (
     <div className="grid gap-3">
-      <Button
-        className="-ms-2 justify-self-start"
-        render={<AppLink href="/admin/maintenance/changes" />}
-        size="sm"
-        variant="ghost-muted"
-      >
-        <ChevronLeft aria-hidden />
-        Storage changes
-      </Button>
+      <BackLink href="/admin/maintenance/changes" label="Storage changes" />
       <PageHeader
         actions={actions}
         description={`${change.ownerName} · ${formatDateTime(change.stoppedAt ?? change.createdAt, timeZone, clock)}`}
@@ -557,9 +545,11 @@ export function StorageChangePage({ mutationId }: { mutationId: string }) {
       <ChangeHeader
         actions={
           <>
-            <UserDetailCopyButton
-              label="details"
-              value={detailsOf(page.change)}
+            <CopyButton
+              aria-label="Copy details"
+              copy={() => copyText(detailsOf(page.change))}
+              size="xs"
+              variant="outline"
             />
             {canFix ? (
               <CheckAgain

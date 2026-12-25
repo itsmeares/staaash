@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { getRenameSelectionEnd } from "@/components/file-list/list-model";
 import { submitStorageMutationPost } from "@/src/storage-mutation-submit";
 import { resolveUploadMimeType } from "@staaash/config/media-types";
 import { uploadText } from "@/src/text-requests";
@@ -142,10 +143,11 @@ const selectName = (
   input: HTMLInputElement | HTMLTextAreaElement,
   kind: NewItemKind,
 ) => {
-  const dot = input.value.lastIndexOf(".");
   input.focus();
-  if (kind === "folder" || dot <= 0) input.select();
-  else input.setSelectionRange(0, dot);
+  input.setSelectionRange(
+    0,
+    getRenameSelectionEnd(input.value, kind === "folder" ? kind : "file"),
+  );
 };
 
 /**

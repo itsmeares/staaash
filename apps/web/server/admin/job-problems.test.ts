@@ -78,7 +78,7 @@ describe("job problems", () => {
       .mockResolvedValue(new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", fetcher);
     await expect(collectProblemJobIds("preview")).rejects.toThrow(
-      "Could not load",
+      "Request failed (503).",
     );
     expect(fetcher).toHaveBeenCalledTimes(1);
   });

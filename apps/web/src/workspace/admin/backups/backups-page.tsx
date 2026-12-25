@@ -11,13 +11,14 @@ import { formatBytes } from "@/lib/format-bytes";
 import { formatNearTime } from "@/lib/time";
 import { adminBackupsQuery } from "@/src/queries";
 import { AdminGroup, AdminPage } from "@/src/workspace/admin/admin-panel";
+import { plural } from "@/lib/plural";
 import { Button } from "@staaash/ui/components/button";
 import { Progress } from "@staaash/ui/components/progress";
 import { Spinner } from "@staaash/ui/components/spinner";
 import { toast } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 
-import { BackupDays, count } from "./backup-days";
+import { BackupDays } from "./backup-days";
 import { type Drive, DriveLine } from "./drive-line";
 import { ScheduleForm } from "./schedule-form";
 import { useBackupAction, type BackupsData } from "./use-backup-action";
@@ -160,7 +161,7 @@ function useStanding({ drives, nextRunAt }: BackupsData): {
     return {
       tone: "warning",
       title,
-      detail: `${count(problems, "file")} had a problem. ${next}`,
+      detail: `${plural(problems, "file")} had a problem. ${next}`,
     };
   return { tone: "good", title, detail: next };
 }

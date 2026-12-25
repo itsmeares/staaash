@@ -4,14 +4,12 @@ import { confirmAction } from "@/components/confirm-dialog";
 import { stopLockedSong } from "@/components/file-list/now-playing";
 import type { BatchMoveItem } from "@/server/files/types";
 import { dropDraft } from "@/src/text-drafts";
+import { plural } from "@/lib/plural";
 import { toastManager } from "@staaash/ui/components/toast";
 
 import { submitMove } from "../files/files-move";
 import { reportMoved, showMoveFailure } from "../files/move-notifications";
 import { lockedQuery } from "./locked-client";
-
-const itemsLabel = (count: number) =>
-  count === 1 ? "1 item" : `${count} items`;
 
 const moveNote = (count: number) =>
   count === 1
@@ -54,7 +52,7 @@ export async function moveToLocked(
     const state = await queryClient.fetchQuery(lockedQuery);
     if (!state.rootId) return offerSetUp(setUp);
     const ok = await confirmAction({
-      title: `Move ${itemsLabel(items.length)} to Locked?`,
+      title: `Move ${plural(items.length, "item")} to Locked?`,
       description: moveNote(items.length),
       confirmLabel: "Move to Locked",
     });
@@ -66,7 +64,7 @@ export async function moveToLocked(
     void refresh();
     if (moved.length > 0) {
       toastManager.add({
-        title: `Moved ${itemsLabel(moved.length)} to Locked`,
+        title: `Moved ${plural(moved.length, "item")} to Locked`,
         type: "success",
       });
     }

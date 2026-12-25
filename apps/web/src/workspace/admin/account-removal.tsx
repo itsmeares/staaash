@@ -24,13 +24,14 @@ import { toastManager } from "@staaash/ui/components/toast";
 import { AppLink } from "@/components/app-link";
 import { confirmAction } from "@/components/confirm-dialog";
 import { SettingsCard, SettingsRow } from "@/components/settings-layout";
-import { ApiError } from "@/lib/api";
+import { api, ApiError, read } from "@/lib/api";
 import { formatBytes } from "@/lib/format-bytes";
 import { useRefresh } from "@/lib/use-refresh";
 import { adminUserQuery } from "@/src/queries";
+import { plural } from "@/lib/plural";
+import { useAdminAction } from "@/src/workspace/admin/use-admin-action";
 
 import { AdminGroup } from "./admin-panel";
-import { sendAdmin } from "./temporary-password";
 
 type Removal = {
   removable: boolean;
@@ -54,14 +55,7 @@ type Person = {
 
 type Stored = { used: string; files: number };
 
-const plural = (count: number, word: string) =>
-  `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
-
-const failed = (caught: unknown) =>
-  toastManager.add({
-    title: caught instanceof Error ? caught.message : "Request failed.",
-    type: "error",
-  });
+const userApi = api.api.admin.users[":userId"];
 
 /** Turn off, turn on, and the way into Delete, for anyone but the owner. */
 export function AccountRemoval({
@@ -94,7 +88,7 @@ function AccessRows({
   removal: Removal;
   stored: Stored;
 }) {
-  const refresh = useRefresh();
+  const act = useAdminAction();
   const [deleting, setDeleting] = useState(false);
   const off = Boolean(removal.disabledAt);
 
@@ -107,22 +101,16 @@ function AccessRows({
       destructive: true,
     });
     if (!ok) return;
-    try {
-      await sendAdmin(`/api/admin/users/${person.id}/turn-off`, "POST");
-      toastManager.add({ title: "Turned off", type: "success" });
-      void refresh();
-    } catch (caught) {
-      failed(caught);
-    }
+    await act(
+      () => read(userApi["turn-off"].$post({ param: { userId: person.id } })),
+      "Turned off",
+    );
   };
   const turnOn = async () => {
-    try {
-      await sendAdmin(`/api/admin/users/${person.id}/turn-on`, "POST");
-      toastManager.add({ title: "Turned on", type: "success" });
-      void refresh();
-    } catch (caught) {
-      failed(caught);
-    }
+    await act(
+      () => read(userApi["turn-on"].$post({ param: { userId: person.id } })),
+      "Turned on",
+    );
   };
 
   return (
@@ -202,9 +190,12 @@ function DeleteDialog({
     setPending(true);
     setError(null);
     try {
-      await sendAdmin(`/api/admin/users/${person.id}/delete`, "POST", {
-        email: typed,
-      });
+      await read(
+        userApi.delete.$post({
+          param: { userId: person.id },
+          json: { email: typed },
+        }),
+      );
       close();
       void refresh();
     } catch (caught) {
@@ -281,19 +272,6 @@ function DeleteDialog({
   );
 }
 
-/** Runs a stopped delete's next step and reloads the page data. */
-const useDeleteAction = (userId: string) => {
-  const refresh = useRefresh();
-  return async (path: string, body?: unknown) => {
-    try {
-      await sendAdmin(`/api/admin/users/${userId}/${path}`, "POST", body);
-      void refresh();
-    } catch (caught) {
-      failed(caught);
-    }
-  };
-};
-
 /** A delete is running, stopped on unknown files, or stopped for another reason. */
 function DeleteProgress({
   person,
@@ -355,7 +333,7 @@ function UnknownFilesStop({
   person: Person;
   files: number;
 }) {
-  const act = useDeleteAction(person.id);
+  const act = useAdminAction();
   const deleteAnyway = async () => {
     const ok = await confirmAction({
       title: "Delete the unknown files too?",
@@ -364,7 +342,15 @@ function UnknownFilesStop({
       confirmLabel: "Delete anyway",
       destructive: true,
     });
-    if (ok) await act("delete/resume", { includeUnknown: true });
+    if (ok)
+      await act(() =>
+        read(
+          userApi.delete.resume.$post({
+            param: { userId: person.id },
+            json: { includeUnknown: true },
+          }),
+        ),
+      );
   };
   return (
     <Alert variant="warning">
@@ -386,7 +372,13 @@ function UnknownFilesStop({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => void act("delete/keep")}
+            onClick={() =>
+              void act(() =>
+                read(
+                  userApi.delete.keep.$post({ param: { userId: person.id } }),
+                ),
+              )
+            }
           >
             Keep account
           </Button>
@@ -406,7 +398,7 @@ function DeleteStopped({
   /** The change waiting on the review page, when that is why. */
   mutationId: string | null;
 }) {
-  const act = useDeleteAction(person.id);
+  const act = useAdminAction();
   return (
     <Alert variant="warning">
       <AlertTitle>Delete stopped</AlertTitle>
@@ -427,7 +419,16 @@ function DeleteStopped({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => void act("delete/resume", { includeUnknown: false })}
+            onClick={() =>
+              void act(() =>
+                read(
+                  userApi.delete.resume.$post({
+                    param: { userId: person.id },
+                    json: { includeUnknown: false },
+                  }),
+                ),
+              )
+            }
           >
             Try again
           </Button>

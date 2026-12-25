@@ -4,6 +4,7 @@ import type {
   BatchMoveOperationResponse,
   BatchMoveResponse,
 } from "@/server/files/types";
+import { api, ApiError, read } from "@/lib/api";
 
 export const getMoveItemsForInteraction = ({
   allItems,
@@ -119,32 +120,57 @@ const POLL_MS = 1_000;
 // Ten minutes; a move still running after that shows up after a refresh.
 const MAX_POLLS = 600;
 
-const errorOf = (value: unknown) =>
-  (value as { error?: string } | null)?.error ?? "Items could not be moved.";
+const isMoving = ({ status }: BatchMoveOperationResponse) =>
+  status === "queued" || status === "running";
 
-const isSettled = (value: unknown): value is BatchMoveOperationResponse =>
-  isBatchMoveOperationResponse(value) &&
-  value.status !== "queued" &&
-  value.status !== "running";
+/** Asks for a move. The answer is how it ended, or that it is under way. */
+export const requestMove = (
+  json: {
+    items: BatchMoveItem[];
+    destinationFolderId: string;
+    source: "direct" | "paste";
+  },
+  key: string,
+): Promise<BatchMoveOperationResponse> =>
+  read(
+    api.api.files.move.$post({ json }, { headers: { "Idempotency-Key": key } }),
+  );
 
-// Follows a queued move until the server says how it ended.
-async function waitForMove(operationId: string | null, first: unknown) {
-  let value = first;
-  for (let polls = 0; ; polls++) {
-    if (isSettled(value)) return value;
-    if (!operationId || polls >= MAX_POLLS) {
+/**
+ * Follows a move until the server says how it ended. The move goes on without
+ * this page, so a dropped poll is not a failure.
+ */
+export async function waitForMove(
+  started: BatchMoveOperationResponse,
+  { signal, maxPolls = Infinity }: { signal?: AbortSignal; maxPolls?: number },
+) {
+  let move = started;
+  for (let polls = 0; isMoving(move) && !signal?.aborted; polls++) {
+    if (polls >= maxPolls) {
       throw new Error("The move is taking long. Refresh to see where it is.");
     }
     // Most moves finish well under a second, so look early before slowing down.
     const waitMs = Math.min(POLL_MS, 250 * 2 ** polls);
     await new Promise((resolve) => setTimeout(resolve, waitMs));
-    const poll = await fetch(
-      `/api/files/move/${encodeURIComponent(operationId)}`,
-      { headers: { Accept: "application/json" } },
-    );
-    if (poll.status === 404) throw new Error("This move could not be tracked.");
-    value = await poll.json().catch(() => null);
+    if (signal?.aborted) break;
+    const { operationId } = move;
+    try {
+      move = await read(
+        api.api.files.move[":mutationId"].$get(
+          { param: { mutationId: operationId } },
+          { init: { signal } },
+        ),
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404)
+        return {
+          operationId,
+          status: "recovery_required" as const,
+          error: "This move could not be tracked. Please check the file state.",
+        };
+    }
   }
+  return move;
 }
 
 /**
@@ -155,21 +181,12 @@ export async function submitMove(
   items: BatchMoveItem[],
   destinationFolderId: string,
 ) {
-  const response = await fetch("/api/files/move", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "Idempotency-Key": randomClientId(),
-    },
-    body: JSON.stringify({ items, destinationFolderId, source: "direct" }),
-  });
-  const value: unknown = await response.json().catch(() => null);
-  const queued = isBatchMoveOperationResponse(value);
-  if (!response.ok && !queued) throw new Error(errorOf(value));
   const done = await waitForMove(
-    queued ? value.operationId : response.headers.get("X-Storage-Mutation-Id"),
-    value,
+    await requestMove(
+      { items, destinationFolderId, source: "direct" },
+      randomClientId(),
+    ),
+    { maxPolls: MAX_POLLS },
   );
   if (done.status === "recovery_required" || !done.response) {
     throw new Error(done.error ?? "This move could not finish.", {
@@ -183,21 +200,14 @@ export async function submitMove(
 export const submitCopy = async (
   items: BatchMoveItem[],
   destinationFolderId: string,
-) => {
-  const response = await fetch("/api/files/copy", {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({
-      items: items.map(({ id, kind }) => ({ id, kind })),
-      destinationFolderId,
-    }),
-  });
-  const answer = (await response.json().catch(() => ({}))) as {
-    copies?: Array<{ id: string }>;
-    error?: string;
-  };
-  if (!response.ok || !answer.copies) {
-    throw new Error(answer.error ?? "The copy could not be made.");
-  }
-  return answer.copies;
-};
+) =>
+  (
+    await read(
+      api.api.files.copy.$post({
+        json: {
+          items: items.map(({ id, kind }) => ({ id, kind })),
+          destinationFolderId,
+        },
+      }),
+    )
+  ).copies;

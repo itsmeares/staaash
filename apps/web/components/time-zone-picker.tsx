@@ -1,14 +1,5 @@
 import { CheckIcon, ChevronDownIcon, SearchIcon, XIcon } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import {
   AUTO_TIME_ZONE,
@@ -18,6 +9,11 @@ import {
 } from "@staaash/config/time-zone";
 
 import { Button } from "@staaash/ui/components/button";
+import {
+  Popover,
+  PopoverPrimitive,
+  PopoverTrigger,
+} from "@staaash/ui/components/popover";
 import { cn } from "@staaash/ui/utils";
 
 type TimeZonePickerProps = {
@@ -137,59 +133,8 @@ export function TimeZonePicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [panelStyle, setPanelStyle] = useState<CSSProperties>(
-    () =>
-      ({
-        left: 0,
-        top: 0,
-        width: 0,
-        "--time-zone-picker-panel-max-height": "320px",
-        "--time-zone-picker-list-max-height": "246px",
-      }) as CSSProperties,
-  );
   const offsetReferenceDate = useMemo(() => new Date(), []);
-
-  const updatePanelPosition = useCallback(() => {
-    const trigger = triggerRef.current;
-    if (!trigger) return;
-
-    const viewportPadding = 12;
-    const panelGap = 6;
-    const rect = trigger.getBoundingClientRect();
-    const availableBelow = window.innerHeight - rect.bottom - viewportPadding;
-    const availableAbove = rect.top - viewportPadding;
-    const openAbove = availableBelow < 220 && availableAbove > availableBelow;
-    const availableHeight = Math.max(
-      176,
-      (openAbove ? availableAbove : availableBelow) - panelGap,
-    );
-    const panelHeight = Math.min(320, availableHeight);
-    const left = Math.min(
-      Math.max(viewportPadding, rect.left),
-      window.innerWidth - rect.width - viewportPadding,
-    );
-    const top = openAbove
-      ? Math.max(viewportPadding, rect.top - panelHeight - panelGap)
-      : Math.min(
-          window.innerHeight - viewportPadding - panelHeight,
-          rect.bottom + panelGap,
-        );
-
-    setPanelStyle({
-      left,
-      top,
-      width: rect.width,
-      "--time-zone-picker-panel-max-height": `${panelHeight}px`,
-      "--time-zone-picker-list-max-height": `${Math.max(
-        96,
-        panelHeight - 74,
-      )}px`,
-    } as CSSProperties);
-  }, []);
 
   const options = useMemo(() => {
     const zones =
@@ -234,42 +179,11 @@ export function TimeZonePicker({
 
   useEffect(() => {
     if (!open) return;
-
-    function handlePointerDown(event: PointerEvent) {
-      const target = event.target as Node;
-      if (
-        !rootRef.current?.contains(target) &&
-        !panelRef.current?.contains(target)
-      ) {
-        setOpen(false);
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
     const selectedIndex = optionData.findIndex(
       (option) => option.zone === selectedValue,
     );
     setHighlightedIndex(selectedIndex >= 0 ? selectedIndex : 0);
-    const frame = requestAnimationFrame(() => searchRef.current?.focus());
-    return () => cancelAnimationFrame(frame);
   }, [open, optionData, selectedValue]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    updatePanelPosition();
-    window.addEventListener("resize", updatePanelPosition);
-    window.addEventListener("scroll", updatePanelPosition, true);
-    return () => {
-      window.removeEventListener("resize", updatePanelPosition);
-      window.removeEventListener("scroll", updatePanelPosition, true);
-    };
-  }, [open, updatePanelPosition]);
 
   useEffect(() => {
     setHighlightedIndex((index) =>
@@ -277,46 +191,13 @@ export function TimeZonePicker({
     );
   }, [filteredOptions.length]);
 
-  useEffect(() => {
-    if (!open) return;
-    const option = panelRef.current?.querySelector<HTMLElement>(
-      `[data-time-zone-index="${highlightedIndex}"]`,
-    );
-    option?.scrollIntoView({ block: "nearest" });
-  }, [highlightedIndex, open]);
-
   function choose(nextValue: string) {
     onChange(normalize(nextValue));
     setOpen(false);
     setQuery("");
-    triggerRef.current?.focus();
-  }
-
-  function openPicker() {
-    updatePanelPosition();
-    setOpen(true);
-  }
-
-  function handleTriggerKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
-    if (event.key === "ArrowDown" || event.key === "Enter") {
-      event.preventDefault();
-      openPicker();
-    }
-    if (event.key === " ") {
-      event.preventDefault();
-      if (open) setOpen(false);
-      else openPicker();
-    }
   }
 
   function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
-      return;
-    }
-
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setHighlightedIndex((index) =>
@@ -338,120 +219,18 @@ export function TimeZonePicker({
     }
   }
 
-  const panel = open ? (
-    <div
-      className="fixed z-120 grid max-h-[min(var(--time-zone-picker-panel-max-height,320px),calc(100vh-24px))] gap-2 overflow-hidden rounded-lg border border-line-strong bg-popover p-2 text-popover-foreground shadow-floating"
-      ref={panelRef}
-      style={panelStyle}
-    >
-      <div className="relative">
-        <SearchIcon
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
-          size={15}
-        />
-        <input
-          aria-label="Search time zones"
-          className="min-h-11 w-full rounded-md border border-hairline bg-muted py-2 pr-9 pl-8 text-body text-foreground outline-none placeholder:text-muted-foreground focus:border-ring/55 [&::-webkit-search-cancel-button]:appearance-none"
-          id={searchId}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setHighlightedIndex(0);
-          }}
-          onKeyDown={handleSearchKeyDown}
-          placeholder="Search time zones"
-          title="Search by city or UTC offset, for example UTC+1"
-          ref={searchRef}
-          type="search"
-          value={query}
-        />
-        {query ? (
-          <Button
-            aria-label="Clear search"
-            className="absolute top-1/2 right-2 -translate-y-1/2"
-            size="icon-xs"
-            variant="ghost-muted"
-            onClick={() => {
-              setQuery("");
-              setHighlightedIndex(0);
-              searchRef.current?.focus();
-            }}
-          >
-            <XIcon aria-hidden />
-          </Button>
-        ) : null}
-      </div>
-      <div
-        aria-labelledby={pickerId}
-        className="grid max-h-[var(--time-zone-picker-list-max-height,246px)] gap-0.5 overflow-auto overscroll-contain pr-0.5"
-        id={listId}
-        role="listbox"
-        tabIndex={-1}
-      >
-        {filteredOptions.length ? (
-          filteredOptions.map((option, index) => {
-            const selected = option.zone === selectedValue;
-            const highlighted = index === highlightedIndex;
-            return (
-              <button
-                aria-selected={selected}
-                className={cn(
-                  "grid min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left text-body text-inherit hover:bg-hover",
-                  selected && "text-foreground",
-                  highlighted && "bg-hover",
-                )}
-                data-time-zone-index={index}
-                key={option.zone}
-                onClick={() => choose(option.zone)}
-                onMouseEnter={() => setHighlightedIndex(index)}
-                role="option"
-                type="button"
-              >
-                <span className="truncate">
-                  {option.zone === AUTO_TIME_ZONE ? option.label : option.zone}
-                </span>
-                <span className="shrink-0 text-meta text-muted-foreground tabular-nums">
-                  {option.offsetLabel}
-                </span>
-                {selected ? (
-                  <CheckIcon
-                    aria-hidden="true"
-                    className="text-primary"
-                    size={15}
-                  />
-                ) : null}
-              </button>
-            );
-          })
-        ) : (
-          <p className="m-0 px-2 py-3 text-meta text-muted-foreground">
-            No matching time zones.
-          </p>
-        )}
-      </div>
-    </div>
-  ) : null;
-
   return (
-    <div
-      className="group relative w-full"
-      data-open={open ? "true" : "false"}
-      ref={rootRef}
-    >
+    <Popover open={open} onOpenChange={setOpen}>
       {name ? <input type="hidden" name={name} value={selectedValue} /> : null}
-      <button
-        aria-controls={listId}
-        aria-expanded={open}
+      <PopoverTrigger
         aria-haspopup="listbox"
-        className="flex min-h-10.5 w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-line-strong bg-card px-3.5 text-left text-base text-foreground transition-shadow outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 dark:bg-input/32"
+        className="group flex min-h-10.5 w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-line-strong bg-card px-3.5 text-left text-base text-foreground transition-shadow outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 dark:bg-input/32"
         id={pickerId}
-        onClick={() => {
-          if (open) setOpen(false);
-          else openPicker();
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown") return;
+          event.preventDefault();
+          setOpen(true);
         }}
-        onKeyDown={handleTriggerKeyDown}
-        ref={triggerRef}
-        type="button"
       >
         <span className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5">
           <span className="truncate">
@@ -465,11 +244,117 @@ export function TimeZonePicker({
         </span>
         <ChevronDownIcon
           aria-hidden="true"
-          className="shrink-0 opacity-60 transition-transform duration-150 ease-out group-data-[open=true]:rotate-180"
+          className="shrink-0 opacity-60 transition-transform duration-150 ease-out group-data-popup-open:rotate-180"
           size={16}
         />
-      </button>
-      {panel ? createPortal(panel, document.body) : null}
-    </div>
+      </PopoverTrigger>
+      <PopoverPrimitive.Portal>
+        {/* Fixed, so showing the chosen row never scrolls the page. */}
+        <PopoverPrimitive.Positioner
+          align="start"
+          className="z-120"
+          collisionPadding={12}
+          positionMethod="fixed"
+          sideOffset={6}
+        >
+          <PopoverPrimitive.Popup
+            className="flex max-h-[min(320px,var(--available-height))] w-(--anchor-width) flex-col gap-2 overflow-hidden rounded-lg border border-line-strong bg-popover p-2 text-popover-foreground shadow-floating outline-none"
+            initialFocus={searchRef}
+          >
+            <div className="relative">
+              <SearchIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
+                size={15}
+              />
+              <input
+                aria-label="Search time zones"
+                className="min-h-11 w-full rounded-md border border-hairline bg-muted py-2 pr-9 pl-8 text-body text-foreground outline-none placeholder:text-muted-foreground focus:border-ring/55 [&::-webkit-search-cancel-button]:appearance-none"
+                id={searchId}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setHighlightedIndex(0);
+                }}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Search time zones"
+                title="Search by city or UTC offset, for example UTC+1"
+                ref={searchRef}
+                type="search"
+                value={query}
+              />
+              {query ? (
+                <Button
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-2 -translate-y-1/2"
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  onClick={() => {
+                    setQuery("");
+                    setHighlightedIndex(0);
+                    searchRef.current?.focus();
+                  }}
+                >
+                  <XIcon aria-hidden />
+                </Button>
+              ) : null}
+            </div>
+            <div
+              aria-labelledby={pickerId}
+              className="grid min-h-0 gap-0.5 overflow-auto overscroll-contain pr-0.5"
+              id={listId}
+              role="listbox"
+              tabIndex={-1}
+            >
+              {filteredOptions.length ? (
+                filteredOptions.map((option, index) => {
+                  const selected = option.zone === selectedValue;
+                  const highlighted = index === highlightedIndex;
+                  return (
+                    <button
+                      aria-selected={selected}
+                      className={cn(
+                        "grid min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left text-body text-inherit hover:bg-hover",
+                        selected && "text-foreground",
+                        highlighted && "bg-hover",
+                      )}
+                      key={option.zone}
+                      onClick={() => choose(option.zone)}
+                      ref={
+                        highlighted
+                          ? (row) => row?.scrollIntoView({ block: "nearest" })
+                          : undefined
+                      }
+                      onMouseEnter={() => setHighlightedIndex(index)}
+                      role="option"
+                      type="button"
+                    >
+                      <span className="truncate">
+                        {option.zone === AUTO_TIME_ZONE
+                          ? option.label
+                          : option.zone}
+                      </span>
+                      <span className="shrink-0 text-meta text-muted-foreground tabular-nums">
+                        {option.offsetLabel}
+                      </span>
+                      {selected ? (
+                        <CheckIcon
+                          aria-hidden="true"
+                          className="text-primary"
+                          size={15}
+                        />
+                      ) : null}
+                    </button>
+                  );
+                })
+              ) : (
+                <p className="m-0 px-2 py-3 text-meta text-muted-foreground">
+                  No matching time zones.
+                </p>
+              )}
+            </div>
+          </PopoverPrimitive.Popup>
+        </PopoverPrimitive.Positioner>
+      </PopoverPrimitive.Portal>
+    </Popover>
   );
 }

@@ -45,9 +45,11 @@ import { PageHeader } from "@/components/page-header";
 import { useTime } from "@/components/time-provider";
 import { formatClock, formatNearTime } from "@/lib/time";
 import type { SupportedBackgroundJobKind } from "@staaash/db/jobs";
+import type { InferResponseType } from "hono/client";
 import { api, read } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { subscribeLive } from "@/lib/live-events";
+import { plural } from "@/lib/plural";
 
 import { AdminPage } from "../admin-panel";
 import { JOB_NOTE, JobDot, type JobTone } from "./job-parts";
@@ -58,62 +60,24 @@ import {
   applyProblemJobActions,
 } from "./job-problems";
 
-type JsonBackgroundJob = {
-  id: string;
-  kind: string;
-  status: "queued" | "running" | "succeeded" | "failed" | "dead" | "cancelled";
-  runAt: string;
-  lockedAt?: string | null;
-  leaseExpiresAt?: string | null;
-  startedAt?: string | null;
-  completedAt?: string | null;
-  cancelledAt?: string | null;
-  createdAt: string;
-  updatedAt: string;
-  lastError: string | null;
-  attemptCount: number;
-  maxAttempts: number;
-  dedupeKey: string | null;
-  payloadJson: Record<string, unknown> | null;
-  ownerName?: string | null;
-};
+const jobsApi = api.api.admin.jobs;
 
-type JsonWorker = {
-  id: string;
-  hostname: string;
-  pid: number;
-  version: string | null;
-  startedAt: string;
-  lastHeartbeatAt: string;
-  stoppedAt: string | null;
-  status: string;
-  currentJobId: string | null;
+type JobsView = InferResponseType<typeof api.api.views.admin.jobs.$get, 200>;
+type Job = JobsView["initialProblems"][number];
+type JobSummary = JobsView["initialSummary"];
+type JobWorker = JobSummary["workers"][number];
+type JobState = {
+  summary: JobSummary;
+  lastRuns: Record<string, Job | null>;
+  problems: Job[];
 };
-
-type JsonJobSummary = {
-  statusCounts: Record<JsonBackgroundJob["status"], number> & { total: number };
-  countsByKind: Record<
-    string,
-    Partial<Record<JsonBackgroundJob["status"], number>>
-  >;
-  oldestDueQueuedAgeSeconds: number | null;
-  workers: JsonWorker[];
-};
-
-type JsonJobState = {
-  summary: JsonJobSummary;
-  lastRuns: Record<string, JsonBackgroundJob | null>;
-  problems: JsonBackgroundJob[];
-};
-
-type JsonJobEvent = {
-  id: string;
-  type: string;
-  message: string | null;
-  metadataJson: Record<string, unknown>;
-  workerId: string | null;
-  createdAt: string;
-};
+type JobEvent = Omit<
+  InferResponseType<
+    (typeof jobsApi)[":jobId"]["events"]["$get"],
+    200
+  >["items"][number],
+  "metadataJson"
+> & { metadataJson: Record<string, unknown> | null };
 
 const GROUPS = ["Clean up", "Make", "Check"] as const;
 
@@ -229,7 +193,7 @@ function getJobDescription(kind: string) {
   return JOB_META[kind]?.desc ?? "Background maintenance job.";
 }
 
-function isFinishedJob(job: Pick<JsonBackgroundJob, "status">) {
+function isFinishedJob(job: Pick<Job, "status">) {
   return (
     job.status === "succeeded" ||
     job.status === "failed" ||
@@ -239,7 +203,7 @@ function isFinishedJob(job: Pick<JsonBackgroundJob, "status">) {
 }
 
 function selectRepresentativeJob(
-  jobs: JsonBackgroundJob[],
+  jobs: Job[],
   workerRunningJobIds: Set<string>,
 ) {
   const now = new Date();
@@ -259,16 +223,16 @@ function selectRepresentativeJob(
 }
 
 function getJobDisplayStatus(
-  job: Pick<JsonBackgroundJob, "id" | "status" | "lastError">,
+  job: Pick<Job, "id" | "status" | "lastError">,
   workerRunningJobIds: Set<string>,
-): JsonBackgroundJob["status"] {
+): Job["status"] {
   if (!isFinishedJob(job) && workerRunningJobIds.has(job.id)) {
     return "running";
   }
   return job.status;
 }
 
-function getJobTone(status: JsonBackgroundJob["status"] | null): JobTone {
+function getJobTone(status: Job["status"] | null): JobTone {
   if (status === "failed" || status === "dead") return "failed";
   if (status === "running") return "running";
   if (status === "queued") return "queued";
@@ -277,13 +241,17 @@ function getJobTone(status: JsonBackgroundJob["status"] | null): JobTone {
   return "idle";
 }
 
-const isRetrying = (job: JsonBackgroundJob | null) =>
+const isRetrying = (job: Job | null) =>
   job?.status === "queued" && job.attemptCount > 0 && Boolean(job.lastError);
 
+const firstSentence = (text: string) => {
+  const first = text.split(/(?<=\.)\s/)[0]!.trim();
+  return first.length > 90 ? `${first.slice(0, 89)}…` : first;
+};
+
 const reasonOf = (error: string | null) => {
-  const first = error?.split(/(?<=\.)\s/)[0]?.trim();
-  if (!first) return "";
-  const short = first.length > 90 ? `${first.slice(0, 89)}…` : first;
+  const short = firstSentence(error ?? "");
+  if (!short) return "";
   return ` ${short}${/[.!?…]$/.test(short) ? "" : "."}`;
 };
 
@@ -299,10 +267,10 @@ function getJobSentence(
     status,
     timeZone,
   }: {
-    job: JsonBackgroundJob | null;
+    job: Job | null;
     kind: string;
     nowMs: number;
-    status: JsonBackgroundJob["status"] | null;
+    status: Job["status"] | null;
     timeZone: string;
   },
   clock: string,
@@ -357,24 +325,15 @@ const PREVIEW_KIND = "media.derivative.generate";
 
 const tries = (count: number) => `${count} ${count === 1 ? "try" : "tries"}`;
 
-const plural = (count: number, word: string) =>
-  `${count} ${count === 1 ? word : `${word}s`}`;
-
 /** The first sentence of why a run failed, without its full stop. */
-const shortReason = (job: JsonBackgroundJob) => {
-  const first =
-    describeJobFailure(job)
-      .split(/(?<=\.)\s/)[0]
-      ?.trim() ?? "";
-  const short = first.length > 90 ? `${first.slice(0, 89)}…` : first;
-  return short.replace(/\.$/, "");
-};
+const shortReason = (job: Job) =>
+  firstSentence(describeJobFailure(job)).replace(/\.$/, "");
 
 // One short title per run state, plus the reason when it failed.
 // fallow-ignore-next-line complexity
 function runTitle(
-  job: JsonBackgroundJob,
-  status: JsonBackgroundJob["status"],
+  job: Job,
+  status: Job["status"],
   nowMs: number,
   timeZone: string,
   clock: string,
@@ -426,17 +385,13 @@ const formatDuration = (ms: number) => {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 };
 
-const ownerPart = (job: JsonBackgroundJob) =>
+const ownerPart = (job: Job) =>
   job.kind === PREVIEW_KIND
     ? [job.ownerName ? `${job.ownerName}'s file` : "A deleted file"]
     : [];
 
 // startedAt is the first try, so after more tries the gap counts the waits.
-const tookPart = ({
-  attemptCount,
-  startedAt,
-  completedAt,
-}: JsonBackgroundJob) =>
+const tookPart = ({ attemptCount, startedAt, completedAt }: Job) =>
   attemptCount === 1 && startedAt && completedAt
     ? [
         `took ${formatDuration(
@@ -446,12 +401,7 @@ const tookPart = ({
     : [];
 
 /** Whose file it was (previews only), when it ended and how long it took. */
-const runMeta = (
-  job: JsonBackgroundJob,
-  nowMs: number,
-  timeZone: string,
-  clock: string,
-) => {
+const runMeta = (job: Job, nowMs: number, timeZone: string, clock: string) => {
   const at = job.completedAt ?? job.cancelledAt ?? job.startedAt;
   return [
     ...ownerPart(job),
@@ -466,9 +416,9 @@ function RunText({
   status,
   timeZone,
 }: {
-  job: JsonBackgroundJob;
+  job: Job;
   nowMs: number;
-  status: JsonBackgroundJob["status"];
+  status: Job["status"];
   timeZone: string;
 }) {
   const { clock } = useTime();
@@ -493,20 +443,20 @@ const withoutStop = (message: string | null) =>
 /** Each recorded step as a plain sentence; null hides the step. */
 const EVENT_SENTENCES: Record<
   string,
-  (event: JsonJobEvent, clock: (iso: string) => string) => string | null
+  (event: JobEvent, clock: (iso: string) => string) => string | null
 > = {
   queued: () => "Added to the queue.",
   claimed: () => "Started.",
   started: () => null,
   succeeded: () => "Finished.",
   retry_scheduled: (event, clock) => {
-    const next = event.metadataJson.nextRunAt;
+    const next = event.metadataJson?.nextRunAt;
     return `${withoutStop(event.message)}. Tries again${
       typeof next === "string" ? ` at ${clock(next)}` : ""
     }.`;
   },
   dead: (event) => {
-    const count = event.metadataJson.attemptCount;
+    const count = event.metadataJson?.attemptCount;
     return `${withoutStop(event.message)}. Gave up${
       typeof count === "number" ? ` after ${tries(count)}` : ""
     }.`;
@@ -518,7 +468,7 @@ const EVENT_SENTENCES: Record<
   dismissed: () => "An admin dismissed it.",
 };
 
-const eventSentence = (event: JsonJobEvent, clock: (iso: string) => string) =>
+const eventSentence = (event: JobEvent, clock: (iso: string) => string) =>
   event.type in EVENT_SENTENCES
     ? EVENT_SENTENCES[event.type]!(event, clock)
     : (event.message ?? event.type);
@@ -528,7 +478,7 @@ const eventSentence = (event: JsonJobEvent, clock: (iso: string) => string) =>
  * run changes, so a cancel or retry shows up in the story.
  */
 function useRunEvents(jobId: string, version: string) {
-  const [events, setEvents] = useState<JsonJobEvent[] | null>(null);
+  const [events, setEvents] = useState<JobEvent[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -536,11 +486,9 @@ function useRunEvents(jobId: string, version: string) {
     let cancelled = false;
     setFailed(false);
     setLoading(true);
-    void fetch(`/api/admin/jobs/${encodeURIComponent(jobId)}/events`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error();
-        const data = (await res.json()) as { items: JsonJobEvent[] };
-        if (!cancelled) setEvents(data.items);
+    void read(jobsApi[":jobId"].events.$get({ param: { jobId } }))
+      .then((data) => {
+        if (!cancelled) setEvents(data.items as JobEvent[]);
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -557,10 +505,7 @@ function useRunEvents(jobId: string, version: string) {
   return { events, failed, ready, retry: () => setAttempt((n) => n + 1) };
 }
 
-const copyRunDetails = async (
-  job: JsonBackgroundJob,
-  events: JsonJobEvent[],
-) => {
+const copyRunDetails = async (job: Job, events: JobEvent[]) => {
   const details = {
     id: job.id,
     kind: job.kind,
@@ -590,7 +535,7 @@ function RunSteps({
   onRetry,
   timeZone,
 }: {
-  events: JsonJobEvent[] | null;
+  events: JobEvent[] | null;
   failed: boolean;
   onRetry: () => void;
   timeZone: string;
@@ -628,7 +573,7 @@ function RunSteps({
   );
 }
 
-const runAction = (status: JsonBackgroundJob["status"]) =>
+const runAction = (status: Job["status"]) =>
   status === "queued" || status === "running"
     ? "cancel"
     : status === "succeeded"
@@ -641,7 +586,7 @@ function RunStory({
   onJobAction,
   timeZone,
 }: {
-  job: JsonBackgroundJob;
+  job: Job;
   onJobAction: (jobId: string, action: "retry" | "cancel") => void;
   timeZone: string;
 }) {
@@ -686,7 +631,7 @@ function RunRow({
   timeZone,
   workerRunningJobIds,
 }: {
-  job: JsonBackgroundJob;
+  job: Job;
   nowMs: number;
   onJobAction: (jobId: string, action: "retry" | "cancel") => void;
   timeZone: string;
@@ -831,7 +776,7 @@ function FailedRuns({
 }: {
   actions: ReturnType<typeof useFailedActions>;
   count: number;
-  jobs: JsonBackgroundJob[];
+  jobs: Job[];
   kind: string;
   nowMs: number;
   timeZone: string;
@@ -992,7 +937,7 @@ function JobDetailsDialog({
   onJobAction: (jobId: string, action: "retry" | "cancel") => void;
   onRefreshFailed: () => Promise<void>;
   runs: Runs;
-  problems: JsonBackgroundJob[];
+  problems: Job[];
   setTab: (tab: DetailsTab | null) => void;
   tab: DetailsTab | null;
   timeZone: string;
@@ -1072,9 +1017,9 @@ function JobIcon({ kind, failed }: { kind: string; failed: boolean }) {
 function JobCounts({
   counts = {},
 }: {
-  counts: JsonJobSummary["countsByKind"][string] | undefined;
+  counts: JobSummary["countsByKind"][string] | undefined;
 }) {
-  const count = (status: JsonBackgroundJob["status"]) => counts[status] ?? 0;
+  const count = (status: Job["status"]) => counts[status] ?? 0;
   const list = [
     { label: "running", count: count("running"), variant: "info" },
     { label: "waiting", count: count("queued"), variant: "neutral" },
@@ -1088,14 +1033,14 @@ function JobCounts({
   );
 }
 
-const withRun = (jobs: JsonBackgroundJob[], run: JsonBackgroundJob) =>
+const withRun = (jobs: Job[], run: Job) =>
   [run, ...jobs.filter((job) => job.id !== run.id)].sort(
     (left, right) =>
       new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime(),
   );
 
 type Runs = {
-  history: JsonBackgroundJob[] | null;
+  history: Job[] | null;
   status: "loading" | "failed" | "ready";
   retry: () => void;
 };
@@ -1106,10 +1051,10 @@ type Runs = {
  */
 function useJobHistory(
   kind: string,
-  lastRun: JsonBackgroundJob | null,
-  onLoaded: (jobs: JsonBackgroundJob[]) => void,
+  lastRun: Job | null,
+  onLoaded: (jobs: Job[]) => void,
 ) {
-  const [history, setHistory] = useState<JsonBackgroundJob[] | null>(null);
+  const [history, setHistory] = useState<Job[] | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   // A list read can land after a newer live update or a newer read.
@@ -1123,17 +1068,17 @@ function useJobHistory(
   }, [lastRun]);
 
   const loadHistory = async () => {
-    const read = ++reads.current;
+    const turn = ++reads.current;
     const before = pushed.current;
-    let jobs: JsonBackgroundJob[];
+    let jobs: Job[];
     try {
-      const res = await fetch(
-        `/api/admin/jobs?kind=${encodeURIComponent(kind)}`,
-      );
-      if (!res.ok) throw new Error();
-      jobs = ((await res.json()) as { items: JsonBackgroundJob[] }).items;
+      jobs = (
+        await read(
+          jobsApi.$get({ query: { kind: kind as SupportedBackgroundJobKind } }),
+        )
+      ).items;
     } catch {
-      if (read === reads.current) {
+      if (turn === reads.current) {
         setFailed(true);
         toastManager.add({
           title: "Could not refresh the runs. Reload to see them.",
@@ -1142,7 +1087,7 @@ function useJobHistory(
       }
       return;
     }
-    if (read !== reads.current) return;
+    if (turn !== reads.current) return;
     setFailed(false);
     const live = pushed.current;
     // The card already shows a run pushed while this read was out.
@@ -1189,13 +1134,13 @@ function JobTaskCard({
   onRefreshProblems,
   workerRunningJobIds,
 }: {
-  counts: JsonJobSummary["countsByKind"][string] | undefined;
+  counts: JobSummary["countsByKind"][string] | undefined;
   timeZone: string;
   kind: string;
-  lastRun: JsonBackgroundJob | null;
+  lastRun: Job | null;
   nowMs: number;
-  problems: JsonBackgroundJob[];
-  onLastRunChange: (kind: string, job: JsonBackgroundJob | null) => void;
+  problems: Job[];
+  onLastRunChange: (kind: string, job: Job | null) => void;
   onRefreshProblems: () => Promise<void>;
   workerRunningJobIds: Set<string>;
 }) {
@@ -1328,7 +1273,7 @@ function JobTaskCard({
   );
 }
 
-const workerOffline = (summary: JsonJobSummary) =>
+const workerOffline = (summary: JobSummary) =>
   !summary.workers.some(
     (worker) => worker.status !== "stopped" && worker.status !== "stale",
   );
@@ -1341,7 +1286,7 @@ const groupKinds = (kinds: string[]) => {
   return groups.filter((entry) => entry.kinds.length > 0);
 };
 
-const runningJobIds = (workers: JsonWorker[]) =>
+const runningJobIds = (workers: JobWorker[]) =>
   new Set(
     workers.flatMap((worker) =>
       worker.status === "running" && worker.currentJobId
@@ -1352,26 +1297,22 @@ const runningJobIds = (workers: JsonWorker[]) =>
 
 /** Swaps one job kind's latest run, for rows that refreshed themselves. */
 const updateLastRun =
-  (
-    setLastRuns: Dispatch<
-      SetStateAction<Record<string, JsonBackgroundJob | null>>
-    >,
-  ) =>
-  (kind: string, job: JsonBackgroundJob | null) =>
+  (setLastRuns: Dispatch<SetStateAction<Record<string, Job | null>>>) =>
+  (kind: string, job: Job | null) =>
     setLastRuns((current) => ({ ...current, [kind]: job }));
 
 /** Job state from the page load, kept current by what the server pushes. */
 function useJobState(
-  initialSummary: JsonJobSummary,
-  initialLastRuns: Record<string, JsonBackgroundJob | null>,
-  initialProblems: JsonBackgroundJob[],
+  initialSummary: JobSummary,
+  initialLastRuns: Record<string, Job | null>,
+  initialProblems: Job[],
 ) {
   const [summary, setSummary] = useState(initialSummary);
   const [lastRuns, setLastRuns] = useState(initialLastRuns);
   const [problems, setProblems] = useState(initialProblems);
   // A refresh can land after a newer push or a newer refresh.
   const version = useRef(0);
-  const apply = (state: JsonJobState) => {
+  const apply = (state: JobState) => {
     setSummary(state.summary);
     setLastRuns(state.lastRuns);
     setProblems(state.problems);
@@ -1380,22 +1321,16 @@ function useJobState(
     () =>
       subscribeLive("state", (data) => {
         version.current += 1;
-        apply(data as JsonJobState);
+        apply(data as JobState);
       }),
     [],
   );
   /** Rows and counts together, for when live updates are not arriving. */
   const refreshState = async () => {
-    const read = ++version.current;
+    const turn = ++version.current;
     try {
-      const res = await fetch("/api/views/admin/jobs");
-      if (!res.ok) throw new Error();
-      const data = (await res.json()) as {
-        initialSummary: JsonJobSummary;
-        initialLastRuns: Record<string, JsonBackgroundJob | null>;
-        initialProblems: JsonBackgroundJob[];
-      };
-      if (read === version.current)
+      const data = await read(api.api.views.admin.jobs.$get());
+      if (turn === version.current)
         apply({
           summary: data.initialSummary,
           lastRuns: data.initialLastRuns,
@@ -1435,14 +1370,14 @@ function JobGroups({
   onLastRunChange,
   onRefreshProblems,
 }: {
-  counts: JsonJobSummary["countsByKind"];
+  counts: JobSummary["countsByKind"];
   jobKinds: string[];
-  lastRuns: Record<string, JsonBackgroundJob | null>;
+  lastRuns: Record<string, Job | null>;
   nowMs: number;
-  problems: JsonBackgroundJob[];
+  problems: Job[];
   timeZone: string;
   workerRunningJobIds: Set<string>;
-  onLastRunChange: (kind: string, job: JsonBackgroundJob | null) => void;
+  onLastRunChange: (kind: string, job: Job | null) => void;
   onRefreshProblems: () => Promise<void>;
 }) {
   return (
@@ -1476,9 +1411,9 @@ function JobGroups({
 }
 
 type Props = {
-  initialProblems: JsonBackgroundJob[];
-  initialLastRuns: Record<string, JsonBackgroundJob | null>;
-  initialSummary: JsonJobSummary;
+  initialProblems: Job[];
+  initialLastRuns: Record<string, Job | null>;
+  initialSummary: JobSummary;
   jobKinds: string[];
 };
 

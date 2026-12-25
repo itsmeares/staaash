@@ -3,6 +3,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { ApiError } from "@/lib/api";
 import { shellQuery } from "@/src/queries";
 import { WorkspaceNotFound } from "@/src/workspace/not-found";
+import { isAdminPath } from "@/src/workspace/workspace-nav";
 import { WorkspaceShell } from "@/src/workspace/shell";
 import { AdminUnavailablePage } from "@/src/workspace/admin/admin-unavailable";
 
@@ -18,12 +19,7 @@ export const Route = createFileRoute("/_workspace")({
           search: { next: location.href },
         });
       }
-      if (
-        location.pathname === "/admin" ||
-        location.pathname.startsWith("/admin/")
-      ) {
-        return { adminUnavailable: true };
-      }
+      if (isAdminPath(location.pathname)) return { adminUnavailable: true };
       throw error;
     }
   },

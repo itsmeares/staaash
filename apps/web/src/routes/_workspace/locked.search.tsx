@@ -1,17 +1,15 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { PAGE_SIZE, PaginationControls } from "@/src/pagination-controls";
+import { PAGE_SIZE } from "@/src/pagination-controls";
 import { lockedSearchQuery } from "@/src/workspace/locked/locked-client";
 import {
   assertSearchPageExists,
   searchPageHref,
   searchPageSearch,
 } from "@/src/workspace/search/search-page";
-import { SearchResults } from "@/src/workspace/search/search-results";
+import { SearchPageBody } from "@/src/workspace/search/search-page-body";
 import { WorkspaceLoading } from "@/src/workspace/workspace-loading";
-import { Empty, EmptyHeader, EmptyTitle } from "@staaash/ui/components/empty";
-import { PageHeader } from "@/components/page-header";
 
 const buildHref = (query: string) => searchPageHref("/locked/search", query);
 
@@ -19,30 +17,17 @@ function LockedSearchPage() {
   const { q, page } = Route.useSearch();
   const query = q.trim();
   const { data } = useSuspenseQuery(lockedSearchQuery(query, page, PAGE_SIZE));
-  const title = <span className="text-muted-foreground">Search Locked</span>;
-  if (query.length === 0 || data.items.length === 0) {
-    return (
-      <div className="grid content-start gap-4">
-        <PageHeader title={title} />
-        <Empty className="min-h-64">
-          <EmptyHeader>
-            <EmptyTitle>
-              {query.length === 0
-                ? "Search what is in Locked"
-                : `Nothing in Locked matches "${query}"`}
-            </EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-      </div>
-    );
-  }
   return (
     <div className="grid content-start gap-4">
-      <SearchResults items={data.items} locked query={query} title={title} />
-      <PaginationControls
+      <SearchPageBody
         buildHref={buildHref(query)}
+        data={data}
+        locked
+        noMatch="Nothing in Locked matches"
         page={page}
-        totalPages={Math.ceil(data.total / PAGE_SIZE)}
+        prompt="Search what is in Locked"
+        query={query}
+        title="Search Locked"
       />
     </div>
   );

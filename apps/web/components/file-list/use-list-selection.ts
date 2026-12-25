@@ -19,6 +19,7 @@ import {
   type NavigationKey,
   type SelectionState,
 } from "./list-model";
+import { isTyping } from "@/lib/is-typing";
 
 type RubberBand = {
   startX: number;
@@ -40,12 +41,6 @@ const NAV_KEYS = new Set([
   "Home",
   "End",
 ]);
-
-const isTyping = (target: EventTarget) =>
-  target instanceof HTMLElement &&
-  (target.tagName === "INPUT" ||
-    target.tagName === "TEXTAREA" ||
-    target.isContentEditable);
 
 /** Items per row, measured from the DOM so grids follow their own layout. */
 const countColumns = (container: HTMLElement) => {

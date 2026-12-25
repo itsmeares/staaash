@@ -25,6 +25,7 @@ import {
 import type { DashboardContextMenuGroup } from "@/src/dashboard-context-menu";
 import { FOLDER_SWATCHES, folderColorStyle } from "@/lib/folder-color";
 import { COPY_FAILED, copyText } from "@/lib/clipboard";
+import { plural } from "@/lib/plural";
 import { toast } from "@staaash/ui/components/toast";
 
 type ItemActionHandlers = {
@@ -76,8 +77,6 @@ const withoutContent = ({
   restore,
   deleteForever,
 });
-
-const plural = (count: number) => `${count} item${count === 1 ? "" : "s"}`;
 
 /**
  * The one menu for a file or folder. Pages pass the handlers they support;
@@ -134,7 +133,7 @@ export function buildItemActions({
           hidden: !handlers.download,
           icon: <Download className={icon} />,
           label: bulk
-            ? `Download ${plural(count)} as zip`
+            ? `Download ${plural(count, "item")} as zip`
             : kind === "folder"
               ? "Download as zip"
               : "Download",
@@ -177,41 +176,43 @@ export function buildItemActions({
         {
           hidden: !handlers.cut,
           icon: <Scissors className={icon} />,
-          label: bulk ? `Cut ${plural(count)}` : "Cut",
+          label: bulk ? `Cut ${plural(count, "item")}` : "Cut",
           shortcut: "⌘X",
           onSelect: handlers.cut,
         },
         {
           hidden: !handlers.copy,
           icon: <Copy className={icon} />,
-          label: bulk ? `Copy ${plural(count)}` : "Copy",
+          label: bulk ? `Copy ${plural(count, "item")}` : "Copy",
           shortcut: "⌘C",
           onSelect: handlers.copy,
         },
         {
           hidden: !handlers.move,
           icon: <FolderInput className={icon} />,
-          label: bulk ? `Move ${plural(count)}…` : "Move…",
+          label: bulk ? `Move ${plural(count, "item")}…` : "Move…",
           quick: "Move",
           onSelect: handlers.move,
         },
         {
           hidden: !handlers.copyTo,
           icon: <Files className={icon} />,
-          label: bulk ? `Copy ${plural(count)} to…` : "Copy to…",
+          label: bulk ? `Copy ${plural(count, "item")} to…` : "Copy to…",
           onSelect: handlers.copyTo,
         },
         {
           hidden: !handlers.lock,
           icon: <LockKeyhole className={icon} />,
-          label: bulk ? `Move ${plural(count)} to Locked` : "Move to Locked",
+          label: bulk
+            ? `Move ${plural(count, "item")} to Locked`
+            : "Move to Locked",
           onSelect: handlers.lock,
         },
         {
           hidden: !handlers.moveOut,
           icon: <LockKeyholeOpen className={icon} />,
           label: bulk
-            ? `Move ${plural(count)} out of Locked…`
+            ? `Move ${plural(count, "item")} out of Locked…`
             : "Move out of Locked…",
           onSelect: handlers.moveOut,
         },
@@ -258,7 +259,7 @@ export function buildItemActions({
         {
           hidden: !handlers.restore,
           icon: <RotateCcw className={icon} />,
-          label: bulk ? `Restore ${plural(count)}` : "Restore",
+          label: bulk ? `Restore ${plural(count, "item")}` : "Restore",
           quick: "Restore",
           onSelect: handlers.restore,
         },
@@ -266,7 +267,9 @@ export function buildItemActions({
           destructive: true,
           hidden: !handlers.trash,
           icon: <Trash2 className={icon} />,
-          label: bulk ? `Move ${plural(count)} to trash` : "Move to trash",
+          label: bulk
+            ? `Move ${plural(count, "item")} to trash`
+            : "Move to trash",
           quick: "Trash",
           shortcut: "⌫",
           onSelect: handlers.trash,

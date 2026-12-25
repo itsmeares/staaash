@@ -72,7 +72,7 @@ export function KeyList({
 }: {
   keys: KeyView[];
   empty?: ReactNode;
-  onDelete?: (keyId: string) => Promise<void>;
+  onDelete?: (keyId: string) => Promise<unknown>;
 }) {
   const { now, timeZone } = useTime();
   const refresh = useRefresh();

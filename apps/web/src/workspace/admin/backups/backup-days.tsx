@@ -3,14 +3,12 @@ import { useState } from "react";
 import { useTime } from "@/components/time-provider";
 import { formatBytes } from "@/lib/format-bytes";
 import { formatDateTime, formatShortDate, groupByDate } from "@/lib/time";
+import { plural } from "@/lib/plural";
 import { cn } from "@staaash/ui/utils";
 
 import type { Drive } from "./drive-line";
 
 type Backup = Drive["backups"][number];
-
-export const count = (value: number, word: string) =>
-  `${value.toLocaleString("en-GB")} ${word}${value === 1 ? "" : "s"}`;
 
 /** What one backup holds, and where to find its files. */
 function BackupFacts({ backup, drive }: { backup: Backup; drive: string }) {
@@ -34,7 +32,7 @@ function BackupFacts({ backup, drive }: { backup: Backup; drive: string }) {
       {backup.problems.length ? (
         <details className="text-warning-foreground">
           <summary className="cursor-pointer">
-            {count(backup.problems.length, "file")} had a problem
+            {plural(backup.problems.length, "file")} had a problem
           </summary>
           <ul className="m-0 mt-1.5 grid list-none gap-1 p-0 wrap-anywhere text-muted-foreground">
             {backup.problems.map((problem, index) => (

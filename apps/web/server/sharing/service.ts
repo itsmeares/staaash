@@ -58,7 +58,6 @@ import type {
   PublicShareContext,
   ShareDownloadResult,
   ShareFilesLookup,
-  ShareLinkStatus,
   ShareLinkSummary,
   ShareTargetSummary,
   StoredShareLink,

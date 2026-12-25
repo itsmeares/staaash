@@ -5,38 +5,28 @@ import type { ListQuery } from "@/server/list-window";
 
 const views = api.api.views;
 
-export const loadFavorites = (query: ListQuery) =>
+// `selection` is named even when empty, or the client leaves the pattern in
+// the URL.
+const favorites = (selection?: "selection") => (query: ListQuery) =>
   read(
     views.favorites[":selection{selection}?"].$post({
-      param: { selection: undefined },
+      param: { selection },
       json: { query },
     }),
   );
+export const loadFavorites = favorites();
+export const selectFavorites = favorites("selection");
 
-export const selectFavorites = (query: ListQuery) =>
-  read(
-    views.favorites[":selection{selection}?"].$post({
-      param: { selection: "selection" },
-      json: { query },
-    }),
-  );
-
-export const loadRecent = (show: "activity" | "added", query: ListQuery) =>
-  read(
-    views.recent[":show{activity|added}"][":selection{selection}?"].$post({
-      // Named even when empty, or the client leaves the pattern in the URL.
-      param: { show, selection: undefined },
-      json: { query },
-    }),
-  );
-
-export const selectRecent = (show: "activity" | "added", query: ListQuery) =>
-  read(
-    views.recent[":show{activity|added}"][":selection{selection}?"].$post({
-      param: { show, selection: "selection" },
-      json: { query },
-    }),
-  );
+const recent =
+  (selection?: "selection") => (show: "activity" | "added", query: ListQuery) =>
+    read(
+      views.recent[":show{activity|added}"][":selection{selection}?"].$post({
+        param: { show, selection },
+        json: { query },
+      }),
+    );
+export const loadRecent = recent();
+export const selectRecent = recent("selection");
 
 export const resolveActivity = (query: ListQuery, ids: string[]) =>
   read(views.recent.activity.resolve.$post({ json: { query, ids } }));

@@ -9,6 +9,7 @@ import {
 import { flushSync } from "react-dom";
 
 import type { ViewMode } from "@/components/view-toggle";
+import { prefersReducedMotion } from "@/lib/theme";
 
 const DefaultView = createContext<ViewMode>("list");
 
@@ -42,10 +43,7 @@ export function useViewMode(page: string, fallback?: ViewMode) {
     view,
     (next: ViewMode) => {
       window.localStorage.setItem(key, next);
-      if (
-        !document.startViewTransition ||
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ) {
+      if (!document.startViewTransition || prefersReducedMotion()) {
         setView(next);
         return;
       }

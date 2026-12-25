@@ -8,25 +8,12 @@ import {
   type WorkspaceItemFilterType,
   type WorkspaceSortDirection,
   toWorkspaceListFields,
+  type WorkspaceListFields,
 } from "../workspace-item-helpers";
 
-export type FavoriteClientItem = {
+export type FavoriteClientItem = WorkspaceListFields & {
   favoritedAt: string;
-  folderId?: string | null;
-  href: string;
-  id: string;
-  kind: FavoriteRetrievalItem["kind"];
-  locationLabel: string;
-  color?: string | null;
-  mimeType?: string;
-  name: string;
-  parentId?: string | null;
   quickAccessPinnedAt: string | null;
-  sizeBytes?: number;
-  storageRevision?: number;
-  contentMissing?: boolean;
-  storageMutationStatus?: string;
-  storageMutationId?: string;
 };
 
 export type FavoriteFilterType = WorkspaceItemFilterType;

@@ -10,6 +10,7 @@ import {
 import { Kbd } from "@staaash/ui/components/kbd";
 
 import { currentKeyLabel } from "@/lib/platform";
+import { isTyping } from "@/lib/is-typing";
 
 /** Opens the shortcuts dialog from anywhere, such as the profile menu. */
 export const openShortcuts = () =>
@@ -62,13 +63,6 @@ const SHORTCUT_GROUPS: Array<{ label: string; rows: ShortcutRow[] }> = [
     ],
   },
 ];
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.tagName === "INPUT" ||
-    target.tagName === "TEXTAREA" ||
-    target.tagName === "SELECT" ||
-    target.isContentEditable);
 
 /** Global keys: `?` lists shortcuts, `/` jumps to search. */
 export function ShortcutsDialog() {

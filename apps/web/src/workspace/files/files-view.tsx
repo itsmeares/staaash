@@ -3,6 +3,7 @@ import {
   contentMissingLabel,
   showContentMissing,
 } from "../storage-recovery";
+import { ListEmpty } from "../list-empty";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRefresh } from "@/lib/use-refresh";
@@ -72,6 +73,7 @@ import { getRenameSelectionEnd } from "@/components/file-list/list-model";
 import { useListSelection } from "@/components/file-list/use-list-selection";
 import { useViewMode } from "@/components/file-list/use-view-mode";
 import { useTime } from "@/components/time-provider";
+import { ApiError } from "@/lib/api";
 import { randomClientId } from "@/lib/client-id";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime, formatRelativeTime } from "@/lib/time";
@@ -130,6 +132,8 @@ import {
   getOptimisticSourceMoveIds,
   getRetryableMoveItems,
   isBatchMoveOperationResponse,
+  requestMove,
+  waitForMove,
   getStorageMutationItemIds,
   reconcileCutItems,
   submitCopy,
@@ -154,6 +158,7 @@ import { useKeepLockedOpenWhileUploading } from "../locked/locked-client";
 import { moveToLocked } from "../locked/move-to-locked";
 import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
 import type { Plain } from "@/lib/plain";
+import { plural } from "@/lib/plural";
 
 type FileSummary = Plain<ServerFileSummary>;
 type FilesListing = Plain<ServerFilesListing> & {
@@ -476,25 +481,10 @@ export function FilesView({
   const dragCounterRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
-  const storageMutationKeysRef = useRef(new Map<string, string>());
+  const moveKeys = useRef(new Map<string, string>());
   const dragPreviewRef = useRef<ReturnType<typeof createDragPreview> | null>(
     null,
   );
-  const getStorageMutationKey = (logicalAction: string) => {
-    const existing = storageMutationKeysRef.current.get(logicalAction);
-    if (existing) return existing;
-    const created = randomClientId();
-    storageMutationKeysRef.current.set(logicalAction, created);
-    return created;
-  };
-  const finishStorageMutationKey = (
-    logicalAction: string,
-    response: Response,
-  ) => {
-    if (response.ok || response.status < 500) {
-      storageMutationKeysRef.current.delete(logicalAction);
-    }
-  };
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
 
   // Register fileInputRef + current folder ID with TransferProvider so the
@@ -520,6 +510,13 @@ export function FilesView({
     };
   }, []);
 
+  const dropParams = (...names: string[]) => {
+    const next = new URLSearchParams(rawSearchParams.toString());
+    for (const name of names) next.delete(name);
+    const qs = next.toString();
+    void navigate({ replace: true, href: `${pathname}${qs ? `?${qs}` : ""}` });
+  };
+
   // Auto-open file picker when navigated here via Upload button from another route.
   useEffect(() => {
     const upload = rawSearchParams.get("upload");
@@ -528,20 +525,17 @@ export function FilesView({
       if (wantsNew) setNewItem(wantsNew);
       else
         (upload === "folder" ? folderInputRef : fileInputRef).current?.click();
-      const next = new URLSearchParams(rawSearchParams.toString());
-      next.delete("upload");
-      next.delete("new");
-      const qs = next.toString();
-      void navigate({
-        replace: true,
-        href: `${pathname}${qs ? `?${qs}` : ""}`,
-      });
+      dropParams("upload", "new");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ---- Paste animation ----
   const [justMovedIds, setJustMovedIds] = useState<Set<string>>(new Set());
+  const flash = (items: { id: string }[]) => {
+    setJustMovedIds(new Set(items.map((item) => item.id)));
+    setTimeout(() => setJustMovedIds(new Set()), 800);
+  };
   const [shownId, setShownId] = useState<string>();
 
   // ---- Share dialog ----
@@ -630,10 +624,7 @@ export function FilesView({
     selection.revealItem(id);
     setShownId(id);
     setTimeout(() => setShownId(undefined), 2000);
-    const next = new URLSearchParams(rawSearchParams.toString());
-    next.delete("show");
-    const qs = next.toString();
-    void navigate({ replace: true, href: `${pathname}${qs ? `?${qs}` : ""}` });
+    dropParams("show");
   });
   const loadTowardShown = useEffectEvent(() => void continuous.loadMore());
   const showEverything = useEffectEvent(() => {
@@ -1029,13 +1020,7 @@ export function FilesView({
     if (remainingCutItems.length > 0) persistCutItems(remainingCutItems);
     else clearCutItems();
 
-    const moved = new Set(
-      result.results
-        .filter((item) => item.status === "moved")
-        .map((item) => item.id),
-    );
-    setJustMovedIds(moved);
-    setTimeout(() => setJustMovedIds(new Set()), 800);
+    flash(result.results.filter((item) => item.status === "moved"));
   };
 
   const updateMoveOperation = (
@@ -1077,18 +1062,6 @@ export function FilesView({
     const updateOperation = (
       update: (current: MoveOperation) => MoveOperation,
     ) => updateMoveOperation(clientId, update, operation);
-
-    if (
-      operationResponse.status === "queued" ||
-      operationResponse.status === "running"
-    ) {
-      if (operation.status === operationResponse.status) return;
-      updateOperation((current) => ({
-        ...current,
-        status: operationResponse.status,
-      }));
-      return;
-    }
 
     if (operationResponse.status === "recovery_required") {
       updateOperation((current) => ({
@@ -1188,58 +1161,17 @@ export function FilesView({
         operation.operationId &&
         (operation.status === "queued" || operation.status === "running"),
     );
-    if (activeOperations.length === 0) return;
-
-    let cancelled = false;
-    let timeoutId: number | undefined;
-    // Most moves finish well under a second, so look early before slowing down.
-    let waitMs = 250;
-    const poll = async () => {
-      await Promise.all(
-        activeOperations.map(async (operation) => {
-          try {
-            const response = await fetch(
-              `/api/files/move/${encodeURIComponent(operation.operationId!)}`,
-              { headers: { Accept: "application/json" } },
-            );
-            if (response.status === 404) {
-              if (!cancelled) {
-                completeMoveOperation(
-                  operation.clientId,
-                  operation.operationId!,
-                  {
-                    operationId: operation.operationId!,
-                    status: "recovery_required",
-                    error:
-                      "This move could not be tracked. Please check the file state.",
-                  },
-                );
-              }
-              return;
-            }
-            if (!response.ok) return;
-            const value = await response.json().catch(() => null);
-            if (!cancelled && isBatchMoveOperationResponse(value)) {
-              completeMoveOperation(
-                operation.clientId,
-                operation.operationId!,
-                value,
-              );
-            }
-          } catch {
-            // Keep polling. Refresh remains available as the manual fallback.
-          }
-        }),
-      );
-      if (cancelled) return;
-      timeoutId = window.setTimeout(poll, waitMs);
-      waitMs = Math.min(waitMs * 2, 2_000);
-    };
-    void poll();
-    return () => {
-      cancelled = true;
-      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
-    };
+    const stop = new AbortController();
+    for (const { clientId, operationId } of activeOperations) {
+      void waitForMove(
+        { operationId: operationId!, status: "queued" },
+        { signal: stop.signal },
+      ).then((result) => {
+        if (!stop.signal.aborted)
+          completeMoveOperation(clientId, result.operationId, result);
+      });
+    }
+    return () => stop.abort();
     // The operation map is the polling trigger; the callback reads current refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moveOperations]);
@@ -1285,62 +1217,35 @@ export function FilesView({
       .map((item) => `${item.kind}:${item.id}`)
       .join(",")}`;
     try {
-      const response = await fetch("/api/files/move", {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          "Idempotency-Key": getStorageMutationKey(logicalAction),
-        },
-        body: JSON.stringify({ items, destinationFolderId, source }),
+      const key = moveKeys.current.get(logicalAction) ?? randomClientId();
+      moveKeys.current.set(logicalAction, key);
+      const result = await requestMove(
+        { items, destinationFolderId, source },
+        key,
+      ).catch((error: unknown) => {
+        // The server may have started it, so only a refusal frees the key.
+        if (error instanceof ApiError && error.status < 500)
+          moveKeys.current.delete(logicalAction);
+        throw error;
       });
-      finishStorageMutationKey(logicalAction, response);
-      const value = await response.json().catch(() => null);
-      const mutationId = response.headers.get("X-Storage-Mutation-Id");
-      const errorMessage =
-        value && typeof value === "object" && "error" in value
-          ? typeof value.error === "string"
-            ? value.error
-            : null
-          : null;
-
-      if (isBatchMoveOperationResponse(value)) {
-        updateMoveOperation(clientId, (operation) => ({
-          ...operation,
-          operationId: value.operationId,
-          status: value.status,
-          response: value.response ?? null,
-          error: value.error ?? null,
-          retrying: false,
-        }));
-        if (
-          value.status === "succeeded" ||
-          value.status === "recovery_required"
-        ) {
-          completeMoveOperation(clientId, value.operationId, value, {
-            ...nextOperation,
-            operationId: value.operationId,
-            status: value.status,
-            response: value.response ?? null,
-            error: value.error ?? null,
-            retrying: false,
-          });
-        }
-        return;
+      moveKeys.current.delete(logicalAction);
+      const started = {
+        operationId: result.operationId,
+        status: result.status,
+        response: result.response ?? null,
+        error: result.error ?? null,
+        retrying: false,
+      };
+      updateMoveOperation(clientId, (operation) => ({
+        ...operation,
+        ...started,
+      }));
+      if (result.status !== "queued" && result.status !== "running") {
+        completeMoveOperation(clientId, result.operationId, result, {
+          ...nextOperation,
+          ...started,
+        });
       }
-
-      if (mutationId) {
-        updateMoveOperation(clientId, (operation) => ({
-          ...operation,
-          operationId: mutationId,
-          status: "queued",
-          error: null,
-          retrying: false,
-        }));
-        return;
-      }
-
-      throw new Error(errorMessage ?? `Move failed (${response.status})`);
     } catch (error) {
       updateMoveOperation(clientId, (operation) => ({
         ...operation,
@@ -1385,7 +1290,7 @@ export function FilesView({
     const origin = moveOrigins.current.get(clientId);
     moveOrigins.current.delete(clientId);
     if (!origin || moved.length === 0) return;
-    const what = moved.length === 1 ? "1 item" : `${moved.length} items`;
+    const what = plural(moved.length, "item");
     toastManager.add({
       title: `Moved ${what} to ${folderNames.current.get(destinationId) ?? "the folder"}`,
       actionProps: {
@@ -1409,18 +1314,23 @@ export function FilesView({
     });
   };
 
-  const pickAndMove = async (
+  const pick = (
     items: BatchMoveItem[],
-    { out = false }: { out?: boolean } = {},
-  ) => {
-    const destination = await chooseMoveDestination(
+    options: Parameters<typeof chooseMoveDestination>[1],
+  ) =>
+    chooseMoveDestination(
       items.map((item) => ({
         ...item,
         name: getItemName(item),
         parentId: listing.currentFolder.id,
       })),
-      { locked: locked && !out },
+      options,
     );
+  const pickAndMove = async (
+    items: BatchMoveItem[],
+    { out = false }: { out?: boolean } = {},
+  ) => {
+    const destination = await pick(items, { locked: locked && !out });
     if (destination) void startMove(items, destination);
   };
   const lockItems = (items: BatchMoveItem[]) =>
@@ -1439,7 +1349,7 @@ export function FilesView({
     items: BatchMoveItem[],
     destination: { id: string; name: string },
   ) => {
-    const count = items.length === 1 ? "1 item" : `${items.length} items`;
+    const count = plural(items.length, "item");
     const toastId = toastManager.add({
       title: `Copying ${count}`,
       type: "loading",
@@ -1452,8 +1362,7 @@ export function FilesView({
         toast.success(`Copied ${count} to ${destination.name}`);
       }
       await refresh();
-      setJustMovedIds(new Set(copies.map((copy) => copy.id)));
-      setTimeout(() => setJustMovedIds(new Set()), 800);
+      flash(copies);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "The copy could not be made.",
@@ -1466,14 +1375,7 @@ export function FilesView({
   };
 
   const pickAndCopy = async (items: BatchMoveItem[]) => {
-    const destination = await chooseMoveDestination(
-      items.map((item) => ({
-        ...item,
-        name: getItemName(item),
-        parentId: listing.currentFolder.id,
-      })),
-      { locked, action: "Copy" },
-    );
+    const destination = await pick(items, { locked, action: "Copy" });
     if (destination) void copyItems(items, destination);
   };
 
@@ -1509,9 +1411,7 @@ export function FilesView({
     ) {
       return;
     }
-    const retryItems = operation.response
-      ? getRetryableMoveItems(operation.response)
-      : operation.items;
+    const retryItems = retryableMoveItems(operation);
     if (retryItems.length === 0) return;
     const preservedFailures = operation.response
       ? operation.response.results.filter(
@@ -2154,8 +2054,6 @@ export function FilesView({
       {formatRelativeTime(value, now, timeZone, "long")}
     </span>
   );
-  const count = (n: number, one: string) =>
-    n === 0 ? null : `${n} ${one}${n === 1 ? "" : "s"}`;
   const { currentFolder } = listing;
   // With nothing selected, Details describes the open folder.
   const folderSummary: DetailsContent = {
@@ -2171,8 +2069,8 @@ export function FilesView({
       [
         "Inside",
         [
-          count(listing.counts.folders, "folder"),
-          count(listing.counts.files, "file"),
+          listing.counts.folders && plural(listing.counts.folders, "folder"),
+          listing.counts.files && plural(listing.counts.files, "file"),
         ]
           .filter(Boolean)
           .join(", ") || "Empty",
@@ -2396,7 +2294,7 @@ export function FilesView({
           <p className="sr-only" aria-live="polite">
             {selectedIds.size === 0
               ? "No items selected"
-              : `${selectedIds.size} item${selectedIds.size === 1 ? "" : "s"} selected`}
+              : `${plural(selectedIds.size, "item")} selected`}
           </p>
 
           <FileList
@@ -2415,11 +2313,7 @@ export function FilesView({
             columns={columns}
             empty={
               continuous.filtered ? (
-                <Empty className="min-h-64">
-                  <EmptyHeader>
-                    <EmptyTitle>Nothing matches</EmptyTitle>
-                  </EmptyHeader>
-                </Empty>
+                <ListEmpty>Nothing matches</ListEmpty>
               ) : (
                 <Empty className="min-h-[min(48vh,420px)]">
                   <EmptyHeader>
@@ -2557,8 +2451,7 @@ export function FilesView({
               />
             )}
             <span className="px-1.5 text-body font-medium whitespace-nowrap tabular-nums">
-              {cutItems.length === 1 ? "1 item" : `${cutItems.length} items`}{" "}
-              {copyMode ? "copied" : "cut"}
+              {plural(cutItems.length, "item")} {copyMode ? "copied" : "cut"}
             </span>
             <Button size="sm" onClick={() => void handlePaste()}>
               Paste here

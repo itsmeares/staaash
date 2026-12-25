@@ -1,18 +1,7 @@
 import { appPath } from "@/lib/app-path";
 import { useLocation } from "@tanstack/react-router";
 import { AppLink } from "@/components/app-link";
-import {
-  Clock,
-  FolderOpen,
-  Heart,
-  Home,
-  LogOut,
-  MoreHorizontal,
-  Settings2,
-  Share2,
-  Shield,
-  Trash2,
-} from "lucide-react";
+import { LogOut, MoreHorizontal, Settings2 } from "lucide-react";
 import { useState } from "react";
 
 import { ItemIcon } from "@/components/file-list/file-list";
@@ -31,9 +20,10 @@ import { forgetFilesFromPhone } from "./from-phone";
 import { NewTiles } from "./new-menu";
 import { WorkspaceStorage } from "./workspace-storage";
 import {
+  adminLinkItem,
+  driveNavItems,
   isAdminPath,
   isItemActive,
-  lockedNavItem,
   type WorkspaceNavItem,
 } from "./workspace-nav";
 
@@ -44,26 +34,6 @@ type WorkspaceMobileNavProps = {
   userLabel: string | null;
   email: string;
 };
-
-const homeTab: WorkspaceNavItem = { href: "/home", label: "Home", icon: Home };
-const filesTab: WorkspaceNavItem = {
-  href: "/files",
-  label: "Files",
-  icon: FolderOpen,
-};
-const sharedTab: WorkspaceNavItem = {
-  href: "/shared",
-  label: "Shared",
-  icon: Share2,
-};
-
-const moreItems = (showLocked: boolean): WorkspaceNavItem[] => [
-  { href: "/recent", label: "Recent", icon: Clock },
-  { href: "/favorites", label: "Favorites", icon: Heart },
-  ...(showLocked ? [lockedNavItem] : []),
-  { href: "/trash", label: "Trash", icon: Trash2 },
-  { href: "/settings", label: "Settings", icon: Settings2 },
-];
 
 const tabClass =
   "flex min-w-0 flex-col items-center justify-center gap-1 text-tab text-muted-foreground outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none aria-[current=page]:text-foreground [&_svg]:size-5 [&_svg]:transition-colors [&_svg]:duration-150 aria-[current=page]:[&_svg]:text-primary";
@@ -92,12 +62,16 @@ export function WorkspaceMobileNav({
 }: WorkspaceMobileNavProps) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const [open, setOpen] = useState(false);
-  const items = info.isOwner
-    ? [
-        ...moreItems(info.showLocked),
-        { href: "/admin", label: "Admin", icon: Shield },
-      ]
-    : moreItems(info.showLocked);
+  const [home, files, recent, favorites, shared, ...rest] = driveNavItems(
+    info.showLocked,
+  );
+  const items = [
+    recent!,
+    favorites!,
+    ...rest,
+    { href: "/settings", label: "Settings", icon: Settings2 },
+    ...(info.isOwner ? [adminLinkItem] : []),
+  ];
   const moreActive = items.some((item) => isItemActive(pathname, item));
   // Settings pages have nothing to add to, and their save bar sits there.
   const showNew = !isAdminPath(pathname) && pathname !== "/settings";
@@ -108,14 +82,14 @@ export function WorkspaceMobileNav({
       className="fixed inset-x-0 bottom-0 z-36 grid h-[calc(4.125rem+env(safe-area-inset-bottom))] grid-cols-[1fr_1fr_5.75rem_1fr_1fr] border-t border-border bg-background pb-[max(6px,env(safe-area-inset-bottom))] sm:hidden [body:has([data-slot=media-viewer])_&]:hidden [body:has([data-slot=phone-selection])_&]:hidden"
       data-workspace-mobile-nav
     >
-      <Tab item={homeTab} pathname={pathname} />
-      <Tab item={filesTab} pathname={pathname} />
+      <Tab item={home!} pathname={pathname} />
+      <Tab item={files!} pathname={pathname} />
       <div className="relative">
         {showNew ? (
           <NewTiles className="absolute -top-3.5 left-1/2 -ms-6.5" />
         ) : null}
       </div>
-      <Tab item={sharedTab} pathname={pathname} />
+      <Tab item={shared!} pathname={pathname} />
 
       <Drawer open={open} onOpenChange={setOpen}>
         <DrawerTrigger
