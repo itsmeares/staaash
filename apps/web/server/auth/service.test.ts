@@ -280,7 +280,7 @@ const createRepo = (state: State): AuthRepository => ({
       if (session.user.id === userId) session.revokedAt = revokedAt;
     }
   },
-  async touchSessionLastSeen(id, seenAt, expiresAt) {
+  async touchSessionLastSeen(id, _lastSeenAt, seenAt, expiresAt) {
     const session = state.sessions.find((candidate) => candidate.id === id);
     if (session) session.lastSeenAt = seenAt;
     if (session && expiresAt) session.expiresAt = expiresAt;
@@ -774,6 +774,8 @@ describe("auth service", () => {
       Object.assign(session, {
         deviceName: "Key",
         key: { use: "script", readOnly: false, folderId: null, noEnd },
+        // A new key has never been used.
+        lastSeenAt: null,
         expiresAt,
       });
       return { sessionToken, expiresAt };
@@ -787,6 +789,90 @@ describe("auth service", () => {
     expect((await service.getSession(dated.sessionToken))?.expiresAt).toEqual(
       dated.expiresAt,
     );
+  });
+
+  describe("last seen", () => {
+    const at = (ms: number) => new Date(now.getTime() + ms);
+    const signedIn = async (session: Partial<StoredAuthSession> = {}) => {
+      let clock = now;
+      const state: State = { users: [], sessions: [] };
+      const repo = createRepo(state);
+      const touch = vi.spyOn(repo, "touchSessionLastSeen");
+      const service = createAuthService({
+        repo,
+        now: () => clock,
+        sessionMaxAgeDays: 30,
+      });
+      const { sessionToken } = await service.bootstrap({
+        instanceName: "Test Staaash",
+        email: "owner@example.com",
+        password: "long-owner-password",
+      });
+      const stored = state.sessions[0]!;
+      Object.assign(stored, session);
+      return {
+        service,
+        stored,
+        touch,
+        sessionToken,
+        openAt: (ms: number) => {
+          clock = at(ms);
+          return service.getSession(sessionToken);
+        },
+      };
+    };
+
+    it("saves it once a minute, not on every request", async () => {
+      const { openAt, touch } = await signedIn();
+
+      expect((await openAt(59_999))?.lastSeenAt).toEqual(now);
+      expect(touch).not.toHaveBeenCalled();
+      expect((await openAt(60_000))?.lastSeenAt).toEqual(at(60_000));
+      await openAt(60_001);
+      await openAt(119_999);
+      expect(touch).toHaveBeenCalledTimes(1);
+      await openAt(120_000);
+      expect(touch).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ["was never saved", null],
+      ["is in the future", at(3_600_000)],
+    ])("saves it at once when it %s", async (_when, lastSeenAt) => {
+      const { openAt, stored } = await signedIn({ lastSeenAt });
+
+      expect((await openAt(1))?.lastSeenAt).toEqual(at(1));
+      expect(stored.lastSeenAt).toEqual(at(1));
+    });
+
+    it("keeps a device signed in, and says the end that is saved", async () => {
+      const day = 86_400_000;
+      const { openAt, stored } = await signedIn({
+        deviceName: "Laptop",
+        expiresAt: at(day),
+      });
+
+      expect((await openAt(1))?.expiresAt).toEqual(at(day));
+      expect((await openAt(60_000))?.expiresAt).toEqual(at(60_000 + 30 * day));
+      expect((await openAt(60_001))?.expiresAt).toEqual(stored.expiresAt);
+      expect(stored.expiresAt).toEqual(at(60_000 + 30 * day));
+    });
+
+    it("ends a session at once when it is signed out, expired or turned off", async () => {
+      const out = await signedIn();
+      expect(await out.openAt(1)).not.toBeNull();
+      await out.service.revokeSession(out.sessionToken);
+      expect(await out.openAt(2)).toBeNull();
+
+      const expired = await signedIn({ expiresAt: at(2) });
+      expect(await expired.openAt(1)).not.toBeNull();
+      expect(await expired.openAt(2)).toBeNull();
+
+      const off = await signedIn();
+      expect(await off.openAt(1)).not.toBeNull();
+      off.stored.user = { ...off.stored.user, disabledAt: now };
+      expect(await off.openAt(2)).toBeNull();
+    });
   });
 
   it("lets the owner sign out a session only for the user it belongs to", async () => {
