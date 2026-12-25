@@ -14,6 +14,7 @@ const viewerMimePattern = `^(${VIEWER_MIME_PREFIXES.map(([prefix]) => prefix).jo
 /**
  * Matches the viewer's recognition without rewriting stored metadata: 3D
  * files and G-code by name, the rest by MIME type first, then by name.
+ * Name patterns may only read the last ending: storage totals pass just that.
  */
 export const fileMimeTypeSql = (mime: Sql, name: Sql) => {
   const normalized = sql`btrim(split_part(lower(${mime}), ';', 1))`;

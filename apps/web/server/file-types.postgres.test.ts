@@ -42,15 +42,32 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
     ["DSC00001.ARW", "image/x-sony-arw"],
     ["notes.nef", "text/plain"],
     ["scan.TIFF", "application/octet-stream"],
+    ["clip.mp4", "video/mp4"],
+    ["clip.stl", "video/mp4"],
+    ["song.final.mp3", "Audio/MPEG"],
+    ["report.pdf", "application/pdf"],
+    ["README", "application/octet-stream"],
+    ["screenshot", "image/png"],
+    ["holiday.2026.HEIC", "application/octet-stream"],
+    ["holiday.heic.zip", "application/octet-stream"],
+    ["holiday.heic.", "application/octet-stream"],
+    [".heic", "application/octet-stream"],
+    [".env", "application/octet-stream"],
   ] as const;
   const created = [];
-  for (const [name, mimeType] of entries) {
+  const totals = { photos: 0, videos: 0, audio: 0, documents: 0 };
+  for (const [index, [name, mimeType]] of entries.entries()) {
     const { rows: result } = await sql<{ mime: string }>`
       SELECT ${fileMimeTypeSql(sql`${mimeType}`, sql`${name}`)} AS mime
     `.execute(getDb());
-    expect(result[0]!.mime.startsWith("image/")).toBe(
-      resolveViewerKind(mimeType, name) === "image",
-    );
+    const kind = resolveViewerKind(mimeType, name);
+    expect(result[0]!.mime.startsWith("image/")).toBe(kind === "image");
+    // Every file has its own bit, so a file in the wrong total always shows.
+    const sizeBytes = 2 ** index;
+    if (kind === "image") totals.photos += sizeBytes;
+    else if (kind === "video") totals.videos += sizeBytes;
+    else if (kind === "audio") totals.audio += sizeBytes;
+    else totals.documents += sizeBytes;
     created.push(
       await db
         .insertInto("File")
@@ -60,7 +77,7 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
           originalName: name,
           mimeType,
           storageKey: `${user.storageId}/${name}`,
-          sizeBytes: 10n,
+          sizeBytes: BigInt(sizeBytes),
         })
         .returningAll()
         .executeTakeFirstOrThrow(),
@@ -103,7 +120,7 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
   expect(activity.items[0]!.batchNoun).toBe("photos");
   expect(activity.items[0]!.batchSize).toBe(imageIds.length);
   const storage = await getStorageBreakdown(user.id);
-  expect(storage.byKind.photos).toBe(imageIds.length * 10);
+  expect(storage.byKind).toEqual({ ...totals, trash: 0, versions: 0 });
   expect(
     (
       await db
