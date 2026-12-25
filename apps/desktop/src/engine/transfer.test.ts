@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createHash } from "node:crypto";
 import {
   mkdtemp,
@@ -240,8 +240,29 @@ describe("pool, with items that report their bytes sent", () => {
 });
 
 describe("uploadFile", () => {
+  const dirs: string[] = [];
+  afterEach(async () => {
+    for (const dir of dirs.splice(0)) {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  /** The server's answer to a new upload. */
+  const newSession = (chunkSizeBytes: number) => async () => ({
+    id: "session",
+    chunkSizeBytes,
+    completedChunks: [],
+    receivedBytes: 0,
+  });
+  const emptyStore = {
+    pendingUpload: () => null,
+    putUpload: () => {},
+    deleteUpload: () => {},
+  };
+
   const base = async (size: number) => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "staaash-upload-"));
+    dirs.push(dir);
     const file = path.join(dir, "notes.txt");
     await writeFile(file, Buffer.alloc(size, 7));
     const { mtimeMs, ino } = (await statLocal(dir, "notes.txt"))!;
@@ -265,181 +286,140 @@ describe("uploadFile", () => {
   };
 
   it("sends a small file in one request and drops an old session", async () => {
-    const { dir, input } = await base(5);
-    try {
-      const uploadSmall = vi.fn(
-        async (_folderId: string, files: SmallFile[]) => {
-          files[0]!.onBytes(3, 3);
-          files[0]!.onBytes(2, 5);
-          return [{ id: "remote" }];
-        },
-      );
-      const shown = vi.fn<(bytes: number) => void>();
-      const cancelUpload = vi.fn(async () => ({}));
-      const deleteUpload = vi.fn();
-      const result = await uploadFile({
-        ...input,
-        onBytes: shown,
-        api: { uploadSmall, cancelUpload } as never,
-        store: {
-          pendingUpload: () => ({ sessionId: "old" }),
-          deleteUpload,
-        } as never,
+    const { input } = await base(5);
+    const uploadSmall = vi.fn(async (_folderId: string, files: SmallFile[]) => {
+      files[0]!.onBytes(3, 3);
+      files[0]!.onBytes(2, 5);
+      return [{ id: "remote" }];
+    });
+    const shown = vi.fn<(bytes: number) => void>();
+    const cancelUpload = vi.fn(async () => ({}));
+    const deleteUpload = vi.fn();
+    const result = await uploadFile({
+      ...input,
+      onBytes: shown,
+      api: { uploadSmall, cancelUpload } as never,
+      store: {
+        pendingUpload: () => ({ sessionId: "old" }),
+        deleteUpload,
+      } as never,
+      replace: { id: "file-1", rev: 3 },
+    });
+    const checksum = sha256(Buffer.alloc(5, 7));
+    expect(result).toEqual({ file: { id: "remote" }, checksum });
+    expect(uploadSmall).toHaveBeenCalledWith("folder", [
+      expect.objectContaining({
+        name: "notes.txt",
+        checksum,
+        modifiedAt: input.mtimeMs,
         replace: { id: "file-1", rev: 3 },
-      });
-      const checksum = sha256(Buffer.alloc(5, 7));
-      expect(result).toEqual({ file: { id: "remote" }, checksum });
-      expect(uploadSmall).toHaveBeenCalledWith("folder", [
-        expect.objectContaining({
-          name: "notes.txt",
-          checksum,
-          modifiedAt: input.mtimeMs,
-          replace: { id: "file-1", rev: 3 },
-          body: Buffer.alloc(5, 7),
-        }),
-      ]);
-      expect(shown.mock.calls).toEqual([[3], [2]]);
-      expect(cancelUpload).toHaveBeenCalledWith("old");
-      expect(deleteUpload).toHaveBeenCalledWith("pair", "notes.txt");
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+        body: Buffer.alloc(5, 7),
+      }),
+    ]);
+    expect(shown.mock.calls).toEqual([[3], [2]]);
+    expect(cancelUpload).toHaveBeenCalledWith("old");
+    expect(deleteUpload).toHaveBeenCalledWith("pair", "notes.txt");
   });
 
   it("says its bytes are sent after the last chunk and before the server check", async () => {
     const chunk = 1024 * 1024;
-    const { dir, input } = await base(SMALL_UPLOAD_BYTES + 2 * chunk);
-    try {
-      const events: string[] = [];
-      const lastStart = SMALL_UPLOAD_BYTES + chunk;
-      let lastCalled = false;
-      let releaseLast = () => {};
-      const lastHeld = new Promise<void>((resolve) => {
-        releaseLast = resolve;
-      });
-      const api = {
-        startUpload: async () => ({
-          id: "session",
-          chunkSizeBytes: chunk,
-          completedChunks: [],
-          receivedBytes: 0,
-        }),
-        uploadChunk: async (_id: string, start: number) => {
-          if (start === lastStart) {
-            lastCalled = true;
-            await lastHeld;
-          }
-          events.push(`chunk ${start}`);
-        },
-        completeUpload: async () => {
-          events.push("check");
-          return { id: "remote" };
-        },
-      };
-      const uploading = uploadFile({
-        ...input,
-        api: api as never,
-        store: {
-          pendingUpload: () => null,
-          putUpload: () => {},
-          deleteUpload: () => {},
-        } as never,
-        replace: null,
-        onSent: () => events.push("sent"),
-      });
-      while (!lastCalled)
-        await new Promise((resolve) => setTimeout(resolve, 1));
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      // The last chunk is still on its way: nothing is sent yet.
-      expect(events).not.toContain("sent");
-      releaseLast();
-      await uploading;
+    const { input } = await base(SMALL_UPLOAD_BYTES + 2 * chunk);
+    const events: string[] = [];
+    const lastStart = SMALL_UPLOAD_BYTES + chunk;
+    let lastCalled = false;
+    let releaseLast = () => {};
+    const lastHeld = new Promise<void>((resolve) => {
+      releaseLast = resolve;
+    });
+    const api = {
+      startUpload: newSession(chunk),
+      uploadChunk: async (_id: string, start: number) => {
+        if (start === lastStart) {
+          lastCalled = true;
+          await lastHeld;
+        }
+        events.push(`chunk ${start}`);
+      },
+      completeUpload: async () => {
+        events.push("check");
+        return { id: "remote" };
+      },
+    };
+    const uploading = uploadFile({
+      ...input,
+      api: api as never,
+      store: emptyStore as never,
+      replace: null,
+      onSent: () => events.push("sent"),
+    });
+    while (!lastCalled) await new Promise((resolve) => setTimeout(resolve, 1));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    // The last chunk is still on its way: nothing is sent yet.
+    expect(events).not.toContain("sent");
+    releaseLast();
+    await uploading;
 
-      expect(events.slice(-3)).toEqual([`chunk ${lastStart}`, "sent", "check"]);
-      expect(events.filter((event) => event.startsWith("chunk"))).toHaveLength(
-        12,
-      );
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    expect(events.slice(-3)).toEqual([`chunk ${lastStart}`, "sent", "check"]);
+    expect(events.filter((event) => event.startsWith("chunk"))).toHaveLength(
+      12,
+    );
   });
 
   it("stops waiting chunks as soon as one chunk fails", async () => {
     const chunk = 1024 * 1024;
-    const { dir, input } = await base(SMALL_UPLOAD_BYTES + 8 * chunk);
-    try {
-      const sent: number[] = [];
-      const api = {
-        startUpload: async () => ({
-          id: "session",
-          chunkSizeBytes: chunk,
-          completedChunks: [],
-          receivedBytes: 0,
-        }),
-        uploadChunk: async (_id: string, start: number) => {
-          sent.push(start);
-          throw new Error("network down");
-        },
-      };
-      const started = Date.now();
-      await expect(
-        uploadFile({
-          ...input,
-          // Slow enough that the other chunks would wait for minutes.
-          throttle: new Throttle(1),
-          api: api as never,
-          store: {
-            pendingUpload: () => null,
-            putUpload: () => {},
-          } as never,
-          replace: null,
-        }),
-      ).rejects.toThrow("network down");
-      expect(Date.now() - started).toBeLessThan(5000);
-      expect(sent).toHaveLength(1);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const { input } = await base(SMALL_UPLOAD_BYTES + 8 * chunk);
+    const sent: number[] = [];
+    const api = {
+      startUpload: newSession(chunk),
+      uploadChunk: async (_id: string, start: number) => {
+        sent.push(start);
+        throw new Error("network down");
+      },
+    };
+    const started = Date.now();
+    await expect(
+      uploadFile({
+        ...input,
+        // Slow enough that the other chunks would wait for minutes.
+        throttle: new Throttle(1),
+        api: api as never,
+        store: emptyStore as never,
+        replace: null,
+      }),
+    ).rejects.toThrow("network down");
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(sent).toHaveLength(1);
   });
 
   it("does not finish an upload when the file changes while it is read", async () => {
     const chunk = 1024 * 1024;
-    const { dir, input } = await base(SMALL_UPLOAD_BYTES + 8 * chunk);
-    try {
-      const completeUpload = vi.fn();
-      const api = {
-        startUpload: async () => ({
-          id: "session",
-          chunkSizeBytes: chunk,
-          completedChunks: [],
-          receivedBytes: 0,
-        }),
-        uploadChunk: async (_id: string, start: number) => {
-          // Same size, one new byte: only the time shows the edit.
-          if (start !== 0) return;
-          const edit = await open(input.file, "r+");
-          await edit.write(Buffer.from([9]), 0, 1, input.size - 1);
-          await edit.close();
-        },
-        completeUpload,
-      };
-      await expect(
-        uploadFile({
-          ...input,
-          api: api as never,
-          store: { pendingUpload: () => null, putUpload: () => {} } as never,
-          replace: null,
-        }),
-      ).rejects.toThrow("The file changed while it was uploading.");
-      expect(completeUpload).not.toHaveBeenCalled();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const { input } = await base(SMALL_UPLOAD_BYTES + 8 * chunk);
+    const completeUpload = vi.fn();
+    const api = {
+      startUpload: newSession(chunk),
+      uploadChunk: async (_id: string, start: number) => {
+        // Same size, one new byte: only the time shows the edit.
+        if (start !== 0) return;
+        const edit = await open(input.file, "r+");
+        await edit.write(Buffer.from([9]), 0, 1, input.size - 1);
+        await edit.close();
+      },
+      completeUpload,
+    };
+    await expect(
+      uploadFile({
+        ...input,
+        api: api as never,
+        store: { pendingUpload: () => null, putUpload: () => {} } as never,
+        replace: null,
+      }),
+    ).rejects.toThrow("The file changed while it was uploading.");
+    expect(completeUpload).not.toHaveBeenCalled();
   });
 
   describe("a saved session the server no longer lists", () => {
     const resume = async (completeUpload: (id: string) => Promise<unknown>) => {
-      const { dir, input } = await base(SMALL_UPLOAD_BYTES + 1);
+      const { input } = await base(SMALL_UPLOAD_BYTES + 1);
       const api = {
         uploadStatus: async () => {
           throw new ApiError(404, "Upload session not found.");
@@ -464,17 +444,13 @@ describe("uploadFile", () => {
         deleteUpload,
         putUpload: () => {},
       };
-      try {
-        const result = await uploadFile({
-          ...input,
-          api: api as never,
-          store: store as never,
-          replace: null,
-        });
-        return { api, deleteUpload, result, input };
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
+      const result = await uploadFile({
+        ...input,
+        api: api as never,
+        store: store as never,
+        replace: null,
+      });
+      return { api, deleteUpload, result, input };
     };
 
     it("takes the commit the server replays, without sending the file again", async () => {
@@ -490,44 +466,40 @@ describe("uploadFile", () => {
     });
 
     it("stops reading for the replay when sync pauses", async () => {
-      const { dir, input } = await base(SMALL_UPLOAD_BYTES + 1);
-      try {
-        // Paused once the read is under way: the second check throws.
-        let checks = 0;
-        const pause = {
-          aborted: false,
-          throwIfAborted: () => {
-            checks += 1;
-            if (checks > 1) throw new Error("Paused.");
-          },
-        };
-        const completeUpload = vi.fn();
-        await expect(
-          uploadFile({
-            ...input,
-            api: {
-              uploadStatus: async () => {
-                throw new ApiError(404, "Upload session not found.");
-              },
-              completeUpload,
-            } as never,
-            store: {
-              pendingUpload: () => ({
-                sessionId: "old",
-                size: input.size,
-                mtimeMs: input.mtimeMs,
-                target: JSON.stringify(["folder", "notes.txt", false]),
-              }),
-            } as never,
-            replace: null,
-            signal: pause as never,
-          }),
-        ).rejects.toThrow("Paused.");
-        expect(checks).toBe(2);
-        expect(completeUpload).not.toHaveBeenCalled();
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
+      const { input } = await base(SMALL_UPLOAD_BYTES + 1);
+      // Paused once the read is under way: the second check throws.
+      let checks = 0;
+      const pause = {
+        aborted: false,
+        throwIfAborted: () => {
+          checks += 1;
+          if (checks > 1) throw new Error("Paused.");
+        },
+      };
+      const completeUpload = vi.fn();
+      await expect(
+        uploadFile({
+          ...input,
+          api: {
+            uploadStatus: async () => {
+              throw new ApiError(404, "Upload session not found.");
+            },
+            completeUpload,
+          } as never,
+          store: {
+            pendingUpload: () => ({
+              sessionId: "old",
+              size: input.size,
+              mtimeMs: input.mtimeMs,
+              target: JSON.stringify(["folder", "notes.txt", false]),
+            }),
+          } as never,
+          replace: null,
+          signal: pause as never,
+        }),
+      ).rejects.toThrow("Paused.");
+      expect(checks).toBe(2);
+      expect(completeUpload).not.toHaveBeenCalled();
     });
 
     it("sends the file again when the session never finished", async () => {
@@ -547,113 +519,87 @@ describe("uploadFile", () => {
 
   it("asks for chunks of about two seconds at the upload limit", async () => {
     const MiB = 1024 * 1024;
-    const { dir, input } = await base(SMALL_UPLOAD_BYTES + 1);
-    try {
-      const asked = async (limitKBps: number | null) => {
-        const startUpload = vi.fn(async () => ({
-          id: "session",
-          chunkSizeBytes: input.size,
-          completedChunks: [],
-          receivedBytes: 0,
-        }));
-        await uploadFile({
-          ...input,
-          api: {
-            startUpload,
-            uploadChunk: async () => {},
-            completeUpload: async () => ({ id: "remote" }),
-          } as never,
-          store: {
-            pendingUpload: () => null,
-            putUpload: () => {},
-            deleteUpload: () => {},
-          } as never,
-          replace: null,
-          // Unlimited for the test itself; only the asked size matters.
-          throttle: Object.assign(
-            new Throttle(null),
-            { take: async () => {} },
-            { limitKBps },
-          ),
-        });
-        return (
-          startUpload.mock.calls[0] as unknown as [{ chunkSizeBytes?: number }]
-        )[0].chunkSizeBytes;
-      };
-      expect(await asked(null)).toBeUndefined();
-      expect(await asked(1024)).toBe(2 * MiB);
-      expect(await asked(100)).toBe(MiB);
-      expect(await asked(100 * 1024)).toBe(32 * MiB);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const { input } = await base(SMALL_UPLOAD_BYTES + 1);
+    const asked = async (limitKBps: number | null) => {
+      const startUpload = vi.fn(newSession(input.size));
+      await uploadFile({
+        ...input,
+        api: {
+          startUpload,
+          uploadChunk: async () => {},
+          completeUpload: async () => ({ id: "remote" }),
+        } as never,
+        store: emptyStore as never,
+        replace: null,
+        // Unlimited for the test itself; only the asked size matters.
+        throttle: Object.assign(
+          new Throttle(null),
+          { take: async () => {} },
+          { limitKBps },
+        ),
+      });
+      return (
+        startUpload.mock.calls[0] as unknown as [{ chunkSizeBytes?: number }]
+      )[0].chunkSizeBytes;
+    };
+    expect(await asked(null)).toBeUndefined();
+    expect(await asked(1024)).toBe(2 * MiB);
+    expect(await asked(100)).toBe(MiB);
+    expect(await asked(100 * 1024)).toBe(32 * MiB);
   });
 
   it("leaves a sent upload unfinished when sync stops during its last chunk", async () => {
-    const { dir, input } = await base(SMALL_UPLOAD_BYTES + 1);
-    try {
-      const stop = new AbortController();
-      const completeUpload = vi.fn();
-      const putUpload = vi.fn();
-      const api = {
-        startUpload: async () => ({
-          id: "session",
-          chunkSizeBytes: input.size,
-          completedChunks: [],
-          receivedBytes: 0,
-        }),
-        uploadChunk: async () => stop.abort(),
-        completeUpload,
-      };
-      await expect(
-        uploadFile({
-          ...input,
-          api: api as never,
-          store: { pendingUpload: () => null, putUpload } as never,
-          replace: null,
-          signal: stop.signal,
-        }),
-      ).rejects.toThrow();
-      expect(completeUpload).not.toHaveBeenCalled();
-      expect(putUpload).toHaveBeenCalled();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const { input } = await base(SMALL_UPLOAD_BYTES + 1);
+    const stop = new AbortController();
+    const completeUpload = vi.fn();
+    const putUpload = vi.fn();
+    const api = {
+      startUpload: newSession(input.size),
+      uploadChunk: async () => stop.abort(),
+      completeUpload,
+    };
+    await expect(
+      uploadFile({
+        ...input,
+        api: api as never,
+        store: { pendingUpload: () => null, putUpload } as never,
+        replace: null,
+        signal: stop.signal,
+      }),
+    ).rejects.toThrow();
+    expect(completeUpload).not.toHaveBeenCalled();
+    expect(putUpload).toHaveBeenCalled();
   });
 
   it("sends nothing from a file swapped in since the scan", async () => {
     const chunk = 1024 * 1024;
     const { dir, input } = await base(SMALL_UPLOAD_BYTES + 8 * chunk);
-    try {
-      // Another file with the same size and time takes its place.
-      const when = new Date(1_700_000_000_000);
-      await utimes(input.file, when, when);
-      const scanned = (await statLocal(dir, "notes.txt"))!;
-      const other = path.join(dir, "other");
-      await writeFile(other, Buffer.alloc(input.size, 9));
-      await utimes(other, when, when);
-      await rename(other, input.file);
-      const swapped = (await statLocal(dir, "notes.txt"))!;
-      expect(swapped.mtimeMs).toBe(scanned.mtimeMs);
-      expect(swapped.ino).not.toBe(scanned.ino);
-      const startUpload = vi.fn();
-      const uploadChunk = vi.fn();
-      await expect(
-        uploadFile({
-          ...input,
-          mtimeMs: scanned.mtimeMs,
-          ino: scanned.ino,
-          api: { startUpload, uploadChunk } as never,
-          store: { pendingUpload: () => null, putUpload: () => {} } as never,
-          replace: null,
-        }),
-      ).rejects.toThrow("The file changed while it was uploading.");
-      // No server session holds space for a file that cannot be sent.
-      expect(startUpload).not.toHaveBeenCalled();
-      expect(uploadChunk).not.toHaveBeenCalled();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    // Another file with the same size and time takes its place.
+    const when = new Date(1_700_000_000_000);
+    await utimes(input.file, when, when);
+    const scanned = (await statLocal(dir, "notes.txt"))!;
+    const other = path.join(dir, "other");
+    await writeFile(other, Buffer.alloc(input.size, 9));
+    await utimes(other, when, when);
+    await rename(other, input.file);
+    const swapped = (await statLocal(dir, "notes.txt"))!;
+    expect(swapped.mtimeMs).toBe(scanned.mtimeMs);
+    expect(swapped.ino).not.toBe(scanned.ino);
+    const startUpload = vi.fn();
+    const uploadChunk = vi.fn();
+    await expect(
+      uploadFile({
+        ...input,
+        mtimeMs: scanned.mtimeMs,
+        ino: scanned.ino,
+        api: { startUpload, uploadChunk } as never,
+        store: { pendingUpload: () => null, putUpload: () => {} } as never,
+        replace: null,
+      }),
+    ).rejects.toThrow("The file changed while it was uploading.");
+    // No server session holds space for a file that cannot be sent.
+    expect(startUpload).not.toHaveBeenCalled();
+    expect(uploadChunk).not.toHaveBeenCalled();
   });
 
   // Making links on Windows needs extra rights, and it has no flag to refuse them.
@@ -662,90 +608,66 @@ describe("uploadFile", () => {
     async () => {
       for (const size of [5, SMALL_UPLOAD_BYTES + 1024]) {
         const { dir, input } = await base(size);
-        try {
-          const outside = path.join(dir, "outside");
-          await writeFile(outside, Buffer.alloc(size, 9));
-          await rm(input.file);
-          await symlink(outside, input.file);
-          const target = (await statLocal(dir, "outside"))!;
-          const uploadSmall = vi.fn();
-          const startUpload = vi.fn();
-          const uploadChunk = vi.fn();
-          await expect(
-            uploadFile({
-              ...input,
-              // The link's target matches in everything a disk without ids can show.
-              mtimeMs: target.mtimeMs,
-              ino: UNKNOWN_INO,
-              api: { uploadSmall, startUpload, uploadChunk } as never,
-              store: {
-                pendingUpload: () => null,
-                putUpload: () => {},
-              } as never,
-              replace: null,
-            }),
-          ).rejects.toMatchObject({ code: "ELOOP" });
-          expect(uploadSmall).not.toHaveBeenCalled();
-          expect(startUpload).not.toHaveBeenCalled();
-          expect(uploadChunk).not.toHaveBeenCalled();
-        } finally {
-          await rm(dir, { recursive: true, force: true });
-        }
+        const outside = path.join(dir, "outside");
+        await writeFile(outside, Buffer.alloc(size, 9));
+        await rm(input.file);
+        await symlink(outside, input.file);
+        const target = (await statLocal(dir, "outside"))!;
+        const uploadSmall = vi.fn();
+        const startUpload = vi.fn();
+        const uploadChunk = vi.fn();
+        await expect(
+          uploadFile({
+            ...input,
+            // The link's target matches in everything a disk without ids can show.
+            mtimeMs: target.mtimeMs,
+            ino: UNKNOWN_INO,
+            api: { uploadSmall, startUpload, uploadChunk } as never,
+            store: emptyStore as never,
+            replace: null,
+          }),
+        ).rejects.toMatchObject({ code: "ELOOP" });
+        expect(uploadSmall).not.toHaveBeenCalled();
+        expect(startUpload).not.toHaveBeenCalled();
+        expect(uploadChunk).not.toHaveBeenCalled();
       }
     },
   );
 
   it("sends a big file's chunks a few at a time with the checksum of what it sent", async () => {
     const chunk = 1024 * 1024;
-    const { dir, input } = await base(SMALL_UPLOAD_BYTES + 8 * chunk);
-    try {
-      let running = 0;
-      let most = 0;
-      const sent: number[] = [];
-      const api = {
-        startUpload: async () => ({
-          id: "session",
-          chunkSizeBytes: chunk,
-          completedChunks: [],
-          receivedBytes: 0,
-        }),
-        uploadChunk: async (_id: string, start: number) => {
-          running += 1;
-          most = Math.max(most, running);
-          // Held until three are in flight, so a slow disk read in a busy
-          // test run cannot hide the limit.
-          const total = input.size / chunk;
-          for (let tries = 0; tries < 400; tries += 1) {
-            if (running >= 3 || sent.length + running >= total) break;
-            await new Promise((resolve) => setTimeout(resolve, 5));
-          }
-          sent.push(start);
-          running -= 1;
-        },
-        completeUpload: vi.fn(async () => ({ id: "remote" })),
-      };
-      const result = await uploadFile({
-        ...input,
-        api: api as never,
-        store: {
-          pendingUpload: () => null,
-          putUpload: () => {},
-          deleteUpload: () => {},
-        } as never,
-        replace: null,
-      });
-      expect(most).toBe(3);
-      expect(sent).toHaveLength(input.size / chunk);
-      const checksum = sha256(Buffer.alloc(input.size, 7));
-      expect(api.completeUpload).toHaveBeenCalledWith(
-        "session",
-        checksum,
-        null,
-      );
-      expect(result).toEqual({ file: { id: "remote" }, checksum });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const { input } = await base(SMALL_UPLOAD_BYTES + 8 * chunk);
+    let running = 0;
+    let most = 0;
+    const sent: number[] = [];
+    const api = {
+      startUpload: newSession(chunk),
+      uploadChunk: async (_id: string, start: number) => {
+        running += 1;
+        most = Math.max(most, running);
+        // Held until three are in flight, so a slow disk read in a busy
+        // test run cannot hide the limit.
+        const total = input.size / chunk;
+        for (let tries = 0; tries < 400; tries += 1) {
+          if (running >= 3 || sent.length + running >= total) break;
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        sent.push(start);
+        running -= 1;
+      },
+      completeUpload: vi.fn(async () => ({ id: "remote" })),
+    };
+    const result = await uploadFile({
+      ...input,
+      api: api as never,
+      store: emptyStore as never,
+      replace: null,
+    });
+    expect(most).toBe(3);
+    expect(sent).toHaveLength(input.size / chunk);
+    const checksum = sha256(Buffer.alloc(input.size, 7));
+    expect(api.completeUpload).toHaveBeenCalledWith("session", checksum, null);
+    expect(result).toEqual({ file: { id: "remote" }, checksum });
   });
 
   describe("a retry in the same run", () => {
@@ -799,71 +721,63 @@ describe("uploadFile", () => {
 
     it("carries on the checksum without reading the sent part again", async () => {
       const { dir, input } = await base(SMALL_UPLOAD_BYTES + 8 * chunk);
-      try {
-        const { mtimeMs, ino } = await settle(dir, input.file);
-        const scanned = { ...input, mtimeMs, ino, replace: null };
-        const server = resumable(input, 12 * chunk);
-        const saved = store(JSON.stringify(["folder", "notes.txt", false]));
-        const send = () =>
-          uploadFile({
-            ...scanned,
-            api: server.api as never,
-            store: saved as never,
-          });
-        await expect(send()).rejects.toThrow("Try again.");
-        // An in-place edit that keeps the size and time, the one change only
-        // a full read could see. The retry does not read byte 0 again.
-        const edit = await open(input.file, "r+");
-        await edit.write(Buffer.from([9]), 0, 1, 0);
-        await edit.close();
-        await utimes(input.file, mtimeMs / 1000, mtimeMs / 1000);
-        await send();
-        const original = sha256(Buffer.alloc(input.size, 7));
-        expect(server.api.completeUpload).toHaveBeenCalledWith(
-          "session",
-          original,
-          null,
-        );
-        expect(sha256(server.received)).toBe(original);
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
+      const { mtimeMs, ino } = await settle(dir, input.file);
+      const scanned = { ...input, mtimeMs, ino, replace: null };
+      const server = resumable(input, 12 * chunk);
+      const saved = store(JSON.stringify(["folder", "notes.txt", false]));
+      const send = () =>
+        uploadFile({
+          ...scanned,
+          api: server.api as never,
+          store: saved as never,
+        });
+      await expect(send()).rejects.toThrow("Try again.");
+      // An in-place edit that keeps the size and time, the one change only
+      // a full read could see. The retry does not read byte 0 again.
+      const edit = await open(input.file, "r+");
+      await edit.write(Buffer.from([9]), 0, 1, 0);
+      await edit.close();
+      await utimes(input.file, mtimeMs / 1000, mtimeMs / 1000);
+      await send();
+      const original = sha256(Buffer.alloc(input.size, 7));
+      expect(server.api.completeUpload).toHaveBeenCalledWith(
+        "session",
+        original,
+        null,
+      );
+      expect(sha256(server.received)).toBe(original);
     });
 
     it("reads the whole file again when another file took its place", async () => {
       const { dir, input } = await base(SMALL_UPLOAD_BYTES + 8 * chunk);
-      try {
-        const first = await settle(dir, input.file);
-        const server = resumable(input, 12 * chunk);
-        const saved = store(JSON.stringify(["folder", "notes.txt", false]));
-        const send = (scan: { mtimeMs: number; ino: string }) =>
-          uploadFile({
-            ...input,
-            ...scan,
-            replace: null,
-            api: server.api as never,
-            store: saved as never,
-          });
-        await expect(
-          send({ mtimeMs: first.mtimeMs, ino: first.ino }),
-        ).rejects.toThrow("Try again.");
-        // Same size and time, new file id: the saved checksum is not used.
-        const swapped = Buffer.alloc(input.size, 7);
-        swapped[0] = 9;
-        const next = path.join(dir, "next");
-        await writeFile(next, swapped);
-        await rename(next, input.file);
-        const second = await settle(dir, input.file);
-        expect(second.ino).not.toBe(first.ino);
-        await send({ mtimeMs: second.mtimeMs, ino: second.ino });
-        expect(server.api.completeUpload).toHaveBeenCalledWith(
-          "session",
-          sha256(swapped),
-          null,
-        );
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
+      const first = await settle(dir, input.file);
+      const server = resumable(input, 12 * chunk);
+      const saved = store(JSON.stringify(["folder", "notes.txt", false]));
+      const send = (scan: { mtimeMs: number; ino: string }) =>
+        uploadFile({
+          ...input,
+          ...scan,
+          replace: null,
+          api: server.api as never,
+          store: saved as never,
+        });
+      await expect(
+        send({ mtimeMs: first.mtimeMs, ino: first.ino }),
+      ).rejects.toThrow("Try again.");
+      // Same size and time, new file id: the saved checksum is not used.
+      const swapped = Buffer.alloc(input.size, 7);
+      swapped[0] = 9;
+      const next = path.join(dir, "next");
+      await writeFile(next, swapped);
+      await rename(next, input.file);
+      const second = await settle(dir, input.file);
+      expect(second.ino).not.toBe(first.ino);
+      await send({ mtimeMs: second.mtimeMs, ino: second.ino });
+      expect(server.api.completeUpload).toHaveBeenCalledWith(
+        "session",
+        sha256(swapped),
+        null,
+      );
     });
   });
 });

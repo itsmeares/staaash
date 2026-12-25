@@ -34,6 +34,12 @@ import { SyncEngine } from "./engine";
 import { mtimeMsOf } from "./local";
 import * as pairSync from "./pair-sync";
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+}
+
 type Reply = (response: ServerResponse) => void;
 
 const json =
@@ -106,6 +112,20 @@ const syncOnce = async (pairs: SyncPair[]) => {
   return engine.status();
 };
 
+/** Stops the engine and starts one on the same data, as a restart does. */
+const restartEngine = async () => {
+  await engine.stop();
+  engine = new SyncEngine(
+    {
+      emit: () => {},
+      trash: async () => {},
+      watch: async () => () => {},
+      log: () => {},
+    },
+    path.join(root, "data"),
+  );
+};
+
 /** Makes one pair's saved history unreadable: a real local database failure. */
 const breakHistory = (pairId: string) => {
   const db = new DatabaseSync(path.join(root, "data", "sync.db"));
@@ -123,16 +143,7 @@ it("reports both sides and keeps the last readings after a paused restart", asyn
     server: { bytes: 0 },
     computer: { bytes: 5 },
   });
-  await engine.stop();
-  engine = new SyncEngine(
-    {
-      emit: () => {},
-      trash: async () => {},
-      watch: async () => () => {},
-      log: () => {},
-    },
-    path.join(root, "data"),
-  );
+  await restartEngine();
   await engine.configure({ ...configOf([pair]), paused: true });
   expect(engine.status().folderSizes.a).toMatchObject({
     server: { bytes: 0 },
@@ -151,16 +162,7 @@ it("does not reuse readings from another server", async () => {
     paused: true,
   });
   expect(engine.status().folderSizes.a).toBeUndefined();
-  await engine.stop();
-  engine = new SyncEngine(
-    {
-      emit: () => {},
-      trash: async () => {},
-      watch: async () => () => {},
-      log: () => {},
-    },
-    path.join(root, "data"),
-  );
+  await restartEngine();
   await engine.configure({
     ...configOf([pair]),
     serverUrl: `${serverUrl}/other`,
@@ -171,14 +173,8 @@ it("does not reuse readings from another server", async () => {
 
 it("keeps the latest readings when paused during a pass", async () => {
   const pair = pairOf("a");
-  let scanned!: () => void;
-  let finish!: () => void;
-  const ready = new Promise<void>((resolve) => {
-    scanned = resolve;
-  });
-  const held = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
+  const { promise: ready, resolve: scanned } = deferred();
+  const { promise: held, resolve: finish } = deferred();
   vi.spyOn(pairSync, "syncPair").mockImplementation(async (ctx) => {
     ctx.scanned({
       entries: [{ rel: "local", type: "file", size: 7, mtimeMs: 0, ino: "1" }],
@@ -200,10 +196,7 @@ it("keeps the latest readings when paused during a pass", async () => {
 
 it("ends the running transfers when paused, without calling it a failure", async () => {
   const pair = pairOf("a");
-  let started!: () => void;
-  const running = new Promise<void>((resolve) => {
-    started = resolve;
-  });
+  const { promise: running, resolve: started } = deferred();
   vi.spyOn(pairSync, "syncPair").mockImplementation(
     (ctx) =>
       new Promise((_resolve, reject) => {
@@ -239,10 +232,7 @@ it("keeps a folder's transfers going when only waiting files are skipped", async
   };
   let moving = false;
   let ctx!: pairSync.PairContext;
-  let started!: () => void;
-  const running = new Promise<void>((resolve) => {
-    started = resolve;
-  });
+  const { promise: running, resolve: started } = deferred();
   // Only the first pass hangs; the one after the stop has nothing to do.
   vi.spyOn(pairSync, "syncPair")
     .mockResolvedValue(NOTHING_TO_DO)
@@ -292,10 +282,7 @@ it("keeps a folder's transfers going when only waiting files are skipped", async
 it("stops the folder when a change does more than skip files", async () => {
   const pair = pairOf("a");
   let ctx!: pairSync.PairContext;
-  let started!: () => void;
-  const running = new Promise<void>((resolve) => {
-    started = resolve;
-  });
+  const { promise: running, resolve: started } = deferred();
   const skip = vi.fn(() => true);
   vi.spyOn(pairSync, "syncPair")
     .mockResolvedValue(NOTHING_TO_DO)
@@ -684,14 +671,8 @@ describe("a folder that stopped syncing", () => {
 
   /** Starts a pass that stays in the first folder until `finish` is called. */
   const longPass = async () => {
-    let started!: () => void;
-    let finish!: () => void;
-    const running = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const held = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
+    const { promise: running, resolve: started } = deferred();
+    const { promise: held, resolve: finish } = deferred();
     vi.spyOn(pairSync, "syncPair").mockImplementation(async () => {
       started();
       await held;

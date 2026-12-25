@@ -367,6 +367,20 @@ const openFromLink = (name: string) => {
   );
 };
 
+/** Opens report.docx and waits until the engine is asked for it. */
+const openReport = async () => {
+  mocks.answers.open = { path: "/copies/report.docx" };
+  openFromLink("report.docx");
+  await vi.waitFor(() =>
+    expect(mocks.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "open" }),
+    ),
+  );
+};
+
+const moveOpenFiles = () =>
+  invoke<Promise<{ error: string | null }>>("move-open-files");
+
 it("opens a file from a drive link once sync has it", async () => {
   mocks.answers.open = { path: "/copies/report.docx" };
   openFromLink("report.docx");
@@ -407,13 +421,7 @@ it("never opens a program from a drive link", async () => {
 
 it("keeps an account's records while opened files wait to be sent", async () => {
   const fs = await import("node:fs/promises");
-  mocks.answers.open = { path: "/copies/report.docx" };
-  openFromLink("report.docx");
-  await vi.waitFor(() =>
-    expect(mocks.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "open" }),
-    ),
-  );
+  await openReport();
   mocks.answers["close-opened"] = 1;
   await invoke<Promise<void>>("sign-out");
   const kept = vi
@@ -450,13 +458,7 @@ it("keeps an account's records while opened files wait to be sent", async () => 
 
 it("gives the same account its records back when it signs in again", async () => {
   const fs = await import("node:fs/promises");
-  mocks.answers.open = { path: "/copies/report.docx" };
-  openFromLink("report.docx");
-  await vi.waitFor(() =>
-    expect(mocks.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "open" }),
-    ),
-  );
+  await openReport();
   mocks.answers["close-opened"] = 1;
   mocks.signIn.mockResolvedValueOnce({
     token: "again",
@@ -521,13 +523,7 @@ it("stops a sign-in when kept records can't be read", async () => {
 
 it("keeps nothing when every opened file reached the drive", async () => {
   const fs = await import("node:fs/promises");
-  mocks.answers.open = { path: "/copies/report.docx" };
-  openFromLink("report.docx");
-  await vi.waitFor(() =>
-    expect(mocks.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "open" }),
-    ),
-  );
+  await openReport();
   mocks.answers["close-opened"] = 0;
   await invoke<Promise<void>>("sign-out");
   expect(vi.mocked(fs.rename)).not.toHaveBeenCalled();
@@ -544,8 +540,7 @@ it("moves every account's folder back when one can't move", async () => {
     .mockRejectedValueOnce(
       Object.assign(new Error("denied"), { code: "EACCES" }),
     );
-  const result =
-    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  const result = await moveOpenFiles();
   expect(result.error).toBe("denied");
   expect(vi.mocked(fs.rename).mock.calls.at(-1)).toEqual([
     path.join(picked, "a"),
@@ -565,8 +560,7 @@ it("copies across disks under a temporary name, so a crash never leaves half a f
   vi.mocked(fs.rename).mockRejectedValueOnce(
     Object.assign(new Error("other disk"), { code: "EXDEV" }),
   );
-  const result =
-    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  const result = await moveOpenFiles();
   expect(result.error).toBeNull();
   expect(vi.mocked(fs.cp)).toHaveBeenCalledWith(
     path.join(openFiles, "a"),
@@ -592,8 +586,7 @@ it("keeps the old folder when a file is saved while it copies", async () => {
   vi.mocked(fs.stat)
     .mockResolvedValueOnce({ size: 1, mtimeMs: 1 } as never)
     .mockResolvedValueOnce({ size: 2, mtimeMs: 2 } as never);
-  const result =
-    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  const result = await moveOpenFiles();
   expect(result.error).toMatch(/changed while it was moving/);
   expect(vi.mocked(shell.trashItem)).not.toHaveBeenCalled();
   expect(vi.mocked(fs.rm)).toHaveBeenCalledWith(path.join(picked, "a.moving"), {
@@ -611,7 +604,7 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
     .mockResolvedValueOnce()
     .mockRejectedValueOnce(denied)
     .mockRejectedValueOnce(denied);
-  await invoke<Promise<unknown>>("move-open-files");
+  await moveOpenFiles();
   expect(state().settings.openFilesMove).toEqual({
     from: openFiles,
     to: picked,
@@ -639,8 +632,7 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
   vi.mocked(fs.readdir).mockRejectedValueOnce(
     Object.assign(new Error("missing"), { code: "ENOENT" }),
   );
-  const again =
-    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  const again = await moveOpenFiles();
   expect(again.error).toMatch(/Couldn't finish moving/);
   expect(state().settings.openFilesMove?.to).toBe(picked);
 
@@ -651,13 +643,7 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
   );
   vi.mocked(fs.rename).mockClear();
   vi.mocked(fs.mkdir).mockClear();
-  mocks.answers.open = { path: "/copies/report.docx" };
-  openFromLink("report.docx");
-  await vi.waitFor(() =>
-    expect(mocks.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "open" }),
-    ),
-  );
+  await openReport();
   // A crash may have come before the new place was made.
   expect(vi.mocked(fs.mkdir)).toHaveBeenCalledWith(picked);
   expect(vi.mocked(fs.mkdir).mock.invocationCallOrder[0]).toBeLessThan(
@@ -672,11 +658,10 @@ it("finishes a move it couldn't undo before opening the next file", async () => 
 
 it("won't move opened files from a place that is unplugged", async () => {
   const fs = await import("node:fs/promises");
-  await invoke<Promise<unknown>>("move-open-files");
+  await moveOpenFiles();
   // Moved once to a place that then goes missing.
   mocks.exists.mockReturnValue(false);
-  const result =
-    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  const result = await moveOpenFiles();
   expect(result.error).toMatch(/is missing/);
   expect(state().settings.openFilesPath).toBe(picked);
   // Nor does Show make it again, for a later move to start from.
@@ -688,7 +673,7 @@ it("won't move opened files from a place that is unplugged", async () => {
 
 it("makes a picked place's account folder without making the place again", async () => {
   const fs = await import("node:fs/promises");
-  await invoke<Promise<unknown>>("move-open-files");
+  await moveOpenFiles();
   mocks.exists.mockReturnValue(true);
   vi.mocked(fs.mkdir).mockClear();
   await invoke<Promise<void>>("show-open-files");
@@ -702,7 +687,7 @@ it("makes a picked place's account folder without making the place again", async
 
 it("won't move opened files from a place that goes missing while picking", async () => {
   const fs = await import("node:fs/promises");
-  await invoke<Promise<unknown>>("move-open-files");
+  await moveOpenFiles();
   mocks.exists.mockImplementation((file) => file === picked);
   const { dialog } = await import("electron");
   vi.spyOn(dialog, "showOpenDialog").mockResolvedValueOnce({
@@ -712,8 +697,7 @@ it("won't move opened files from a place that goes missing while picking", async
   vi.mocked(fs.readdir).mockRejectedValueOnce(
     Object.assign(new Error("missing"), { code: "ENOENT" }),
   );
-  const result =
-    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  const result = await moveOpenFiles();
   expect(result.error).toMatch(/Couldn't read/);
   expect(state().settings.openFilesPath).toBe(picked);
 });
@@ -723,8 +707,7 @@ it("refuses to move opened files it can't list", async () => {
   vi.mocked(fs.readdir).mockRejectedValueOnce(
     Object.assign(new Error("denied"), { code: "EACCES" }),
   );
-  const result =
-    await invoke<Promise<{ error: string | null }>>("move-open-files");
+  const result = await moveOpenFiles();
   expect(result.error).toMatch(/Couldn't read/);
   expect(vi.mocked(fs.rename)).not.toHaveBeenCalled();
 });
