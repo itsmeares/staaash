@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { access, readFile, rm, writeFile } from "node:fs/promises";
 
 import { getDb, sql } from "@staaash/db/client";
 import {
@@ -19,11 +18,13 @@ import {
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { countRows } from "../count-rows.test-helper";
 import { whileRefusing } from "../refuse-changes.test-helper";
-import { getStoragePath, getStorageRoot } from "../storage";
+import { getStoragePath } from "../storage";
 import type { UploadRequestItem } from "../uploads";
 import { filesRepository } from "./repository";
 import { clearTrash } from "./clear-trash";
 import { createFilesService, filesService } from "./service";
+import { createInstance, createOwner } from "../plain-sql.test-helper";
+import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 vi.mock("@staaash/db/jobs", async (importOriginal) => {
   const original = await importOriginal<typeof import("@staaash/db/jobs")>();
@@ -36,51 +37,22 @@ vi.mock("@staaash/db/jobs", async (importOriginal) => {
 const db = getDb();
 const service = createFilesService();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 afterEach(() => vi.restoreAllMocks());
 
 const drive = async () => {
-  const id = randomUUID();
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@files-service.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .execute();
-  const actor = { actorUserId: id };
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
+  const { id, rootId, actor } = await createOwner();
   return {
     id,
     actor,
-    root,
-    folder: async (name: string, parentId = root.id) =>
+    rootId,
+    folder: async (name: string, parentId = rootId) =>
       (await service.createFolder({ ...actor, parentId, name })).folder,
     upload: (
       name: string,
       text: string,
-      folderId = root.id,
+      folderId = rootId,
       options: Partial<UploadRequestItem> = {},
     ) =>
       service.uploadFiles({
@@ -97,7 +69,7 @@ const drive = async () => {
           },
         ],
       }),
-    names: async (folderId = root.id) => {
+    names: async (folderId = rootId) => {
       const listing = await service.getFilesListing({ ...actor, folderId });
       return [...listing.childFolders, ...listing.files]
         .map((item) => item.name)
@@ -137,7 +109,7 @@ const addMissingFile = (owner: Drive, name: string) =>
     .insertInto("File")
     .values({
       ownerUserId: owner.id,
-      folderId: owner.root.id,
+      folderId: owner.rootId,
       originalName: name,
       storageKey: `files/${owner.id}/${name}`,
       mimeType: "text/plain",
@@ -172,7 +144,7 @@ it("lists a file whose content is missing, and says so", async () => {
 
   const { files } = await service.getFilesListing({
     ...owner.actor,
-    folderId: owner.root.id,
+    folderId: owner.rootId,
   });
   expect(
     Object.fromEntries(files.map((file) => [file.name, file.contentMissing])),
@@ -215,7 +187,7 @@ it("asks before other content takes the place of a lost file", async () => {
   await expect(
     service.findUploadNameConflicts({
       ...owner.actor,
-      folderId: owner.root.id,
+      folderId: owner.rootId,
       names: ["photo.txt"],
     }),
   ).resolves.toMatchObject({
@@ -410,7 +382,7 @@ it("makes no folders through the name of a file whose content is missing", async
   await expect(
     service.ensureFolderPaths({
       ...owner.actor,
-      parentId: owner.root.id,
+      parentId: owner.rootId,
       paths: ["Fine", "Lost/Inside"],
     }),
   ).rejects.toMatchObject({ code: "FOLDER_NAME_CONFLICT" });
@@ -423,7 +395,7 @@ it("makes no folder for a path that leaves its parent", async () => {
   await expect(
     service.ensureFolderPaths({
       ...owner.actor,
-      parentId: owner.root.id,
+      parentId: owner.rootId,
       paths: ["Fine", "Project/../private"],
     }),
   ).rejects.toMatchObject({ code: "FOLDER_NAME_INVALID" });
@@ -435,7 +407,7 @@ it("answers each spelling of a folder path with the same folder", async () => {
 
   const { folders } = await service.ensureFolderPaths({
     ...owner.actor,
-    parentId: owner.root.id,
+    parentId: owner.rootId,
     paths: ["Project/src", " Project/src"],
   });
 
@@ -525,7 +497,7 @@ it("leaves a trashed folder alone when another folder with its name is renamed",
   await expect(
     service.restoreFolder({ ...owner.actor, folderId: old.id }),
   ).resolves.toMatchObject({
-    restoredTo: { kind: "original-parent", folderId: owner.root.id },
+    restoredTo: { kind: "original-parent", folderId: owner.rootId },
   });
   expect((await fileRow(oldFile.id)).storageKey).toBe(
     `files/${owner.id}/Parent/old.txt`,
@@ -693,7 +665,7 @@ it("saves an upload even when its cleanup cannot be scheduled", async () => {
 
   const { uploadedFiles } = await service.uploadFiles({
     ...owner.actor,
-    folderId: owner.root.id,
+    folderId: owner.rootId,
     items: [
       {
         clientKey: "saved",
@@ -729,7 +701,7 @@ it("moves a folder to trash and back with everything in it as one entry", async 
 
   await expect(
     service.restoreFolder({ ...owner.actor, folderId: parent.id }),
-  ).resolves.toMatchObject({ restoredTo: { folderId: owner.root.id } });
+  ).resolves.toMatchObject({ restoredTo: { folderId: owner.rootId } });
   await expect(owner.names()).resolves.toEqual(["Parent"]);
   await expect(owner.names(parent.id)).resolves.toEqual(["Z-child"]);
   await expect(owner.names(child.id)).resolves.toEqual(["A-grandchild"]);
@@ -803,15 +775,8 @@ const recover = async (owner: Drive) => {
     .where("ownerUserId", "=", owner.id)
     .where("status", "=", "retrying")
     .execute();
-  const filesRoot = getStorageRoot();
-  const tmpRoot = path.join(filesRoot, "tmp");
   await recoverStorageMutations({
-    storagePaths: {
-      filesRoot,
-      tmpRoot,
-      heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-      uploadStagingTtlMs: 1,
-    },
+    storagePaths: getWorkerStoragePaths(),
   });
 };
 

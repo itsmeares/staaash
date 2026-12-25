@@ -14,22 +14,13 @@ import { getStoragePath } from "@/server/storage";
 import { sharingRepository } from "./repository";
 import { createSharingService, sharingService } from "./service";
 import { countRows } from "../count-rows.test-helper";
+import { createInstance } from "../plain-sql.test-helper";
 
 const db = getDb();
 const json = { "content-type": "application/json" };
 
 beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Upload link test",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
+  await createInstance();
   // Other files in this run leave tight upload limits behind.
   await db.deleteFrom("SystemSettings").execute();
   await db.insertInto("SystemSettings").values({ id: "singleton" }).execute();

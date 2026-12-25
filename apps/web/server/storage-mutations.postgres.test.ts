@@ -63,23 +63,11 @@ import {
 } from "vite-plus/test";
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
-import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
 import { countRows } from "./count-rows.test-helper";
+import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
 
 const db = getDb();
 const storageRoot = () => process.env.UPLOAD_LOCATION!;
-const storagePaths = () => ({
-  filesRoot: storageRoot(),
-  tmpRoot: path.join(storageRoot(), "tmp"),
-  heartbeatPath: path.join(storageRoot(), "tmp", "worker-heartbeat.json"),
-  uploadStagingTtlMs: 1,
-});
-
-const assertTestIsolation = () =>
-  assertIsolatedPostgresTestTarget({
-    databaseUrl: process.env.DATABASE_URL!,
-    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
-  });
 
 const createUser = async () => {
   const id = randomUUID();
@@ -1059,12 +1047,10 @@ const prepareBoundaryFixture = async (
 };
 
 beforeAll(async () => {
-  assertTestIsolation();
   await mkdir(storageRoot(), { recursive: true });
 });
 
 beforeEach(async () => {
-  assertTestIsolation();
   await db.deleteFrom("StorageMutation").execute();
   await db.deleteFrom("User").execute();
   for (const entry of await readdir(storageRoot())) {
@@ -1079,7 +1065,7 @@ afterAll(async () => {
 describe("STO-02 durable PostgreSQL protocol", () => {
   it("leaves a fresh upload to the request about to run it", async () => {
     const fixture = await prepareOrdinaryUploadCreateFixture();
-    await recoverStorageMutations({ storagePaths: storagePaths() });
+    await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
     await execute(fixture.mutation);
     await fixture.assertRecovered();
   });
@@ -1095,7 +1081,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ),
     ).toBe(0);
     await passPreparedGrace(fixture.mutation.id);
-    await recoverStorageMutations({ storagePaths: storagePaths() });
+    await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
     await fixture.assertRecovered();
     await expect(
       db
@@ -2151,7 +2137,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         .returning("id")
         .executeTakeFirstOrThrow();
 
-      await recoverStorageMutations({ storagePaths: storagePaths() });
+      await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
 
       await expectAborted(upload.mutation.id);
       await expectStorageBytes(upload.sourceKey, bytes);
@@ -2687,7 +2673,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
     await forceMutationRecoveryNow(prepared.mutation.id);
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `recovery:${randomUUID()}`,
     });
 
@@ -3178,7 +3164,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       if (boundary !== "completed") {
         await forceMutationRecoveryNow(fixture.mutation.id);
         await recoverStorageMutations({
-          storagePaths: storagePaths(),
+          storagePaths: getWorkerStoragePaths(),
           leaseOwner: `recovery:${caseId}`,
         });
       }
@@ -3305,7 +3291,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     expect(killedMutation.completedAt).toBeNull();
     await forceMutationRecoveryNow(prepared.mutation.id);
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: "child-kill-recovery",
     });
     await expect(
@@ -3407,7 +3393,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
       await forceMutationRecoveryNow(prepared.mutation.id);
       await recoverStorageMutations({
-        storagePaths: storagePaths(),
+        storagePaths: getWorkerStoragePaths(),
         leaseOwner: "group-kill-recovery",
       });
 
@@ -3754,7 +3740,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .executeTakeFirstOrThrow();
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 
@@ -3823,7 +3809,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .executeTakeFirstOrThrow();
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 
@@ -3910,7 +3896,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     }
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 
@@ -4019,7 +4005,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       },
     });
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `folder-batch:${randomUUID()}`,
     });
     expect(
@@ -4142,7 +4128,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     });
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 
@@ -4248,7 +4234,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .executeTakeFirstOrThrow();
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 

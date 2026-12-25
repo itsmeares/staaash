@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 
 import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
@@ -7,6 +7,7 @@ import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
+import { createInstance, createOwner } from "../plain-sql.test-helper";
 
 // Runs once, after a request planned its paths and before the journal admits it.
 const beforeAdmission = vi.hoisted(() => ({
@@ -31,20 +32,7 @@ vi.mock("@/server/durable-storage-mutation", async (importOriginal) => {
 const db = getDb();
 const service = createFilesService();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 const exists = (storageKey: string) =>
   stat(getStoragePath(storageKey)).then(
@@ -54,26 +42,10 @@ const exists = (storageKey: string) =>
 
 /** Outer/Inner, with Outer renamed to Moved just before `kind` is admitted. */
 const driveWithRenameBefore = async (kind: string) => {
-  const id = randomUUID();
-  const actor = { actorUserId: id };
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@stale-parent.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
+  const { id, rootId, actor } = await createOwner();
   const outer = await service.createFolder({
     ...actor,
-    parentId: root.id,
+    parentId: rootId,
     name: "Outer",
   });
   const inner = await service.createFolder({

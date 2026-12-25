@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { getDb } from "@staaash/db/client";
 import { afterEach, beforeAll, expect, it } from "vite-plus/test";
 
@@ -10,26 +8,12 @@ import { SESSION_COOKIE_NAME } from "@/server/auth/session";
 import { codeAt } from "@/server/auth/two-step";
 import { app } from "@/server/http/app";
 import { getSystemSettings } from "@/server/settings";
+import { createInstance, createOnboardedOwner } from "../plain-sql.test-helper";
 
 const db = getDb();
 const PASSWORD = "correct horse battery";
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Home: Drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict
-        .column("id")
-        .doUpdateSet({ name: "Home: Drive", storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance({ name: "Home: Drive" }));
 
 const requireForEveryone = async (requireTwoStep: boolean) => {
   await getSystemSettings();
@@ -37,26 +21,12 @@ const requireForEveryone = async (requireTwoStep: boolean) => {
 };
 afterEach(() => requireForEveryone(false));
 
-const person = async (isOwner = false) => {
-  const id = randomUUID();
-  const user = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@two-step.test`,
-      storageId: id,
-      isOwner,
-      isAdmin: isOwner,
-      passwordHash: await authCrypto.hashPassword(PASSWORD),
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
-  return user;
-};
+const person = async (isOwner = false) =>
+  createOnboardedOwner({
+    isOwner,
+    isAdmin: isOwner,
+    passwordHash: await authCrypto.hashPassword(PASSWORD),
+  });
 
 const call = async (
   method: "GET" | "POST",

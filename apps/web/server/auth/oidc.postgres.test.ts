@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
-
 import type { OidcEnv } from "@/lib/env";
 import { getDb } from "@staaash/db/client";
 
@@ -14,10 +12,6 @@ const oidc = {
 const created: string[] = [];
 
 const reset = async () => {
-  assertIsolatedPostgresTestTarget({
-    databaseUrl: process.env.DATABASE_URL!,
-    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
-  });
   const userIds = created.splice(0);
   await getDb()
     .deleteFrom("DeviceAuthCode")

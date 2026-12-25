@@ -27,6 +27,7 @@ import {
 import { filesService } from "./files/service";
 import { buildInstanceHealthSummary } from "./health";
 import { countRows } from "./count-rows.test-helper";
+import { createInstance } from "./plain-sql.test-helper";
 
 const db = getDb();
 const createOwner = async (limit: bigint | null = null) => {
@@ -114,17 +115,7 @@ const upload = (
   });
 
 beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Admission regression",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
+  await createInstance();
   await db
     .insertInto("SystemSettings")
     .values({ id: "singleton" })

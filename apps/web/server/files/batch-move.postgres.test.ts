@@ -12,58 +12,16 @@ import { beforeAll, expect, it } from "vite-plus/test";
 import { batchMoveClaimResourceKeys } from "../../../worker/src/handlers/storage-mutation-parent-recovery.js";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { assertStorageEntityReadable } from "../storage-read-guard";
-import { getStoragePath, getStorageRoot } from "../storage";
+import { getStoragePath } from "../storage";
 import { startBatchMove } from "./batch-move-request";
 import { toBatchMoveOperationResponse } from "./move-operation";
 import { countRows } from "../count-rows.test-helper";
+import { createInstance, createOwner } from "../plain-sql.test-helper";
+import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const db = getDb();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
-
-const storagePaths = () => {
-  const root = getStorageRoot();
-  return {
-    filesRoot: root,
-    tmpRoot: path.join(root, "tmp"),
-    heartbeatPath: path.join(root, "tmp", "worker-heartbeat.json"),
-    uploadStagingTtlMs: 1,
-  };
-};
-
-const createOwner = async () => {
-  const id = randomUUID();
-  const user = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@moves.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  return { user, root };
-};
+beforeAll(() => createInstance());
 
 const SUBFOLDERS = 49;
 const FILES_PER_SUBFOLDER = 50;
@@ -118,15 +76,15 @@ const seedLargeFolder = async (ownerUserId: string, rootId: string) => {
 };
 
 it("moves a folder with 2,500 items after the worker stops right after claiming it", async () => {
-  const { user, root } = await createOwner();
+  const { id: userId, rootId } = await createOwner();
   const { source, target, files, bytes } = await seedLargeFolder(
-    user.id,
-    root.id,
+    userId,
+    rootId,
   );
 
   const { mutationId } = await startBatchMove({
     access: { lockedOpen: false, browser: true },
-    ownerUserId: user.id,
+    ownerUserId: userId,
     idempotencyKey: randomUUID(),
     request: {
       destinationFolderId: target.id,
@@ -164,13 +122,13 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
       .orderBy("resourceKey")
       .execute(),
   ).toEqual([
-    { resourceKey: `owner:${user.id}/files/${user.id}/source` },
-    { resourceKey: `owner:${user.id}/files/${user.id}/target/source` },
+    { resourceKey: `owner:${userId}/files/${userId}/source` },
+    { resourceKey: `owner:${userId}/files/${userId}/target/source` },
   ]);
   await new Promise((resolve) => setTimeout(resolve, 5));
 
   await recoverStorageMutations({
-    storagePaths: storagePaths(),
+    storagePaths: getWorkerStoragePaths(),
     kinds: ["batch_move"],
   });
 
@@ -213,12 +171,12 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
   expect(moved).toHaveLength(SUBFOLDERS * FILES_PER_SUBFOLDER);
   for (const file of moved) {
     expect(file.storageKey).toMatch(
-      new RegExp(`^files/${user.id}/Target/Source/part-\\d+/\\d+\\.txt$`),
+      new RegExp(`^files/${userId}/Target/Source/part-\\d+/\\d+\\.txt$`),
     );
     expect(await readFile(getStoragePath(file.storageKey))).toEqual(bytes);
   }
   await expect(
-    access(getStoragePath(`files/${user.id}/Source`)),
+    access(getStoragePath(`files/${userId}/Source`)),
   ).rejects.toMatchObject({ code: "ENOENT" });
 }, 120_000);
 
@@ -248,20 +206,20 @@ const failClaimsFor = async (mutationId: string) => {
 };
 
 it("gives up on a move that can never start and frees its items", async () => {
-  const { user, root } = await createOwner();
+  const { id: userId, rootId } = await createOwner();
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Stuck", parentId: root.id })
+    .values({ ownerUserId: userId, name: "Stuck", parentId: rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   const target = await db
     .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Elsewhere", parentId: root.id })
+    .values({ ownerUserId: userId, name: "Elsewhere", parentId: rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   const { mutationId } = await startBatchMove({
     access: { lockedOpen: false, browser: true },
-    ownerUserId: user.id,
+    ownerUserId: userId,
     idempotencyKey: randomUUID(),
     request: {
       destinationFolderId: target.id,
@@ -273,7 +231,7 @@ it("gives up on a move that can never start and frees its items", async () => {
     claimStorageMutation({
       id: mutationId,
       leaseOwner: "move-worker",
-      resourceKeys: [`owner:${user.id}/files/${user.id}/Stuck`],
+      resourceKeys: [`owner:${userId}/files/${userId}/Stuck`],
     });
   const state = () =>
     db
@@ -285,14 +243,14 @@ it("gives up on a move that can never start and frees its items", async () => {
   // Waiting behind another live mutation is not a failure.
   const holder = await prepareStorageMutation({
     kind: "folder_rename",
-    ownerUserId: user.id,
+    ownerUserId: userId,
     idempotencyKey: randomUUID(),
     requestHash: randomUUID(),
     intentJson: {
       version: 1,
       metadataOperations: [],
     } as unknown as JsonValue,
-    readStorageKeys: [`files/${user.id}/Stuck/inner`],
+    readStorageKeys: [`files/${userId}/Stuck/inner`],
     steps: [],
   });
   await expect(claim()).rejects.toMatchObject({
@@ -359,17 +317,17 @@ it("gives up on a move that can never start and frees its items", async () => {
 });
 
 it("releases the locks of a user action that gives up before it starts", async () => {
-  const { user } = await createOwner();
+  const { id: userId } = await createOwner();
   const prepared = await prepareStorageMutation({
     kind: "file_rename",
-    ownerUserId: user.id,
+    ownerUserId: userId,
     idempotencyKey: randomUUID(),
     requestHash: randomUUID(),
     intentJson: {
       version: 1,
       metadataOperations: [],
     } as unknown as JsonValue,
-    readStorageKeys: [`files/${user.id}/report.txt`],
+    readStorageKeys: [`files/${userId}/report.txt`],
     steps: [],
   });
   const mutationId = prepared.mutation.id;
@@ -415,14 +373,14 @@ it("releases the locks of a user action that gives up before it starts", async (
 });
 
 it("claims thousands of locks inside one storage transaction", async () => {
-  const { user } = await createOwner();
+  const { id: userId } = await createOwner();
   const resourceKeys = Array.from(
     { length: 5_000 },
-    (_, index) => `owner:${user.id}/files/${user.id}/item-${index}`,
+    (_, index) => `owner:${userId}/files/${userId}/item-${index}`,
   );
   const prepared = await prepareStorageMutation({
     kind: "folder_move",
-    ownerUserId: user.id,
+    ownerUserId: userId,
     idempotencyKey: randomUUID(),
     requestHash: randomUUID(),
     intentJson: {
@@ -452,12 +410,12 @@ it("claims thousands of locks inside one storage transaction", async () => {
 });
 
 it("moves a folder that holds a lost file, and says why the file alone stays", async () => {
-  const { user, root } = await createOwner();
+  const { id: userId, rootId } = await createOwner();
   const folder = async (name: string) => {
-    await mkdir(getStoragePath(`files/${user.id}/${name}`));
+    await mkdir(getStoragePath(`files/${userId}/${name}`));
     return db
       .insertInto("Folder")
-      .values({ ownerUserId: user.id, name, parentId: root.id })
+      .values({ ownerUserId: userId, name, parentId: rootId })
       .returningAll()
       .executeTakeFirstOrThrow();
   };
@@ -467,7 +425,7 @@ it("moves a folder that holds a lost file, and says why the file alone stays", a
     db
       .insertInto("File")
       .values({
-        ownerUserId: user.id,
+        ownerUserId: userId,
         folderId,
         originalName: path.basename(storageKey),
         storageKey,
@@ -478,12 +436,12 @@ it("moves a folder that holds a lost file, and says why the file alone stays", a
       })
       .returningAll()
       .executeTakeFirstOrThrow();
-  const inside = await lostFile(trip.id, `files/${user.id}/Trip/inside.txt`);
-  const loose = await lostFile(root.id, `files/${user.id}/loose.txt`);
+  const inside = await lostFile(trip.id, `files/${userId}/Trip/inside.txt`);
+  const loose = await lostFile(rootId, `files/${userId}/loose.txt`);
 
   const { mutationId } = await startBatchMove({
     access: { lockedOpen: false, browser: true },
-    ownerUserId: user.id,
+    ownerUserId: userId,
     idempotencyKey: randomUUID(),
     request: {
       destinationFolderId: target.id,
@@ -495,7 +453,7 @@ it("moves a folder that holds a lost file, and says why the file alone stays", a
     },
   });
   await recoverStorageMutations({
-    storagePaths: storagePaths(),
+    storagePaths: getWorkerStoragePaths(),
     kinds: ["batch_move"],
   });
 
@@ -525,19 +483,19 @@ it("moves a folder that holds a lost file, and says why the file alone stays", a
   const keys = await db
     .selectFrom("File")
     .select(["id", "storageKey", "storageStatus"])
-    .where("ownerUserId", "=", user.id)
+    .where("ownerUserId", "=", userId)
     .execute();
   expect(keys).toHaveLength(2);
   expect(keys).toEqual(
     expect.arrayContaining([
       {
         id: inside.id,
-        storageKey: `files/${user.id}/Target/Trip/inside.txt`,
+        storageKey: `files/${userId}/Target/Trip/inside.txt`,
         storageStatus: "missing",
       },
       {
         id: loose.id,
-        storageKey: `files/${user.id}/loose.txt`,
+        storageKey: `files/${userId}/loose.txt`,
         storageStatus: "missing",
       },
     ]),
@@ -545,25 +503,25 @@ it("moves a folder that holds a lost file, and says why the file alone stays", a
 });
 
 it("refuses a move claim whose paths changed before its locks were taken", async () => {
-  const { user, root } = await createOwner();
+  const { id: userId, rootId } = await createOwner();
   const outer = await db
     .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Outer", parentId: root.id })
+    .values({ ownerUserId: userId, name: "Outer", parentId: rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   const selected = await db
     .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Selected", parentId: outer.id })
+    .values({ ownerUserId: userId, name: "Selected", parentId: outer.id })
     .returningAll()
     .executeTakeFirstOrThrow();
   const target = await db
     .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Target", parentId: root.id })
+    .values({ ownerUserId: userId, name: "Target", parentId: rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   const { mutationId } = await startBatchMove({
     access: { lockedOpen: false, browser: true },
-    ownerUserId: user.id,
+    ownerUserId: userId,
     idempotencyKey: randomUUID(),
     request: {
       destinationFolderId: target.id,
@@ -621,7 +579,7 @@ it("refuses a move claim whose paths changed before its locks were taken", async
       .orderBy("resourceKey")
       .execute(),
   ).toEqual([
-    { resourceKey: `owner:${user.id}/files/${user.id}/renamed/selected` },
-    { resourceKey: `owner:${user.id}/files/${user.id}/target/selected` },
+    { resourceKey: `owner:${userId}/files/${userId}/renamed/selected` },
+    { resourceKey: `owner:${userId}/files/${userId}/target/selected` },
   ]);
 });

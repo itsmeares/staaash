@@ -55,6 +55,7 @@ import { cleanupUploadSessionLifecycle } from "../../../worker/src/handlers/stag
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { countRows } from "../count-rows.test-helper";
 import { whileRefusing } from "../refuse-changes.test-helper";
+import { createInstance } from "../plain-sql.test-helper";
 
 vi.mock("@/server/auth/guards", () => ({
   getRequestSession: vi.fn(),
@@ -81,13 +82,6 @@ const storagePaths = {
   uploadStagingTtlMs: 2 * 60 * 60 * 1000,
 };
 
-const assertTestIsolation = () => {
-  const databaseName = process.env.POSTGRES_TEST_DATABASE_NAME!;
-  const databaseUrl = process.env.DATABASE_URL!;
-  expect(process.env.UPLOAD_LOCATION).toBe(storageRoot);
-  assertIsolatedPostgresTestTarget({ databaseUrl, databaseName });
-};
-
 const createUser = async (storageLimitBytes: bigint | null = null) => {
   const id = randomUUID();
   const user = await db
@@ -107,6 +101,13 @@ const createUser = async (storageLimitBytes: bigint | null = null) => {
     .execute();
   return user;
 };
+
+const readSession = (id: string) =>
+  db
+    .selectFrom("UploadSession")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
 
 const setLimits = async ({
   maxUploadBytes = 1_000n,
@@ -425,23 +426,11 @@ const runCleanup = (
   });
 
 beforeAll(async () => {
-  assertTestIsolation();
   await mkdir(tmpRoot, { recursive: true });
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "PostgreSQL test",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
+  await createInstance();
 });
 
 beforeEach(async () => {
-  assertTestIsolation();
   vi.clearAllMocks();
   await db.deleteFrom("UploadChunk").execute();
   await db.deleteFrom("UploadSession").execute();
@@ -880,13 +869,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
 
     await runCleanup({ now: fixedNow });
 
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({
+    expect(await readSession(session.id)).toMatchObject({
       status: "expired",
       terminalAt: fixedNow,
       stagingReleasedAt: fixedNow,
@@ -913,13 +896,8 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       await expect
         .poll(
           async () =>
-            (
-              await db
-                .selectFrom("UploadSession")
-                .selectAll()
-                .where("id", "=", session.id)
-                .executeTakeFirstOrThrow()
-            ).updatedAt.getTime() > quiet.getTime(),
+            (await readSession(session.id)).updatedAt.getTime() >
+            quiet.getTime(),
         )
         .toBe(true);
     } finally {
@@ -927,13 +905,9 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       vi.useRealTimers();
     }
     await runCleanup({ now: new Date() });
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({ status: "committing" });
+    expect(await readSession(session.id)).toMatchObject({
+      status: "committing",
+    });
   });
 
   it("keeps a newer commit and its staging when an older attempt ends", async () => {
@@ -942,11 +916,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       ownerUserId: user.id,
       name: "handed-over.bin",
     });
-    const { expiresAt: older } = await db
-      .selectFrom("UploadSession")
-      .selectAll()
-      .where("id", "=", session.id)
-      .executeTakeFirstOrThrow();
+    const { expiresAt: older } = await readSession(session.id);
     // Cleanup put the quiet commit back, and the device began again.
     await db
       .updateTable("UploadSession")
@@ -985,29 +955,31 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
         tmpPath: session.tmpPath,
       }),
     ).resolves.toBe(false);
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({ status: "committing", expiresAt: newer });
+    expect(await readSession(session.id)).toMatchObject({
+      status: "committing",
+      expiresAt: newer,
+    });
     await expect(access(session.tmpPath)).resolves.toBeUndefined();
 
     await expect(fail(newer)).resolves.toBe(true);
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({ status: "failed" });
+    expect(await readSession(session.id)).toMatchObject({ status: "failed" });
     await expect(access(session.tmpPath)).rejects.toThrow();
   });
 
-  it("lets only the newest attempt of a handed-over replace commit", async () => {
+  it.each([
+    ["a new file", null],
+    ["a file that is already there", Buffer.from("the older bytes")],
+  ])("lets only the newest attempt commit over %s", async (_, before) => {
     const user = await createUser(100n);
-    const name = "handed-over-replace.bin";
+    const name = "handed-over.bin";
+    const target = before
+      ? await placeFile({
+          ownerUserId: user.id,
+          ownerStorageId: user.storageId,
+          name,
+          bytes: before,
+        })
+      : null;
     const session = await createReadyToCommitSession({
       ownerUserId: user.id,
       name,
@@ -1044,7 +1016,11 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
 
     // The older request was still alive after cleanup gave the upload back.
     await expect(commit(older)).rejects.toThrow("cannot be linked");
+    if (target) await expect(readFile(target)).resolves.toEqual(before);
     await expect(commit(newer)).resolves.toMatchObject({ name });
+    if (target) {
+      await expect(readFile(target, "utf8")).resolves.toBe("0123456789");
+    }
   });
 
   it.each(["safeRename", "replace"] as const)(
@@ -1073,13 +1049,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       expect(warnings).toEqual([
         `${session.id}: Recovered stale committing session: original staging file is present.`,
       ]);
-      expect(
-        await db
-          .selectFrom("UploadSession")
-          .selectAll()
-          .where("id", "=", session.id)
-          .executeTakeFirstOrThrow(),
-      ).toMatchObject({
+      expect(await readSession(session.id)).toMatchObject({
         status: "receiving",
         terminalAt: null,
         stagingReleasedAt: null,
@@ -1121,11 +1091,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     expect(warnings).toEqual([
       `${session.id}: Commit outcome ambiguous: original staging path is missing.`,
     ]);
-    const retained = await db
-      .selectFrom("UploadSession")
-      .selectAll()
-      .where("id", "=", session.id)
-      .executeTakeFirstOrThrow();
+    const retained = await readSession(session.id);
     expect(retained).toMatchObject({
       status: "committing",
       terminalAt: null,
@@ -1195,12 +1161,6 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
             conflictStrategy,
           }),
         );
-      const readSession = () =>
-        db
-          .selectFrom("UploadSession")
-          .selectAll()
-          .where("id", "=", session.id)
-          .executeTakeFirstOrThrow();
 
       await whileRefusing(
         {
@@ -1213,7 +1173,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
         },
       );
       // The bytes still count, and a second try waits for the first one.
-      expect(await readSession()).toMatchObject({
+      expect(await readSession(session.id)).toMatchObject({
         status: "committing",
         stagingReleasedAt: null,
         committedFileId: null,
@@ -1237,7 +1197,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       expect(file).toMatchObject({ name, sizeBytes: bytes.length });
       expect(await readFile(targetPath)).toEqual(bytes);
       await expect(access(session.tmpPath)).rejects.toBeDefined();
-      expect(await readSession()).toMatchObject({
+      expect(await readSession(session.id)).toMatchObject({
         status: "completed",
         stagingReleasedAt: expect.any(Date),
         committedFileId: file.id,
@@ -1337,13 +1297,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       }),
     );
 
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({
+    expect(await readSession(session.id)).toMatchObject({
       status: "completed",
       committedFileId: file.id,
       terminalAt: expect.any(Date),
@@ -1389,13 +1343,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       tmpPath: session.tmpPath,
     });
 
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({
+    expect(await readSession(session.id)).toMatchObject({
       status: "cancelled",
       terminalAt: expect.any(Date),
       stagingReleasedAt: expect.any(Date),
@@ -1423,13 +1371,10 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       }),
     ).resolves.toBe(false);
 
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({ status: "committing", stagingReleasedAt: null });
+    expect(await readSession(session.id)).toMatchObject({
+      status: "committing",
+      stagingReleasedAt: null,
+    });
     expect(await readFile(session.tmpPath)).toEqual(Buffer.from("0123456789"));
   });
 
@@ -1490,13 +1435,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
         db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
       ),
     ).toBe(1);
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({ receivedBytes: 5n });
+    expect(await readSession(session.id)).toMatchObject({ receivedBytes: 5n });
   });
 
   it("keeps cancellation from deleting staging during a chunk write", async () => {
@@ -1559,13 +1498,9 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
 
     await upload;
     await cancellation;
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", session.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({ status: "cancelled" });
+    expect(await readSession(session.id)).toMatchObject({
+      status: "cancelled",
+    });
     expect(
       await countRows(
         db.selectFrom("UploadChunk").where("sessionId", "=", session.id),
@@ -1700,13 +1635,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       },
     });
     expect(warnings).toHaveLength(1);
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", failed.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({
+    expect(await readSession(failed.id)).toMatchObject({
       stagingReleasedAt: null,
       cleanupAttemptCount: 1,
       cleanupLastError: "simulated permission failure",
@@ -1721,13 +1650,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
         throw new Error("simulated permission failure");
       },
     });
-    expect(
-      await db
-        .selectFrom("UploadSession")
-        .selectAll()
-        .where("id", "=", failed.id)
-        .executeTakeFirstOrThrow(),
-    ).toMatchObject({
+    expect(await readSession(failed.id)).toMatchObject({
       stagingReleasedAt: null,
       cleanupAttemptCount: 2,
       cleanupLastError: "simulated permission failure",

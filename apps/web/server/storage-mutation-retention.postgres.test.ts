@@ -18,6 +18,7 @@ import { clearTrash, startClearTrash } from "./files/clear-trash";
 import { createFilesService } from "./files/service";
 import { getStoragePath } from "./storage";
 import { countRows } from "./count-rows.test-helper";
+import { createInstance } from "./plain-sql.test-helper";
 
 const db = getDb();
 const service = createFilesService();
@@ -88,20 +89,7 @@ it("clears each old result once and leaves results that are still needed", async
   expect(await rowState(old.id)).toEqual(oldState);
 });
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 const drive = async () => {
   const id = randomUUID();

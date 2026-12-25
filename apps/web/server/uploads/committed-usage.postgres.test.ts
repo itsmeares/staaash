@@ -5,6 +5,7 @@ import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import { filesService } from "@/server/files/service";
 import { getUserStorageUsed } from "@/server/user-storage";
 import { reserveResumableSession } from "./admission";
+import { createInstance } from "../plain-sql.test-helper";
 
 const db = getDb();
 const user = () =>
@@ -154,14 +155,7 @@ it("quarantines a mismatched counter and blocks both admission and file growth",
   await expect(getUserStorageUsed(owner.id)).rejects.toMatchObject({
     code: "UPLOAD_STORAGE_CAPACITY_UNAVAILABLE",
   });
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      storageProtocolVersion: 2,
-    })
-    .execute();
+  await createInstance();
   const root = await db
     .insertInto("Folder")
     .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })

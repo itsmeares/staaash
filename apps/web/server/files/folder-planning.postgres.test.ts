@@ -8,62 +8,26 @@ import { filesRepository } from "./repository";
 import { clearTrash } from "./clear-trash";
 import { createFilesService } from "./service";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
-import { getStoragePath, getStorageRoot } from "../storage";
+import { getStoragePath } from "../storage";
 import { countRows } from "../count-rows.test-helper";
+import { createInstance, createOwner } from "../plain-sql.test-helper";
+import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const db = getDb();
 const service = createFilesService();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
-
-const createOwner = async () => {
-  const id = randomUUID();
-  const user = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@folders.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  return {
-    user,
-    root,
-    actor: { actorUserId: id },
-  };
-};
+beforeAll(() => createInstance());
 
 it("keeps every byte and separate trash entry through scoped folder changes in a large library", async () => {
-  const { user, root, actor } = await createOwner();
+  const { id: userId, rootId, actor } = await createOwner();
   const unrelated = await db
     .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Unrelated", parentId: root.id })
+    .values({ ownerUserId: userId, name: "Unrelated", parentId: rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   await sql`
     INSERT INTO "File" (id, "ownerUserId", "folderId", "originalName", "storageKey", "mimeType", "sizeBytes", "updatedAt")
-    SELECT ${user.id} || '-' || n, ${user.id}, ${unrelated.id}, n || '.txt', ${`files/${user.id}/Unrelated/`} || n || '.txt', 'text/plain', 1, NOW()
+    SELECT ${userId} || '-' || n, ${userId}, ${unrelated.id}, n || '.txt', ${`files/${userId}/Unrelated/`} || n || '.txt', 'text/plain', 1, NOW()
     FROM generate_series(1, 100000) n
   `.execute(db);
   const broadFolders = vi
@@ -71,7 +35,7 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
     .mockRejectedValue(new Error("Unrelated folders must not be loaded"));
   try {
     const outer = (
-      await service.createFolder({ ...actor, parentId: root.id, name: "Outer" })
+      await service.createFolder({ ...actor, parentId: rootId, name: "Outer" })
     ).folder;
     const inner = (
       await service.createFolder({
@@ -83,7 +47,7 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
     const target = (
       await service.createFolder({
         ...actor,
-        parentId: root.id,
+        parentId: rootId,
         name: "Target",
       })
     ).folder;
@@ -91,10 +55,10 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
     const checksum = createHash("sha256").update(bytes).digest("hex");
     const files = Array.from({ length: 130 }, (_, index) => ({
       id: randomUUID(),
-      ownerUserId: user.id,
+      ownerUserId: userId,
       folderId: outer.id,
       originalName: `${index}.txt`,
-      storageKey: `files/${user.id}/Outer/${index}.txt`,
+      storageKey: `files/${userId}/Outer/${index}.txt`,
       mimeType: "text/plain",
       sizeBytes: bytes.length,
       contentChecksum: checksum,
@@ -108,7 +72,7 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
         ...files[0],
         id: randomUUID(),
         folderId: inner.id,
-        storageKey: `files/${user.id}/Outer/Inner/0.txt`,
+        storageKey: `files/${userId}/Outer/Inner/0.txt`,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -156,7 +120,7 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
     for (const file of restored) {
       expect(file.deletedAt).toBeNull();
       expect(
-        file.storageKey.startsWith(`files/${user.id}/Target/Renamed/`),
+        file.storageKey.startsWith(`files/${userId}/Target/Renamed/`),
       ).toBe(true);
       expect(await readFile(getStoragePath(file.storageKey))).toEqual(bytes);
       expect(file.contentChecksum).toBe(checksum);
@@ -185,17 +149,17 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
       ),
     ).toBe(100000);
     const wide = (
-      await service.createFolder({ ...actor, parentId: root.id, name: "Wide" })
+      await service.createFolder({ ...actor, parentId: rootId, name: "Wide" })
     ).folder;
     const children = Array.from({ length: 1000 }, (_, index) => ({
       id: randomUUID(),
-      ownerUserId: user.id,
+      ownerUserId: userId,
       parentId: wide.id,
       name: `Empty ${index}`,
     }));
     await db.insertInto("Folder").values(children).execute();
     for (const child of children)
-      await mkdir(getStoragePath(`files/${user.id}/Wide/${child.name}`));
+      await mkdir(getStoragePath(`files/${userId}/Wide/${child.name}`));
     await service.trashFolder({ ...actor, folderId: wide.id });
     await service.restoreFolder({ ...actor, folderId: wide.id });
     await service.trashFolder({ ...actor, folderId: wide.id });
@@ -217,17 +181,17 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
     expect(broadFolders).not.toHaveBeenCalled();
   } finally {
     broadFolders.mockRestore();
-    await db.deleteFrom("File").where("ownerUserId", "=", user.id).execute();
+    await db.deleteFrom("File").where("ownerUserId", "=", userId).execute();
   }
 }, 120000);
 
 it("resolves only requested upload names and keeps missing-file and private-account boundaries", async () => {
-  const { user, root, actor } = await createOwner();
+  const { id: userId, rootId, actor } = await createOwner();
   const other = await createOwner();
   const existing = (
     await service.createFolder({
       ...actor,
-      parentId: root.id,
+      parentId: rootId,
       name: "Existing",
     })
   ).folder;
@@ -235,8 +199,8 @@ it("resolves only requested upload names and keeps missing-file and private-acco
     .insertInto("File")
     .values([
       {
-        ownerUserId: user.id,
-        folderId: root.id,
+        ownerUserId: userId,
+        folderId: rootId,
         originalName: "Blocked",
         storageKey: randomUUID(),
         mimeType: "text/plain",
@@ -244,8 +208,8 @@ it("resolves only requested upload names and keeps missing-file and private-acco
         storageStatus: "missing",
       },
       {
-        ownerUserId: other.user.id,
-        folderId: root.id,
+        ownerUserId: other.id,
+        folderId: rootId,
         originalName: "Private",
         storageKey: randomUUID(),
         mimeType: "text/plain",
@@ -259,7 +223,7 @@ it("resolves only requested upload names and keeps missing-file and private-acco
   try {
     const result = await service.ensureFolderPaths({
       ...actor,
-      parentId: root.id,
+      parentId: rootId,
       paths: ["Existing/Child", "Existing", "Private", "Existing/Child"],
     });
     expect(result.folders[1].folderId).toBe(existing.id);
@@ -268,14 +232,14 @@ it("resolves only requested upload names and keeps missing-file and private-acco
     await expect(
       service.ensureFolderPaths({
         ...actor,
-        parentId: root.id,
+        parentId: rootId,
         paths: ["Blocked/Child"],
       }),
     ).rejects.toMatchObject({ code: "FOLDER_NAME_CONFLICT" });
     await expect(
       service.ensureFolderPaths({
         ...other.actor,
-        parentId: root.id,
+        parentId: rootId,
         paths: ["No access"],
       }),
     ).rejects.toMatchObject({ code: "FOLDER_NOT_FOUND" });
@@ -286,7 +250,7 @@ it("resolves only requested upload names and keeps missing-file and private-acco
       .executeTakeFirstOrThrow();
     expect(child.parentId).toBe(existing.id);
     await expect(
-      readFile(path.join(getStoragePath(`files/${user.id}`), "Blocked")),
+      readFile(path.join(getStoragePath(`files/${userId}`), "Blocked")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     broadFolders.mockRestore();
@@ -294,9 +258,9 @@ it("resolves only requested upload names and keeps missing-file and private-acco
 });
 
 it("keeps every byte in trash when request and worker recovery roll back a folder restore", async () => {
-  const { user, root, actor } = await createOwner();
+  const { id: userId, rootId, actor } = await createOwner();
   const outer = (
-    await service.createFolder({ ...actor, parentId: root.id, name: "Outer" })
+    await service.createFolder({ ...actor, parentId: rootId, name: "Outer" })
   ).folder;
   const inner = (
     await service.createFolder({ ...actor, parentId: outer.id, name: "Inner" })
@@ -304,10 +268,10 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
   const bytes = Buffer.from("rollback keeps these bytes");
   const files = Array.from({ length: 130 }, (_, index) => ({
     id: randomUUID(),
-    ownerUserId: user.id,
+    ownerUserId: userId,
     folderId: index === 0 ? inner.id : outer.id,
     originalName: `${index}.txt`,
-    storageKey: `files/${user.id}/Outer/${index === 0 ? "Inner/" : ""}${index}.txt`,
+    storageKey: `files/${userId}/Outer/${index === 0 ? "Inner/" : ""}${index}.txt`,
     mimeType: "text/plain",
     sizeBytes: bytes.length,
     contentChecksum: createHash("sha256").update(bytes).digest("hex"),
@@ -343,18 +307,18 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
       ).deletedAt,
     ).not.toBeNull();
     await expect(
-      readFile(getStoragePath(`files/${user.id}/Outer/1.txt`)),
+      readFile(getStoragePath(`files/${userId}/Outer/1.txt`)),
     ).rejects.toMatchObject({ code: "ENOENT" });
   };
   const latestRestore = () =>
     db
       .selectFrom("StorageMutation")
       .selectAll()
-      .where("ownerUserId", "=", user.id)
+      .where("ownerUserId", "=", userId)
       .where("kind", "=", "folder_restore")
       .orderBy("createdAt", "desc")
       .executeTakeFirstOrThrow();
-  const suffix = user.id.replaceAll("-", "_");
+  const suffix = userId.replaceAll("-", "_");
   // Fail the metadata commit after the restore has moved bytes on disk.
   await sql
     .raw(`
@@ -382,7 +346,7 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
     await sql
       .raw(`
       CREATE TRIGGER last_attempt_${suffix} BEFORE INSERT ON "StorageMutation"
-      FOR EACH ROW WHEN (NEW."ownerUserId" = '${user.id}')
+      FOR EACH ROW WHEN (NEW."ownerUserId" = '${userId}')
       EXECUTE FUNCTION last_attempt_${suffix}()
     `)
       .execute(db);
@@ -411,14 +375,8 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
       .where("id", "=", pending.id)
       .returning("id")
       .executeTakeFirstOrThrow();
-    const storageRoot = getStorageRoot();
     await recoverStorageMutations({
-      storagePaths: {
-        filesRoot: storageRoot,
-        tmpRoot: path.join(storageRoot, "tmp"),
-        heartbeatPath: path.join(storageRoot, "tmp", "worker-heartbeat.json"),
-        uploadStagingTtlMs: 1,
-      },
+      storagePaths: getWorkerStoragePaths(),
     });
     expect((await latestRestore()).status).toBe("aborted");
     await expectStillTrashed();
@@ -452,9 +410,9 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
 }, 60000);
 
 it("names the request's own unfinished move to trash when it is sent again", async () => {
-  const { root, actor } = await createOwner();
+  const { rootId, actor } = await createOwner();
   const folder = (
-    await service.createFolder({ ...actor, parentId: root.id, name: "Again" })
+    await service.createFolder({ ...actor, parentId: rootId, name: "Again" })
   ).folder;
   const idempotencyKey = randomUUID();
   await service.trashFolder({ ...actor, folderId: folder.id, idempotencyKey });

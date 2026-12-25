@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
 
 import { getDb } from "@staaash/db/client";
 import { saveFileText } from "@staaash/db/file-text";
@@ -9,64 +8,31 @@ import { createKey, toKeyViews } from "@/server/auth/keys";
 import { createFilesService } from "@/server/files/service";
 import { createApp } from "@/server/http/core";
 import { mcpRoutes } from "@/server/http/routes/mcp";
-import { getStoragePath } from "@/server/storage";
 import { countRows } from "./count-rows.test-helper";
+import { createInstance, createOnboardedOwner } from "./plain-sql.test-helper";
 
 const db = getDb();
 const files = createFilesService();
 const app = createApp().route("/", mcpRoutes);
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 /** A drive with /Trips/plan.md and /Work/secret.txt. */
 const drive = async () => {
-  const id = randomUUID();
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@mcp.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .execute();
-
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  const actor = { actorUserId: id };
+  const { id, rootId, actor } = await createOnboardedOwner();
   const { folders } = await files.ensureFolderPaths({
     ...actor,
-    parentId: root.id,
+    parentId: rootId,
     paths: ["Trips", "Work"],
   });
   const folderId = (name: string) =>
     folders.find((folder) => folder.path === name)!.folderId;
+  const fileIds: string[] = [];
   for (const [folder, name, text] of [
     ["Trips", "plan.md", "Day 1: the coast"],
     ["Work", "secret.txt", "trips budget"],
   ] as const) {
-    await files.uploadFiles({
+    const { uploadedFiles } = await files.uploadFiles({
       ...actor,
       folderId: folderId(folder),
       idempotencyKey: randomUUID(),
@@ -79,8 +45,15 @@ const drive = async () => {
         },
       ],
     });
+    fileIds.push(uploadedFiles[0]!.id);
   }
-  return { id, trips: folderId("Trips"), work: folderId("Work") };
+  return {
+    id,
+    rootId,
+    trips: folderId("Trips"),
+    work: folderId("Work"),
+    planId: fileIds[0]!,
+  };
 };
 
 type ToolResult = {
@@ -171,17 +144,11 @@ describe("MCP", () => {
   });
 
   it("reads a PDF by its pages, waiting for the worker to read it first", async () => {
-    const { id } = await drive();
+    const { id, rootId } = await drive();
     const token = await key(id);
-    const root = await db
-      .selectFrom("Folder")
-      .selectAll()
-      .where("ownerUserId", "=", id)
-      .where("isFilesRoot", "=", true)
-      .executeTakeFirstOrThrow();
     await files.uploadFiles({
       actorUserId: id,
-      folderId: root.id,
+      folderId: rootId,
       idempotencyKey: randomUUID(),
       items: [
         {
@@ -227,14 +194,8 @@ describe("MCP", () => {
   });
 
   it("finds a folder key's recent files behind many newer ones elsewhere", async () => {
-    const { id, trips, work } = await drive();
+    const { id, trips, work, planId } = await drive();
     const token = await key(id, { folderId: trips });
-    const plan = await db
-      .selectFrom("File")
-      .selectAll()
-      .where("ownerUserId", "=", id)
-      .where("folderId", "=", trips)
-      .executeTakeFirstOrThrow();
     const elsewhere = Array.from({ length: 520 }, (_, index) => ({
       id: randomUUID(),
       ownerUserId: id,
@@ -251,7 +212,7 @@ describe("MCP", () => {
       .values([
         {
           userId: id,
-          fileId: plan.id,
+          fileId: planId,
           lastInteractedAt: new Date(now - 60_000_000),
         },
         ...elsewhere.map((file, index) => ({
@@ -269,20 +230,14 @@ describe("MCP", () => {
   });
 
   it("leaves Locked out of recent items, even ones opened while it was open", async () => {
-    const { id, trips } = await drive();
+    const { id, rootId, planId } = await drive();
     const token = await key(id);
-    const filesRoot = await db
-      .selectFrom("Folder")
-      .selectAll()
-      .where("ownerUserId", "=", id)
-      .where("isFilesRoot", "=", true)
-      .executeTakeFirstOrThrow();
     const lockedRoot = await db
       .insertInto("Folder")
       .values({
         ownerUserId: id,
         name: ".staaash-locked",
-        parentId: filesRoot.id,
+        parentId: rootId,
         isLockedRoot: true,
       })
       .returningAll()
@@ -304,16 +259,10 @@ describe("MCP", () => {
       })
       .returningAll()
       .executeTakeFirstOrThrow();
-    const plan = await db
-      .selectFrom("File")
-      .selectAll()
-      .where("ownerUserId", "=", id)
-      .where("folderId", "=", trips)
-      .executeTakeFirstOrThrow();
     await db
       .insertInto("RecentFile")
       .values([
-        { userId: id, fileId: plan.id, lastInteractedAt: new Date() },
+        { userId: id, fileId: planId, lastInteractedAt: new Date() },
         { userId: id, fileId: diary.id, lastInteractedAt: new Date() },
       ])
       .execute();

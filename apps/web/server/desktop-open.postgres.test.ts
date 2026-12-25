@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 
 import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
@@ -8,55 +8,22 @@ import { SESSION_COOKIE_NAME } from "./auth/session";
 import { authService } from "./auth/service";
 import { app } from "./http/app";
 import { getStoragePath } from "./storage";
+import { createInstance, createOnboardedOwner } from "./plain-sql.test-helper";
 
 const db = getDb();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 /** A person with a browser, a desktop app, and notes.txt in Files. */
 const drive = async () => {
-  const id = randomUUID();
-  const user = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@open.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
+  const { id, rootId } = await createOnboardedOwner();
   const bytes = Buffer.from("notes");
   await writeFile(getStoragePath(`files/${id}/notes.txt`), bytes);
   const file = await db
     .insertInto("File")
     .values({
       ownerUserId: id,
-      folderId: root.id,
+      folderId: rootId,
       originalName: "notes.txt",
       storageKey: `files/${id}/notes.txt`,
       mimeType: "text/plain",
@@ -87,7 +54,7 @@ const drive = async () => {
     });
   const ticketFor = async (fileId: string) =>
     fromBrowser("/api/desktop/open-ticket", { fileId });
-  return { user, root, file, fromBrowser, fromDevice, ticketFor };
+  return { id, rootId, file, fromBrowser, fromDevice, ticketFor };
 };
 
 it("opens your own file on your own desktop app, and nobody else's", async () => {
@@ -108,7 +75,7 @@ it("opens your own file on your own desktop app, and nobody else's", async () =>
   expect(await opened.json()).toEqual({
     file: expect.objectContaining({
       id: me.file.id,
-      folderId: me.root.id,
+      folderId: me.rootId,
       name: "notes.txt",
       sizeBytes: 5,
       checksum: me.file.contentChecksum,
@@ -142,7 +109,7 @@ it("never opens a file in Locked on the desktop", async () => {
   const lockedRoot = await db
     .selectFrom("Folder")
     .selectAll()
-    .where("ownerUserId", "=", me.user.id)
+    .where("ownerUserId", "=", me.id)
     .where("isLockedRoot", "=", true)
     .executeTakeFirstOrThrow();
   await db

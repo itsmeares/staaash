@@ -49,29 +49,18 @@ import { filesService } from "@/server/files/service";
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
 import { getStorageChangeView } from "./admin/storage-review";
-import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
 import { countRows } from "./count-rows.test-helper";
+import { createInstance } from "./plain-sql.test-helper";
+import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
 
 const db = getDb();
 const storageRoot = () => process.env.UPLOAD_LOCATION!;
-const storagePaths = () => ({
-  filesRoot: storageRoot(),
-  tmpRoot: path.join(storageRoot(), "tmp"),
-  heartbeatPath: path.join(storageRoot(), "tmp", "worker-heartbeat.json"),
-  uploadStagingTtlMs: 1,
-});
 const storagePath = (key: string) =>
   path.join(storageRoot(), ...key.split("/"));
 const checksumOf = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 const stop = { code: "STORAGE_RECOVERY_REQUIRED" };
 const COPY_STAMP = String.raw`\(recovered, \d{4}-\d{2}-\d{2} \d{2}-\d{2}\)`;
-
-const assertTestIsolation = () =>
-  assertIsolatedPostgresTestTarget({
-    databaseUrl: process.env.DATABASE_URL!,
-    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
-  });
 
 const expectMissing = (key: string) =>
   expect(access(storagePath(key))).rejects.toMatchObject({ code: "ENOENT" });
@@ -377,28 +366,15 @@ const choose = async (
 
 const autoFix = async () => {
   await reviewStoppedStorageMutations({ filesRoot: storageRoot() });
-  await recoverStorageMutations({ storagePaths: storagePaths() });
+  await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
 };
 
 beforeAll(async () => {
-  assertTestIsolation();
   await mkdir(storageRoot(), { recursive: true });
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
+  await createInstance();
 });
 
 beforeEach(async () => {
-  assertTestIsolation();
   await db.deleteFrom("StorageMutation").execute();
   await db.deleteFrom("User").execute();
   for (const entry of await readdir(storageRoot())) {
@@ -1316,7 +1292,7 @@ describe("storage review", () => {
     ).resolves.toMatchObject({ outcome: "resumed" });
     expect(await statusOf(stopped.mutationId)).toBe("retrying");
 
-    await recoverStorageMutations({ storagePaths: storagePaths() });
+    await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
     await expectBytes(`${stopped.target}/child.bin`, stopped.bytes);
