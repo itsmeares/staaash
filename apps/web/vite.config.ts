@@ -69,7 +69,12 @@ export default defineConfig(async ({ mode }) => {
             // ones. Libraries stay apart: an app change leaves them cached.
             groups: [
               { name: "libs", test: /node_modules/, tags: ["$initial"] },
-              { name: "app", tags: ["$initial"] },
+              {
+                name: "app",
+                // A start file runs its page. Shared, every page would run it.
+                test: /^(?!.*(\.html|\/src\/main\.tsx|\/dev\/ui\/controls\.tsx)$)/,
+                tags: ["$initial"],
+              },
             ],
           },
         },
