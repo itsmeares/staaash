@@ -89,7 +89,6 @@ export async function showDesktop(page: Page) {
           conflicts: [],
           issues: [],
           links: [],
-          lastSyncAt: minutes(1),
           folderSizes: {},
           activity: [
             activity(
@@ -194,7 +193,6 @@ export async function showDesktop(page: Page) {
         installUpdate: done,
         checkForUpdates: async () => "current",
         signOut: done,
-        quit: done,
       };
       Object.assign(window, { staaash: api });
     },

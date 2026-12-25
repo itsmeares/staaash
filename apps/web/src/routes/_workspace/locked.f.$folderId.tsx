@@ -7,9 +7,7 @@ import { WorkspaceLoading } from "@/src/workspace/workspace-loading";
 
 function LockedFolderPage() {
   const { folderId } = Route.useParams();
-  return (
-    <LockedFolder currentPath={`/locked/f/${folderId}`} folderId={folderId} />
-  );
+  return <LockedFolder folderId={folderId} />;
 }
 
 /** Busy storage goes to the wait page, which opens the folder once ready. */

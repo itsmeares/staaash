@@ -115,10 +115,6 @@ export const signIn = async (
   await page.waitForURL((url) => url.pathname === next, { timeout: 20_000 });
 };
 
-export const expectQueuedOrRunningState = async (target: Locator) => {
-  await expect(target).toContainText(/queued|running|succeeded|failed/i);
-};
-
 export const makeFolder = async (page: Page, name: string) => {
   await page.getByRole("button", { name: "New", exact: true }).click();
   await page.getByRole("menuitem", { name: "New folder" }).click();

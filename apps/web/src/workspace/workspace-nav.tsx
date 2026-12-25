@@ -38,8 +38,6 @@ export type WorkspaceNavItem = {
   href: string;
   label: string;
   icon: LucideIcon;
-  /** Also active on every path below this prefix. */
-  matchPrefix?: string;
   /** Active only on the exact path. */
   exact?: boolean;
   /** A shorter label for the rail. */
@@ -55,7 +53,7 @@ export const lockedNavItem: WorkspaceNavItem = {
 /** Locked sits just above Trash, unless the person hid it in Settings. */
 export const driveNavItems = (showLocked: boolean): WorkspaceNavItem[] => [
   { href: "/home", label: "Home", icon: Home },
-  { href: "/files", label: "Files", icon: FolderOpen, matchPrefix: "/files" },
+  { href: "/files", label: "Files", icon: FolderOpen },
   { href: "/recent", label: "Recent", icon: Clock },
   { href: "/favorites", label: "Favorites", icon: Heart },
   { href: "/shared", label: "Shared", icon: Share2 },
@@ -88,7 +86,7 @@ export const backToDriveItem: WorkspaceNavItem = {
 export const isItemActive = (pathname: string, item: WorkspaceNavItem) => {
   if (pathname === item.href) return true;
   if (item.exact) return false;
-  return pathname.startsWith(`${item.matchPrefix ?? item.href}/`);
+  return pathname.startsWith(`${item.href}/`);
 };
 
 export const isAdminPath = (pathname: string) =>

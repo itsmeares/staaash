@@ -72,9 +72,6 @@ const settle = async (page: Page) => {
 
 const shoot = async (page: Page, name: string) => {
   await settle(page);
-  await page.addStyleTag({
-    content: "nextjs-portal { display: none !important; }",
-  });
   await expect.soft(page).toHaveScreenshot(`${name}.png`, {
     fullPage: true,
     animations: "disabled",

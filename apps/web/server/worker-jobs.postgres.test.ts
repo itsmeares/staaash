@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { listAdminBackgroundJobs } from "@staaash/db/admin";
 import { readArchiveSelection } from "@staaash/db/archive-selection";
 import {
   ensureBackgroundJobScheduled,
@@ -575,7 +574,7 @@ it("gives up on a restore check after its last try", async () => {
   });
 });
 
-it("plans each repeating job once and lists the jobs page by page", async () => {
+it("plans each repeating job once", async () => {
   await sql(
     `UPDATE "Instance" SET "createdAt" = '2026-01-01T00:20:00', "lastUpdateCheckAt" = $1`,
     [new Date().toISOString()],
@@ -586,55 +585,6 @@ it("plans each repeating job once and lists the jobs page by page", async () => 
   expect(new Set(planned.map((job) => job.kind)).size).toBe(planned.length);
   const check = planned.find((job) => job.kind === "update.check")!;
   expect(new Date(String(check.runAt)).getUTCMinutes()).toBe(20);
-
-  const [first, second] = planned.map((job) => job.id as string);
-  await sql(`UPDATE "BackgroundJob" SET status = 'failed' WHERE id = $1`, [
-    first,
-  ]);
-  await sql(`UPDATE "BackgroundJob" SET "updatedAt" = $1`, [
-    daysAgo(1).toISOString(),
-  ]);
-  await sql(`UPDATE "BackgroundJob" SET "updatedAt" = $1 WHERE id = $2`, [
-    new Date().toISOString(),
-    second,
-  ]);
-  const page = await listAdminBackgroundJobs({ limit: 2 });
-  expect(page).toMatchObject({
-    page: 1,
-    pageCount: Math.ceil(planned.length / 2),
-    totalCount: planned.length,
-    hasNextPage: true,
-    hasPreviousPage: false,
-    availableKinds: planned.map((job) => job.kind as string).sort(),
-    statusCounts: {
-      queued: planned.length - 1,
-      failed: 1,
-      running: 0,
-      total: planned.length,
-    },
-  });
-  expect(page.items).toHaveLength(2);
-  expect(page.items[0]!.id).toBe(second);
-
-  const seen: string[] = [];
-  let cursor: string | null = null;
-  do {
-    const next = await listAdminBackgroundJobs({ limit: 2, cursor });
-    seen.push(...next.items.map((job) => job.id));
-    cursor = next.nextCursor;
-  } while (cursor);
-  const rest = planned
-    .map((job) => job.id as string)
-    .filter((id) => id !== second)
-    .sort()
-    .reverse();
-  expect(seen).toEqual([second, ...rest]);
-  expect(
-    (await listAdminBackgroundJobs({ status: ["failed", "dead"] })).items,
-  ).toMatchObject([{ id: first }]);
-  expect(
-    (await listAdminBackgroundJobs({ cursor: "missing", limit: 2 })).items,
-  ).toEqual([]);
 });
 
 it("shows a stopped worker as stopped", async () => {

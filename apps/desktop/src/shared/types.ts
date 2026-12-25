@@ -168,7 +168,6 @@ export type EngineStatus = {
   issues: Issue[];
   /** Left out on purpose, so they don't need the person. */
   links: Issue[];
-  lastSyncAt: number | null;
   folderSizes: Record<
     string,
     { server: SizeReading | null; computer: SizeReading | null }
@@ -298,7 +297,6 @@ export type DesktopApi = {
   installUpdate: () => Promise<void>;
   checkForUpdates: () => Promise<"found" | "current" | "failed">;
   signOut: () => Promise<void>;
-  quit: () => Promise<void>;
   openFilesInfo: () => Promise<OpenFilesInfo>;
   showOpenFiles: () => Promise<void>;
   /** Picks another place for opened files; null when cancelled. */

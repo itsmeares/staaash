@@ -454,7 +454,7 @@ test("a stopped backup restores files, accounts and public links into a separate
       { input: files },
     );
     await startApp(clone);
-    restored = await signedIn("owner", clone.origin);
+    restored = await signedIn(clone.origin);
     await downloaded(restored, file.id, bytes);
     const visitor = await anonymous(clone.origin);
     try {

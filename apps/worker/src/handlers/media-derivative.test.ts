@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
   tables: {} as Parameters<typeof import("@staaash/db/fake-pool").fakePool>[0],
   isStreamCopyCompatible: vi.fn(),
   settleDerivativeIfOwned: vi.fn(),
-  markDerivativeReady: vi.fn(),
   runFfmpegThumbnail: vi.fn(),
   runFfmpegPhoto: vi.fn(),
   getLibrawVersion: vi.fn(),
@@ -68,7 +67,6 @@ vi.mock("@staaash/db/media-derivatives", async () => ({
   ).isDerivativeKindEnabled,
   buildDerivativeStorageKey: mocks.buildDerivativeStorageKey,
   settleDerivativeIfOwned: mocks.settleDerivativeIfOwned,
-  markDerivativeReady: mocks.markDerivativeReady,
   upsertDerivativeQueued: mocks.upsertDerivativeQueued,
 }));
 
@@ -160,10 +158,6 @@ describe("media derivative handler", () => {
     mocks.findStorageMutationByIdempotencyKey.mockResolvedValue(null);
     mocks.findBlockingStorageMutationForEntity.mockResolvedValue(null);
     mocks.runWorkerStorageMutation.mockResolvedValue({ id: "mutation-1" });
-    mocks.markDerivativeReady.mockResolvedValue({
-      id: "derivative-1",
-      status: "ready",
-    });
   });
 
   afterEach(async () => {

@@ -205,7 +205,9 @@ describe("preview follow-up regressions", () => {
     const client = browser();
     await client.scenario("admin");
     await client.read("/api/views/admin/users");
-    expect((await client.request("/api/admin/health")).status).toBe(403);
+    expect(
+      (await client.request("/api/admin/jobs?kind=staging.cleanup")).status,
+    ).toBe(403);
     expect(
       (await client.post("/api/admin/jobs/run", { kind: "staging.cleanup" }))
         .status,
@@ -441,12 +443,13 @@ describe("preview follow-up regressions", () => {
       checks: { storageMutations: { status: "error" } },
       operational: { status: "error" },
     };
-    expect(await client.read("/api/admin/health")).toMatchObject(expected);
     expect(await client.read("/api/views/admin/overview")).toMatchObject({
       summary: { health: expected },
     });
     await client.post("/api/admin/storage/mutations/sample-move/retry");
-    expect(await client.read("/api/admin/health")).toMatchObject(expected);
+    expect(await client.read("/api/views/admin/overview")).toMatchObject({
+      summary: { health: expected },
+    });
   });
 
   for (const action of ["constructor", "__proto__", "hasOwnProperty"])
@@ -498,7 +501,7 @@ describe("preview review regressions", () => {
     const { jobId } = (await run.json()) as { jobId: string };
     const jobs = await client.read<{
       items: Array<{ id: string; status: string }>;
-    }>("/api/admin/jobs");
+    }>("/api/admin/jobs?kind=staging.cleanup");
     expect(jobs.items).toContainEqual(
       expect.objectContaining({ id: jobId, status: "succeeded" }),
     );

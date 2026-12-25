@@ -44,16 +44,7 @@ function SearchPage() {
         </>
       ) : (
         <>
-          <SearchResults
-            currentPath={
-              query.length > 0
-                ? `/search?q=${encodeURIComponent(query)}`
-                : "/search"
-            }
-            items={data.items}
-            query={query}
-            title={title}
-          />
+          <SearchResults items={data.items} query={query} title={title} />
           <PaginationControls
             buildHref={buildHref(query)}
             page={page}

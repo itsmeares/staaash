@@ -4,7 +4,6 @@ import { useRefresh } from "@/lib/use-refresh";
 import {
   cloneElement,
   Fragment,
-  isValidElement,
   useEffect,
   useMemo,
   useState,
@@ -165,22 +164,16 @@ export function DashboardMenuItems({ groups }: DashboardContextMenuItemsProps) {
  */
 export function DashboardItemContextMenu({
   children,
-  disabled,
   groups,
 }: {
-  children: ReactElement;
-  disabled?: boolean;
+  children: ReactElement<Record<string, unknown>>;
   groups: DashboardContextMenuGroup[];
 }) {
-  const trigger = isValidElement<Record<string, unknown>>(children)
-    ? cloneElement(children, {
-        [ITEM_CONTEXT_TRIGGER_ATTR]: "",
-      })
-    : children;
-
   return (
-    <ContextMenu disabled={disabled}>
-      <ContextMenuTrigger render={trigger} />
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={cloneElement(children, { [ITEM_CONTEXT_TRIGGER_ATTR]: "" })}
+      />
       <ContextMenuPopup>
         <DashboardContextMenuItems groups={groups} />
       </ContextMenuPopup>

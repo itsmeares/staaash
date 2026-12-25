@@ -4,6 +4,5 @@ const sharePage = /^\/s\/[^/]+(?:\/(?:f|files)\/[^/]+)?\/?$/;
 export function handlesRequest(path: string, method: string) {
   if (["/__ui/", "/api/"].some((prefix) => path.startsWith(prefix)))
     return true;
-  if (path === "/auth/device-callback") return true;
   return path.startsWith("/s/") && !(method === "GET" && sharePage.test(path));
 }

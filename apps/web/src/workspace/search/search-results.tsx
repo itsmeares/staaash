@@ -41,13 +41,11 @@ type SearchListItem = FileListItem & { data: RecentClientItem };
 export function SearchResults({
   items,
   query,
-  currentPath,
   title,
   locked = false,
 }: {
   items: RecentClientItem[];
   query: string;
-  currentPath: string;
   title: ReactNode;
   /** Locked keeps no favorites, and its move picker is its own. */
   locked?: boolean;
@@ -57,7 +55,7 @@ export function SearchResults({
   const { now, timeZone } = useTime();
   const [view, setView] = useViewMode("search");
   const [filterType, setFilterType] = useState<WorkspaceItemFilterType>("all");
-  const actions = useWorkspaceItemActions(currentPath);
+  const actions = useWorkspaceItemActions();
   const nameQuery = query.replaceAll('"', "").trim();
   const lockedMenu = locked ? { favorite: undefined, move: undefined } : {};
   const visible = filterWorkspaceItems(

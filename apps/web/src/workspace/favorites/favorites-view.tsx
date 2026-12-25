@@ -78,7 +78,7 @@ export function FavoritesView({
   const [pinOverrides, setPinOverrides] = useState<
     Record<string, string | null>
   >({});
-  const actions = useWorkspaceItemActions("/favorites");
+  const actions = useWorkspaceItemActions();
 
   const activeItems = useMemo(
     () =>

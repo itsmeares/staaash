@@ -57,7 +57,7 @@ const without = (all: ReadonlySet<string>, gone: ReadonlySet<string>) =>
 
 /** The front page has no filters, so without `show` everything counts. */
 export function useCleanUp(show?: Show) {
-  const actions = useWorkspaceItemActions("/clean-up");
+  const actions = useWorkspaceItemActions();
   const queryClient = useQueryClient();
   const [minSize, setMinSize] = useMinSize();
   const [type, setType] = useState<WorkspaceItemFilterType>("all");

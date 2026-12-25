@@ -29,7 +29,7 @@ export function selectSuites(
         file,
       ),
     );
-  return { app, upgrade: safety, recovery: safety, desktop };
+  return { app, safety, desktop };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -58,9 +58,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       .sort((left, right) => left.localeCompare(right))
       .join("\n");
   const buildChanged =
-    ["build", "web:build", "worker:build"].some(
-      (name) => rootBefore.scripts?.[name] !== rootAfter.scripts?.[name],
-    ) ||
+    rootBefore.scripts?.build !== rootAfter.scripts?.build ||
     (files.includes("pnpm-lock.yaml") &&
       runtimeVersions(git("show", `${base}:pnpm-lock.yaml`)) !==
         runtimeVersions(git("show", "HEAD:pnpm-lock.yaml")));

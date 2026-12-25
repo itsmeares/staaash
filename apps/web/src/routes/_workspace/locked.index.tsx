@@ -6,9 +6,7 @@ import { WorkspaceLoading } from "@/src/workspace/workspace-loading";
 
 function LockedPage() {
   const { locked } = Route.useRouteContext();
-  return locked.rootId ? (
-    <LockedFolder currentPath="/locked" folderId={locked.rootId} />
-  ) : null;
+  return locked.rootId ? <LockedFolder folderId={locked.rootId} /> : null;
 }
 
 export const Route = createFileRoute("/_workspace/locked/")({

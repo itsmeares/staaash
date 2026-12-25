@@ -346,16 +346,12 @@ it("sums up the queue and its workers", async () => {
   await addJob("queued");
   await addJob("future", { runAt: at(15 * 60 * 1000) });
   await addJob("dead", { status: "dead" });
-  await addJob("lost", { ...running, lockedAt: at(-2 * 60 * 1000) });
   await cancelBackgroundJob({ jobId: "queued", ...owner });
   const summary = await getQueueOperationalSummary({ now });
   expect(await eventsOf("queued")).toEqual(["cancelled"]);
   expect(summary).toMatchObject({
-    statusCounts: { cancelled: 1, queued: 1 },
+    statusCounts: { cancelled: 1, queued: 1, dead: 1 },
     oldestDueQueuedAgeSeconds: null,
-    nextQueuedRunAt: at(15 * 60 * 1000),
-    dead: 1,
-    staleRunning: 1,
     workers: [{ status: "stale" }],
   });
 });

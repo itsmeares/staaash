@@ -143,26 +143,3 @@ export const formatVersionLabel = (value: string) => {
   const normalized = normalizeSemanticVersion(value);
   return normalized ? `v${normalized}` : value.trim();
 };
-
-export const findReleaseVersionMismatches = ({
-  tag,
-  packageVersions,
-}: {
-  tag: string;
-  packageVersions: Record<string, string>;
-}) => {
-  const normalizedTag = normalizeSemanticVersion(tag);
-  if (!normalizedTag) {
-    return [`release tag "${tag}" is not valid SemVer`];
-  }
-
-  return Object.entries(packageVersions)
-    .filter(
-      ([, packageVersion]) =>
-        normalizeSemanticVersion(packageVersion) !== normalizedTag,
-    )
-    .map(
-      ([packageName, packageVersion]) =>
-        `${packageName} has ${packageVersion}; expected ${normalizedTag}`,
-    );
-};

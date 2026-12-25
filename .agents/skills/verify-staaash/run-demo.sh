@@ -123,7 +123,6 @@ STAAASH_VERIFY_DB_PORT=$STAAASH_VERIFY_DB_PORT
 STAAASH_VERIFY_URL=$STAAASH_VERIFY_URL
 STAAASH_VERIFY_LOOPBACK_URL=$STAAASH_VERIFY_LOOPBACK_URL
 STAAASH_VERIFY_TAILNET_URL=$STAAASH_VERIFY_TAILNET_URL
-STAAASH_VERIFY_PROBE_URL=$STAAASH_VERIFY_PROBE_URL
 STAAASH_VERIFY_READY_ATTEMPTS=$STAAASH_VERIFY_READY_ATTEMPTS
 STAAASH_VERIFY_WEB_CPUS=$STAAASH_VERIFY_WEB_CPUS
 STAAASH_VERIFY_WEB_MEMORY=$STAAASH_VERIFY_WEB_MEMORY
@@ -155,7 +154,6 @@ read_published_ports() {
   else
     STAAASH_VERIFY_URL="$STAAASH_VERIFY_LOOPBACK_URL"
   fi
-  STAAASH_VERIFY_PROBE_URL="$STAAASH_VERIFY_LOOPBACK_URL"
 }
 
 write_run_info() {
@@ -171,7 +169,6 @@ url=$STAAASH_VERIFY_URL
 loopback_url=$STAAASH_VERIFY_LOOPBACK_URL
 tailnet_url=$STAAASH_VERIFY_TAILNET_URL
 tailnet_ip=$STAAASH_VERIFY_TAILNET_IP
-probe_url=$STAAASH_VERIFY_PROBE_URL
 evidence=$EVIDENCE_DIR
 created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
@@ -222,11 +219,11 @@ wait_for_app() {
   max_attempts="${STAAASH_VERIFY_READY_ATTEMPTS:-180}"
   for attempt in $(seq 1 "$max_attempts"); do
     if curl --silent --show-error --fail --max-time 4 \
-      "$STAAASH_VERIFY_PROBE_URL/api/health/live" >"$EVIDENCE_DIR/health-live.json" 2>>"$EVIDENCE_DIR/health.log" &&
+      "$STAAASH_VERIFY_LOOPBACK_URL/api/health/live" >"$EVIDENCE_DIR/health-live.json" 2>>"$EVIDENCE_DIR/health.log" &&
       curl --silent --show-error --fail --max-time 4 \
-        "$STAAASH_VERIFY_PROBE_URL/" >"$EVIDENCE_DIR/health-home.html" 2>>"$EVIDENCE_DIR/health.log" &&
+        "$STAAASH_VERIFY_LOOPBACK_URL/" >"$EVIDENCE_DIR/health-home.html" 2>>"$EVIDENCE_DIR/health.log" &&
       curl --silent --show-error --fail --max-time 4 \
-        "$STAAASH_VERIFY_PROBE_URL/api/views/entry" >"$EVIDENCE_DIR/health-entry.json" 2>>"$EVIDENCE_DIR/health.log" &&
+        "$STAAASH_VERIFY_LOOPBACK_URL/api/views/entry" >"$EVIDENCE_DIR/health-entry.json" 2>>"$EVIDENCE_DIR/health.log" &&
       grep -q '"state":"setup"' "$EVIDENCE_DIR/health-entry.json"; then
       return
     fi
@@ -312,7 +309,6 @@ launch() {
   STAAASH_VERIFY_LOOPBACK_URL=''
   STAAASH_VERIFY_TAILNET_URL=''
   STAAASH_VERIFY_URL=''
-  STAAASH_VERIFY_PROBE_URL=''
   set_resource_defaults
 
   mkdir -p -- "$STATE_DIR" "$STAAASH_VERIFY_EVIDENCE_DIR"
@@ -433,26 +429,26 @@ doctor() {
   printf '%s\n' "$db_ports" >"$EVIDENCE_DIR/doctor-db-port.txt"
   check_db_ports
   curl --silent --show-error --fail --max-time 5 \
-    "$STAAASH_VERIFY_PROBE_URL/api/health/live" >"$EVIDENCE_DIR/doctor-live.json"
+    "$STAAASH_VERIFY_LOOPBACK_URL/api/health/live" >"$EVIDENCE_DIR/doctor-live.json"
   curl --silent --show-error --fail --max-time 5 \
     "$STAAASH_VERIFY_URL/api/health/live" >"$EVIDENCE_DIR/doctor-public-live.json"
   local ready_code
   ready_code="$(curl --silent --show-error --max-time 5 \
     --output "$EVIDENCE_DIR/doctor-ready.json" \
-    --write-out '%{http_code}' "$STAAASH_VERIFY_PROBE_URL/api/health/ready" || true)"
+    --write-out '%{http_code}' "$STAAASH_VERIFY_LOOPBACK_URL/api/health/ready" || true)"
 
   if [[ -f "$STATE_DIR/auth-cookie.txt" ]]; then
     [[ "$ready_code" == 200 ]] || die "doctor found an authenticated run that is not ready (HTTP $ready_code)"
     curl --silent --show-error --fail --max-time 5 \
       -H "Cookie: $(<"$STATE_DIR/auth-cookie.txt")" \
-      "$STAAASH_VERIFY_PROBE_URL/api/auth/session" >"$EVIDENCE_DIR/doctor-auth.json"
+      "$STAAASH_VERIFY_LOOPBACK_URL/api/auth/session" >"$EVIDENCE_DIR/doctor-auth.json"
   else
     [[ "$ready_code" == 200 || "$ready_code" == 503 ]] ||
       die "doctor found an unusable first-run instance (HTTP $ready_code)"
     curl --silent --show-error --fail --max-time 5 \
-      "$STAAASH_VERIFY_PROBE_URL/" >"$EVIDENCE_DIR/doctor-first-run.html"
+      "$STAAASH_VERIFY_LOOPBACK_URL/" >"$EVIDENCE_DIR/doctor-first-run.html"
     curl --silent --show-error --fail --max-time 5 \
-      "$STAAASH_VERIFY_PROBE_URL/api/views/entry" >"$EVIDENCE_DIR/doctor-entry.json"
+      "$STAAASH_VERIFY_LOOPBACK_URL/api/views/entry" >"$EVIDENCE_DIR/doctor-entry.json"
     grep -q '"state":"setup"' "$EVIDENCE_DIR/doctor-entry.json" ||
       die "doctor could not find the first-run page"
   fi

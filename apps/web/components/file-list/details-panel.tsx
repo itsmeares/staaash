@@ -258,8 +258,6 @@ export function FolderIconPicker({
 
 export type DetailsContent = {
   item: FileListItem;
-  /** Large preview; defaults to the thumbnail or the type icon. */
-  preview?: ReactNode;
   actions?: ReactNode;
   rows: Array<[string, ReactNode]>;
   sections?: ReactNode;
@@ -283,14 +281,12 @@ function DetailsBody({
   return (
     <div className="grid">
       <div className="grid gap-3 px-4 pb-3.5">
-        {content.preview ?? (
-          <ItemPreview
-            className="rounded-xl"
-            fit="contain"
-            iconClassName="size-14 [&_svg]:size-12"
-            item={item}
-          />
-        )}
+        <ItemPreview
+          className="rounded-xl"
+          fit="contain"
+          iconClassName="size-14 [&_svg]:size-12"
+          item={item}
+        />
         {content.actions ? (
           <div className="grid grid-cols-2 gap-2">{content.actions}</div>
         ) : null}

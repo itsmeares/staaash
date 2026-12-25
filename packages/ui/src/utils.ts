@@ -6,19 +6,10 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["tab", "label", "meta", "body", "headline", "greeting", "display"],
+      text: ["tab", "label", "meta", "body", "headline", "display"],
       radius: ["xs"],
-      shadow: ["panel", "dialog", "floating", "selection-bar", "rail"],
-      spacing: [
-        "control",
-        "row",
-        "row-sm",
-        "row-home",
-        "sidebar",
-        "rail",
-        "admin-sidebar",
-      ],
-      container: ["settings"],
+      shadow: ["floating", "selection-bar"],
+      spacing: ["sidebar", "rail"],
     },
   },
 });

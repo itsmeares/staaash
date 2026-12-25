@@ -7,7 +7,7 @@ import { WorkspaceLoading } from "@/src/workspace/workspace-loading";
 
 function FilesPage() {
   const { data } = useSuspenseQuery(filesQuery());
-  return <FilesView {...data} currentPath="/files" />;
+  return <FilesView {...data} />;
 }
 
 export const Route = createFileRoute("/_workspace/files/")({

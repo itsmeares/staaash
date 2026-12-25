@@ -1,4 +1,4 @@
-export const DEFAULT_UPLOAD_STAGING_RETENTION_HOURS = 2;
+const DEFAULT_UPLOAD_STAGING_RETENTION_HOURS = 2;
 
 export const normalizeOptionalEnvValue = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;

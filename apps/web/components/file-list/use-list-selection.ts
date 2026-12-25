@@ -31,6 +31,7 @@ const LONG_PRESS_MS = 420;
 /** Controls and text fields keep their own mouse behavior. */
 const BAND_BLOCKERS =
   "button, input, textarea, select, a, label, [role='button'], [contenteditable='true']";
+const CONTROLS = "button, input, textarea";
 const NAV_KEYS = new Set([
   "ArrowUp",
   "ArrowDown",
@@ -390,9 +391,7 @@ export function useListSelection({
         event.key === "Enter" &&
         selected.length === 1 &&
         // A focused control inside a row, like its Actions menu, owns Enter.
-        !(event.target as HTMLElement).closest(
-          "button, input, textarea, a[data-stop]",
-        )
+        !(event.target as HTMLElement).closest(CONTROLS)
       ) {
         event.preventDefault();
         onOpen(selected[0]!);
@@ -434,12 +433,7 @@ export function useListSelection({
         return;
       }
       if (didBand.current) return;
-      if (
-        (event.target as HTMLElement).closest(
-          "button, input, textarea, a[data-stop]",
-        )
-      )
-        return;
+      if ((event.target as HTMLElement).closest(CONTROLS)) return;
       event.preventDefault();
       // The check mark toggles, like a ctrl click.
       const onCheck = Boolean(

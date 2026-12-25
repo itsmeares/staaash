@@ -999,7 +999,6 @@ function EditPane({
             "flex min-h-0 min-w-0 flex-1 flex-col overflow-auto",
             layout === "split" && "border-l border-border",
           )}
-          data-text-preview
         >
           <Preview
             name={name}

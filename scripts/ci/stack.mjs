@@ -50,9 +50,7 @@ export async function createStack(image) {
     image && !image.startsWith("-"),
     "An explicit test image is required.",
   );
-  const root = await mkdtemp(
-    path.join(process.env.STAAASH_TEST_ROOT ?? os.tmpdir(), "staaash-test-"),
-  );
+  const root = await mkdtemp(path.join(os.tmpdir(), "staaash-test-"));
   const servers = [];
   try {
     // Keep ports reserved while migrations and bootstrap work run.

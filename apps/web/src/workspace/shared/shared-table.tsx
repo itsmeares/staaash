@@ -64,8 +64,7 @@ const copyLink = (share: ShareLinkSummary) => {
 const deleteLink = async (share: ShareLinkSummary) => {
   const response = await fetch(`/api/shares/${share.id}/delete`, {
     method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({ redirectTo: "/shared" }),
+    headers: { Accept: "application/json" },
   });
   if (!response.ok) throw new Error("The link could not be deleted.");
 };

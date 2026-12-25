@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  DEFAULT_UPLOAD_STAGING_RETENTION_HOURS,
   normalizeOptionalEnvValue,
   resolveUploadStagingRetentionHours,
 } from "../src/upload-staging.js";
@@ -26,9 +25,7 @@ describe("upload staging retention", () => {
   });
 
   it("uses the default when neither source has a value", () => {
-    expect(resolveUploadStagingRetentionHours({})).toBe(
-      DEFAULT_UPLOAD_STAGING_RETENTION_HOURS,
-    );
+    expect(resolveUploadStagingRetentionHours({})).toBe(2);
   });
 
   it("rejects invalid values before they reach cleanup", () => {

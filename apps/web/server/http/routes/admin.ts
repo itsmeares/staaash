@@ -18,17 +18,10 @@ import {
   enqueueAdminFileVersionRetention,
   getAdminJobEvents,
   getAdminProblemJobIds,
-  getAdminJobListResponse,
-  getAdminJobSummary,
-  parseAdminJobFilters,
+  getAdminJobRuns,
   retryAdminJob,
-  toJsonAdminJobSummary,
 } from "@/server/admin/jobs";
 import { saveSystemSettings } from "@/server/admin/settings";
-import {
-  getAdminStorageSummary,
-  toJsonAdminStorageSummary,
-} from "@/server/admin/storage";
 import { startStorageReviewChoice } from "@/server/admin/storage-review";
 import {
   enqueueAdminUpdateCheck,
@@ -42,10 +35,6 @@ import { env } from "@/lib/env";
 import { issueOidcInvite } from "@/server/auth/oidc";
 import { adminUpdateUserInputSchema } from "@/server/auth/schema";
 import { authService } from "@/server/auth/service";
-import {
-  getAdminHealthSummary,
-  toJsonInstanceHealthSummary,
-} from "@/server/health";
 import {
   httpError,
   requireOwner,
@@ -135,9 +124,6 @@ const admin = router().basePath("/api/admin");
 admin.use("*", requireUser, requireOwner);
 
 export const adminRoutes = admin
-  .get("/health", async (c) =>
-    c.json(toJsonInstanceHealthSummary(await getAdminHealthSummary())),
-  )
   .get("/integrity", async (c) =>
     c.json(toJsonAdminIntegritySummary(await getAdminIntegritySummary())),
   )
@@ -155,9 +141,6 @@ export const adminRoutes = admin
       runId: result.run?.id ?? null,
     });
   })
-  .get("/storage", async (c) =>
-    c.json(toJsonAdminStorageSummary(await getAdminStorageSummary())),
-  )
   .post("/storage/mutations/:mutationId/retry", async (c) => {
     if (await retryStorageMutationNow(c.req.param("mutationId"))) {
       await notifyStorageMutationReady();
@@ -181,26 +164,14 @@ export const adminRoutes = admin
         ),
       }),
   )
-  .get("/jobs", async (c) =>
-    c.json(
-      await getAdminJobListResponse(
-        parseAdminJobFilters({
-          status: c.req.query("status") ?? null,
-          kind: c.req.query("kind") ?? null,
-          cursor: c.req.query("cursor") ?? null,
-          limit: c.req.query("limit") ?? null,
-          page: c.req.query("page") ?? null,
-        }),
-      ),
-    ),
-  )
+  .get("/jobs", async (c) => {
+    const kind = z.enum(ALL_SUPPORTED_JOB_KINDS).parse(c.req.query("kind"));
+    return c.json(await getAdminJobRuns(kind));
+  })
   .get("/jobs/problem-targets", async (c) => {
     const kind = z.enum(ALL_SUPPORTED_JOB_KINDS).parse(c.req.query("kind"));
     return c.json({ ids: await getAdminProblemJobIds(kind) });
   })
-  .get("/jobs/summary", async (c) =>
-    c.json(toJsonAdminJobSummary(await getAdminJobSummary())),
-  )
   .post("/jobs/run", json(RunJobBody), async (c) => {
     const { kind } = c.req.valid("json");
     const enqueue = {
@@ -268,7 +239,6 @@ export const adminRoutes = admin
       })),
     });
   })
-  .get("/updates", async (c) => c.json(await getUpdateState()))
   .get("/updates/check", async (c) => {
     const jobId = c.req.query("jobId")?.trim();
     if (!jobId) throw httpError(400, "INVALID_REQUEST", "jobId is required.");

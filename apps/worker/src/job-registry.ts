@@ -58,8 +58,7 @@ type JobRegistryEntry = {
   maxAttempts: number;
   timeoutMs: number;
   cancellable: boolean;
-  scheduleEveryMs?: number | (() => Promise<number>);
-  scheduleWindowMs?: number | (() => Promise<number>);
+  scheduleEveryMs?: number;
   scheduleDaily?: boolean;
   /**
    * Next run time for jobs on their own clock, such as the hourly update check.
@@ -164,7 +163,6 @@ const JOB_REGISTRY: Record<SupportedBackgroundJobKind, JobRegistryEntry> = {
     timeoutMs: 10 * 60 * 1000,
     cancellable: false,
     scheduleEveryMs: STAGING_CLEANUP_SCHEDULE_WINDOW_MS,
-    scheduleWindowMs: STAGING_CLEANUP_SCHEDULE_WINDOW_MS,
     parsePayload: parseWith(emptyPayloadSchema),
     run: handleStagingCleanup,
   },
@@ -292,9 +290,6 @@ export const LONGEST_JOB_MS = Math.max(
 export const getJobRegistryEntry = (kind: string) =>
   JOB_REGISTRY[kind as SupportedBackgroundJobKind] ?? null;
 
-const resolveMaybeAsyncMs = async (value: number | (() => Promise<number>)) =>
-  typeof value === "number" ? value : value();
-
 // Each recurring job kind keeps its own schedule rule.
 // fallow-ignore-next-line complexity
 const resolveSchedule = async (
@@ -329,17 +324,13 @@ const resolveSchedule = async (
 
   if (!entry.scheduleEveryMs) return null;
 
-  const intervalMs = await resolveMaybeAsyncMs(entry.scheduleEveryMs);
-  const windowMs = entry.scheduleWindowMs
-    ? await resolveMaybeAsyncMs(entry.scheduleWindowMs)
-    : intervalMs;
   const runAt = runMissingImmediately
     ? now
-    : new Date(now.getTime() + intervalMs);
+    : new Date(now.getTime() + entry.scheduleEveryMs);
 
   return {
     runAt,
-    windowEnd: new Date(runAt.getTime() + windowMs),
+    windowEnd: new Date(runAt.getTime() + entry.scheduleEveryMs),
   };
 };
 

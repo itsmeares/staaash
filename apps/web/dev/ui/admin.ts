@@ -142,12 +142,7 @@ export function jobsView(state: State) {
   const summary = {
     statusCounts,
     countsByKind,
-    oldestQueuedAgeSeconds: null,
     oldestDueQueuedAgeSeconds: null,
-    nextQueuedRunAt: null,
-    staleRunning: 0,
-    failed: statusCounts.failed,
-    dead: statusCounts.dead,
     workers: [
       {
         id: "sample-worker",
@@ -204,7 +199,7 @@ function mutationHealth(
 }
 const checkStatus = (failed: boolean) =>
   failed ? ("error" as const) : ("healthy" as const);
-export function healthView(state: State): Plain<InstanceHealthSummary> {
+function healthView(state: State): Plain<InstanceHealthSummary> {
   const failed = state.scenario === "error";
   const incidents = failed ? ["Sample job needs attention."] : [];
   const reviewing = activeReviewSamples(state).length > 0;

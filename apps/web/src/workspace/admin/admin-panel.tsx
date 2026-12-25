@@ -70,18 +70,10 @@ export function AdminRow({
   );
 }
 
-/** Status words to dot tones. */
+/** Health words to dot tones. */
 export const toneFor = (status: string): keyof typeof DOT =>
-  ["healthy", "ok", "ready", "succeeded", "up-to-date", "active"].includes(
-    status,
-  )
+  status === "healthy"
     ? "ok"
-    : ["warning", "stale", "update-available", "queued", "accepted"].includes(
-          status,
-        )
-      ? "warning"
-      : ["idle", "unavailable", "not checked", "cancelled", "stopped"].includes(
-            status,
-          )
-        ? "idle"
-        : "error";
+    : status === "warning" || status === "idle"
+      ? status
+      : "error";

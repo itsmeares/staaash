@@ -11,9 +11,7 @@ function FolderPage() {
   const { data } = useSuspenseQuery(filesQuery(folderId));
   // A new key per folder, so the last folder's rows and selection never show
   // under the new folder's name while it loads.
-  return (
-    <FilesView key={folderId} {...data} currentPath={`/files/f/${folderId}`} />
-  );
+  return <FilesView key={folderId} {...data} />;
 }
 
 export const Route = createFileRoute("/_workspace/files/f/$folderId")({

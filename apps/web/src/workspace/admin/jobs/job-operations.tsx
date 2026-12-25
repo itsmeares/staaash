@@ -96,12 +96,7 @@ type JsonJobSummary = {
     string,
     Partial<Record<JsonBackgroundJob["status"], number>>
   >;
-  oldestQueuedAgeSeconds: number | null;
   oldestDueQueuedAgeSeconds: number | null;
-  nextQueuedRunAt: string | null;
-  staleRunning: number;
-  failed: number;
-  dead: number;
   workers: JsonWorker[];
 };
 
@@ -1133,7 +1128,7 @@ function useJobHistory(
     let jobs: JsonBackgroundJob[];
     try {
       const res = await fetch(
-        `/api/admin/jobs?kind=${encodeURIComponent(kind)}&limit=100`,
+        `/api/admin/jobs?kind=${encodeURIComponent(kind)}`,
       );
       if (!res.ok) throw new Error();
       jobs = ((await res.json()) as { items: JsonBackgroundJob[] }).items;
