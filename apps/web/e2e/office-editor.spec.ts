@@ -23,7 +23,9 @@ test("a new document opens in the editor and keeps the version before the edit",
   const fileId = new URL(page.url()).pathname.split("/").pop()!;
   const box = (await editor.locator("iframe").boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
-  await page.keyboard.type("Typed in the browser", { delay: 30 });
+  // The € makes the editor load another font while the rest is typed.
+  const typed = "Paid 5€ in the browser";
+  await page.keyboard.type(typed, { delay: 30 });
   await expect(editor.getByText("Saved", { exact: true })).toBeVisible({
     timeout: 60_000,
   });
@@ -37,9 +39,7 @@ test("a new document opens in the editor and keeps the version before the edit",
   };
   expect(versions.map((version) => version.keptUntilDeleted)).toEqual([true]);
   const saved = await downloadBytes(page, name);
-  expect(unzipText(saved, "word/document.xml")).toContain(
-    "Typed in the browser",
-  );
+  expect(unzipText(saved, "word/document.xml")).toContain(typed);
 });
 
 test("a PDF form keeps everything typed while it saves", async ({ page }) => {

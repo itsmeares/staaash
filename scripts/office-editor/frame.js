@@ -415,6 +415,94 @@ function patchSaveButton() {
   };
 }
 
+// The first € or other symbol from another font makes the editor load that
+// font, and it ignores the keyboard meanwhile. Text typed then goes into the
+// editor's text box, where input methods put theirs, and is read from there
+// once the font is in. Enter, arrows and the like wait, with all that follows.
+function keepKeysWhileFontsLoad() {
+  if (w.__staaashKeys) return;
+  const {
+    CTextInput,
+    g_font_loader: fonts,
+    AscBrowser,
+    getAltGr,
+  } = w.AscCommon;
+  const input = CTextInput.prototype;
+  const { onKeyDown, onInput } = input;
+  w.__staaashKeys = true;
+  const keys = [];
+  let waiting = false;
+  let composing = false;
+  const isText = (event) =>
+    [...event.key].length === 1 &&
+    (getAltGr(event) ||
+      !(
+        event.ctrlKey ||
+        event.metaKey ||
+        (event.altKey && !AscBrowser.isMacOs)
+      ));
+  const wait = (area) => {
+    waiting = true;
+    setTimeout(replay, 20, area);
+  };
+  const replay = (area) => {
+    if (composing || area.Api.isLongAction()) return wait(area);
+    // Off first: an editor error in here must not leave the keyboard dead.
+    waiting = false;
+    const batch = keys.splice(0);
+    // The editor reads the box itself only if the box started the load.
+    if (area.getAreaValue() !== area.Text) area.addText("");
+    // A symbol can need one more font.
+    while (batch.length && !area.Api.isLongAction()) {
+      const event = batch.shift();
+      if (!event.key) {
+        area.addText(event.data);
+        continue;
+      }
+      let handled = false;
+      event.preventDefault = () => {
+        handled = true;
+      };
+      if (onKeyDown.call(area, event) === false) handled = true;
+      if (!handled && isText(event)) area.addText(event.key);
+      area.onKeyUp(event);
+    }
+    if (batch.length) {
+      keys.push(...batch);
+      wait(area);
+    }
+  };
+  input.onKeyDown = function (event) {
+    if (!waiting && !(this.Api.isLongAction() && fonts.isWorking()))
+      return onKeyDown.call(this, event);
+    if (!waiting) wait(this);
+    // An input method (229) puts its text in the box by itself.
+    if (event.keyCode !== 229) {
+      if (!keys.length && isText(event))
+        this.setAreaValue(this.getAreaValue() + event.key);
+      else keys.push(event);
+    }
+    w.AscCommon.stopEvent(event);
+    return false;
+  };
+  // Text from an input method after a waiting Enter has to wait behind it.
+  input.onInput = function (event) {
+    // The editor also calls this itself, with a plain object, to read the box.
+    if (!keys.length || !(event instanceof Event))
+      return onInput.call(this, event);
+    composing = /^composition(start|update)$/.test(event.type);
+    if (event.type === "input") {
+      composing = event.isComposing;
+      // Compositions are taken at their end.
+      if (composing || event.inputType === "insertCompositionText") return;
+    }
+    const value = this.getAreaValue();
+    if (composing || !event.data || !value.endsWith(event.data)) return;
+    this.setAreaValue(value.slice(0, -event.data.length));
+    keys.push(event);
+  };
+}
+
 addEventListener("message", (event) => {
   if (event.source !== host || !event.data || typeof event.data !== "object")
     return;
@@ -575,6 +663,7 @@ const later = [
   reportOpenFailure,
   releaseWasmBinary,
   patchSaveButton,
+  keepKeysWhileFontsLoad,
 ];
 let openedAt = 0;
 const timer = setInterval(() => {
