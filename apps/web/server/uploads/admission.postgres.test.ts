@@ -74,6 +74,25 @@ const storagePaths = {
   uploadStagingTtlMs: 2 * 60 * 60 * 1000,
 };
 
+const startSession = (
+  ownerUserId: string,
+  values: Partial<Parameters<typeof createResumableSession>[0]> = {},
+) =>
+  createResumableSession(
+    {
+      ownerUserId,
+      folderId: null,
+      originalName: "file.bin",
+      mimeType: "application/octet-stream",
+      totalSizeBytes: 5,
+      expectedChecksum: null,
+      conflictStrategy: "safeRename",
+      chunkSizeBytes: 5,
+      ...values,
+    },
+    fixedNow,
+  );
+
 const createUser = async (storageLimitBytes: bigint | null = null) => {
   const id = randomUUID();
   const user = await db
@@ -345,19 +364,12 @@ const createReadyToCommitSession = async ({
   bytes?: Buffer;
   conflictStrategy?: "safeRename" | "replace";
 }) => {
-  const session = await createResumableSession(
-    {
-      ownerUserId,
-      folderId: null,
-      originalName: name,
-      mimeType: "application/octet-stream",
-      totalSizeBytes: bytes.length,
-      expectedChecksum: null,
-      conflictStrategy,
-      chunkSizeBytes: bytes.length,
-    },
-    fixedNow,
-  );
+  const session = await startSession(ownerUserId, {
+    originalName: name,
+    totalSizeBytes: bytes.length,
+    conflictStrategy,
+    chunkSizeBytes: bytes.length,
+  });
   await writeAndRecordUploadChunk({
     sessionId: session.id,
     ownerUserId,
@@ -764,19 +776,11 @@ describe("UPL-01 PostgreSQL admission control", () => {
   it("answers a retried start with the first session and reserves its space once", async () => {
     const user = await createUser(100n);
     const start = (idempotencyKey: string, totalSizeBytes = 60) =>
-      createResumableSession(
-        {
-          ownerUserId: user.id,
-          folderId: null,
-          originalName: "retry.bin",
-          mimeType: "application/octet-stream",
-          totalSizeBytes,
-          expectedChecksum: null,
-          conflictStrategy: "safeRename",
-          idempotencyKey,
-        },
-        fixedNow,
-      );
+      startSession(user.id, {
+        originalName: "retry.bin",
+        totalSizeBytes,
+        idempotencyKey,
+      });
 
     // The retry can arrive while the first try is still running.
     const results = await Promise.allSettled([
@@ -1304,18 +1308,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
 
   it("cancels DB-first, removes chunks, and releases staging after absence", async () => {
     const user = await createUser();
-    const session = await createResumableSession(
-      {
-        ownerUserId: user.id,
-        folderId: null,
-        originalName: "cancel.bin",
-        mimeType: "application/octet-stream",
-        totalSizeBytes: 10,
-        expectedChecksum: null,
-        conflictStrategy: "safeRename",
-      },
-      fixedNow,
-    );
+    const session = await startSession(user.id, { totalSizeBytes: 10 });
     await writeAndRecordUploadChunk({
       sessionId: session.id,
       ownerUserId: user.id,
@@ -1372,19 +1365,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
 
   it("serializes duplicate chunk writes and records the bytes once", async () => {
     const user = await createUser();
-    const session = await createResumableSession(
-      {
-        ownerUserId: user.id,
-        folderId: null,
-        originalName: "duplicate.bin",
-        mimeType: "application/octet-stream",
-        totalSizeBytes: 5,
-        expectedChecksum: null,
-        conflictStrategy: "safeRename",
-        chunkSizeBytes: 5,
-      },
-      fixedNow,
-    );
+    const session = await startSession(user.id);
     const writerStarted = Promise.withResolvers<void>();
     const releaseWriter = Promise.withResolvers<void>();
     const first = writeAndRecordUploadChunk({
@@ -1432,19 +1413,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
 
   it("keeps cancellation from deleting staging during a chunk write", async () => {
     const user = await createUser();
-    const session = await createResumableSession(
-      {
-        ownerUserId: user.id,
-        folderId: null,
-        originalName: "cancel-during-write.bin",
-        mimeType: "application/octet-stream",
-        totalSizeBytes: 5,
-        expectedChecksum: null,
-        conflictStrategy: "safeRename",
-        chunkSizeBytes: 5,
-      },
-      fixedNow,
-    );
+    const session = await startSession(user.id);
     const writerStarted = Promise.withResolvers<void>();
     const releaseWriter = Promise.withResolvers<void>();
     const upload = writeAndRecordUploadChunk({
@@ -1536,19 +1505,7 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
 
   it("preserves a valid active session and it accepts the next chunk", async () => {
     const user = await createUser();
-    const session = await createResumableSession(
-      {
-        ownerUserId: user.id,
-        folderId: null,
-        originalName: "active.bin",
-        mimeType: "application/octet-stream",
-        totalSizeBytes: 10,
-        expectedChecksum: null,
-        conflictStrategy: "safeRename",
-        chunkSizeBytes: 5,
-      },
-      fixedNow,
-    );
+    const session = await startSession(user.id, { totalSizeBytes: 10 });
     await writeAndRecordUploadChunk({
       sessionId: session.id,
       ownerUserId: user.id,

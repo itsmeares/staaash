@@ -35,11 +35,6 @@ const service = createFilesService();
 
 beforeAll(() => createInstance());
 
-const drive = async () => {
-  const { id, rootId } = await createOwner();
-  return { id, rootId };
-};
-
 const ensure = (
   { id, rootId }: { id: string; rootId: string },
   paths: string[],
@@ -74,7 +69,7 @@ it(
     timeout: 30_000,
   },
   async () => {
-    const owner = await drive();
+    const owner = await createOwner();
     // 250 leaves under 5 parents under one top folder: 256 folders.
     const paths = Array.from(
       { length: 250 },
@@ -114,7 +109,7 @@ it(
 );
 
 it("creates only what is missing and returns the same folders when asked again", async () => {
-  const owner = await drive();
+  const owner = await createOwner();
   const first = await ensure(owner, ["Trip/Photos", "Trip/Notes"]);
 
   const again = await ensure(owner, ["Trip/Photos", "Trip/Notes"]);
@@ -137,7 +132,7 @@ it("creates only what is missing and returns the same folders when asked again",
 });
 
 it("refuses a path that runs through a file and creates nothing", async () => {
-  const owner = await drive();
+  const owner = await createOwner();
   await service.uploadFiles({
     actorUserId: owner.id,
     folderId: owner.rootId,
@@ -166,7 +161,7 @@ it("refuses a path that runs through a file and creates nothing", async () => {
 });
 
 it("treats names that differ only in case as the disk does", async () => {
-  const owner = await drive();
+  const owner = await createOwner();
   const { ignoresCase } =
     await assertStorageFilesystemSupported(getStorageRoot());
   await ensure(owner, ["Trip"]);
@@ -199,7 +194,7 @@ it(
   "keeps one set of folders when the same request arrives twice at once",
   { timeout: 30_000 },
   async () => {
-    const owner = await drive();
+    const owner = await createOwner();
     const paths = Array.from({ length: 30 }, (_, index) => `Set/Item ${index}`);
 
     const outcomes = await Promise.allSettled([
@@ -240,7 +235,7 @@ it(
 );
 
 it("creates the path again when its folder was renamed since the first request", async () => {
-  const owner = await drive();
+  const owner = await createOwner();
   const first = await ensure(owner, ["Trip/Photos"]);
   await service.renameFolder({
     actorUserId: owner.id,
@@ -273,7 +268,7 @@ it(
     timeout: 30_000,
   },
   async () => {
-    const owner = await drive();
+    const owner = await createOwner();
     const { folders } = await ensure(owner, ["Outer", "Outer/Inner"]);
     beforeFolderCreate.run = () =>
       service.renameFolder({
@@ -321,7 +316,7 @@ it(
     timeout: 30_000,
   },
   async () => {
-    const owner = await drive();
+    const owner = await createOwner();
     const { folders } = await ensure(owner, ["Outer", "Outer/Inner"]);
     const [outer] = folders;
     const listChildFolders =

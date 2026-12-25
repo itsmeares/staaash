@@ -1,6 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { access, mkdir, rm } from "node:fs/promises";
 import { getDb } from "@staaash/db/client";
 import {
   claimStorageMutation,
@@ -16,7 +15,11 @@ import {
 } from "./clear-trash";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
-import { createInstance, createOwner } from "../plain-sql.test-helper";
+import {
+  createStoredFile,
+  createInstance,
+  createOwner,
+} from "../plain-sql.test-helper";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const db = getDb();
@@ -28,28 +31,6 @@ const createOwnerWithOld = async () => {
   const owner = await createOwner();
   await mkdir(getStoragePath(`files/${owner.id}/Old`));
   return owner;
-};
-
-const createStoredFile = async (
-  ownerUserId: string,
-  folderId: string,
-  storageKey: string,
-) => {
-  const bytes = Buffer.from(`bytes of ${storageKey}`);
-  await writeFile(getStoragePath(storageKey), bytes);
-  return db
-    .insertInto("File")
-    .values({
-      ownerUserId,
-      folderId,
-      originalName: path.basename(storageKey),
-      storageKey,
-      mimeType: "text/plain",
-      sizeBytes: bytes.length,
-      contentChecksum: createHash("sha256").update(bytes).digest("hex"),
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
 };
 
 const runWorkerTrashLane = async () => {
@@ -66,9 +47,9 @@ it("empties the trash in the worker and reports progress", async () => {
     .values({ ownerUserId: id, parentId: rootId, name: "Old" })
     .returningAll()
     .executeTakeFirstOrThrow();
-  await createStoredFile(id, folder.id, `files/${id}/Old/a.txt`);
-  const loose = await createStoredFile(id, rootId, `files/${id}/loose.txt`);
-  const kept = await createStoredFile(id, rootId, `files/${id}/kept.txt`);
+  await createStoredFile({ id }, folder.id, "Old/a.txt");
+  const loose = await createStoredFile({ id }, rootId, "loose.txt");
+  const kept = await createStoredFile({ id }, rootId, "kept.txt");
   await service.trashFolder({ ...actor, folderId: folder.id });
   await service.trashFile({ ...actor, fileId: loose.id });
 
@@ -129,8 +110,8 @@ it("empties lost files out of the trash, alone and in a folder", async () => {
     .returningAll()
     .executeTakeFirstOrThrow();
   const files = [
-    await createStoredFile(id, folder.id, `files/${id}/Old/a.txt`),
-    await createStoredFile(id, rootId, `files/${id}/loose.txt`),
+    await createStoredFile({ id }, folder.id, "Old/a.txt"),
+    await createStoredFile({ id }, rootId, "loose.txt"),
   ];
   for (const file of files) await rm(getStoragePath(file.storageKey));
   await db
@@ -196,9 +177,9 @@ it("counts items another cleanup deleted before the worker got to them", async (
     .values({ ownerUserId: id, parentId: rootId, name: "Old" })
     .returningAll()
     .executeTakeFirstOrThrow();
-  await createStoredFile(id, folder.id, `files/${id}/Old/a.txt`);
-  await createStoredFile(id, folder.id, `files/${id}/Old/b.txt`);
-  const loose = await createStoredFile(id, rootId, `files/${id}/loose.txt`);
+  await createStoredFile({ id }, folder.id, "Old/a.txt");
+  await createStoredFile({ id }, folder.id, "Old/b.txt");
+  const loose = await createStoredFile({ id }, rootId, "loose.txt");
   await service.trashFolder({ ...actor, folderId: folder.id });
   await service.trashFile({ ...actor, fileId: loose.id });
   const started = await startClearTrash(actor, randomUUID());

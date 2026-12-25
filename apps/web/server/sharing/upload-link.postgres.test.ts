@@ -14,7 +14,7 @@ import { getStoragePath } from "@/server/storage";
 import { sharingRepository } from "./repository";
 import { createSharingService, sharingService } from "./service";
 import { countRows } from "../count-rows.test-helper";
-import { createInstance } from "../plain-sql.test-helper";
+import { createOwner, createInstance } from "../plain-sql.test-helper";
 
 const db = getDb();
 const json = { "content-type": "application/json" };
@@ -30,28 +30,13 @@ const setup = async (settings: {
   senderName?: "off" | "optional" | "required";
   uploadLimitBytes?: number | null;
 }) => {
-  const id = randomUUID();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@upload-link.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   const inbox = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Inbox", parentId: root.id })
+    .values({ ownerUserId: owner.id, name: "Inbox", parentId: owner.rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${owner.storageId}/Inbox`), {
+  await mkdir(getStoragePath(`files/${owner.id}/Inbox`), {
     recursive: true,
   });
   const { token, share } = await sharingService.createOrReissueShare({
@@ -61,7 +46,7 @@ const setup = async (settings: {
     access: "upload",
     ...settings,
   });
-  return { owner, root, inbox, token, shareId: share.id };
+  return { owner, inbox, token, shareId: share.id };
 };
 
 const post = (path: string, body: unknown) =>
@@ -155,7 +140,7 @@ it("puts a visitor's files in a folder named after them, and never overwrites", 
     await expect(
       readFile(
         getStoragePath(
-          `files/${owner.storageId}/Inbox/Kim - Lee/${files[index]!.originalName}`,
+          `files/${owner.id}/Inbox/Kim - Lee/${files[index]!.originalName}`,
         ),
       ),
     ).resolves.toEqual(bytes);
@@ -299,7 +284,7 @@ it("gives a prepare retried while the first still runs one set of folders", asyn
 });
 
 it("gives a retried start the same upload and holds the link's room once", async () => {
-  const { owner, root, inbox, token } = await setup({ uploadLimitBytes: 100 });
+  const { owner, inbox, token } = await setup({ uploadLimitBytes: 100 });
   const startWith = (
     key: string,
     size = 80,
@@ -333,10 +318,10 @@ it("gives a retried start the same upload and holds the link's room once", async
   // The same key through another of the owner's links is another upload.
   const drop = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Drop", parentId: root.id })
+    .values({ ownerUserId: owner.id, name: "Drop", parentId: owner.rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${owner.storageId}/Drop`), {
+  await mkdir(getStoragePath(`files/${owner.id}/Drop`), {
     recursive: true,
   });
   const { token: otherToken } = await sharingService.createOrReissueShare({
@@ -361,7 +346,7 @@ it("shows a visitor nothing that is in the folder", async () => {
       ownerUserId: owner.id,
       folderId: inbox.id,
       originalName: "private.txt",
-      storageKey: `files/${owner.storageId}/Inbox/private.txt`,
+      storageKey: `files/${owner.id}/Inbox/private.txt`,
       mimeType: "text/plain",
       sizeBytes: 1,
     })
@@ -385,14 +370,14 @@ it("shows a visitor nothing that is in the folder", async () => {
 });
 
 it("keeps uploads inside the link's folder, its size limit, and its lifetime", async () => {
-  const { owner, root, token, shareId } = await setup({
+  const { owner, token, shareId } = await setup({
     uploadLimitBytes: 100,
   });
   const { folderId } = (await (await prepare(token, null)).json()) as {
     folderId: string;
   };
 
-  expect((await start(token, root.id, "outside.txt", 1)).status).toBe(403);
+  expect((await start(token, owner.rootId, "outside.txt", 1)).status).toBe(403);
 
   const tooBig = await start(token, folderId, "big.txt", 101);
   expect(tooBig.status).toBe(413);
@@ -462,7 +447,7 @@ type FolderView = {
 
 it("shows the folder and takes files into the open subfolder on one link", async () => {
   const base = await setup({});
-  const { owner, root, inbox } = base;
+  const { owner, inbox } = base;
   const { token, share } = await addLink(base, {
     access: "view_upload",
     uploadNote: "Drawings, please",
@@ -472,7 +457,7 @@ it("shows the folder and takes files into the open subfolder on one link", async
     .values({ ownerUserId: owner.id, name: "Plans", parentId: inbox.id })
     .returningAll()
     .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${owner.storageId}/Inbox/Plans`), {
+  await mkdir(getStoragePath(`files/${owner.id}/Inbox/Plans`), {
     recursive: true,
   });
 
@@ -508,7 +493,7 @@ it("shows the folder and takes files into the open subfolder on one link", async
 
   // Nothing outside the shared folder, and nothing beyond adding files.
   const outside = await post(`/s/${token}/uploads/prepare`, {
-    folderId: root.id,
+    folderId: owner.rootId,
     paths: ["Sneaky"],
   });
   expect(outside.status).toBe(403);
@@ -550,10 +535,10 @@ it("keeps a folder's other links when one is added, replaced or turned off", asy
 });
 
 it("makes one link when two old scripts create the first one at once", async () => {
-  const { owner, root } = await setup({});
+  const { owner } = await setup({});
   const drop = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Drop", parentId: root.id })
+    .values({ ownerUserId: owner.id, name: "Drop", parentId: owner.rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   await Promise.all(
@@ -611,9 +596,9 @@ it("replaces only the owner's own link, whatever else a request names", async ()
     .insertInto("File")
     .values({
       ownerUserId: other.owner.id,
-      folderId: other.root.id,
+      folderId: other.owner.rootId,
       originalName: "Own.txt",
-      storageKey: `files/${other.owner.storageId}/Own.txt`,
+      storageKey: `files/${other.owner.id}/Own.txt`,
       mimeType: "text/plain",
       sizeBytes: 1,
     })
@@ -649,14 +634,14 @@ it("refuses uploads through a view link", async () => {
 });
 
 it("refuses to finish an upload whose folder was moved out of the link", async () => {
-  const { root, token } = await setup({ senderName: "optional" });
+  const { owner, token } = await setup({ senderName: "optional" });
   const prepared = await prepare(token, "Robin");
   const { folderId } = (await prepared.json()) as { folderId: string };
 
   const { done } = await send(token, folderId, "late.txt", () =>
     db
       .updateTable("Folder")
-      .set({ parentId: root.id })
+      .set({ parentId: owner.rootId })
       .where("id", "=", folderId)
       .returningAll()
       .executeTakeFirstOrThrow(),

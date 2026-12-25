@@ -2,30 +2,20 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
 import { getDb } from "@staaash/db/client";
 import { createFilesRepository } from "./repository";
+import { createOwner } from "../plain-sql.test-helper";
 
 it("finds exact active names within the owner and destination, honoring exclusions", async () => {
   const db = getDb();
   const repo = createFilesRepository(async () => false);
-  const createOwner = () =>
-    db
-      .insertInto("User")
-      .values({
-        email: `${randomUUID()}@conflicts.test`,
-        storageId: randomUUID(),
-        passwordHash: "test-only",
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
   const owner = await createOwner();
   const other = await createOwner();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
   const elsewhere = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Elsewhere", parentId: root.id })
+    .values({
+      ownerUserId: owner.id,
+      name: "Elsewhere",
+      parentId: owner.rootId,
+    })
     .returningAll()
     .executeTakeFirstOrThrow();
   const createFile = (name: string, overrides = {}) =>
@@ -33,9 +23,9 @@ it("finds exact active names within the owner and destination, honoring exclusio
       .insertInto("File")
       .values({
         ownerUserId: owner.id,
-        folderId: root.id,
+        folderId: owner.rootId,
         originalName: name,
-        storageKey: `files/${owner.storageId}/${randomUUID()}`,
+        storageKey: `files/${owner.id}/${randomUUID()}`,
         mimeType: "text/plain",
         sizeBytes: 10,
         ...overrides,
@@ -45,7 +35,7 @@ it("finds exact active names within the owner and destination, honoring exclusio
   const find = (name: string, exclusions = {}) =>
     repo.findActiveNameConflict({
       ownerUserId: owner.id,
-      parentId: root.id,
+      parentId: owner.rootId,
       name,
       ...exclusions,
     });
@@ -59,7 +49,7 @@ it("finds exact active names within the owner and destination, honoring exclusio
     .insertInto("Folder")
     .values({
       ownerUserId: owner.id,
-      parentId: root.id,
+      parentId: owner.rootId,
       name: "report.txt",
       deletedAt: new Date(),
     })
@@ -85,7 +75,11 @@ it("finds exact active names within the owner and destination, honoring exclusio
 
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, parentId: root.id, name: "report.txt" })
+    .values({
+      ownerUserId: owner.id,
+      parentId: owner.rootId,
+      name: "report.txt",
+    })
     .returningAll()
     .executeTakeFirstOrThrow();
   expect(await find("report.txt")).toMatchObject({
@@ -111,27 +105,14 @@ it("finds exact active names within the owner and destination, honoring exclusio
 
 it("ignores letter case when the storage disk does", async () => {
   const db = getDb();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@conflicts.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   const file = await db
     .insertInto("File")
     .values({
       ownerUserId: owner.id,
-      folderId: root.id,
+      folderId: owner.rootId,
       originalName: "Photo_1.JPG",
-      storageKey: `files/${owner.storageId}/${randomUUID()}`,
+      storageKey: `files/${owner.id}/${randomUUID()}`,
       mimeType: "image/jpeg",
       sizeBytes: 10,
     })
@@ -139,13 +120,13 @@ it("ignores letter case when the storage disk does", async () => {
     .executeTakeFirstOrThrow();
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, parentId: root.id, name: "Trips" })
+    .values({ ownerUserId: owner.id, parentId: owner.rootId, name: "Trips" })
     .returningAll()
     .executeTakeFirstOrThrow();
   const find = (ignoreCase: boolean, name: string, exclusions = {}) =>
     createFilesRepository(async () => ignoreCase).findActiveNameConflict({
       ownerUserId: owner.id,
-      parentId: root.id,
+      parentId: owner.rootId,
       name,
       ...exclusions,
     });
@@ -163,7 +144,7 @@ it("ignores letter case when the storage disk does", async () => {
     async () => true,
   ).findActiveNameConflicts({
     ownerUserId: owner.id,
-    parentId: root.id,
+    parentId: owner.rootId,
     names: ["photo_1.jpg", "PHOTO_1.JPG", "free.txt", "trips"],
   });
   expect(
@@ -179,9 +160,9 @@ it("ignores letter case when the storage disk does", async () => {
     .insertInto("File")
     .values({
       ownerUserId: owner.id,
-      folderId: root.id,
+      folderId: owner.rootId,
       originalName: "PhotoX1.jpg",
-      storageKey: `files/${owner.storageId}/${randomUUID()}`,
+      storageKey: `files/${owner.id}/${randomUUID()}`,
       mimeType: "image/jpeg",
       sizeBytes: 10,
     })

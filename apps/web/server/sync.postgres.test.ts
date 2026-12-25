@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 import { getDb, sql } from "@staaash/db/client";
 import {
@@ -35,9 +36,10 @@ beforeAll(() => createInstance());
 const placeFile = async (
   ownerUserId: string,
   folderId: string,
-  storageKey: string,
+  filePath: string,
   content: string,
 ) => {
+  const storageKey = `files/${ownerUserId}/${filePath}`;
   const bytes = Buffer.from(content);
   await writeFile(getStoragePath(storageKey), bytes);
   return db
@@ -45,7 +47,7 @@ const placeFile = async (
     .values({
       ownerUserId,
       folderId,
-      originalName: storageKey.split("/").at(-1)!,
+      originalName: path.posix.basename(filePath),
       storageKey,
       mimeType: "text/plain",
       sizeBytes: bytes.length,
@@ -75,12 +77,7 @@ it("logs one change per top-level item, with paths, and pages by cursor", async 
     parentId: other.rootId,
     name: "Not mine",
   });
-  const file = await placeFile(
-    userId,
-    inner.id,
-    `files/${userId}/Docs/Inner/a.txt`,
-    "hello",
-  );
+  const file = await placeFile(userId, inner.id, "Docs/Inner/a.txt", "hello");
 
   await service.renameFolder({ ...actor, folderId: docs.id, name: "Papers" });
   await service.moveFile({
@@ -160,12 +157,7 @@ it("logs one change per top-level item, with paths, and pages by cursor", async 
 
 it("refuses a stale revision with the current item and bumps by one", async () => {
   const { id: userId, rootId, actor } = await createOnboardedOwner();
-  const file = await placeFile(
-    userId,
-    rootId,
-    `files/${userId}/notes.txt`,
-    "v1",
-  );
+  const file = await placeFile(userId, rootId, "notes.txt", "v1");
 
   await expect(
     service.renameFile({
@@ -201,12 +193,7 @@ it("refuses a stale revision with the current item and bumps by one", async () =
 
 it("replaces a small upload only for the file and revision the client saw", async () => {
   const { id: userId, rootId, actor } = await createOnboardedOwner();
-  const original = await placeFile(
-    userId,
-    rootId,
-    `files/${userId}/notes.txt`,
-    "v1",
-  );
+  const original = await placeFile(userId, rootId, "notes.txt", "v1");
   const replace = (
     contents: string,
     ifFileId: string,
@@ -261,13 +248,13 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
   const original = await placeFile(
     userId,
     rootId,
-    `files/${userId}/plan.txt`,
+    "plan.txt",
     "server version",
   );
   const copy = await placeFile(
     userId,
     rootId,
-    `files/${userId}/plan (conflict, Laptop, 2026-12-04 10-30).txt`,
+    "plan (conflict, Laptop, 2026-12-04 10-30).txt",
     "my version",
   );
   const before = await currentStorageChangeCursor(getDb());
@@ -337,7 +324,7 @@ it("keeps mine only with a conflict copy beside the original", async () => {
   const original = await placeFile(
     userId,
     rootId,
-    `files/${userId}/report.txt`,
+    "report.txt",
     "server version",
   );
   const elsewhere = await db
@@ -349,7 +336,7 @@ it("keeps mine only with a conflict copy beside the original", async () => {
   const unrelated = await placeFile(
     userId,
     elsewhere.id,
-    `files/${userId}/Elsewhere/other.txt`,
+    "Elsewhere/other.txt",
     "another file",
   );
 
@@ -357,7 +344,7 @@ it("keeps mine only with a conflict copy beside the original", async () => {
   const neighbour = await placeFile(
     userId,
     rootId,
-    `files/${userId}/budget.xlsx`,
+    "budget.xlsx",
     "another file",
   );
 
@@ -383,16 +370,11 @@ it("keeps mine only with a conflict copy beside the original", async () => {
 
 it("answers a retry of a finished change with the item as it is now", async () => {
   const { id: userId, rootId, actor } = await createOnboardedOwner();
-  const original = await placeFile(
-    userId,
-    rootId,
-    `files/${userId}/draft.txt`,
-    "server",
-  );
+  const original = await placeFile(userId, rootId, "draft.txt", "server");
   const copy = await placeFile(
     userId,
     rootId,
-    `files/${userId}/Draft (conflict, Laptop, 2026-12-04 10-30 2).TXT`,
+    "Draft (conflict, Laptop, 2026-12-04 10-30 2).TXT",
     "mine",
   );
   const keepKey = `keep-${randomUUID()}`;

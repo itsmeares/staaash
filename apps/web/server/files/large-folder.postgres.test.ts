@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { getDb, type JsonValue, sql, toJson } from "@staaash/db/client";
 import { findStoredMediaDerivatives } from "@staaash/db/media-derivatives";
@@ -35,7 +35,11 @@ import { SESSION_COOKIE_NAME } from "../auth/session";
 import { app } from "../http/app";
 import { countRows } from "../count-rows.test-helper";
 import { bytes, seedLargeFolder } from "./large-folder.test-helper";
-import { createInstance, createOnboardedOwner } from "../plain-sql.test-helper";
+import {
+  exists,
+  createInstance,
+  createOnboardedOwner,
+} from "../plain-sql.test-helper";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const faults = vi.hoisted(() => ({
@@ -67,12 +71,6 @@ const SUBFOLDERS = 30;
 // 1,531 items: more than one chunk of journal rows.
 const seed = (owner: { id: string; rootId: string }, filesPerSubfolder = 50) =>
   seedLargeFolder(owner, "Big", SUBFOLDERS, filesPerSubfolder);
-
-const exists = (storageKey: string) =>
-  access(getStoragePath(storageKey)).then(
-    () => true,
-    () => false,
-  );
 
 const changesOf = (mutationId: string) =>
   db

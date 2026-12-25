@@ -4,18 +4,11 @@ import { expect, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
 import { rebuildFolderSizeTotals } from "@staaash/db/reconciliation";
 import { getFolderSizeBytes } from "./folder-size";
+import { createOwner } from "../plain-sql.test-helper";
 
 async function tree() {
   const db = getDb();
-  const user = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@tree-size.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const user = await createOwner();
   const folder = (name: string, parentId: string | null = null) =>
     db
       .insertInto("Folder")
@@ -338,15 +331,7 @@ it("rebuilds totals while a favorite transaction also changes a file", async () 
 
 it("adds up live files in a folder and every folder below it", async () => {
   const db = getDb();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@folder-size.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   const folder = (
     name: string,
     parentId: string | null = null,

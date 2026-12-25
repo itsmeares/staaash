@@ -3,45 +3,25 @@ import { expect, it } from "vite-plus/test";
 import { getDb } from "@staaash/db/client";
 import { readFolderSubtreeIds } from "@staaash/db/folder-tree";
 import { createFilesRepository } from "./repository";
+import { createOwner } from "../plain-sql.test-helper";
 
 it("scopes ancestry and archives to the owner, stops cycles, and excludes deleted branches", async () => {
   const db = getDb();
   const repo = createFilesRepository();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@share.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const other = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@share.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const folder = (
-    name: string,
-    parentId: string | null = null,
-    overrides = {},
-  ) =>
+  const owner = await createOwner();
+  const other = await createOwner();
+  const folder = (name: string, parentId: string, overrides = {}) =>
     db
       .insertInto("Folder")
       .values({ ownerUserId: owner.id, name, parentId, ...overrides })
       .returningAll()
       .executeTakeFirstOrThrow();
-  const root = await folder("Files", null, { isFilesRoot: true });
-  const shared = await folder("Shared", root.id);
+  const shared = await folder("Shared", owner.rootId);
   const child = await folder("Child", shared.id);
   const empty = await folder("Empty", child.id);
   const deleted = await folder("Deleted", shared.id, { deletedAt: new Date() });
   const hidden = await folder("Hidden", deleted.id);
-  const unrelated = await folder("Private", root.id);
+  const unrelated = await folder("Private", owner.rootId);
   const foreign = await folder("Foreign", shared.id, { ownerUserId: other.id });
   expect(
     new Set(
@@ -49,7 +29,7 @@ it("scopes ancestry and archives to the owner, stops cycles, and excludes delete
         ({ id }) => id,
       ),
     ),
-  ).toEqual(new Set([root.id, shared.id, child.id, empty.id]));
+  ).toEqual(new Set([owner.rootId, shared.id, child.id, empty.id]));
   expect(await repo.listFolderAncestors(other.id, [child.id])).toEqual([]);
   expect(
     (await repo.listFolderAncestors(owner.id, [hidden.id])).some(

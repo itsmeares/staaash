@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { app } from "@/server/http/app";
 
-import type { StoredShareLink } from "@/server/sharing/types";
+import { makeShare } from "@/server/sharing/share-link.test-helper";
 
 const mocks = vi.hoisted(() => ({
   createOrReissueShare: vi.fn(),
@@ -37,34 +37,6 @@ vi.mock("@/server/sharing/service", async (importOriginal) => ({
 }));
 
 const futureExpiry = new Date("2099-08-01T12:00:00.000Z");
-
-const makeShare = (
-  overrides: Partial<StoredShareLink> = {},
-): StoredShareLink => ({
-  id: "share-1",
-  createdByUserId: "user-1",
-  targetType: "file",
-  fileId: "file-1",
-  folderId: null,
-  tokenLookupKey: "lookup-key",
-  tokenHash: "token-hash",
-  passwordHash: "password-hash",
-  downloadDisabled: false,
-  access: "view",
-  label: null,
-  uploadTitle: null,
-  uploadNote: null,
-  senderName: "optional",
-  uploadLimitBytes: null,
-  receivedFiles: 0,
-  receivedBytes: 0n,
-  lastReceivedAt: null,
-  expiresAt: futureExpiry,
-  revokedAt: null,
-  createdAt: new Date("2026-07-01T12:00:00.000Z"),
-  updatedAt: new Date("2026-07-01T12:00:00.000Z"),
-  ...overrides,
-});
 
 const jsonRequest = (path: string, body: Record<string, unknown>) =>
   new Request(`https://drive.example.com${path}`, {

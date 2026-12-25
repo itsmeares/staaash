@@ -241,6 +241,16 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+/** A change that has not finished. */
+const addChange = (owner: { id: string }, status: string) =>
+  insert("StorageMutation", {
+    kind: "file_rename",
+    status,
+    ownerUserId: owner.id,
+    requestHash: "x",
+    intentJson: {},
+  });
+
 it("shows a backup that finished while the drive was being looked at", async () => {
   await pick("disk");
   await requestBackupCheck();
@@ -393,13 +403,7 @@ it("waits for a change that is halfway", async () => {
   await mkdir(folderOf("disk"));
   const owner = await createOwner();
   await createStoredFile(owner, owner.rootId, "a.txt");
-  const change = await insert("StorageMutation", {
-    kind: "file_rename",
-    status: "running",
-    ownerUserId: owner.id,
-    requestHash: "x",
-    intentJson: {},
-  });
+  const change = await addChange(owner, "running");
   let settled = false;
   setTimeout(() => {
     settled = true;
@@ -430,13 +434,7 @@ it("takes a new moment when a change began just before the frozen one", async ()
 it("brings along the files of a change that waits for the owner", async () => {
   await mkdir(folderOf("disk"));
   const owner = await createOwner();
-  const change = await insert("StorageMutation", {
-    kind: "file_rename",
-    status: "recovery_required",
-    ownerUserId: owner.id,
-    requestHash: "x",
-    intentJson: {},
-  });
+  const change = await addChange(owner, "recovery_required");
   const waiting = `tmp/quarantine-${change.id}/lost.txt`;
   await mkdir(path.dirname(getStoragePath(waiting)), { recursive: true });
   await writeFile(getStoragePath(waiting), "do not lose me");
@@ -550,13 +548,7 @@ it("brings back a change that stopped halfway, so it can still finish", async ()
 it("takes a new moment when such a change is tried again meanwhile", async () => {
   await mkdir(folderOf("disk"));
   const owner = await createOwner();
-  const change = await insert("StorageMutation", {
-    kind: "file_rename",
-    status: "retrying",
-    ownerUserId: owner.id,
-    requestHash: "x",
-    intentJson: {},
-  });
+  const change = await addChange(owner, "retrying");
   const source = `tmp/waiting-${change.id}`;
   const target = `files/${owner.id}/moved.txt`;
   await insert("StorageMutationStep", {
@@ -605,13 +597,7 @@ it("takes a new moment while a file is on its way to a new name", async () => {
   ) as [string, string];
   dump.frozen = async () => {
     dump.frozen = async () => {};
-    const change = await insert("StorageMutation", {
-      kind: "file_rename",
-      status: "running",
-      ownerUserId: owner.id,
-      requestHash: "x",
-      intentJson: {},
-    });
+    const change = await addChange(owner, "running");
     await insert("StorageMutationStep", {
       mutationId: change.id,
       ordinal: 0,

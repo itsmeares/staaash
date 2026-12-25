@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
 
 import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 
-import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
-import { createInstance, createOwner } from "../plain-sql.test-helper";
+import { exists, createInstance, createOwner } from "../plain-sql.test-helper";
 
 // Runs once, after a request planned its paths and before the journal admits it.
 const beforeAdmission = vi.hoisted(() => ({
@@ -33,12 +31,6 @@ const db = getDb();
 const service = createFilesService();
 
 beforeAll(() => createInstance());
-
-const exists = (storageKey: string) =>
-  stat(getStoragePath(storageKey)).then(
-    () => true,
-    () => false,
-  );
 
 /** Outer/Inner, with Outer renamed to Moved just before `kind` is admitted. */
 const driveWithRenameBefore = async (kind: string) => {

@@ -3,35 +3,15 @@ import { expect, it } from "vite-plus/test";
 import { getDb } from "@staaash/db/client";
 import { getSearchPage } from "@/server/retrieval/search-page";
 import { createFilesRepository } from "./repository";
+import { createOwner } from "../plain-sql.test-helper";
 
 it("keeps indexed candidates complete for literal normalized name matching across writes", async () => {
   const db = getDb();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@search.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const other = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@search.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
+  const other = await createOwner();
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Finance", parentId: root.id })
+    .values({ ownerUserId: owner.id, name: "Finance", parentId: other.rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   for (const [index, name] of [

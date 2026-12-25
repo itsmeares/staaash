@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getPostgresPool } from "@staaash/db/client";
@@ -116,6 +116,12 @@ export const createFolder = (
   name: string,
 ) => insert("Folder", { ownerUserId: owner.id, parentId, name });
 
+export const exists = (storageKey: string) =>
+  access(getStoragePath(storageKey)).then(
+    () => true,
+    () => false,
+  );
+
 /** A file with its bytes on disk. */
 export const createStoredFile = async (
   owner: { id: string },
@@ -127,7 +133,7 @@ export const createStoredFile = async (
   const bytes = Buffer.from(`bytes of ${name}`);
   await mkdir(path.dirname(getStoragePath(storageKey)), { recursive: true });
   await writeFile(getStoragePath(storageKey), bytes);
-  return insert("File", {
+  const file = await insert("File", {
     ownerUserId: owner.id,
     folderId,
     originalName: path.basename(name),
@@ -137,4 +143,5 @@ export const createStoredFile = async (
     contentChecksum: createHash("sha256").update(bytes).digest("hex"),
     ...values,
   });
+  return { ...file, storageKey: file.storageKey as string };
 };

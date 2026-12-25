@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 
 import { getDb } from "@staaash/db/client";
 import { MAX_FILE_VERSIONS_PER_FILE } from "@staaash/db/file-versions";
@@ -16,7 +16,7 @@ import { getStoragePath } from "../storage";
 import { startClearTrash } from "./clear-trash";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
-import { createInstance, createOwner } from "../plain-sql.test-helper";
+import { exists, createInstance, createOwner } from "../plain-sql.test-helper";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const db = getDb();
@@ -75,12 +75,6 @@ const usageOf = async (id: string) =>
       .where("id", "=", id)
       .executeTakeFirstOrThrow()
   ).committedStorageBytes;
-
-const exists = (storageKey: string) =>
-  access(getStoragePath(storageKey)).then(
-    () => true,
-    () => false,
-  );
 
 const textOf = (storageKey: string) =>
   readFile(getStoragePath(storageKey), "utf8");

@@ -4,30 +4,16 @@ import { expect, it, vi } from "vite-plus/test";
 import { getDb, toJson } from "@staaash/db/client";
 import { filesRepository } from "@/server/files/repository";
 import { createSharingService } from "@/server/sharing/service";
+import { createOwner } from "../plain-sql.test-helper";
 
 it("keeps sparse retrieval and owned-share results complete without loading unrelated metadata", async () => {
   const db = getDb();
   const date = new Date("2026-01-01T00:00:00Z");
-  const user = () =>
-    db
-      .insertInto("User")
-      .values({
-        email: `${randomUUID()}@lookup.test`,
-        storageId: randomUUID(),
-        passwordHash: "test-only",
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-  const owner = await user();
-  const other = await user();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
+  const other = await createOwner();
   const parent = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, parentId: root.id, name: "Projects" })
+    .values({ ownerUserId: owner.id, parentId: owner.rootId, name: "Projects" })
     .returningAll()
     .executeTakeFirstOrThrow();
   const deep = await db
@@ -39,7 +25,7 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
     .insertInto("Folder")
     .values({
       ownerUserId: owner.id,
-      parentId: root.id,
+      parentId: owner.rootId,
       name: "Trash",
       deletedAt: date,
     })
@@ -85,7 +71,7 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
       .values({ userId: owner.id, fileId: item.id, lastInteractedAt: date })
       .execute();
   }
-  for (const item of [root, deep, removed]) {
+  for (const item of [{ id: owner.rootId }, deep, removed]) {
     await db
       .insertInto("FavoriteFolder")
       .values({ userId: owner.id, folderId: item.id, createdAt: date })
@@ -252,7 +238,7 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
     ).toBe("Files / Projects / Renamed / Álpha.txt");
     await db
       .updateTable("File")
-      .set({ folderId: root.id })
+      .set({ folderId: owner.rootId })
       .where("id", "=", alpha.id)
       .returning("id")
       .executeTakeFirstOrThrow();
