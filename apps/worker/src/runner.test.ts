@@ -96,7 +96,6 @@ const makeRunner = (lane: BackgroundJobLane = "general") =>
       filesRoot: "/unused",
       tmpRoot: "/unused/tmp",
       heartbeatPath: "/unused/heartbeat",
-      pendingDeleteRoot: "/unused/pending",
       uploadStagingTtlMs: 1000,
     },
   });

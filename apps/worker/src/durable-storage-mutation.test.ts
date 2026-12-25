@@ -40,7 +40,6 @@ const storagePaths = {
   filesRoot: "C:/storage",
   tmpRoot: "C:/storage/tmp",
   heartbeatPath: "C:/storage/tmp/worker-heartbeat.json",
-  pendingDeleteRoot: "C:/storage/tmp/pending-delete",
   uploadStagingTtlMs: 1,
 };
 

@@ -444,7 +444,7 @@ export const reserveResumableSession = async ({
   totalSizeBytes: number;
   expectedChecksum: string | null;
   protocolVersion: number;
-  chunkSizeBytes: number | null;
+  chunkSizeBytes: number;
   tmpPath: string;
   conflictStrategy: string;
   clientModifiedAt?: Date | null;
@@ -493,7 +493,7 @@ export const reserveResumableSession = async ({
         totalSizeBytes: BigInt(totalSizeBytes),
         expectedChecksum,
         protocolVersion,
-        chunkSizeBytes: chunkSizeBytes === null ? null : BigInt(chunkSizeBytes),
+        chunkSizeBytes: BigInt(chunkSizeBytes),
         tmpPath,
         conflictStrategy,
         clientModifiedAt,

@@ -268,7 +268,7 @@ export type StorageMetadataOperation =
         deletedAt: string;
         storageRootKey: string | null;
         treeManifestDigest?: string | null;
-        layoutVersion: "legacy" | "isolated";
+        layoutVersion: "isolated";
         /** Trashed from Locked; older intents leave it out. */
         locked?: boolean;
       };
@@ -3009,56 +3009,7 @@ export const abortStorageMutation = async ({
     },
   );
 
-export const createLegacyRecoveryRequiredMutation = async ({
-  ownerUserId,
-  residueKeys,
-  reason,
-  resourceKeys,
-}: {
-  ownerUserId: string;
-  residueKeys: string[];
-  reason: string;
-  resourceKeys?: string[];
-}) => {
-  const requestHash = hashStorageMutationRequest([...residueKeys].sort());
-  const idempotencyKey = `legacy-residue:${requestHash}`;
-  const prepared = await prepareStorageMutation({
-    kind: "legacy_recovery",
-    ownerUserId,
-    idempotencyKey,
-    requestHash,
-    intentJson: {
-      version: 1,
-      metadataOperations: [],
-      reason,
-    },
-    resourceKeys: resourceKeys ?? [`owner:${ownerUserId}`],
-    steps: residueKeys.map((targetKey, ordinal) => ({
-      ordinal,
-      action: "delete_file",
-      targetKey,
-      expectedNodeType: "file",
-    })),
-  });
-  if (prepared.replayed) return prepared.mutation;
-  const claimed = await claimStorageMutation({
-    id: prepared.mutation.id,
-    leaseOwner: `legacy-cutover:${process.pid}`,
-  });
-  if (!claimed) {
-    throw new StorageMutationConflictError("STORAGE_MUTATION_IN_PROGRESS");
-  }
-  await requireStorageMutationRecovery({
-    mutationId: claimed.id,
-    leaseOwner: claimed.leaseOwner,
-    leaseToken: claimed.leaseToken,
-    error: reason,
-  });
-  return findStorageMutation(claimed.id);
-};
-
-// Emptying the trash locks the trashed items it will purge, not the account. A
-// folder in the legacy trash layout has no single root, so it locks the account.
+// Emptying the trash locks the trashed items it will purge, not the account.
 const trashPurgeResourceKeys = async (
   ownerUserId: string,
   intentJson: JsonValue,
@@ -3078,14 +3029,12 @@ const trashPurgeResourceKeys = async (
     getDb()
       .selectFrom("Folder")
       .leftJoin("TrashEntry", "TrashEntry.id", "Folder.trashEntryId")
-      .select(["TrashEntry.layoutVersion", "TrashEntry.storageRootKey"])
+      .select("TrashEntry.storageRootKey")
       .where("Folder.ownerUserId", "=", ownerUserId)
       .where("Folder.id", "in", idsOf("folder"))
       .execute(),
   ]);
-  const folderRoots = folders.map(({ layoutVersion, storageRootKey }) =>
-    layoutVersion === "isolated" ? storageRootKey : null,
-  );
+  const folderRoots = folders.map((folder) => folder.storageRootKey);
   if (folderRoots.some((root) => !root)) {
     return [ownerResourceKey(ownerUserId)];
   }

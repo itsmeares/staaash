@@ -206,7 +206,6 @@ const retryableMoveItems = (operation: MoveOperation) => {
 
 const loadCutItems = (): CutItem[] => {
   try {
-    if (typeof window === "undefined") return [];
     return JSON.parse(sessionStorage.getItem(CUT_STATE_KEY) ?? "[]");
   } catch {
     return [];
@@ -2032,11 +2031,7 @@ export function FilesView({
       sortable: true,
       width: "8rem",
       align: "end",
-      render: (item) => (
-        <span suppressHydrationWarning>
-          {formatRelativeTime(item.data.modifiedAt, now, timeZone)}
-        </span>
-      ),
+      render: (item) => formatRelativeTime(item.data.modifiedAt, now, timeZone),
     },
   ];
 

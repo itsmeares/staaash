@@ -51,12 +51,6 @@ const uploadIsComplete = (uploadSession: ResumableSession) => {
   if (uploadSession.receivedBytes !== uploadSession.totalSizeBytes) {
     return false;
   }
-  if (
-    uploadSession.protocolVersion < 2 ||
-    uploadSession.chunkSizeBytes === null
-  ) {
-    return true;
-  }
   return hasCompleteUploadChunkSet({
     completedChunks: uploadSession.completedChunks,
     totalSizeBytes: uploadSession.totalSizeBytes,
@@ -64,39 +58,19 @@ const uploadIsComplete = (uploadSession: ResumableSession) => {
   });
 };
 
-const resolveExpectedChecksum = async (
-  body: unknown,
-  uploadSession: ResumableSession,
-): Promise<
-  | { expectedChecksum: string | null; errorResponse?: never }
-  | { expectedChecksum?: never; errorResponse: Response }
-> => {
-  if (uploadSession.protocolVersion < 2) {
-    return { expectedChecksum: uploadSession.expectedChecksum };
-  }
-
-  const parsed = completeSchema.safeParse(body);
-  if (!parsed.success) {
-    return {
-      errorResponse: Response.json(
-        { error: "A valid expectedChecksum is required." },
-        { status: 400 },
-      ),
-    };
-  }
-
-  const expectedChecksum = parsed.data.expectedChecksum;
-  return { expectedChecksum };
-};
+const readExpectedChecksum = (body: unknown) =>
+  completeSchema.safeParse(body).data?.expectedChecksum ??
+  Response.json(
+    { error: "A valid expectedChecksum is required." },
+    { status: 400 },
+  );
 
 /** Answers the staging file's fingerprint, or the response that ends the request. */
 const verifyUploadedFile = async (
   uploadSession: ResumableSession,
-  expectedChecksum: string | null,
+  expectedChecksum: string,
   attempt: Date,
 ): Promise<{ fileStat: string | null } | Response> => {
-  if (!expectedChecksum) return { fileStat: null };
-
   let read: Awaited<ReturnType<typeof hashFileWithStat>>;
   try {
     const rolled = await takeRollingChecksum(
@@ -216,7 +190,7 @@ const storageMutationConflictResponse = async (
 const commitResumableUpload = (
   uploadSession: ResumableSession,
   actor: FilesActor,
-  expectedChecksum: string | null,
+  expectedChecksum: string,
   expected: ReplaceExpectation,
   stagedFileStat: string | null = null,
   attempt?: Date,
@@ -244,7 +218,7 @@ const commitResumableUpload = (
 const commitUploadedFile = async (
   uploadSession: ResumableSession,
   actor: FilesActor,
-  expectedChecksum: string | null,
+  expectedChecksum: string,
   expected: ReplaceExpectation,
   stagedFileStat: string | null,
   attempt: Date,
@@ -335,9 +309,9 @@ const replayCompletedUpload = async ({
       { status: 404 },
     );
   }
-  const checksum = await resolveExpectedChecksum(body, completed);
-  if (checksum.errorResponse) return checksum.errorResponse;
-  if (checksum.expectedChecksum !== completed.expectedChecksum) {
+  const expectedChecksum = readExpectedChecksum(body);
+  if (expectedChecksum instanceof Response) return expectedChecksum;
+  if (expectedChecksum !== completed.expectedChecksum) {
     return Response.json(
       { error: "Checksum mismatch.", code: "CHECKSUM_MISMATCH" },
       { status: 400 },
@@ -347,7 +321,7 @@ const replayCompletedUpload = async ({
   const file = await commitResumableUpload(
     completed,
     actor,
-    checksum.expectedChecksum,
+    expectedChecksum,
     {},
   );
   return attachResumableMutationHeader(
@@ -368,7 +342,6 @@ export const completeResumableUpload = async ({
   actor,
   id,
 }: {
-  /** The parsed JSON body; protocol 1 sessions send none. */
   body: unknown;
   actor: FilesActor;
   id: string;
@@ -387,15 +360,15 @@ export const completeResumableUpload = async ({
     );
   }
 
-  const checksumResult = await resolveExpectedChecksum(body, uploadSession);
-  if (checksumResult.errorResponse) return checksumResult.errorResponse;
+  const expectedChecksum = readExpectedChecksum(body);
+  if (expectedChecksum instanceof Response) return expectedChecksum;
 
   let attempt: Date;
   try {
     attempt = await beginSessionCommit({
       id: uploadSession.id,
       ownerUserId: actor.actorUserId,
-      expectedChecksum: checksumResult.expectedChecksum,
+      expectedChecksum,
     });
   } catch (error) {
     if (
@@ -432,7 +405,7 @@ export const completeResumableUpload = async ({
   try {
     const verified = await verifyUploadedFile(
       uploadSession,
-      checksumResult.expectedChecksum,
+      expectedChecksum,
       attempt,
     );
     if (verified instanceof Response) return verified;
@@ -441,7 +414,7 @@ export const completeResumableUpload = async ({
       await commitUploadedFile(
         uploadSession,
         actor,
-        checksumResult.expectedChecksum,
+        expectedChecksum,
         expectSchema.safeParse(body).data ?? {},
         verified.fileStat,
         attempt,

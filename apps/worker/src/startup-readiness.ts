@@ -1,9 +1,24 @@
 import { setTimeout as delay } from "node:timers/promises";
 
+import { getDb } from "@staaash/db/client";
 import { areMigrationsApplied } from "@staaash/db/health";
 
-import { isStorageProtocolReady } from "./storage-protocol-cutover.js";
 import { writeHeartbeat } from "./storage-maintenance.js";
+
+/** False until the drive is set up. */
+const isStorageProtocolReady = async () => {
+  const instance = await getDb()
+    .selectFrom("Instance")
+    .select("storageProtocolVersion")
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
+  if (instance && instance.storageProtocolVersion !== 2) {
+    throw new Error(
+      "This drive was made before Staaash 1.0. Start Staaash 2.2 on it once, then update again.",
+    );
+  }
+  return Boolean(instance);
+};
 
 const readStorageProtocolReadySafely = async () => {
   try {
@@ -17,17 +32,13 @@ const readStorageProtocolReadySafely = async () => {
 };
 
 export const waitForStorageProtocolReady = async ({
-  runMaintenance,
   heartbeatPath,
   retryDelayMs = 5_000,
 }: {
-  runMaintenance(): Promise<void>;
   heartbeatPath: string;
   retryDelayMs?: number;
 }) => {
   while (!(await readStorageProtocolReadySafely())) {
-    await runMaintenance();
-    if (await readStorageProtocolReadySafely()) return;
     await writeHeartbeat(heartbeatPath);
     await delay(retryDelayMs);
   }

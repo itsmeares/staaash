@@ -24,17 +24,12 @@ export const normalizeTimeZone = (timeZone: string | null | undefined) => {
 export const getBrowserTimeZone = () =>
   normalizeTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-export const getSupportedTimeZones = () => {
-  const supportedValuesOf = (
-    Intl as typeof Intl & {
-      supportedValuesOf?: (key: "timeZone") => string[];
-    }
-  ).supportedValuesOf;
-  const values = supportedValuesOf?.("timeZone") ?? [];
-  return values.includes(DEFAULT_TIME_ZONE)
-    ? values
-    : [DEFAULT_TIME_ZONE, ...values];
-};
+export const getSupportedTimeZones = () => [
+  DEFAULT_TIME_ZONE,
+  ...Intl.supportedValuesOf("timeZone").filter(
+    (zone) => zone !== DEFAULT_TIME_ZONE,
+  ),
+];
 
 export const isValidMaintenanceRunTime = (value: string) =>
   maintenanceRunTimePattern.test(value);

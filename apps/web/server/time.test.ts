@@ -138,6 +138,7 @@ describe("zoned formatting", () => {
       const html = renderToString(
         createElement(TimeZonePicker, {
           value: "Europe/London",
+          onChange: () => {},
         }),
       );
       expect(html).toContain("Europe/London");

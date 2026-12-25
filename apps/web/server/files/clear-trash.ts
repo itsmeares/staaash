@@ -32,7 +32,6 @@ type ClearTrashOrderedItems = NonNullable<
 type ClearTrashPriorChildren = NonNullable<
   ClearTrashInput["storageMutationPriorChildren"]
 >;
-type TrashListing = Awaited<ReturnType<typeof filesService.listTrashFolders>>;
 type PreparedClearTrash = Awaited<
   ReturnType<typeof prepareDurableStorageMutationParent>
 >;
@@ -48,24 +47,40 @@ const assertLockedTrashOpen = (actor: ClearTrashActor, locked: boolean) => {
   if (isLockedClosed(actor, { locked })) throw new FilesError("LOCKED");
 };
 
-const buildClearTrashItems = (
-  listing: TrashListing,
-): ClearTrashOrderedItems => [
-  ...listing.files.map((item) => ({
-    kind: "file" as const,
-    id: item.file.id,
-    deletedAt: item.file.deletedAt!.toISOString(),
-    storageRevision: item.file.storageRevision ?? 0,
-    trashEntryId: item.file.trashEntryId ?? null,
-  })),
-  ...listing.items.map((item) => ({
-    kind: "folder" as const,
-    id: item.folder.id,
-    deletedAt: item.folder.deletedAt!.toISOString(),
-    storageRevision: item.folder.storageRevision ?? 0,
-    trashEntryId: item.folder.trashEntryId ?? null,
-  })),
-];
+// Trash from before 1.0 has no folder of its own and cannot be purged. It
+// stays, so it cannot stop the rest of the trash from being emptied.
+const readClearTrashItems = async (
+  actor: ClearTrashActor,
+  locked: boolean,
+): Promise<ClearTrashOrderedItems> => {
+  const listing = await filesService.listTrashFolders({ ...actor, locked });
+  const old = await getDb()
+    .selectFrom("TrashEntry")
+    .select("rootEntityId")
+    .where("ownerUserId", "=", actor.actorUserId)
+    .where("rootKind", "=", "folder")
+    .where("layoutVersion", "=", "legacy")
+    .execute();
+  const oldIds = new Set(old.map((entry) => entry.rootEntityId));
+  return [
+    ...listing.files.map((item) => ({
+      kind: "file" as const,
+      id: item.file.id,
+      deletedAt: item.file.deletedAt!.toISOString(),
+      storageRevision: item.file.storageRevision ?? 0,
+      trashEntryId: item.file.trashEntryId ?? null,
+    })),
+    ...listing.items
+      .filter((item) => !oldIds.has(item.folder.id))
+      .map((item) => ({
+        kind: "folder" as const,
+        id: item.folder.id,
+        deletedAt: item.folder.deletedAt!.toISOString(),
+        storageRevision: item.folder.storageRevision ?? 0,
+        trashEntryId: item.folder.trashEntryId ?? null,
+      })),
+  ];
+};
 
 const readClearTrashPriorChildren = (
   resultJson: unknown,
@@ -184,9 +199,7 @@ export const clearTrash = async (
       locked,
     });
   }
-  const orderedItems = buildClearTrashItems(
-    await filesService.listTrashFolders({ ...actor, locked }),
-  );
+  const orderedItems = await readClearTrashItems(actor, locked);
   const parent = await prepareClearTrash({
     actor,
     idempotencyKey,
@@ -300,9 +313,7 @@ export const startClearTrash = async (
       requestHash,
       intentJson: {
         version: 1,
-        orderedItems: buildClearTrashItems(
-          await filesService.listTrashFolders({ ...actor, locked }),
-        ),
+        orderedItems: await readClearTrashItems(actor, locked),
       },
       handOffToWorker: true,
     },

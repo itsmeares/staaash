@@ -1731,17 +1731,15 @@ export const createFilesService = ({
     toStorageKey,
     trashEntry,
     expectedTreeManifestDigest,
-    stepsOverride,
   }: {
     fromStorageKey: string;
     toStorageKey: string;
     trashEntry?: FolderTrashEntryPlan;
     expectedTreeManifestDigest?: string | null;
-    stepsOverride?: StorageMutationStepInput[];
   }) => {
     const known =
       trashEntry?.treeManifestDigest ?? expectedTreeManifestDigest ?? null;
-    if (known || stepsOverride || fromStorageKey === toStorageKey) return known;
+    if (known || fromStorageKey === toStorageKey) return known;
     return (await fingerprintTreeIfDeterminable(fromStorageKey)) ?? null;
   };
 
@@ -1749,14 +1747,11 @@ export const createFilesService = ({
     fromStorageKey,
     toStorageKey,
     treeManifestDigest,
-    stepsOverride,
   }: {
     fromStorageKey: string;
     toStorageKey: string;
     treeManifestDigest: string | null;
-    stepsOverride?: StorageMutationStepInput[];
   }): StorageMutationStepInput[] => {
-    if (stepsOverride) return stepsOverride;
     if (fromStorageKey === toStorageKey) return [];
     return [
       {
@@ -1812,7 +1807,6 @@ export const createFilesService = ({
     trashEntry,
     expectedTreeManifestDigest,
     deleteTrashEntryId,
-    stepsOverride,
     idempotencyKey,
     parentId,
     requestHashPayload,
@@ -1830,7 +1824,6 @@ export const createFilesService = ({
     trashEntry?: FolderTrashEntryPlan;
     expectedTreeManifestDigest?: string | null;
     deleteTrashEntryId?: string | null;
-    stepsOverride?: StorageMutationStepInput[];
     idempotencyKey?: string | null;
     parentId?: string | null;
     requestHashPayload?: unknown;
@@ -1842,7 +1835,6 @@ export const createFilesService = ({
       toStorageKey,
       trashEntry,
       expectedTreeManifestDigest,
-      stepsOverride,
     });
     const { operations, bulkOperationsEnd } = buildDurableFolderOperations({
       rootFolder,
@@ -1864,7 +1856,6 @@ export const createFilesService = ({
         fromStorageKey,
         toStorageKey,
         treeManifestDigest,
-        stepsOverride,
       }),
       entities: [
         ...folderUpdates.map(durableFolderEntity),
@@ -2550,40 +2541,6 @@ export const createFilesService = ({
     },
   ];
 
-  const buildLegacyFolderPurgeSteps = async ({
-    files,
-    quarantineKey,
-  }: {
-    files: StoredFile[];
-    quarantineKey: string;
-  }) => {
-    const steps: StorageMutationStepInput[] = [];
-    for (const item of files) {
-      const expectedChecksum =
-        item.contentChecksum ??
-        (await fingerprintFileIfDeterminable(item.storageKey));
-      const targetKey = path.posix.join(quarantineKey, item.id);
-      steps.push(
-        {
-          action: "rename",
-          sourceKey: item.storageKey,
-          targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(item.sizeBytes),
-          expectedChecksum,
-        },
-        {
-          action: "delete_file",
-          targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(item.sizeBytes),
-          expectedChecksum,
-        },
-      );
-    }
-    return steps;
-  };
-
   const buildIsolatedFolderPurgeSteps = ({
     storageRootKey,
     treeManifestDigest,
@@ -2701,15 +2658,15 @@ export const createFilesService = ({
       return { deletedFolderCount: 0, deletedFileCount: 0 };
     }
     if (!currentFolder.trashEntryId) {
-      throw new Error("Legacy folder purge requires recovery cutover.");
+      throw new Error("Folder trash identity requires recovery.");
     }
     const trashEntry = await getDb()
       .selectFrom("TrashEntry")
-      .select(["storageRootKey", "treeManifestDigest", "layoutVersion"])
+      .select(["storageRootKey", "treeManifestDigest"])
       .where("id", "=", currentFolder.trashEntryId)
       .executeTakeFirst();
     if (!trashEntry?.storageRootKey) {
-      throw new Error("Legacy folder purge requires exact-path recovery.");
+      throw new Error("Folder trash identity requires recovery.");
     }
     const descendants = (
       await collectDescendants({
@@ -2739,14 +2696,11 @@ export const createFilesService = ({
       randomUUID(),
       currentFolder.name,
     );
-    const steps =
-      trashEntry.layoutVersion === "legacy"
-        ? await buildLegacyFolderPurgeSteps({ files, quarantineKey })
-        : buildIsolatedFolderPurgeSteps({
-            storageRootKey: trashEntry.storageRootKey,
-            treeManifestDigest: trashEntry.treeManifestDigest,
-            quarantineKey,
-          });
+    const steps = buildIsolatedFolderPurgeSteps({
+      storageRootKey: trashEntry.storageRootKey,
+      treeManifestDigest: trashEntry.treeManifestDigest,
+      quarantineKey,
+    });
     await appendDerivativePurgeSteps(steps, derivatives);
     steps.push(...versions.steps);
     const counts = {
@@ -4309,17 +4263,17 @@ export const createFilesService = ({
         folderMap: currentFolderMap,
         updatedFolders: [nextFolder],
       });
-      const isolatedTrashEntry = folder.trashEntryId
+      const trashEntry = folder.trashEntryId
         ? await getDb()
             .selectFrom("TrashEntry")
-            .select(["storageRootKey", "treeManifestDigest", "layoutVersion"])
+            .select(["storageRootKey", "treeManifestDigest"])
             .where("id", "=", folder.trashEntryId)
             .executeTakeFirst()
         : null;
-      if (!isolatedTrashEntry?.storageRootKey) {
+      if (!trashEntry?.storageRootKey) {
         throw new Error("Folder trash identity requires recovery.");
       }
-      const fromStorageKey = isolatedTrashEntry.storageRootKey;
+      const fromStorageKey = trashEntry.storageRootKey;
       const toStorageKey = buildFolderStorageKey({
         folder: nextFolder,
         folderMap: nextFolderMap,
@@ -4364,40 +4318,6 @@ export const createFilesService = ({
           }),
         },
       }));
-      let legacySteps: StorageMutationStepInput[] | undefined;
-      if (isolatedTrashEntry.layoutVersion === "legacy") {
-        const directorySteps: StorageMutationStepInput[] = memberFolders.map(
-          (member) => ({
-            action: "mkdir",
-            targetKey: buildFolderStorageKey({
-              folder: member.id === folder.id ? nextFolder : member,
-              folderMap: nextFolderMap,
-              filesRoot,
-              trashed: false,
-            }),
-            expectedNodeType: "directory",
-            treeManifestDigest: EMPTY_TREE_MANIFEST_DIGEST,
-          }),
-        );
-        const fileSteps: StorageMutationStepInput[] = [];
-        for (const update of fileUpdates) {
-          const expectedChecksum =
-            update.file.contentChecksum ??
-            (await fingerprintFileIfDeterminable(update.file.storageKey));
-          if (!update.file.contentChecksum && expectedChecksum) {
-            update.data.contentChecksum = expectedChecksum;
-          }
-          fileSteps.push({
-            action: "rename",
-            sourceKey: update.file.storageKey,
-            targetKey: String(update.data.storageKey),
-            expectedNodeType: "file",
-            expectedSizeBytes: BigInt(update.file.sizeBytes),
-            expectedChecksum,
-          });
-        }
-        legacySteps = [...directorySteps, ...fileSteps];
-      }
       const durableFolder = await durablyUpdateFolderTree({
         kind: "folder_restore",
         onPrepared: onStorageMutationPrepared,
@@ -4421,11 +4341,7 @@ export const createFilesService = ({
         deleteTrashEntryId: folder.trashEntryId,
         guardEntities: restoreGuard(restoreLocation, currentFolderMap),
         expectedTreeManifestDigest:
-          isolatedTrashEntry.layoutVersion === "isolated"
-            ? (isolatedTrashEntry.treeManifestDigest ??
-              "missing-captured-tree-manifest")
-            : null,
-        stepsOverride: legacySteps,
+          trashEntry.treeManifestDigest ?? "missing-captured-tree-manifest",
       });
       const result = {
         folder: durableFolder,

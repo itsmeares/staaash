@@ -19,7 +19,6 @@ env:
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
 # Permissions come from the calling job: read in CI, write for a release.
-# A source from before the Windows server skips every step.
 jobs:
   installer:
     name: Build Windows server installer
@@ -37,26 +36,20 @@ jobs:
         if: hashFiles('packages/db/src/migrate.ts') != ''
         run: echo "found=true" >> "$GITHUB_OUTPUT"
       - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         with:
           node-version: 24.22.2
           cache: true
       - name: Install NSIS
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         run: sudo apt-get update && sudo apt-get install -y nsis
       - name: Build the app
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         run: vp run build
       - name: Setup script tests
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         run: node --test scripts/windows/setup.test.mjs
       - name: Build the installer
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         env:
           STAAASH_FAST_INSTALLER: ${{ github.event_name == 'pull_request' }}
         run: node scripts/windows/build.mjs
       - name: Keep the installer
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-server-installer
@@ -75,14 +68,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        id: download
-        continue-on-error: true
         with:
           name: windows-server-installer
           path: installer
       # Install, reinstall over it, uninstall; or update v2.2.2, back up, restore.
       - name: ${{ matrix.part }}
-        if: steps.download.outcome == 'success'
         shell: pwsh
         env:
           LOGS_UPDATE: ${{ needs.installer.outputs.logs_update }}
@@ -215,7 +205,7 @@ jobs:
           Assert-Text $before "before.txt"
           Assert-Text $added "after.txt"
       - name: Save logs
-        if: failure() && steps.download.outcome == 'success'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-server-logs-${{ matrix.part }}
@@ -232,12 +222,10 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         with:
           node-version: 24.22.2
           cache: true
       - name: Start PostgreSQL 18
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -253,16 +241,13 @@ jobs:
           $env:PGPASSWORD = "test-only-password"
           & "$bin\createdb.exe" -h 127.0.0.1 -U test staaash_test
       - name: Build shared packages
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         run: vp run build:deps
       - name: Storage executor tests
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         run: vp run --filter @staaash/db test src/storage-mutation-executor.test.ts
       - name: Backup tests
         if: hashFiles('apps/worker/src/backup/contents.test.ts') != ''
         run: vp run --filter worker test src/backup/contents.test.ts
       - name: Storage PostgreSQL tests
-        if: hashFiles('scripts/windows/staaash-server.nsi') != ''
         env:
           POSTGRES_TEST_DATABASE_URL: postgresql://test:test-only-password@127.0.0.1:5432/staaash_test
         run: >-

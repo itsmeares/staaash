@@ -49,7 +49,6 @@ const storagePaths = {
   filesRoot: "/data/files",
   tmpRoot: "/data/files/tmp",
   heartbeatPath: "/data/heartbeat",
-  pendingDeleteRoot: "/data/pending",
   uploadStagingTtlMs: 1000,
 };
 const context = () => ({

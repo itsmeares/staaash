@@ -280,15 +280,6 @@ describe("release policy", () => {
       "image index runnable platforms are linux/amd64; expected linux/amd64 and linux/arm64",
     ]);
     expect(
-      findReleaseImageIndexErrors(
-        {
-          mediaType: "application/vnd.oci.image.index.v1+json",
-          manifests: [amd64, attestation],
-        },
-        { allowLegacyPlatforms: true },
-      ),
-    ).toEqual([]);
-    expect(
       findReleaseImageIndexErrors({
         mediaType: "application/vnd.oci.image.manifest.v1+json",
       }),

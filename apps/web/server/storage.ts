@@ -7,7 +7,6 @@ const STORAGE_DIRECTORIES = {
   files: "files",
   trash: ".trash",
   tmp: "tmp",
-  pendingDelete: "tmp/pending-delete",
   derivatives: "derivatives",
   derivativesTmp: "tmp/derivatives",
 } as const;

@@ -73,7 +73,6 @@ const storagePaths = () => ({
   filesRoot: storageRoot(),
   tmpRoot: path.join(storageRoot(), "tmp"),
   heartbeatPath: path.join(storageRoot(), "tmp", "worker-heartbeat.json"),
-  pendingDeleteRoot: path.join(storageRoot(), "tmp", "pending-delete"),
   uploadStagingTtlMs: 1,
 });
 
@@ -2267,7 +2266,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
     const createTrashedFolder = async (
       owner: Awaited<ReturnType<typeof setupOwner>>,
-      layoutVersion: "isolated" | "legacy",
     ) => {
       const folder = await db
         .insertInto("Folder")
@@ -2287,8 +2285,8 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           rootKind: "folder",
           rootEntityId: folder.id,
           deletedAt: folder.deletedAt!,
-          layoutVersion,
-          storageRootKey: layoutVersion === "isolated" ? storageRootKey : null,
+          layoutVersion: "isolated",
+          storageRootKey,
         })
         .returningAll()
         .executeTakeFirstOrThrow();
@@ -2315,7 +2313,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
     it("locks only the trashed items Empty trash will purge", async () => {
       const owner = await setupOwner();
-      const trashed = await createTrashedFolder(owner, "isolated");
+      const trashed = await createTrashedFolder(owner);
       const trashedFileKey = `.trash/${owner.user.storageId}/files/old.bin`;
       const trashedFile = await db
         .insertInto("File")
@@ -2351,9 +2349,14 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ).rejects.toMatchObject({ code: "STORAGE_MUTATION_IN_PROGRESS" });
     });
 
-    it("locks the account to empty a folder in the legacy trash layout", async () => {
+    it("locks the account to empty a folder whose trash path is not known", async () => {
       const owner = await setupOwner();
-      const trashed = await createTrashedFolder(owner, "legacy");
+      const trashed = await createTrashedFolder(owner);
+      await db
+        .updateTable("TrashEntry")
+        .set({ storageRootKey: null })
+        .where("rootEntityId", "=", trashed.folder.id)
+        .execute();
       const parent = await prepareClearTrash(owner, [
         { id: trashed.folder.id, kind: "folder" },
       ]);
@@ -2425,36 +2428,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         prepareUpload({ owner, bytes: Buffer.from("blocked") }),
       ).rejects.toMatchObject({ code: "STORAGE_MUTATION_IN_PROGRESS" });
     });
-  });
-
-  it("recovers an existing empty directory with a legacy manifest", async () => {
-    const user = await createUser();
-    const targetKey = `files/${user.storageId}/legacy-empty`;
-    await mkdir(storagePath(targetKey), { recursive: true });
-    const prepared = await prepareStorageMutation({
-      kind: "folder_create",
-      ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [
-        {
-          action: "mkdir",
-          targetKey,
-          expectedNodeType: "directory",
-          treeManifestDigest: createHash("sha256").update("").digest("hex"),
-        },
-      ],
-    });
-
-    await execute(prepared.mutation);
-    await expect(
-      db
-        .selectFrom("StorageMutation")
-        .select("status")
-        .where("id", "=", prepared.mutation.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ status: "succeeded" });
   });
 
   // A folder trash whose tree gained a file after the plan was fingerprinted.

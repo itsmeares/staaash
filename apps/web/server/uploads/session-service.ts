@@ -60,7 +60,7 @@ export type ResumableSession = {
   receivedBytes: number;
   expectedChecksum: string | null;
   protocolVersion: number;
-  chunkSizeBytes: number | null;
+  chunkSizeBytes: number;
   tmpPath: string;
   conflictStrategy: string;
   clientModifiedAt?: Date | null;
@@ -105,8 +105,7 @@ const toSession = (row: {
     ...session,
     totalSizeBytes: Number(session.totalSizeBytes),
     receivedBytes: Number(session.receivedBytes),
-    chunkSizeBytes:
-      session.chunkSizeBytes === null ? null : Number(session.chunkSizeBytes),
+    chunkSizeBytes: Number(session.chunkSizeBytes),
     completedChunks: chunks.map((chunk) => ({
       chunkIndex: chunk.chunkIndex,
       startByte: Number(chunk.startByte),
@@ -296,7 +295,6 @@ export const createResumableSession = async (
     expectedChecksum,
     conflictStrategy,
     clientModifiedAt = null,
-    protocolVersion = CURRENT_UPLOAD_PROTOCOL_VERSION,
     chunkSizeBytes = DEFAULT_RESUMABLE_CHUNK_SIZE,
     shareLinkId = null,
     idempotencyKey = null,
@@ -311,8 +309,7 @@ export const createResumableSession = async (
     expectedChecksum: string | null;
     conflictStrategy: string;
     clientModifiedAt?: Date | null;
-    protocolVersion?: number;
-    chunkSizeBytes?: number | null;
+    chunkSizeBytes?: number;
   },
   now = new Date(),
   allocateStagingFile: (
@@ -331,7 +328,7 @@ export const createResumableSession = async (
     mimeType: resolveUploadMimeType(mimeType, originalName),
     totalSizeBytes,
     expectedChecksum,
-    protocolVersion,
+    protocolVersion: CURRENT_UPLOAD_PROTOCOL_VERSION,
     chunkSizeBytes,
     conflictStrategy,
     clientModifiedAt,
@@ -624,24 +621,6 @@ export const writeAndRecordUploadChunk = async (
     client.off("error", abortOnClientError);
     client.release(state.destroyClient);
   }
-};
-
-export const updateSessionProgress = async (
-  id: string,
-  receivedBytes: number,
-): Promise<void> => {
-  const updated = await getDb()
-    .updateTable("UploadSession")
-    .set({
-      receivedBytes: BigInt(receivedBytes),
-      status: UPLOAD_SESSION_STATUS_RECEIVING,
-    })
-    .where("id", "=", id)
-    .where("status", "in", [...RECEIVABLE_UPLOAD_SESSION_STATUSES])
-    .where("expiresAt", ">", new Date())
-    .executeTakeFirst();
-  if (updated.numUpdatedRows !== 1n)
-    throw new Error("UPLOAD_SESSION_NOT_RECEIVABLE");
 };
 
 // Only reserving a session takes the shared capacity rows. The steps after it

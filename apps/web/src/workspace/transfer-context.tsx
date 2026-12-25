@@ -36,7 +36,7 @@ import {
   dropSession,
   hasSession,
   markSessionsAlive,
-  sessionStorageKeys,
+  sessionStorageKey,
   type StoredUploadSession,
 } from "@/lib/transfers/unfinished-uploads";
 import { calculateLiveUploadedBytes } from "@/lib/transfers/upload-progress";
@@ -112,7 +112,6 @@ type ResumableSessionResponse = {
   id: string;
   receivedBytes: number;
   totalSizeBytes?: number;
-  protocolVersion: number;
   chunkSizeBytes: number | null;
   completedChunks: CompletedUploadChunk[];
 };
@@ -541,29 +540,24 @@ const completeResumableUploadSession = async ({
   signal,
 }: {
   sessionId: string;
-  expectedChecksum?: string;
+  expectedChecksum: string;
   replace?: ReplaceTarget;
   signal: AbortSignal;
 }): Promise<{ id?: string }> => {
-  const body = {
-    ...(expectedChecksum ? { expectedChecksum } : {}),
-    ...(replace
-      ? { ifFileId: replace.fileId, ifRevision: replace.revision }
-      : {}),
-  };
-  const hasBody = Object.keys(body).length > 0;
   const response = await queuedFetch(
     "upload",
     `/api/uploads/sessions/${sessionId}/complete`,
     {
       method: "POST",
-      headers: hasBody
-        ? {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-          }
-        : { Accept: "application/json" },
-      body: hasBody ? JSON.stringify(body) : undefined,
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        expectedChecksum,
+        ifFileId: replace?.fileId,
+        ifRevision: replace?.revision,
+      }),
     },
     {
       retries: 3,
@@ -860,16 +854,12 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     signal: AbortSignal,
   ) => {
     // A session is created for one choice, so Keep both never resumes a Replace.
-    const { current: sessionKey, legacy: legacySessionKey } =
-      sessionStorageKeys(
-        folderId,
-        file,
-        replace ? `:replace:${replace.fileId}:${replace.revision}` : "",
-      );
-    const forgetSession = () => {
-      localStorage.removeItem(sessionKey);
-      localStorage.removeItem(legacySessionKey);
-    };
+    const sessionKey = sessionStorageKey(
+      folderId,
+      file,
+      replace ? `:replace:${replace.fileId}:${replace.revision}` : "",
+    );
+    const forgetSession = () => localStorage.removeItem(sessionKey);
     let sessionId: string | null = null;
     const rememberSession = (session: StoredUploadSession) => {
       localStorage.setItem(
@@ -881,9 +871,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     };
     /** Cancelled for good, so the server can let go of the bytes it has. */
     const stopped = () => {
-      if (!cancelledKeys.current.has(key)) return;
-      dropUnlessShared(sessionKey);
-      localStorage.removeItem(legacySessionKey);
+      if (cancelledKeys.current.has(key)) dropUnlessShared(sessionKey);
     };
     const finish = () => {
       activeSessions.current.delete(sessionKey);
@@ -898,27 +886,14 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       lastModified: file.lastModified,
     };
     let receivedBytes = 0;
-    let protocolVersion = 2;
     let chunkSizeBytes = CHUNK_SIZE;
     let completedChunks: CompletedUploadChunk[] = [];
-    let legacyExpectedChecksum: string | undefined;
 
     try {
-      const storedRaw =
-        localStorage.getItem(sessionKey) ??
-        (replace ? null : localStorage.getItem(legacySessionKey));
       const stored = JSON.parse(
-        storedRaw ?? "null",
+        localStorage.getItem(sessionKey) ?? "null",
       ) as StoredUploadSession | null;
       if (stored?.sessionId) {
-        if (stored.expectedChecksum) {
-          patch(key, { note: CHECKING });
-          const selectedChecksum = await hashFileInBackground(file, signal);
-          if (selectedChecksum !== stored.expectedChecksum) {
-            throw new Error("LEGACY_UPLOAD_FILE_MISMATCH");
-          }
-          legacyExpectedChecksum = stored.expectedChecksum;
-        }
         const res = await queuedFetch(
           "upload",
           `/api/uploads/sessions/${stored.sessionId}`,
@@ -929,15 +904,9 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
           const data = (await res.json()) as ResumableSessionResponse;
           sessionId = stored.sessionId;
           receivedBytes = data.receivedBytes;
-          protocolVersion = data.protocolVersion ?? 1;
           chunkSizeBytes = data.chunkSizeBytes ?? CHUNK_SIZE;
           completedChunks = data.completedChunks ?? [];
-          localStorage.removeItem(legacySessionKey);
-          rememberSession({
-            sessionId,
-            expectedChecksum: stored.expectedChecksum,
-            ...details,
-          });
+          rememberSession({ sessionId, ...details });
           if (receivedBytes > 0) {
             patch(key, {
               sentBytes: receivedBytes,
@@ -969,7 +938,6 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         });
         sessionId = data.id;
         receivedBytes = data.receivedBytes;
-        protocolVersion = data.protocolVersion;
         chunkSizeBytes = data.chunkSizeBytes ?? CHUNK_SIZE;
         completedChunks = data.completedChunks;
         rememberSession({ sessionId, ...details });
@@ -978,47 +946,6 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         finish();
         return;
       }
-    }
-
-    if (protocolVersion < 2) {
-      try {
-        if (!legacyExpectedChecksum) {
-          patch(key, { note: CHECKING });
-          await hashFileInBackground(file, signal);
-        }
-        while (receivedBytes < file.size) {
-          const chunkEnd = Math.min(receivedBytes + CHUNK_SIZE, file.size);
-          const data = await uploadResumableChunk({
-            sessionId,
-            startByte: receivedBytes,
-            endByte: chunkEnd,
-            totalSizeBytes: file.size,
-            body: file.slice(receivedBytes, chunkEnd),
-            signal,
-          });
-          receivedBytes = data.receivedBytes;
-          patch(key, {
-            status: "sending",
-            sentBytes: receivedBytes,
-            note: undefined,
-          });
-        }
-
-        patch(key, { sentBytes: file.size, note: CHECKING });
-        const data = await completeResumableUploadSession({
-          sessionId,
-          replace,
-          signal,
-        });
-        forgetSession();
-        markSent(new Map([[key, data.id]]));
-      } catch (error) {
-        if (isAbortError(error)) stopped();
-        else markFailed([key], error);
-      } finally {
-        finish();
-      }
-      return;
     }
 
     const completedIndexes = new Set(

@@ -323,9 +323,6 @@ const hashRecords = (records: string[]) => {
 const hashTreeManifestRecords = (records: string[]) =>
   `v2:${hashRecords(records)}`;
 
-const hashLegacyTreeManifestRecords = (records: string[]) =>
-  createHash("sha256").update(records.join("\n")).digest("hex");
-
 export const EMPTY_TREE_MANIFEST_DIGEST = hashTreeManifestRecords([]);
 
 export const calculateTreeManifestDigest = async (treeRoot: string) =>
@@ -413,10 +410,10 @@ const treeManifestMatches = async (
     const records = await readTreeManifestRecords(treeRoot);
     return hashRecords(records) === contentHash;
   }
-  const records = await readTreeManifestRecords(treeRoot);
-  return expected.startsWith("v2:")
-    ? hashTreeManifestRecords(records) === expected
-    : hashLegacyTreeManifestRecords(records) === expected;
+  return (
+    hashTreeManifestRecords(await readTreeManifestRecords(treeRoot)) ===
+    expected
+  );
 };
 
 export type CapturedTreeEntry =

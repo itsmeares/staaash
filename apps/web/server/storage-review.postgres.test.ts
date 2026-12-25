@@ -57,7 +57,6 @@ const storagePaths = () => ({
   filesRoot: storageRoot(),
   tmpRoot: path.join(storageRoot(), "tmp"),
   heartbeatPath: path.join(storageRoot(), "tmp", "worker-heartbeat.json"),
-  pendingDeleteRoot: path.join(storageRoot(), "tmp", "pending-delete"),
   uploadStagingTtlMs: 1,
 });
 const storagePath = (key: string) =>

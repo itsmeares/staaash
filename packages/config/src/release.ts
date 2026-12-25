@@ -311,27 +311,7 @@ const hasExactPlatforms = (
   actualPlatforms.length === expectedPlatforms.length &&
   expectedPlatforms.every((platform) => actualPlatforms.includes(platform));
 
-const isLegacyAmd64Platform = (platforms: string[]) =>
-  platforms.length === 1 && platforms[0] === "linux/amd64";
-
-const findRunnablePlatformError = ({
-  runnablePlatforms,
-  allowLegacyPlatforms,
-}: {
-  runnablePlatforms: string[];
-  allowLegacyPlatforms: boolean;
-}) => {
-  const accepted =
-    hasExactPlatforms(runnablePlatforms, RELEASE_IMAGE_PLATFORMS) ||
-    (allowLegacyPlatforms && isLegacyAmd64Platform(runnablePlatforms));
-  if (accepted) return null;
-  return `image index runnable platforms are ${runnablePlatforms.join(", ") || "none"}; expected ${RELEASE_IMAGE_PLATFORMS.join(" and ")}`;
-};
-
-export const findReleaseImageIndexErrors = (
-  index: ImageIndex,
-  { allowLegacyPlatforms = false }: { allowLegacyPlatforms?: boolean } = {},
-): string[] => {
+export const findReleaseImageIndexErrors = (index: ImageIndex): string[] => {
   const errors: string[] = [];
   if (index.mediaType !== OCI_IMAGE_INDEX_MEDIA_TYPE) {
     errors.push(
@@ -344,11 +324,11 @@ export const findReleaseImageIndexErrors = (
     (descriptor) => !isAttestationDescriptor(descriptor),
   );
   const runnablePlatforms = runnable.map(descriptorPlatform);
-  const platformError = findRunnablePlatformError({
-    runnablePlatforms,
-    allowLegacyPlatforms,
-  });
-  if (platformError) errors.push(platformError);
+  if (!hasExactPlatforms(runnablePlatforms, RELEASE_IMAGE_PLATFORMS)) {
+    errors.push(
+      `image index runnable platforms are ${runnablePlatforms.join(", ") || "none"}; expected ${RELEASE_IMAGE_PLATFORMS.join(" and ")}`,
+    );
+  }
   return errors;
 };
 

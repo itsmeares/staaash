@@ -17,7 +17,6 @@ on:
         default: ""
 
 # Permissions come from the calling job: read in CI, write for a release.
-# A source from before the desktop app checks out and skips every step.
 jobs:
   installers:
     name: Desktop installers (${{ matrix.name }})
@@ -49,39 +48,34 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        if: hashFiles('apps/desktop/package.json') != ''
         with:
           node-version: 24.24.0
 
       - name: Enable Corepack
-        if: hashFiles('apps/desktop/package.json') != ''
         run: corepack enable
 
       - name: Install pinned pnpm
-        if: hashFiles('apps/desktop/package.json') != ''
         run: corepack install
 
       - name: Install dependencies
-        if: hashFiles('apps/desktop/package.json') != ''
         shell: bash
         run: pnpm install --frozen-lockfile ${{ matrix.cpu }}
 
       - name: Install Linux packaging tools
-        if: runner.os == 'Linux' && hashFiles('apps/desktop/package.json') != ''
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y rpm binutils appstream desktop-file-utils zsync=0.6.2-5build1
 
       - name: Check AppImage finalization
-        if: runner.os == 'Linux' && hashFiles('apps/desktop/scripts/appimage.test.cjs') != ''
+        if: runner.os == 'Linux'
         run: node --test apps/desktop/scripts/appimage.test.cjs
 
       - name: Build the app
-        if: hashFiles('apps/desktop/package.json') != ''
         run: pnpm --filter desktop build
 
       # Linux runs these with the fast tests. Windows and macOS disks ignore
       # letter case, so the sync rules for names differ there.
       - name: Run sync tests
-        if: runner.os != 'Linux' && inputs.release_tag == '' && hashFiles('apps/desktop/package.json') != ''
+        if: runner.os != 'Linux' && inputs.release_tag == ''
         working-directory: apps/desktop
         # The sync database flushes to disk on every save. On Windows runners
         # the default temp folder sits on the slow system drive, where those
@@ -92,17 +86,16 @@ jobs:
         run: pnpm exec vp test run
 
       - name: Build installers
-        if: hashFiles('apps/desktop/package.json') != ''
         working-directory: apps/desktop
         run: pnpm exec electron-builder ${{ matrix.build }} --publish never
 
       - name: Check Linux catalog metadata
-        if: runner.os == 'Linux' && hashFiles('apps/desktop/resources/org.staaash.desktop.metainfo.xml') != ''
+        if: runner.os == 'Linux'
         working-directory: apps/desktop
         run: appstreamcli validate-tree --no-net release/linux*-unpacked
 
       - name: Check packaged Linux file watching
-        if: runner.os == 'Linux' && hashFiles('apps/desktop/scripts/check-linux.cjs') != ''
+        if: runner.os == 'Linux'
         working-directory: apps/desktop
         shell: bash
         run: |
@@ -110,7 +103,7 @@ jobs:
           ELECTRON_RUN_AS_NODE=1 "${app[0]}" scripts/check-linux.cjs
 
       - name: Keep installers for testing
-        if: inputs.release_tag == '' && hashFiles('apps/desktop/package.json') != ''
+        if: inputs.release_tag == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-${{ runner.os }}-${{ runner.arch }}
@@ -120,7 +113,7 @@ jobs:
           retention-days: 7
 
       - name: Attach installers to the release
-        if: inputs.release_tag != '' && hashFiles('apps/desktop/package.json') != ''
+        if: inputs.release_tag != ''
         shell: bash
         working-directory: apps/desktop/release
         # Only this step gets the token; install and build run package code.

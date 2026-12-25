@@ -47,33 +47,6 @@ const send = async (id: string, text: string, start: number, total: number) => {
   });
 };
 
-it("takes an old client's file piece by piece and keeps count", async () => {
-  const session = await createResumableSession({
-    ownerUserId: owner.id,
-    folderId: owner.rootId,
-    originalName: "old-client.txt",
-    mimeType: "text/plain",
-    totalSizeBytes: 10,
-    expectedChecksum: null,
-    conflictStrategy: "fail",
-    protocolVersion: 1,
-    chunkSizeBytes: null,
-  });
-  expect(await (await send(session.id, "hello", 0, 10)).json()).toEqual({
-    receivedBytes: 5,
-  });
-  expect(await row("UploadSession", session.id)).toMatchObject({
-    status: "receiving",
-    receivedBytes: 5,
-  });
-  // A piece that does not follow the last one changes nothing.
-  expect((await send(session.id, "x", 8, 10)).status).toBe(400);
-  await send(session.id, "world", 5, 10);
-  const stored = (await row("UploadSession", session.id))!;
-  expect(stored).toMatchObject({ receivedBytes: 10 });
-  expect(await readFile(stored.tmpPath as string, "utf8")).toBe("helloworld");
-});
-
 it("tells a finished upload from one that is still going", async () => {
   const file = await createStoredFile(owner, owner.rootId, "done.txt");
   const add = async (status: string, committedFileId: string | null) => {
@@ -117,8 +90,6 @@ it("remembers why the part of a cancelled upload could not be removed", async ()
     totalSizeBytes: 10,
     expectedChecksum: null,
     conflictStrategy: "fail",
-    protocolVersion: 1,
-    chunkSizeBytes: null,
   });
   const tmpPath = path.join(getTmpUploadPath("x"), "../../outside");
   await sql(`UPDATE "UploadSession" SET "tmpPath" = $2 WHERE id = $1`, [
@@ -149,7 +120,6 @@ it("takes the pieces of an upload on a computer that is not in UTC", async () =>
     totalSizeBytes: 5,
     expectedChecksum: null,
     conflictStrategy: "fail",
-    protocolVersion: 2,
     chunkSizeBytes: 1024 * 1024,
   });
   vi.stubEnv("TZ", "Asia/Tokyo");

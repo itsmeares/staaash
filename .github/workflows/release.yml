@@ -33,7 +33,6 @@ jobs:
       pull-requests: read
     outputs:
       tag: ${{ steps.version.outputs.tag }}
-      version: ${{ steps.version.outputs.version }}
       release_sha: ${{ steps.commit.outputs.release_sha }}
       release_branch: ${{ steps.version.outputs.release_branch }}
 
@@ -190,8 +189,6 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.preflight.outputs.tag }}
-      version: ${{ steps.preflight.outputs.version }}
-      prerelease: ${{ steps.preflight.outputs.prerelease }}
       release_sha: ${{ steps.preflight.outputs.release_sha }}
       tag_object: ${{ steps.preflight.outputs.tag_object }}
       tag_type: ${{ steps.preflight.outputs.tag_type }}
@@ -209,8 +206,6 @@ jobs:
       RECOVERY_REF: ${{ github.ref }}
       TOOLING_ROOT: ${{ github.workspace }}/tooling
       RELEASE_SOURCE_ROOT: ${{ github.workspace }}/release-source
-      CI_WAIT_SECONDS: "1800"
-      CI_POLL_SECONDS: "15"
 
     steps:
       - name: Validate dispatch inputs
@@ -305,8 +300,6 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
-      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
-      RELEASE_PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
       RELEASE_SHA: ${{ needs.preflight.outputs.release_sha }}
       TAG_OBJECT_SHA: ${{ needs.preflight.outputs.tag_object }}
       TAG_TYPE: ${{ needs.preflight.outputs.tag_type }}

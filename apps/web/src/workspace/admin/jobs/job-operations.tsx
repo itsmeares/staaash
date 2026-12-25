@@ -220,15 +220,6 @@ const MANUAL_RUN_JOB_KINDS = new Set([
 
 const CLOCK_TICK_MS = 1000;
 const HISTORY_VISIBLE_RUNS = 20;
-function effectiveStatus(
-  job: Pick<JsonBackgroundJob, "status" | "lastError">,
-): JsonBackgroundJob["status"] {
-  if (job.status === "dead" && job.lastError === "Cancelled by admin.") {
-    return "cancelled";
-  }
-  return job.status;
-}
-
 function formatJobKind(kind: string) {
   return (
     JOB_META[kind]?.name ??
@@ -279,7 +270,7 @@ function getJobDisplayStatus(
   if (!isFinishedJob(job) && workerRunningJobIds.has(job.id)) {
     return "running";
   }
-  return effectiveStatus(job);
+  return job.status;
 }
 
 function getJobTone(status: JsonBackgroundJob["status"] | null): JobTone {
@@ -660,7 +651,7 @@ function RunStory({
   timeZone: string;
 }) {
   const { events, failed, ready, retry } = useRunEvents(job.id, job.updatedAt);
-  const action = runAction(effectiveStatus(job));
+  const action = runAction(job.status);
   return (
     <div className="grid gap-3.5 ps-9 pe-4 pt-1 pb-4">
       <RunSteps
@@ -880,7 +871,7 @@ function FailedRuns({
             <RunText
               job={job}
               nowMs={nowMs}
-              status={effectiveStatus(job)}
+              status={job.status}
               timeZone={timeZone}
             />
             <span className="flex gap-1.5">

@@ -47,6 +47,8 @@ import {
 const localAssets = {
   "docker-compose.yml": "compose\n",
   "example.env": "environment\n",
+  "compose.https.yml": "https\n",
+  Caddyfile: "caddy\n",
   "release-manifest.json": "{}\n",
   SHA256SUMS: "checksums\n",
 };
@@ -257,23 +259,6 @@ describe("release trust roots", () => {
     });
   });
 
-  it("keeps reading the direct configuration of legacy single-platform images", () => {
-    const labels = { "org.opencontainers.image.version": "v1.1.1" };
-    const inspected = JSON.parse(
-      imageInspection({ amd64Labels: labels, arm64Labels: {} }),
-    );
-    inspected.image = inspected.image["linux/amd64"];
-    inspected.manifest.manifests = [inspected.manifest.manifests[0]];
-
-    expect(
-      parseImageInspection(
-        "ghcr.io/itsmeares/staaash:latest",
-        JSON.stringify(inspected),
-        { allowLegacyPlatforms: true },
-      ).labels,
-    ).toEqual(labels);
-  });
-
   it("keeps index identity while using distinct immutable platform references", () => {
     const reference = `ghcr.io/itsmeares/staaash:v1.2.0@sha256:${"a".repeat(64)}`;
     const output = imageInspection({ amd64Labels: {}, arm64Labels: {} });
@@ -413,6 +398,11 @@ describe("release trust roots", () => {
         "source compose\n",
       );
       await writeFile(path.join(sourceRoot, "example.env"), "source env\n");
+      await writeFile(
+        path.join(sourceRoot, "compose.https.yml"),
+        "source https\n",
+      );
+      await writeFile(path.join(sourceRoot, "Caddyfile"), "source caddy\n");
 
       await expect(readPackageVersions(sourceRoot)).resolves.toEqual({
         root: "source-0",
@@ -425,11 +415,8 @@ describe("release trust roots", () => {
       await expect(readReleaseTemplates(sourceRoot)).resolves.toEqual({
         compose: "source compose\n",
         environment: "source env\n",
-        optional: {},
-      });
-      await writeFile(path.join(sourceRoot, "Caddyfile"), "source caddy\n");
-      await expect(readReleaseTemplates(sourceRoot)).resolves.toMatchObject({
-        optional: { Caddyfile: "source caddy\n" },
+        https: "source https\n",
+        caddyfile: "source caddy\n",
       });
     } finally {
       await rm(sourceRoot, { recursive: true, force: true });
@@ -467,7 +454,6 @@ describe("release trust roots", () => {
         "example.env": "UPLOAD_LOCATION=./library\nSTAAASH_PORT=2113\n",
         "packages/db/prisma/migrations/2_add/migration.sql": "",
         "packages/db/prisma/migrations/3_add/migration.sql": "",
-        Caddyfile: "{$STAAASH_PUBLIC_URL}\n",
       });
 
       const history = readReleaseHistory({
@@ -486,7 +472,6 @@ describe("release trust roots", () => {
           composeChanged: true,
           newSettings: ["STAAASH_PORT"],
           settingsHaveDefaults: true,
-          newFiles: ["Caddyfile"],
         },
         candidates: ["v1.1.0-rc.1"],
       });
@@ -1211,6 +1196,11 @@ describe("release asset upload orchestration", () => {
             name: "docker-compose.yml",
             digest: digest(localAssets["docker-compose.yml"]),
           },
+          {
+            name: "compose.https.yml",
+            digest: digest(localAssets["compose.https.yml"]),
+          },
+          { name: "Caddyfile", digest: digest(localAssets.Caddyfile) },
           {
             name: "release-manifest.json",
             digest: digest(localAssets["release-manifest.json"]),

@@ -56,11 +56,11 @@ const TOOLING_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const REQUIRED_ASSET_NAMES = [
   "docker-compose.yml",
   "example.env",
+  "compose.https.yml",
+  "Caddyfile",
   "release-manifest.json",
   "SHA256SUMS",
 ];
-// Old release branches do not have these, so they ship only when present.
-const OPTIONAL_TEMPLATE_NAMES = ["compose.https.yml", "Caddyfile"];
 const GITHUB_API_VERSION = "2022-11-28";
 const MISSING_IMAGE_PATTERN =
   /manifest unknown|not found|no such manifest|does not exist/iu;
@@ -515,16 +515,11 @@ const evaluateExactCiState = ({
   return null;
 };
 
+const CI_WAIT_MS = 30 * 60_000;
+const CI_POLL_MS = 15_000;
+
 const waitForExactCi = async ({ repository, releaseSha, releaseBranch }) => {
-  const timeoutSeconds = Number.parseInt(
-    optionalEnv("CI_WAIT_SECONDS") || "1800",
-    10,
-  );
-  const pollSeconds = Number.parseInt(
-    optionalEnv("CI_POLL_SECONDS") || "15",
-    10,
-  );
-  const deadline = Date.now() + timeoutSeconds * 1000;
+  const deadline = Date.now() + CI_WAIT_MS;
 
   while (true) {
     const state = selectExactCiState({
@@ -539,7 +534,7 @@ const waitForExactCi = async ({ repository, releaseSha, releaseBranch }) => {
       deadline,
     });
     if (completedRun) return completedRun;
-    await sleep(pollSeconds * 1000);
+    await sleep(CI_POLL_MS);
   }
 };
 
@@ -695,10 +690,6 @@ const showAt = (cwd, ref, file) => {
   return result.status === 0 ? result.stdout : "";
 };
 
-const existsAt = (cwd, ref, file) =>
-  run("git", ["cat-file", "-e", `${ref}:${file}`], { cwd, allowFailure: true })
-    .status === 0;
-
 // Squash merges end with their PR number, so git lists every change. GitHub
 // adds who wrote it and whether it carries the security label.
 const readReleaseChanges = ({ cwd, repository, from, to }) => {
@@ -738,7 +729,6 @@ const readUpgradeFacts = ({ cwd, from, to, prerelease }) => {
       composeChanged: false,
       newSettings: [],
       settingsHaveDefaults: true,
-      newFiles: [],
     };
   const compose = showAt(cwd, to, "docker-compose.yml");
   return {
@@ -761,9 +751,6 @@ const readUpgradeFacts = ({ cwd, from, to, prerelease }) => {
       nextEnv: showAt(cwd, to, "example.env"),
       compose,
     }),
-    newFiles: OPTIONAL_TEMPLATE_NAMES.filter(
-      (file) => existsAt(cwd, to, file) && !existsAt(cwd, from, file),
-    ),
   };
 };
 
@@ -804,10 +791,6 @@ const createDraft = ({ context, provenance }) => {
       release: context.release,
       to: context.release.tag,
     }),
-    hasDesktop: existsSync(path.join(sourceRoot, "apps/desktop/package.json")),
-    hasWindowsServer: existsSync(
-      path.join(sourceRoot, "scripts", "windows", "staaash-server.nsi"),
-    ),
   });
   return ghApi(`repos/${context.repository}/releases`, {
     method: "POST",
@@ -922,17 +905,11 @@ const getRuntimeImageReference = (reference, manifest, platform) => {
   return `${reference.split("@")[0].replace(/:[^/]+$/u, "")}@${platformManifest.digest}`;
 };
 
-const parseImageInspection = (
-  reference,
-  output,
-  { allowLegacyPlatforms = false, platform } = {},
-) => {
+const parseImageInspection = (reference, output, { platform } = {}) => {
   const inspected = JSON.parse(output);
   const manifest = getInspectionManifest(inspected);
   const config = getInspectionConfig(inspected, platform);
-  const indexErrors = findReleaseImageIndexErrors(manifest, {
-    allowLegacyPlatforms,
-  });
+  const indexErrors = findReleaseImageIndexErrors(manifest);
   if (indexErrors.length > 0) {
     throw new Error(
       `${reference} has invalid image index:\n${indexErrors.join("\n")}`,
@@ -946,17 +923,11 @@ const parseImageInspection = (
   };
 };
 
-const inspectImage = (
-  reference,
-  { allowMissing = false, allowLegacyPlatforms = false, platform } = {},
-) => {
+const inspectImage = (reference, { allowMissing = false, platform } = {}) => {
   const output = runImageInspection(reference, allowMissing);
   return output === null
     ? null
-    : parseImageInspection(reference, output, {
-        allowLegacyPlatforms,
-        platform,
-      });
+    : parseImageInspection(reference, output, { platform });
 };
 
 const inspectRuntimeVersions = (reference, platform) => {
@@ -1056,14 +1027,8 @@ const assetDirectory = () => requiredAbsolutePath("ASSET_DIR");
 
 const generatedAssets = async () => {
   const directory = assetDirectory();
-  const names = [
-    ...REQUIRED_ASSET_NAMES,
-    ...OPTIONAL_TEMPLATE_NAMES.filter((name) =>
-      existsSync(path.join(directory, name)),
-    ),
-  ];
   const entries = await Promise.all(
-    names.map(async (name) => [
+    REQUIRED_ASSET_NAMES.map(async (name) => [
       name,
       await readFile(path.join(directory, name), "utf8"),
     ]),
@@ -1171,22 +1136,20 @@ const validateRenderedAssets = ({
     mode: "immutable override",
   });
 
-  if (existsSync(path.join(directory, "compose.https.yml"))) {
-    requireResolvedReleaseImages({
-      images: resolveComposeImages({
-        directory,
-        environment: {
-          ...baseEnvironment,
-          STAAASH_PUBLIC_URL: "https://drive.example.com",
-        },
-        files: ["docker-compose.yml", "compose.https.yml"],
-      }),
-      imageRepository,
-      expectedCount,
-      expectedReference: `${imageRepository}:${releaseTag}`,
-      mode: "HTTPS",
-    });
-  }
+  requireResolvedReleaseImages({
+    images: resolveComposeImages({
+      directory,
+      environment: {
+        ...baseEnvironment,
+        STAAASH_PUBLIC_URL: "https://drive.example.com",
+      },
+      files: ["docker-compose.yml", "compose.https.yml"],
+    }),
+    imageRepository,
+    expectedCount,
+    expectedReference: `${imageRepository}:${releaseTag}`,
+    mode: "HTTPS",
+  });
 };
 
 const fetchAssetBytes = async (asset) => {
@@ -1523,7 +1486,6 @@ const commandPrepareVersion = async () => {
     releaseFiles.push("CHANGELOG.md");
   await writeOutputs([
     ["tag", release.tag],
-    ["version", release.version],
     ["changed", releaseFiles.length > 0],
     ["release_branch", releaseBranch],
     ["release_files", releaseFiles.join(" ")],
@@ -1559,8 +1521,6 @@ const commandPreflight = async () => {
 
   await writeOutputs([
     ["tag", release.tag],
-    ["version", release.version],
-    ["prerelease", release.prerelease],
     ["release_sha", identity.releaseSha],
     ["tag_object", identity.tagObject],
     ["tag_type", identity.tagType],
@@ -1646,16 +1606,8 @@ const commandVerifyImage = async () => {
 const readReleaseTemplates = async (sourceRoot = releaseSourceRoot()) => ({
   compose: await readFile(path.join(sourceRoot, "docker-compose.yml"), "utf8"),
   environment: await readFile(path.join(sourceRoot, "example.env"), "utf8"),
-  optional: Object.fromEntries(
-    await Promise.all(
-      OPTIONAL_TEMPLATE_NAMES.filter((name) =>
-        existsSync(path.join(sourceRoot, name)),
-      ).map(async (name) => [
-        name,
-        await readFile(path.join(sourceRoot, name), "utf8"),
-      ]),
-    ),
-  ),
+  https: await readFile(path.join(sourceRoot, "compose.https.yml"), "utf8"),
+  caddyfile: await readFile(path.join(sourceRoot, "Caddyfile"), "utf8"),
 });
 
 const commandGenerateAssets = async () => {
@@ -1690,7 +1642,8 @@ const commandGenerateAssets = async () => {
     "docker-compose.yml": compose,
     "example.env": environment,
     "release-manifest.json": manifest,
-    ...templates.optional,
+    "compose.https.yml": templates.https,
+    Caddyfile: templates.caddyfile,
   });
   const sums = serializeSha256Sums(checksums);
 
@@ -1699,9 +1652,8 @@ const commandGenerateAssets = async () => {
     writeFile(path.join(directory, "example.env"), environment),
     writeFile(path.join(directory, "release-manifest.json"), manifest),
     writeFile(path.join(directory, "SHA256SUMS"), sums),
-    ...Object.entries(templates.optional).map(([name, content]) =>
-      writeFile(path.join(directory, name), content),
-    ),
+    writeFile(path.join(directory, "compose.https.yml"), templates.https),
+    writeFile(path.join(directory, "Caddyfile"), templates.caddyfile),
   ]);
   validateRenderedAssets({
     directory,
@@ -1989,10 +1941,7 @@ const promoteStableLatest = async ({ context, imageDigest, releaseId }) => {
 
   const latestReference = `${context.imageRepository}:latest`;
   const previousLatest = toLatestImage(
-    inspectImage(latestReference, {
-      allowMissing: true,
-      allowLegacyPlatforms: true,
-    }),
+    inspectImage(latestReference, { allowMissing: true }),
   );
   const plan = planLatestPromotion({
     candidateVersion: context.release.version,

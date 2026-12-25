@@ -89,10 +89,7 @@ function Clock({ zone }: { zone: string }) {
     return () => clearInterval(timer);
   }, []);
   return (
-    <span
-      className={cn(styles.clock, styles.readable)}
-      suppressHydrationWarning
-    >
+    <span className={cn(styles.clock, styles.readable)}>
       {formatClock(now, zone)}
     </span>
   );
