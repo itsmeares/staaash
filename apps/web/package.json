@@ -7,7 +7,7 @@
     "predev": "vp run -w build:deps",
     "dev": "node scripts/dev.mjs",
     "e2e:prepare": "node scripts/e2e-bootstrap.mjs",
-    "build": "vp build && vp pack",
+    "build": "vp build && node scripts/compress-assets.mjs && vp pack",
     "start": "NODE_ENV=production node dist/server/main.mjs",
     "test:postgres": "vp test run --config vitest.postgres.config.ts",
     "e2e": "playwright test",

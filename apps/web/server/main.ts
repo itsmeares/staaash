@@ -45,6 +45,7 @@ const withClient = async () => {
     "/assets/*",
     serveStatic({
       root: clientDir,
+      precompressed: true,
       onFound: (_path, c) => {
         // File names carry a content hash, so they never change.
         c.header("cache-control", "public, max-age=31536000, immutable");
