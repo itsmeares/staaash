@@ -273,6 +273,47 @@ it("keeps search matching and rank order across page boundaries", async () => {
   }
 });
 
+it("matches words and separators along a folder path", async () => {
+  const { user, folder } = await fixture();
+  const addFolder = (name: string, parentId: string) =>
+    db
+      .insertInto("Folder")
+      .values({ ownerUserId: user.id, name, parentId })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  // A lone accent becomes a space, which only the ends of the whole path lose.
+  const trip = await addFolder("Trip´", folder.id);
+  const notes = await addFolder("´Ümit_Özet", trip.id);
+  await db
+    .insertInto("File")
+    .values({
+      ownerUserId: user.id,
+      folderId: notes.id,
+      originalName: "plan.txt",
+      storageKey: randomUUID(),
+      mimeType: "text/plain",
+      sizeBytes: 1,
+    })
+    .execute();
+  const search = async (query: string) =>
+    Object.fromEntries(
+      (await getSearchPage(user.id, query)).items.map((item) => [
+        item.name,
+        item.matchKind,
+      ]),
+    );
+  const both = (kind: string) => ({ "plan.txt": kind, "´Ümit_Özet": kind });
+  expect(await search("özet")).toEqual(both("exact"));
+  expect(await search("ümi")).toEqual(both("prefix"));
+  expect(await search("mit_o")).toEqual(both("substring"));
+  expect(await search("´ümit_özet")).toEqual({
+    "plan.txt": "substring",
+    "´Ümit_Özet": "exact",
+  });
+  expect(await search("trip´ / ´ümit")).toEqual({ "´Ümit_Özet": "substring" });
+  expect(await search("trip / ümit")).toEqual({});
+});
+
 it("counts a complete upload burst without sending every member, and resolves all its actions", async () => {
   const { user, files } = await fixture();
   await db

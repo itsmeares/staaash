@@ -9,6 +9,8 @@ import { hydrateRetrievalPage } from "./page";
 const RANKED_TEXT_MATCHES = 1000;
 /** Snippets come from the start of the text; ts_headline reads every byte it gets. */
 const SNIPPET_SOURCE_CHARS = 100_000;
+/** What staaash_list_search_text trims, except the spaces it turns into " ". */
+const TRIMMED_SPACES = " \t\n\v\f\r\u1680\u2028\u2029\ufeff";
 
 export async function getSearchPage(
   userId: string,
@@ -42,6 +44,9 @@ export async function getSearchPage(
   const pattern = query
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     .replace(/[σς]/g, "[σς]");
+  // Words are runs of a-z and 0-9, so a query with anything else starts none.
+  const wordStart = /^[a-z0-9]+$/.test(query) ? `(^|[^a-z0-9])${query}` : null;
+  const wholeWord = wordStart && `${wordStart}([^a-z0-9]|$)`;
   const { rows } = await sql<{
     id: string;
     kind: "folder" | "file";
@@ -89,26 +94,28 @@ export async function getSearchPage(
     )`
         : sql``
     }, candidates AS (
-      SELECT f.id, 'folder'::text AS kind, f.name, COALESCE(p.path, 'Files / ' || f.name) AS path, f."modifiedAt" AS updated, f."parentId" AS parent, NULL::real AS score
-      FROM "Folder" f LEFT JOIN paths p ON p.id = f.id
+      SELECT f.id, 'folder'::text AS kind, staaash_list_search_text('/ ' || f.name) AS tail, f."modifiedAt" AS updated, f."parentId" AS parent, NULL::real AS score
+      FROM "Folder" f
       WHERE ${kind !== "file"} AND f."ownerUserId" = ${userId} AND NOT f."isFilesRoot" AND f."deletedAt" IS NULL
         AND NOT f."isLockedRoot" AND f.locked = ${locked}
       UNION ALL
-      SELECT f.id, 'file', f."originalName", COALESCE(p.path, 'Files') || ' / ' || f."originalName", f."modifiedAt", f."folderId", t.score
+      SELECT f.id, 'file', staaash_list_search_text('/ ' || f."originalName"), f."modifiedAt", f."folderId", t.score
       FROM (SELECT id FROM file_ids UNION SELECT id FROM text_ids) selected JOIN "File" f ON f.id = selected.id
-      LEFT JOIN text_ids t ON t.id = f.id LEFT JOIN paths p ON p.id = f."folderId"
+      LEFT JOIN text_ids t ON t.id = f.id
       LEFT JOIN "Folder" parent ON parent.id = f."folderId"
       WHERE ${kind !== "folder"} AND f."ownerUserId" = ${userId} AND f."deletedAt" IS NULL AND f."storageStatus" = 'available'
         AND COALESCE(parent.locked, FALSE) = ${locked}
+    ), parent_paths AS MATERIALIZED (
+      SELECT id, staaash_list_search_text(path || ' /') AS path FROM paths WHERE id IN (SELECT parent FROM candidates)
     ), normalized AS MATERIALIZED (
-      SELECT *, staaash_list_search_text(name) AS n, staaash_list_search_text(path) AS p FROM candidates
+      SELECT c.*, ltrim(substr(c.tail, 3), ${TRIMMED_SPACES}) AS n, COALESCE(parent.path, 'files /') || substr(c.tail, 2) AS p
+      FROM candidates c LEFT JOIN parent_paths parent ON parent.id = c.parent
     ), ranked AS (
       SELECT *, CASE
         WHEN NOT ${nameHit} THEN 3
-        WHEN n = ${query} OR ${query} = ANY(regexp_split_to_array(n || ' ' || p, '[^a-z0-9]+')) THEN 0
-        WHEN starts_with(n, ${query}) OR starts_with(p, ${query}) OR EXISTS (
-          SELECT 1 FROM unnest(regexp_split_to_array(n || ' ' || p, '[^a-z0-9]+')) token WHERE starts_with(token, ${query})
-        ) THEN 1 ELSE 2 END AS rank
+        WHEN n = ${query} OR p ~ ${wholeWord} THEN 0
+        WHEN starts_with(n, ${query}) OR starts_with(p, ${query}) OR p ~ ${wordStart} THEN 1
+        ELSE 2 END AS rank
       FROM normalized WHERE (${nameHit} OR score IS NOT NULL)
       ${kind ? sql`AND kind = ${kind}` : sql``}
       ${withinFolderId ? sql`AND parent IN (SELECT id FROM within)` : sql``}
