@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
 import { getDb, sql, toJson } from "@staaash/db/client";
 import { getListWindow } from "./list-window";
-import { getRetrievalPage } from "./retrieval/page";
+import { getHomeRecents, getRetrievalPage } from "./retrieval/page";
 import { getSearchPage } from "./retrieval/search-page";
 import {
   getActivityPage,
@@ -183,6 +183,105 @@ it("hydrates only the requested favorite and activity window, including trash in
     id: newest.id,
     href: `/api/files/files/${newest.id}/download`,
   });
+});
+
+it("fills Home's file list even when newer folders fill the mixed list", async () => {
+  const { user, root, files } = await fixture();
+  const at = (minute: number) => new Date(2026, 5, 1, 0, minute);
+  const locked = await db
+    .insertInto("Folder")
+    .values({
+      ownerUserId: user.id,
+      name: "Locked",
+      parentId: root.id,
+      isLockedRoot: true,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const [secret, trashed, ...live] = files;
+  await db
+    .updateTable("File")
+    .set({ folderId: locked.id })
+    .where("id", "=", secret!.id)
+    .execute();
+  await db
+    .updateTable("File")
+    .set({ deletedAt: new Date() })
+    .where("id", "=", trashed!.id)
+    .execute();
+  const visitFiles = (rows: typeof files, date: Date) =>
+    db
+      .insertInto("RecentFile")
+      .values(
+        rows.map((file) => ({
+          userId: user.id,
+          fileId: file.id,
+          lastInteractedAt: date,
+          lastAction: "opened" as const,
+        })),
+      )
+      .onConflict((conflict) =>
+        conflict
+          .columns(["userId", "fileId"])
+          .doUpdateSet({ lastInteractedAt: date }),
+      )
+      .execute();
+  const expectSameLists = async () => {
+    const [home, recent, onlyFiles] = await Promise.all([
+      getHomeRecents(user.id),
+      getRetrievalPage(user.id, "recent", { limit: 8, liveOnly: true }),
+      getRetrievalPage(user.id, "recent", {
+        limit: 6,
+        liveOnly: true,
+        filesOnly: true,
+      }),
+    ]);
+    expect(home).toEqual({ recent: recent.items, files: onlyFiles.items });
+    return home;
+  };
+
+  expect(await expectSameLists()).toEqual({ recent: [], files: [] });
+
+  // One shared date, so only the name order decides which files make the list.
+  await visitFiles([secret!, trashed!], at(60));
+  await visitFiles(live.slice(0, 2), at(1));
+  expect((await expectSameLists()).files).toHaveLength(2);
+  await visitFiles(live, at(1));
+  expect((await expectSameLists()).recent).toHaveLength(8);
+
+  const folders = await db
+    .insertInto("Folder")
+    .values(
+      Array.from({ length: 10 }, (_, n) => ({
+        ownerUserId: user.id,
+        name: `Folder ${10 - n}`,
+        parentId: root.id,
+      })),
+    )
+    .returningAll()
+    .execute();
+  await db
+    .insertInto("RecentFolder")
+    .values(
+      folders.map((folder, n) => ({
+        userId: user.id,
+        folderId: folder.id,
+        lastInteractedAt: at(n < 3 ? 30 : 20),
+        lastAction: "opened" as const,
+      })),
+    )
+    .execute();
+  const home = await expectSameLists();
+  expect(home.recent.map((item) => item.kind)).toEqual(
+    Array.from({ length: 8 }, () => "folder"),
+  );
+  expect(home.files).toHaveLength(6);
+
+  // A file between the folders belongs to both lists.
+  await visitFiles(live.slice(100, 101), at(25));
+  const mixed = await expectSameLists();
+  expect(mixed.recent[3]?.id).toBe(live[100]!.id);
+  expect(mixed.files[0]?.id).toBe(live[100]!.id);
 });
 
 it("leads to the folder of a file whose content is missing", async () => {

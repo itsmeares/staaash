@@ -1,4 +1,4 @@
-import { getDb } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import { filesRepository } from "@/server/files/repository";
 import {
   buildFilePathLabel,
@@ -8,6 +8,7 @@ import {
   folderHref,
 } from "@/server/files/path-labels";
 import {
+  buildListSource,
   getListWindow,
   type ListQuery,
   type ListScope,
@@ -29,6 +30,36 @@ export async function getRetrievalPage(
     scope === "added",
     scope === "favorites",
   );
+}
+
+/** Home's two lists, the newest 8 items and the newest 6 files, in one read. */
+export async function getHomeRecents(userId: string) {
+  const { source, order } = buildListSource(userId, "recent", {
+    liveOnly: true,
+  });
+  const { rows } = await sql<{ id: string; kind: "file" | "folder" }>`
+    ${source}, live AS MATERIALIZED (
+      SELECT id, kind, name, path, recent_at FROM matches
+    ), ranked AS (
+      SELECT id, kind, row_number() OVER (ORDER BY ${order}) AS place,
+        row_number() OVER (PARTITION BY kind ORDER BY ${order}) AS place_in_kind
+      FROM live
+      -- Sorting by name is slow, so only the dates that can still make a list get it.
+      WHERE recent_at >= COALESCE((SELECT recent_at FROM live
+          ORDER BY recent_at DESC OFFSET 7 LIMIT 1), '-infinity'::timestamptz)
+        OR (kind = 'file' AND recent_at >= COALESCE((SELECT recent_at FROM live
+          WHERE kind = 'file' ORDER BY recent_at DESC OFFSET 5 LIMIT 1), '-infinity'::timestamptz))
+    ) SELECT id, kind FROM ranked
+      WHERE place <= 8 OR (kind = 'file' AND place_in_kind <= 6)
+      ORDER BY place`.execute(getDb());
+  const { items } = await hydrateRetrievalPage(userId, {
+    items: rows,
+    total: rows.length,
+  });
+  return {
+    recent: items.slice(0, 8),
+    files: items.filter((item) => item.kind === "file").slice(0, 6),
+  };
 }
 
 export async function hydrateRetrievalPage(
