@@ -174,7 +174,8 @@ test(
     const { HostPort } = web.NetworkSettings.Ports["2113/tcp"][0];
     const origin = `http://127.0.0.1:${HostPort}`;
     const page = await (await fetch(origin)).text();
-    const script = page.match(/\/assets\/[^"]+\.js/)[0];
+    // The page's first script is under 1 KB, too small to get a gzip copy.
+    const script = page.match(/\/assets\/libs-[^"]+\.js/)[0];
     const load = async (encoding) => {
       const response = await fetch(`${origin}${script}`, {
         headers: { "accept-encoding": encoding },
