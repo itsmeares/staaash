@@ -14,10 +14,14 @@ vi.mock("@staaash/db/files-folder", () => ({
 }));
 vi.mock("@staaash/db/reconciliation", () => ({
   verifyCommittedStorageUsage: vi.fn(async () => {}),
+  rebuildFolderSizeTotals: vi.fn(async () => {}),
   completeRestoreReconciliationRun: vi.fn(async (value) => value),
   ensureRestoreReconciliationRun: vi.fn(async (value) => value),
   markRestoreReconciliationRunQueued: vi.fn(async (value) => value),
   markRestoreReconciliationRunRunning: vi.fn(async (value) => value),
+}));
+vi.mock("./storage-mutation-recovery.js", () => ({
+  recoverStorageMutations: vi.fn(async () => {}),
 }));
 
 const {
@@ -45,7 +49,6 @@ const drive = (
     (...args: never[]) => unknown
   >,
 ) => ({
-  recoverFirst: false,
   client: createDb(
     fakePool({
       ...tables,
@@ -84,7 +87,6 @@ describe("restore reconciliation worker handler", () => {
           filesRoot,
           tmpRoot: path.join(filesRoot, "tmp"),
           heartbeatPath: path.join(filesRoot, "heartbeat"),
-          pendingDeleteRoot: path.join(filesRoot, "pending-delete"),
           uploadStagingTtlMs: 1,
         },
         { client: createDb(fakePool({})) },
@@ -353,7 +355,6 @@ describe("restore reconciliation worker handler", () => {
         filesRoot,
         tmpRoot: path.join(filesRoot, "tmp"),
         heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
-        pendingDeleteRoot: path.join(filesRoot, "tmp", "pending-delete"),
         uploadStagingTtlMs: 1,
       },
       drive(
@@ -429,7 +430,6 @@ describe("restore reconciliation worker handler", () => {
         filesRoot,
         tmpRoot: path.join(filesRoot, "tmp"),
         heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
-        pendingDeleteRoot: path.join(filesRoot, "tmp", "pending-delete"),
         uploadStagingTtlMs: 1,
       },
       drive(
@@ -500,7 +500,6 @@ describe("restore reconciliation worker handler", () => {
         filesRoot,
         tmpRoot: path.join(filesRoot, "tmp"),
         heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
-        pendingDeleteRoot: path.join(filesRoot, "tmp", "pending-delete"),
         uploadStagingTtlMs: 1,
       },
       drive(
@@ -536,7 +535,6 @@ describe("restore reconciliation worker handler", () => {
       filesRoot,
       tmpRoot: path.join(filesRoot, "tmp"),
       heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
-      pendingDeleteRoot: path.join(filesRoot, "tmp", "pending-delete"),
       uploadStagingTtlMs: 1,
     });
     const before = {
@@ -747,7 +745,6 @@ describe("restore reconciliation worker handler", () => {
         filesRoot,
         tmpRoot: path.join(filesRoot, "tmp"),
         heartbeatPath,
-        pendingDeleteRoot: path.join(filesRoot, "tmp", "pending-delete"),
         uploadStagingTtlMs: 1,
       },
       drive(async () => [], {

@@ -796,7 +796,6 @@ const recover = async (owner: Drive) => {
       filesRoot,
       tmpRoot,
       heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-      pendingDeleteRoot: path.join(tmpRoot, "pending-delete"),
       uploadStagingTtlMs: 1,
     },
   });

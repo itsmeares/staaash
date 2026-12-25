@@ -14,7 +14,6 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -143,8 +142,6 @@ const keyUsedInside = (event: KeyboardEvent) =>
 const beside = (contentUrl: string, name: string) =>
   contentUrl.replace(/\/content(?:[?#].*)?$/, `/${name}`);
 
-const noSubscription = () => () => {};
-
 /**
  * Full-screen viewer for one file in a set: arrows and the filmstrip move
  * through the set, Esc closes. When `origin` is the clicked thumbnail, an
@@ -255,12 +252,6 @@ export function MediaViewer({
   const attempt = needsPreview && status === "ready" ? "ready" : "first";
   const loadFailed = failed === `${fileId}:${attempt}`;
   const fail = () => setFailed(`${fileId}:${attempt}`);
-  // The viewer lives in <body>, which a page link renders without at first.
-  const inBrowser = useSyncExternalStore(
-    noSubscription,
-    () => true,
-    () => false,
-  );
 
   // The page behind keeps its rows until the viewer closes; see holdLiveRefresh.
   useEffect(() => holdLiveRefresh(), []);
@@ -463,7 +454,6 @@ export function MediaViewer({
       </div>
     );
 
-  if (!inBrowser) return null;
   const office =
     officeCopy ??
     (!reason && (file.viewerKind === "office" || editingPdf === file.id)

@@ -103,6 +103,19 @@ const loadExpiredFolderRoots = async (db: Db, cutoff: Date) => {
       "trashEntryId",
     ])
     .where("deletedAt", "<=", cutoff)
+    // Trash from before 1.0 has no folder of its own and cannot be purged. It
+    // stays, so it cannot stop the rest of the trash from being cleaned up.
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("TrashEntry")
+            .select("TrashEntry.id")
+            .whereRef("TrashEntry.id", "=", "Folder.trashEntryId")
+            .where("TrashEntry.layoutVersion", "=", "legacy"),
+        ),
+      ),
+    )
     .execute();
   const parentIds = [
     ...new Set(expiredFolders.flatMap((folder) => folder.parentId ?? [])),

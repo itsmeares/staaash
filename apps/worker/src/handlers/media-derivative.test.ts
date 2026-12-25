@@ -256,7 +256,6 @@ describe("media derivative handler", () => {
         filesRoot,
         tmpRoot,
         heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-        pendingDeleteRoot: path.join(tmpRoot, "pending-delete"),
         uploadStagingTtlMs: 1,
       }),
     ).resolves.toBeUndefined();
@@ -314,7 +313,6 @@ describe("media derivative handler", () => {
         filesRoot: "/unused",
         tmpRoot: "/unused/tmp",
         heartbeatPath: "/unused/tmp/worker-heartbeat.json",
-        pendingDeleteRoot: "/unused/tmp/pending-delete",
         uploadStagingTtlMs: 1,
       }),
     ).resolves.toBeUndefined();
@@ -395,7 +393,6 @@ describe("media derivative handler", () => {
       filesRoot,
       tmpRoot,
       heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-      pendingDeleteRoot: path.join(tmpRoot, "pending-delete"),
       uploadStagingTtlMs: 1,
     };
     return { job, storagePaths, sourcePath, tmpRoot };
@@ -675,7 +672,6 @@ describe("media derivative handler", () => {
         filesRoot: "/unused",
         tmpRoot: "/unused/tmp",
         heartbeatPath: "/unused/tmp/worker-heartbeat.json",
-        pendingDeleteRoot: "/unused/tmp/pending-delete",
         uploadStagingTtlMs: 1,
       }),
     ).resolves.toBeUndefined();
@@ -726,7 +722,6 @@ describe("media derivative handler", () => {
         filesRoot: "/unused",
         tmpRoot: "/unused/tmp",
         heartbeatPath: "/unused/tmp/worker-heartbeat.json",
-        pendingDeleteRoot: "/unused/tmp/pending-delete",
         uploadStagingTtlMs: 1,
       });
 
@@ -1020,7 +1015,6 @@ describe("media derivative handler", () => {
       filesRoot,
       tmpRoot,
       heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-      pendingDeleteRoot: path.join(tmpRoot, "pending-delete"),
       uploadStagingTtlMs: 1,
     };
     await expect(

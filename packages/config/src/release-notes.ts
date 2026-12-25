@@ -18,7 +18,6 @@ export type UpgradeFacts = {
   newSettings: string[];
   /** Every new setting that is switched on has a `${NAME:-default}` in the compose file. */
   settingsHaveDefaults: boolean;
-  newFiles: string[];
 };
 
 const SECTIONS: [Kind, string][] = [
@@ -97,8 +96,6 @@ const upgradeNotes = (facts: UpgradeFacts, security: boolean) => {
           : "Check them before you upgrade."
       }`,
     );
-  if (facts.newFiles.length > 0)
-    notes.push(`New release files: ${listOf(facts.newFiles)}.`);
   if (security) notes.push("This release fixes a security issue. Update soon.");
   return notes;
 };
@@ -169,39 +166,28 @@ export const releaseCandidateTags = (tags: string[], tag: string) =>
 const downloads = ({
   repository,
   tag,
-  hasDesktop,
-  hasWindowsServer,
 }: {
   repository: string;
   tag: string;
-  hasDesktop: boolean;
-  hasWindowsServer: boolean;
 }) => {
   const version = tag.slice(1);
   const base = `https://github.com/${repository}/releases/download/${tag}`;
   const desktop = (suffix: string) =>
     `${base}/Staaash-Desktop-${version}-${suffix}`;
-  const lines = [
+  return [
     "## 📥 Downloads",
     "",
     "| Server | |",
     "| --- | --- |",
     `| 🐳 Docker | [docker-compose.yml](${base}/docker-compose.yml) · [example.env](${base}/example.env) · [Get started](https://staaash.org/docs/installation/) |`,
+    `| 🪟 Windows | [Installer x64](${base}/Staaash-Server-${version}-win-x64.exe) · [Windows guide](https://staaash.org/docs/windows-server/) |`,
+    "",
+    "| Desktop app | x64 | ARM64 |",
+    "| --- | --- | --- |",
+    `| Windows | [Installer](${desktop("win-x64.exe")}) | [Installer](${desktop("win-arm64.exe")}) |`,
+    `| macOS | [Universal DMG](${desktop("mac-universal.dmg")}) | [Universal DMG](${desktop("mac-universal.dmg")}) |`,
+    `| Linux | [AppImage](${desktop("x86_64.AppImage")}) · [DEB](${desktop("amd64.deb")}) · [RPM](${desktop("x86_64.rpm")}) | [AppImage](${desktop("arm64.AppImage")}) · [DEB](${desktop("arm64.deb")}) · [RPM](${desktop("aarch64.rpm")}) |`,
   ];
-  if (hasWindowsServer)
-    lines.push(
-      `| 🪟 Windows | [Installer x64](${base}/Staaash-Server-${version}-win-x64.exe) · [Windows guide](https://staaash.org/docs/windows-server/) |`,
-    );
-  if (hasDesktop)
-    lines.push(
-      "",
-      "| Desktop app | x64 | ARM64 |",
-      "| --- | --- | --- |",
-      `| Windows | [Installer](${desktop("win-x64.exe")}) | [Installer](${desktop("win-arm64.exe")}) |`,
-      `| macOS | [Universal DMG](${desktop("mac-universal.dmg")}) | [Universal DMG](${desktop("mac-universal.dmg")}) |`,
-      `| Linux | [AppImage](${desktop("x86_64.AppImage")}) · [DEB](${desktop("amd64.deb")}) · [RPM](${desktop("x86_64.rpm")}) | [AppImage](${desktop("arm64.AppImage")}) · [DEB](${desktop("arm64.deb")}) · [RPM](${desktop("aarch64.rpm")}) |`,
-    );
-  return lines;
 };
 
 export const renderReleaseNotes = ({
@@ -211,8 +197,6 @@ export const renderReleaseNotes = ({
   changes,
   facts,
   candidates = [],
-  hasDesktop = false,
-  hasWindowsServer = false,
 }: {
   repository: string;
   tag: string;
@@ -220,8 +204,6 @@ export const renderReleaseNotes = ({
   changes: ReleaseChange[];
   facts: UpgradeFacts;
   candidates?: string[];
-  hasDesktop?: boolean;
-  hasWindowsServer?: boolean;
 }) => {
   const sections = groupChanges(changes);
   const upgrade = upgradeNotes(
@@ -247,7 +229,7 @@ export const renderReleaseNotes = ({
       "",
     );
   // GitHub's release list cuts long notes, so downloads go above the change lists.
-  out.push(...downloads({ repository, tag, hasDesktop, hasWindowsServer }), "");
+  out.push(...downloads({ repository, tag }), "");
   for (const { kind, title, lines } of sections) {
     const folded =
       ALWAYS_FOLDED.has(kind) ||

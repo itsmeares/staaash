@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { access, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -18,6 +19,7 @@ import {
 } from "../../worker/src/handlers/staging-cleanup.js";
 import { handleTrashRetention } from "../../worker/src/handlers/trash-retention.js";
 import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
+import { clearTrash } from "./files/clear-trash";
 import { createFilesService } from "./files/service";
 import {
   createFolder,
@@ -369,6 +371,27 @@ it("deletes a folder on its own date, not on the date of the one around it", asy
 
   expect(await leftOver()).toEqual(["Live", "Recent", "Together"]);
   expect(await isThere(getStoragePath(key))).toBe(false);
+});
+
+it("leaves folders trashed before 1.0 and still cleans up the rest", async () => {
+  const old = await createFolder(owner, owner.rootId, "Old");
+  const inOld = await createStoredFile(owner, old.id, "Old/a.txt");
+  const loose = await createStoredFile(owner, owner.rootId, "loose.txt");
+  const later = await createStoredFile(owner, owner.rootId, "later.txt");
+  await service.trashFolder({ ...owner.actor, folderId: old.id });
+  await sql(
+    `UPDATE "TrashEntry" SET "layoutVersion" = 'legacy' WHERE "rootEntityId" = $1`,
+    [old.id],
+  );
+  await service.trashFile({ ...owner.actor, fileId: loose.id });
+  await trashedOn([old.id, inOld.id, loose.id], 40);
+
+  await handleTrashRetention(await newJob("trash.retention"));
+  expect(await leftOver()).toEqual(["Old", "a.txt", "later.txt"]);
+
+  await service.trashFile({ ...owner.actor, fileId: later.id });
+  await clearTrash(owner.actor, randomUUID());
+  expect(await leftOver()).toEqual(["Old", "a.txt"]);
 });
 
 it("finishes the same cleanup after a stop, and keeps what was restored", async () => {

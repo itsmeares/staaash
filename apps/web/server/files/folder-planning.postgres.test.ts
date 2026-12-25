@@ -425,7 +425,6 @@ it("keeps every byte in trash when request and worker recovery roll back a folde
         filesRoot: storageRoot,
         tmpRoot: path.join(storageRoot, "tmp"),
         heartbeatPath: path.join(storageRoot, "tmp", "worker-heartbeat.json"),
-        pendingDeleteRoot: path.join(storageRoot, "tmp", "pending-delete"),
         uploadStagingTtlMs: 1,
       },
     });

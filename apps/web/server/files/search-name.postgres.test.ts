@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { expect, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
@@ -170,79 +169,4 @@ it("keeps indexed candidates complete for literal normalized name matching acros
     }),
   ).toEqual([]);
   expect(await repository.listFilesByIds(owner.id, [])).toEqual([]);
-});
-
-it("backfills legacy names without changing revisions, and rolls back renames atomically", async () => {
-  const client = new Client({
-    connectionString: process.env.DATABASE_URL!,
-  });
-  const schema = `search_migration_${randomUUID().replaceAll("-", "")}`;
-  await client.connect();
-  try {
-    await client.query(`CREATE SCHEMA "${schema}"`);
-    await client.query(`SET search_path TO "${schema}", public`);
-    await client.query(
-      `CREATE TABLE "File" (id TEXT PRIMARY KEY, "originalName" TEXT NOT NULL, "deletedAt" TIMESTAMP, "storageStatus" public."FileStorageStatus" DEFAULT 'available', "updatedAt" TIMESTAMP DEFAULT '2026-01-01', "storageRevision" INT DEFAULT 7)`,
-    );
-    await client.query(
-      `INSERT INTO "File"(id,"originalName") VALUES ('legacy','Résumé.TXT')`,
-    );
-    const migration = await readFile(
-      new URL(
-        "../../../../packages/db/prisma/migrations/20261017000000_file_search_name/migration.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-    await client.query(migration);
-    expect(
-      (
-        await client.query(
-          `SELECT "searchName", "storageRevision", "updatedAt"::text AS "updatedAt" FROM "File"`,
-        )
-      ).rows,
-    ).toEqual([
-      {
-        searchName: "resume.txt",
-        storageRevision: 7,
-        updatedAt: "2026-01-01 00:00:00",
-      },
-    ]);
-    await client.query(
-      `INSERT INTO "File"(id,"originalName","searchName") VALUES ('inserted','Café.txt','forged')`,
-    );
-    expect(
-      (
-        await client.query(
-          `SELECT "searchName" FROM "File" WHERE id='inserted'`,
-        )
-      ).rows,
-    ).toEqual([{ searchName: "cafe.txt" }]);
-    await client.query("BEGIN");
-    await client.query(
-      `UPDATE "File" SET "originalName"='new.txt' WHERE id='legacy'`,
-    );
-    expect(
-      (await client.query(`SELECT "searchName" FROM "File" WHERE id='legacy'`))
-        .rows,
-    ).toEqual([{ searchName: "new.txt" }]);
-    await client.query("ROLLBACK");
-    expect(
-      (
-        await client.query(
-          `SELECT "originalName", "searchName" FROM "File" WHERE id='legacy'`,
-        )
-      ).rows,
-    ).toEqual([{ originalName: "Résumé.TXT", searchName: "resume.txt" }]);
-    const index = await client.query(
-      `SELECT indexdef FROM pg_indexes WHERE schemaname=$1 AND indexname='File_searchName_trgm_idx'`,
-      [schema],
-    );
-    expect(index.rows[0].indexdef).toContain("gin_trgm_ops");
-  } finally {
-    await client.query("ROLLBACK");
-    await client.query("SET search_path TO public");
-    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await client.end();
-  }
 });

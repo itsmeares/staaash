@@ -30,7 +30,6 @@ const quiet: UpgradeFacts = {
   composeChanged: false,
   newSettings: [],
   settingsHaveDefaults: true,
-  newFiles: [],
 };
 const notes = (changes: ReleaseChange[], facts: Partial<UpgradeFacts> = {}) =>
   renderReleaseNotes({
@@ -138,7 +137,6 @@ describe("release notes", () => {
       migrations: 2,
       composeChanged: true,
       newSettings: ["STAAASH_PORT", "COMPOSE_FILE"],
-      newFiles: ["compose.https.yml", "Caddyfile"],
     });
 
     expect(section(body, "Upgrade notes").trim().split("\n").slice(2)).toEqual([
@@ -146,7 +144,6 @@ describe("release notes", () => {
       "- This release runs 2 database migrations. You cannot go back to an older version without a backup. Back up your database and files together first.",
       "- `docker-compose.yml` changed. Download the new one from this release.",
       "- `example.env` has new settings: `STAAASH_PORT` and `COMPOSE_FILE`. Your `.env` keeps working without them.",
-      "- New release files: `compose.https.yml` and `Caddyfile`.",
     ]);
     expect(
       notes([], { newSettings: ["NEW_SECRET"], settingsHaveDefaults: false }),
@@ -161,8 +158,6 @@ describe("release notes", () => {
       previousTag: "v2.0.0-rc.1",
       changes: [],
       facts: { ...quiet, prerelease: true },
-      hasDesktop: true,
-      hasWindowsServer: true,
     });
     const links = Array.from(
       body.matchAll(/\]\((https:\/\/[^)]+\/releases\/download\/[^)]+)\)/gu),

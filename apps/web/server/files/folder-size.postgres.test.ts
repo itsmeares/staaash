@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { expect, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
@@ -334,112 +333,6 @@ it("rebuilds totals while a favorite transaction also changes a file", async () 
         await client.end();
       }),
     );
-  }
-});
-
-it("backfills old nested metadata without changing revisions or timestamps", async () => {
-  const client = new Client({
-    connectionString: process.env.DATABASE_URL!,
-  });
-  const schema = `size_migration_${randomUUID().replaceAll("-", "")}`;
-  await client.connect();
-  try {
-    await client.query(`CREATE SCHEMA "${schema}"`);
-    await client.query(`SET search_path TO "${schema}", public`);
-    await client.query(
-      `CREATE TABLE "Folder" (id TEXT PRIMARY KEY, "parentId" TEXT, "deletedAt" TIMESTAMP, "storageRevision" INT DEFAULT 7, "updatedAt" TIMESTAMP DEFAULT '2026-01-01', "isFilesRoot" BOOLEAN DEFAULT false)`,
-    );
-    await client.query(
-      `CREATE TABLE "File" (id TEXT PRIMARY KEY, "folderId" TEXT, "sizeBytes" BIGINT, "deletedAt" TIMESTAMP)`,
-    );
-    await client.query(
-      `INSERT INTO "Folder"(id,"parentId","deletedAt") VALUES ('root',NULL,NULL),('child','root',NULL),('trash','root',NOW())`,
-    );
-    await client.query(
-      `INSERT INTO "File" VALUES ('large','child',9007199254740993,NULL),('direct','root',7,NULL),('deleted','child',50,NOW()),('hidden','trash',100,NULL)`,
-    );
-    const migration = await readFile(
-      new URL(
-        "../../../../packages/db/prisma/migrations/20261019000000_folder_tree_sizes/migration.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-    await client.query(migration);
-    await client.query(
-      await readFile(
-        new URL(
-          "../../../../packages/db/prisma/migrations/20261019010000_scoped_folder_totals/migration.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    );
-    expect(
-      (
-        await client.query(
-          `SELECT id,"treeSizeBytes"::text AS bytes,"storageRevision","updatedAt"::text AS at FROM "Folder" ORDER BY id`,
-        )
-      ).rows,
-    ).toEqual([
-      {
-        id: "child",
-        bytes: "9007199254740993",
-        storageRevision: 7,
-        at: "2026-01-01 00:00:00",
-      },
-      {
-        id: "root",
-        bytes: "9007199254741000",
-        storageRevision: 7,
-        at: "2026-01-01 00:00:00",
-      },
-      {
-        id: "trash",
-        bytes: "0",
-        storageRevision: 7,
-        at: "2026-01-01 00:00:00",
-      },
-    ]);
-    await client.query("BEGIN");
-    await client.query(`UPDATE "File" SET "sizeBytes"=3 WHERE id='large'`);
-    expect(
-      (
-        await client.query(
-          `SELECT "treeSizeBytes"::text AS bytes FROM "Folder" WHERE id='root'`,
-        )
-      ).rows[0].bytes,
-    ).toBe("10");
-    await client.query("ROLLBACK");
-    expect(
-      (
-        await client.query(
-          `SELECT "treeSizeBytes"::text AS bytes FROM "Folder" WHERE id='root'`,
-        )
-      ).rows[0].bytes,
-    ).toBe("9007199254741000");
-    await client.query("BEGIN");
-    await client.query(`UPDATE "Folder" SET "parentId"=NULL WHERE id='child'`);
-    expect(
-      (
-        await client.query(
-          `SELECT "treeSizeBytes"::text AS bytes FROM "Folder" WHERE id='root'`,
-        )
-      ).rows[0].bytes,
-    ).toBe("7");
-    expect(
-      (
-        await client.query(
-          `SELECT "treeSizeBytes"::text AS bytes FROM "Folder" WHERE id='child'`,
-        )
-      ).rows[0].bytes,
-    ).toBe("9007199254740993");
-    await client.query("ROLLBACK");
-  } finally {
-    await client.query("ROLLBACK");
-    await client.query("SET search_path TO public");
-    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await client.end();
   }
 });
 

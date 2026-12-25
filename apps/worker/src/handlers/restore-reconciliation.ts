@@ -19,7 +19,6 @@ import {
   isStorageKeyTracked,
 } from "../storage-key-tracking.js";
 import { requireFiles } from "../files-folder.js";
-import { recoverPendingDeletes } from "../storage-maintenance.js";
 import { recoverStorageMutations } from "./storage-mutation-recovery.js";
 import {
   calculateStorageFileChecksum,
@@ -283,6 +282,8 @@ const toIssueDetails = ({
     : {}),
 });
 
+// Exported for its tests.
+// fallow-ignore-next-line unused-export
 export const collectRestoreReconciliationIssues = async (
   input: Parameters<typeof findReconciliationIssues>[0],
 ): Promise<RestoreReconciliationIssueDetails> =>
@@ -627,21 +628,11 @@ const confirmIssues = async (
 export const handleRestoreReconciliation = async (
   job: BackgroundJobRecord,
   storagePaths: WorkerStoragePaths,
-  // The storage cutover has settled everything itself by the time it checks.
-  {
-    client = getDb(),
-    recoverFirst = true,
-  }: { client?: Db; recoverFirst?: boolean } = {},
+  { client = getDb() }: { client?: Db } = {},
 ): Promise<void> => {
-  if (recoverFirst) {
-    await verifyCommittedStorageUsage();
-    await rebuildFolderSizeTotals();
-    await recoverPendingDeletes({
-      filesRoot: storagePaths.filesRoot,
-      pendingDeleteRoot: storagePaths.pendingDeleteRoot,
-    });
-    await recoverStorageMutations({ storagePaths });
-  }
+  await verifyCommittedStorageUsage();
+  await rebuildFolderSizeTotals();
+  await recoverStorageMutations({ storagePaths });
   const triggeredByUserId = readTriggeredByUserId(job.payloadJson);
   await ensureReconciliationRun(job, triggeredByUserId);
   const context = await loadReconciliationContext(

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { expect, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
@@ -223,75 +222,4 @@ it("quarantines a mismatched counter and blocks both admission and file growth",
     );
   });
   await verifyCommittedStorageUsage();
-});
-
-it("backfills existing bytes without changing file metadata or user dates, including old-version writes", async () => {
-  const client = new Client({
-    connectionString: process.env.DATABASE_URL!,
-  });
-  const schema = `usage_${randomUUID().replaceAll("-", "")}`;
-  await client.connect();
-  try {
-    await client.query(`CREATE SCHEMA "${schema}"`);
-    await client.query(`SET search_path TO "${schema}", public`);
-    await client.query(`CREATE TABLE "User" (id TEXT PRIMARY KEY, "updatedAt" TIMESTAMP DEFAULT '2026-01-01');
-      CREATE TABLE "File" (id TEXT PRIMARY KEY, "ownerUserId" TEXT REFERENCES "User"(id) ON DELETE CASCADE, "sizeBytes" BIGINT, "originalName" TEXT, "deletedAt" TIMESTAMP);
-      CREATE TABLE "UploadSession" ("ownerUserId" TEXT, "status" TEXT, "stagingReleasedAt" TIMESTAMP);
-      CREATE TABLE "StorageMutation" ("ownerUserId" TEXT, "reservedBytes" BIGINT);
-      INSERT INTO "User"(id) VALUES ('a'),('b');
-      INSERT INTO "File" VALUES ('one','a',10,'original',NULL),('two','a',20,'trashed',CURRENT_TIMESTAMP)`);
-    const before = await client.query(
-      `SELECT row_to_json(f) FROM "File" f ORDER BY id`,
-    );
-    const dates = await client.query(
-      `SELECT "updatedAt"::text FROM "User" ORDER BY id`,
-    );
-    await client.query(
-      await readFile(
-        new URL(
-          "../../../../packages/db/prisma/migrations/20261018000000_committed_storage_usage/migration.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    );
-    expect(
-      (
-        await client.query(
-          `SELECT "committedStorageBytes"::text AS bytes FROM "User" ORDER BY id`,
-        )
-      ).rows,
-    ).toEqual([{ bytes: "30" }, { bytes: "0" }]);
-    expect(
-      (await client.query(`SELECT row_to_json(f) FROM "File" f ORDER BY id`))
-        .rows,
-    ).toEqual(before.rows);
-    expect(
-      (await client.query(`SELECT "updatedAt"::text FROM "User" ORDER BY id`))
-        .rows,
-    ).toEqual(dates.rows);
-    await client.query(
-      `INSERT INTO "File" VALUES ('legacy-writer','a',5,'new',NULL)`,
-    );
-    expect(
-      (
-        await client.query(
-          `SELECT "committedStorageBytes"::text AS bytes FROM "User" WHERE id='a'`,
-        )
-      ).rows,
-    ).toEqual([{ bytes: "35" }]);
-    await client.query(`TRUNCATE "File"`);
-    expect(
-      (
-        await client.query(
-          `SELECT "committedStorageBytes"::text AS bytes FROM "User" ORDER BY id`,
-        )
-      ).rows,
-    ).toEqual([{ bytes: "0" }, { bytes: "0" }]);
-  } finally {
-    await client.query("ROLLBACK");
-    await client.query("SET search_path TO public");
-    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await client.end();
-  }
 });

@@ -129,24 +129,9 @@ folder, while operations elsewhere in the same account proceed. A batch move
 owns the current and destination path of each selected item. Thumbnail and
 preview publishes and purges also hold the original file they were built from.
 Emptying the trash and trash retention own each trashed item they
-will purge. An operation that names no path, a folder in the legacy trash
-layout, and legacy recovery own the whole account. A `recovery_required` entry
+will purge. An operation that names no path and a trashed folder whose path is
+not known own the whole account. A `recovery_required` entry
 keeps what it owns, so it blocks only those paths.
-
-## Upgrade cutover
-
-1. Stop old web and worker runtimes. Mixed storage protocols are unsupported.
-2. Apply the database migration.
-3. Start only the new worker.
-4. The worker drains legacy pending-delete manifests, backfills legacy trash
-   identity, removes obsolete lock files, scans transitional residue, and
-   recovers journaled mutations.
-5. Investigate any `recovery_required` entry. Unexplained residue is preserved.
-6. After recovery and reconciliation, the worker writes storage protocol version 2. Web storage writes return maintenance 503 until that marker exists.
-7. Start the web service.
-
-Legacy trash restore and purge enumerate exact member paths. They never
-recursively delete a shared legacy trash prefix.
 
 ## Operator actions
 

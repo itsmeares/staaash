@@ -1351,56 +1351,6 @@ const trashFolderBulkEnd = (
   return operations.length - tops - 1;
 };
 
-const buildLegacyTrashTreeSteps = async ({
-  parent,
-  ordinal,
-  files,
-  storagePaths,
-}: {
-  parent: ClaimedStorageMutation;
-  ordinal: number;
-  files: Array<{
-    id: string;
-    storageKey: string;
-    sizeBytes: bigint;
-    contentChecksum: string | null;
-  }>;
-  storagePaths: WorkerStoragePaths;
-}) => {
-  const steps: StorageMutationStepInput[] = [];
-  const quarantineRoot = path.posix.join(
-    "tmp",
-    "quarantine",
-    parent.id,
-    String(ordinal),
-  );
-  for (const file of files) {
-    const checksum = await resolveBatchFileChecksum(
-      storagePaths.filesRoot,
-      file,
-    );
-    const targetKey = path.posix.join(quarantineRoot, file.id);
-    steps.push(
-      {
-        action: "rename",
-        sourceKey: file.storageKey,
-        targetKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: file.sizeBytes,
-        expectedChecksum: checksum,
-      },
-      {
-        action: "delete_file",
-        targetKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: file.sizeBytes,
-        expectedChecksum: checksum,
-      },
-    );
-  }
-  return steps;
-};
-
 const buildIsolatedTrashTreeSteps = ({
   parent,
   ordinal,
@@ -1490,7 +1440,6 @@ const buildClearTrashFolderPlan = async ({
       "Folder.trashEntryId",
       "TrashEntry.storageRootKey",
       "TrashEntry.treeManifestDigest",
-      "TrashEntry.layoutVersion",
     ])
     .where("Folder.id", "=", item.id)
     .executeTakeFirst();
@@ -1519,22 +1468,14 @@ const buildClearTrashFolderPlan = async ({
     findStoredMediaDerivatives(files.map((file) => file.id)),
     findFileVersions(files.map((file) => file.id)).then(buildFileVersionPurge),
   ]);
-  const steps: StorageMutationStepInput[] =
-    root.layoutVersion === "isolated"
-      ? buildIsolatedTrashTreeSteps({
-          parent,
-          ordinal,
-          trashEntry: {
-            storageRootKey: root.storageRootKey!,
-            treeManifestDigest: root.treeManifestDigest,
-          },
-        })
-      : await buildLegacyTrashTreeSteps({
-          parent,
-          ordinal,
-          files,
-          storagePaths,
-        });
+  const steps: StorageMutationStepInput[] = buildIsolatedTrashTreeSteps({
+    parent,
+    ordinal,
+    trashEntry: {
+      storageRootKey: root.storageRootKey!,
+      treeManifestDigest: root.treeManifestDigest,
+    },
+  });
   await appendDerivativePurgeSteps({ steps, derivatives, storagePaths });
   steps.push(...versions.steps);
   const operations = buildTrashFolderOperations({

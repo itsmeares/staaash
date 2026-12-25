@@ -2,16 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
   areMigrationsApplied: vi.fn(),
-  isStorageProtocolReady: vi.fn(),
+  readInstance: vi.fn(),
   writeHeartbeat: vi.fn(),
 }));
 
 vi.mock("@staaash/db/health", () => ({
   areMigrationsApplied: mocks.areMigrationsApplied,
 }));
-vi.mock("./storage-protocol-cutover.js", () => ({
-  isStorageProtocolReady: mocks.isStorageProtocolReady,
-}));
+vi.mock("@staaash/db/client", async (load) => {
+  const client = await load<typeof import("@staaash/db/client")>();
+  const { fakePool } = await import("@staaash/db/fake-pool");
+  const db = client.createDb(fakePool({ Instance: mocks.readInstance }));
+  return { ...client, getDb: () => db };
+});
 vi.mock("./storage-maintenance.js", () => ({
   writeHeartbeat: mocks.writeHeartbeat,
 }));
@@ -28,18 +31,15 @@ describe("worker startup readiness", () => {
 
   it("recovers from a transient readiness query failure", async () => {
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.isStorageProtocolReady
+    mocks.readInstance
       .mockRejectedValueOnce(new Error("database unavailable"))
-      .mockResolvedValueOnce(true);
-    const runMaintenance = vi.fn().mockResolvedValue(undefined);
+      .mockResolvedValueOnce([{ storageProtocolVersion: 2 }]);
 
     await waitForStorageProtocolReady({
-      runMaintenance,
       heartbeatPath: "heartbeat.json",
       retryDelayMs: 0,
     });
 
-    expect(runMaintenance).toHaveBeenCalledOnce();
     expect(warning).toHaveBeenCalledWith(
       "[worker] Storage readiness probe failed; retrying.",
       { error: "database unavailable" },
@@ -48,18 +48,35 @@ describe("worker startup readiness", () => {
   });
 
   it("writes heartbeat and backs off while storage stays unready", async () => {
-    mocks.isStorageProtocolReady
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
+    mocks.readInstance
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ storageProtocolVersion: 2 }]);
 
     await waitForStorageProtocolReady({
-      runMaintenance: vi.fn().mockResolvedValue(undefined),
       heartbeatPath: "heartbeat.json",
       retryDelayMs: 0,
     });
 
     expect(mocks.writeHeartbeat).toHaveBeenCalledWith("heartbeat.json");
+  });
+
+  it("never starts work on a drive from before 1.0, and says why", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.readInstance
+      .mockResolvedValueOnce([{ storageProtocolVersion: 1 }])
+      .mockResolvedValueOnce([{ storageProtocolVersion: 2 }]);
+
+    await waitForStorageProtocolReady({
+      heartbeatPath: "heartbeat.json",
+      retryDelayMs: 0,
+    });
+
+    expect(warning).toHaveBeenCalledWith(
+      "[worker] Storage readiness probe failed; retrying.",
+      { error: expect.stringContaining("before Staaash 1.0") },
+    );
+    warning.mockRestore();
   });
 
   it("waits for migrations that have not started or not finished", async () => {

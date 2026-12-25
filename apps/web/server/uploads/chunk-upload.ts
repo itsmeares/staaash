@@ -12,7 +12,6 @@ import { getUploadChunkIndex } from "@/server/uploads/chunk-protocol";
 import { hashRecordedChunk } from "@/server/uploads/rolling-checksum";
 import {
   type ResumableSession,
-  updateSessionProgress,
   writeAndRecordUploadChunk,
 } from "@/server/uploads/session-service";
 
@@ -169,7 +168,7 @@ const chunkConflictResponse = (
   return null;
 };
 
-const handleParallelChunkUpload = async ({
+const storeUploadChunk = async ({
   request,
   body,
   uploadSession,
@@ -185,7 +184,7 @@ const handleParallelChunkUpload = async ({
   const chunkIndex = getUploadChunkIndex({
     range,
     totalSizeBytes: uploadSession.totalSizeBytes,
-    chunkSizeBytes: uploadSession.chunkSizeBytes!,
+    chunkSizeBytes: uploadSession.chunkSizeBytes,
   });
   if (chunkIndex === null) {
     return Response.json(
@@ -208,62 +207,13 @@ const handleParallelChunkUpload = async ({
       chunkIndex,
       expectedLength,
     });
-    hashRecordedChunk(
-      { ...uploadSession, chunkSizeBytes: uploadSession.chunkSizeBytes! },
-      chunkIndex,
-    );
+    hashRecordedChunk(uploadSession, chunkIndex);
     return Response.json({ receivedBytes, chunkIndex });
   } catch (error) {
     const response = chunkConflictResponse(error, expectedLength);
     if (response) return response;
     throw error;
   }
-};
-
-const handleLegacyChunkUpload = async ({
-  request,
-  uploadSession,
-  range,
-}: {
-  request: Request;
-  uploadSession: ResumableSession;
-  range: UploadRange;
-}): Promise<Response> => {
-  if (range.start !== uploadSession.receivedBytes) {
-    return Response.json(
-      {
-        error: "Out-of-sequence chunk. Upload from receivedBytes.",
-        receivedBytes: uploadSession.receivedBytes,
-      },
-      { status: 400 },
-    );
-  }
-
-  const buffer = Buffer.from(await request.arrayBuffer());
-  const expectedLength = range.end - range.start + 1;
-  if (buffer.length !== expectedLength) {
-    return Response.json(
-      { error: `Chunk length mismatch. Expected ${expectedLength} bytes.` },
-      { status: 400 },
-    );
-  }
-
-  await mkdir(path.dirname(uploadSession.tmpPath), { recursive: true });
-  const fileHandle = await open(
-    uploadSession.tmpPath,
-    range.start === 0 ? "w" : "r+",
-  );
-  try {
-    if (range.start > 0) await fileHandle.truncate(range.start);
-    await fileHandle.write(buffer, 0, buffer.length, range.start);
-    await fileHandle.sync();
-  } finally {
-    await fileHandle.close();
-  }
-
-  const newReceivedBytes = range.end + 1;
-  await updateSessionProgress(uploadSession.id, newReceivedBytes);
-  return Response.json({ receivedBytes: newReceivedBytes });
 };
 
 /** Writes one Content-Range chunk into the session's staging file. */
@@ -295,18 +245,11 @@ export const writeUploadChunk = async ({
     );
   }
 
-  if (
-    uploadSession.protocolVersion >= 2 &&
-    uploadSession.chunkSizeBytes !== null
-  ) {
-    return handleParallelChunkUpload({
-      request,
-      body,
-      uploadSession,
-      ownerUserId,
-      range,
-    });
-  }
-
-  return handleLegacyChunkUpload({ request, uploadSession, range });
+  return storeUploadChunk({
+    request,
+    body,
+    uploadSession,
+    ownerUserId,
+    range,
+  });
 };

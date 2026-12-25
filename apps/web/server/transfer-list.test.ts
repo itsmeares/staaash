@@ -221,7 +221,10 @@ describe("unfinished uploads", () => {
     });
     const key = "staaash:upload-session:folder:Boat.mov:40:1";
     items.set(key, JSON.stringify({ sessionId: "s", fileName: "Boat.mov" }));
-    items.set("staaash:upload-session:folder:Old.mov:40", "{}");
+    items.set(
+      "staaash:upload-session:folder:Old.mov:40:1",
+      JSON.stringify({ sessionId: "o", fileName: "Old.mov" }),
+    );
     items.set("unrelated", "1");
     expect(readUnfinishedUploads().map(({ name }) => name)).toEqual([
       "Boat.mov",

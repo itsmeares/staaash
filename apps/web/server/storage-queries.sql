@@ -196,7 +196,7 @@ select "storageKey" from "ZipArchive" where "storageKey" is not null;
 
 select "storageProtocolVersion" from "Instance" where "id" = "singleton";
 
-select "storageRootKey", "treeManifestDigest", "layoutVersion" from "TrashEntry" where "id" = $1;
+select "storageRootKey", "treeManifestDigest" from "TrashEntry" where "id" = $1;
 
 select "tmpPath" from "UploadSession" where "stagingReleasedAt" is null and "status" = any(["allocating","created","receiving","committing"]);
 

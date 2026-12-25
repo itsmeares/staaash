@@ -177,7 +177,6 @@ describe("zip archive handler", () => {
       filesRoot,
       tmpRoot,
       heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-      pendingDeleteRoot: path.join(tmpRoot, "pending-delete"),
       uploadStagingTtlMs: 1,
     };
     let progressWrites = 0;
@@ -263,7 +262,6 @@ describe("zip archive handler", () => {
           filesRoot: tempRoot,
           tmpRoot: path.join(tempRoot, "tmp"),
           heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-          pendingDeleteRoot: path.join(tempRoot, "pending-delete"),
           uploadStagingTtlMs: 1,
         },
         {
@@ -273,7 +271,6 @@ describe("zip archive handler", () => {
             filesRoot: tempRoot,
             tmpRoot: tempRoot,
             heartbeatPath: tempRoot,
-            pendingDeleteRoot: tempRoot,
             uploadStagingTtlMs: 1,
           },
           updateProgress: async () => {},
@@ -317,7 +314,6 @@ describe("zip archive handler", () => {
       filesRoot: tempRoot,
       tmpRoot: path.join(tempRoot, "tmp"),
       heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-      pendingDeleteRoot: path.join(tempRoot, "pending-delete"),
       uploadStagingTtlMs: 1,
     };
 
@@ -352,7 +348,6 @@ describe("zip archive handler", () => {
       filesRoot: tempRoot,
       tmpRoot: path.join(tempRoot, "tmp"),
       heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-      pendingDeleteRoot: path.join(tempRoot, "pending-delete"),
       uploadStagingTtlMs: 1,
     };
     const lost = new Error("Background job job-1 lease could not be renewed.");
@@ -397,7 +392,6 @@ describe("zip archive handler", () => {
         filesRoot: tempRoot,
         tmpRoot: path.join(tempRoot, "tmp"),
         heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-        pendingDeleteRoot: path.join(tempRoot, "pending-delete"),
         uploadStagingTtlMs: 1,
       }),
     ).rejects.toBe(full);
@@ -461,7 +455,6 @@ describe("zip archive handler", () => {
         filesRoot: tempRoot,
         tmpRoot: path.join(tempRoot, "tmp"),
         heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-        pendingDeleteRoot: path.join(tempRoot, "pending-delete"),
         uploadStagingTtlMs: 1,
       });
       // Read the ZIP's central directory to check the actual published entry names.
@@ -523,7 +516,6 @@ describe("zip archive handler", () => {
         filesRoot: tempRoot,
         tmpRoot: path.join(tempRoot, "tmp"),
         heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-        pendingDeleteRoot: path.join(tempRoot, "pending-delete"),
         uploadStagingTtlMs: 1,
       });
       const bytes = await readFile(
@@ -563,7 +555,6 @@ describe("zip archive handler", () => {
           filesRoot: tempRoot,
           tmpRoot: path.join(tempRoot, "tmp"),
           heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-          pendingDeleteRoot: path.join(tempRoot, "pending-delete"),
           uploadStagingTtlMs: 1,
         }),
       ).rejects.toThrow(source === "missing" ? "ENOENT" : "not a file");
@@ -623,7 +614,6 @@ describe("zip archive handler", () => {
           filesRoot: tempRoot,
           tmpRoot: path.join(tempRoot, "tmp"),
           heartbeatPath: path.join(tempRoot, "heartbeat"),
-          pendingDeleteRoot: path.join(tempRoot, "pending"),
           uploadStagingTtlMs: 1,
         }),
       ).rejects.toThrow("The selected files changed");
@@ -681,7 +671,6 @@ describe("zip archive handler", () => {
         filesRoot: tempRoot,
         tmpRoot: path.join(tempRoot, "tmp"),
         heartbeatPath: path.join(tempRoot, "heartbeat"),
-        pendingDeleteRoot: path.join(tempRoot, "pending"),
         uploadStagingTtlMs: 1,
       }),
     ).rejects.toThrow("The selected files changed");

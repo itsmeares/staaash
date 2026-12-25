@@ -23,12 +23,8 @@ import { cn } from "@staaash/ui/utils";
 type TimeZonePickerProps = {
   id?: string;
   name?: string;
-  value?: string;
-  defaultValue?: string;
-  className?: string;
-  onChange?: (value: string) => void;
-  "aria-invalid"?: boolean;
-  "aria-describedby"?: string;
+  value: string;
+  onChange: (value: string) => void;
   // Offer "Automatic", which follows the browser's zone.
   allowAuto?: boolean;
 };
@@ -128,11 +124,7 @@ export function TimeZonePicker({
   id,
   name,
   value,
-  defaultValue = DEFAULT_TIME_ZONE,
-  className,
   onChange,
-  "aria-invalid": invalid,
-  "aria-describedby": describedBy,
   allowAuto = false,
 }: TimeZonePickerProps) {
   const normalize = (zone: string) =>
@@ -141,11 +133,7 @@ export function TimeZonePicker({
   const pickerId = id ?? generatedId;
   const listId = `${pickerId}-listbox`;
   const searchId = `${pickerId}-search`;
-  const isControlled = value !== undefined;
-  const [internalValue, setInternalValue] = useState(() =>
-    normalize(defaultValue),
-  );
-  const selectedValue = normalize(isControlled ? value : internalValue);
+  const selectedValue = normalize(value);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -245,16 +233,6 @@ export function TimeZonePicker({
   }, [optionData, query]);
 
   useEffect(() => {
-    if (isControlled) return;
-    setInternalValue(normalize(defaultValue));
-    return listenForFormReset(rootRef.current, () => {
-      setInternalValue(normalize(defaultValue));
-      setOpen(false);
-      setQuery("");
-    });
-  }, [allowAuto, defaultValue, isControlled]);
-
-  useEffect(() => {
     if (!open) return;
 
     function handlePointerDown(event: PointerEvent) {
@@ -308,9 +286,7 @@ export function TimeZonePicker({
   }, [highlightedIndex, open]);
 
   function choose(nextValue: string) {
-    const normalizedValue = normalize(nextValue);
-    if (!isControlled) setInternalValue(normalizedValue);
-    onChange?.(normalizedValue);
+    onChange(normalize(nextValue));
     setOpen(false);
     setQuery("");
     triggerRef.current?.focus();
@@ -464,15 +440,10 @@ export function TimeZonePicker({
     >
       {name ? <input type="hidden" name={name} value={selectedValue} /> : null}
       <button
-        aria-invalid={invalid}
-        aria-describedby={describedBy}
         aria-controls={listId}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className={cn(
-          "flex min-h-10.5 w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-line-strong bg-card px-3.5 text-left text-base text-foreground transition-shadow outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 dark:bg-input/32",
-          className,
-        )}
+        className="flex min-h-10.5 w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-line-strong bg-card px-3.5 text-left text-base text-foreground transition-shadow outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 dark:bg-input/32"
         id={pickerId}
         onClick={() => {
           if (open) setOpen(false);
@@ -498,18 +469,7 @@ export function TimeZonePicker({
           size={16}
         />
       </button>
-      {panel && typeof document !== "undefined"
-        ? createPortal(panel, document.body)
-        : null}
+      {panel ? createPortal(panel, document.body) : null}
     </div>
   );
-}
-
-function listenForFormReset(element: HTMLElement | null, onReset: () => void) {
-  const form = element?.closest("form");
-  const reset = (event: Event) => {
-    if (!event.defaultPrevented) onReset();
-  };
-  form?.addEventListener("reset", reset);
-  return () => form?.removeEventListener("reset", reset);
 }

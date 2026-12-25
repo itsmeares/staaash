@@ -14,7 +14,6 @@ import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 
 import {
   getWorkerStoragePaths,
-  recoverPendingDeletes,
   writeHeartbeat,
 } from "./storage-maintenance.js";
 import { areFilesThere } from "./files-folder.js";
@@ -26,11 +25,7 @@ import { waitForFirstUse } from "./backup/first-use.js";
 import { WorkerRunner } from "./runner.js";
 import { resolveWorkerVersion } from "./runtime-version.js";
 import { recoverStorageMutations } from "./handlers/storage-mutation-recovery.js";
-import {
-  finalizeStorageProtocol,
-  initializeStorageProtocol,
-  recoverUnjournaledUserStorageProvisioning,
-} from "./storage-protocol-cutover.js";
+import { recoverUnjournaledUserStorageProvisioning } from "./user-storage-provisioning.js";
 import { waitForStorageProtocolReady } from "./startup-readiness.js";
 
 fillDatabaseUrl(process.env);
@@ -49,11 +44,6 @@ const workers = (
 
 const runMaintenance = async () => {
   if (!(await areFilesThere(storagePaths.filesRoot))) return;
-  await recoverPendingDeletes({
-    filesRoot: storagePaths.filesRoot,
-    pendingDeleteRoot: storagePaths.pendingDeleteRoot,
-  });
-  await initializeStorageProtocol({ storagePaths });
   await recoverUnjournaledUserStorageProvisioning({ storagePaths });
   // Fixes stopped changes that have one right answer; recovery then runs them.
   await reviewStoppedStorageMutations({ filesRoot: storagePaths.filesRoot });
@@ -65,7 +55,6 @@ const runMaintenance = async () => {
   await pruneSucceededStorageMutationResults(
     new Date(Date.now() - 7 * 24 * 60 * 60 * 1_000),
   );
-  await finalizeStorageProtocol({ storagePaths });
   // A file copy inside a RAW read has no timeout of its own, so a folder is
   // only known to be left over once the job that made it was stopped.
   await removeStaleRawWorkFolders(
@@ -142,7 +131,6 @@ const main = async () => {
   }
 
   await waitForStorageProtocolReady({
-    runMaintenance: runMaintenanceSafely,
     heartbeatPath: storagePaths.heartbeatPath,
   });
 
