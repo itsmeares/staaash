@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { useScenario } from "./helpers";
 
 test("the owner turns on a drive, picks days and backs up", async ({
   page,
@@ -64,10 +65,7 @@ test("a finished backup shows up on a new drive", async ({ page }) => {
 test("the page says so when the newest backup has files with a problem", async ({
   page,
 }) => {
-  await page.request.post("/__ui/scenario", {
-    form: { scenario: "error" },
-    maxRedirects: 0,
-  });
+  await useScenario(page, "error");
   await page.goto("/admin/backups");
   await expect(page.getByText("No new backups on garage")).toBeVisible();
   await page.getByRole("switch", { name: "Back up to garage" }).click();

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { actionsButton } from "./helpers";
 
 const platforms = [
   {
@@ -54,9 +55,7 @@ for (const expected of platforms)
     await usePlatform(page, expected.platform);
     await page.goto("/files");
 
-    await page
-      .getByRole("button", { name: "Actions for Coast.jpg", exact: true })
-      .click();
+    await actionsButton(page, "Coast.jpg").click();
     const cut = page.getByRole("menuitem", { name: "Cut", exact: true });
     const copy = page.getByRole("menuitem", { name: "Copy", exact: true });
     await expect(cut).toContainText(expected.cut);

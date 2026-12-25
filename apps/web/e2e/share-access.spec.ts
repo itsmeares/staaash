@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  addTextFile,
   createShareLink,
   getMemberCredentials,
   makeFolder,
@@ -18,17 +19,7 @@ test("a password and turning the link off decide who opens a shared folder", asy
   await signIn(page, getMemberCredentials());
   await makeFolder(page, folderName);
   await openFolder(page, folderName);
-  await page
-    .locator('input[type="file"]')
-    .first()
-    .setInputFiles({
-      name: "inside.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("Only for people with the password."),
-    });
-  await expect(
-    page.getByRole("row").filter({ hasText: "inside.txt" }),
-  ).toBeVisible();
+  await addTextFile(page, "inside.txt", "Only for people with the password.");
   await page.goto("/files");
 
   const { dialog, url } = await createShareLink(page, folderName);

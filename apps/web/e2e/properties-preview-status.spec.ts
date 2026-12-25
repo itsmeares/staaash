@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-import { getMemberCredentials, signIn } from "./helpers";
+import { getMemberCredentials, signIn, uploadFiles } from "./helpers";
 
 const pane = (page: Page) =>
   page.getByRole("complementary", { name: "Details" });
@@ -16,23 +16,10 @@ const fulfill = (route: Route, value: string, httpStatus = 200) =>
 
 async function uploadVideo(page: Page, suffix = "a") {
   const name = `preview-status-${Date.now()}-${suffix}.mp4`;
-  const origin = new URL(page.url()).origin;
-  const response = await page.request.post("/api/files/files", {
-    headers: { origin, accept: "application/json" },
-    multipart: {
-      files: {
-        name,
-        mimeType: "video/mp4",
-        buffer: Buffer.from("synthetic video status fixture"),
-      },
-      manifest: JSON.stringify([
-        { clientKey: name, originalName: name, conflictStrategy: "fail" },
-      ]),
-    },
-  });
-  expect(response.status()).toBe(201);
-  const body = await response.json();
-  return { name, id: body.uploadedFiles[0].id as string };
+  const [file] = await uploadFiles(page, [
+    { name, content: "synthetic video status fixture", type: "video/mp4" },
+  ]);
+  return file!;
 }
 
 async function openProperties(page: Page, name: string) {

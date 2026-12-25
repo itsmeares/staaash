@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { useScenario } from "./helpers";
 
 // A broken Home response makes the page throw while drawing.
 const breakHome = (page: Page) =>
@@ -6,11 +7,7 @@ const breakHome = (page: Page) =>
 
 const useSample = async (page: Page, scenario: string) => {
   await page.goto("/__ui");
-  const response = await page.request.post("/__ui/scenario", {
-    form: { scenario },
-    maxRedirects: 0,
-  });
-  expect(response.status()).toBe(303);
+  await useScenario(page, scenario);
 };
 
 test("links to guides, questions, bug reports and the repository", async ({

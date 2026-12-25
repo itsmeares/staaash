@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  addTextFile,
   expectNoSeriousA11yViolations,
   getMemberCredentials,
   signIn,
@@ -40,15 +41,7 @@ test("member hides a file in Locked, out of Files and search, behind the PIN", a
   await openLocked(page);
 
   await page.goto("/files");
-  await page
-    .locator('input[type="file"]')
-    .first()
-    .setInputFiles({
-      name: fileName,
-      mimeType: "text/plain",
-      buffer: Buffer.from("Only for me."),
-    });
-  const row = page.getByRole("row").filter({ hasText: fileName });
+  const row = await addTextFile(page, fileName, "Only for me.");
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Move to Locked" }).click();
   // Another move into this folder blocks reading it for a moment.

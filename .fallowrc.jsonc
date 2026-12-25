@@ -39,6 +39,7 @@
     "packages/db/src/generated/**",
     "apps/web/e2e/**",
     "apps/web/system/**",
+    "apps/web/ui-tests/**",
     "apps/web/brand/**",
     "apps/**/*.test-helper.ts",
     "!.agents/**",

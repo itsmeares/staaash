@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { actionsButton, pickAction } from "./helpers";
 
 const pasteFiles = (
   page: Page,
@@ -29,10 +30,7 @@ test.describe("clipboard uploads", () => {
       .context()
       .grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/files");
-    await page
-      .getByRole("button", { name: "Actions for Coast.jpg", exact: true })
-      .click();
-    await page.getByRole("menuitem", { name: "Cut", exact: true }).click();
+    await pickAction(page, "Coast.jpg", "Cut");
     await page.goto("/files/f/owner-documents");
     await expect(
       page.getByRole("grid", { name: "Documents files", exact: true }),
@@ -77,9 +75,7 @@ test.describe("clipboard uploads", () => {
     await expect(
       page.getByRole("toolbar", { name: "Cut items" }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Actions for Coast.jpg", exact: true }),
-    ).toHaveCount(0);
+    await expect(actionsButton(page, "Coast.jpg")).toHaveCount(0);
   });
 
   test("uploads mixed files into an empty folder and preserves their bytes", async ({
@@ -99,16 +95,10 @@ test.describe("clipboard uploads", () => {
         { name: "Notes.txt", type: "text/plain", contents: "Clipboard café" },
       ]),
     ).toBe(true);
-    await expect(
-      page.getByRole("button", { name: "Actions for Report.pdf", exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Actions for Notes.txt", exact: true }),
-    ).toBeVisible();
+    await expect(actionsButton(page, "Report.pdf")).toBeVisible();
+    await expect(actionsButton(page, "Notes.txt")).toBeVisible();
     await page.reload();
-    await page
-      .getByRole("button", { name: "Actions for Notes.txt", exact: true })
-      .click();
+    await actionsButton(page, "Notes.txt").click();
     const pendingDownload = page.waitForEvent("download");
     await page.getByRole("menuitem", { name: "Download", exact: true }).click();
     const download = await pendingDownload;
@@ -145,13 +135,9 @@ test.describe("clipboard uploads", () => {
     );
     finishUpload();
     expect((await uploaded).status()).toBe(201);
-    await expect(
-      page.getByRole("button", { name: "Actions for Pasted.txt", exact: true }),
-    ).toHaveCount(0);
+    await expect(actionsButton(page, "Pasted.txt")).toHaveCount(0);
     await page.getByRole("row").filter({ hasText: "Empty folder" }).dblclick();
-    await expect(
-      page.getByRole("button", { name: "Actions for Pasted.txt", exact: true }),
-    ).toBeVisible();
+    await expect(actionsButton(page, "Pasted.txt")).toBeVisible();
   });
 
   test("keeps pasting while an upload notification is visible", async ({
@@ -162,9 +148,7 @@ test.describe("clipboard uploads", () => {
       page.getByText("This folder is empty", { exact: true }),
     ).toBeVisible();
     await pasteFiles(page);
-    await expect(
-      page.getByRole("button", { name: "Actions for Pasted.txt", exact: true }),
-    ).toBeVisible();
+    await expect(actionsButton(page, "Pasted.txt")).toBeVisible();
     await expect(
       page
         .getByRole("region", { name: "Transfers" })
@@ -175,9 +159,7 @@ test.describe("clipboard uploads", () => {
         { name: "Second.txt", type: "text/plain", contents: "Second paste" },
       ]),
     ).toBe(true);
-    await expect(
-      page.getByRole("button", { name: "Actions for Second.txt", exact: true }),
-    ).toBeVisible();
+    await expect(actionsButton(page, "Second.txt")).toBeVisible();
   });
 
   test("leaves text fields, menus, dialogs, and the file viewer alone", async ({
@@ -188,9 +170,7 @@ test.describe("clipboard uploads", () => {
       page.getByRole("grid", { name: "Files files", exact: true }),
     ).toBeVisible();
     expect(await pasteFiles(page, undefined, "#workspace-search")).toBe(false);
-    await page
-      .getByRole("button", { name: "Actions for Coast.jpg", exact: true })
-      .click();
+    await actionsButton(page, "Coast.jpg").click();
     // Paste only once the menu shows, as a person would.
     await expect(
       page.getByRole("menu", { name: "Actions for Coast.jpg" }),
@@ -201,12 +181,7 @@ test.describe("clipboard uploads", () => {
       await pasteFiles(page, undefined, '[aria-label="Rename Coast.jpg"]'),
     ).toBe(false);
     await page.keyboard.press("Escape");
-    await page
-      .getByRole("button", { name: "Actions for Coast.jpg", exact: true })
-      .click();
-    await page
-      .getByRole("menuitem", { name: "Manage links", exact: true })
-      .click();
+    await pickAction(page, "Coast.jpg", "Manage links");
     await expect(page.getByRole("dialog")).toBeVisible();
     expect(await pasteFiles(page)).toBe(false);
     await page.keyboard.press("Escape");
@@ -214,9 +189,7 @@ test.describe("clipboard uploads", () => {
     await expect(page.getByRole("dialog")).toBeVisible();
     expect(await pasteFiles(page)).toBe(false);
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: "Actions for Pasted.txt", exact: true }),
-    ).toHaveCount(0);
+    await expect(actionsButton(page, "Pasted.txt")).toHaveCount(0);
   });
 
   test("leaves editable descendants and plain text paste alone", async ({
@@ -245,27 +218,20 @@ test.describe("clipboard uploads", () => {
       return event.defaultPrevented;
     });
     expect(prevented).toBe(false);
-    await expect(
-      page.getByRole("button", { name: "Actions for Pasted.txt", exact: true }),
-    ).toHaveCount(0);
+    await expect(actionsButton(page, "Pasted.txt")).toHaveCount(0);
   });
 
   test("moves cut items through the paste event when no clipboard files are present", async ({
     page,
   }) => {
     await page.goto("/files");
-    await page
-      .getByRole("button", { name: "Actions for Coast.jpg", exact: true })
-      .click();
-    await page.getByRole("menuitem", { name: "Cut", exact: true }).click();
+    await pickAction(page, "Coast.jpg", "Cut");
     await page.goto("/files/f/owner-empty");
     await expect(
       page.getByRole("toolbar", { name: "Cut items" }),
     ).toBeVisible();
     expect(await pasteFiles(page, [])).toBe(true);
-    await expect(
-      page.getByRole("button", { name: "Actions for Coast.jpg", exact: true }),
-    ).toBeVisible();
+    await expect(actionsButton(page, "Coast.jpg")).toBeVisible();
     await expect(page.getByRole("toolbar", { name: "Cut items" })).toHaveCount(
       0,
     );
@@ -289,10 +255,7 @@ test.describe("clipboard uploads", () => {
       ]);
     });
     const coast = page.getByRole("row").filter({
-      has: page.getByRole("button", {
-        name: "Actions for Coast.jpg",
-        exact: true,
-      }),
+      has: actionsButton(page, "Coast.jpg"),
     });
     await coast.click();
     await page.keyboard.press("ControlOrMeta+c");
@@ -310,9 +273,7 @@ test.describe("clipboard uploads", () => {
     );
     await page.keyboard.press("ControlOrMeta+v");
     expect((await copied).status()).toBe(200);
-    await expect(
-      page.getByRole("button", { name: "Actions for Coast.jpg", exact: true }),
-    ).toBeVisible();
+    await expect(actionsButton(page, "Coast.jpg")).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Pasted image/ }),
     ).toHaveCount(0);
@@ -328,10 +289,7 @@ test.describe("clipboard uploads", () => {
     page,
   }) => {
     await page.goto("/files");
-    await page
-      .getByRole("button", { name: "Actions for Coast.jpg", exact: true })
-      .click();
-    await page.getByRole("menuitem", { name: "Cut", exact: true }).click();
+    await pickAction(page, "Coast.jpg", "Cut");
     await page.goto("/files/f/owner-empty");
     await expect(
       page.getByRole("toolbar", { name: "Cut items" }),
@@ -356,9 +314,7 @@ test.describe("clipboard uploads", () => {
     await expect(
       page.getByRole("toolbar", { name: "Cut items" }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Actions for Coast.jpg", exact: true }),
-    ).toHaveCount(0);
+    await expect(actionsButton(page, "Coast.jpg")).toHaveCount(0);
   });
 
   test("removes the upload listener on other workspace and public pages", async ({

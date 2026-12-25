@@ -1,10 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { useScenario } from "./helpers";
 
 const openWelcome = async (page: Page, scenario: string) => {
-  await page.request.post("/__ui/scenario", {
-    form: { scenario },
-    maxRedirects: 0,
-  });
+  await useScenario(page, scenario);
   await page.goto("/");
   await page.getByRole("button", { name: "Restore from a backup" }).click();
 };

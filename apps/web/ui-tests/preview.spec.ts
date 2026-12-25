@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { useScenario } from "./helpers";
 
 const routes = [
   "/home",
@@ -208,11 +209,7 @@ for (const [scenario, path] of [
     await expect(
       page.getByRole("button", { name: "Reset samples" }),
     ).toBeVisible();
-    const response = await page.request.post("/__ui/scenario", {
-      form: { scenario },
-      maxRedirects: 0,
-    });
-    expect(response.status()).toBe(303);
+    await useScenario(page, scenario);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(path);
@@ -234,7 +231,7 @@ test("hides the archive shortcut when the selected drive has none", async ({
   await expect(
     page.getByRole("button", { name: "Reset samples", exact: true }),
   ).toBeVisible();
-  await page.request.post("/__ui/scenario", { form: { scenario: "empty" } });
+  await useScenario(page, "empty");
   await page.reload();
   await expect(
     page.getByText("Current state: Owner with an empty drive.", {

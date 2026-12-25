@@ -1,20 +1,18 @@
 import { expect, test, type Download, type Page } from "@playwright/test";
 
-import { getMemberCredentials, getOwnerCredentials, signIn } from "./helpers";
+import {
+  callApi,
+  getMemberCredentials,
+  getOwnerCredentials,
+  signIn,
+  uploadFiles,
+} from "./helpers";
 
 type ActiveFixture = {
   body: string;
   downloadDisabled: boolean;
   mimeType: string;
   name: string;
-};
-
-type UploadResponse = {
-  uploadedFiles: Array<{ id: string }>;
-};
-
-type ShareResponse = {
-  share: { shareUrl?: string };
 };
 
 const activeEmbedSelector = [
@@ -38,73 +36,20 @@ const readExecutionMarkers = (page: Page) =>
     };
   });
 
-const expectApiSuccess = async (
-  response: Awaited<ReturnType<Page["request"]["post"]>>,
-) => {
-  if (!response.ok()) {
-    throw new Error(
-      `Fixture API request failed (${response.status()}): ${await response.text()}`,
-    );
-  }
-};
-
 const uploadAndShareActiveFixture = async (
   page: Page,
-  fixture: ActiveFixture,
-) => {
-  const origin = new URL(page.url()).origin;
-  const uploadResponse = await page
-    .context()
-    .request.post(`${origin}/api/files/files`, {
-      headers: {
-        accept: "application/json",
-        origin,
-      },
-      multipart: {
-        files: {
-          name: fixture.name,
-          mimeType: fixture.mimeType,
-          buffer: Buffer.from(fixture.body),
-        },
-        manifest: JSON.stringify([
-          {
-            clientKey: fixture.name,
-            conflictStrategy: "fail",
-            originalName: fixture.name,
-          },
-        ]),
-      },
-    });
-  await expectApiSuccess(uploadResponse);
-
-  const upload = (await uploadResponse.json()) as UploadResponse;
-  const fileId = upload.uploadedFiles[0]?.id;
-  if (!fileId) {
-    throw new Error("Fixture upload returned no file id.");
-  }
-
-  const shareResponse = await page
-    .context()
-    .request.post(`${origin}/api/shares`, {
-      data: {
-        downloadDisabled: fixture.downloadDisabled,
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-        fileId,
-        targetType: "file",
-      },
-      headers: {
-        accept: "application/json",
-        origin,
-      },
-    });
-  await expectApiSuccess(shareResponse);
-
-  const share = (await shareResponse.json()) as ShareResponse;
-  if (!share.share.shareUrl) {
-    throw new Error("Fixture share creation returned no public URL.");
-  }
-
-  return share.share.shareUrl;
+  { name, mimeType, body, downloadDisabled }: ActiveFixture,
+): Promise<string> => {
+  const [file] = await uploadFiles(page, [
+    { name, content: body, type: mimeType },
+  ]);
+  const { share } = await callApi(page, "/api/shares", {
+    downloadDisabled,
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    fileId: file!.id,
+    targetType: "file",
+  });
+  return share.shareUrl;
 };
 
 const expectDirectContentDownload = async ({

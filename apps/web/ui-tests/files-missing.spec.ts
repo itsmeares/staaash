@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { useScenario } from "./helpers";
 
 const takeFilesAway = (page: Page) =>
   page.route(/\/api\/|\/s\/[^/]+\/view/, (route) =>
@@ -15,10 +16,7 @@ const takeFilesAway = (page: Page) =>
 test("an open page says that the files are gone, and comes back with them", async ({
   page,
 }) => {
-  await page.request.post("/__ui/scenario", {
-    form: { scenario: "owner" },
-    maxRedirects: 0,
-  });
+  await useScenario(page, "owner");
   await page.goto("/files");
   const trash = page.getByRole("link", { name: "Trash" }).first();
   await expect(trash).toBeVisible();
@@ -39,10 +37,7 @@ test("an open page says that the files are gone, and comes back with them", asyn
 
 for (const url of ["/files", "/s/a-link"])
   test(`${url} opened without the files says so too`, async ({ page }) => {
-    await page.request.post("/__ui/scenario", {
-      form: { scenario: "owner" },
-      maxRedirects: 0,
-    });
+    await useScenario(page, "owner");
     await takeFilesAway(page);
     await page.goto(url);
     await expect(
