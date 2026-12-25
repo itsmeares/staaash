@@ -67,6 +67,27 @@ for (const route of routes)
     ).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+test("opens a share link with few files and no drive or viewer code", async ({
+  page,
+}) => {
+  const scripts: string[] = [];
+  page.on("request", (request) => {
+    const name = /\/assets\/(.+)\.js$/.exec(request.url())?.[1];
+    if (name) scripts.push(name);
+  });
+  await page.goto("/s/owner-folder");
+  await expect(page.locator("main").first()).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  // It was 130 when each small shared piece was a file of its own.
+  expect(scripts.length).toBeLessThan(80);
+  expect(
+    scripts.filter((name) =>
+      /^(shell|model-viewer|gcode-viewer|markdown-view|text-editor)-/.test(
+        name,
+      ),
+    ),
+  ).toEqual([]);
+});
 test("gives a new browser one drive for all its first requests", async ({
   page,
 }) => {

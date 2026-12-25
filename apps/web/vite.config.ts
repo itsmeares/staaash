@@ -60,7 +60,21 @@ export default defineConfig(async ({ mode }) => {
       },
       ...(ui && { port: 3002, proxy: undefined }),
     },
-    build: { outDir: "dist/client" },
+    build: {
+      outDir: "dist/client",
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            // The code every page needs, in two files instead of dozens of tiny
+            // ones. Libraries stay apart: an app change leaves them cached.
+            groups: [
+              { name: "libs", test: /node_modules/, tags: ["$initial"] },
+              { name: "app", tags: ["$initial"] },
+            ],
+          },
+        },
+      },
+    },
     // The server bundles everything but pg, which loads at runtime with require.
     pack: {
       entry: [
