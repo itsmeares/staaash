@@ -1178,9 +1178,7 @@ const buildClearTrashFilePlan = async ({
       .where("fileId", "=", file.id)
       .where("storageKey", "is not", null)
       .execute(),
-    findFileVersions([file.id]).then((stored) =>
-      buildFileVersionPurge(storagePaths.filesRoot, stored),
-    ),
+    findFileVersions([file.id]).then(buildFileVersionPurge),
   ]);
   const derivativeChecksums = new Map(
     await Promise.all(
@@ -1519,9 +1517,7 @@ const buildClearTrashFolderPlan = async ({
   ]);
   const [derivatives, versions] = await Promise.all([
     findStoredMediaDerivatives(files.map((file) => file.id)),
-    findFileVersions(files.map((file) => file.id)).then((stored) =>
-      buildFileVersionPurge(storagePaths.filesRoot, stored),
-    ),
+    findFileVersions(files.map((file) => file.id)).then(buildFileVersionPurge),
   ]);
   const steps: StorageMutationStepInput[] =
     root.layoutVersion === "isolated"

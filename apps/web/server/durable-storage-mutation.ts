@@ -86,6 +86,7 @@ type DurableStorageMutationInput = {
   readStorageKeys?: string[];
   details?: Record<string, unknown>;
   uploadSessionId?: string | null;
+  uploadSessionAttempt?: Date;
   mutationId?: string;
   onPrepared?: (mutationId: string) => void;
   requestHashPayload?: unknown;
@@ -287,6 +288,7 @@ const prepareDurableStorageMutation = async (
           await assertStorageFilesystemSupported(getStorageRoot())
         ).ignoresCase,
         uploadSessionId: input.uploadSessionId,
+        uploadSessionAttempt: input.uploadSessionAttempt,
         parentId: input.parentId,
         originDeviceId: requestDeviceId(),
       },

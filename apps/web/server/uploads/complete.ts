@@ -219,6 +219,7 @@ const commitResumableUpload = (
   expectedChecksum: string | null,
   expected: ReplaceExpectation,
   stagedFileStat: string | null = null,
+  attempt?: Date,
 ) =>
   filesService.commitResumableUpload({
     ...actor,
@@ -236,6 +237,7 @@ const commitResumableUpload = (
       | "replace",
     fromVisitor: uploadSession.shareLinkId !== null,
     clientModifiedAt: uploadSession.clientModifiedAt,
+    attempt,
     ...expected,
   });
 
@@ -254,6 +256,7 @@ const commitUploadedFile = async (
       expectedChecksum,
       expected,
       stagedFileStat,
+      attempt,
     );
     return Response.json(file, { status: 201 });
   } catch (error) {

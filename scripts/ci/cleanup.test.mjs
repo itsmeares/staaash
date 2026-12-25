@@ -5,6 +5,18 @@ import net from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { createStack, destroyStack } from "./stack.mjs";
+import { ensurePathWithinRepo, repoRoot } from "../repo-path.mjs";
+
+await test("local cleanup refuses the checkout, its code and anything outside", () => {
+  for (const target of [".", "apps", "apps/web/server", ".."]) {
+    assert.throws(
+      () => ensurePathWithinRepo(path.resolve(repoRoot, target)),
+      /Refusing to delete/u,
+      target,
+    );
+  }
+  ensurePathWithinRepo(path.resolve(repoRoot, ".data/files"));
+});
 
 await test("cleanup removes the owned stack and files after earlier commands fail", async () => {
   const commands = await mkdtemp(path.join(os.tmpdir(), "staaash-cleanup-"));

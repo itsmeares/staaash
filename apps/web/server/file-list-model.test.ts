@@ -128,6 +128,14 @@ describe("pruneSelection", () => {
     expect(next.last).toBeNull();
   });
 
+  it("keeps where a shift range began when another item leaves", () => {
+    const shift = { toggle: false, range: true };
+    const range = applyClick(state(["b"], "b"), "e", shift, ids);
+    const left = ids.filter((id) => id !== "d");
+    const next = applyClick(pruneSelection(range, left), "f", shift, left);
+    expect(sorted(next)).toEqual(["b", "c", "e", "f"]);
+  });
+
   it("returns the same state when nothing changed", () => {
     const current = state(["a"], "a");
     expect(pruneSelection(current, ids)).toBe(current);

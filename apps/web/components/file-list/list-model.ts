@@ -114,6 +114,7 @@ export function pruneSelection(
   return {
     selected: new Set(kept),
     last: state.last && listed.has(state.last) ? state.last : null,
+    anchor: state.anchor && listed.has(state.anchor) ? state.anchor : undefined,
   };
 }
 

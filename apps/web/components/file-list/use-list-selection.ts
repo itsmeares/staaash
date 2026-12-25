@@ -181,6 +181,13 @@ export function useListSelection({
   const selectedIds = ids.filter((id) => state.selected.has(id));
 
   // ---- Rubber band, desktop only ----
+  const keepForBand = (
+    event: Pick<globalThis.MouseEvent, "shiftKey" | "ctrlKey" | "metaKey">,
+  ) => {
+    const adding = event.shiftKey || event.ctrlKey || event.metaKey;
+    bandKept.current = adding ? [...stateRef.current.selected] : [];
+    return adding;
+  };
   const startBand = useCallback(
     (event: globalThis.MouseEvent, list: HTMLElement) => {
       event.preventDefault();
@@ -191,9 +198,7 @@ export function useListSelection({
         x: event.clientX - rect.left,
         y: event.clientY - rect.top,
       };
-      const adding = event.shiftKey || event.ctrlKey || event.metaKey;
-      if (!adding) select(emptySelection);
-      bandKept.current = adding ? [...stateRef.current.selected] : [];
+      if (!keepForBand(event)) select(emptySelection);
     },
     [select],
   );
@@ -315,6 +320,7 @@ export function useListSelection({
           x: event.clientX - rect.left,
           y: event.clientY - rect.top,
         };
+        keepForBand(event);
         return;
       }
       if (

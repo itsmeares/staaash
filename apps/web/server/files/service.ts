@@ -387,7 +387,8 @@ type CommitResumableUploadInput = FilesActor & {
   ifRevision?: number;
   /** With replace: the id of that file, so a newer file of the same name is kept. */
   ifFileId?: string;
-  /** The commit attempt a rollback may put back, from `beginSessionCommit`. */
+  /** This commit attempt, from `beginSessionCommit`; a newer one ends it. */
+  attempt?: Date;
 };
 
 /**
@@ -658,6 +659,25 @@ const hasStoredBytes = async (version: {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
+};
+
+/**
+ * A damaged version is deleted as the person found it: the step then expects
+ * the bytes on disk now, and still stops if they change before it runs.
+ */
+const asFoundOnDisk = async <
+  T extends { storageKey: string; sizeBytes: bigint; contentChecksum: string },
+>(
+  version: T,
+): Promise<T> => {
+  const stats = await lstat(getStoragePath(version.storageKey)).catch(
+    () => null,
+  );
+  if (!stats?.isFile()) return version;
+  const checksum = await fingerprintFileIfDeterminable(version.storageKey);
+  return checksum
+    ? { ...version, sizeBytes: BigInt(stats.size), contentChecksum: checksum }
+    : version;
 };
 
 const assertFileVersionIntact = async (version: {
@@ -2497,7 +2517,7 @@ export const createFilesService = ({
     descendants: FolderSummary[];
     files: StoredFile[];
     derivatives: FolderPurgeDerivative[];
-    versions: Awaited<ReturnType<typeof buildFileVersionPurge>>;
+    versions: ReturnType<typeof buildFileVersionPurge>;
   }): StorageMetadataOperation[] => [
     ...versions.operations,
     ...derivatives.map((item): StorageMetadataOperation => ({
@@ -2624,7 +2644,7 @@ export const createFilesService = ({
     descendants: FolderSummary[];
     files: StoredFile[];
     derivatives: FolderPurgeDerivative[];
-    versions: Awaited<ReturnType<typeof buildFileVersionPurge>>;
+    versions: ReturnType<typeof buildFileVersionPurge>;
   }): StorageMutationEntityInput[] => [
     ...versions.entities,
     ...derivatives.map((item) => ({
@@ -2709,8 +2729,8 @@ export const createFilesService = ({
     ).filter((item) => item.trashEntryId === currentFolder.trashEntryId);
     const [derivatives, versions] = await Promise.all([
       findStoredMediaDerivatives(files.map((item) => item.id)),
-      findFileVersions(files.map((item) => item.id)).then((stored) =>
-        buildFileVersionPurge(getStorageRoot(), stored),
+      findFileVersions(files.map((item) => item.id)).then(
+        buildFileVersionPurge,
       ),
     ]);
     const quarantineKey = path.posix.join(
@@ -5135,7 +5155,7 @@ export const createFilesService = ({
         (item) => item.id === versionId,
       );
       if (!version) throw new FilesError("FILE_VERSION_NOT_FOUND");
-      const purge = await buildFileVersionPurge(getStorageRoot(), [version]);
+      const purge = buildFileVersionPurge([await asFoundOnDisk(version)]);
       await runDurableStorageMutation({
         kind: "version_purge",
         ownerUserId: file.ownerUserId,
@@ -5240,7 +5260,7 @@ export const createFilesService = ({
         const page = await versions.where("version.id", ">", after).execute();
         if (page.length === 0) return { deletedCount };
         after = page.at(-1)!.id;
-        const purge = await buildFileVersionPurge(getStorageRoot(), page);
+        const purge = buildFileVersionPurge(page);
         await runDurableStorageMutation({
           kind: "version_purge",
           ownerUserId: actorUserId,
@@ -5398,9 +5418,7 @@ export const createFilesService = ({
           .where("fileId", "=", file.id)
           .where("storageKey", "is not", null)
           .execute(),
-        findFileVersions([file.id]).then((stored) =>
-          buildFileVersionPurge(getStorageRoot(), stored),
-        ),
+        findFileVersions([file.id]).then(buildFileVersionPurge),
       ]);
       const derivativeSteps: StorageMutationStepInput[] = [];
       for (const derivative of derivatives) {
@@ -6320,6 +6338,7 @@ export const createFilesService = ({
       clientModifiedAt = null,
       ifRevision,
       ifFileId,
+      attempt,
     }: CommitResumableUploadInput): Promise<FileSummary> {
       await assertStorageProtocolReady();
       const normalizedName = normalizeFileName(originalName);
@@ -6446,6 +6465,7 @@ export const createFilesService = ({
               ownerUserId: targetFolder.ownerUserId,
               idempotencyKey: `resumable:${uploadSessionId}:complete`,
               uploadSessionId,
+              uploadSessionAttempt: attempt,
               metadataOperations: [
                 {
                   action: "update",
@@ -6589,6 +6609,7 @@ export const createFilesService = ({
           ownerUserId: targetFolder.ownerUserId,
           idempotencyKey: `resumable:${uploadSessionId}:complete`,
           uploadSessionId,
+          uploadSessionAttempt: attempt,
           metadataOperations: [
             {
               action: "create_file",

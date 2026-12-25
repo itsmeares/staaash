@@ -682,48 +682,37 @@ it("dates each version by when its content was saved", async () => {
   );
 });
 
-it.each(["one", "all"])(
-  "deletes %s damaged version as it is now on disk",
-  async (which) => {
-    const owner = await createOwner();
-    const file = await placeFile(owner.id, owner.root.id, "bent.txt", "old");
-    await replace(owner, "bent.txt", "current");
-    const [version] = await db
-      .selectFrom("FileVersion")
-      .selectAll()
-      .where("fileId", "=", file.id)
-      .execute();
-    await writeFile(getStoragePath(version!.storageKey), "changed bytes");
+it("deletes a damaged version as it is now on disk", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.root.id, "bent.txt", "old");
+  await replace(owner, "bent.txt", "current");
+  const [version] = await db
+    .selectFrom("FileVersion")
+    .selectAll()
+    .where("fileId", "=", file.id)
+    .execute();
+  await writeFile(getStoragePath(version!.storageKey), "changed bytes");
 
-    if (which === "all")
-      await service.deleteAllFileVersions({
-        ...owner.actor,
-        lockedOpen: false,
-      });
-    else
-      await service.deleteFileVersion({
-        ...owner.actor,
-        fileId: file.id,
-        versionId: version!.id,
-        idempotencyKey: `delete-${randomUUID()}`,
-      });
+  await service.deleteFileVersion({
+    ...owner.actor,
+    fileId: file.id,
+    versionId: version!.id,
+    idempotencyKey: `delete-${randomUUID()}`,
+  });
 
-    expect(
-      await countRows(
-        db.selectFrom("FileVersion").where("fileId", "=", file.id),
-      ),
-    ).toBe(0);
-    expect(await exists(version!.storageKey)).toBe(false);
-    expect(
-      await countRows(
-        db
-          .selectFrom("StorageMutation")
-          .where("ownerUserId", "=", owner.id)
-          .where("status", "=", "recovery_required"),
-      ),
-    ).toBe(0);
-  },
-);
+  expect(
+    await countRows(db.selectFrom("FileVersion").where("fileId", "=", file.id)),
+  ).toBe(0);
+  expect(await exists(version!.storageKey)).toBe(false);
+  expect(
+    await countRows(
+      db
+        .selectFrom("StorageMutation")
+        .where("ownerUserId", "=", owner.id)
+        .where("status", "=", "recovery_required"),
+    ),
+  ).toBe(0);
+});
 
 it("restores nothing when the file already holds that content", async () => {
   const owner = await createOwner();

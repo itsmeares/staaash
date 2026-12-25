@@ -36,8 +36,14 @@ export const signInWithBrowser = async (
     finish = resolve;
     fail = reject;
   });
+  // It can end while the browser still opens, before anything waits for it.
+  codeArrived.catch(() => {});
+  let replaced: Error | null = null;
   endPreviousSignIn();
-  endPreviousSignIn = () => fail(new Error("A newer sign-in replaced this."));
+  endPreviousSignIn = () => {
+    replaced = new Error("A newer sign-in replaced this.");
+    fail(replaced);
+  };
   const listener = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const code = url.searchParams.get("code");
@@ -77,6 +83,7 @@ export const signInWithBrowser = async (
       error?: string;
       session?: { user: { email: string; avatarUrl: string | null } };
     } | null;
+    if (replaced) throw replaced;
     if (!response.ok || !body?.token || !body.session) {
       throw new Error(body?.error ?? "Sign-in failed. Try again.");
     }

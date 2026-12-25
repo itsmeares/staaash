@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 
+import { resolveViewerKind } from "@staaash/config/media-types";
 import { byteResponse } from "./media";
 import { owned } from "./mutations";
 import {
@@ -74,6 +75,8 @@ export function mountVersions(app: Hono<PreviewEnv>) {
     else state.blobs.delete(file.id);
     state.blobs.delete(version.id);
     file.contentMissing = false;
+    file.mimeType = version.mimeType;
+    file.viewerKind = resolveViewerKind(version.mimeType, file.name);
     file.sizeBytes = version.sizeBytes;
     file.updatedAt = now;
     file.clientModifiedAt = now;
@@ -111,7 +114,7 @@ export function mountVersions(app: Hono<PreviewEnv>) {
     const version = versionOf(state, file.id, c.req.param("versionId"));
     return byteResponse(
       state.blobs.get(version.id) ?? (await c.var.assets.bytes(file.asset)),
-      file.mimeType,
+      version.mimeType,
       c.req.raw,
       file.name,
       "attachment",

@@ -1004,6 +1004,49 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     await expect(access(session.tmpPath)).rejects.toThrow();
   });
 
+  it("lets only the newest attempt of a handed-over replace commit", async () => {
+    const user = await createUser(100n);
+    const name = "handed-over-replace.bin";
+    await filesRepo.ensureFilesRoot(user.id);
+    const session = await createReadyToCommitSession({
+      ownerUserId: user.id,
+      name,
+      conflictStrategy: "replace",
+    });
+    const { expiresAt: older } = await db
+      .selectFrom("UploadSession")
+      .select("expiresAt")
+      .where("id", "=", session.id)
+      .executeTakeFirstOrThrow();
+    await db
+      .updateTable("UploadSession")
+      .set({ status: "receiving" })
+      .where("id", "=", session.id)
+      .execute();
+    const newer = await beginSessionCommit({
+      id: session.id,
+      ownerUserId: user.id,
+      expectedChecksum: null,
+      now: new Date(fixedNow.getTime() + 1000),
+    });
+    const commit = (attempt: Date) =>
+      filesService.commitResumableUpload({
+        ...commitInput({
+          ownerUserId: user.id,
+          sessionId: session.id,
+          tmpPath: session.tmpPath,
+          name,
+          totalSizeBytes: 10,
+          conflictStrategy: "replace",
+        }),
+        attempt,
+      });
+
+    // The older request was still alive after cleanup gave the upload back.
+    await expect(commit(older)).rejects.toThrow("cannot be linked");
+    await expect(commit(newer)).resolves.toMatchObject({ name });
+  });
+
   it.each(["safeRename", "replace"] as const)(
     "recovers a quiet %s commit long before its session expires",
     async (conflictStrategy) => {

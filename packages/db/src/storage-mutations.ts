@@ -328,6 +328,8 @@ type PrepareStorageMutationInput = {
    */
   namesIgnoreCase?: boolean;
   uploadSessionId?: string | null;
+  /** Only while this commit attempt, from `beginSessionCommit`, still owns it. */
+  uploadSessionAttempt?: Date;
   /** The device session that asked; children inherit their parent's. */
   originDeviceId?: string | null;
   /** The caller leaves the change to the worker, which may start it at once. */
@@ -1774,14 +1776,16 @@ const linkPreparedUploadSession = async (
   mutationId: string,
 ) => {
   if (!input.uploadSessionId) return;
-  const linked = await tx
+  let link = tx
     .updateTable("UploadSession")
     .set({ storageMutationId: mutationId })
     .where("id", "=", input.uploadSessionId)
     .where("ownerUserId", "=", input.ownerUserId)
     .where("status", "=", "committing")
-    .where("storageMutationId", "is", null)
-    .executeTakeFirst();
+    .where("storageMutationId", "is", null);
+  if (input.uploadSessionAttempt)
+    link = link.where("expiresAt", "=", input.uploadSessionAttempt);
+  const linked = await link.executeTakeFirst();
   if (linked.numUpdatedRows !== 1n) {
     throw new StorageMutationIntentError(
       "Resumable upload cannot be linked to durable mutation.",
