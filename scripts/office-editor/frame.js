@@ -433,6 +433,9 @@ function keepKeysWhileFontsLoad() {
   const keys = [];
   let waiting = false;
   let composing = false;
+  // The last key the editor got. It sends one like Ctrl+Shift+- through
+  // here again once its font is in, ahead of the keys that waited for it.
+  let given = null;
   const isText = (event) =>
     [...event.key].length === 1 &&
     (getAltGr(event) ||
@@ -463,6 +466,7 @@ function keepKeysWhileFontsLoad() {
       event.preventDefault = () => {
         handled = true;
       };
+      given = event;
       if (onKeyDown.call(area, event) === false) handled = true;
       if (!handled && isText(event)) area.addText(event.key);
       area.onKeyUp(event);
@@ -473,8 +477,13 @@ function keepKeysWhileFontsLoad() {
     }
   };
   input.onKeyDown = function (event) {
-    if (!waiting && !(this.Api.isLongAction() && fonts.isWorking()))
+    if (
+      event === given ||
+      (!waiting && !(this.Api.isLongAction() && fonts.isWorking()))
+    ) {
+      given = event;
       return onKeyDown.call(this, event);
+    }
     if (!waiting) wait(this);
     // An input method (229) puts its text in the box by itself.
     if (event.keyCode !== 229) {
