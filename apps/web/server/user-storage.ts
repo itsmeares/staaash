@@ -124,6 +124,8 @@ export const getStorageBreakdown = async (
       .select("storageLimitBytes")
       .where("id", "=", userId)
       .executeTakeFirst(),
+    // The type checks are slow, so they run per type and ending, not per file.
+    // OFFSET 0 stops PostgreSQL from repeating them for each LIKE.
     sql<{ kind: string; bytes: bigint }>`
       SELECT CASE
           WHEN mime LIKE 'image/%' THEN 'photos'
@@ -133,8 +135,14 @@ export const getStorageBreakdown = async (
         END AS kind,
         COALESCE(SUM("sizeBytes"), 0)::bigint AS bytes
       FROM (
-        SELECT "sizeBytes", ${fileMimeTypeSql(sql`"mimeType"`, sql`"originalName"`)} AS mime
-        FROM "File" WHERE "ownerUserId" = ${userId} AND "deletedAt" IS NULL
+        SELECT "sizeBytes", ${fileMimeTypeSql(sql`"mimeType"`, sql`ending`)} AS mime
+        FROM (
+          SELECT "mimeType", substring("originalName" from '[.][^.]*$') AS ending,
+            SUM("sizeBytes") AS "sizeBytes"
+          FROM "File" WHERE "ownerUserId" = ${userId} AND "deletedAt" IS NULL
+          GROUP BY 1, 2
+        ) endings
+        OFFSET 0
       ) files
       GROUP BY 1`
       .execute(client)
