@@ -27,7 +27,6 @@ import {
 import { BYTES, UnitField, type Unit } from "@staaash/ui/components/unit-field";
 import { useTime } from "@/components/time-provider";
 import { TimeZonePicker } from "@/components/time-zone-picker";
-import { Button } from "@staaash/ui/components/button";
 import {
   Select,
   SelectContent,
@@ -36,8 +35,7 @@ import {
   SelectValue,
 } from "@staaash/ui/components/select";
 import { Switch } from "@staaash/ui/components/switch";
-import { toast, toastManager } from "@staaash/ui/components/toast";
-import { checkForUpdatesNow } from "@/lib/update-check-client";
+import { toastManager } from "@staaash/ui/components/toast";
 import { getUpdateStatusLabel, type UpdateState } from "@/lib/update-status";
 
 import { api } from "@/lib/api";
@@ -51,6 +49,9 @@ import {
   type SettingsField,
   type SettingsValues,
 } from "@/server/admin/settings-schema";
+import { plural } from "@/lib/plural";
+import { OptionSelect } from "@/components/option-select";
+import { CheckUpdatesButton } from "@/src/workspace/admin/check-updates-button";
 
 const MINUTES: Unit[] = [
   { label: "min", factor: 1 },
@@ -72,12 +73,12 @@ const CHANNELS = [
   { value: "rc", label: "Release candidates" },
 ];
 
-const SCAN_MODES: Record<string, string> = {
-  auto: "Automatic",
-  off: "Off",
-  pdf: "Scanned PDFs",
-  all: "PDFs and pictures",
-};
+const SCAN_MODES = [
+  { value: "auto", label: "Automatic" },
+  { value: "off", label: "Off" },
+  { value: "pdf", label: "Scanned PDFs" },
+  { value: "all", label: "PDFs and pictures" },
+];
 
 // Measured on one CPU core: about 3 seconds a page for one language, 7 for five.
 const SCAN_HINTS: Record<string, string> = {
@@ -87,9 +88,6 @@ const SCAN_HINTS: Record<string, string> = {
 };
 
 type TextReading = Plain<Awaited<ReturnType<typeof getTextReadingStatus>>>;
-
-const count = (value: number, one: string, many = `${one}s`) =>
-  `${value.toLocaleString("en-GB")} ${value === 1 ? one : many}`;
 
 const languageList = (value: string) =>
   value.split(",").filter((code) => code in OCR_LANGUAGES);
@@ -113,13 +111,13 @@ const readingStatus = ({ summary, tools }: TextReading, chosen: string[]) => ({
   label:
     summary.waiting > 0
       ? `Reading files: ${summary.read.toLocaleString("en-GB")} of ${(summary.read + summary.waiting).toLocaleString("en-GB")} done`
-      : `${count(summary.read, "file")} read`,
+      : `${plural(summary.read, "file")} read`,
   hint:
     [
       summary.pagesWaiting > 0 &&
-        `${count(summary.pagesWaiting, "scanned page")} waiting`,
+        `${plural(summary.pagesWaiting, "scanned page")} waiting`,
       summary.failed > 0 &&
-        `${count(summary.failed, "file")} could not be read`,
+        `${plural(summary.failed, "file")} could not be read`,
       workerNote(tools, chosen),
     ]
       .filter((note) => typeof note === "string")
@@ -131,7 +129,7 @@ const scanHint = (mode: string, cpus: number | null) => {
   if (mode !== "auto") return SCAN_HINTS[mode];
   if (cpus === null) return "Picked when the worker starts";
   const picked = automaticOcrMode(cpus);
-  return `${SCAN_MODES[picked]} for this server's ${count(cpus, "CPU core")}. ${SCAN_HINTS[picked]}`;
+  return `${SCAN_MODES.find((mode) => mode.value === picked)?.label} for this server's ${plural(cpus, "CPU core")}. ${SCAN_HINTS[picked]}`;
 };
 
 const languageLabel = (codes: string[]) =>
@@ -206,7 +204,6 @@ export function SettingsForm({
     setDraft(next);
     setVersion((current) => current + 1);
   };
-  const [checking, setChecking] = useState(false);
   const [, action, saving] = useActionState(
     async (_previous: SettingsActionState, data: FormData) => {
       const json = Object.fromEntries(
@@ -227,8 +224,8 @@ export function SettingsForm({
         const files = result.confirmTrashCleanup;
         const days = Number(json.trashRetentionDays);
         const ok = await confirmAction({
-          title: `Delete ${files === 1 ? "1 file" : `${files.toLocaleString("en-GB")} files`} in the trash?`,
-          description: `Anything trashed more than ${days === 1 ? "1 day" : `${days} days`} ago is deleted for good at the next daily cleanup.`,
+          title: `Delete ${plural(files, "file")} in the trash?`,
+          description: `Anything trashed more than ${plural(days, "day")} ago is deleted for good at the next daily cleanup.`,
           confirmLabel: "Save",
           destructive: true,
         });
@@ -291,18 +288,6 @@ export function SettingsForm({
 
   const languages = languageList(draft.ocrLanguages);
   const status = readingStatus(textReading, languages);
-
-  const checkNow = async () => {
-    setChecking(true);
-    try {
-      await checkForUpdatesNow();
-      await refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "The check failed.");
-    } finally {
-      setChecking(false);
-    }
-  };
 
   const categories = [
     {
@@ -506,27 +491,12 @@ export function SettingsForm({
             scanHint(draft.ocrMode, textReading.cpus),
             <>
               <input name="ocrMode" type="hidden" value={draft.ocrMode} />
-              <Select
+              <OptionSelect
+                id="settings-ocrMode"
+                options={SCAN_MODES}
                 value={draft.ocrMode}
-                onValueChange={(value) => set("ocrMode", String(value))}
-              >
-                <SelectTrigger
-                  className="w-full sm:w-50"
-                  id="settings-ocrMode"
-                  size="sm"
-                >
-                  <SelectValue>
-                    {(value: string) => SCAN_MODES[value]}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent align="end" alignItemWithTrigger={false}>
-                  {Object.entries(SCAN_MODES).map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={(value) => set("ocrMode", value)}
+              />
             </>,
           )}
           {row(
@@ -594,29 +564,12 @@ export function SettingsForm({
                 type="hidden"
                 value={draft.updateChannel}
               />
-              <Select
+              <OptionSelect
+                id="settings-updateChannel"
+                options={CHANNELS}
                 value={draft.updateChannel}
-                onValueChange={(value) => set("updateChannel", String(value))}
-              >
-                <SelectTrigger
-                  className="w-full sm:w-50"
-                  id="settings-updateChannel"
-                  size="sm"
-                >
-                  <SelectValue>
-                    {(value: string) =>
-                      CHANNELS.find((c) => c.value === value)?.label
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent align="end" alignItemWithTrigger={false}>
-                  {CHANNELS.map((channel) => (
-                    <SelectItem key={channel.value} value={channel.value}>
-                      {channel.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={(value) => set("updateChannel", value)}
+              />
             </>,
           )}
           {row(
@@ -641,14 +594,7 @@ export function SettingsForm({
             }
             label={getUpdateStatusLabel(updateState)}
           >
-            <Button
-              disabled={checking}
-              size="sm"
-              variant="outline"
-              onClick={() => void checkNow()}
-            >
-              {checking ? "Checking…" : "Check now"}
-            </Button>
+            <CheckUpdatesButton />
           </SettingsRow>
         </SettingsCard>
       ),

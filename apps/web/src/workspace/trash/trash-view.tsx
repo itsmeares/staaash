@@ -1,4 +1,5 @@
 import { blockedLabel, contentMissingLabel } from "../storage-recovery";
+import { ListEmpty } from "../list-empty";
 import { useRefresh } from "@/lib/use-refresh";
 import { useContinuousList } from "@/components/file-list/use-continuous-list";
 import { useListFind } from "@/components/file-list/use-list-find";
@@ -12,7 +13,6 @@ import { confirmAction } from "@/components/confirm-dialog";
 import { Button } from "@staaash/ui/components/button";
 import { toast } from "@staaash/ui/components/toast";
 import { useTime } from "@/components/time-provider";
-import { Empty, EmptyHeader, EmptyTitle } from "@staaash/ui/components/empty";
 import {
   FileList,
   type FileListColumn,
@@ -32,7 +32,7 @@ import {
   sizeColumn,
   type WorkspaceItemFilterType,
 } from "../workspace-item-helpers";
-import { moveWithUndo } from "../trash-moves";
+import { kindPath, moveWithUndo } from "../trash-moves";
 import { LockButton, LockedTabs } from "../locked/locked-header";
 import { EmptyTrashAction } from "./trash-file-actions";
 import {
@@ -52,9 +52,6 @@ type TrashViewProps = {
 };
 
 type TrashListItem = FileListItem & { data: TrashClientItem };
-
-const kindPath = (item: TrashClientItem) =>
-  item.kind === "folder" ? "folders" : "files";
 
 /** Locked's trash sits under Locked's tabs, with its own Lock button. */
 const trashPage = (locked: boolean) =>
@@ -241,13 +238,9 @@ export function TrashView({
         coarse={isCoarsePointer}
         columns={columns}
         empty={
-          <Empty className="min-h-64">
-            <EmptyHeader>
-              <EmptyTitle>
-                {continuous.filtered ? "Nothing matches" : page.empty}
-              </EmptyTitle>
-            </EmptyHeader>
-          </Empty>
+          <ListEmpty>
+            {continuous.filtered ? "Nothing matches" : page.empty}
+          </ListEmpty>
         }
         getActions={({ data: item }) => {
           const targets = targetsFor(item);

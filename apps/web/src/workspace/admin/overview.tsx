@@ -26,6 +26,7 @@ import {
   toneFor,
 } from "@/src/workspace/admin/admin-panel";
 import { useUpdates } from "@/src/workspace/updates";
+import { plural } from "@/lib/plural";
 import { formatVersionLabel } from "@staaash/config/version";
 import { Button } from "@staaash/ui/components/button";
 import { cn } from "@staaash/ui/utils";
@@ -36,9 +37,6 @@ import { SpacePanel } from "./space-panel";
 type Summary = Awaited<
   ReturnType<typeof adminOverviewQuery.queryFn & {}>
 >["summary"];
-
-const plural = (count: number, word: string) =>
-  `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
 
 const TONES = {
   error: "bg-destructive/12 text-destructive-foreground",

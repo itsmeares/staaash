@@ -1,4 +1,5 @@
 import { type RefObject, useEffect } from "react";
+import { prefersReducedMotion } from "@/lib/theme";
 
 /**
  * A wrong password: clear the field, focus it and shake it once. Two small
@@ -13,7 +14,7 @@ export function useShake(
     if (!error || !input) return;
     input.value = "";
     input.focus();
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (prefersReducedMotion()) return;
     input.animate(
       [
         { transform: "none" },

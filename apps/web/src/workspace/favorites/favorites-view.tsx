@@ -1,4 +1,5 @@
 import { useContinuousList } from "@/components/file-list/use-continuous-list";
+import { ListEmpty } from "../list-empty";
 import { useListFind } from "@/components/file-list/use-list-find";
 import { loadFavorites, selectFavorites } from "../list-actions";
 import { Download, FolderInput, HeartOff, Pin } from "lucide-react";
@@ -7,7 +8,6 @@ import { useMemo, useState } from "react";
 import { DashboardPageContextMenu } from "@/src/dashboard-context-menu";
 import { PageHeader } from "@/components/page-header";
 import { useTime } from "@/components/time-provider";
-import { Empty, EmptyHeader, EmptyTitle } from "@staaash/ui/components/empty";
 import {
   FileList,
   type FileListColumn,
@@ -30,7 +30,7 @@ import {
   liveItemMenu,
   useWorkspaceItemActions,
 } from "../use-workspace-item-actions";
-import { sizeColumn } from "../workspace-item-helpers";
+import { locationColumn, sizeColumn } from "../workspace-item-helpers";
 import {
   filterFavoriteItems,
   sortFavoriteItems,
@@ -103,7 +103,11 @@ export function FavoritesView({
       ),
     [activeItems, filterType, sort.direction, sort.key],
   );
-  const selectable = visibleItems.filter((item) => !item.storageMutationStatus);
+  const isLive = (item: FavoriteClientItem) =>
+    !item.storageMutationStatus &&
+    !removedIds.has(item.id) &&
+    !actions.trashedIds.has(item.id);
+  const selectable = visibleItems.filter(isLive);
 
   const unfavorite = async (targets: FavoriteClientItem[]) => {
     setRemovedIds(
@@ -135,20 +139,8 @@ export function FavoritesView({
 
   const { selection, selectedItems, targetsFor } = useItemSelection({
     items: selectable,
-    loadAll: async () =>
-      (await continuous.loadAll()).filter(
-        (item) =>
-          !item.storageMutationStatus &&
-          !removedIds.has(item.id) &&
-          !actions.trashedIds.has(item.id),
-      ),
-    loadNext: async () =>
-      (await continuous.loadMore()).filter(
-        (item) =>
-          !item.storageMutationStatus &&
-          !removedIds.has(item.id) &&
-          !actions.trashedIds.has(item.id),
-      ),
+    loadAll: async () => (await continuous.loadAll()).filter(isLive),
+    loadNext: async () => (await continuous.loadMore()).filter(isLive),
     onFind: finder.show,
     coarse: isCoarsePointer,
     onOpen: actions.open,
@@ -174,14 +166,7 @@ export function FavoritesView({
   }));
 
   const columns: FileListColumn<FavoriteListItem>[] = [
-    {
-      key: "path",
-      label: "Location",
-      width: "minmax(0,0.8fr)",
-      priority: "wide",
-      sortable: true,
-      render: (item) => item.data.locationLabel,
-    },
+    locationColumn<FavoriteListItem>(),
     { ...sizeColumn<FavoriteListItem>(), sortable: true },
     {
       key: "favoritedAt",
@@ -223,13 +208,9 @@ export function FavoritesView({
         coarse={isCoarsePointer}
         columns={columns}
         empty={
-          <Empty className="min-h-64">
-            <EmptyHeader>
-              <EmptyTitle>
-                {!continuous.filtered ? "No favorites yet" : "Nothing matches"}
-              </EmptyTitle>
-            </EmptyHeader>
-          </Empty>
+          <ListEmpty>
+            {!continuous.filtered ? "No favorites yet" : "Nothing matches"}
+          </ListEmpty>
         }
         getActions={(item) => getActions(item.data)}
         items={listItems}

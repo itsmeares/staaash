@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { EntryBackground } from "@/components/public/entry-background";
+import { prefersReducedMotion } from "@/lib/theme";
 
 type Raise = { text: string; dest: string; holdMs: number };
 
@@ -68,10 +69,10 @@ export function Curtain() {
 
   useEffect(() => {
     if (!state?.leaving) return;
-    const reduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const timer = setTimeout(() => setState(null), reduced ? 0 : SLIDE_MS);
+    const timer = setTimeout(
+      () => setState(null),
+      prefersReducedMotion() ? 0 : SLIDE_MS,
+    );
     return () => clearTimeout(timer);
   }, [state?.leaving]);
 

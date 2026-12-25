@@ -1,3 +1,5 @@
+import { ApiError } from "./api";
+
 export type MediaPreviewStatus =
   | "none"
   | "queued"
@@ -19,14 +21,24 @@ export const MEDIA_PREVIEW_LABELS: Record<MediaPreviewStatus, string> = {
 const isActive = (status: string) =>
   status === "queued" || status === "processing";
 const isAccessError = (error: unknown) =>
-  error instanceof Error && [401, 403, 404].includes(Number(error.cause));
+  error instanceof ApiError && [401, 403, 404].includes(error.status);
 const isAbortError = (error: unknown) =>
   error instanceof DOMException && error.name === "AbortError";
 
-async function readState(response: Response): Promise<MediaPreviewState> {
+async function request(
+  url: string,
+  init: RequestInit,
+): Promise<MediaPreviewState> {
+  const response = await fetch(url, init);
+  const data = (await response.json().catch(() => null)) as {
+    status?: unknown;
+    error?: unknown;
+  } | null;
   if (!response.ok)
-    throw new Error("Preview status unavailable.", { cause: response.status });
-  const data = (await response.json()) as Partial<MediaPreviewState> | null;
+    throw new ApiError(
+      response.status,
+      typeof data?.error === "string" ? data.error : "Preview unavailable.",
+    );
   const status = data?.status;
   if (
     typeof status !== "string" ||
@@ -47,12 +59,10 @@ async function fetchState(url: string, controller: AbortController) {
     15_000,
   );
   try {
-    return await readState(
-      await fetch(url, {
-        cache: "no-store",
-        signal: controller.signal,
-      }),
-    );
+    return await request(url, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
   } catch (error) {
     if (controller.signal.aborted) throw controller.signal.reason;
     throw error;
@@ -61,21 +71,8 @@ async function fetchState(url: string, controller: AbortController) {
   }
 }
 
-export async function generateMediaPreview(url: string, signal: AbortSignal) {
-  const response = await fetch(url, {
-    method: "POST",
-    signal,
-  });
-  if (!response.ok) {
-    const data = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(
-      typeof data?.error === "string" ? data.error : "Failed to queue preview.",
-    );
-  }
-  return readState(response);
-}
+export const generateMediaPreview = (url: string, signal: AbortSignal) =>
+  request(url, { method: "POST", signal });
 
 /** Tracks only this pane's selection. The returned cleanup stops reads, not the server job. */
 export function watchMediaPreviewStatus(
@@ -89,7 +86,7 @@ export function watchMediaPreviewStatus(
   let checkAgain = false;
   let failures = 0;
   let timer: number | undefined;
-  let request: AbortController | undefined;
+  let checking: AbortController | undefined;
   const canPoll = () => !stopped && !document.hidden;
 
   const publish = (data: MediaPreviewState, controller: AbortController) => {
@@ -128,7 +125,7 @@ export function watchMediaPreviewStatus(
     window.clearTimeout(timer);
     running = true;
     const controller = new AbortController();
-    request = controller;
+    checking = controller;
     let delay: number | undefined;
     try {
       delay = publish(await fetchState(url, controller), controller);
@@ -141,7 +138,7 @@ export function watchMediaPreviewStatus(
   };
   const refresh = () => {
     window.clearTimeout(timer);
-    if (document.hidden) request?.abort();
+    if (document.hidden) checking?.abort();
     else void poll();
   };
   void poll();
@@ -150,7 +147,7 @@ export function watchMediaPreviewStatus(
   return () => {
     stopped = true;
     window.clearTimeout(timer);
-    request?.abort();
+    checking?.abort();
     document.removeEventListener("visibilitychange", refresh);
     window.removeEventListener("focus", refresh);
   };

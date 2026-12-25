@@ -2,13 +2,12 @@ import { useState } from "react";
 import { api, read } from "@/lib/api";
 import { useRefresh } from "@/lib/use-refresh";
 import { adminStorageQuery } from "@/src/queries";
+import { words } from "@/src/workspace/admin/admin-panel";
+import { CopyButton } from "@/components/copy-button";
+import { copyText } from "@/lib/clipboard";
 import { Badge } from "@staaash/ui/components/badge";
 import { Button } from "@staaash/ui/components/button";
 import { toast } from "@staaash/ui/components/toast";
-import { UserDetailCopyButton } from "./user-detail-copy-button";
-
-const words = (value: string) =>
-  value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 
 type Mutation = Awaited<
   ReturnType<ReturnType<typeof adminStorageQuery>["queryFn"] & {}>
@@ -82,7 +81,12 @@ export function MutationRow({
           <code className="min-w-0 text-label break-all text-muted-foreground">
             {mutation.id}
           </code>
-          <UserDetailCopyButton label="recovery details" value={diagnostics} />
+          <CopyButton
+            aria-label="Copy recovery details"
+            copy={() => copyText(diagnostics)}
+            size="xs"
+            variant="outline"
+          />
         </div>
       </div>
     </div>

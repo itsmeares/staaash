@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, WrapText, X } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { Button } from "@staaash/ui/components/button";
@@ -139,3 +139,32 @@ export function FindField({
     </div>
   );
 }
+
+export const FindButton = ({ onFind }: { onFind: () => void }) => (
+  <Button aria-label="Find" size="sm" variant="ghost-muted" onClick={onFind}>
+    <Search aria-hidden />
+    <span className="max-sm:hidden">Find</span>
+  </Button>
+);
+
+export const WrapButton = ({
+  wrap,
+  onWrap,
+  className,
+}: {
+  wrap: boolean;
+  onWrap: () => void;
+  className?: string;
+}) => (
+  <Button
+    aria-label="Wrap"
+    aria-pressed={wrap}
+    className={className}
+    size="sm"
+    variant="ghost-muted"
+    onClick={onWrap}
+  >
+    <WrapText aria-hidden />
+    <span className="max-sm:hidden">Wrap</span>
+  </Button>
+);

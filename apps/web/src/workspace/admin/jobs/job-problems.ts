@@ -1,3 +1,7 @@
+import type { SupportedBackgroundJobKind } from "@staaash/db/jobs";
+
+import { api, read } from "@/lib/api";
+
 type JobFailure = { errorCode?: string | null; lastError: string | null };
 
 const STORAGE_ERRORS = new Map(
@@ -31,13 +35,14 @@ export function describeJobFailure(job: JobFailure) {
   );
 }
 
-export async function collectProblemJobIds(kind: string) {
-  const params = new URLSearchParams({ kind });
-  const res = await fetch(`/api/admin/jobs/problem-targets?${params}`);
-  if (!res.ok) throw new Error("Could not load the failed jobs. Try again.");
-  const data = (await res.json()) as { ids: string[] };
-  return data.ids;
-}
+export const collectProblemJobIds = async (kind: string) =>
+  (
+    await read(
+      api.api.admin.jobs["problem-targets"].$get({
+        query: { kind: kind as SupportedBackgroundJobKind },
+      }),
+    )
+  ).ids;
 
 export async function applyProblemJobAction(
   jobId: string,

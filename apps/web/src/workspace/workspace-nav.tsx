@@ -23,6 +23,7 @@ import { AppLink } from "@/components/app-link";
 
 import { GlidingPill, useGlidingPill } from "@/components/gliding-pill";
 import { ItemIcon, thumbnailUrlFor } from "@/components/file-list/file-list";
+import { plural } from "@/lib/plural";
 import { cn } from "@staaash/ui/utils";
 
 import { toastManager } from "@staaash/ui/components/toast";
@@ -44,7 +45,7 @@ export type WorkspaceNavItem = {
   short?: string;
 };
 
-export const lockedNavItem: WorkspaceNavItem = {
+const lockedNavItem: WorkspaceNavItem = {
   href: "/locked",
   label: "Locked",
   icon: LockKeyhole,
@@ -114,9 +115,6 @@ const looks = {
   },
 };
 
-const itemsLabel = (count: number) =>
-  count === 1 ? "1 item" : `${count} items`;
-
 /** Items dropped on Trash go there at once, with Undo. */
 function useDropActions() {
   const refresh = useRefresh();
@@ -137,7 +135,7 @@ function useDropActions() {
         void refresh();
         if (moved.length === 0) return;
         toastManager.add({
-          title: `Moved ${itemsLabel(moved.length)} to ${folder.name}`,
+          title: `Moved ${plural(moved.length, "item")} to ${folder.name}`,
           actionProps: {
             children: "Undo",
             onClick: () =>

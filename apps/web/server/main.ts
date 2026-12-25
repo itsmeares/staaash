@@ -5,7 +5,6 @@ import path from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Handler } from "hono";
-import { getCookie } from "hono/cookie";
 import { WebSocketServer } from "ws";
 
 import { fillDatabaseUrl } from "@staaash/db/database-url";

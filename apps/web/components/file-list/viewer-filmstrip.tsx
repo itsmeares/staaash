@@ -62,11 +62,11 @@ export function ViewerFilmstrip({
     observer.observe(element);
     return () => observer.disconnect();
   }, [index, total]);
+  const fileAt = (position: number) =>
+    files[position - start] ??
+    (loaded.load === load ? loaded.files.get(position) : undefined);
   useEffect(() => {
     if (!load) return;
-    const fileAt = (position: number) =>
-      files[position - start] ??
-      (loaded.load === load ? loaded.files.get(position) : undefined);
     const positions = Array.from(
       { length: range.end - range.start },
       (_, n) => range.start + n,
@@ -133,9 +133,6 @@ export function ViewerFilmstrip({
   useEffect(() => {
     if (hasMore && range.end >= total - 3) void loadMore?.().catch(() => {});
   }, [hasMore, range.end, total, loadMore]);
-  const fileAt = (position: number) =>
-    files[position - start] ??
-    (loaded.load === load ? loaded.files.get(position) : undefined);
   return (
     <div className={className}>
       {error ? (

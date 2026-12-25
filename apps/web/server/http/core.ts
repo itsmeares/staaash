@@ -1,6 +1,6 @@
 import type { HttpBindings } from "@hono/node-server";
 import { OpenAPIHono, z } from "@hono/zod-openapi";
-import type { Context, HonoRequest } from "hono";
+import type { Context, HonoRequest, MiddlewareHandler } from "hono";
 import { contextStorage } from "hono/context-storage";
 import { getCookie, setCookie } from "hono/cookie";
 import { defineMiddleware } from "hono/handler";
@@ -112,8 +112,13 @@ export const actorOf = (session: Session) => ({
 });
 
 /** Checks the JSON body of a route that is not in openapi.json. */
-export const jsonInput = <T extends z.ZodType>(schema: T) =>
-  validator("json", (value) => schema.parse(value) as z.output<T>);
+export const jsonInput = <T extends z.ZodType>(
+  schema: T,
+): MiddlewareHandler<
+  AppEnv,
+  string,
+  { in: { json: z.input<T> }; out: { json: z.output<T> } }
+> => validator("json", (value) => schema.parse(value)) as never;
 
 const isPageLoad = (request: Request) =>
   request.method === "GET" &&

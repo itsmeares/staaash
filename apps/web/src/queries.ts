@@ -2,6 +2,13 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { api, read } from "@/lib/api";
 
+import {
+  loadFavorites,
+  loadRecent,
+  loadShares,
+  loadTrash,
+} from "./workspace/list-actions";
+
 const views = api.api.views;
 
 export const entryQuery = queryOptions({
@@ -48,43 +55,24 @@ export const storageUnavailableQuery = (folderId: string) =>
 
 export const favoritesQuery = queryOptions({
   queryKey: ["favorites"],
-  queryFn: () =>
-    read(
-      views.favorites[":selection{selection}?"].$post({
-        param: { selection: undefined },
-        json: { query: {} },
-      }),
-    ),
+  queryFn: () => loadFavorites({}),
 });
 
 export const recentQuery = (show: "activity" | "added", grouped: boolean) =>
   queryOptions({
     queryKey: ["recent", show, grouped],
-    queryFn: () =>
-      read(
-        views.recent[":show{activity|added}"][":selection{selection}?"].$post({
-          // Named even when empty, or the client leaves the pattern in the URL.
-          param: { show, selection: undefined },
-          json: { query: { grouped } },
-        }),
-      ),
+    queryFn: () => loadRecent(show, { grouped }),
   });
 
 export const trashQuery = queryOptions({
   queryKey: ["trash"],
-  queryFn: () => read(views.trash.$post({ json: { query: {} } })),
+  queryFn: () => loadTrash({}),
 });
 
 export const sharesQuery = (state: "live" | "off") =>
   queryOptions({
     queryKey: ["shares", state],
-    queryFn: () =>
-      read(
-        views.shares[":state{live|off}"].$post({
-          param: { state },
-          json: { query: {} },
-        }),
-      ),
+    queryFn: () => loadShares(state === "live", {}),
   });
 
 export const searchQuery = (q: string, page: number, pageSize: number) =>

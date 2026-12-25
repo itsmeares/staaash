@@ -6,24 +6,15 @@ import { PageHeader } from "@/components/page-header";
 import { SettingsCard } from "@/components/settings-layout";
 import { api, read } from "@/lib/api";
 import { adminMaintenanceQuery } from "@/src/queries";
+import { plural } from "@/lib/plural";
 import { Button } from "@staaash/ui/components/button";
 import { toast } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 
-import { AdminPage, toneFor } from "./admin-panel";
+import { AdminPage, DOT, toneFor } from "./admin-panel";
 
 type Data = Awaited<ReturnType<typeof adminMaintenanceQuery.queryFn & {}>>;
 type Tone = ReturnType<typeof toneFor>;
-
-const DOT: Record<Tone, string> = {
-  ok: "bg-success",
-  warning: "bg-warning",
-  error: "bg-destructive",
-  idle: "bg-muted-foreground",
-};
-
-const plural = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`;
 
 function Check({
   tone,

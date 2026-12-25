@@ -1,14 +1,14 @@
-import { ChevronLeft } from "lucide-react";
-import { AppLink } from "@/components/app-link";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode } from "react";
 
 import { Avatar } from "@staaash/ui/components/avatar";
 import { Badge } from "@staaash/ui/components/badge";
 import { DateTime } from "@/components/time-provider";
-import { Button } from "@staaash/ui/components/button";
 import { getInitials } from "@/lib/user";
 import { adminUserQuery } from "@/src/queries";
+import { plural } from "@/lib/plural";
+import { CopyButton } from "@/components/copy-button";
+import { copyText } from "@/lib/clipboard";
 
 import {
   AccountCard,
@@ -17,12 +17,8 @@ import {
   UserDevices,
 } from "./user-account";
 import { AccountRemoval } from "./account-removal";
-import { AdminGroup, AdminPage } from "./admin-panel";
-import { UserDetailCopyButton } from "./user-detail-copy-button";
+import { AdminGroup, AdminPage, BackLink } from "./admin-panel";
 import { SpaceUse } from "./users-admin-console";
-
-const plural = (count: number, word: string) =>
-  `${count} ${word}${count === 1 ? "" : "s"}`;
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -53,15 +49,7 @@ export function AdminUserPage({ userId }: { userId: string }) {
 
   return (
     <AdminPage>
-      <Button
-        className="-ms-2 -mb-3 justify-self-start"
-        render={<AppLink href="/admin/users" />}
-        size="sm"
-        variant="ghost-muted"
-      >
-        <ChevronLeft aria-hidden />
-        Users
-      </Button>
+      <BackLink className="-mb-3" href="/admin/users" label="Users" />
       <div className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <aside className="grid min-w-0 gap-5 rounded-2xl border border-border bg-card p-5">
           <div className="flex min-w-0 items-start gap-3">
@@ -110,7 +98,13 @@ export function AdminUserPage({ userId }: { userId: string }) {
             <div className="grid gap-1">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Folder</span>
-                <UserDetailCopyButton compact label="folder" value={folder} />
+                <CopyButton
+                  compact
+                  copy={() => copyText(folder)}
+                  label="Copy folder"
+                  size="icon-xs"
+                  variant="ghost-muted"
+                />
               </div>
               <code className="text-label text-foreground/80">
                 {breakable(folder)}

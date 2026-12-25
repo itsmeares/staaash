@@ -11,6 +11,7 @@ import {
 } from "@/src/storage-mutation-submit";
 import { followFolderOperation } from "@/src/workspace/folder-operation";
 import type { ClearTrashOperationResponse } from "@/server/files/types";
+import { plural } from "@/lib/plural";
 import { toast, toastManager } from "@staaash/ui/components/toast";
 
 type Item = {
@@ -22,7 +23,8 @@ type Item = {
 };
 type TrashAction = "trash" | "restore";
 
-const kindPath = (item: Item) => (item.kind === "folder" ? "folders" : "files");
+export const kindPath = (item: Pick<Item, "kind">) =>
+  item.kind === "folder" ? "folders" : "files";
 
 // Select all can hold a whole folder; a few requests at a time keeps the
 // server and the browser responsive instead of opening one per item at once.
@@ -122,7 +124,7 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
 const nameItems = (items: Item[]) => {
   const names = items.flatMap((item) => (item.name ? [item.name] : []));
   if (names.length < items.length) {
-    return items.length === 1 ? "1 item" : `${items.length} items`;
+    return plural(items.length, "item");
   }
   return list.format(
     names.length > NAMED + 1
@@ -213,7 +215,7 @@ function showUndo({
   onUndone: () => void;
 }) {
   if (items.length === 0) return;
-  const what = items.length === 1 ? "1 item" : `${items.length} items`;
+  const what = plural(items.length, "item");
   const undo = done === "trash" ? "restore" : "trash";
   toastManager.add({
     title: done === "trash" ? `Moved ${what} to trash` : `Restored ${what}`,

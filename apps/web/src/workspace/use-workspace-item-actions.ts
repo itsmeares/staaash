@@ -5,6 +5,7 @@ import { Download, FolderInput, Trash2 } from "lucide-react";
 import { buildItemActions } from "@/components/file-list/item-actions";
 import { toast, toastManager } from "@staaash/ui/components/toast";
 import { startValidatedDownload } from "@/lib/transfers/download";
+import { plural } from "@/lib/plural";
 
 import { submitMove } from "./files/files-move";
 import { reportMoved, showMoveFailure } from "./files/move-notifications";
@@ -12,7 +13,7 @@ import { chooseMoveDestination } from "./move-dialog";
 import type { SelectionBarAction } from "./selection-bar";
 import { onlyLost } from "./storage-recovery";
 import { useTransferContext } from "./transfer-context";
-import { useMoveToTrash } from "./trash-moves";
+import { kindPath, useMoveToTrash } from "./trash-moves";
 
 /** The fields Recent, Favorites and Search all carry for each item. */
 type WorkspaceActionItem = {
@@ -26,9 +27,6 @@ type WorkspaceActionItem = {
   parentId?: string | null;
   ifRevision?: number;
 };
-
-const kindPath = (item: WorkspaceActionItem) =>
-  item.kind === "folder" ? "folders" : "files";
 
 /**
  * Open, download, trash, restore and favorite for lists of items that live
@@ -106,7 +104,7 @@ export function useWorkspaceItemActions() {
       );
       void refresh();
       if (moved.length === 0) return;
-      const what = moved.length === 1 ? "1 item" : `${moved.length} items`;
+      const what = plural(moved.length, "item");
       toastManager.add({
         title: `Moved ${what} to ${destination.name}`,
         actionProps: {

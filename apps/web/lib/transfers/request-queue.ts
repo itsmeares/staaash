@@ -103,61 +103,55 @@ export async function withTransferSlot<T>(
 // Retry-with-backoff fetch
 // ---------------------------------------------------------------------------
 
-export type FetchRetryOptions = {
+type RetryOptions = {
   retries?: number;
   backoffMs?: number;
   signal?: AbortSignal;
+};
+
+export type FetchRetryOptions = RetryOptions & {
   shouldRetry?: (res: Response) => boolean;
 };
 
-const DEFAULT_RETRIES = 3;
-const DEFAULT_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 8_000;
 
-export async function fetchWithRetry(
-  input: RequestInfo | URL,
-  init: RequestInit | undefined,
-  opts: FetchRetryOptions = {},
-): Promise<Response> {
-  const {
-    retries = DEFAULT_RETRIES,
-    backoffMs = DEFAULT_BACKOFF_MS,
-    signal,
-    shouldRetry,
-  } = opts;
-
-  const mergedSignal = signal ?? init?.signal ?? undefined;
-
-  let attempt = 0;
-  for (;;) {
-    throwIfAborted(mergedSignal);
-
-    let res: Response;
+/** Tries again after a lost connection or a server error, waiting longer each time. */
+async function withRetry<T extends { status: number }>(
+  run: () => Promise<T>,
+  { retries = 3, backoffMs = 500, signal }: RetryOptions,
+  shouldRetry: (result: T) => boolean = ({ status }) => status >= 500,
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    throwIfAborted(signal);
     try {
-      res = await fetch(input, { ...init, signal: mergedSignal });
-    } catch (err) {
-      if (mergedSignal?.aborted) throw err;
-      if (err instanceof DOMException && err.name === "AbortError") throw err;
-      // `TypeError` is what fetch throws on network failure (DNS, conn reset,
-      // offline, NetworkError when attempting to fetch resource, etc.).
-      const isNetwork = err instanceof TypeError;
-      if (!isNetwork || attempt >= retries) throw err;
-      await delay(backoffFor(backoffMs, attempt), mergedSignal);
-      attempt++;
-      continue;
+      const result = await run();
+      // 507 is a full disk: sending the same bytes again cannot help.
+      if (attempt >= retries || result.status === 507 || !shouldRetry(result)) {
+        return result;
+      }
+    } catch (error) {
+      // A TypeError is how a browser says the network failed.
+      if (
+        signal?.aborted ||
+        !(error instanceof TypeError) ||
+        attempt >= retries
+      )
+        throw error;
     }
-
-    const retryable = shouldRetry
-      ? shouldRetry(res)
-      : res.status >= 500 && res.status < 600;
-    if (retryable && attempt < retries) {
-      await delay(backoffFor(backoffMs, attempt), mergedSignal);
-      attempt++;
-      continue;
-    }
-    return res;
+    await delay(backoffFor(backoffMs, attempt), signal);
   }
 }
+
+export const fetchWithRetry = (
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  { shouldRetry, ...options }: FetchRetryOptions = {},
+): Promise<Response> =>
+  withRetry(
+    () => fetch(input, { ...init, signal: options.signal }),
+    options,
+    shouldRetry,
+  );
 
 export async function readResponseError(
   response: Response,
@@ -240,16 +234,13 @@ let wireBytes = 0;
 /** Bytes every upload together has put on the wire; only ever grows. */
 export const uploadedWireBytes = () => wireBytes;
 
-type XhrUploadOptions = {
+type XhrUploadOptions = RetryOptions & {
   url: string;
   method?: string;
   /** A function is called when the request's turn comes, and on each retry. */
   body: XMLHttpRequestBodyInit | (() => XMLHttpRequestBodyInit);
-  signal?: AbortSignal;
   onProgress?: (loaded: number, total: number) => void;
   headers?: Record<string, string>;
-  retries?: number;
-  backoffMs?: number;
 };
 
 export type XhrUploadResult = {
@@ -263,48 +254,12 @@ export function queuedXhrUpload(
   return withTransferSlot(
     "upload",
     () =>
-      throughLostConnections(() => runXhrUploadWithRetry(opts), opts.signal),
+      throughLostConnections(
+        () => withRetry(() => runXhrUpload(opts), opts),
+        opts.signal,
+      ),
     opts.signal,
   );
-}
-
-async function runXhrUploadWithRetry(
-  opts: XhrUploadOptions,
-  attempt = 0,
-): Promise<XhrUploadResult> {
-  throwIfAborted(opts.signal);
-  const retries = opts.retries ?? 0;
-
-  try {
-    const result = await runXhrUpload(opts);
-    if (!shouldRetryXhrStatus(result.status, attempt, retries)) return result;
-  } catch (error) {
-    if (!shouldRetryXhrError(error, opts.signal, attempt, retries)) throw error;
-  }
-
-  await delay(
-    backoffFor(opts.backoffMs ?? DEFAULT_BACKOFF_MS, attempt),
-    opts.signal,
-  );
-  return runXhrUploadWithRetry(opts, attempt + 1);
-}
-
-function shouldRetryXhrStatus(
-  status: number,
-  attempt: number,
-  retries: number,
-) {
-  // 507 is a full disk: sending the same bytes again cannot help.
-  return status >= 500 && status !== 507 && attempt < retries;
-}
-
-function shouldRetryXhrError(
-  error: unknown,
-  signal: AbortSignal | undefined,
-  attempt: number,
-  retries: number,
-) {
-  return !signal?.aborted && error instanceof TypeError && attempt < retries;
 }
 
 function runXhrUpload(opts: XhrUploadOptions): Promise<XhrUploadResult> {

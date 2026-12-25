@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { ListEmpty } from "../list-empty";
 import { useContinuousList } from "@/components/file-list/use-continuous-list";
 import { useListFind } from "@/components/file-list/use-list-find";
 import { loadRecent, selectRecent, resolveActivity } from "../list-actions";
@@ -11,7 +12,6 @@ import {
 } from "@/src/dashboard-context-menu";
 import { PageHeader } from "@/components/page-header";
 import { useTime } from "@/components/time-provider";
-import { Empty, EmptyHeader, EmptyTitle } from "@staaash/ui/components/empty";
 import { Tabs, TabsList, TabsTab } from "@staaash/ui/components/tabs";
 import {
   FileList,
@@ -37,7 +37,7 @@ import {
   liveItemMenu,
   useWorkspaceItemActions,
 } from "../use-workspace-item-actions";
-import { sizeColumn } from "../workspace-item-helpers";
+import { locationColumn, sizeColumn } from "../workspace-item-helpers";
 import {
   ACTION_LABELS,
   batchLabel,
@@ -191,9 +191,9 @@ export function RecentView({
           items: group.items.map(toListItem),
         }))
       : undefined;
-  const selectable = rows.filter(
-    (row) => !row.deletedAt && !row.storageMutationStatus,
-  );
+  const isLive = (row: ActivityRow) =>
+    !row.deletedAt && !row.storageMutationStatus;
+  const selectable = rows.filter(isLive);
   const itemsOf = (picked: ActivityRow[]) =>
     picked.flatMap((row) => (row.batchAnchor ? [row] : (row.batch ?? [row])));
   const countOf = (picked: ActivityRow[]) =>
@@ -208,60 +208,31 @@ export function RecentView({
       picked.map((row) => row.id),
     );
   };
+  const resolved =
+    <T,>(run: (items: RecentClientItem[]) => Promise<T>) =>
+    async (picked: { id: string }[]) => {
+      try {
+        return await run(await resolve(picked as ActivityRow[]));
+      } catch (cause) {
+        toast.error(
+          cause instanceof Error
+            ? cause.message
+            : "The selection could not load.",
+        );
+      }
+    };
   const resolvedActions = {
     ...actions,
-    download: async (picked: Parameters<typeof actions.download>[0]) => {
-      try {
-        return await actions.download(await resolve(picked as ActivityRow[]));
-      } catch (cause) {
-        toast.error(
-          cause instanceof Error
-            ? cause.message
-            : "The selection could not load.",
-        );
-      }
-    },
-    move: async (picked: Parameters<typeof actions.move>[0]) => {
-      try {
-        return await actions.move(await resolve(picked as ActivityRow[]));
-      } catch (cause) {
-        toast.error(
-          cause instanceof Error
-            ? cause.message
-            : "The selection could not load.",
-        );
-      }
-    },
-    trash: async (picked: Parameters<typeof actions.trash>[0]) => {
-      try {
-        return await actions.trash(await resolve(picked as ActivityRow[]));
-      } catch (cause) {
-        toast.error(
-          cause instanceof Error
-            ? cause.message
-            : "The selection could not load.",
-        );
-      }
-    },
+    download: resolved(actions.download),
+    move: resolved(actions.move),
+    trash: resolved(actions.trash),
   };
 
   const { selection, selectedItems, targetsFor } =
     useItemSelection<ActivityRow>({
       items: selectable,
-      loadAll: async () => {
-        const all = await continuous.loadAll();
-        const rows = all;
-        return rows.filter(
-          (item) => !item.deletedAt && !item.storageMutationStatus,
-        );
-      },
-      loadNext: async () => {
-        const all = await continuous.loadMore();
-        const rows = all;
-        return rows.filter(
-          (item) => !item.deletedAt && !item.storageMutationStatus,
-        );
-      },
+      loadAll: async () => (await continuous.loadAll()).filter(isLive),
+      loadNext: async () => (await continuous.loadMore()).filter(isLive),
       onFind: finder.show,
       coarse: isCoarsePointer,
       onOpen: (row) =>
@@ -310,14 +281,7 @@ export function RecentView({
         },
       ]
     : [
-        {
-          key: "path",
-          label: "Location",
-          width: "minmax(0,0.8fr)",
-          priority: "wide",
-          sortable: true,
-          render: (item) => item.data.locationLabel,
-        },
+        locationColumn<RecentListItem>(),
         { ...sizeColumn<RecentListItem>(), sortable: true },
         {
           key: "at",
@@ -376,13 +340,9 @@ export function RecentView({
         coarse={isCoarsePointer}
         columns={columns}
         empty={
-          <Empty className="min-h-64">
-            <EmptyHeader>
-              <EmptyTitle>
-                {!continuous.filtered ? "Nothing here yet" : "Nothing matches"}
-              </EmptyTitle>
-            </EmptyHeader>
-          </Empty>
+          <ListEmpty>
+            {!continuous.filtered ? "Nothing here yet" : "Nothing matches"}
+          </ListEmpty>
         }
         getActions={getActions}
         groups={groups}

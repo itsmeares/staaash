@@ -1,4 +1,5 @@
 import { useRefresh } from "@/lib/use-refresh";
+import { ListEmpty } from "../list-empty";
 import { useContinuousList } from "@/components/file-list/use-continuous-list";
 import { useListFind } from "@/components/file-list/use-list-find";
 import type { ListPage } from "@/server/list-window";
@@ -21,7 +22,6 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@staaash/ui/components/collapsible";
-import { Empty, EmptyHeader, EmptyTitle } from "@staaash/ui/components/empty";
 import { toast } from "@staaash/ui/components/toast";
 import {
   FileList,
@@ -493,12 +493,6 @@ function LinksEmpty({
   if (lists.some((list) => list.total > 0 || list.loading || list.error))
     return null;
   return (
-    <Empty className="min-h-64">
-      <EmptyHeader>
-        <EmptyTitle>
-          {filtered ? "Nothing matches" : "Nothing shared yet"}
-        </EmptyTitle>
-      </EmptyHeader>
-    </Empty>
+    <ListEmpty>{filtered ? "Nothing matches" : "Nothing shared yet"}</ListEmpty>
   );
 }

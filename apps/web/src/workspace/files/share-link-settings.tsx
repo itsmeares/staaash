@@ -5,6 +5,7 @@ import { getBrowserTimeZone } from "@staaash/config/time-zone";
 
 import { useTime } from "@/components/time-provider";
 import { formatDateTime } from "@/lib/time";
+import { OptionSelect } from "@/components/option-select";
 import { Button } from "@staaash/ui/components/button";
 import { Input } from "@staaash/ui/components/input";
 import {
@@ -14,13 +15,6 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@staaash/ui/components/menu";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@staaash/ui/components/select";
 import { Switch } from "@staaash/ui/components/switch";
 import { Textarea } from "@staaash/ui/components/textarea";
 import { toast } from "@staaash/ui/components/toast";
@@ -39,11 +33,11 @@ const LIFETIMES = [
   { days: 365, label: "In 1 year" },
 ];
 const MIN_PASSWORD = 4;
-const ASKS: Record<ShareSenderName, string> = {
-  off: "No",
-  optional: "Optional",
-  required: "Required",
-};
+const ASKS: { value: ShareSenderName; label: string }[] = [
+  { value: "off", label: "No" },
+  { value: "optional", label: "Optional" },
+  { value: "required", label: "Required" },
+];
 
 /** One setting on one line: what it is, then its control. */
 export function SettingLine({
@@ -274,27 +268,13 @@ function UploadLines({
     <>
       <SettingLine>
         Ask for their name
-        <Select
+        <OptionSelect
+          className="w-32"
+          label="Ask for their name"
+          options={ASKS}
           value={link.senderName}
-          onValueChange={(senderName) => {
-            if (senderName) void links.update(link.id, { senderName });
-          }}
-        >
-          <SelectTrigger
-            aria-label="Ask for their name"
-            className="w-32"
-            size="sm"
-          >
-            <SelectValue>{(value: ShareSenderName) => ASKS[value]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent align="end" alignItemWithTrigger={false}>
-            {Object.entries(ASKS).map(([value, label]) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onChange={(senderName) => void links.update(link.id, { senderName })}
+        />
       </SettingLine>
       <SettingLine>
         <label className="shrink-0" htmlFor={`limit-${link.id}`}>

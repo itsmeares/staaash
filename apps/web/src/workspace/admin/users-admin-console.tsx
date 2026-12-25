@@ -28,12 +28,12 @@ import {
   PaginationControls,
   buildPageHref,
 } from "@/src/pagination-controls";
+import { api, read } from "@/lib/api";
 
 import { Avatar } from "@staaash/ui/components/avatar";
 import { AdminPage } from "./admin-panel";
 import {
   AdminFormDialog,
-  sendAdmin,
   type SignInDetails,
   SignInDetailsDialog,
   type Sso,
@@ -241,16 +241,16 @@ function InviteDialog({
   const [result, setResult] = useState<SignInDetails | null>(null);
 
   const invite = async (form: FormData) => {
-    const body = await sendAdmin<{
-      user: { email: string };
-      temporaryPassword: string | null;
-      inviteUrl: string | null;
-    }>("/api/admin/users", "POST", {
-      email: String(form.get("email") ?? ""),
-      ...(viaSso ? { signInWith: "oidc" } : temporaryPasswordPayload(form)),
-      storageLimitBytes: limit || null,
-      isAdmin: form.get("isAdmin") === "on",
-    });
+    const body = await read(
+      api.api.admin.users.$post({
+        json: {
+          email: String(form.get("email") ?? ""),
+          ...(viaSso ? { signInWith: "oidc" } : temporaryPasswordPayload(form)),
+          storageLimitBytes: limit || null,
+          isAdmin: form.get("isAdmin") === "on",
+        },
+      }),
+    );
     setResult({
       email: body.user.email,
       temporaryPassword: body.temporaryPassword,

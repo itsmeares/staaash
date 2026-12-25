@@ -1,12 +1,8 @@
 import {
   ArrowDownToLine,
   ArrowUpToLine,
-  Check,
-  Copy,
   PencilLine,
   RefreshCw,
-  Search,
-  WrapText,
 } from "lucide-react";
 import {
   lazy,
@@ -24,9 +20,10 @@ import { Button } from "@staaash/ui/components/button";
 import { Tabs, TabsList, TabsTab } from "@staaash/ui/components/tabs";
 import { toast } from "@staaash/ui/components/toast";
 import { FileChangedNotice } from "@/components/file-list/file-changed-notice";
-import { COPY_FAILED, copyText } from "@/lib/clipboard";
+import { copyText } from "@/lib/clipboard";
 import { formatBytes } from "@/lib/format-bytes";
 import { useFileChanged } from "@/lib/use-file-changed";
+import { CopyButton } from "@/components/copy-button";
 import type { CodeViewHandle } from "./code-view";
 import { dropDraft, readDraft } from "./text-drafts";
 import {
@@ -36,7 +33,12 @@ import {
   isMarkdown,
   revisionOf,
 } from "./text-editing";
-import { FindField, useFindShortcut } from "./text-find";
+import {
+  FindButton,
+  FindField,
+  useFindShortcut,
+  WrapButton,
+} from "./text-find";
 import {
   readTextToEdit,
   type EditStart,
@@ -155,31 +157,6 @@ function useFirstPart(href: string) {
     setAttempt((count) => count + 1);
   };
   return [part, retry] as const;
-}
-
-function CopyButton({ text }: { text: () => string }) {
-  const [copied, setCopied] = useState(false);
-  const label = copied ? "Copied" : "Copy";
-  return (
-    <Button
-      aria-label={label}
-      size="sm"
-      variant="ghost-muted"
-      onClick={async () => {
-        try {
-          await copyText(text());
-        } catch {
-          toast.error(COPY_FAILED);
-          return;
-        }
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      }}
-    >
-      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-      <span className="max-sm:hidden">{label}</span>
-    </Button>
-  );
 }
 
 const Note = ({ children }: { children: string }) => (
@@ -599,32 +576,16 @@ function Toolbar({
             onMode={onMode}
           />
           <span className="flex-1" />
-          {source ? (
-            <Button
-              aria-label="Find"
-              size="sm"
-              variant="ghost-muted"
-              onClick={onFind}
-            >
-              <Search aria-hidden />
-              <span className="max-sm:hidden">Find</span>
-            </Button>
-          ) : null}
+          {source ? <FindButton onFind={onFind} /> : null}
         </>
       )}
-      {source ? (
-        <Button
-          aria-label="Wrap"
-          aria-pressed={wrap}
-          size="sm"
-          variant="ghost-muted"
-          onClick={onWrap}
-        >
-          <WrapText aria-hidden />
-          <span className="max-sm:hidden">Wrap</span>
-        </Button>
-      ) : null}
-      <CopyButton text={copy} />
+      {source ? <WrapButton wrap={wrap} onWrap={onWrap} /> : null}
+      <CopyButton
+        compact="phone"
+        copy={async () => copyText(copy())}
+        size="sm"
+        variant="ghost-muted"
+      />
       {editing ? (
         <Button
           disabled={editing.tooLarge}

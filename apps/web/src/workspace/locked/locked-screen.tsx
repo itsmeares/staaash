@@ -13,6 +13,7 @@ import { useShake } from "@/components/public/use-shake";
 import { useTime } from "@/components/time-provider";
 import { api, ApiError, read } from "@/lib/api";
 import { appPath } from "@/lib/app-path";
+import { clock as countdown } from "@/components/file-list/media-controls";
 import { formatDateTime } from "@/lib/time";
 import { Alert, AlertDescription } from "@staaash/ui/components/alert";
 import { Button } from "@staaash/ui/components/button";
@@ -69,14 +70,6 @@ function useSecondsLeft(retryAt: string | null) {
     : 0;
 }
 
-const clock = (seconds: number) => {
-  const minutes = Math.floor(seconds / 60);
-  const rest = String(seconds % 60).padStart(2, "0");
-  return minutes >= 60
-    ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}:${rest}`
-    : `${minutes}:${rest}`;
-};
-
 function Shell({
   title,
   description,
@@ -102,11 +95,10 @@ function Shell({
   );
 }
 
-const ErrorLine = ({ id, message }: { id: string; message: string | null }) =>
+const ErrorLine = ({ message }: { message: string | null }) =>
   message ? (
     <span
       className="text-start text-label text-destructive-foreground"
-      id={id}
       role="alert"
     >
       {message}
@@ -141,7 +133,7 @@ function useCountedTry(
   const secondsLeft = useSecondsLeft(failure.retryAt ?? state.retryAt);
   const waiting = secondsLeft > 0;
   const message = waiting
-    ? `Too many wrong tries. Try again in ${clock(secondsLeft)}.`
+    ? `Too many wrong tries. Try again in ${countdown(secondsLeft)}.`
     : failure.message;
   useShake(field, waiting ? null : failure.message);
   return {
@@ -206,7 +198,7 @@ function EnterPin({
             Open
           </Button>
         </div>
-        <ErrorLine id="locked-pin-error" message={attempt.message} />
+        <ErrorLine message={attempt.message} />
         <Button
           className="justify-self-center"
           variant="link"
@@ -256,7 +248,7 @@ function NewPin({
       >
         {notice}
         <NewPinFields autoFocus size="lg" />
-        <ErrorLine id="locked-new-pin-error" message={error} />
+        <ErrorLine message={error} />
         <Button className="mt-2" disabled={pending} size="lg" type="submit">
           {action}
         </Button>
@@ -380,7 +372,7 @@ function ResetPin({
           <FieldError />
         </Field>
         <NewPinFields size="lg" />
-        <ErrorLine id="locked-reset-error" message={attempt.message} />
+        <ErrorLine message={attempt.message} />
         <Button
           className="mt-2"
           disabled={attempt.blocked}

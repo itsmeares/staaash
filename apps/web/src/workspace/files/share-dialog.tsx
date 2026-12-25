@@ -1,14 +1,6 @@
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from "react";
-import {
-  Check,
   ChevronDown,
-  Copy,
   Download,
   Eye,
   FolderInput,
@@ -23,6 +15,7 @@ import type { ShareAccess } from "@staaash/db/client";
 import { QrCode, qrCodePicture } from "@/components/qr-code";
 import { ShortDate } from "@/components/time-provider";
 import { copyText } from "@/lib/clipboard";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@staaash/ui/components/button";
 import {
   Collapsible,
@@ -50,7 +43,6 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@staaash/ui/components/popover";
-import { toast } from "@staaash/ui/components/toast";
 import { cn } from "@staaash/ui/utils";
 
 import { SettingLine, ShareLinkSettings } from "./share-link-settings";
@@ -144,14 +136,13 @@ function AccessMenu({
   );
 }
 
-type AddProps = { links: ShareLinks; onMade: (id: string) => void };
+type AddProps = {
+  links: ShareLinks;
+  add: (access: ShareAccess) => Promise<void>;
+};
 
 /** Picking what a new link does makes it. */
-function AddLink({ links, onMade }: AddProps) {
-  const add = async (access: ShareAccess) => {
-    const id = await links.add(access);
-    if (id) onMade(id);
-  };
+function AddLink({ links, add }: AddProps) {
   const button = (
     <Button
       className="sm:me-auto"
@@ -183,11 +174,7 @@ function AddLink({ links, onMade }: AddProps) {
 }
 
 /** Nothing shared yet: the choice is the button. */
-function FirstLink({ links, onMade }: AddProps) {
-  const add = async (access: ShareAccess) => {
-    const id = await links.add(access);
-    if (id) onMade(id);
-  };
+function FirstLink({ links, add }: AddProps) {
   if (!links.folder)
     return (
       <Button
@@ -220,42 +207,6 @@ function FirstLink({ links, onMade }: AddProps) {
   );
 }
 
-function CopyButton({
-  thing,
-  copy,
-  compact,
-  variant = compact ? "ghost" : "default",
-}: {
-  thing: "link" | "picture";
-  copy: () => Promise<void>;
-  compact?: boolean;
-  variant?: "default" | "ghost" | "outline";
-}) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const text = copied ? "Copied" : `Copy ${thing}`;
-  return (
-    <Button
-      aria-label={compact ? text : undefined}
-      size={compact ? "icon" : undefined}
-      variant={variant}
-      onClick={() =>
-        void copy().then(
-          () => setCopied(true),
-          () => toast.error(`The ${thing} could not be copied.`),
-        )
-      }
-    >
-      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-      {compact ? null : text}
-    </Button>
-  );
-}
-
 function QrCodeActions({ url, name }: { url: string; name?: string }) {
   const picture = qrCodePicture(url);
   return (
@@ -285,7 +236,7 @@ function QrCodeActions({ url, name }: { url: string; name?: string }) {
               }),
             ])
           }
-          thing="picture"
+          label="Copy picture"
           variant="outline"
         />
       ) : null}
@@ -441,7 +392,7 @@ function LinkDetails({
           onFocus={(event) => event.currentTarget.select()}
         />
         <LinkQrCode name={folderName} url={link.shareUrl} />
-        <CopyButton copy={() => copyText(link.shareUrl)} thing="link" />
+        <CopyButton copy={() => copyText(link.shareUrl)} label="Copy link" />
       </div>
       <ShareLinkSettings folderName={folderName} link={link} links={links} />
       <div>
@@ -514,7 +465,8 @@ function LinkRow({
             <CopyButton
               compact
               copy={() => copyText(link.shareUrl)}
-              thing="link"
+              label="Copy link"
+              variant="ghost"
             />
           </>
         ) : null}
@@ -576,6 +528,10 @@ export function ShareDialog({
   };
   const links = useShareLinks(target, initialShares, only ? close : undefined);
   const empty = links.links.length === 0;
+  const add = async (access: ShareAccess) => {
+    const id = await links.add(access);
+    if (id) setOpenId(id);
+  };
 
   return (
     <Dialog
@@ -592,7 +548,7 @@ export function ShareDialog({
         </DialogHeader>
         <DialogPanel>
           {empty ? (
-            <FirstLink links={links} onMade={setOpenId} />
+            <FirstLink links={links} add={add} />
           ) : (
             <ul className="m-0 grid list-none gap-2 p-0">
               {links.links.map((link, index) => (
@@ -612,7 +568,7 @@ export function ShareDialog({
           )}
         </DialogPanel>
         <DialogFooter variant="bare">
-          {empty || only ? null : <AddLink links={links} onMade={setOpenId} />}
+          {empty || only ? null : <AddLink links={links} add={add} />}
           <Button variant="outline" onClick={close}>
             Done
           </Button>

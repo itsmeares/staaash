@@ -130,7 +130,11 @@ describe("queuedXhrUpload", () => {
       );
       const body = vi.fn(() => new ArrayBuffer(10));
 
-      const sending = queuedXhrUpload({ url: "/api/files/files", body });
+      const sending = queuedXhrUpload({
+        url: "/api/files/files",
+        body,
+        retries: 0,
+      });
       await vi.advanceTimersByTimeAsync(60_000);
       expect(isConnectionDown()).toBe(true);
       expect(body).toHaveBeenCalledTimes(1);

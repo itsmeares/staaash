@@ -28,8 +28,8 @@ export function DeviceList({
   hideAddresses?: boolean;
   /** Signing out everywhere else deletes keys too, so it is offered for them alone. */
   hasKeys?: boolean;
-  onSignOut?: (sessionId: string) => Promise<void>;
-  onSignOutOthers?: () => Promise<void>;
+  onSignOut?: (sessionId: string) => Promise<unknown>;
+  onSignOutOthers?: () => Promise<unknown>;
 }) {
   const { now, timeZone } = useTime();
   const refresh = useRefresh();
@@ -42,7 +42,7 @@ export function DeviceList({
   const shown = showAll ? ordered : ordered.slice(0, SHOWN);
   const others = devices.some((device) => !device.current);
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<unknown>) => {
     try {
       await action();
       await refresh();

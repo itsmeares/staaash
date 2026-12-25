@@ -89,7 +89,7 @@ function HalftonePage({ children }: { children: ReactNode }) {
   );
 }
 
-export function ShareErrorView({ error }: { error: ShareError }) {
+function ShareErrorView({ error }: { error: ShareError }) {
   if (DEAD_LINK.has(error.code)) {
     return (
       <HalftonePage>
@@ -437,24 +437,28 @@ function ShareFilePage({
   );
 }
 
-type ShareViewProps = {
-  resolution: Plain<PublicShareView>;
-  nativeInline: boolean;
-  previewComing: boolean;
-  folderSizeBytes: number;
+type ShareData =
+  | { kind: "error"; error: ShareError }
+  | {
+      kind: "share";
+      resolution: Plain<PublicShareView>;
+      nativeInline: boolean;
+      previewComing: boolean;
+      folderSizeBytes: number;
+    };
+
+export function SharePage({
+  data,
+  token,
+  startFileId,
+}: {
+  data: ShareData;
   token: string;
   /** A file's own address was opened: it shows over its folder. */
   startFileId?: string;
-};
-
-export function ShareView({
-  resolution,
-  nativeInline,
-  previewComing,
-  folderSizeBytes,
-  token,
-  startFileId,
-}: ShareViewProps) {
+}) {
+  if (data.kind === "error") return <ShareErrorView error={data.error} />;
+  const { resolution, nativeInline, previewComing, folderSizeBytes } = data;
   if (resolution.kind === "locked") return <ShareLockedView token={token} />;
   if (resolution.kind === "upload")
     return <UploadLinkPage link={resolution} token={token} />;

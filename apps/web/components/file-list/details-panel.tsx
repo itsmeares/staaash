@@ -30,18 +30,13 @@ import {
   watchMediaPreviewStatus,
   type MediaPreviewState,
 } from "@/lib/media-preview-status";
+import { isTyping } from "@/lib/is-typing";
 import { cn } from "@staaash/ui/utils";
 
 import { ItemPreview, type FileListItem } from "./file-list";
 import { MiddleName } from "./middle-name";
 
 const DETAILS_KEY = "staaash:details-open";
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.tagName === "INPUT" ||
-    target.tagName === "TEXTAREA" ||
-    target.isContentEditable);
 
 /** Open state for the details panel: `i` toggles it, remembered per device. */
 export function useDetailsPanel() {

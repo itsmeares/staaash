@@ -1,3 +1,5 @@
+import { plural } from "@/lib/plural";
+
 // Date formatting shared by server and client components. Every function
 // takes the time zone and the reference "now" explicitly: reading the runtime
 // zone or clock during render makes server and browser text disagree (#418).
@@ -144,17 +146,14 @@ export function formatGroupedTime(
     : formatShortDate(value, now, timeZone);
 }
 
-const plural = (count: number, unit: string) =>
-  `${count} ${unit}${count === 1 ? "" : "s"} ago`;
-
 const RELATIVE_UNITS = {
   short: {
     minutes: (n: number) => `${n}m ago`,
     hours: (n: number) => `${n}h ago`,
   },
   long: {
-    minutes: (n: number) => plural(n, "min"),
-    hours: (n: number) => plural(n, "hour"),
+    minutes: (n: number) => `${plural(n, "min")} ago`,
+    hours: (n: number) => `${plural(n, "hour")} ago`,
   },
 };
 
@@ -290,5 +289,5 @@ export function formatTimeUntil(value: Date | string, now: Date): string {
   if (minutes <= 0) return "expired";
   const [unit, size] = MINUTES_UNTIL.find(([, , below]) => minutes < below)!;
   const count = Math.floor(minutes / size);
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+  return plural(count, unit);
 }

@@ -3,6 +3,7 @@ import {
   notifyStorageMutationReady,
   retryStorageMutationNow,
 } from "@staaash/db/storage-mutations";
+import { validator } from "hono/validator";
 import { z } from "zod";
 
 import {
@@ -100,6 +101,11 @@ const ResumeDeleteBody = z.object({
   includeUnknown: z.boolean().default(false),
 });
 
+const jobKindQuery = validator("query", (value) =>
+  z.object({ kind: z.enum(ALL_SUPPORTED_JOB_KINDS) }).parse(value),
+);
+const JobIdQuery = z.object({ jobId: z.string().trim().min(1) });
+
 const BackupDriveBody = z.object({
   name: z.string().min(1),
   enabled: z.boolean(),
@@ -161,12 +167,12 @@ export const adminRoutes = admin
         ),
       }),
   )
-  .get("/jobs", async (c) => {
-    const kind = z.enum(ALL_SUPPORTED_JOB_KINDS).parse(c.req.query("kind"));
+  .get("/jobs", jobKindQuery, async (c) => {
+    const { kind } = c.req.valid("query");
     return c.json(await getAdminJobRuns(kind));
   })
-  .get("/jobs/problem-targets", async (c) => {
-    const kind = z.enum(ALL_SUPPORTED_JOB_KINDS).parse(c.req.query("kind"));
+  .get("/jobs/problem-targets", jobKindQuery, async (c) => {
+    const { kind } = c.req.valid("query");
     return c.json({ ids: await getAdminProblemJobIds(kind) });
   })
   .post("/jobs/run", jsonInput(RunJobBody), async (c) => {
@@ -236,18 +242,20 @@ export const adminRoutes = admin
       })),
     });
   })
-  .get("/updates/check", async (c) => {
-    const jobId = c.req.query("jobId")?.trim();
-    if (!jobId) throw httpError(400, "INVALID_REQUEST", "jobId is required.");
-    const job = await getAdminUpdateCheckJob(jobId);
-    if (!job) {
-      throw httpError(404, "JOB_NOT_FOUND", "Update check job not found.");
-    }
-    return c.json({
-      job: { id: job.id, status: job.status, lastError: job.lastError },
-      updateState: await getUpdateState(),
-    });
-  })
+  .get(
+    "/updates/check",
+    validator("query", (value) => JobIdQuery.parse(value)),
+    async (c) => {
+      const job = await getAdminUpdateCheckJob(c.req.valid("query").jobId);
+      if (!job) {
+        throw httpError(404, "JOB_NOT_FOUND", "Update check job not found.");
+      }
+      return c.json({
+        job: { id: job.id, status: job.status, lastError: job.lastError },
+        updateState: await getUpdateState(),
+      });
+    },
+  )
   .post("/updates/check", async (c) => {
     const result = await enqueueAdminUpdateCheck();
     return c.json({

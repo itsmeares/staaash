@@ -28,17 +28,20 @@ const shareElement = ({
   searchParams?: unknown;
   token: string;
 }) =>
-  createElement(ShareView, {
-    folderSizeBytes: 0,
-    nativeInline:
-      resolution.kind === "file" &&
-      isPublicShareFileNativeViewSafe(resolution.file, filePreview),
-    previewComing: filePreview?.previewComing ?? false,
-    resolution: plain(toPublicShareView(resolution)),
+  createElement(SharePage, {
+    data: {
+      kind: "share",
+      folderSizeBytes: 0,
+      nativeInline:
+        resolution.kind === "file" &&
+        isPublicShareFileNativeViewSafe(resolution.file, filePreview),
+      previewComing: filePreview?.previewComing ?? false,
+      resolution: plain(toPublicShareView(resolution)),
+    },
     token,
   });
 
-import { ShareView } from "@/src/share/share-view";
+import { SharePage } from "@/src/share/share-view";
 import { TimeProvider } from "@/components/time-provider";
 import type {
   PublicShareFilePreview,

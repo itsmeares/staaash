@@ -87,7 +87,26 @@ export const compareListItems =
   };
 
 /** The fields every retrieval list (Recent, Favorites) shows for an item. */
-export const toWorkspaceListFields = (item: RetrievalItem) => ({
+export type WorkspaceListFields = {
+  folderId?: string | null;
+  href: string;
+  id: string;
+  kind: RetrievalItem["kind"];
+  locationLabel: string;
+  color?: string | null;
+  mimeType?: string;
+  name: string;
+  parentId?: string | null;
+  sizeBytes?: number;
+  storageRevision?: number;
+  contentMissing?: boolean;
+  storageMutationStatus?: string;
+  storageMutationId?: string;
+};
+
+export const toWorkspaceListFields = (
+  item: RetrievalItem,
+): WorkspaceListFields => ({
   href: item.href,
   id: item.id,
   kind: item.kind,
@@ -168,4 +187,16 @@ export const sizeColumn = <
   align: "end",
   render: (item) =>
     item.kind === "folder" ? "" : formatWorkspaceFileSize(item.data.sizeBytes),
+});
+
+/** Where an item lives; narrow lists show it under the name instead. */
+export const locationColumn = <
+  T extends FileListItem & { data: { locationLabel: string } },
+>(): FileListColumn<T> => ({
+  key: "path",
+  label: "Location",
+  width: "minmax(0,0.8fr)",
+  priority: "wide",
+  sortable: true,
+  render: (item) => item.data.locationLabel,
 });

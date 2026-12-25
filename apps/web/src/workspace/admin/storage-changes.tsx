@@ -1,5 +1,4 @@
 import { plural } from "@/lib/plural";
-import { ChevronLeft } from "lucide-react";
 import { MutationRow } from "./storage-mutation-row";
 import { AppLink } from "@/components/app-link";
 import { DateTime } from "@/components/time-provider";
@@ -10,13 +9,10 @@ import { Button } from "@staaash/ui/components/button";
 import { useSuspenseQuery } from "@tanstack/react-query";
 
 import { useRefresh } from "@/lib/use-refresh";
-import { AdminGroup, AdminPage } from "./admin-panel";
+import { AdminGroup, AdminPage, BackLink, words } from "./admin-panel";
 import { adminStorageQuery } from "@/src/queries";
 
 import { summaryOf } from "./storage-change";
-
-const words = (value: string) =>
-  value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 
 const outcomes = {
   finish: "Finished",
@@ -184,15 +180,7 @@ export function StorageChangesPage({ mutationId }: { mutationId?: string }) {
 
   return (
     <AdminPage>
-      <Button
-        className="-ms-2 justify-self-start"
-        render={<AppLink href="/admin/maintenance" />}
-        size="sm"
-        variant="ghost-muted"
-      >
-        <ChevronLeft aria-hidden />
-        Maintenance
-      </Button>
+      <BackLink href="/admin/maintenance" label="Maintenance" />
       <PageHeader
         title="Storage changes"
         actions={

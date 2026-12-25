@@ -6,6 +6,9 @@ import { DetailsSection } from "@/components/file-list/details-panel";
 import { useTime } from "@/components/time-provider";
 import { formatDateTime, formatRelativeTime } from "@/lib/time";
 import { startValidatedDownload } from "@/lib/transfers/download";
+import { api, read } from "@/lib/api";
+import type { Plain } from "@/lib/plain";
+import type { filesService } from "@/server/files/service";
 import { Button } from "@staaash/ui/components/button";
 import {
   Menu,
@@ -19,15 +22,18 @@ import { cn } from "@staaash/ui/utils";
 import { submitStorageMutationPost } from "../../storage-mutation-submit";
 import { formatWorkspaceFileSize } from "../workspace-item-helpers";
 
-type FileVersion = {
-  id: string;
-  sizeBytes: number;
-  savedAt: string;
-  keptUntilDeleted: boolean;
-  available: boolean;
-};
+type VersionList = Plain<
+  Awaited<ReturnType<typeof filesService.listFileVersions>>
+>;
+type FileVersion = VersionList["versions"][number];
 
-type VersionList = { versions: FileVersion[]; retentionDays: number };
+const loadVersions = (fileId: string, signal: AbortSignal) =>
+  read(
+    api.api.files.files[":fileId"].versions.$get(
+      { param: { fileId } },
+      { init: { cache: "no-store", signal } },
+    ),
+  ) as Promise<VersionList>;
 
 /** How long older versions stay, under the list. */
 const keepingNote = ({ versions, retentionDays }: VersionList) => {
@@ -81,16 +87,13 @@ export function FileVersionsSection({
   useEffect(() => {
     const controller = new AbortController();
     setFailed(false);
-    fetch(base, { cache: "no-store", signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(String(response.status));
-        setList((await response.json()) as VersionList);
-      })
+    loadVersions(file.id, controller.signal)
+      .then(setList)
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [base, file.storageRevision, reload]);
+  }, [file.id, file.storageRevision, reload]);
 
   const when = (value: Date | string) => (
     <span title={formatDateTime(value, timeZone, clock)}>

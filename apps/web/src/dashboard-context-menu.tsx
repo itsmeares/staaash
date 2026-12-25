@@ -58,103 +58,68 @@ export type DashboardContextMenuAction = DashboardContextMenuActionModel & {
 export type DashboardContextMenuGroup =
   DashboardContextMenuGroupModel<DashboardContextMenuAction>;
 
-type DashboardContextMenuItemsProps = {
-  groups: DashboardContextMenuGroup[];
+const DROPDOWN = {
+  Item: MenuItem,
+  Separator: MenuSeparator,
+  Shortcut: MenuShortcut,
+  Sub: MenuSub,
+  SubPopup: MenuSubPopup,
+  SubTrigger: MenuSubTrigger,
+};
+const RIGHT_CLICK: typeof DROPDOWN = {
+  Item: ContextMenuItem,
+  Separator: ContextMenuSeparator,
+  Shortcut: ContextMenuShortcut,
+  Sub: ContextMenuSub,
+  SubPopup: ContextMenuSubPopup,
+  SubTrigger: ContextMenuSubTrigger,
 };
 
-function DashboardContextMenuItems({ groups }: DashboardContextMenuItemsProps) {
-  const visibleGroups = getVisibleDashboardMenuGroups(groups);
-
-  return (
-    <>
-      {visibleGroups.map((group, groupIndex) => (
-        <Fragment key={groupIndex}>
-          {groupIndex > 0 ? <ContextMenuSeparator /> : null}
-          {group.actions.map((action) => (
-            <Fragment key={action.label}>
-              {action.subActions && action.subActions.length > 0 ? (
-                <ContextMenuSub>
-                  <ContextMenuSubTrigger>
-                    {action.icon}
-                    {action.label}
-                  </ContextMenuSubTrigger>
-                  <ContextMenuSubPopup>
-                    <DashboardContextMenuItems
-                      groups={[{ actions: action.subActions }]}
-                    />
-                  </ContextMenuSubPopup>
-                </ContextMenuSub>
-              ) : (
-                <ContextMenuItem
-                  disabled={action.disabled}
-                  variant={action.destructive ? "destructive" : "default"}
-                  onClick={() => {
-                    if (action.disabled) return;
-                    action.onSelect?.();
-                  }}
-                >
-                  {action.icon}
-                  {action.label}
-                  {action.shortcut ? (
-                    <ContextMenuShortcut>
-                      {currentShortcutText(action.shortcut)}
-                    </ContextMenuShortcut>
-                  ) : null}
-                </ContextMenuItem>
-              )}
-            </Fragment>
-          ))}
-        </Fragment>
-      ))}
-    </>
-  );
-}
-
-/** The same actions in a dropdown menu, for "More actions" buttons. */
-export function DashboardMenuItems({ groups }: DashboardContextMenuItemsProps) {
-  const visibleGroups = getVisibleDashboardMenuGroups(groups);
-
-  return (
-    <>
-      {visibleGroups.map((group, groupIndex) => (
-        <Fragment key={groupIndex}>
-          {groupIndex > 0 ? <MenuSeparator /> : null}
-          {group.actions.map((action) =>
-            action.subActions && action.subActions.length > 0 ? (
-              <MenuSub key={action.label}>
-                <MenuSubTrigger>
-                  {action.icon}
-                  {action.label}
-                </MenuSubTrigger>
-                <MenuSubPopup>
-                  <DashboardMenuItems
-                    groups={[{ actions: action.subActions }]}
-                  />
-                </MenuSubPopup>
-              </MenuSub>
-            ) : (
-              <MenuItem
-                disabled={action.disabled}
-                key={action.label}
-                variant={action.destructive ? "destructive" : "default"}
-                onClick={() => {
-                  if (!action.disabled) action.onSelect?.();
-                }}
-              >
-                {action.icon}
-                {action.label}
-                {action.shortcut ? (
-                  <MenuShortcut>
-                    {currentShortcutText(action.shortcut)}
-                  </MenuShortcut>
-                ) : null}
-              </MenuItem>
-            ),
-          )}
-        </Fragment>
-      ))}
-    </>
-  );
+/** The actions of a dropdown menu, or of a right-click menu with its parts. */
+export function DashboardMenuItems({
+  groups,
+  parts = DROPDOWN,
+}: {
+  groups: DashboardContextMenuGroup[];
+  parts?: typeof DROPDOWN;
+}) {
+  const { Item, Separator, Shortcut, Sub, SubPopup, SubTrigger } = parts;
+  return getVisibleDashboardMenuGroups(groups).map((group, groupIndex) => (
+    <Fragment key={groupIndex}>
+      {groupIndex > 0 ? <Separator /> : null}
+      {group.actions.map((action) =>
+        action.subActions && action.subActions.length > 0 ? (
+          <Sub key={action.label}>
+            <SubTrigger>
+              {action.icon}
+              {action.label}
+            </SubTrigger>
+            <SubPopup>
+              <DashboardMenuItems
+                groups={[{ actions: action.subActions }]}
+                parts={parts}
+              />
+            </SubPopup>
+          </Sub>
+        ) : (
+          <Item
+            disabled={action.disabled}
+            key={action.label}
+            variant={action.destructive ? "destructive" : "default"}
+            onClick={() => {
+              if (!action.disabled) action.onSelect?.();
+            }}
+          >
+            {action.icon}
+            {action.label}
+            {action.shortcut ? (
+              <Shortcut>{currentShortcutText(action.shortcut)}</Shortcut>
+            ) : null}
+          </Item>
+        ),
+      )}
+    </Fragment>
+  ));
 }
 
 /**
@@ -175,7 +140,7 @@ export function DashboardItemContextMenu({
         render={cloneElement(children, { [ITEM_CONTEXT_TRIGGER_ATTR]: "" })}
       />
       <ContextMenuPopup>
-        <DashboardContextMenuItems groups={groups} />
+        <DashboardMenuItems groups={groups} parts={RIGHT_CLICK} />
       </ContextMenuPopup>
     </ContextMenu>
   );
@@ -212,7 +177,7 @@ function PointerContextMenu({
       }}
     >
       <ContextMenuPopup align="start" anchor={anchor} sideOffset={0}>
-        <DashboardContextMenuItems groups={groups} />
+        <DashboardMenuItems groups={groups} parts={RIGHT_CLICK} />
       </ContextMenuPopup>
     </ContextMenu>
   );

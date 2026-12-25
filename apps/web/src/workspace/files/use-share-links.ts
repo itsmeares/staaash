@@ -1,7 +1,9 @@
+import type { InferRequestType } from "hono/client";
 import { useRef, useState } from "react";
-import type { ShareAccess, ShareSenderName } from "@staaash/db/client";
+import type { ShareAccess } from "@staaash/db/client";
 
 import { confirmAction } from "@/components/confirm-dialog";
+import { api, read } from "@/lib/api";
 import type { Plain } from "@/lib/plain";
 import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
 import type { ManagedShareView } from "@/server/sharing/mutation-response";
@@ -15,35 +17,18 @@ export type ShareLink = Omit<ManagedShareView, "status" | "shareUrl"> & {
   status: ShareLinkSummary["status"];
 };
 
-type Patch = {
-  access?: ShareAccess;
-  label?: string | null;
-  expiresAt?: string;
-  downloadDisabled?: boolean;
-  uploadTitle?: string;
-  uploadNote?: string;
-  senderName?: ShareSenderName;
-  uploadLimitBytes?: number | null;
-};
+type Patch = Partial<
+  InferRequestType<
+    (typeof api.api.shares)[":shareId"]["update"]["$post"]
+  >["json"]
+>;
 
 export type ShareTarget = {
   targetType: "file" | "folder";
   targetId: string;
 };
 
-const post = async (path: string, body: object) => {
-  const response = await fetch(`/api/shares${path}`, {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = (await response.json().catch(() => ({}))) as {
-    error?: string;
-    share?: ManagedShareView;
-  };
-  if (!response.ok) throw new Error(data.error ?? "Something went wrong");
-  return data.share;
-};
+const shares = api.api.shares;
 
 /** Every link of one file or folder, and what the share window does to them. */
 export function useShareLinks(
@@ -78,14 +63,12 @@ export function useShareLinks(
   };
   const change = (
     id: string,
-    path: string,
-    body: (link: ShareLink) => object,
+    send: (link: ShareLink) => Promise<{ share: ManagedShareView }>,
   ) =>
     run(async () => {
       const link = latest.current.find((candidate) => candidate.id === id);
       if (!link) return null;
-      const share = await post(path, body(link));
-      if (!share) return null;
+      const { share } = await send(link);
       const changed = { ...share, shareUrl: share.shareUrl ?? link.shareUrl };
       show(latest.current.map((other) => (other.id === id ? changed : other)));
       return changed;
@@ -97,28 +80,42 @@ export function useShareLinks(
     folder: targetType === "folder",
     add: (access: ShareAccess) =>
       run(async () => {
-        const share = await post("", {
-          mode: "add",
-          targetType,
-          [targetType === "file" ? "fileId" : "folderId"]: targetId,
-          access,
-        });
-        if (!share?.shareUrl) return null;
+        const { share } = await read(
+          shares.$post({
+            json: {
+              mode: "add",
+              targetType,
+              [targetType === "file" ? "fileId" : "folderId"]: targetId,
+              access,
+            },
+          }),
+        );
+        if (!share.shareUrl) return null;
         show([...latest.current, { ...share, shareUrl: share.shareUrl }]);
         return share.id;
       }),
     update: (id: string, patch: Patch) =>
-      change(id, `/${id}/update`, ({ expiresAt, downloadDisabled }) => ({
-        expiresAt,
-        downloadDisabled,
-        ...patch,
-      })),
+      change(id, ({ expiresAt, downloadDisabled }) =>
+        read(
+          shares[":shareId"].update.$post({
+            param: { shareId: id },
+            json: { expiresAt, downloadDisabled, ...patch },
+          }),
+        ),
+      ),
     setPassword: (id: string, password: string | null) =>
-      change(id, `/${id}/password`, () =>
-        password ? { password } : { clear: true },
+      change(id, () =>
+        read(
+          shares[":shareId"].password.$post({
+            param: { shareId: id },
+            json: password ? { password } : { clear: true },
+          }),
+        ),
       ),
     reissue: (id: string) =>
-      change(id, "", () => ({ mode: "reissue", shareId: id })),
+      change(id, () =>
+        read(shares.$post({ json: { mode: "reissue", shareId: id } })),
+      ),
     turnOff: async (id: string) => {
       const ok = await confirmAction({
         title: "Turn off this link?",
@@ -126,11 +123,14 @@ export function useShareLinks(
         confirmLabel: "Turn off",
         destructive: true,
       });
-      if (ok) await change(id, `/${id}/revoke`, () => ({}));
+      if (ok)
+        await change(id, () =>
+          read(shares[":shareId"].revoke.$post({ param: { shareId: id } })),
+        );
     },
     remove: (id: string) =>
       run(async () => {
-        await post(`/${id}/delete`, {});
+        await read(shares[":shareId"].delete.$post({ param: { shareId: id } }));
         show(latest.current.filter((link) => link.id !== id));
         onRemoved?.();
       }),
