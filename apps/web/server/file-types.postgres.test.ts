@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
 import { resolveViewerKind } from "@staaash/config/media-types";
 import { fileMimeTypeSql } from "./file-types";
+import { createOwner } from "./plain-sql.test-helper";
 import { getListWindow } from "./list-window";
 import { getActivityPage } from "./retrieval/activity-page";
 import { getStorageBreakdown } from "./user-storage";
@@ -10,22 +11,42 @@ import { createResumableSession } from "./uploads/session-service";
 import { stageUpload } from "./uploads";
 import { getSystemSettings } from "./settings";
 
+const db = getDb();
+
+/** A person whose Files holds one file per name and type. */
+const drive = async (entries: readonly (readonly [string, string])[]) => {
+  const { id: userId, rootId: folderId } = await createOwner();
+  const files = await db
+    .insertInto("File")
+    .values(
+      entries.map(([originalName, mimeType], index) => ({
+        ownerUserId: userId,
+        folderId,
+        originalName,
+        mimeType,
+        storageKey: `${userId}/${originalName}`,
+        // Every file has its own bit, so a file in the wrong total always shows.
+        sizeBytes: BigInt(2 ** index),
+      })),
+    )
+    .returningAll()
+    .execute();
+  /** The names a list shows, sorted. */
+  const list = async (query: object) =>
+    (
+      await getListWindow({
+        userId,
+        scope: "folder",
+        folderId,
+        query: { sort: "name", limit: 100, ...query },
+      })
+    ).items
+      .map((item) => files.find(({ id }) => id === item.id)!.originalName)
+      .sort();
+  return { userId, folderId, files, list };
+};
+
 it("agrees on photos known by name across SQL, lists, activity, and storage", async () => {
-  const db = getDb();
-  const user = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@types.test`,
-      storageId: randomUUID(),
-      passwordHash: "fake",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const folder = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
   const entries = [
     ["photo.HEIC", "application/octet-stream"],
     ["photo.HeIf", ""],
@@ -54,7 +75,7 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
     [".heic", "application/octet-stream"],
     [".env", "application/octet-stream"],
   ] as const;
-  const created = [];
+  const { userId, folderId, files: created } = await drive(entries);
   const totals = { photos: 0, videos: 0, audio: 0, documents: 0 };
   for (const [index, [name, mimeType]] of entries.entries()) {
     const { rows: result } = await sql<{ mime: string }>`
@@ -62,26 +83,11 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
     `.execute(getDb());
     const kind = resolveViewerKind(mimeType, name);
     expect(result[0]!.mime.startsWith("image/")).toBe(kind === "image");
-    // Every file has its own bit, so a file in the wrong total always shows.
     const sizeBytes = 2 ** index;
     if (kind === "image") totals.photos += sizeBytes;
     else if (kind === "video") totals.videos += sizeBytes;
     else if (kind === "audio") totals.audio += sizeBytes;
     else totals.documents += sizeBytes;
-    created.push(
-      await db
-        .insertInto("File")
-        .values({
-          ownerUserId: user.id,
-          folderId: folder.id,
-          originalName: name,
-          mimeType,
-          storageKey: `${user.storageId}/${name}`,
-          sizeBytes: BigInt(sizeBytes),
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow(),
-    );
   }
   const imageIds = created
     .filter(
@@ -89,9 +95,9 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
     )
     .map((file) => file.id);
   const query = {
-    userId: user.id,
+    userId,
     scope: "folder" as const,
-    folderId: folder.id,
+    folderId,
     query: { filter: "image" as const, limit: 2, sort: "name" as const },
   };
   const first = await getListWindow(query);
@@ -108,18 +114,18 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
     .insertInto("RecentFile")
     .values(
       imageIds.map((fileId) => ({
-        userId: user.id,
+        userId,
         fileId,
         lastAction: "uploaded",
         lastInteractedAt: new Date("2026-11-01T12:00:00Z"),
       })),
     )
     .execute();
-  const activity = await getActivityPage(user.id);
+  const activity = await getActivityPage(userId);
   expect(activity.items).toHaveLength(1);
   expect(activity.items[0]!.batchNoun).toBe("photos");
   expect(activity.items[0]!.batchSize).toBe(imageIds.length);
-  const storage = await getStorageBreakdown(user.id);
+  const storage = await getStorageBreakdown(userId);
   expect(storage.byKind).toEqual({ ...totals, trash: 0, versions: 0 });
   expect(
     (
@@ -137,8 +143,8 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
     ["new.heif", "image/heif"],
   ] as const) {
     const session = await createResumableSession({
-      ownerUserId: user.id,
-      folderId: folder.id,
+      ownerUserId: userId,
+      folderId,
       originalName: name,
       mimeType: "application/octet-stream",
       totalSizeBytes: 4,
@@ -157,21 +163,6 @@ it("agrees on photos known by name across SQL, lists, activity, and storage", as
 });
 
 it("finds 3D files and G-code by name for the type filter and the viewer", async () => {
-  const db = getDb();
-  const user = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@types.test`,
-      storageId: randomUUID(),
-      passwordHash: "fake",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const folder = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
   const entries = [
     ["bracket.STL", "application/vnd.ms-pki.stl"],
     ["plate.3mf", "application/octet-stream"],
@@ -183,33 +174,7 @@ it("finds 3D files and G-code by name for the type filter and the viewer", async
     // A declared 3D type without a 3D name never opens in the viewer.
     ["model.bin", "model/stl"],
   ] as const;
-  const ids = new Map<string, string>();
-  for (const [name, mimeType] of entries) {
-    const file = await db
-      .insertInto("File")
-      .values({
-        ownerUserId: user.id,
-        folderId: folder.id,
-        originalName: name,
-        mimeType,
-        storageKey: `${user.storageId}/${name}`,
-        sizeBytes: 10n,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    ids.set(name, file.id);
-  }
-  const list = async (query: object) =>
-    (
-      await getListWindow({
-        userId: user.id,
-        scope: "folder",
-        folderId: folder.id,
-        query: { sort: "name", limit: 100, ...query },
-      })
-    ).items
-      .map((item) => entries.find(([name]) => ids.get(name) === item.id)![0])
-      .sort();
+  const { list } = await drive(entries);
 
   expect(await list({ filter: "model" })).toEqual(
     ["bracket.STL", "lamp.glb", "plate.3mf", "scan.obj"].sort(),
@@ -226,21 +191,6 @@ it("finds 3D files and G-code by name for the type filter and the viewer", async
 });
 
 it("opens office files by name in the viewer, whatever type they arrived with", async () => {
-  const db = getDb();
-  const user = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@types.test`,
-      storageId: randomUUID(),
-      passwordHash: "fake",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const folder = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
   const entries = [
     ["Budget.XLSX", "application/octet-stream"],
     ["lease.doc", "application/msword"],
@@ -252,69 +202,20 @@ it("opens office files by name in the viewer, whatever type they arrived with", 
     ["photo.docx", "image/jpeg"],
     ["notes.bin", "application/octet-stream"],
   ] as const;
-  const ids = new Map<string, string>();
-  for (const [name, mimeType] of entries) {
-    const file = await db
-      .insertInto("File")
-      .values({
-        ownerUserId: user.id,
-        folderId: folder.id,
-        originalName: name,
-        mimeType,
-        storageKey: `${user.storageId}/${name}`,
-        sizeBytes: 10n,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    ids.set(name, file.id);
-  }
-  const viewerList = (
-    await getListWindow({
-      userId: user.id,
-      scope: "folder",
-      folderId: folder.id,
-      query: { sort: "name", limit: 100, filesOnly: true, viewerOnly: true },
-    })
-  ).items
-    .map((item) => entries.find(([name]) => ids.get(name) === item.id)![0])
-    .sort();
+  const { list } = await drive(entries);
+  const viewerList = await list({ filesOnly: true, viewerOnly: true });
   const viewable = entries
     .filter(([name, mimeType]) => resolveViewerKind(mimeType, name))
     .map(([name]) => name);
   expect(viewerList).toEqual([...viewable].sort());
   expect(viewerList).not.toContain("notes.bin");
   // Docs lists every office file, the same as the icons say.
-  const docs = (
-    await getListWindow({
-      userId: user.id,
-      scope: "folder",
-      folderId: folder.id,
-      query: { sort: "name", limit: 100, filter: "text" },
-    })
-  ).items.map(
-    (item) => entries.find(([name]) => ids.get(name) === item.id)![0],
-  );
-  expect(docs.sort()).toEqual(
+  expect(await list({ filter: "text" })).toEqual(
     ["Budget.XLSX", "lease.doc", "letter.odt", "plan.pptx"].sort(),
   );
 });
 
 it("finds config and data files by name for the type filter and the viewer", async () => {
-  const db = getDb();
-  const user = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@types.test`,
-      storageId: randomUUID(),
-      passwordHash: "fake",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const folder = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
   const entries = [
     ["app.cfg", "application/octet-stream"],
     ["data.json", "application/json"],
@@ -323,33 +224,8 @@ it("finds config and data files by name for the type filter and the viewer", asy
     ["icon.xml", "image/svg+xml"],
     ["setup.exe", "application/octet-stream"],
   ] as const;
-  const names = new Map<string, string>();
-  for (const [name, mimeType] of entries) {
-    const file = await db
-      .insertInto("File")
-      .values({
-        ownerUserId: user.id,
-        folderId: folder.id,
-        originalName: name,
-        mimeType,
-        storageKey: `${user.storageId}/${name}`,
-        sizeBytes: 10n,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    names.set(file.id, name);
-  }
-  const list = async (query: object) =>
-    (
-      await getListWindow({
-        userId: user.id,
-        scope: "folder",
-        folderId: folder.id,
-        query: { sort: "name", limit: 100, ...query },
-      })
-    ).items
-      .map((item) => names.get(item.id)!)
-      .sort();
+  const { list } = await drive(entries);
+
   const text = entries
     .filter(([name, mimeType]) => resolveViewerKind(mimeType, name) === "text")
     .map(([name]) => name);
