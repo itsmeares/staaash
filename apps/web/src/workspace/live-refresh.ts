@@ -1,11 +1,14 @@
 import { useEffect } from "react";
 
 import { subscribeLive } from "@/lib/live-events";
-import { useRefresh } from "@/lib/use-refresh";
+import { LIST_REFRESH_EVENT, useRefresh } from "@/lib/use-refresh";
 
 // A desktop sync of a thousand files reloads the page once a second, not a
 // thousand times.
 const MIN_GAP_MS = 1000;
+// Your own change also sends a notice. This leaves the page time to start the
+// reload it does anyway.
+const OWN_REFRESH_MS = 300;
 
 let holds = 0;
 let waiting = false;
@@ -49,12 +52,20 @@ export function useLiveRefresh() {
           timer = null;
           run();
         },
-        Math.max(0, last + MIN_GAP_MS - Date.now()),
+        Math.max(OWN_REFRESH_MS, last + MIN_GAP_MS - Date.now()),
       );
     });
+    // Any reload reads after the notice that set this timer, so it covers it.
+    // A later notice sets a new one: it may be somebody else's change.
+    const covered = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    };
+    window.addEventListener(LIST_REFRESH_EVENT, covered);
     return () => {
       unsubscribe();
-      if (timer) clearTimeout(timer);
+      window.removeEventListener(LIST_REFRESH_EVENT, covered);
+      covered();
       if (flush === run) flush = null;
     };
   }, [refresh]);

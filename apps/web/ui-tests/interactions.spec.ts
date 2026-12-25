@@ -630,6 +630,60 @@ async function changeNotesElsewhere(page: Page) {
   return page.getByRole("status").filter({ hasText: "This file changed" });
 }
 
+/**
+ * Makes a folder while page timers stand still, and holds the answer until the
+ * live notice about it is in. Leaves off as the page starts its own reload.
+ */
+async function makeFolderAfterItsNotice(page: Page) {
+  await page.clock.install();
+  const opened = page.waitForEvent("websocket", (socket) =>
+    socket.url().endsWith("/api/live"),
+  );
+  await page.goto("/files");
+  const live = await opened;
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("menuitem", { name: "New folder" }).click();
+  const name = page.getByRole("textbox", { name: "Folder name" });
+  await name.fill("My folder");
+  await page.route("**/api/files/folders", async (route) => {
+    const noticed = live.waitForEvent("framereceived", ({ payload }) =>
+      String(payload).includes('"changes"'),
+    );
+    const response = await route.fetch();
+    await noticed;
+    await route.fulfill({ response });
+  });
+  await page.clock.pauseAt(Date.now() + 60_000);
+  let reloads = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/views/shell")) reloads++;
+  });
+  await name.press("Enter");
+  await expect.poll(() => reloads).toBe(1);
+  return () => reloads;
+}
+
+test("reloads once after your own change", async ({ page }) => {
+  const reloads = await makeFolderAfterItsNotice(page);
+  await page.clock.runFor(5_000);
+  await expect(page.getByRole("row", { name: /My folder/ })).toBeVisible();
+  expect(reloads()).toBe(1);
+});
+
+test("shows a change made elsewhere right after your own", async ({ page }) => {
+  const reloads = await makeFolderAfterItsNotice(page);
+  await page.request.post("/api/files/files/owner-coast/rename", {
+    headers: { Origin: new URL(page.url()).origin },
+    data: { name: "Renamed elsewhere.jpg" },
+  });
+  await page.clock.resume();
+  await expect(
+    page.getByRole("row", { name: /Renamed elsewhere/ }),
+  ).toBeVisible();
+  // The page's own reload can already show it, so count the second one too.
+  await expect.poll(reloads).toBe(2);
+});
+
 /** Holds reads of the saved Trip notes until the returned call. */
 async function holdNotesRead(page: Page) {
   let release = () => {};
