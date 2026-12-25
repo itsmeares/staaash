@@ -1,6 +1,7 @@
 -- Every time column held UTC without saying so, so each session had to be in UTC
--- to read it right. Now PostgreSQL knows. In a UTC session the stored bytes stay
--- as they are, so no table is written again.
+-- to read it right. Now PostgreSQL knows. The values stay the same, but PostgreSQL
+-- writes each table again because of the (3). Without it the database would keep
+-- microseconds, and a time read by Staaash would no longer equal the stored one.
 SET LOCAL TimeZone TO 'UTC';
 
 -- These name a time column, so PostgreSQL would refuse to change it.

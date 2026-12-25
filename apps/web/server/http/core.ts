@@ -48,7 +48,7 @@ export const MCP_PATH = "/mcp";
  * The oldest desktop app this server still speaks to. Older apps read a move
  * into Locked as a delete, and a backup folder uploads the file again.
  */
-export const MIN_CLIENT_VERSION = "2.2.0";
+const MIN_CLIENT_VERSION = "2.2.0";
 const CLIENT_VERSION_HEADER = "x-staaash-client";
 
 const release = (version: string) =>
@@ -178,6 +178,13 @@ const appTooOld = (oldest: string) =>
     `This server needs Staaash for desktop ${oldest} or newer. Quit and reopen the app to update it.`,
   );
 
+let oldestApp = MIN_CLIENT_VERSION;
+/**
+ * What /api/version answers. An app that is turned away asks there why, and
+ * stops syncing without a word if that answer does not name a newer version.
+ */
+export const oldestSupportedApp = () => oldestApp;
+
 /**
  * Turns away a desktop app that is too old for one thing the server has to
  * tell it. Other callers of the API get the answer.
@@ -188,8 +195,10 @@ export const requireAppVersion = (c: Context<AppEnv>, oldest: string) => {
     deviceName &&
     !key &&
     !isSupportedClient(c.req.header(CLIENT_VERSION_HEADER), oldest)
-  )
+  ) {
+    oldestApp = oldest;
     throw appTooOld(oldest);
+  }
 };
 
 // The page asks these while the drive is closed.
