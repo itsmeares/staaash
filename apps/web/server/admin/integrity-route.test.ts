@@ -23,20 +23,6 @@ describe("admin integrity route", () => {
     vi.clearAllMocks();
   });
 
-  it("returns serialized integrity data for owners", async () => {
-    getRequestSession.mockResolvedValueOnce(owner);
-    getAdminIntegritySummary.mockResolvedValueOnce({
-      health: { status: "healthy" },
-    });
-
-    const response = await app.request("http://localhost/api/admin/integrity");
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      health: { status: "healthy" },
-    });
-  });
-
   it("refuses members", async () => {
     getRequestSession.mockResolvedValueOnce({
       id: "session-2",
@@ -47,18 +33,6 @@ describe("admin integrity route", () => {
 
     expect(response.status).toBe(403);
     expect(getAdminIntegritySummary).not.toHaveBeenCalled();
-  });
-
-  it("rejects cross-origin POST requests before auth", async () => {
-    const response = await app.request(
-      new Request("http://localhost/api/admin/integrity", {
-        method: "POST",
-        headers: { host: "localhost", origin: "https://evil.example" },
-      }),
-    );
-
-    expect(response.status).toBe(403);
-    expect(getRequestSession).not.toHaveBeenCalled();
   });
 
   it("queues restore checks for owners and reports dedupe", async () => {

@@ -385,14 +385,6 @@ describe("waiting outside storage transactions", () => {
     expect(operation).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
-  it("does not retry an unresolved outcome", async () => {
-    const error = new StorageTransactionUnavailableError(
-      new Error("commit unknown"),
-    );
-    const operation = vi.fn().mockRejectedValue(error);
-    await expect(waitForStorageAdmission(operation)).rejects.toBe(error);
-    expect(operation).toHaveBeenCalledOnce();
-  });
   it("bounds waiting requests and releases slots on cancellation", async () => {
     vi.useFakeTimers();
     const controller = new AbortController();

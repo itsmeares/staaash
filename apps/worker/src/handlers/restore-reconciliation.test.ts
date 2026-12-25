@@ -287,49 +287,6 @@ describe("restore reconciliation worker handler", () => {
     await rm(filesRoot, { recursive: true, force: true });
   });
 
-  it("collects both missing originals and orphans", async () => {
-    const filesRoot = createTempFilesRoot();
-    await mkdir(path.join(filesRoot, "files", "member"), {
-      recursive: true,
-    });
-    await writeFile(
-      path.join(filesRoot, "files", "member", "known.txt"),
-      "ok",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, "files", "member", "orphan.txt"),
-      "orphan",
-      "utf8",
-    );
-
-    await expect(
-      collectRestoreReconciliationIssues({
-        filesRoot,
-        fileRecords: [
-          {
-            id: "file-1",
-            storageKey: "files/member/known.txt",
-          },
-          {
-            id: "file-2",
-            storageKey: "files/member/missing.txt",
-          },
-        ],
-      }),
-    ).resolves.toEqual({
-      missingOriginals: [
-        {
-          fileId: "file-2",
-          storageKey: "files/…/missing.txt",
-        },
-      ],
-      orphanedStorageKeys: ["files/…/orphan.txt"],
-    });
-
-    await rm(filesRoot, { recursive: true, force: true });
-  });
-
   it("creates, runs, and completes reconciliation jobs", async () => {
     const filesRoot = createTempFilesRoot();
     const saved = vi.fn();

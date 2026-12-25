@@ -40,6 +40,7 @@ it("makes a folder with the ones above it and flushes them all", async () => {
   await folders.make(at("backup", "library", "2026", "Trip"));
   await folders.make(at("backup", "library", "2026"));
   await folders.flush();
+  expect(await readdir(at("backup", "library", "2026"))).toEqual(["Trip"]);
 });
 
 it("stores a content once and gives it to every name that needs it", async () => {

@@ -81,7 +81,7 @@ test("ignores an older successful archive poll after a newer error", async ({
     .poll(() => statusPollRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(2);
   await expect(page.getByText(accessDeniedMessage)).toBeVisible();
-  await expect(page.getByText(/Compressing/)).toHaveCount(0);
+  await expect(page.getByText(/Packing/)).toHaveCount(0);
   await expect.poll(() => readPointer(page)).toBeNull();
 
   releaseFirstResponse();
@@ -117,7 +117,7 @@ test("ends progress and clears the pointer when the archive is gone", async ({
   await seedPendingArchive(page, archiveId);
 
   await expect(page.getByText(notFoundMessage)).toBeVisible();
-  await expect(page.getByText(/Compressing/)).toHaveCount(0);
+  await expect(page.getByText(/Packing/)).toHaveCount(0);
   await expect.poll(() => readPointer(page)).toBeNull();
 
   // A terminal response stops the polling.

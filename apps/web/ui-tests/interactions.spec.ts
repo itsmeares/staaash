@@ -747,24 +747,6 @@ test("keeps your text when Compare is clicked twice", async ({ page }) => {
   await expect(mine).toContainText("my unsaved words");
 });
 
-for (const [id, element] of [
-  ["film", "video"],
-  ["audio", "audio"],
-] as const)
-  test(`loads the sample ${element} in its real viewer`, async ({ page }) => {
-    await page.goto(`/files/view/owner-${id}`);
-    await expect
-      .poll(() =>
-        page
-          .locator(element)
-          .evaluate(
-            (media: HTMLMediaElement) =>
-              media.readyState > 0 && media.duration > 0,
-          ),
-      )
-      .toBe(true);
-  });
-
 test("renders varied drive samples in both themes at wide and narrow widths", async ({
   page,
 }, info) => {

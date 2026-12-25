@@ -746,6 +746,9 @@ describe("preview review regressions", () => {
     });
     const { id } = (await start.json()) as { id: string };
     expect(
+      (await client.post(`/api/uploads/sessions/${id}/complete`)).status,
+    ).toBe(409);
+    expect(
       (
         await client.request(`/api/uploads/sessions/${id}`, {
           method: "PATCH",
@@ -1288,30 +1291,9 @@ describe("database-free sample drive", () => {
       (await client.request(`/api/files/files/${id}/content`)).status,
     ).toBe(404);
   });
-  it("handles resumable upload completion and cancellation", async () => {
+  it("forgets a cancelled resumable upload", async () => {
     const client = browser();
-    const response = await client.post("/api/uploads/sessions", {
-      originalName: "Chunked.txt",
-      mimeType: "text/plain",
-      totalSizeBytes: 5,
-      folderId: "owner-root",
-    });
-    expect(response.status).toBe(201);
-    const upload = (await response.json()) as { id: string };
-    expect(
-      (await client.post(`/api/uploads/sessions/${upload.id}/complete`)).status,
-    ).toBe(409);
-    const chunk = await client.request(`/api/uploads/sessions/${upload.id}`, {
-      method: "PATCH",
-      headers: { "content-range": "bytes 0-4/5" },
-      body: "hello",
-    });
-    expect(chunk.status).toBe(200);
-    const complete = await client.post(
-      `/api/uploads/sessions/${upload.id}/complete`,
-    );
-    expect(complete.status).toBe(201);
-    const another = (await (
+    const upload = (await (
       await client.post("/api/uploads/sessions", {
         originalName: "Cancelled.txt",
         mimeType: "text/plain",
@@ -1320,13 +1302,13 @@ describe("database-free sample drive", () => {
     ).json()) as { id: string };
     expect(
       (
-        await client.request(`/api/uploads/sessions/${another.id}`, {
+        await client.request(`/api/uploads/sessions/${upload.id}`, {
           method: "DELETE",
         })
       ).status,
     ).toBe(204);
     expect(
-      (await client.request(`/api/uploads/sessions/${another.id}`)).status,
+      (await client.request(`/api/uploads/sessions/${upload.id}`)).status,
     ).toBe(404);
   });
   it("creates, unlocks, and revokes public shares without private requests", async () => {

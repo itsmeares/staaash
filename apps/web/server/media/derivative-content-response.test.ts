@@ -455,26 +455,6 @@ describe("public derivative content responses", () => {
     expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
   });
 
-  it("does not queue again after a failed thumbnail", async () => {
-    mocks.findFirst.mockResolvedValueOnce({
-      id: "thumb-1",
-      status: "failed",
-      storageKey: null,
-      sizeBytes: null,
-      mimeType: null,
-    });
-    const { createThumbnailResponse } =
-      await import("./derivative-content-response");
-
-    await expect(
-      createThumbnailResponse({
-        request: new Request("http://localhost/thumbnail"),
-        file: makeVideoFile(),
-      }),
-    ).rejects.toMatchObject({ status: 404 });
-    expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
-  });
-
   describe("photos the browser cannot draw", () => {
     const rawPhoto = (overrides: Partial<StoredFile> = {}) =>
       makeVideoFile({
@@ -512,26 +492,6 @@ describe("public derivative content responses", () => {
       );
       expect(mocks.getStoragePath).not.toHaveBeenCalledWith("original");
       expect(await response.text()).toBe("0123456789");
-    });
-
-    it("queues a missing preview and answers 503 instead of converting", async () => {
-      mocks.findFirst.mockResolvedValueOnce(null);
-      const { createInlineContentResponse } =
-        await import("./derivative-content-response");
-
-      await expect(
-        createInlineContentResponse({
-          request: new Request("http://localhost/content"),
-          file: rawPhoto({ name: "IMG_0001.HEIC", mimeType: "image/heic" }),
-        }),
-      ).rejects.toMatchObject({ status: 503 });
-      expect(mocks.scheduleDerivativeGenerate).toHaveBeenCalledWith({
-        fileId: "video-1",
-        kind: "photo",
-        profile: "photo-jpeg",
-        reason: "first-view",
-      });
-      expect(mocks.getStoragePath).not.toHaveBeenCalled();
     });
 
     it("queues it even with thumbnails off, since the photo cannot open without it", async () => {

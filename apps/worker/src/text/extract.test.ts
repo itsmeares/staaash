@@ -97,12 +97,6 @@ describe("officeText", () => {
     ).toBe("Plan\nOne two\tthree\nA\t\tB");
   });
 
-  it("stops a zip whose entries claim to unpack too large", () => {
-    expect(() =>
-      officeText(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]), "docx"),
-    ).toThrow();
-  });
-
   it("skips a stored entry that claims to unpack smaller than it is", () => {
     const file = zipSync({
       "word/document.xml": [

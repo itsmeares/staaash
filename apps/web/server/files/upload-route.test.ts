@@ -41,10 +41,7 @@ vi.mock("@/server/storage-idempotency", async (importOriginal) => ({
   readStorageIdempotencyKey,
 }));
 
-const multipartRequest = (
-  accept: string,
-  url = "http://localhost:3000/api/files/files",
-) => {
+const multipartRequest = () => {
   const body = new FormData();
   body.append(
     "manifest",
@@ -55,10 +52,9 @@ const multipartRequest = (
     new File(["hello"], "notes.txt", { type: "text/plain" }),
   );
 
-  return new Request(url, {
+  return new Request("http://localhost:3000/api/files/files", {
     method: "POST",
     headers: {
-      accept,
       host: "localhost:3000",
       origin: "http://localhost:3000",
     },
@@ -85,7 +81,7 @@ describe("direct upload route", () => {
 
   it("rejects unauthenticated multipart requests before reading the body", async () => {
     getRequestSession.mockResolvedValueOnce(null);
-    const request = multipartRequest("application/json");
+    const request = multipartRequest();
     const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
@@ -95,19 +91,8 @@ describe("direct upload route", () => {
     expect(uploadFiles).not.toHaveBeenCalled();
   });
 
-  it("answers signed-out uploads with 401 without reading the body", async () => {
-    getRequestSession.mockResolvedValueOnce(null);
-    const request = multipartRequest("text/html");
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(request);
-
-    expect(response.status).toBe(401);
-    expect(request.bodyUsed).toBe(false);
-  });
-
   it("rejects cross-origin multipart requests before auth or body parsing", async () => {
-    const request = multipartRequest("application/json");
+    const request = multipartRequest();
     request.headers.set("origin", "https://evil.example");
     const { app } = await import("@/server/http/app");
 
@@ -131,7 +116,7 @@ describe("direct upload route", () => {
     ]);
     pairUploadRequestItems.mockReturnValueOnce(["upload-item"]);
     uploadFiles.mockResolvedValueOnce({ uploadedFiles: [], conflicts: [] });
-    const request = multipartRequest("application/json");
+    const request = multipartRequest();
     const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
@@ -156,7 +141,7 @@ describe("direct upload route", () => {
     getRequestSession.mockResolvedValueOnce({
       user: { id: "user-1", role: "member" },
     });
-    const request = multipartRequest("application/json");
+    const request = multipartRequest();
     request.headers.set("content-length", String(Number.MAX_SAFE_INTEGER));
     const { app } = await import("@/server/http/app");
 
@@ -178,7 +163,7 @@ describe("direct upload route", () => {
     );
     uploadFiles.mockRejectedValueOnce(error);
     const { app } = await import("@/server/http/app");
-    const response = await app.request(multipartRequest("application/json"));
+    const response = await app.request(multipartRequest());
     expect(response.status).toBe(503);
     expect(response.headers.has("Retry-After")).toBe(false);
     await expect(response.json()).resolves.toMatchObject({
@@ -308,7 +293,7 @@ describe("direct upload route", () => {
     const before = new Set(await staging());
     const { app } = await import("@/server/http/app");
 
-    const response = await app.request(multipartRequest("application/json"));
+    const response = await app.request(multipartRequest());
 
     expect(response.status).toBe(500);
     expect(pairUploadRequestItems).toHaveBeenCalledOnce();

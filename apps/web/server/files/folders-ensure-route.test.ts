@@ -61,21 +61,6 @@ describe("ensure folder paths route", () => {
     expect(ensureFolderPaths).not.toHaveBeenCalled();
   });
 
-  it("rejects cross-origin requests before auth or body parsing", async () => {
-    const request = jsonRequest({ folderId: "root", paths: ["Project"] });
-    request.headers.set("origin", "https://evil.example");
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(request);
-
-    expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "Cross-origin requests are not allowed.",
-    });
-    expect(getRequestSession).not.toHaveBeenCalled();
-    expect(request.bodyUsed).toBe(false);
-  });
-
   it("validates the path request before calling the service", async () => {
     getRequestSession.mockResolvedValueOnce({
       user: { id: "user-1", role: "member" },

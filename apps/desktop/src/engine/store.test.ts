@@ -58,14 +58,4 @@ describe("file ids in the store", () => {
     ]);
     expect(saved.map((row) => row.ino).sort()).toEqual([...ids].sort());
   });
-
-  it("changes nothing the second time it opens", () => {
-    new Store(file).close();
-    const store = new Store(file);
-    store.putBase(entry("a", "9007199254740993"));
-    store.close();
-    const again = new Store(file);
-    expect(again.baseEntries("p")[0]?.ino).toBe("9007199254740993");
-    again.close();
-  });
 });

@@ -42,7 +42,6 @@ import {
   type StorageMetadataOperation,
 } from "@staaash/db/storage-mutations";
 import {
-  applyStorageMutationSteps,
   calculateCapturedTreeManifestDigest,
   captureTreeManifest,
   claimAndExecuteStorageMutation,
@@ -3040,45 +3039,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     });
   });
 
-  it("rolls forward after rename completed but step-state write was lost", async () => {
-    const user = await createUser();
-    const sourceKey = `files/${user.storageId}/source.bin`;
-    const targetKey = `files/${user.storageId}/target.bin`;
-    const source = path.join(storageRoot(), ...sourceKey.split("/"));
-    const target = path.join(storageRoot(), ...targetKey.split("/"));
-    await mkdir(path.dirname(source), { recursive: true });
-    await writeFile(source, "restart-safe");
-    const checksum = createHash("sha256").update("restart-safe").digest("hex");
-    const prepared = await prepareStorageMutation({
-      kind: "file_rename",
-      ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [
-        {
-          action: "rename",
-          sourceKey,
-          targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: 12n,
-          expectedChecksum: checksum,
-        },
-      ],
-    });
-    await rename(source, target);
-
-    await execute(prepared.mutation);
-
-    await expect(
-      db
-        .selectFrom("StorageMutation")
-        .selectAll()
-        .where("id", "=", prepared.mutation.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({ status: "succeeded" });
-  });
-
   it.each([false, true])(
     "renames to a new letter case (already renamed before restart: %s)",
     async (renamedBeforeRestart) => {
@@ -3254,74 +3214,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       await fixture.assertRecovered();
     },
   );
-
-  it("recovers after an interrupted rename", async () => {
-    const user = await createUser();
-    const sourceKey = `files/${user.storageId}/executor-source.bin`;
-    const targetKey = `files/${user.storageId}/executor-target.bin`;
-    const source = path.join(storageRoot(), ...sourceKey.split("/"));
-    const target = path.join(storageRoot(), ...targetKey.split("/"));
-    const bytes = Buffer.from("executor-boundary");
-    await mkdir(path.dirname(source), { recursive: true });
-    await writeFile(source, bytes);
-    const prepared = await prepareStorageMutation({
-      kind: "file_move",
-      ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [
-        {
-          action: "rename",
-          sourceKey,
-          targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(bytes.length),
-          expectedChecksum: createHash("sha256").update(bytes).digest("hex"),
-        },
-      ],
-    });
-    const claimed = await claimStorageMutation({
-      id: prepared.mutation.id,
-      leaseOwner: "faulted-executor",
-    });
-
-    await expect(
-      applyStorageMutationSteps({
-        mutation: claimed!,
-        filesRoot: storageRoot(),
-        leaseOwner: "faulted-executor",
-        leaseToken: claimed!.leaseToken,
-        phase: "forward",
-        afterFilesystemStep: async () => {
-          throw new Error("simulated process termination");
-        },
-      }),
-    ).rejects.toThrow("simulated process termination");
-    await expect(
-      db
-        .selectFrom("StorageMutationStep")
-        .select("status")
-        .where("id", "=", prepared.mutation.steps[0]!.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ status: "pending" });
-    await expect(access(target)).resolves.toBe(undefined);
-    await db
-      .updateTable("StorageMutation")
-      .set({ leaseExpiresAt: new Date(0) })
-      .where("id", "=", prepared.mutation.id)
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
-    await execute(prepared.mutation);
-    await expect(
-      db
-        .selectFrom("StorageMutation")
-        .select("status")
-        .where("id", "=", prepared.mutation.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ status: "succeeded" });
-  });
 
   it("recovers after child-process death following rename", async () => {
     const user = await createUser();

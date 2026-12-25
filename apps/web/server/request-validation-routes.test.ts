@@ -156,166 +156,147 @@ const routes = [
   {
     path: "/api/auth/password-change-required",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/auth/setup",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/auth/sign-in",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/auth/sign-out",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/files/file-1/delete",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/files/file-1/favorite",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/files/file-1/move",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/files/file-1/rename",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/files/file-1/restore",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/files/file-1/trash",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/folders/folder-1/favorite",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/folders/folder-1/move",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/folders/folder-1/rename",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/folders/folder-1/restore",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/folders/folder-1/trash",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/folders",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/trash/clear",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/shares/share-1/delete",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/shares/share-1/password",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/shares/share-1/revoke",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/shares/share-1/update",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/shares",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/admin/jobs/run",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/admin/users/member-1/password-reset",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/admin/users/member-1",
     method: "PATCH",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/admin/users",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/archives",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/folders/ensure",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/files/move",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/uploads/sessions/upload-1/complete",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/uploads/sessions",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
   },
   {
     path: "/api/user/preferences",
     method: "POST",
-    invoke: (request: Request) => app.request(request),
+  },
+  {
+    path: "/api/admin/integrity",
+    method: "POST",
+  },
+  {
+    path: "/api/uploads/sessions/upload-1",
+    method: "PATCH",
+  },
+  {
+    path: "/api/uploads/sessions/upload-1",
+    method: "DELETE",
   },
 ];
-// These routes take no body, so only the origin check applies.
+// These routes take no JSON body, so only the origin check applies.
 const BODYLESS = new Set([
+  "/api/admin/integrity",
   "/api/auth/sign-out",
   "/api/files/files/file-1/delete",
   "/api/files/files/file-1/restore",
@@ -325,6 +306,7 @@ const BODYLESS = new Set([
   "/api/files/trash/clear",
   "/api/shares/share-1/delete",
   "/api/shares/share-1/revoke",
+  "/api/uploads/sessions/upload-1",
 ]);
 const requestFor = (
   path: string,
@@ -375,7 +357,7 @@ describe("request validation contracts", () => {
         `${route.method} ${route.path} rejects body %s without mutation`,
         async (body) => {
           const request = requestFor(route.path, route.method, body);
-          const response = await route.invoke(request);
+          const response = await app.request(request);
           expect(response.status).toBe(400);
           expect((await response.json()).error).toEqual(expect.any(String));
           expectNoMutation();
@@ -388,7 +370,7 @@ describe("request validation contracts", () => {
         "{",
         "https://evil.example",
       );
-      const response = await route.invoke(request);
+      const response = await app.request(request);
       expect(response.status).toBe(403);
       expect(request.bodyUsed).toBe(false);
       expectNoMutation();
@@ -496,7 +478,7 @@ describe("request validation contracts", () => {
       mimeType: "text/plain",
       totalSizeBytes: 1,
     };
-    const invalid = await route.invoke(
+    const invalid = await app.request(
       requestFor(route.path, route.method, JSON.stringify(body)),
     );
     expect(invalid.status).toBe(400);
@@ -510,7 +492,7 @@ describe("request validation contracts", () => {
       completedChunks: [],
       expiresAt: new Date("2099-01-01"),
     });
-    const valid = await route.invoke(
+    const valid = await app.request(
       requestFor(
         route.path,
         route.method,
@@ -556,7 +538,7 @@ describe("request validation contracts", () => {
     const preferencesRoute = routes.find(
       (route) => route.path === "/api/files/archives",
     )!;
-    const response = await preferencesRoute.invoke(
+    const response = await app.request(
       requestFor(preferencesRoute.path, "POST", "{}"),
     );
     expect(response.status).toBe(401);
@@ -564,7 +546,7 @@ describe("request validation contracts", () => {
       user: { id: "member", role: "member", isOwner: false },
     });
     const admin = routes.find((route) => route.path === "/api/admin/users")!;
-    const denied = await admin.invoke(requestFor(admin.path, "POST", "{"));
+    const denied = await app.request(requestFor(admin.path, "POST", "{"));
     expect(denied.status).toBe(403);
     expectNoMutation();
   });

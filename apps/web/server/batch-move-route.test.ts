@@ -289,22 +289,11 @@ describe("batch move route", () => {
     });
   });
 
-  it("rejects malformed and cross-origin requests", async () => {
+  it("rejects a malformed request", async () => {
     const malformed = await app.request(
       request({ destinationFolderId: "", items: [] }),
     );
     expect(malformed.status).toBe(400);
-
-    const crossOrigin = await app.request(
-      request(
-        {
-          destinationFolderId: "folder-destination",
-          items: [{ id: "file-1", kind: "file" }],
-        },
-        "https://evil.example",
-      ),
-    );
-    expect(crossOrigin.status).toBe(403);
     expect(mocks.prepare).not.toHaveBeenCalled();
   });
 });
