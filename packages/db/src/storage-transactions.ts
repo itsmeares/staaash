@@ -132,19 +132,23 @@ export const runStorageTransaction = async <T>(
   }
 };
 
-const waitForAdmissionRetry = (milliseconds: number, signal?: AbortSignal) =>
+/** Settles after the wait, or before it when `until` does. Throws once cancelled. */
+const waitCancellable = (
+  milliseconds: number,
+  signal?: AbortSignal,
+  { until, timeoutError }: { until?: Promise<void>; timeoutError?: Error } = {},
+) =>
   new Promise<void>((resolve, reject) => {
-    const finish = () => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    };
-    const timer = setTimeout(finish, milliseconds);
-    const abort = () => {
+    const finish = (error?: Error) => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
-      reject(new StorageAdmissionCancelledError());
+      if (error) reject(error);
+      else resolve();
     };
+    const timer = setTimeout(() => finish(timeoutError), milliseconds);
+    const abort = () => finish(new StorageAdmissionCancelledError());
     signal?.addEventListener("abort", abort, { once: true });
+    void until?.then(() => finish());
     if (signal?.aborted) abort();
   });
 
@@ -166,28 +170,6 @@ const createAdmissionWaiter = (admitted: boolean) => {
   };
 };
 
-const waitForOwnerTurn = (
-  prior: Promise<void>,
-  waitMs: number,
-  signal?: AbortSignal,
-) =>
-  new Promise<void>((resolve, reject) => {
-    const finish = (error?: Error) => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      if (error) reject(error);
-      else resolve();
-    };
-    const timer = setTimeout(
-      () => finish(new StorageAdmissionBusyError()),
-      waitMs,
-    );
-    const abort = () => finish(new StorageAdmissionCancelledError());
-    signal?.addEventListener("abort", abort, { once: true });
-    void prior.then(() => finish());
-    if (signal?.aborted) abort();
-  });
-
 const acquireOwnerTurn = async (
   ownerUserId: string,
   admitted: boolean,
@@ -208,11 +190,10 @@ const acquireOwnerTurn = async (
   });
   try {
     if (prior)
-      await waitForOwnerTurn(
-        prior,
-        admitted ? ADMITTED_MS : OWNER_QUEUE_MS,
-        signal,
-      );
+      await waitCancellable(admitted ? ADMITTED_MS : OWNER_QUEUE_MS, signal, {
+        until: prior,
+        timeoutError: new StorageAdmissionBusyError(),
+      });
     assertStorageAdmissionActive(signal);
     return complete;
   } catch (error) {
@@ -268,7 +249,7 @@ export const waitForStorageAdmission = async <T>(
     const waiter = createAdmissionWaiter(admitted);
     waiter.acquire();
     try {
-      await waitForAdmissionRetry(
+      await waitCancellable(
         Math.min(
           remaining,
           50 * 2 ** Math.min(attempt, 3) + Math.random() * 50,

@@ -6,7 +6,7 @@ import {
   parseListQuery,
   type ListQuery,
 } from "@/server/list-window";
-import { hydrateRetrievalPage } from "./page";
+import { hydrateAll } from "./page";
 import {
   toActivityClientItem,
   type ActivityRow,
@@ -77,18 +77,7 @@ export async function getActivityPage(
     UNION ALL SELECT id, 'folder' FROM "Folder" WHERE "ownerUserId" = ${userId} AND id = ANY(${sampleIds}::text[])`.execute(
     getDb(),
   );
-  const hydrated: Awaited<ReturnType<typeof hydrateRetrievalPage>>["items"] =
-    [];
-  for (let offset = 0; offset < refs.length; offset += 1000) {
-    hydrated.push(
-      ...(
-        await hydrateRetrievalPage(userId, {
-          items: refs.slice(offset, offset + 1000),
-          total: refs.length,
-        })
-      ).items,
-    );
-  }
+  const hydrated = await hydrateAll(userId, refs);
   const map = new Map(
     hydrated.map((item) => [item.id, toActivityClientItem(item)]),
   );
@@ -140,16 +129,5 @@ export async function resolveActivitySelection(
       "ACTIVITY_CHANGED",
       "Activity changed. Refresh the list and try again.",
     );
-  const items: Awaited<ReturnType<typeof hydrateRetrievalPage>>["items"] = [];
-  for (let offset = 0; offset < refs.length; offset += 1000) {
-    items.push(
-      ...(
-        await hydrateRetrievalPage(userId, {
-          items: refs.slice(offset, offset + 1000),
-          total: refs.length,
-        })
-      ).items,
-    );
-  }
-  return items.map(toActivityClientItem);
+  return (await hydrateAll(userId, refs)).map(toActivityClientItem);
 }

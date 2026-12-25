@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   type Database,
   type Db,
@@ -6,7 +5,7 @@ import {
   type Selectable,
 } from "@staaash/db/client";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
-import { getWorkerStoragePaths } from "../storage-maintenance.js";
+import type { WorkerStoragePaths } from "../storage-maintenance.js";
 import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
 import {
   claimStorageMutation,
@@ -15,10 +14,6 @@ import {
 import { hashWorkerStorageRequest } from "../durable-storage-mutation.js";
 import { recoverStorageMutationParent } from "./storage-mutation-parent-recovery.js";
 import type { TrashItemIdentity } from "./trash-retention-eligibility.js";
-
-const trashEnvSchema = z.object({
-  UPLOAD_LOCATION: z.string().trim().min(1),
-});
 
 // The column default, for a drive whose settings were never saved.
 const DEFAULT_TRASH_RETENTION_DAYS = 30;
@@ -198,7 +193,7 @@ const runRetentionParent = async ({
   ownerUserId: string;
   orderedItems: RetentionItem[];
   cutoff: Date;
-  storagePaths: ReturnType<typeof getWorkerStoragePaths>;
+  storagePaths: WorkerStoragePaths;
 }) => {
   await assertStorageFilesystemSupported(storagePaths.filesRoot);
   const intent = {
@@ -247,7 +242,7 @@ const runDurableTrashRetention = async ({
 }: {
   job: BackgroundJobRecord;
   cutoff: Date;
-  storagePaths: ReturnType<typeof getWorkerStoragePaths>;
+  storagePaths: WorkerStoragePaths;
   db: Db;
   expiredFiles: FileRecord[];
   parentFolderById: Map<string, FolderRecord>;
@@ -271,10 +266,8 @@ const runDurableTrashRetention = async ({
 
 export const handleTrashRetention = async (
   job: BackgroundJobRecord,
-  env: NodeJS.ProcessEnv = process.env,
+  storagePaths: WorkerStoragePaths,
 ): Promise<void> => {
-  trashEnvSchema.parse(env);
-  const storagePaths = getWorkerStoragePaths(env);
   const db = getDb();
   const settings = await db
     .selectFrom("SystemSettings")

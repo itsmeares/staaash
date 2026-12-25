@@ -15,7 +15,7 @@ import { app } from "@/server/http/app";
 import { pageContentSecurityPolicy } from "@/server/http/page-policy";
 import { mountOfficeEditor } from "@/server/office-editor";
 import { getShareBaseUrl } from "@/server/request";
-import { SHARE_ACCESS_COOKIE_NAME } from "@/server/sharing/access-cookie";
+import { shareLinkOf } from "@/server/sharing/access-cookie";
 import { getSharePageMetadata, toMetaTags } from "@/server/sharing/metadata";
 import { startup } from "@/server/startup";
 
@@ -74,15 +74,13 @@ const withClient = async () => {
   const sharePage =
     (kind?: "folder" | "file"): Handler =>
     async (c) => {
-      const token = c.req.param("token")!;
       const id = c.req.param("id");
       const metadata = await getSharePageMetadata({
-        token,
+        ...shareLinkOf(c),
         signal: c.req.raw.signal,
         baseUrl: getShareBaseUrl(c.req.raw.headers),
         folderId: kind === "folder" ? id : undefined,
         fileId: kind === "file" ? id : undefined,
-        shareAccessCookieValue: getCookie(c, SHARE_ACCESS_COOKIE_NAME) ?? null,
       });
       c.header("cache-control", "no-cache");
       return c.html(

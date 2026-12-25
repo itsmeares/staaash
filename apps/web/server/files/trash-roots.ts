@@ -1,3 +1,4 @@
+import { folderAndParents } from "./path-labels";
 import type { FileSummary, FolderSummary } from "./types";
 
 export function isTrashFolderRoot(
@@ -13,14 +14,7 @@ export function hasTrashAncestor(
   file: FileSummary,
   folders: Map<string, FolderSummary>,
 ) {
-  let ancestor = folders.get(file.folderId ?? "");
-  const seen = new Set<string>();
-  while (ancestor) {
-    if (seen.has(ancestor.id)) break;
-    seen.add(ancestor.id);
-    if (ancestor.deletedAt && ancestor.trashEntryId === file.trashEntryId)
-      return true;
-    ancestor = folders.get(ancestor.parentId ?? "");
-  }
-  return false;
+  return [...folderAndParents(folders.get(file.folderId ?? ""), folders)].some(
+    (folder) => folder.deletedAt && folder.trashEntryId === file.trashEntryId,
+  );
 }

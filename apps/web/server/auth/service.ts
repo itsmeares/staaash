@@ -73,7 +73,11 @@ import {
 
 import { KEY_IDLE_DAYS } from "./keys";
 import { runOrAwaitProvisioning } from "./provision-wait";
-import { authRepository, type CreateUserParams } from "./repository";
+import {
+  authRepository,
+  type CreateUserParams,
+  type SavePreferencesParams,
+} from "./repository";
 
 type AuthResult = {
   session: AuthSession;
@@ -354,12 +358,16 @@ export const createAuthService = ({
     return actor;
   };
 
+  const findUserOrThrow = async (userId: string) => {
+    const user = await authRepository.findUserById(userId);
+    if (!user) throw new AuthError("USER_NOT_FOUND");
+    return user;
+  };
+
   /** An admin looking up someone; missing people are an error. */
   const requireUser = async (actorUserId: string, targetUserId: string) => {
     await requireAdmin(actorUserId);
-    const user = await authRepository.findUserById(targetUserId);
-    if (!user) throw new AuthError("USER_NOT_FOUND");
-    return user;
+    return findUserOrThrow(targetUserId);
   };
 
   const requireOwner = async (actorUserId: string) => {
@@ -699,11 +707,7 @@ export const createAuthService = ({
       input: AdminUpdateUserInput,
     ) {
       await requireOwner(actorUserId);
-      const existing = await authRepository.findUserById(targetUserId);
-
-      if (!existing) {
-        throw new AuthError("USER_NOT_FOUND");
-      }
+      const existing = await findUserOrThrow(targetUserId);
 
       const parsed = adminUpdateUserInputSchema.parse(input);
       const user = await authRepository.updateUser({
@@ -728,11 +732,7 @@ export const createAuthService = ({
     ): Promise<TemporaryPasswordResult> {
       await requireOwner(actorUserId);
       requirePasswordLogin();
-      const existing = await authRepository.findUserById(targetUserId);
-
-      if (!existing) {
-        throw new AuthError("USER_NOT_FOUND");
-      }
+      await findUserOrThrow(targetUserId);
 
       const { password, requirePasswordChange } =
         normalizeTemporaryPasswordInput(input);
@@ -765,11 +765,7 @@ export const createAuthService = ({
         throw new AuthError("PASSWORD_CONFIRMATION_MISMATCH");
       }
 
-      const user = await authRepository.findUserById(userId);
-
-      if (!user) {
-        throw new AuthError("USER_NOT_FOUND");
-      }
+      const user = await findUserOrThrow(userId);
 
       if (!user.passwordChangeRequiredAt) {
         return user;
@@ -802,11 +798,7 @@ export const createAuthService = ({
         throw new AuthError("CURRENT_SESSION_REVOKE_BLOCKED");
       }
 
-      const user = await authRepository.findUserById(targetUserId);
-
-      if (!user) {
-        throw new AuthError("USER_NOT_FOUND");
-      }
+      await findUserOrThrow(targetUserId);
 
       // Only a session of the selected user, never someone else's.
       const sessions = await authRepository.listUserSessions(targetUserId);
@@ -832,25 +824,9 @@ export const createAuthService = ({
 
     async savePreferences(
       userId: string,
-      prefs: {
-        theme?: string;
-        timeZone?: string;
-        showUpdateNotifications?: boolean;
-        showFolderPreviews?: boolean;
-        showPinsInSidebar?: boolean;
-        showLockedInSidebar?: boolean;
-        startPage?: string;
-        defaultView?: string;
-        clockFormat?: string;
-        displayName?: string | null;
-        avatarUrl?: string | null;
-      },
+      prefs: Omit<SavePreferencesParams, "userId">,
     ) {
-      return authRepository.savePreferences({
-        userId,
-        ...prefs,
-        onboardingCompletedAt: new Date(),
-      });
+      return authRepository.savePreferences({ userId, ...prefs });
     },
 
     /**
@@ -1020,8 +996,7 @@ export const createAuthService = ({
 
     /** Only while a password still lets you back in. */
     async disconnectOwnOidc(userId: string) {
-      const user = await authRepository.findUserById(userId);
-      if (!user) throw new AuthError("USER_NOT_FOUND");
+      const user = await findUserOrThrow(userId);
       requireAnotherSignIn(user);
       return authRepository.setOidcLink(userId, null);
     },

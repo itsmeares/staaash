@@ -5,11 +5,11 @@ import { lstat } from "node:fs/promises";
 
 import { buildSafeRenamedFileName } from "@staaash/config/file-names";
 import { type Db, getDb, type JsonValue } from "@staaash/db/client";
-import { findStoredMediaDerivatives } from "@staaash/db/media-derivatives";
 import {
-  buildFileVersionPurge,
-  findFileVersions,
-} from "@staaash/db/file-versions";
+  checksumIfDeterminable,
+  planFilePurge,
+  planFolderPurge,
+} from "@staaash/db/trash-purge";
 import {
   readFolderAncestorIds,
   readFolderSubtreeIds,
@@ -22,10 +22,8 @@ import {
   storagePathResourceKey,
   type ClaimedStorageMutation,
   type StorageMetadataOperation,
-  type StorageMutationStepInput,
 } from "@staaash/db/storage-mutations";
 import {
-  calculateStorageFileChecksum,
   captureTreeManifest,
   type CapturedTreeEntry,
   resolveMutationStoragePath,
@@ -136,25 +134,6 @@ const assertRetentionEligibility = (
     current,
     cutoff: item.identity.cutoff,
   });
-};
-
-const checksumIfPresent = async (filesRoot: string, storageKey: string) => {
-  const target = resolveMutationStoragePath(filesRoot, storageKey);
-  try {
-    const stats = await lstat(target);
-    if (!stats.isFile()) {
-      return undefined;
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-  try {
-    return await calculateStorageFileChecksum(filesRoot, storageKey);
-  } catch (error) {
-    if (error instanceof StorageMutationAmbiguityError) return undefined;
-    throw error;
-  }
 };
 
 export class ParentChildRecoveryRequiredError extends Error {
@@ -401,6 +380,25 @@ const readBatchChildren = async (
 type BatchChildren = Awaited<ReturnType<typeof readBatchChildren>>;
 type BatchChild = NonNullable<ReturnType<BatchChildren["byKey"]["get"]>>;
 
+const assertChildIdentity = (
+  parent: ClaimedStorageMutation,
+  existing: Pick<
+    BatchChild,
+    "id" | "parentId" | "kind" | "ownerUserId" | "requestHash"
+  >,
+  expectedKind: string,
+  requestHashPayload: unknown,
+) => {
+  if (
+    existing.parentId !== parent.id ||
+    existing.kind !== expectedKind ||
+    existing.ownerUserId !== parent.ownerUserId ||
+    existing.requestHash !== hashWorkerStorageRequest(requestHashPayload)
+  ) {
+    throw new Error(`Child of ${parent.kind}: idempotency identity mismatch.`);
+  }
+};
+
 const resolveExistingBatchChild = ({
   parent,
   existing,
@@ -414,15 +412,7 @@ const resolveExistingBatchChild = ({
   requestHashPayload: unknown;
   item: { id: string; kind: "file" | "folder" };
 }) => {
-  const identityMatches = [
-    existing.parentId === parent.id,
-    existing.kind === expectedKind,
-    existing.ownerUserId === parent.ownerUserId,
-    existing.requestHash === hashWorkerStorageRequest(requestHashPayload),
-  ].every(Boolean);
-  if (!identityMatches) {
-    throw new Error("Batch child idempotency identity mismatch.");
-  }
+  assertChildIdentity(parent, existing, expectedKind, requestHashPayload);
   if (existing.status === "succeeded") {
     return { childId: existing.id, result: { ...item, status: "moved" } };
   }
@@ -480,7 +470,8 @@ const resolveBatchFileChecksum = async (
   filesRoot: string,
   file: { contentChecksum: string | null; storageKey: string },
 ) =>
-  file.contentChecksum ?? (await checksumIfPresent(filesRoot, file.storageKey));
+  file.contentChecksum ??
+  (await checksumIfDeterminable(filesRoot, file.storageKey));
 
 /**
  * What a file marked missing still has at its path: null for nothing, or
@@ -507,12 +498,44 @@ const readBatchFileContent = async (
     );
     return {
       sizeBytes: BigInt(size),
-      checksum: await checksumIfPresent(filesRoot, file.storageKey),
+      checksum: await checksumIfDeterminable(filesRoot, file.storageKey),
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
+};
+
+const nameTaken = async (
+  ownerUserId: string,
+  folderId: string,
+  name: string,
+  exceptId: string,
+) => {
+  const db = getDb();
+  const taken = await Promise.all([
+    db
+      .selectFrom("File")
+      .select("id")
+      .where("ownerUserId", "=", ownerUserId)
+      .where("folderId", "=", folderId)
+      .where("originalName", "=", name)
+      .where("deletedAt", "is", null)
+      .where("id", "!=", exceptId)
+      .limit(1)
+      .executeTakeFirst(),
+    db
+      .selectFrom("Folder")
+      .select("id")
+      .where("ownerUserId", "=", ownerUserId)
+      .where("parentId", "=", folderId)
+      .where("name", "=", name)
+      .where("deletedAt", "is", null)
+      .where("id", "!=", exceptId)
+      .limit(1)
+      .executeTakeFirst(),
+  ]);
+  return taken.some(Boolean);
 };
 
 /**
@@ -529,7 +552,7 @@ const freeLockedName = async (
   const [files, folders] = await Promise.all([
     db
       .selectFrom("File")
-      .select("originalName")
+      .select("originalName as name")
       .where("ownerUserId", "=", ownerUserId)
       .where("folderId", "=", destinationId)
       .where("deletedAt", "is", null)
@@ -544,10 +567,7 @@ const freeLockedName = async (
   ]);
   return buildSafeRenamedFileName(
     name,
-    [
-      ...files.map((file) => file.originalName),
-      ...folders.map((folder) => folder.name),
-    ],
+    [...files, ...folders].map((item) => item.name),
     { keepExtension },
   );
 };
@@ -576,27 +596,12 @@ const buildBatchFileMovePlan = async ({
   );
   if (file.storageStatus === "missing") throw new Error("FILE_CONTENT_MISSING");
   if (file.folderId === destination.id) throw new Error("FILE_MOVE_NOOP");
-  const [fileConflict, folderConflict] = await Promise.all([
-    db
-      .selectFrom("File")
-      .select("id")
-      .where("ownerUserId", "=", parent.ownerUserId)
-      .where("folderId", "=", destination.id)
-      .where("originalName", "=", file.originalName)
-      .where("deletedAt", "is", null)
-      .where("id", "!=", file.id)
-      .limit(1)
-      .executeTakeFirst(),
-    db
-      .selectFrom("Folder")
-      .select("id")
-      .where("ownerUserId", "=", parent.ownerUserId)
-      .where("parentId", "=", destination.id)
-      .where("name", "=", file.originalName)
-      .where("deletedAt", "is", null)
-      .executeTakeFirst(),
-  ]);
-  const conflict = [fileConflict, folderConflict].some(Boolean);
+  const conflict = await nameTaken(
+    parent.ownerUserId,
+    destination.id,
+    file.originalName,
+    file.id,
+  );
   if (conflict && !destination.isLockedRoot) {
     throw new Error("FILE_NAME_CONFLICT");
   }
@@ -658,23 +663,19 @@ const buildBatchFileMovePlan = async ({
   };
 };
 
-const createBatchTargetStorageKey = (
-  sourceKey: string,
-  targetKey: string,
-  storageKey: string,
-) => {
-  const relative = path.posix.relative(sourceKey, storageKey);
+const relativeWithin = (rootKey: string, storageKey: string) => {
+  const relative = path.posix.relative(rootKey, storageKey);
   if (
-    [
-      !relative,
-      relative === "..",
-      relative.startsWith("../"),
-      path.posix.isAbsolute(relative),
-    ].some(Boolean)
+    !relative ||
+    relative === ".." ||
+    relative.startsWith("../") ||
+    path.posix.isAbsolute(relative)
   ) {
-    throw new Error("Folder file escaped its journaled source root.");
+    throw new StorageMutationAmbiguityError(
+      "Folder member storage path escaped its journaled source root.",
+    );
   }
-  return path.posix.join(targetKey, relative);
+  return relative;
 };
 
 const captureBatchFolderTreeManifest = async ({
@@ -694,27 +695,13 @@ const captureBatchFolderTreeManifest = async ({
   }>;
   storagePaths: WorkerStoragePaths;
 }) => {
-  const relativeKey = (storageKey: string) => {
-    const relative = path.posix.relative(sourceKey, storageKey);
-    if (
-      !relative ||
-      relative === ".." ||
-      relative.startsWith("../") ||
-      path.posix.isAbsolute(relative)
-    ) {
-      throw new StorageMutationAmbiguityError(
-        "Folder member storage path escaped its journaled source root.",
-      );
-    }
-    return relative;
-  };
   const checksums = new Map<string, string>();
   const digest = await captureTreeManifest(
     resolveMutationStoragePath(storagePaths.filesRoot, sourceKey),
     async () => {
       const entries: CapturedTreeEntry[] = descendantKeys.map((storageKey) => ({
         kind: "directory",
-        relativeKey: relativeKey(storageKey),
+        relativeKey: relativeWithin(sourceKey, storageKey),
       }));
       for (const file of files) {
         const content = await readBatchFileContent(
@@ -733,7 +720,7 @@ const captureBatchFolderTreeManifest = async ({
         if (file.storageStatus !== "missing") checksums.set(file.id, checksum);
         entries.push({
           kind: "file",
-          relativeKey: relativeKey(file.storageKey),
+          relativeKey: relativeWithin(sourceKey, file.storageKey),
           sizeBytes,
           checksum,
         });
@@ -774,27 +761,12 @@ const buildBatchFolderMovePlan = async ({
   }
   if (folder!.parentId === destination.id) throw new Error("FOLDER_MOVE_NOOP");
   const { descendantIds } = layout;
-  const [folderConflict, fileConflict] = await Promise.all([
-    db
-      .selectFrom("Folder")
-      .select("id")
-      .where("ownerUserId", "=", parent.ownerUserId)
-      .where("parentId", "=", destination.id)
-      .where("name", "=", folder!.name)
-      .where("deletedAt", "is", null)
-      .where("id", "!=", folder!.id)
-      .executeTakeFirst(),
-    db
-      .selectFrom("File")
-      .select("id")
-      .where("ownerUserId", "=", parent.ownerUserId)
-      .where("folderId", "=", destination.id)
-      .where("originalName", "=", folder!.name)
-      .where("deletedAt", "is", null)
-      .limit(1)
-      .executeTakeFirst(),
-  ]);
-  const conflict = [folderConflict, fileConflict].some(Boolean);
+  const conflict = await nameTaken(
+    parent.ownerUserId,
+    destination.id,
+    folder!.name,
+    folder!.id,
+  );
   if (conflict && !destination.isLockedRoot) {
     throw new Error("FOLDER_NAME_CONFLICT");
   }
@@ -813,7 +785,7 @@ const buildBatchFolderMovePlan = async ({
     .where("deletedAt", "is", null)
     .execute();
   const targetStorageKey = (storageKey: string) =>
-    createBatchTargetStorageKey(sourceKey, targetKey, storageKey);
+    path.posix.join(targetKey, relativeWithin(sourceKey, storageKey));
   const descendants = [...descendantIds].map((id) => layout.folderMap.get(id)!);
   const { digest, checksums } = await captureBatchFolderTreeManifest({
     sourceKey,
@@ -996,25 +968,12 @@ const runBatchMoveChild = async ({
   };
 };
 
-const clearTrashResult = (
-  item: { id: string; kind: "file" | "folder" },
+const trashResult = (
+  { id, kind }: { id: string; kind: "file" | "folder" },
+  status: "purged" | "skipped",
   deletedFolderCount: number,
   deletedFileCount: number,
-) => ({
-  id: item.id,
-  kind: item.kind,
-  status: "purged",
-  deletedFolderCount,
-  deletedFileCount,
-});
-
-const skippedTrashResult = (item: { id: string; kind: "file" | "folder" }) => ({
-  id: item.id,
-  kind: item.kind,
-  status: "skipped",
-  deletedFolderCount: 0,
-  deletedFileCount: 0,
-});
+) => ({ id, kind, status, deletedFolderCount, deletedFileCount });
 
 const batchMoveFailureMessages: Record<string, string> = {
   DESTINATION_FOLDER_NOT_FOUND: "That folder does not exist.",
@@ -1040,8 +999,9 @@ const clearTrashReplayResult = (
     deletedFolderCount?: number;
     deletedFileCount?: number;
   } | null;
-  return clearTrashResult(
+  return trashResult(
     item,
+    "purged",
     counts?.deletedFolderCount ?? 0,
     counts?.deletedFileCount ?? (item.kind === "file" ? 1 : 0),
   );
@@ -1066,15 +1026,7 @@ const resolveExistingClearTrashChild = async ({
     .where("idempotencyKey", "=", childKey)
     .executeTakeFirst();
   if (!existing) return null;
-  const identityMatches = [
-    existing.parentId === parent.id,
-    existing.kind === expectedKind,
-    existing.ownerUserId === parent.ownerUserId,
-    existing.requestHash === hashWorkerStorageRequest(requestHashPayload),
-  ].every(Boolean);
-  if (!identityMatches) {
-    throw new Error("Clear-trash child idempotency identity mismatch.");
-  }
+  assertChildIdentity(parent, existing, expectedKind, requestHashPayload);
   if (existing.status === "recovery_required") {
     throw new ParentChildRecoveryRequiredError(existing.id);
   }
@@ -1111,7 +1063,7 @@ const resolvePriorFilePurge = async (item: {
   if (!prior) throw new Error("Missing clear-trash file is ambiguous.");
   return {
     childId: prior.id,
-    result: clearTrashResult(item, 0, 1),
+    result: trashResult(item, "purged", 0, 1),
   };
 };
 
@@ -1133,8 +1085,9 @@ const resolvePriorFolderPurge = async (item: {
   }
   return {
     childId: prior.id,
-    result: clearTrashResult(
+    result: trashResult(
       item,
+      "purged",
       counts.deletedFolderCount,
       counts.deletedFileCount,
     ),
@@ -1163,259 +1116,25 @@ const buildClearTrashFilePlan = async ({
   if (file.ownerUserId !== parent.ownerUserId || !file.deletedAt) {
     throw new Error("Clear-trash file is no longer deleted.");
   }
-  const content = await readBatchFileContent(storagePaths.filesRoot, file);
-  const quarantineKey = path.posix.join(
-    "tmp",
-    "quarantine",
-    parent.id,
-    String(ordinal),
-    file.id,
-  );
-  const [derivatives, versions] = await Promise.all([
-    db
-      .selectFrom("MediaDerivative")
-      .selectAll()
-      .where("fileId", "=", file.id)
-      .where("storageKey", "is not", null)
-      .execute(),
-    findFileVersions([file.id]).then(buildFileVersionPurge),
-  ]);
-  const derivativeChecksums = new Map(
-    await Promise.all(
-      derivatives.flatMap((derivative) =>
-        derivative.storageKey
-          ? [
-              checksumIfPresent(
-                storagePaths.filesRoot,
-                derivative.storageKey,
-              ).then((value) => [derivative.id, value] as const),
-            ]
-          : [],
-      ),
+  const plan = await planFilePurge({
+    filesRoot: storagePaths.filesRoot,
+    file,
+    content: await readBatchFileContent(storagePaths.filesRoot, file),
+    quarantineKey: path.posix.join(
+      "tmp",
+      "quarantine",
+      parent.id,
+      String(ordinal),
+      file.id,
     ),
-  );
+  });
   return {
     replay: null,
-    operations: [
-      ...versions.operations,
-      ...derivatives.map((derivative): StorageMetadataOperation => ({
-        action: "delete",
-        entityType: "derivative",
-        entityId: derivative.id,
-        preRevision: derivative.storageRevision,
-      })),
-      {
-        action: "delete" as const,
-        entityType: "file" as const,
-        entityId: file.id,
-        preRevision: file.storageRevision,
-      },
-      ...(file.trashEntryId
-        ? [
-            {
-              action: "delete_trash_entry" as const,
-              entityId: file.trashEntryId,
-            },
-          ]
-        : []),
-    ],
-    steps: [
-      ...(content
-        ? [
-            {
-              action: "rename" as const,
-              sourceKey: file.storageKey,
-              targetKey: quarantineKey,
-              expectedNodeType: "file" as const,
-              expectedSizeBytes: content.sizeBytes,
-              expectedChecksum: content.checksum,
-            },
-            {
-              action: "delete_file" as const,
-              targetKey: quarantineKey,
-              expectedNodeType: "file" as const,
-              expectedSizeBytes: content.sizeBytes,
-              expectedChecksum: content.checksum,
-            },
-          ]
-        : []),
-      ...derivatives.flatMap((derivative): StorageMutationStepInput[] =>
-        derivative.storageKey
-          ? [
-              {
-                action: "delete_file",
-                targetKey: derivative.storageKey,
-                expectedNodeType: "file",
-                expectedSizeBytes: derivative.sizeBytes,
-                expectedChecksum: derivativeChecksums.get(derivative.id),
-              },
-            ]
-          : [],
-      ),
-      ...versions.steps,
-    ],
-    entities: [
-      ...versions.entities,
-      ...derivatives.map((derivative) => ({
-        entityType: "derivative" as const,
-        entityId: derivative.id,
-        preRevision: derivative.storageRevision,
-        postRevision: derivative.storageRevision + 1,
-        beforeJson: { storageKey: derivative.storageKey },
-        afterJson: null,
-      })),
-      {
-        entityType: "file" as const,
-        entityId: file.id,
-        preRevision: file.storageRevision,
-        postRevision: file.storageRevision + 1,
-        beforeJson: { storageKey: file.storageKey },
-        afterJson: null,
-      },
-    ],
+    ...plan,
+    details: undefined,
     deletedFolderCount: 0,
     deletedFileCount: 1,
   };
-};
-
-const trashFolderDepthResolver = (
-  folders: Array<{ id: string; parentId: string | null }>,
-) => {
-  const folderMap = new Map(folders.map((folder) => [folder.id, folder]));
-  return (folderId: string) => {
-    let value = 0;
-    let current = folderMap.get(folderId);
-    const seen = new Set<string>();
-    while (current?.parentId && folderMap.has(current.parentId)) {
-      if (seen.has(current.id)) throw new Error("Legacy trash folder cycle.");
-      seen.add(current.id);
-      value += 1;
-      current = folderMap.get(current.parentId);
-    }
-    return value;
-  };
-};
-
-const buildTrashFolderOperations = ({
-  rootTrashEntryId,
-  folders,
-  files,
-  derivatives,
-  versionOperations,
-}: {
-  rootTrashEntryId: string;
-  folders: Array<{
-    id: string;
-    parentId: string | null;
-    storageRevision: number;
-  }>;
-  files: Array<{ id: string; storageRevision: number }>;
-  derivatives: Array<{ id: string; storageRevision: number }>;
-  versionOperations: StorageMetadataOperation[];
-}): StorageMetadataOperation[] => {
-  const depth = trashFolderDepthResolver(folders);
-  // The top folders and the trash entry go last; see trashFolderBulkEnd.
-  return [
-    ...versionOperations,
-    ...derivatives.map((derivative) => ({
-      action: "delete" as const,
-      entityType: "derivative" as const,
-      entityId: derivative.id,
-      preRevision: derivative.storageRevision,
-    })),
-    ...files.map((file) => ({
-      action: "delete" as const,
-      entityType: "file" as const,
-      entityId: file.id,
-      preRevision: file.storageRevision,
-    })),
-    ...[...folders]
-      .sort((left, right) => depth(right.id) - depth(left.id))
-      .map((folder) => ({
-        action: "delete" as const,
-        entityType: "folder" as const,
-        entityId: folder.id,
-        preRevision: folder.storageRevision,
-      })),
-    { action: "delete_trash_entry", entityId: rootTrashEntryId },
-  ];
-};
-
-// Everything before the top folders sits inside them and may commit in chunks.
-const trashFolderBulkEnd = (
-  operations: StorageMetadataOperation[],
-  folders: Array<{ id: string; parentId: string | null }>,
-) => {
-  const depth = trashFolderDepthResolver(folders);
-  const tops = folders.filter((folder) => depth(folder.id) === 0).length;
-  return operations.length - tops - 1;
-};
-
-const buildIsolatedTrashTreeSteps = ({
-  parent,
-  ordinal,
-  trashEntry,
-}: {
-  parent: ClaimedStorageMutation;
-  ordinal: number;
-  trashEntry: {
-    storageRootKey: string;
-    treeManifestDigest: string | null;
-  };
-}) => {
-  if (!trashEntry.treeManifestDigest) {
-    throw new StorageMutationAmbiguityError(
-      "Isolated trash tree lacks its captured manifest.",
-    );
-  }
-  const quarantineRoot = path.posix.join(
-    "tmp",
-    "quarantine",
-    parent.id,
-    String(ordinal),
-  );
-  return [
-    {
-      action: "rename" as const,
-      sourceKey: trashEntry.storageRootKey,
-      targetKey: quarantineRoot,
-      expectedNodeType: "directory" as const,
-      treeManifestDigest: trashEntry.treeManifestDigest,
-    },
-    {
-      action: "delete_tree" as const,
-      targetKey: quarantineRoot,
-      expectedNodeType: "directory" as const,
-      treeManifestDigest: trashEntry.treeManifestDigest,
-    },
-  ];
-};
-
-const appendDerivativePurgeSteps = async ({
-  steps,
-  derivatives,
-  storagePaths,
-}: {
-  steps: StorageMutationStepInput[];
-  derivatives: Array<{
-    storageKey: string | null;
-    sizeBytes: bigint | null;
-  }>;
-  storagePaths: WorkerStoragePaths;
-}) => {
-  for (const derivative of derivatives) {
-    if (!derivative.storageKey) continue;
-    steps.push({
-      action: "delete_file",
-      targetKey: derivative.storageKey,
-      expectedNodeType: "file",
-      expectedSizeBytes: derivative.sizeBytes,
-      expectedChecksum: await checksumIfPresent(
-        storagePaths.filesRoot,
-        derivative.storageKey,
-      ),
-    });
-  }
 };
 
 const buildClearTrashFolderPlan = async ({
@@ -1464,59 +1183,25 @@ const buildClearTrashFolderPlan = async ({
       .where("trashEntryId", "=", root.trashEntryId)
       .execute(),
   ]);
-  const [derivatives, versions] = await Promise.all([
-    findStoredMediaDerivatives(files.map((file) => file.id)),
-    findFileVersions(files.map((file) => file.id)).then(buildFileVersionPurge),
-  ]);
-  const steps: StorageMutationStepInput[] = buildIsolatedTrashTreeSteps({
-    parent,
-    ordinal,
+  const plan = await planFolderPurge({
+    filesRoot: storagePaths.filesRoot,
     trashEntry: {
+      id: root.trashEntryId!,
       storageRootKey: root.storageRootKey!,
       treeManifestDigest: root.treeManifestDigest,
     },
-  });
-  await appendDerivativePurgeSteps({ steps, derivatives, storagePaths });
-  steps.push(...versions.steps);
-  const operations = buildTrashFolderOperations({
-    rootTrashEntryId: root.trashEntryId!,
     folders,
     files,
-    derivatives,
-    versionOperations: versions.operations,
+    quarantineKey: path.posix.join(
+      "tmp",
+      "quarantine",
+      parent.id,
+      String(ordinal),
+    ),
   });
   return {
     replay: null,
-    operations,
-    bulkOperationsEnd: trashFolderBulkEnd(operations, folders),
-    steps,
-    entities: [
-      ...versions.entities,
-      ...derivatives.map((derivative) => ({
-        entityType: "derivative" as const,
-        entityId: derivative.id,
-        preRevision: derivative.storageRevision,
-        postRevision: derivative.storageRevision + 1,
-        beforeJson: { storageKey: derivative.storageKey },
-        afterJson: null,
-      })),
-      ...files.map((file) => ({
-        entityType: "file" as const,
-        entityId: file.id,
-        preRevision: file.storageRevision,
-        postRevision: file.storageRevision + 1,
-        beforeJson: { storageKey: file.storageKey },
-        afterJson: null,
-      })),
-      ...folders.map((folder) => ({
-        entityType: "folder" as const,
-        entityId: folder.id,
-        preRevision: folder.storageRevision,
-        postRevision: folder.storageRevision + 1,
-        beforeJson: { deletedAt: folder.deletedAt?.toISOString() ?? null },
-        afterJson: null,
-      })),
-    ],
+    ...plan,
     deletedFolderCount: folders.length,
     deletedFileCount: files.length,
   };
@@ -1565,8 +1250,9 @@ const runClearTrashChild = async ({
         });
   if (plan.replay) return plan.replay;
 
-  const result = clearTrashResult(
+  const result = trashResult(
     item,
+    "purged",
     plan.deletedFolderCount,
     plan.deletedFileCount,
   );
@@ -1577,10 +1263,7 @@ const runClearTrashChild = async ({
     ownerUserId: parent.ownerUserId,
     idempotencyKey: childKey,
     metadataOperations: plan.operations,
-    details:
-      "bulkOperationsEnd" in plan
-        ? { bulkOperationsEnd: plan.bulkOperationsEnd }
-        : undefined,
+    details: plan.details,
     steps: plan.steps,
     entities: plan.entities,
     storagePaths,
@@ -1657,27 +1340,13 @@ const recoverStorageMutationParentInternal = async ({
           typeof error.code === "string"
             ? error.code
             : message;
-        if (
-          ![
-            "DESTINATION_FOLDER_NOT_FOUND",
-            "FILE_CONTENT_MISSING",
-            "FILE_NOT_FOUND",
-            "FILE_MOVE_NOOP",
-            "FILE_NAME_CONFLICT",
-            "FOLDER_NOT_FOUND",
-            "FOLDER_MOVE_NOOP",
-            "FOLDER_MOVE_CYCLE",
-            "FOLDER_NAME_CONFLICT",
-          ].includes(code)
-        ) {
-          throw error;
-        }
+        if (!Object.hasOwn(batchMoveFailureMessages, code)) throw error;
         results.push({
           id: item.id,
           kind: item.kind,
           status: "failed",
           code,
-          error: batchMoveFailureMessages[code] ?? message,
+          error: batchMoveFailureMessages[code]!,
           retryable: ["FILE_NAME_CONFLICT", "FOLDER_NAME_CONFLICT"].includes(
             code,
           ),
@@ -1727,7 +1396,7 @@ const recoverStorageMutationParentInternal = async ({
           });
         } catch (error) {
           if (!(error instanceof TrashItemIdentityChangedError)) throw error;
-          child = { childId: null, result: skippedTrashResult(item) };
+          child = { childId: null, result: trashResult(item, "skipped", 0, 0) };
         }
         await recordChild({
           parent,

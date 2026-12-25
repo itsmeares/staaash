@@ -374,22 +374,17 @@ describe("restore reconciliation worker handler", () => {
       triggeredByUserId: "owner-1",
       backgroundJobId: "job-1",
     });
-    expect(markRestoreReconciliationRunRunning).toHaveBeenCalledWith({
-      backgroundJobId: "job-1",
-    });
+    expect(markRestoreReconciliationRunRunning).toHaveBeenCalledWith("job-1");
     expect(saved).toHaveBeenCalledWith({
       ids: ["file-1"],
       status: "available",
       missingAt: null,
     });
-    expect(completeRestoreReconciliationRun).toHaveBeenCalledWith({
-      backgroundJobId: "job-1",
-      details: {
-        missingOriginals: [],
-        orphanedStorageKeys: [],
-        mutationTrackedStorageKeys: [],
-        recoveryRequiredMutations: [],
-      },
+    expect(completeRestoreReconciliationRun).toHaveBeenCalledWith("job-1", {
+      missingOriginals: [],
+      orphanedStorageKeys: [],
+      mutationTrackedStorageKeys: [],
+      recoveryRequiredMutations: [],
     });
 
     await rm(filesRoot, { recursive: true, force: true });
@@ -459,22 +454,19 @@ describe("restore reconciliation worker handler", () => {
       status: "missing",
       missingAt: expect.any(Date),
     });
-    expect(completeRestoreReconciliationRun).toHaveBeenCalledWith({
-      backgroundJobId: "job-2",
-      details: {
-        missingOriginals: [
-          {
-            fileId: "file-missing",
-            storageKey: "files/…/missing.txt",
-          },
-        ],
-        orphanedStorageKeys: [
-          "files/…/orphan.txt",
-          ".trash/…/trashed-orphan.txt",
-        ],
-        mutationTrackedStorageKeys: [],
-        recoveryRequiredMutations: [],
-      },
+    expect(completeRestoreReconciliationRun).toHaveBeenCalledWith("job-2", {
+      missingOriginals: [
+        {
+          fileId: "file-missing",
+          storageKey: "files/…/missing.txt",
+        },
+      ],
+      orphanedStorageKeys: [
+        "files/…/orphan.txt",
+        ".trash/…/trashed-orphan.txt",
+      ],
+      mutationTrackedStorageKeys: [],
+      recoveryRequiredMutations: [],
     });
 
     await rm(filesRoot, { recursive: true, force: true });
@@ -557,13 +549,13 @@ describe("restore reconciliation worker handler", () => {
       saved: ReturnType<typeof vi.fn>,
     ) => {
       expect(saved).not.toHaveBeenCalled();
-      expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith({
-        backgroundJobId: jobId,
-        details: expect.objectContaining({
+      expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith(
+        jobId,
+        expect.objectContaining({
           missingOriginals: [],
           orphanedStorageKeys: [],
         }),
-      });
+      );
     };
 
     it("keeps a file that was renamed after its row was read", async () => {
@@ -694,10 +686,10 @@ describe("restore reconciliation worker handler", () => {
         ),
       );
 
-      expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith({
-        backgroundJobId: "job-temp-gone",
-        details: expect.objectContaining({ orphanedStorageKeys: [] }),
-      });
+      expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith(
+        "job-temp-gone",
+        expect.objectContaining({ orphanedStorageKeys: [] }),
+      );
       await rm(filesRoot, { recursive: true, force: true });
     });
   });
@@ -771,12 +763,12 @@ describe("restore reconciliation worker handler", () => {
       }),
     );
 
-    expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith({
-      backgroundJobId: "job-live-files",
-      details: expect.objectContaining({
+    expect(completeRestoreReconciliationRun).toHaveBeenLastCalledWith(
+      "job-live-files",
+      expect.objectContaining({
         orphanedStorageKeys: ["tmp/left-over.upload"],
       }),
-    });
+    );
     await rm(filesRoot, { recursive: true, force: true });
   });
 });

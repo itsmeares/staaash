@@ -24,22 +24,16 @@ const getRequestHost = (headers: HeaderGetter) => {
   }
 };
 
-export function getBaseUrl(headers: {
-  get(name: string): string | null;
-}): string {
+export function getBaseUrl(headers: HeaderGetter): string {
   const protocol = getForwardedProtocol(headers) === "https" ? "https" : "http";
   return `${protocol}://${getRequestHost(headers)}`;
 }
 
-export function getShareBaseUrl(headers: {
-  get(name: string): string | null;
-}): string {
+export function getShareBaseUrl(headers: HeaderGetter): string {
   return env.STAAASH_PUBLIC_URL ?? getBaseUrl(headers);
 }
 
-export function getRequestSessionMetadata(headers: {
-  get(name: string): string | null;
-}) {
+export function getRequestSessionMetadata(headers: HeaderGetter) {
   const forwardedFor = headers.get("x-forwarded-for");
   const ipAddress =
     forwardedFor?.split(",")[0]?.trim() ||

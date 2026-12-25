@@ -102,19 +102,12 @@ export const listFilesToRead = ({
     .execute(getDb())
     .then((result) => result.rows);
 
-export type FileToScan = {
-  id: string;
-  originalName: string;
-  mimeType: string;
-  sizeBytes: bigint;
-  contentChecksum: string | null;
-  storageKey: string;
+export type FileToScan = Omit<FileToRead, "ownerUserId"> & {
   source: FileTextSource;
   text: string;
   ocrPages: number[];
   ocrDone: number;
   ocrLanguages: string[];
-  wanted: boolean;
 };
 
 /**

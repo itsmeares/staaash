@@ -9,7 +9,6 @@ import type {
 } from "@simplewebauthn/server";
 import type { Context } from "hono";
 import { deleteCookie, getCookie } from "hono/cookie";
-import { validator } from "hono/validator";
 
 import { env } from "@/lib/env";
 import { getSafeLocalPath } from "@/lib/local-path";
@@ -58,6 +57,7 @@ import {
   router,
   sessionToken,
   waitResponse,
+  jsonInput,
 } from "@/server/http/core";
 import {
   json,
@@ -515,7 +515,7 @@ export const authRoutes = router()
   // part of the public contract.
   .post(
     "/api/auth/onboarding/settings",
-    validator("json", (value) => ownerOnboardingSettingsSchema.parse(value)),
+    jsonInput(ownerOnboardingSettingsSchema),
     async (c) => {
       const session = await anySession(sessionToken(c));
       if (
@@ -532,21 +532,18 @@ export const authRoutes = router()
   )
   // Two-step sign-in. Any session: someone who still has to set it up can do
   // nothing else yet.
-  .post(
-    "/api/user/two-step/start",
-    validator("json", (value) => TwoStepStartBody.parse(value)),
-    async (c) =>
-      c.json(
-        await authService.startTwoStep(
-          await anySession(sessionToken(c)),
-          c.req.valid("json").password,
-          await knownBrowser(c),
-        ),
+  .post("/api/user/two-step/start", jsonInput(TwoStepStartBody), async (c) =>
+    c.json(
+      await authService.startTwoStep(
+        await anySession(sessionToken(c)),
+        c.req.valid("json").password,
+        await knownBrowser(c),
       ),
+    ),
   )
   .post(
     "/api/user/two-step/confirm",
-    validator("json", (value) => TwoStepConfirmBody.parse(value)),
+    jsonInput(TwoStepConfirmBody),
     async (c) => {
       const { setup, code } = c.req.valid("json");
       const recoveryCodes = await authService.confirmTwoStep(
@@ -560,7 +557,7 @@ export const authRoutes = router()
   .post(
     "/api/user/two-step/recovery-codes",
     requireUser,
-    validator("json", (value) => TwoStepPasswordBody.parse(value)),
+    jsonInput(TwoStepPasswordBody),
     async (c) => {
       const recoveryCodes = await authService.renewRecoveryCodes(
         c.var.session,
@@ -573,7 +570,7 @@ export const authRoutes = router()
   .post(
     "/api/user/two-step/off",
     requireUser,
-    validator("json", (value) => TwoStepPasswordBody.parse(value)),
+    jsonInput(TwoStepPasswordBody),
     async (c) => {
       await authService.turnOffOwnTwoStep(
         c.var.session,
@@ -589,9 +586,7 @@ export const authRoutes = router()
   )
   .post(
     "/api/auth/passkey",
-    validator("json", (value) =>
-      passkeyAnswer<AuthenticationResponseJSON>().parse(value),
-    ),
+    jsonInput(passkeyAnswer<AuthenticationResponseJSON>()),
     async (c) => {
       const result = await authService.signInWithPasskey(
         c.req.valid("json").response,
@@ -608,7 +603,7 @@ export const authRoutes = router()
   .post(
     "/api/user/passkeys/options",
     requireUser,
-    validator("json", (value) => TwoStepStartBody.parse(value)),
+    jsonInput(TwoStepStartBody),
     async (c) =>
       c.json(
         await authService.startPasskey(
@@ -622,9 +617,7 @@ export const authRoutes = router()
   .post(
     "/api/user/passkeys",
     requireUser,
-    validator("json", (value) =>
-      passkeyAnswer<RegistrationResponseJSON>().parse(value),
-    ),
+    jsonInput(passkeyAnswer<RegistrationResponseJSON>()),
     async (c) => {
       await authService.addPasskey(
         c.var.session,
@@ -643,7 +636,7 @@ export const authRoutes = router()
   .post(
     "/api/auth/device/approve",
     requireUser,
-    validator("json", (value) => DeviceApproveBody.parse(value)),
+    jsonInput(DeviceApproveBody),
     async (c) => {
       const { session } = c.var;
       if (session.deviceName) throw new AuthError("ACCESS_DENIED");

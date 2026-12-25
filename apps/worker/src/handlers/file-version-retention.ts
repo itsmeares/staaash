@@ -5,6 +5,7 @@ import {
   MAX_FILE_VERSIONS_PER_FILE,
 } from "@staaash/db/file-versions";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
+import { BLOCKING_STATUSES } from "@staaash/db/storage-mutations";
 
 import { runWorkerStorageMutation } from "../durable-storage-mutation.js";
 import type { JobContext } from "../job-context.js";
@@ -14,16 +15,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // One journal entry per page keeps its preparation inside the storage
 // transaction limit.
 const PAGE_SIZE = 500;
-const ACTIVE_MUTATION_STATUSES = [
-  "preparing",
-  "prepared",
-  "running",
-  "retrying",
-  "metadata_committed",
-  "finalizing",
-  "recovery_required",
-] as const;
-
 /** Versions another change holds wait for a later run. */
 const withoutBusyVersions = async <T extends { id: string }>(versions: T[]) => {
   if (versions.length === 0) return [];
@@ -41,14 +32,17 @@ const withoutBusyVersions = async <T extends { id: string }>(versions: T[]) => {
       "in",
       versions.map((version) => version.id),
     )
-    .where("mutation.status", "in", ACTIVE_MUTATION_STATUSES)
+    .where("mutation.status", "in", ["preparing", ...BLOCKING_STATUSES])
     .execute();
   const busyIds = new Set(busy.map((row) => row.entityId));
   return versions.filter((version) => !busyIds.has(version.id));
 };
 
-/** Versions past the newest MAX_FILE_VERSIONS_PER_FILE of their file; ranked once per run. */
-const findVersionsOverCap = async () =>
+/**
+ * Versions past the newest MAX_FILE_VERSIONS_PER_FILE of their file. With ids,
+ * only the ones among those.
+ */
+const versionsOverCap = async (ids?: string[]) =>
   (
     await sql<{ id: string }>`
       SELECT id FROM (
@@ -56,39 +50,18 @@ const findVersionsOverCap = async () =>
           PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
         ) AS newest
         FROM "FileVersion"
-        WHERE NOT "keptUntilDeleted" AND "fileId" IN (
-          SELECT "fileId" FROM "FileVersion"
-          WHERE NOT "keptUntilDeleted"
-          GROUP BY "fileId"
-          HAVING count(*) > ${MAX_FILE_VERSIONS_PER_FILE}
-        )
+        WHERE NOT "keptUntilDeleted" AND "fileId" IN (${
+          ids
+            ? sql`SELECT "fileId" FROM "FileVersion" WHERE id = ANY(${ids}::text[])`
+            : sql`SELECT "fileId" FROM "FileVersion"
+                WHERE NOT "keptUntilDeleted"
+                GROUP BY "fileId"
+                HAVING count(*) > ${MAX_FILE_VERSIONS_PER_FILE}`
+        })
       ) ranked
-      WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE}`.execute(getDb())
+      WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE}
+        ${ids ? sql`AND id = ANY(${ids}::text[])` : sql``}`.execute(getDb())
   ).rows.map((row) => row.id);
-
-/**
- * Of the run's over-cap ids, those still past their file's newest
- * MAX_FILE_VERSIONS_PER_FILE now, so a version deleted since the run began
- * never lets the cap take one more.
- */
-const stillOverCap = async (ids: string[]) =>
-  new Set(
-    (
-      await sql<{ id: string }>`
-        SELECT id FROM (
-          SELECT id, row_number() OVER (
-            PARTITION BY "fileId" ORDER BY "createdAt" DESC, id DESC
-          ) AS newest
-          FROM "FileVersion"
-          WHERE NOT "keptUntilDeleted" AND "fileId" IN (
-            SELECT "fileId" FROM "FileVersion" WHERE id = ANY(${ids}::text[])
-          )
-        ) ranked
-        WHERE newest > ${MAX_FILE_VERSIONS_PER_FILE} AND id = ANY(${ids}::text[])`.execute(
-        getDb(),
-      )
-    ).rows.map((row) => row.id),
-  );
 
 /** Ids past the retention days or over the cap, after the given id. */
 const findExpiredVersionIds = async (
@@ -126,7 +99,7 @@ export const handleFileVersionRetention = async (
   const days =
     settings?.fileVersionRetentionDays ?? DEFAULT_FILE_VERSION_RETENTION_DAYS;
   const cutoff = new Date(job.createdAt.getTime() - days * DAY_MS);
-  const overCap = await findVersionsOverCap();
+  const overCap = await versionsOverCap();
   let after = "";
   let deleted = 0;
   for (;;) {
@@ -150,10 +123,14 @@ export const handleFileVersionRetention = async (
       .where("id", "in", ids)
       .orderBy("id")
       .execute();
-    const overCapNow = await stillOverCap(
-      page
-        .filter((version) => version.createdAt > cutoff)
-        .map((version) => version.id),
+    // Ranked again, so a version deleted since the run began never lets the
+    // cap take one more.
+    const overCapNow = new Set(
+      await versionsOverCap(
+        page
+          .filter((version) => version.createdAt > cutoff)
+          .map((version) => version.id),
+      ),
     );
     const due = page.filter(
       (version) => version.createdAt <= cutoff || overCapNow.has(version.id),

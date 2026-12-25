@@ -1103,6 +1103,9 @@ const inspectLegacyResidue = async (context: ReviewContext) => {
   );
 };
 
+/** For a change that stopped at no item in particular. */
+const NO_ITEM = { stepId: null, itemName: null, isFolder: false, places: [] };
+
 const inspectParent = async (context: ReviewContext) => {
   const child = await getDb()
     .selectFrom("StorageMutation")
@@ -1111,11 +1114,10 @@ const inspectParent = async (context: ReviewContext) => {
     .where("status", "=", "recovery_required")
     .limit(1)
     .executeTakeFirst();
-  const base = { stepId: null, itemName: null, isFolder: false, places: [] };
-  if (!child) return clearInspection(context, base);
+  if (!child) return clearInspection(context, NO_ITEM);
   return finishInspection(
     context,
-    { ...base, group: "waiting", waitingFor: child.id },
+    { ...NO_ITEM, group: "waiting", waitingFor: child.id },
     {},
   );
 };
@@ -1139,12 +1141,7 @@ const inspectStop = async (context: ReviewContext) => {
       ) ?? null;
     if (!step) {
       return {
-        ...clearInspection(context, {
-          stepId: null,
-          itemName: null,
-          isFolder: false,
-          places: [],
-        }),
+        ...clearInspection(context, NO_ITEM),
         step,
         resetStepIds: [],
       };
@@ -1176,10 +1173,7 @@ const inspectStop = async (context: ReviewContext) => {
       ...finishInspection(
         context,
         {
-          stepId: null,
-          itemName: null,
-          isFolder: false,
-          places: [],
+          ...NO_ITEM,
           group: "broken",
         },
         plans,
@@ -1268,10 +1262,7 @@ const inspectMutation = async (
       ...finishInspection(
         { mutation },
         {
-          stepId: null,
-          itemName: null,
-          isFolder: false,
-          places: [],
+          ...NO_ITEM,
           group: "broken",
           error: error instanceof Error ? error.message : "Unknown error.",
         },
@@ -1364,6 +1355,53 @@ type KeepPlan = {
 
 const mimeTypeFor = (name: string) => resolveUploadMimeType("", name);
 
+type FoundContent = { sizeBytes: bigint; checksum: string };
+
+/** A new row for a file or folder found on disk. `content` is null for a folder. */
+const newItemRow = (
+  item: {
+    id: string;
+    ownerUserId: string;
+    parentId: string;
+    name: string;
+    storageKey: string;
+  },
+  content: FoundContent | null,
+): {
+  operation: StorageMetadataOperation;
+  entity: StorageMutationEntityInput;
+} => {
+  const { id, ownerUserId, parentId, name, storageKey } = item;
+  return {
+    operation: content
+      ? {
+          action: "create_file",
+          data: {
+            id,
+            ownerUserId,
+            folderId: parentId,
+            originalName: name,
+            storageKey,
+            mimeType: mimeTypeFor(name),
+            sizeBytes: String(content.sizeBytes),
+            contentChecksum: content.checksum,
+          },
+        }
+      : {
+          action: "create_folder",
+          data: { id, ownerUserId, parentId, name },
+        },
+    entity: {
+      entityType: content ? "file" : "folder",
+      entityId: id,
+      preRevision: -1,
+      postRevision: 0,
+      beforeJson: null,
+      afterJson: { storageKey },
+    },
+  };
+};
+
 const keptRows = (
   owner: { id: string; mutationId: string; sequence: number },
   place: CopyPlace,
@@ -1373,77 +1411,42 @@ const keptRows = (
     stableId(`${owner.mutationId}:${owner.sequence}:${place.key}:${relative}`);
   const operations: StorageMetadataOperation[] = [];
   const entities: StorageMutationEntityInput[] = [];
-  const created = (
-    entityType: "file" | "folder",
-    entityId: string,
-    storageKey: string,
-  ) =>
-    entities.push({
-      entityType,
-      entityId,
-      preRevision: -1,
-      postRevision: 0,
-      beforeJson: null,
-      afterJson: { storageKey },
-    });
-  const rootId = idFor("");
-  if (captured.type === "file") {
-    operations.push({
-      action: "create_file",
-      data: {
-        id: rootId,
+  const add = (
+    relative: string,
+    parentId: string,
+    name: string,
+    content: FoundContent | null,
+  ) => {
+    const row = newItemRow(
+      {
+        id: idFor(relative),
         ownerUserId: owner.id,
-        folderId: place.folder!.id,
-        originalName: place.name,
-        storageKey: place.key,
-        mimeType: mimeTypeFor(place.name),
-        sizeBytes: String(captured.sizeBytes),
-        contentChecksum: captured.checksum,
+        parentId,
+        name,
+        storageKey: relative ? `${place.key}/${relative}` : place.key,
       },
-    });
-    created("file", rootId, place.key);
-    return { operations, entities, rootId };
-  }
-  operations.push({
-    action: "create_folder",
-    data: {
-      id: rootId,
-      ownerUserId: owner.id,
-      parentId: place.folder!.id,
-      name: place.name,
-    },
-  });
-  created("folder", rootId, place.key);
-  for (const entry of captured.entries) {
-    const parent = path.posix.dirname(entry.relativeKey);
-    const parentId = idFor(parent === "." ? "" : parent);
-    const entityId = idFor(entry.relativeKey);
-    const name = path.posix.basename(entry.relativeKey);
-    const storageKey = `${place.key}/${entry.relativeKey}`;
-    if (entry.kind === "directory") {
-      operations.push({
-        action: "create_folder",
-        data: { id: entityId, ownerUserId: owner.id, parentId, name },
-      });
-      created("folder", entityId, storageKey);
-    } else {
-      operations.push({
-        action: "create_file",
-        data: {
-          id: entityId,
-          ownerUserId: owner.id,
-          folderId: parentId,
-          originalName: name,
-          storageKey,
-          mimeType: mimeTypeFor(name),
-          sizeBytes: String(entry.sizeBytes),
-          contentChecksum: entry.checksum,
-        },
-      });
-      created("file", entityId, storageKey);
+      content,
+    );
+    operations.push(row.operation);
+    entities.push(row.entity);
+  };
+  add(
+    "",
+    place.folder!.id,
+    place.name,
+    captured.type === "file" ? captured : null,
+  );
+  if (captured.type !== "file")
+    for (const entry of captured.entries) {
+      const parent = path.posix.dirname(entry.relativeKey);
+      add(
+        entry.relativeKey,
+        idFor(parent === "." ? "" : parent),
+        path.posix.basename(entry.relativeKey),
+        entry.kind === "directory" ? null : entry,
+      );
     }
-  }
-  return { operations, entities, rootId };
+  return { operations, entities, rootId: idFor("") };
 };
 
 const buildKeepPlan = async (
@@ -1823,47 +1826,22 @@ const refreshItem = async (
       folderIdByRelative.get(parentRelative) ?? idFor(parentRelative);
     const name = path.posix.basename(entry.relativeKey);
     const storageKey = `${finalKey}/${entry.relativeKey}`;
-    if (entry.kind === "directory") {
-      if (folderIdByRelative.has(entry.relativeKey)) continue;
-      const id = idFor(entry.relativeKey);
-      creates.push({
-        action: "create_folder",
-        data: { id, ownerUserId: mutation.ownerUserId, parentId, name },
-      });
-      entities.push({
-        entityType: "folder",
-        entityId: id,
-        preRevision: -1,
-        postRevision: 0,
-        beforeJson: null,
-        afterJson: { storageKey },
-      });
-      continue;
-    }
-    const known = fileByRelative.get(entry.relativeKey);
-    if (!known) {
-      const id = idFor(entry.relativeKey);
-      creates.push({
-        action: "create_file",
-        data: {
-          id,
+    const isFolder = entry.kind === "directory";
+    if (isFolder && folderIdByRelative.has(entry.relativeKey)) continue;
+    const known = isFolder ? undefined : fileByRelative.get(entry.relativeKey);
+    if (isFolder || !known) {
+      const row = newItemRow(
+        {
+          id: idFor(entry.relativeKey),
           ownerUserId: mutation.ownerUserId,
-          folderId: parentId,
-          originalName: name,
+          parentId,
+          name,
           storageKey,
-          mimeType: mimeTypeFor(name),
-          sizeBytes: String(entry.sizeBytes),
-          contentChecksum: entry.checksum,
         },
-      });
-      entities.push({
-        entityType: "file",
-        entityId: id,
-        preRevision: -1,
-        postRevision: 0,
-        beforeJson: null,
-        afterJson: { storageKey },
-      });
+        isFolder ? null : entry,
+      );
+      creates.push(row.operation);
+      entities.push(row.entity);
       continue;
     }
     seen.add(known.entityId);

@@ -5,6 +5,7 @@ import { contextStorage } from "hono/context-storage";
 import { getCookie, setCookie } from "hono/cookie";
 import { defineMiddleware } from "hono/handler";
 import { HTTPException } from "hono/http-exception";
+import { validator } from "hono/validator";
 import { ZodError } from "zod";
 
 import { canAccessAdminSurface } from "@/server/access";
@@ -109,6 +110,10 @@ export const actorOf = (session: Session) => ({
   actorUserId: session.user.id,
   lockedOpen: isLockedOpen(session),
 });
+
+/** Checks the JSON body of a route that is not in openapi.json. */
+export const jsonInput = <T extends z.ZodType>(schema: T) =>
+  validator("json", (value) => schema.parse(value) as z.output<T>);
 
 const isPageLoad = (request: Request) =>
   request.method === "GET" &&

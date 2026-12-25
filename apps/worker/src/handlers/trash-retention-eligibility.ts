@@ -1,20 +1,25 @@
-export type TrashItemIdentity = {
-  deletedAt: string;
-  storageRevision: number;
-  trashEntryId: string | null;
-};
+import { z } from "zod";
 
-type TrashRetentionPurgeItem = {
-  id: string;
-  kind: "file" | "folder";
-  identity: TrashItemIdentity & { cutoff: Date };
-};
+const isoDate = z.string().refine((value) => {
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString() === value;
+});
 
-type TrashPurgeItem = {
-  id: string;
-  kind: "file" | "folder";
-  identity: TrashItemIdentity;
-};
+const trashPurgeItems = z.array(
+  z
+    .object({
+      id: z.string().min(1),
+      kind: z.enum(["file", "folder"]),
+      deletedAt: isoDate,
+      storageRevision: z.int().nonnegative(),
+      trashEntryId: z.string().min(1).nullable(),
+    })
+    .transform(({ id, kind, ...identity }) => ({ id, kind, identity })),
+);
+
+export type TrashItemIdentity = z.infer<
+  typeof trashPurgeItems
+>[number]["identity"];
 
 export class TrashItemIdentityChangedError extends Error {
   constructor() {
@@ -23,86 +28,30 @@ export class TrashItemIdentityChangedError extends Error {
   }
 }
 
-const invalidIntent = (message: string): never => {
-  throw new Error(message);
+export const parseClearTrashIntent = (orderedItems: unknown) => {
+  const parsed = trashPurgeItems.safeParse(orderedItems);
+  if (!parsed.success) throw new Error("Invalid durable clear-trash intent.");
+  return parsed.data;
 };
-
-const parseIsoDate = (value: unknown, errorMessage: string) => {
-  if (typeof value !== "string") return invalidIntent(errorMessage);
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return invalidIntent(errorMessage);
-  if (date.toISOString() !== value) return invalidIntent(errorMessage);
-  return date;
-};
-
-const parseNonEmptyString = (value: unknown, errorMessage: string) => {
-  if (typeof value !== "string") return invalidIntent(errorMessage);
-  if (value.length === 0) return invalidIntent(errorMessage);
-  return value;
-};
-
-const parseKind = (value: unknown, errorMessage: string): "file" | "folder" => {
-  if (value !== "file" && value !== "folder") {
-    return invalidIntent(errorMessage);
-  }
-  return value;
-};
-
-const parseStorageRevision = (value: unknown, errorMessage: string) => {
-  if (!Number.isSafeInteger(value)) return invalidIntent(errorMessage);
-  if (Number(value) < 0) return invalidIntent(errorMessage);
-  return value as number;
-};
-
-const parseTrashEntryId = (value: unknown, errorMessage: string) => {
-  if (value === null) return null;
-  return parseNonEmptyString(value, errorMessage);
-};
-
-const parseTrashPurgeItems = (
-  orderedItemsValue: unknown,
-  errorMessage: string,
-): TrashPurgeItem[] => {
-  if (!Array.isArray(orderedItemsValue)) return invalidIntent(errorMessage);
-  return orderedItemsValue.map((raw) => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      return invalidIntent(errorMessage);
-    }
-    const item = raw as Record<string, unknown>;
-    const deletedAt = parseIsoDate(item.deletedAt, errorMessage);
-    return {
-      id: parseNonEmptyString(item.id, errorMessage),
-      kind: parseKind(item.kind, errorMessage),
-      identity: {
-        deletedAt: deletedAt.toISOString(),
-        storageRevision: parseStorageRevision(
-          item.storageRevision,
-          errorMessage,
-        ),
-        trashEntryId: parseTrashEntryId(item.trashEntryId, errorMessage),
-      },
-    };
-  });
-};
-
-export const parseClearTrashIntent = (orderedItemsValue: unknown) =>
-  parseTrashPurgeItems(
-    orderedItemsValue,
-    "Invalid durable clear-trash intent.",
-  );
 
 export const parseTrashRetentionIntent = (
   cutoffValue: unknown,
-  orderedItemsValue: unknown,
-): TrashRetentionPurgeItem[] => {
-  const errorMessage = "Invalid durable trash-retention intent.";
-  const cutoff = parseIsoDate(cutoffValue, errorMessage);
-  return parseTrashPurgeItems(orderedItemsValue, errorMessage).map((item) => {
-    if (new Date(item.identity.deletedAt).getTime() > cutoff.getTime()) {
-      return invalidIntent(errorMessage);
-    }
-    return { ...item, identity: { ...item.identity, cutoff } };
-  });
+  orderedItems: unknown,
+) => {
+  const parsed = z
+    .object({ cutoff: isoDate, items: trashPurgeItems })
+    .refine(({ cutoff, items }) =>
+      items.every((item) => item.identity.deletedAt <= cutoff),
+    )
+    .safeParse({ cutoff: cutoffValue, items: orderedItems });
+  if (!parsed.success) {
+    throw new Error("Invalid durable trash-retention intent.");
+  }
+  const cutoff = new Date(parsed.data.cutoff);
+  return parsed.data.items.map((item) => ({
+    ...item,
+    identity: { ...item.identity, cutoff },
+  }));
 };
 
 export const assertTrashItemEligible = ({

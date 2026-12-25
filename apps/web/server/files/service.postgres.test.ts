@@ -7,7 +7,14 @@ import {
   ensureBackgroundJobScheduled,
   STAGING_CLEANUP_JOB_KIND,
 } from "@staaash/db/jobs";
-import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeAll,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { countRows } from "../count-rows.test-helper";
@@ -675,6 +682,9 @@ it("saves an upload even when its cleanup cannot be scheduled", async () => {
   const schedule = vi
     .mocked(ensureBackgroundJobScheduled)
     .getMockImplementation()!;
+  onTestFinished(() => {
+    vi.mocked(ensureBackgroundJobScheduled).mockImplementation(schedule);
+  });
   vi.mocked(ensureBackgroundJobScheduled).mockImplementation((job) =>
     job.kind === STAGING_CLEANUP_JOB_KIND
       ? Promise.reject(error)

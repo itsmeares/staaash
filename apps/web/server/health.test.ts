@@ -92,7 +92,6 @@ describe("health summaries", () => {
         failed: 0,
         dead: 0,
         cancelled: 0,
-        oldestQueuedAgeSeconds: null,
         staleRunning: 0,
         status: "healthy",
       },

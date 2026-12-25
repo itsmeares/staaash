@@ -59,6 +59,10 @@
       "types": "./dist/reconciliation.d.ts",
       "default": "./dist/reconciliation.js"
     },
+    "./trash-purge": {
+      "types": "./dist/trash-purge.d.ts",
+      "default": "./dist/trash-purge.js"
+    },
     "./file-versions": {
       "types": "./dist/file-versions.d.ts",
       "default": "./dist/file-versions.js"

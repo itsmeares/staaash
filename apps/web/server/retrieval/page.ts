@@ -220,6 +220,26 @@ export async function hydrateRetrievalPage(
   return { items, total: window.total };
 }
 
+/** A list of any length, read 1,000 rows at a time. */
+export async function hydrateAll(
+  userId: string,
+  refs: Awaited<ReturnType<typeof getListWindow>>["items"],
+  createdDate = false,
+  activePaths = false,
+) {
+  const items: Awaited<ReturnType<typeof hydrateRetrievalPage>>["items"] = [];
+  for (let offset = 0; offset < refs.length; offset += 1000) {
+    const page = await hydrateRetrievalPage(
+      userId,
+      { items: refs.slice(offset, offset + 1000), total: refs.length },
+      createdDate,
+      activePaths,
+    );
+    items.push(...page.items);
+  }
+  return items;
+}
+
 export async function getPinnedFavorites(userId: string) {
   const window = await getListWindow({
     userId,
@@ -227,18 +247,7 @@ export async function getPinnedFavorites(userId: string) {
     query: { pinnedOnly: true },
     all: true,
   });
-  const items: Awaited<ReturnType<typeof hydrateRetrievalPage>>["items"] = [];
-  for (let offset = 0; offset < window.items.length; offset += 1000) {
-    items.push(
-      ...(
-        await hydrateRetrievalPage(userId, {
-          items: window.items.slice(offset, offset + 1000),
-          total: window.total,
-        })
-      ).items,
-    );
-  }
-  return items;
+  return hydrateAll(userId, window.items);
 }
 
 export async function getRetrievalSelection(
@@ -252,19 +261,12 @@ export async function getRetrievalSelection(
     query: { ...query, offset: 0 },
     all: true,
   });
-  const items: Awaited<ReturnType<typeof hydrateRetrievalPage>>["items"] = [];
-  for (let offset = 0; offset < refs.items.length; offset += 1000) {
-    items.push(
-      ...(
-        await hydrateRetrievalPage(
-          userId,
-          { items: refs.items.slice(offset, offset + 1000), total: refs.total },
-          scope === "added",
-          scope === "favorites",
-        )
-      ).items,
-    );
-  }
+  const items = await hydrateAll(
+    userId,
+    refs.items,
+    scope === "added",
+    scope === "favorites",
+  );
   return { items, total: items.length };
 }
 

@@ -28,7 +28,10 @@ import {
 
 import type { WorkerStoragePaths } from "../storage-maintenance.js";
 import type { JobContext } from "../job-context.js";
-import { safeResolveStoragePath } from "../storage-maintenance.js";
+import {
+  safeResolveStoragePath,
+  toStorageKey,
+} from "../storage-maintenance.js";
 import {
   getFfmpegHealth,
   isStreamCopyCompatible,
@@ -48,6 +51,7 @@ import {
 } from "../raw.js";
 import {
   buildArtifactPublishSteps,
+  calculateStorageChecksumIfPresent,
   runWorkerStorageMutation,
   StorageMutationOwnedError,
 } from "../durable-storage-mutation.js";
@@ -57,29 +61,12 @@ import {
   readCardPictureInThread,
 } from "../model-picture-thread.js";
 
+/** The job registry checks this shape before the job runs. */
 type MediaDerivativeGeneratePayload = {
   fileId: string;
   kind: string;
   profile: string;
   reason: string;
-};
-
-const parsePayload = (payloadJson: unknown): MediaDerivativeGeneratePayload => {
-  const p = payloadJson as Record<string, unknown>;
-  if (
-    typeof p.fileId !== "string" ||
-    typeof p.kind !== "string" ||
-    typeof p.profile !== "string" ||
-    typeof p.reason !== "string"
-  ) {
-    throw new Error("Invalid media.derivative.generate payload.");
-  }
-  return {
-    fileId: p.fileId,
-    kind: p.kind,
-    profile: p.profile,
-    reason: p.reason,
-  };
 };
 
 const DEFAULT_SETTINGS = {
@@ -98,7 +85,7 @@ export const handleMediaDerivativeGenerate = async (
 ): Promise<void> => {
   // Releases before link cards used thumbnails queued share posters. They
   // finish without FFmpeg too, so they never sit failing in the queue.
-  const payload = parsePayload(job.payloadJson);
+  const payload = job.payloadJson as MediaDerivativeGeneratePayload;
   if (payload.kind === "poster") return;
 
   const health = getFfmpegHealth();
@@ -256,6 +243,13 @@ export const handleMediaDerivativeGenerate = async (
 
   await mkdir(tmpDir, { recursive: true });
 
+  const discard = async () => {
+    await rm(tmpPath, { force: true });
+    await settleDerivativeIfOwned(derivative.id, job.id, {
+      status: DERIVATIVE_STATUS_STALE,
+    });
+  };
+
   let cancelledByAdmin = false;
   const controller = new AbortController();
   const abortFromContext = () => {
@@ -381,13 +375,8 @@ export const handleMediaDerivativeGenerate = async (
     outputStats = await stat(tmpPath);
     outputProbe = await runFfprobe(tmpPath, controller.signal);
   } catch (err) {
+    if (cancelledByAdmin) return discard();
     await rm(tmpPath, { force: true });
-    if (cancelledByAdmin) {
-      await settleDerivativeIfOwned(derivative.id, job.id, {
-        status: DERIVATIVE_STATUS_STALE,
-      });
-      return;
-    }
     // The same bytes fail the same way next time, so these are not retried.
     const final =
       err instanceof RawUnreadableError || err instanceof CardPictureError;
@@ -419,23 +408,15 @@ export const handleMediaDerivativeGenerate = async (
     return;
   }
 
-  const tmpKey = path
-    .relative(storagePaths.filesRoot, tmpPath)
-    .split(path.sep)
-    .join("/");
+  const tmpKey = toStorageKey(storagePaths.filesRoot, tmpPath);
   const newChecksum = await calculateStorageFileChecksum(
     storagePaths.filesRoot,
     tmpKey,
   );
-  let oldChecksum: string | null = null;
-  try {
-    oldChecksum = await calculateStorageFileChecksum(
-      storagePaths.filesRoot,
-      storageKey,
-    );
-  } catch {
-    oldChecksum = null;
-  }
+  const oldChecksum = await calculateStorageChecksumIfPresent(
+    storagePaths.filesRoot,
+    storageKey,
+  );
   const generatedAt = job.createdAt;
   const readyData = {
     storageKey,
@@ -451,11 +432,7 @@ export const handleMediaDerivativeGenerate = async (
     error: null,
   };
   if (context?.signal.aborted) {
-    await rm(tmpPath, { force: true });
-    await settleDerivativeIfOwned(derivative.id, job.id, {
-      status: DERIVATIVE_STATUS_STALE,
-    });
-    return;
+    return discard();
   }
   try {
     await runWorkerStorageMutation({
@@ -505,11 +482,7 @@ export const handleMediaDerivativeGenerate = async (
     });
   } catch (error) {
     if (!(error instanceof StorageAdmissionCancelledError)) throw error;
-    await rm(tmpPath, { force: true });
-    await settleDerivativeIfOwned(derivative.id, job.id, {
-      status: DERIVATIVE_STATUS_STALE,
-    });
-    return;
+    return discard();
   }
 
   await context?.updateProgress({ stage: "ready", fileId: file.id });

@@ -367,7 +367,7 @@ it("deletes a folder on its own date, not on the date of the one around it", asy
   const key = (await row("File", file.id))!.storageKey as string;
   expect(await isThere(getStoragePath(key))).toBe(true);
 
-  await handleTrashRetention(await newJob("trash.retention"));
+  await handleTrashRetention(await newJob("trash.retention"), storagePaths);
 
   expect(await leftOver()).toEqual(["Live", "Recent", "Together"]);
   expect(await isThere(getStoragePath(key))).toBe(false);
@@ -386,7 +386,7 @@ it("leaves folders trashed before 1.0 and still cleans up the rest", async () =>
   await service.trashFile({ ...owner.actor, fileId: loose.id });
   await trashedOn([old.id, inOld.id, loose.id], 40);
 
-  await handleTrashRetention(await newJob("trash.retention"));
+  await handleTrashRetention(await newJob("trash.retention"), storagePaths);
   expect(await leftOver()).toEqual(["Old", "a.txt", "later.txt"]);
 
   await service.trashFile({ ...owner.actor, fileId: later.id });
@@ -419,7 +419,7 @@ it("finishes the same cleanup after a stop, and keeps what was restored", async 
       fenceToken: 0,
     });
   const job = await newJob("trash.retention");
-  await expect(handleTrashRetention(job)).rejects.toThrow(
+  await expect(handleTrashRetention(job, storagePaths)).rejects.toThrow(
     "Another durable storage mutation",
   );
   expect(await leftOver()).toEqual(["one.txt", "two.txt"]);
@@ -431,7 +431,7 @@ it("finishes the same cleanup after a stop, and keeps what was restored", async 
   );
   await service.restoreFile({ ...owner.actor, fileId: files[1]!.id });
   await insert("SystemSettings", { id: "singleton", trashRetentionDays: 35 });
-  await handleTrashRetention(job);
+  await handleTrashRetention(job, storagePaths);
 
   expect(await leftOver()).toEqual(["two.txt"]);
   expect(
@@ -458,7 +458,7 @@ it("does nothing when an item comes back between the list and the delete", async
   await sql(`CREATE TRIGGER restore_now AFTER INSERT ON "StorageMutation"
     FOR EACH ROW WHEN (NEW.kind = 'trash_retention') EXECUTE FUNCTION restore_now()`);
   try {
-    await handleTrashRetention(await newJob("trash.retention"));
+    await handleTrashRetention(await newJob("trash.retention"), storagePaths);
   } finally {
     await sql(`DROP FUNCTION restore_now() CASCADE`);
   }

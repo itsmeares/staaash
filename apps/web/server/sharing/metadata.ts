@@ -389,7 +389,7 @@ export const getSharePageMetadata = async ({
         return fallbackMetadata();
       }
 
-      const { file } = await sharingService.getSharedNestedFileContent({
+      const { file } = await sharingService.getSharedFileContent({
         token,
         fileId,
         shareAccessCookieValue,
@@ -403,7 +403,7 @@ export const getSharePageMetadata = async ({
         signal,
       );
       // Throws if the file left the shared folder during the wait.
-      await sharingService.getSharedNestedFileContent({
+      await sharingService.getSharedFileContent({
         token,
         fileId,
         shareAccessCookieValue,

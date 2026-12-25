@@ -18,6 +18,20 @@ export const fileViewHref = (file: Pick<FileSummary, "id" | "locked">) =>
 export const buildFolderMap = (folders: FolderSummary[]) =>
   new Map(folders.map((folder) => [folder.id, folder]));
 
+/** This folder and every one above it, as far as the map goes. */
+export function* folderAndParents(
+  folder: FolderSummary | undefined,
+  folderMap: Map<string, FolderSummary>,
+) {
+  const seen = new Set<string>();
+  let current = folder;
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    yield current;
+    current = folderMap.get(current.parentId ?? "");
+  }
+}
+
 export const buildFolderPathLabel = ({
   folder,
   folderMap,
@@ -28,12 +42,9 @@ export const buildFolderPathLabel = ({
   filesRoot: FolderSummary;
 }) => {
   const names: string[] = [];
-  const seen = new Set<string>();
-  let current: FolderSummary | undefined = folder;
   let reachedRoot = false;
 
-  while (current && !seen.has(current.id)) {
-    seen.add(current.id);
+  for (const current of folderAndParents(folder, folderMap)) {
     if (current.isLockedRoot) {
       names.unshift(LOCKED_LABEL);
       reachedRoot = true;
@@ -45,8 +56,6 @@ export const buildFolderPathLabel = ({
       reachedRoot = true;
       break;
     }
-
-    current = current.parentId ? folderMap.get(current.parentId) : undefined;
   }
 
   if (!reachedRoot) {

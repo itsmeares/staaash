@@ -47,7 +47,6 @@ vi.mock("@staaash/db/health", async (importOriginal) => ({
     failed: 0,
     dead: state.deadJobs ? 1 : 0,
     cancelled: 0,
-    oldestQueuedAgeSeconds: null,
     staleRunning: state.staleJobs ? 1 : 0,
   })),
 }));

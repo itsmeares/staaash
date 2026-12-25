@@ -38,7 +38,7 @@ it("concurrent API and worker creation keeps one restore check without resetting
         .where("backgroundJobId", "=", job.id),
     ),
   ).toBe(1);
-  await markRestoreReconciliationRunRunning({ backgroundJobId: job.id });
+  await markRestoreReconciliationRunRunning(job.id);
   expect(
     await ensureRestoreReconciliationRun({
       backgroundJobId: job.id,
@@ -70,18 +70,15 @@ it("keeps what a check found and still reads an older version's notes", async ()
       { fileId: "file-1", versionId: "version-1", storageKey: "versions/…/a" },
     ],
   };
-  expect(
-    await completeRestoreReconciliationRun({
-      backgroundJobId: job.id,
+  expect(await completeRestoreReconciliationRun(job.id, details)).toMatchObject(
+    {
+      id,
+      status: "succeeded",
+      missingOriginalCount: 1,
+      orphanedStorageCount: 2,
       details,
-    }),
-  ).toMatchObject({
-    id,
-    status: "succeeded",
-    missingOriginalCount: 1,
-    orphanedStorageCount: 2,
-    details,
-  });
+    },
+  );
   expect(await readLatestRestoreReconciliationRun()).toMatchObject({ id });
   expect(await listRecentRestoreReconciliationRuns({ limit: 1 })).toHaveLength(
     1,

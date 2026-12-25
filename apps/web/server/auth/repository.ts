@@ -87,37 +87,15 @@ type ChangeRequiredPasswordParams = {
   now: Date;
 };
 
-type SavePreferencesParams = {
+export type SavePreferencesParams = {
   userId: string;
-  theme?: string;
-  timeZone?: string;
-  showUpdateNotifications?: boolean;
-  showFolderPreviews?: boolean;
-  showPinsInSidebar?: boolean;
-  showLockedInSidebar?: boolean;
-  startPage?: string;
-  defaultView?: string;
-  clockFormat?: string;
-  onboardingCompletedAt?: Date;
   displayName?: string | null;
   avatarUrl?: string | null;
-};
+} & Partial<Omit<UserPreferences, "onboardingCompletedAt">>;
 
 type UserRow = Selectable<Database["User"]>;
 type SessionRow = Selectable<Database["Session"]>;
 type PreferenceRow = Selectable<Database["UserPreference"]>;
-
-const PREFERENCES = [
-  "theme",
-  "timeZone",
-  "showUpdateNotifications",
-  "showFolderPreviews",
-  "showPinsInSidebar",
-  "showLockedInSidebar",
-  "startPage",
-  "defaultView",
-  "clockFormat",
-] as const;
 
 const selectUsers = (db: Db) =>
   db
@@ -161,6 +139,21 @@ const updateUserRow = async (
   return findUser(db, userId);
 };
 
+const endSessions = async (
+  db: Db,
+  userId: string,
+  revokedAt: Date,
+  keepSessionId = "",
+) => {
+  await db
+    .updateTable("Session")
+    .set({ revokedAt })
+    .where("userId", "=", userId)
+    .where("revokedAt", "is", null)
+    .where("id", "!=", keepSessionId)
+    .execute();
+};
+
 /**
  * A new password and every other session signed out, in one transaction,
  * so a stolen session can't outlive the password it was opened with.
@@ -182,13 +175,7 @@ const replacePassword = (
       // someone in means that session is found below.
       if (deletePasskeys)
         await tx.deleteFrom("Passkey").where("userId", "=", userId).execute();
-      let others = tx
-        .updateTable("Session")
-        .set({ revokedAt: now })
-        .where("userId", "=", userId)
-        .where("revokedAt", "is", null);
-      if (keepSessionId) others = others.where("id", "!=", keepSessionId);
-      await others.execute();
+      await endSessions(tx, userId, now, keepSessionId);
       return user;
     });
 
@@ -376,26 +363,17 @@ export const authRepository = {
     }
   },
 
-  async createUser(params: CreateUserParams) {
+  async createUser({ oidc, ...user }: CreateUserParams) {
     try {
       return await getDb()
         .transaction()
-        .execute(async (tx) => {
-          return insertUser(tx, {
-            email: params.email,
-            storageId: params.storageId,
-            displayName: params.displayName ?? null,
-            passwordHash: params.passwordHash,
-            oidcIssuer: params.oidc?.issuer ?? null,
-            oidcSubject: params.oidc?.subject ?? null,
-            isAdmin: params.isAdmin,
-            storageLimitBytes: params.storageLimitBytes,
-            passwordChangeRequiredAt: params.passwordChangeRequiredAt,
-            temporaryPasswordIssuedAt: params.temporaryPasswordIssuedAt,
-            temporaryPasswordIssuedByUserId:
-              params.temporaryPasswordIssuedByUserId,
-          });
-        });
+        .execute((tx) =>
+          insertUser(tx, {
+            ...user,
+            oidcIssuer: oidc?.issuer,
+            oidcSubject: oidc?.subject,
+          }),
+        );
     } catch (error) {
       const authError = mapUniqueError(error);
       if (authError) throw authError;
@@ -598,14 +576,8 @@ export const authRepository = {
       .execute();
   },
 
-  async revokeUserSessions(userId: string, revokedAt: Date) {
-    await getDb()
-      .updateTable("Session")
-      .set({ revokedAt })
-      .where("userId", "=", userId)
-      .where("revokedAt", "is", null)
-      .execute();
-  },
+  revokeUserSessions: (userId: string, revokedAt: Date) =>
+    endSessions(getDb(), userId, revokedAt),
 
   /** Does nothing when another request saved it after `lastSeenAt` was read. */
   async touchSessionLastSeen(
@@ -634,12 +606,7 @@ export const authRepository = {
           .where("id", "=", userId)
           .returning("id")
           .executeTakeFirstOrThrow();
-        await tx
-          .updateTable("Session")
-          .set({ revokedAt: now })
-          .where("userId", "=", userId)
-          .where("revokedAt", "is", null)
-          .execute();
+        await endSessions(tx, userId, now);
         // An invite link still out would let them back in.
         await tx
           .updateTable("DeviceAuthCode")
@@ -678,12 +645,7 @@ export const authRepository = {
           );
         }
         // A sign-in that raced the turn-off may have left a session behind.
-        await tx
-          .updateTable("Session")
-          .set({ revokedAt: now })
-          .where("userId", "=", userId)
-          .where("revokedAt", "is", null)
-          .execute();
+        await endSessions(tx, userId, now);
         return true;
       });
   },
@@ -735,51 +697,36 @@ export const authRepository = {
     return numUpdatedRows > 0n;
   },
 
-  // One optional branch per saved preference.
-  // fallow-ignore-next-line complexity
-  async savePreferences(
-    params: SavePreferencesParams,
-  ): Promise<UserPreferences> {
-    if (params.displayName !== undefined || params.avatarUrl !== undefined) {
+  async savePreferences({
+    userId,
+    displayName,
+    avatarUrl,
+    ...prefs
+  }: SavePreferencesParams): Promise<UserPreferences> {
+    if (displayName !== undefined || avatarUrl !== undefined) {
       await getDb()
         .updateTable("User")
         .set({
-          ...(params.displayName !== undefined
-            ? { displayName: params.displayName || null }
-            : {}),
-          ...(params.avatarUrl !== undefined
-            ? { avatarUrl: params.avatarUrl }
-            : {}),
+          displayName:
+            displayName === undefined ? undefined : displayName || null,
+          avatarUrl,
         })
-        .where("id", "=", params.userId)
+        .where("id", "=", userId)
         .returning("id")
         .executeTakeFirstOrThrow();
     }
 
     // Only the ones a caller sends; the rest keep their stored value.
-    const prefs = Object.fromEntries(
-      PREFERENCES.filter((key) => params[key] !== undefined).map((key) => [
-        key,
-        params[key],
-      ]),
-    );
+    const saved = { ...prefs, onboardingCompletedAt: new Date() };
     const pref = await getDb()
       .insertInto("UserPreference")
       .values({
-        userId: params.userId,
+        ...saved,
+        userId,
         // The column default is UTC; a new account follows its browser.
-        timeZone: AUTO_TIME_ZONE,
-        ...prefs,
-        onboardingCompletedAt: params.onboardingCompletedAt ?? new Date(),
+        timeZone: prefs.timeZone ?? AUTO_TIME_ZONE,
       })
-      .onConflict((conflict) =>
-        conflict.column("userId").doUpdateSet({
-          ...prefs,
-          ...(params.onboardingCompletedAt !== undefined
-            ? { onboardingCompletedAt: params.onboardingCompletedAt }
-            : {}),
-        }),
-      )
+      .onConflict((conflict) => conflict.column("userId").doUpdateSet(saved))
       .returningAll()
       .executeTakeFirstOrThrow();
     return toPreferences(pref);

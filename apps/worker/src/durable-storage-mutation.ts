@@ -83,7 +83,7 @@ export const buildArtifactPublishSteps = ({
   storageKey: string;
   sizeBytes: bigint;
   checksum: string;
-  oldChecksum: string | null;
+  oldChecksum: string | undefined;
 }): StorageMutationStepInput[] => {
   if (!oldChecksum) {
     return [

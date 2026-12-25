@@ -23,7 +23,7 @@ export type ManagedShareView = Pick<
   status: ManagedShareStatus;
 };
 
-const getManagedShareStatus = (
+export const getShareStatus = (
   share: StoredShareLink,
   now: Date,
 ): ManagedShareStatus => {
@@ -53,5 +53,5 @@ export const toManagedShareView = (
   lastReceivedAt: share.lastReceivedAt?.toISOString() ?? null,
   expiresAt: share.expiresAt.toISOString(),
   revokedAt: share.revokedAt?.toISOString() ?? null,
-  status: getManagedShareStatus(share, now),
+  status: getShareStatus(share, now),
 });

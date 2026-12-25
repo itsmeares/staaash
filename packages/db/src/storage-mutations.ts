@@ -512,35 +512,7 @@ const METADATA_ENTITY_TYPES = Object.keys(
   metadataTableByType,
 ) as MetadataEntityType[];
 
-const metadataColumnByKey: Record<string, string> = {
-  name: "name",
-  originalName: "originalName",
-  fileId: "fileId",
-  folderId: "folderId",
-  parentId: "parentId",
-  storageKey: "storageKey",
-  mimeType: "mimeType",
-  sizeBytes: "sizeBytes",
-  contentChecksum: "contentChecksum",
-  clientModifiedAt: "clientModifiedAt",
-  updatedAt: "updatedAt",
-  deletedAt: "deletedAt",
-  trashEntryId: "trashEntryId",
-  status: "status",
-  storageStatus: "storageStatus",
-  storageCheckedAt: "storageCheckedAt",
-  storageMissingAt: "storageMissingAt",
-  generatedAt: "generatedAt",
-  width: "width",
-  height: "height",
-  durationSeconds: "durationSeconds",
-  videoCodec: "videoCodec",
-  audioCodec: "audioCodec",
-  error: "error",
-  fileName: "fileName",
-  fileCount: "fileCount",
-};
-
+// The columns a stored change may write, with their types.
 const metadataCastByKey: Record<string, string> = {
   name: "text",
   originalName: "text",
@@ -591,15 +563,11 @@ const applyBulkMetadataUpdates = async (
       "Metadata update batch has inconsistent columns.",
     );
   }
-  const columns = keys.map((key) => {
-    const column = metadataColumnByKey[key];
-    if (!column) {
+  for (const key of keys)
+    if (!Object.hasOwn(metadataCastByKey, key))
       throw new StorageMutationIntentError(
         `Unsupported durable metadata column ${key}.`,
       );
-    }
-    return column;
-  });
   const values = operations.map((operation) => {
     const data = parseMetadataData(operation.data);
     return keys.length > 0
@@ -612,12 +580,12 @@ const applyBulkMetadataUpdates = async (
   });
   const assignments = [
     sql.raw(`"storageRevision" = source."preRevision" + 1`),
-    ...columns.map((column) => sql.raw(`"${column}" = source."${column}"`)),
+    ...keys.map((key) => sql.raw(`"${key}" = source."${key}"`)),
   ];
   const sourceColumns = [
     sql.raw(`"id"`),
     sql.raw(`"preRevision"`),
-    ...columns.map((column) => sql.raw(`"${column}"`)),
+    ...keys.map((key) => sql.raw(`"${key}"`)),
   ];
   const table = metadataTableByType[entityType];
   const { numAffectedRows } = await sql`
@@ -1122,11 +1090,6 @@ type NamespaceTarget = {
   parentId: string | null;
   name: string;
 };
-type StorageUpdateOperation = Extract<
-  StorageMetadataOperation,
-  { action: "update" }
->;
-
 const getPreparedMetadataOperations = (
   intentJson: JsonValue,
 ): StorageMetadataOperation[] | null => {
@@ -1203,7 +1166,7 @@ const assertPreparedOwner = (actual: string, expected: string) => {
   }
 };
 
-const isNamespaceChangingUpdate = (operation: StorageUpdateOperation) =>
+const isNamespaceChangingUpdate = (operation: UpdateMetadataOperation) =>
   operation.data.deletedAt === null ||
   "name" in operation.data ||
   "originalName" in operation.data ||
@@ -1216,7 +1179,7 @@ const readUpdatedNamespaces = async (
   operations: StorageMetadataOperation[],
 ) => {
   const updates = operations.filter(
-    (operation): operation is StorageUpdateOperation =>
+    (operation): operation is UpdateMetadataOperation =>
       operation.action === "update" && isNamespaceChangingUpdate(operation),
   );
   const idsFor = (entityType: "file" | "folder") =>
@@ -1277,7 +1240,7 @@ type PreparedNamespace = {
 };
 
 const updatedNamespaceTarget = (
-  operation: StorageUpdateOperation,
+  operation: UpdateMetadataOperation,
   current: PreparedNamespace,
 ): NamespaceTarget | null => {
   const deletedAt =
@@ -1621,6 +1584,15 @@ const assertNoOverlappingOwnerResources = async (
   }
 };
 
+/** Shared by every new change; a recovery of the whole drive takes it alone. */
+const takeAdmissionLock = async (tx: Db, exclusive = false) => {
+  const { rows } = await sql<{ acquired: boolean }>`
+    SELECT ${sql.raw(exclusive ? "pg_try_advisory_xact_lock" : "pg_try_advisory_xact_lock_shared")}(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`.execute(
+    tx,
+  );
+  if (!rows[0]?.acquired) throw new StorageAdmissionBusyError();
+};
+
 const acquireStorageMutationResources = async (
   tx: Db,
   resourceKeys: string[],
@@ -1628,20 +1600,7 @@ const acquireStorageMutationResources = async (
 ) => {
   if (resourceKeys.length === 0) return;
   const globalRequested = resourceKeys.includes("storage:global-recovery");
-  const [lock] = globalRequested
-    ? (
-        await sql<{ acquired: boolean }>`
-        SELECT pg_try_advisory_xact_lock(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`.execute(
-          tx,
-        )
-      ).rows
-    : (
-        await sql<{ acquired: boolean }>`
-        SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`.execute(
-          tx,
-        )
-      ).rows;
-  if (!lock?.acquired) throw new StorageAdmissionBusyError();
+  await takeAdmissionLock(tx, globalRequested);
   let held = tx
     .selectFrom("StorageMutationResource")
     .select("mutationId")
@@ -1815,13 +1774,7 @@ const assertOwnerNotDeleting = async (
   input: PrepareStorageMutationInput,
 ) => {
   if (ACCOUNT_DELETING_KINDS.has(input.kind)) return;
-  const [lock] = (
-    await sql<{ acquired: boolean }>`
-    SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired`.execute(
-      tx,
-    )
-  ).rows;
-  if (!lock?.acquired) throw new StorageAdmissionBusyError();
+  await takeAdmissionLock(tx);
   // A child of a change accepted before the delete may finish it: the delete
   // waits for that parent, so refusing the child would stall both.
   const [owner] = (
@@ -2269,6 +2222,18 @@ export type ClaimedStorageMutation = StorageMutationRecord & {
   leaseExpiresAt: Date;
 };
 
+const readClaimed = async (id: string, leaseOwner: string) => {
+  const mutation = await findStorageMutation(id);
+  if (
+    !mutation ||
+    mutation.leaseOwner !== leaseOwner ||
+    mutation.leaseExpiresAt === null
+  ) {
+    return null;
+  }
+  return mutation as ClaimedStorageMutation;
+};
+
 export const claimStorageMutation = async ({
   id,
   leaseOwner,
@@ -2381,15 +2346,7 @@ export const claimStorageMutation = async ({
 
   if (!claimed) return null;
 
-  const mutation = await findStorageMutation(id);
-  if (
-    !mutation ||
-    mutation.leaseOwner !== leaseOwner ||
-    mutation.leaseExpiresAt === null
-  ) {
-    return null;
-  }
-  return mutation as ClaimedStorageMutation;
+  return readClaimed(id, leaseOwner);
 };
 
 const assertFence = async (
@@ -2747,15 +2704,7 @@ export const claimStorageMutationFinalization = async ({
     .where("mutationId", "=", id)
     .where("releasedAt", "is", null)
     .execute();
-  const mutation = await findStorageMutation(id);
-  if (
-    !mutation ||
-    mutation.leaseOwner !== leaseOwner ||
-    mutation.leaseExpiresAt === null
-  ) {
-    return null;
-  }
-  return mutation as ClaimedStorageMutation;
+  return readClaimed(id, leaseOwner);
 };
 
 // Entity snapshots and bulk operations name paths; a large mutation clears
@@ -3296,64 +3245,8 @@ export const listRecentBatchMoveMutations = async ({
     .limit(take)
     .execute();
 
-type BlockingEntityOwnerResolver = (entityId: string) => Promise<string | null>;
-
-const blockingEntityOwnerResolvers: Record<
-  string,
-  BlockingEntityOwnerResolver
-> = {
-  file: async (entityId) =>
-    (
-      await getDb()
-        .selectFrom("File")
-        .select("ownerUserId")
-        .where("id", "=", entityId)
-        .executeTakeFirst()
-    )?.ownerUserId ?? null,
-  folder: async (entityId) =>
-    (
-      await getDb()
-        .selectFrom("Folder")
-        .select("ownerUserId")
-        .where("id", "=", entityId)
-        .executeTakeFirst()
-    )?.ownerUserId ?? null,
-  derivative: async (entityId) =>
-    (
-      await getDb()
-        .selectFrom("MediaDerivative")
-        .innerJoin("File", "File.id", "MediaDerivative.fileId")
-        .select("File.ownerUserId")
-        .where("MediaDerivative.id", "=", entityId)
-        .executeTakeFirst()
-    )?.ownerUserId ?? null,
-  archive: async (entityId) =>
-    (
-      await getDb()
-        .selectFrom("ZipArchive")
-        .select("userId")
-        .where("id", "=", entityId)
-        .executeTakeFirst()
-    )?.userId ?? null,
-  upload_session: async (entityId) =>
-    (
-      await getDb()
-        .selectFrom("UploadSession")
-        .select("ownerUserId")
-        .where("id", "=", entityId)
-        .executeTakeFirst()
-    )?.ownerUserId ?? null,
-  trash_entry: async (entityId) =>
-    (
-      await getDb()
-        .selectFrom("TrashEntry")
-        .select("ownerUserId")
-        .where("id", "=", entityId)
-        .executeTakeFirst()
-    )?.ownerUserId ?? null,
-};
-
-const BLOCKING_STATUSES = [
+/** A change in one of these still needs its rows and files. */
+export const BLOCKING_STATUSES = [
   "prepared",
   "running",
   "retrying",
@@ -3414,15 +3307,11 @@ export const findBlockingStorageMutationForEntity = async ({
   entityType: string;
   entityId: string;
 }) => {
-  const [direct] = await listDirectBlockers(entityType, [entityId]);
-  if (direct) return { mutation: direct.mutation };
-  const ownerUserId =
-    await blockingEntityOwnerResolvers[entityType]?.(entityId);
-  if (!ownerUserId) return null;
-  const [legacy] = await listLegacyBlockers([ownerUserId]);
-  return legacy
-    ? { mutation: { id: legacy.id, kind: legacy.kind, status: legacy.status } }
-    : null;
+  const [blocker] = await listBlockingStorageMutationsForEntities({
+    entityType,
+    entityIds: [entityId],
+  });
+  return blocker ?? null;
 };
 
 /**

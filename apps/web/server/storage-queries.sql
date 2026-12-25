@@ -16,6 +16,8 @@ SELECT "storageLimitBytes", "committedStorageBytes" FROM "User" WHERE "id" = $1 
 
 SELECT 1 FROM "StorageUsedKey" WHERE key IN (SELECT md5(k)::uuid FROM unnest($1::text[]) AS k) LIMIT 1;
 
+SELECT id, "storageKey", "sizeBytes", "storageRevision" FROM "MediaDerivative" WHERE "fileId" = ANY($1::text[]) AND "storageKey" IS NOT NULL;
+
 SELECT pg_advisory_xact_lock($1);
 
 SELECT pg_notify("staaash_job_state_changed", $2);
@@ -23,8 +25,6 @@ SELECT pg_notify("staaash_job_state_changed", $2);
 SELECT pg_notify("storage_changes", $2);
 
 SELECT pg_try_advisory_xact_lock( hashtext($1) ) AS acquired;
-
-SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired;
 
 SELECT pg_try_advisory_xact_lock_shared(hashtext('staaash:storage-mutation-resource-acquisition')) AS acquired;
 
@@ -82,7 +82,7 @@ delete from "TrashEntry" where "id" = $1;
 
 insert into "BackgroundJob" ("kind", "queueName", "priority", "status", "payloadJson", "progressJson", "dedupeKey", "runAt", "maxAttempts") values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *;
 
-insert into "BackgroundJobEvent" ("jobId", "type", "message", "metadataJson") values ($1, $2, $3, $4);
+insert into "BackgroundJobEvent" ("jobId", "type", "message", "metadataJson", "workerId") values ($1, $2, $3, $4, $5) returning *;
 
 insert into "File" ("id", "folderId", "mimeType", "sizeBytes", "storageKey", "ownerUserId", "originalName", "contentChecksum", "clientModifiedAt", "storageStatus", "storageCheckedAt", "storageRevision") values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
 
@@ -134,6 +134,8 @@ select "Folder"."id", "Folder"."ownerUserId", "owner"."storageId" as "ownerStora
 
 select "Folder"."id", "Folder"."parentId", "Folder"."name", "Folder"."locked", "TrashEntry"."locked" as "trashLocked", "Folder"."deletedAt", "Folder"."storageRevision" from "Folder" left join "TrashEntry" on "TrashEntry"."id" = "Folder"."trashEntryId" where "Folder"."id" = any($1) and "Folder"."isFilesRoot" = $2;
 
+select "dedupeKey" from "BackgroundJob" where "kind" = any($1) and "status" = any(["queued","running"]);
+
 select "entity"."entityId" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "entity"."entityType" = any(["file","version"]) and "mutation"."status" = any(["preparing","prepared","running","retrying","metadata_committed","finalizing","recovery_required"]);
 
 select "entity"."entityId", "mutation"."id", "kind", "status" from "StorageMutationEntity" as "entity" inner join "StorageMutation" as "mutation" on "mutation"."id" = "entity"."mutationId" where "entity"."entityType" = "file" and "entity"."entityId" = any($2) and "mutation"."status" = any(["prepared","running","retrying","metadata_committed","finalizing","recovery_required"]);
@@ -168,17 +170,17 @@ select "id", "kind", "ownerUserId" from "StorageMutation" where "status" = "reco
 
 select "id", "kind", "status", "ownerUserId", exists (select "held"."id" from "StorageMutationResource" as "held" where "held"."mutationId" = "mutation"."id" and "held"."resourceKey" = $1 and "held"."releasedAt" is null) as "global" from "StorageMutation" as "mutation" where "kind" = "legacy_recovery" and "status" = "recovery_required" and ("ownerUserId" = any($4) or exists (select "held"."id" from "StorageMutationResource" as "held" where "held"."mutationId" = "mutation"."id" and "held"."resourceKey" = $5 and "held"."releasedAt" is null));
 
-select "id", "parentId", "name", "deletedAt" from "Folder" where "ownerUserId" = $1 and "id" = any($2);
+select "id", "ownerUserId" from "File" where "id" = any($1);
 
-select "id", "storageKey", "sizeBytes", "storageRevision" from "MediaDerivative" where "fileId" = $1 and "storageKey" is not null;
+select "id", "ownerUserId" from "Folder" where "id" = any($1);
+
+select "id", "parentId", "name", "deletedAt" from "Folder" where "ownerUserId" = $1 and "id" = any($2);
 
 select "id", "storageRevision" from "File" where "id" = any($1);
 
 select "id", "storageRevision" from "FileVersion" where "id" = any($1);
 
 select "id", "storageRevision" from "Folder" where "id" = any($1);
-
-select "kind", "dedupeKey" from "BackgroundJob" where "kind" = any($1) and "status" = any(["queued","running"]);
 
 select "mutation"."kind", "mutation"."status", "mutation"."ownerUserId", "mutation"."idempotencyKey", "mutation"."requestHash", "mutation"."resultJson" from "StorageMutation" as "mutation" where "idempotencyKey" = any($1);
 
@@ -187,10 +189,6 @@ select "mutation"."kind", "mutation"."status", "mutation"."ownerUserId", "mutati
 select "mutationId" from "StorageMutationResource" where "releasedAt" is null and "mutationId" <> all($1) and "resourceKey" = $2 limit $3;
 
 select "originDeviceId" from "StorageMutation" where "id" = $1;
-
-select "ownerUserId" from "File" where "id" = $1;
-
-select "ownerUserId" from "Folder" where "id" = $1;
 
 select "step"."action", "step"."expectedNodeType", "step"."sourceKey", "step"."targetKey" from "StorageMutationStep" as "step" inner join "StorageMutation" as "mutation" on "mutation"."id" = "step"."mutationId" where "mutation"."status" = any(["prepared","running","retrying","metadata_committed","finalizing","recovery_required"]);
 

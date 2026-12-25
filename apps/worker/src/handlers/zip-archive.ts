@@ -21,12 +21,16 @@ import { calculateStorageFileChecksum } from "@staaash/db/storage-mutation-execu
 import { listBlockingStorageMutationsForEntities } from "@staaash/db/storage-mutations";
 
 import type { WorkerStoragePaths } from "../storage-maintenance.js";
-import { safeResolveStoragePath } from "../storage-maintenance.js";
+import {
+  safeResolveStoragePath,
+  toStorageKey,
+} from "../storage-maintenance.js";
 import type { JobContext } from "../job-context.js";
 import { TerminalJobError } from "../job-context.js";
 import {
   assertWorkerMutationMayStart,
   buildArtifactPublishSteps,
+  calculateStorageChecksumIfPresent,
   runWorkerStorageMutation,
   StorageMutationOwnedError,
 } from "../durable-storage-mutation.js";
@@ -186,23 +190,15 @@ export const handleZipArchiveGenerate = async (
     const storageKey = `archives/${archiveId}.zip`;
     safeResolveStoragePath(storagePaths.filesRoot, storageKey);
     const { size } = await stat(tmpPath);
-    const tmpKey = path
-      .relative(storagePaths.filesRoot, tmpPath)
-      .split(path.sep)
-      .join("/");
+    const tmpKey = toStorageKey(storagePaths.filesRoot, tmpPath);
     const checksum = await calculateStorageFileChecksum(
       storagePaths.filesRoot,
       tmpKey,
     );
-    let oldChecksum: string | null = null;
-    try {
-      oldChecksum = await calculateStorageFileChecksum(
-        storagePaths.filesRoot,
-        storageKey,
-      );
-    } catch {
-      oldChecksum = null;
-    }
+    const oldChecksum = await calculateStorageChecksumIfPresent(
+      storagePaths.filesRoot,
+      storageKey,
+    );
     const readyData = {
       status: "ready",
       storageKey,

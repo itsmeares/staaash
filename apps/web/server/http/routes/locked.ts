@@ -1,17 +1,13 @@
-import { validator } from "hono/validator";
 import { z } from "zod";
 
 import { startClearTrash } from "@/server/files/clear-trash";
 import { filesService } from "@/server/files/service";
-import { actorOf, requireUser, router } from "@/server/http/core";
+import { actorOf, requireUser, router, jsonInput } from "@/server/http/core";
 import { lockedService } from "@/server/locked/service";
 import { readStorageIdempotencyKey } from "@/server/storage-idempotency";
 
 // Browser-only routes for the bundled web UI; keys and devices never open
 // Locked, so these stay out of openapi.json.
-
-const json = <T extends z.ZodType>(schema: T) =>
-  validator("json", (value) => schema.parse(value) as z.output<T>);
 
 const ok = { ok: true as const };
 
@@ -23,11 +19,11 @@ export const lockedRoutes = locked
     c.header("Cache-Control", "no-store");
     return c.json(await lockedService.state(c.var.session));
   })
-  .post("/pin", json(z.object({ pin: z.string() })), async (c) => {
+  .post("/pin", jsonInput(z.object({ pin: z.string() })), async (c) => {
     await lockedService.setPin(c.var.session, c.req.valid("json").pin);
     return c.json(ok);
   })
-  .post("/unlock", json(z.object({ pin: z.string() })), async (c) => {
+  .post("/unlock", jsonInput(z.object({ pin: z.string() })), async (c) => {
     await lockedService.unlock(c.var.session, c.req.valid("json").pin);
     return c.json(ok);
   })
@@ -40,7 +36,7 @@ export const lockedRoutes = locked
   )
   .post(
     "/pin/change",
-    json(z.object({ currentPin: z.string(), newPin: z.string() })),
+    jsonInput(z.object({ currentPin: z.string(), newPin: z.string() })),
     async (c) => {
       const { currentPin, newPin } = c.req.valid("json");
       await lockedService.changePin(c.var.session, currentPin, newPin);
@@ -70,7 +66,9 @@ export const lockedRoutes = locked
   .post(
     "/pin/reset",
     // No password after signing in again with the provider on Forgot PIN.
-    json(z.object({ password: z.string().optional(), newPin: z.string() })),
+    jsonInput(
+      z.object({ password: z.string().optional(), newPin: z.string() }),
+    ),
     async (c) => {
       const { password, newPin } = c.req.valid("json");
       await lockedService.resetPin(c.var.session, password, newPin);

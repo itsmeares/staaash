@@ -1,9 +1,17 @@
 import { createHmac } from "node:crypto";
+import type { Context } from "hono";
+import { getCookie } from "hono/cookie";
 
 import { resolveSecureCookie } from "@/server/cookie-security";
 import { getAuthSecretSync } from "@/server/settings";
 
-export const SHARE_ACCESS_COOKIE_NAME = "staaash_share_access";
+const SHARE_ACCESS_COOKIE_NAME = "staaash_share_access";
+
+/** The link in this address, and the cookie of whoever unlocked it. */
+export const shareLinkOf = (c: Context) => ({
+  token: c.req.param("token")!,
+  shareAccessCookieValue: getCookie(c, SHARE_ACCESS_COOKIE_NAME) ?? null,
+});
 
 const signValue = (value: string) =>
   createHmac("sha256", getAuthSecretSync())

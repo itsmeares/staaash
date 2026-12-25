@@ -91,6 +91,9 @@ const canonicalStoragePath = (candidatePath: string) => {
     : resolvedPath;
 };
 
+export const toStorageKey = (filesRoot: string, absolutePath: string) =>
+  path.relative(filesRoot, absolutePath).split(path.sep).join("/");
+
 const isPathInsideRoot = (rootPath: string, candidatePath: string) => {
   const relativePath = path.relative(rootPath, candidatePath);
   return (

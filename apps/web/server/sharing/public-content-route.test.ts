@@ -21,7 +21,6 @@ const PUBLIC_SHARE_CONTENT_SECURITY_POLICY =
 
 const mocks = vi.hoisted(() => ({
   getSharedFileContent: vi.fn(),
-  getSharedNestedFileContent: vi.fn(),
   resolvePublicShare: vi.fn(),
   getStoragePath: vi.fn(),
   markFileStorageMissing: vi.fn(),
@@ -40,7 +39,6 @@ vi.mock("@/server/sharing/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/sharing/service")>()),
   sharingService: {
     getSharedFileContent: mocks.getSharedFileContent,
-    getSharedNestedFileContent: mocks.getSharedNestedFileContent,
     resolvePublicShare: mocks.resolvePublicShare,
   },
 }));
@@ -178,7 +176,7 @@ describe("public share content routes", () => {
       storageKey: "svg",
       viewerKind: "image",
     });
-    mocks.getSharedNestedFileContent.mockResolvedValue({
+    mocks.getSharedFileContent.mockResolvedValue({
       file,
       downloadDisabled: false,
     });
@@ -194,7 +192,7 @@ describe("public share content routes", () => {
       contentType: "application/octet-stream",
     });
     expect(await response.text()).toContain("<svg");
-    expect(mocks.getSharedNestedFileContent).toHaveBeenCalledTimes(1);
+    expect(mocks.getSharedFileContent).toHaveBeenCalledTimes(1);
     expect(mocks.resolvePublicShare).not.toHaveBeenCalled();
   });
 
@@ -301,7 +299,7 @@ describe("public share content routes", () => {
       storageKey: "svg",
       viewerKind: "image",
     });
-    mocks.getSharedNestedFileContent.mockResolvedValue({
+    mocks.getSharedFileContent.mockResolvedValue({
       file,
       downloadDisabled: true,
     });
@@ -375,7 +373,7 @@ describe("public share content routes", () => {
       storageKey: "audio",
       viewerKind: "audio",
     });
-    mocks.getSharedNestedFileContent.mockResolvedValue({
+    mocks.getSharedFileContent.mockResolvedValue({
       file,
       downloadDisabled: true,
     });
@@ -394,7 +392,7 @@ describe("public share content routes", () => {
       contentType: "audio/mpeg",
     });
     expect(await response.text()).toBe("2345");
-    expect(mocks.getSharedNestedFileContent).toHaveBeenCalledTimes(1);
+    expect(mocks.getSharedFileContent).toHaveBeenCalledTimes(1);
     expect(mocks.resolvePublicShare).not.toHaveBeenCalled();
   });
 
@@ -428,7 +426,7 @@ describe("public share content routes", () => {
       storageKey: "svg",
       viewerKind: "image",
     });
-    mocks.getSharedNestedFileContent.mockResolvedValue({
+    mocks.getSharedFileContent.mockResolvedValue({
       file,
       downloadDisabled: false,
     });
@@ -501,7 +499,7 @@ describe("public share content routes", () => {
   });
 
   it("preserves nested containment rejection", async () => {
-    mocks.getSharedNestedFileContent.mockRejectedValue(
+    mocks.getSharedFileContent.mockRejectedValue(
       new ShareError("SHARE_ACCESS_DENIED"),
     );
     const { app } = await import("@/server/http/app");
