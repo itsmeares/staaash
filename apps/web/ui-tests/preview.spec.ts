@@ -91,17 +91,22 @@ test("opens a share link with few files and no drive or viewer code", async ({
 test("gives a new browser one drive for all its first requests", async ({
   page,
 }) => {
-  const drives = new Set<string>();
-  page.on("response", async (response) => {
-    const cookie = await response.headerValue("set-cookie");
-    if (cookie?.startsWith("staaash_ui_session="))
-      drives.add(cookie.split(";")[0]!);
+  const setCookies: Promise<string | null>[] = [];
+  page.on("response", (response) => {
+    setCookies.push(response.headerValue("set-cookie"));
   });
   await page.goto("/__ui");
   await Promise.all(
     ["/__ui/state", "/api/views/files", "/api/views/shell"].map((path) =>
       page.request.get(path),
     ),
+  );
+  // The page keeps loading, and a header read after it closes would fail.
+  page.removeAllListeners("response");
+  const drives = new Set(
+    (await Promise.all(setCookies))
+      .filter((cookie) => cookie?.startsWith("staaash_ui_session="))
+      .map((cookie) => cookie!.split(";")[0]),
   );
   const [cookie] = await page.context().cookies();
   expect([...drives]).toEqual([`${cookie!.name}=${cookie!.value}`]);
