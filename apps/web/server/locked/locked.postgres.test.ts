@@ -15,7 +15,7 @@ import { authCrypto } from "../auth/crypto";
 import { getRequestSession } from "../auth/guards";
 import { createKey } from "../auth/keys";
 import { authService } from "../auth/service";
-import { SESSION_COOKIE_NAME } from "../auth/session";
+import { signInBrowser } from "../auth/browser-session.test-helper";
 import { clearTrash, startClearTrash } from "../files/clear-trash";
 import { createFilesService } from "../files/service";
 import type { TrashListing } from "../files/types";
@@ -62,7 +62,7 @@ const lockedDrive = async () => {
   const { id, rootId } = await createOnboardedOwner({
     passwordHash: await authCrypto.hashPassword(PASSWORD),
   });
-  const { sessionToken } = await authService.createSession(id, {});
+  const { sessionToken, headers: signedIn } = await signInBrowser(id);
   const call = (
     pathname: string,
     method = "GET",
@@ -72,9 +72,7 @@ const lockedDrive = async () => {
     app.request(`http://localhost:3000${pathname}`, {
       method,
       headers: {
-        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
-        host: "localhost:3000",
-        origin: "http://localhost:3000",
+        ...signedIn,
         "content-type": "application/json",
         "idempotency-key": randomUUID(),
         ...headers,
@@ -764,7 +762,7 @@ it("lets the owner clear a member's PIN, signs their browsers out, and they see 
     await countRows(db.selectFrom("File").where("ownerUserId", "=", userId)),
   ).toBe(1);
 
-  const { sessionToken } = await authService.createSession(userId, {});
+  const { sessionToken } = await signInBrowser(userId);
   const fresh = async () => (await getRequestSession(sessionToken))!;
   expect(await lockedService.state(await fresh())).toMatchObject({
     hasPin: false,
@@ -996,23 +994,7 @@ it("never shows a Locked name or id outside Locked", async () => {
     folderId: null,
     endsInDays: null,
   });
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@locked.test`,
-      storageId: randomUUID(),
-      isOwner: true,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: owner.id, onboardingCompletedAt: new Date() })
-    .execute();
-  const { sessionToken: ownerToken } = await authService.createSession(
-    owner.id,
-    {},
-  );
+  const owner = await createOnboardedOwner({ isOwner: true });
   const as =
     (headers: Record<string, string>) => (path: string, body?: object) =>
       app.request(`http://localhost:3000${path}`, {
@@ -1028,7 +1010,7 @@ it("never shows a Locked name or id outside Locked", async () => {
   const browser = (path: string, body?: object) =>
     call(path, body ? "POST" : "GET", body);
   const key = as({ authorization: `Bearer ${token}` });
-  const admin = as({ cookie: `${SESSION_COOKIE_NAME}=${ownerToken}` });
+  const admin = as((await signInBrowser(owner.id)).headers);
   const list = { query: {} };
   const reads: [string, typeof browser, string, object?][] = [
     ["browser", browser, "/api/views/shell"],

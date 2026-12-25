@@ -143,5 +143,9 @@ export const createStoredFile = async (
     contentChecksum: createHash("sha256").update(bytes).digest("hex"),
     ...values,
   });
-  return { ...file, storageKey: file.storageKey as string };
+  return {
+    ...file,
+    storageKey: file.storageKey as string,
+    contentChecksum: file.contentChecksum as string,
+  };
 };

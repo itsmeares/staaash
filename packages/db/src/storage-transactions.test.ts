@@ -20,6 +20,24 @@ const clientWith = (execute: (callback: Callback) => Promise<unknown>) =>
   ({ transaction: () => ({ execute }) }) as unknown as Db;
 type Callback = (tx: Db) => Promise<unknown>;
 
+/** One owner's turn is taken and 32 more requests wait, the most allowed. */
+const fillOwnerQueue = async (
+  ownerUserId: string,
+  work: () => Promise<unknown>,
+) => {
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  const first = waitForStorageAdmission(() => held, { ownerUserId });
+  await Promise.resolve();
+  const controller = new AbortController();
+  const requests = Array.from({ length: 32 }, () =>
+    waitForStorageAdmission(work, {
+      ownerUserId,
+      signal: controller.signal,
+    }).catch((error) => error),
+  );
+  return { release, first, controller, requests };
+};
+
 describe("storage transaction outcomes", () => {
   it.each([
     "timeout exceeded when trying to connect",
@@ -243,18 +261,10 @@ describe("waiting outside storage transactions", () => {
   });
 
   it("shares the waiting limit between owner queues and contention retries", async () => {
-    const { promise: held, resolve: release } = Promise.withResolvers<void>();
-    const first = waitForStorageAdmission(() => held, {
-      ownerUserId: "full-owner",
-    });
-    await Promise.resolve();
-    const controller = new AbortController();
     const queuedWork = vi.fn();
-    const requests = Array.from({ length: 32 }, () =>
-      waitForStorageAdmission(queuedWork, {
-        ownerUserId: "full-owner",
-        signal: controller.signal,
-      }).catch((error) => error),
+    const { release, first, controller, requests } = await fillOwnerQueue(
+      "full-owner",
+      queuedWork,
     );
     try {
       await expect(
@@ -287,17 +297,9 @@ describe("waiting outside storage transactions", () => {
   });
 
   it("lets admitted work queue past a full waiting limit", async () => {
-    const { promise: held, resolve: release } = Promise.withResolvers<void>();
-    const first = waitForStorageAdmission(() => held, {
-      ownerUserId: "busy-owner",
-    });
-    await Promise.resolve();
-    const controller = new AbortController();
-    const requests = Array.from({ length: 32 }, () =>
-      waitForStorageAdmission(async () => "new", {
-        ownerUserId: "busy-owner",
-        signal: controller.signal,
-      }).catch((error) => error),
+    const { release, first, controller, requests } = await fillOwnerQueue(
+      "busy-owner",
+      async () => "new",
     );
     const commit = waitForStorageAdmission(async () => "committed", {
       ownerUserId: "busy-owner",

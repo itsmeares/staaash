@@ -19,8 +19,8 @@ import {
   issueWebSessionCode,
   redeemWebSessionCode,
 } from "./auth/device";
-import { SESSION_COOKIE_NAME } from "./auth/session";
 import { authService } from "./auth/service";
+import { signInBrowser } from "./auth/browser-session.test-helper";
 import { createFilesService } from "./files/service";
 import { app } from "./http/app";
 import * as plain from "./plain-sql.test-helper";
@@ -484,15 +484,13 @@ it("answers 410 once the cursor is older than the kept log", async () => {
 it("answers 410 when the client cursor is ahead of the current log", async () => {
   const { id: userId } = await createOnboardedOwner();
   await recordChange(userId);
-  const { sessionToken } = await authService.createSession(userId, {});
+  const { headers: signedIn } = await signInBrowser(userId);
   const after = (await currentStorageChangeCursor(getDb())) + 1n;
   const response = await app.request(
     `http://localhost:3000/api/sync/changes?after=${after}`,
     {
       headers: {
-        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
-        host: "localhost:3000",
-        origin: "http://localhost:3000",
+        ...signedIn,
       },
     },
   );
@@ -529,7 +527,7 @@ it("tells a cursor from before a restore from one that is only old", async () =>
 
 it("answers a repeated upload completion with the finished file", async () => {
   const { id: userId, rootId } = await createOnboardedOwner();
-  const { sessionToken } = await authService.createSession(userId, {});
+  const { headers: signedIn } = await signInBrowser(userId);
   const call = (
     path: string,
     method: string,
@@ -540,9 +538,7 @@ it("answers a repeated upload completion with the finished file", async () => {
     app.request(`http://localhost:3000${path}`, {
       method,
       headers: {
-        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
-        host: "localhost:3000",
-        origin: "http://localhost:3000",
+        ...signedIn,
         "content-type": type,
         ...extra,
       },

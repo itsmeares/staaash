@@ -11,7 +11,7 @@ it("keeps indexed candidates complete for literal normalized name matching acros
   const other = await createOwner();
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Finance", parentId: other.rootId })
+    .values({ ownerUserId: owner.id, name: "Finance", parentId: owner.rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   for (const [index, name] of [

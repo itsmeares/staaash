@@ -1,14 +1,14 @@
-import { createHash } from "node:crypto";
-import { writeFile } from "node:fs/promises";
-
 import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
 
-import { SESSION_COOKIE_NAME } from "./auth/session";
 import { authService } from "./auth/service";
+import { signInBrowser } from "./auth/browser-session.test-helper";
 import { app } from "./http/app";
-import { getStoragePath } from "./storage";
-import { createInstance, createOnboardedOwner } from "./plain-sql.test-helper";
+import {
+  createInstance,
+  createOnboardedOwner,
+  createStoredFile,
+} from "./plain-sql.test-helper";
 
 const db = getDb();
 
@@ -17,22 +17,8 @@ beforeAll(() => createInstance());
 /** A person with a browser, a desktop app, and notes.txt in Files. */
 const drive = async () => {
   const { id, rootId } = await createOnboardedOwner();
-  const bytes = Buffer.from("notes");
-  await writeFile(getStoragePath(`files/${id}/notes.txt`), bytes);
-  const file = await db
-    .insertInto("File")
-    .values({
-      ownerUserId: id,
-      folderId: rootId,
-      originalName: "notes.txt",
-      storageKey: `files/${id}/notes.txt`,
-      mimeType: "text/plain",
-      sizeBytes: bytes.length,
-      contentChecksum: createHash("sha256").update(bytes).digest("hex"),
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const browser = (await authService.createSession(id, {})).sessionToken;
+  const file = await createStoredFile({ id }, rootId, "notes.txt");
+  const { headers: signedIn } = await signInBrowser(id);
   const device = (await authService.createSession(id, { deviceName: "Laptop" }))
     .sessionToken;
   const post = (path: string, body: unknown, headers: Record<string, string>) =>
@@ -42,11 +28,7 @@ const drive = async () => {
       body: JSON.stringify(body),
     });
   const fromBrowser = (path: string, body: unknown) =>
-    post(path, body, {
-      cookie: `${SESSION_COOKIE_NAME}=${browser}`,
-      host: "localhost:3000",
-      origin: "http://localhost:3000",
-    });
+    post(path, body, signedIn);
   const fromDevice = (path: string, body: unknown) =>
     post(path, body, {
       authorization: `Bearer ${device}`,
@@ -77,7 +59,7 @@ it("opens your own file on your own desktop app, and nobody else's", async () =>
       id: me.file.id,
       folderId: me.rootId,
       name: "notes.txt",
-      sizeBytes: 5,
+      sizeBytes: Buffer.byteLength("bytes of notes.txt"),
       checksum: me.file.contentChecksum,
     }),
   });

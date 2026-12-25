@@ -3,8 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { getDb, sql } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
 
-import { authService } from "../auth/service";
-import { SESSION_COOKIE_NAME } from "../auth/session";
+import { signInBrowser } from "../auth/browser-session.test-helper";
 import { app } from "../http/app";
 import { createFilesService } from "./service";
 import { createInstance, createOnboardedOwner } from "../plain-sql.test-helper";
@@ -92,14 +91,12 @@ it("moves every folder above an uploaded or replaced file, and only those", asyn
 
 it("moves folder dates for a desktop resumable upload", async () => {
   const { id: userId, ids, age, fresh } = await drive();
-  const { sessionToken } = await authService.createSession(userId, {});
+  const { headers: signedIn } = await signInBrowser(userId);
   const call = (path: string, method: string, body: BodyInit, extra = {}) =>
     app.request(`http://localhost:3000${path}`, {
       method,
       headers: {
-        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
-        host: "localhost:3000",
-        origin: "http://localhost:3000",
+        ...signedIn,
         "content-type": "application/json",
         ...extra,
       },

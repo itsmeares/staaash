@@ -83,6 +83,37 @@ const createUser = async () => {
     .executeTakeFirstOrThrow();
 };
 
+const addFilesRoot = (user: { id: string }) =>
+  db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+const addFolder = (
+  user: { id: string },
+  parentId: string | null,
+  name: string,
+) =>
+  db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, parentId, name })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+const recover = () =>
+  recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
+
+/** The worker's recovery, then the batch it should have finished. */
+const recoverParent = async (id: string) => {
+  await recover();
+  return db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+};
+
 const intent = (metadataOperations: StorageMetadataOperation[]) => {
   const value: RecoverableStorageMutationIntent = {
     version: 1,
@@ -300,11 +331,7 @@ const setupOwner = async (storageLimitBytes: bigint | null = null) => {
     .where("id", "=", (await createUser()).id)
     .returningAll()
     .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const root = await addFilesRoot(user);
   return { user, root };
 };
 
@@ -447,11 +474,7 @@ const prepareOrdinaryUploadCreateFixture =
 const prepareResumableUploadReplaceFixture =
   async (): Promise<BoundaryFixture> => {
     const user = await createUser();
-    const folder = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const folder = await addFilesRoot(user);
     const fileId = randomUUID();
     const sessionId = randomUUID();
     const mutationId = randomUUID();
@@ -617,16 +640,8 @@ const prepareResumableUploadReplaceFixture =
 
 const prepareFileMoveFixture = async (): Promise<BoundaryFixture> => {
   const user = await createUser();
-  const sourceFolder = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Source" })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const destinationFolder = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Destination" })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const sourceFolder = await addFolder(user, null, "Source");
+  const destinationFolder = await addFolder(user, null, "Destination");
   const fileId = randomUUID();
   const bytes = Buffer.from(`file-move-${fileId}`);
   const checksum = checksumOf(bytes);
@@ -695,21 +710,9 @@ const prepareFileMoveFixture = async (): Promise<BoundaryFixture> => {
 
 const prepareFolderTreeMoveFixture = async (): Promise<BoundaryFixture> => {
   const user = await createUser();
-  const sourceParent = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Source" })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const destinationParent = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Destination" })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const movedFolder = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, parentId: sourceParent.id, name: "Tree" })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const sourceParent = await addFolder(user, null, "Source");
+  const destinationParent = await addFolder(user, null, "Destination");
+  const movedFolder = await addFolder(user, sourceParent.id, "Tree");
   const fileId = randomUUID();
   const bytes = Buffer.from(`folder-tree-${fileId}`);
   const checksum = checksumOf(bytes);
@@ -828,11 +831,7 @@ const prepareFolderTreeMoveFixture = async (): Promise<BoundaryFixture> => {
 
 const prepareFilePurgeFixture = async (): Promise<BoundaryFixture> => {
   const user = await createUser();
-  const folder = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const folder = await addFilesRoot(user);
   const fileId = randomUUID();
   const mutationId = randomUUID();
   const bytes = Buffer.from(`purge-${fileId}`);
@@ -920,11 +919,7 @@ const prepareGeneratedReplacementFixture = async (
   let kind: "derivative_publish" | "archive_publish";
   let targetKey: string;
   if (entityType === "derivative") {
-    const folder = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const folder = await addFilesRoot(user);
     const file = await db
       .insertInto("File")
       .values({
@@ -1100,7 +1095,7 @@ afterAll(async () => {
 describe("STO-02 durable PostgreSQL protocol", () => {
   it("leaves a fresh upload to the request about to run it", async () => {
     const fixture = await prepareOrdinaryUploadCreateFixture();
-    await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
+    await recover();
     await execute(fixture.mutation);
     await fixture.assertRecovered();
   });
@@ -1116,7 +1111,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ),
     ).toBe(0);
     await passPreparedGrace(fixture.mutation.id);
-    await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
+    await recover();
     await fixture.assertRecovered();
     await expect(
       db
@@ -1144,11 +1139,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
   it("bulk-commits generated metadata with null casts under a non-UTC session", async () => {
     const user = await createUser();
-    const folder = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const folder = await addFilesRoot(user);
     const file = await db
       .insertInto("File")
       .values({
@@ -1265,21 +1256,13 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
   it("rolls back every delete and child link when one revision is stale", async () => {
     const user = await createUser();
-    const parent = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Parent" })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const parent = await addFolder(user, null, "Parent");
     const child = await db
       .insertInto("Folder")
       .values({ ownerUserId: user.id, name: "Child", parentId: parent.id })
       .returningAll()
       .executeTakeFirstOrThrow();
-    const sibling = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Sibling" })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const sibling = await addFolder(user, null, "Sibling");
     const files = await Promise.all(
       ["First", "Second"].map((name) =>
         db
@@ -1405,20 +1388,8 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       createUser(),
     ]);
     const [firstRoot, secondRoot] = await Promise.all([
-      db
-        .insertInto("Folder")
-        .values({ ownerUserId: firstUser.id, name: "Files", isFilesRoot: true })
-        .returningAll()
-        .executeTakeFirstOrThrow(),
-      db
-        .insertInto("Folder")
-        .values({
-          ownerUserId: secondUser.id,
-          name: "Files",
-          isFilesRoot: true,
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow(),
+      addFilesRoot(firstUser),
+      addFilesRoot(secondUser),
     ]);
     const prepareCreate = (
       userId: string,
@@ -2034,7 +2005,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         .returning("id")
         .executeTakeFirstOrThrow();
 
-      await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
+      await recover();
 
       await expectAborted(upload.mutation.id);
       await expectStorageBytes(upload.sourceKey, bytes);
@@ -2509,10 +2480,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     await rm(path.join(quarantinePath, "a.bin"));
 
     await forceMutationRecoveryNow(prepared.mutation.id);
-    await recoverStorageMutations({
-      storagePaths: getWorkerStoragePaths(),
-      leaseOwner: `recovery:${randomUUID()}`,
-    });
+    await recover();
 
     await expect(statusOf(prepared.mutation.id)).resolves.toBe("succeeded");
     await expect(access(quarantinePath)).rejects.toMatchObject({
@@ -2962,10 +2930,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
       if (boundary !== "completed") {
         await forceMutationRecoveryNow(fixture.mutation.id);
-        await recoverStorageMutations({
-          storagePaths: getWorkerStoragePaths(),
-          leaseOwner: `recovery:${caseId}`,
-        });
+        await recover();
       }
 
       await expect(
@@ -3054,10 +3019,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     expect(killedMutation.metadataCommittedAt).toBeNull();
     expect(killedMutation.completedAt).toBeNull();
     await forceMutationRecoveryNow(prepared.mutation.id);
-    await recoverStorageMutations({
-      storagePaths: getWorkerStoragePaths(),
-      leaseOwner: "child-kill-recovery",
-    });
+    await recover();
     await expect(
       db
         .selectFrom("StorageMutation")
@@ -3121,10 +3083,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       expect(await stepStatuses(prepared.mutation.id)).not.toContain("applied");
 
       await forceMutationRecoveryNow(prepared.mutation.id);
-      await recoverStorageMutations({
-        storagePaths: getWorkerStoragePaths(),
-        leaseOwner: "group-kill-recovery",
-      });
+      await recover();
 
       await expect(statusOf(prepared.mutation.id)).resolves.toBe("succeeded");
       for (const { sourceKey, targetKey, bytes } of group) {
@@ -3301,11 +3260,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
   it("atomically updates one thousand descendant rows", async () => {
     const user = await createUser();
-    const folder = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const folder = await addFilesRoot(user);
     const files = await db
       .insertInto("File")
       .values(
@@ -3418,10 +3373,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
 
-    await recoverStorageMutations({
-      storagePaths: getWorkerStoragePaths(),
-      leaseOwner: `parent-recovery:${randomUUID()}`,
-    });
+    await recover();
 
     await expect(
       db
@@ -3485,16 +3437,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
 
-    await recoverStorageMutations({
-      storagePaths: getWorkerStoragePaths(),
-      leaseOwner: `parent-recovery:${randomUUID()}`,
-    });
-
-    const recovered = await db
-      .selectFrom("StorageMutation")
-      .selectAll()
-      .where("id", "=", parent.mutation.id)
-      .executeTakeFirstOrThrow();
+    const recovered = await recoverParent(parent.mutation.id);
     expect(recovered.status).toBe("succeeded");
     expect(recovered.resultJson).toMatchObject({
       movedCount: 1,
@@ -3507,11 +3450,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
   it("replays finished batch children and repairs Recent only for the last one", async () => {
     const user = await createUser();
-    const root = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const root = await addFilesRoot(user);
     const files = await Promise.all(
       ["first.txt", "last.txt"].map((originalName) =>
         db
@@ -3570,16 +3509,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         .executeTakeFirstOrThrow();
     }
 
-    await recoverStorageMutations({
-      storagePaths: getWorkerStoragePaths(),
-      leaseOwner: `parent-recovery:${randomUUID()}`,
-    });
-
-    const recovered = await db
-      .selectFrom("StorageMutation")
-      .selectAll()
-      .where("id", "=", parent.mutation.id)
-      .executeTakeFirstOrThrow();
+    const recovered = await recoverParent(parent.mutation.id);
     expect(recovered.status).toBe("succeeded");
     expect(recovered.resultJson).toMatchObject({
       movedCount: 2,
@@ -3595,26 +3525,10 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
   it("recovers a complete folder and file batch without touching unrelated branches", async () => {
     const user = await createUser();
-    const root = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const root = await addFilesRoot(user);
     const [source, destination] = await Promise.all([
-      db
-        .insertInto("Folder")
-        .values({ ownerUserId: user.id, parentId: root.id, name: "Source" })
-        .returningAll()
-        .executeTakeFirstOrThrow(),
-      db
-        .insertInto("Folder")
-        .values({
-          ownerUserId: user.id,
-          parentId: root.id,
-          name: "Destination",
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow(),
+      addFolder(user, root.id, "Source"),
+      addFolder(user, root.id, "Destination"),
     ]);
     await db
       .insertInto("Folder")
@@ -3626,11 +3540,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         })),
       )
       .execute();
-    const nested = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, parentId: source.id, name: "Nested" })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const nested = await addFolder(user, source.id, "Nested");
     const bytes = Buffer.from("batch recovery keeps every byte");
     const files = Array.from({ length: 130 }, (_, index) => ({
       id: randomUUID(),
@@ -3679,10 +3589,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         ],
       },
     });
-    await recoverStorageMutations({
-      storagePaths: getWorkerStoragePaths(),
-      leaseOwner: `folder-batch:${randomUUID()}`,
-    });
+    await recover();
     expect(
       (
         await db
@@ -3736,36 +3643,12 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
   it("fails closed when reconstructed folder moves contain untracked files", async () => {
     const user = await createUser();
-    const filesRoot = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const filesRoot = await addFilesRoot(user);
     const [source, destination] = await Promise.all([
-      db
-        .insertInto("Folder")
-        .values({
-          ownerUserId: user.id,
-          parentId: filesRoot.id,
-          name: "source",
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow(),
-      db
-        .insertInto("Folder")
-        .values({
-          ownerUserId: user.id,
-          parentId: filesRoot.id,
-          name: "destination",
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow(),
+      addFolder(user, filesRoot.id, "source"),
+      addFolder(user, filesRoot.id, "destination"),
     ]);
-    const nested = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, parentId: source.id, name: "nested" })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    const nested = await addFolder(user, source.id, "nested");
     const sourceKey = `files/${user.storageId}/source`;
     const targetKey = `files/${user.storageId}/destination/source`;
     const trackedKey = `${sourceKey}/nested/tracked.bin`;
@@ -3802,10 +3685,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       },
     });
 
-    await recoverStorageMutations({
-      storagePaths: getWorkerStoragePaths(),
-      leaseOwner: `parent-recovery:${randomUUID()}`,
-    });
+    await recover();
 
     const child = await db
       .selectFrom("StorageMutation")
@@ -3906,16 +3786,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
 
-    await recoverStorageMutations({
-      storagePaths: getWorkerStoragePaths(),
-      leaseOwner: `parent-recovery:${randomUUID()}`,
-    });
-
-    const recovered = await db
-      .selectFrom("StorageMutation")
-      .selectAll()
-      .where("id", "=", parent.mutation.id)
-      .executeTakeFirstOrThrow();
+    const recovered = await recoverParent(parent.mutation.id);
     expect(recovered.status).toBe("succeeded");
     expect(recovered.resultJson).toMatchObject({
       children: [
