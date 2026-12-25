@@ -282,6 +282,7 @@ function capturePoint() {
     return null;
   const head = history.Points[history.Index];
   return {
+    history,
     index: history.Index,
     head,
     items: Array.isArray(head?.Items) ? [...head.Items] : null,
@@ -289,12 +290,14 @@ function capturePoint() {
 }
 /** False when edits came in after the saved export, so they still need a save. */
 function commitPoint() {
-  const history = w.AscCommon?.History;
   const api = w.Asc?.editor;
   const saved = point;
   point = null;
+  // Text typed in a PDF field since is not in the history yet.
+  if (hasOpenPdfText()) return false;
   // Without a history to compare, keep the editor's own state and trust the save.
-  if (!saved || !history || !api) return true;
+  if (!saved || !api) return true;
+  const { history } = saved;
   if (
     history.Index !== saved.index ||
     history.Points?.[saved.index] !== saved.head
@@ -312,6 +315,41 @@ function commitPoint() {
   api.CheckChangedDocument?.();
   return true;
 }
+const pdfDoc = () =>
+  w.Asc?.editor?.isPdfEditor?.() ? w.Asc.editor.getPDFDoc() : null;
+const isTyping = (active) =>
+  !!(active?.IsForm?.() ? active.IsInForm() : active?.IsInTextBox?.());
+/** True while a PDF form field or text box holds text the document lacks. */
+function hasOpenPdfText() {
+  const doc = pdfDoc();
+  const active = doc?.GetActiveObject();
+  if (!isTyping(active)) return false;
+  return active.IsForm?.()
+    ? active.IsNeedCommit()
+    : doc.LocalHistory.Can_Undo();
+}
+/**
+ * An export closes the PDF field or text box being typed in, and what is typed
+ * next is lost. Close it first, so its text is saved, and return how to go back.
+ */
+function leavePdfText() {
+  const doc = pdfDoc();
+  const active = doc?.GetActiveObject();
+  if (!active) return () => {};
+  const typing = isTyping(active);
+  const selection = doc.GetSelectionState();
+  doc.BlurActiveObject();
+  return () => {
+    doc.SetSelectionState(selection);
+    if (!typing) return;
+    if (active.IsForm?.()) {
+      active.SetInForm(true);
+      // Undo inside a field has a history of its own.
+      doc.SetLocalHistory();
+    } else active.SetInTextBox?.(true);
+    doc.GetDrawingDocument().TargetStart();
+  };
+}
 function save(ext) {
   const api = w.Asc?.editor;
   if (
@@ -322,6 +360,7 @@ function save(ext) {
     setTimeout(() => save(ext), 300);
     return;
   }
+  const goBack = leavePdfText();
   point = capturePoint();
   try {
     api.asc_DownloadAs(new w.Asc.asc_CDownloadOptions(FORMAT[ext]));
@@ -329,12 +368,14 @@ function save(ext) {
     point = null;
     post({ staaash: "save-failed", message: String(error).slice(0, 300) });
   }
+  goBack();
 }
-// Text typed in a spreadsheet cell is not in the document until the cell
-// closes, so the page hears about an open cell and asks to commit it before
-// leaving or saving.
+// Text typed in a spreadsheet cell or a PDF field is not in the document
+// until it closes, so the page hears about an open one and asks to commit it
+// before leaving, saving or downloading.
 let cellOpen = false;
-const isCellOpen = () => !!w.Asc?.editor?.wb?.getCellEditMode?.();
+const isCellOpen = () =>
+  !!w.Asc?.editor?.wb?.getCellEditMode?.() || hasOpenPdfText();
 setInterval(() => {
   const open = isCellOpen();
   if (open === cellOpen) return;
@@ -343,10 +384,20 @@ setInterval(() => {
 }, 250);
 function commitCell() {
   const api = w.Asc?.editor;
-  // A half-typed formula refuses to close and stays open.
-  if (isCellOpen()) api.asc_closeCellEditor?.(false);
+  let dirty = true;
+  // The page waits for this answer, so an error must not keep it back.
+  try {
+    // A half-typed formula refuses to close and stays open.
+    if (hasOpenPdfText()) pdfDoc().BlurActiveObject();
+    else if (isCellOpen()) api.asc_closeCellEditor?.(false);
+    // The editor reports an edit a moment late; the page needs to know now.
+    api.CheckChangedDocument?.();
+    dirty = !!api.isDocumentModified?.();
+  } catch (error) {
+    console.error(error);
+  }
   cellOpen = isCellOpen();
-  post({ staaash: "cell", open: cellOpen, committed: true });
+  post({ staaash: "cell", open: cellOpen, committed: true, dirty });
 }
 function patchSaveButton() {
   const api = w.Asc?.editor;
