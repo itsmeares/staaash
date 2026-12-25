@@ -214,6 +214,9 @@ it("lists the files that take the most when there are too many copies", async ()
        FROM generate_series(0, 5999) n`,
     [me.id, folder.id],
   );
+  // PostgreSQL does this by itself soon after a big change. Until then it plans
+  // for an empty table, which can take longer than this test may.
+  await sql(`ANALYZE`);
   const { groups, more } = await getDuplicates(me.id);
   expect(groups).toHaveLength(2500);
   expect(groups[0]!.sizeBytes).toBe(3000);
