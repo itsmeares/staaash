@@ -3,13 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { StorageEntityUnavailableError } from "@/server/storage-read-guard";
 
 const mocks = vi.hoisted(() => ({
-  getSharedNestedFileContent: vi.fn(),
+  getSharedFileContent: vi.fn(),
   resolvePublicShare: vi.fn(),
 }));
 
 vi.mock("@/server/sharing/service", () => ({
   sharingService: {
-    getSharedNestedFileContent: mocks.getSharedNestedFileContent,
+    getSharedFileContent: mocks.getSharedFileContent,
     resolvePublicShare: mocks.resolvePublicShare,
   },
 }));

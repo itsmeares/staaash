@@ -41,6 +41,12 @@ import {
   buildFileVersionStorageKey,
   findFileVersions,
 } from "@staaash/db/file-versions";
+import {
+  buildDerivativeDeleteSteps,
+  checksumIfDeterminable,
+  planFilePurge,
+  planFolderPurge,
+} from "@staaash/db/trash-purge";
 import { assertUserStorageQuotaAvailable } from "@/server/user-storage";
 import { markContentMissing } from "./content-missing";
 import {
@@ -129,6 +135,7 @@ import {
   buildFolderPathLabel,
   folderHref,
   LOCKED_LABEL,
+  folderAndParents,
 } from "./path-labels";
 
 /** The browser editor sitting a save comes from. */
@@ -549,27 +556,6 @@ const assertMutableFolder = (folder: FolderSummary) => {
   if (folder.isLockedRoot) throw new FilesError("LOCKED_ROOT_IMMUTABLE");
 };
 
-const cloneFolderMap = (folderMap: Map<string, FolderSummary>) =>
-  new Map(
-    Array.from(folderMap.entries()).map(([id, folder]) => [id, { ...folder }]),
-  );
-
-const buildUpdatedFolderMap = ({
-  folderMap,
-  updatedFolders,
-}: {
-  folderMap: Map<string, FolderSummary>;
-  updatedFolders: FolderSummary[];
-}) => {
-  const next = cloneFolderMap(folderMap);
-
-  for (const folder of updatedFolders) {
-    next.set(folder.id, folder);
-  }
-
-  return next;
-};
-
 const toMetadataJson = (value: unknown) =>
   JSON.parse(
     JSON.stringify(value, (_key, item) =>
@@ -585,19 +571,15 @@ const relativeStorageKeyWithin = (rootKey: string, storageKey: string) => {
     relative.startsWith("../") ||
     path.posix.isAbsolute(relative)
   ) {
-    throw new Error("Storage metadata is outside mutation tree.");
+    throw new StorageMutationAmbiguityError(
+      "Folder member storage path escapes its tree.",
+    );
   }
   return relative;
 };
 
-const fingerprintFileIfDeterminable = async (storageKey: string) => {
-  try {
-    return await calculateStorageFileChecksum(getStorageRoot(), storageKey);
-  } catch (error) {
-    if (error instanceof StorageMutationAmbiguityError) return undefined;
-    throw error;
-  }
-};
+const fingerprintFileIfDeterminable = (storageKey: string) =>
+  checksumIfDeterminable(getStorageRoot(), storageKey);
 
 type StoredContent = { sizeBytes: bigint; checksum: string | null };
 
@@ -722,15 +704,6 @@ const captureFolderTreeManifest = async ({
   folderStorageKeys: string[];
   files: StoredFile[];
 }) => {
-  const relativeKey = (storageKey: string) => {
-    const relative = path.posix.relative(rootStorageKey, storageKey);
-    if (!relative || relative === ".." || relative.startsWith("../")) {
-      throw new StorageMutationAmbiguityError(
-        "Folder member storage path escapes captured tree.",
-      );
-    }
-    return relative;
-  };
   const checksums = new Map<string, string>();
   const digest = await captureTreeManifest(
     getStoragePath(rootStorageKey),
@@ -738,7 +711,7 @@ const captureFolderTreeManifest = async ({
       const entries: CapturedTreeEntry[] = folderStorageKeys.map(
         (storageKey) => ({
           kind: "directory",
-          relativeKey: relativeKey(storageKey),
+          relativeKey: relativeStorageKeyWithin(rootStorageKey, storageKey),
         }),
       );
       for (const file of files) {
@@ -759,7 +732,10 @@ const captureFolderTreeManifest = async ({
         if (!found) checksums.set(file.id, checksum);
         entries.push({
           kind: "file",
-          relativeKey: relativeKey(file.storageKey),
+          relativeKey: relativeStorageKeyWithin(
+            rootStorageKey,
+            file.storageKey,
+          ),
           sizeBytes: found?.sizeBytes ?? BigInt(file.sizeBytes),
           checksum,
         });
@@ -1142,9 +1118,8 @@ export const createFilesService = () => {
     folderId: string,
   ): Promise<FolderMutationResult> => {
     const folder = await (await resolveRepo()).findFolderById(folderId);
-    if (!folder) {
-      throw new StorageMutationConflictError("STORAGE_RECOVERY_REQUIRED");
-    }
+    // Deleted for good since, so there is nothing to recover.
+    if (!folder) throw new FilesError("FOLDER_NOT_FOUND");
     assertFolderAccess(replay.actor, folder);
     return {
       folder,
@@ -1335,47 +1310,154 @@ export const createFilesService = () => {
   };
 
   const buildDerivativeInvalidation = async (fileId: string) => {
-    const derivatives = await getDb()
-      .selectFrom("MediaDerivative")
-      .select(["id", "storageKey", "sizeBytes", "storageRevision"])
-      .where("fileId", "=", fileId)
-      .where("storageKey", "is not", null)
-      .execute();
-    const operations: StorageMetadataOperation[] = [];
-    const steps: StorageMutationStepInput[] = [];
-    const entities: StorageMutationEntityInput[] = [];
-    for (const derivative of derivatives) {
-      if (!derivative.storageKey) continue;
-      operations.push({
+    const derivatives = await findStoredMediaDerivatives([fileId]);
+    return {
+      operations: derivatives.map((derivative): StorageMetadataOperation => ({
         action: "update",
         entityType: "derivative",
         entityId: derivative.id,
         preRevision: derivative.storageRevision,
-        data: {
-          status: "stale",
-          storageKey: null,
-          sizeBytes: null,
-        },
-      });
-      steps.push({
-        action: "delete_file",
-        targetKey: derivative.storageKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: derivative.sizeBytes,
-        expectedChecksum: await fingerprintFileIfDeterminable(
-          derivative.storageKey,
-        ),
-      });
-      entities.push({
+        data: { status: "stale", storageKey: null, sizeBytes: null },
+      })),
+      steps: await buildDerivativeDeleteSteps(getStorageRoot(), derivatives),
+      entities: derivatives.map((derivative): StorageMutationEntityInput => ({
         entityType: "derivative",
         entityId: derivative.id,
         preRevision: derivative.storageRevision,
         postRevision: derivative.storageRevision + 1,
-        beforeJson: toMetadataJson({ storageKey: derivative.storageKey }),
-        afterJson: toMetadataJson({ status: "stale", storageKey: null }),
-      });
-    }
-    return { operations, steps, entities };
+        beforeJson: { storageKey: derivative.storageKey },
+        afterJson: { status: "stale", storageKey: null },
+      })),
+    };
+  };
+
+  /**
+   * Puts staged bytes at an existing file's path. What the file held stays as
+   * an older version.
+   */
+  const planUploadReplace = async ({
+    existing,
+    staged,
+    folderId,
+    operationId,
+    sitting,
+  }: {
+    existing: StoredFile;
+    staged: {
+      storageKey: string;
+      mimeType: string;
+      sizeBytes: number;
+      checksum: string;
+      fileStat?: string | null;
+      clientModifiedAt?: Date | null;
+    };
+    folderId: string;
+    operationId: string;
+    sitting?: EditorSitting;
+  }) => {
+    const incomingKey = path.posix.join(
+      "tmp",
+      "incoming",
+      operationId,
+      existing.name,
+    );
+    const content = await readStoredContent(existing);
+    const replaced = planReplacedContent({
+      file: existing,
+      content,
+      newChecksum: staged.checksum,
+      operationId,
+      sitting,
+    });
+    const derivatives = await buildDerivativeInvalidation(existing.id);
+    const preRevision = existing.storageRevision ?? 0;
+    const now = new Date();
+    const stagedBytes = {
+      expectedNodeType: "file" as const,
+      expectedSizeBytes: BigInt(staged.sizeBytes),
+      expectedChecksum: staged.checksum,
+    };
+    return {
+      keptBytes: replaced.keptBytes,
+      quotaOperations: replaced.quotaOperations,
+      operations: [
+        ...replaced.operations,
+        {
+          action: "update",
+          entityType: "file",
+          entityId: existing.id,
+          preRevision,
+          data: {
+            mimeType: staged.mimeType,
+            sizeBytes: String(staged.sizeBytes),
+            contentChecksum: staged.checksum,
+            clientModifiedAt: staged.clientModifiedAt?.toISOString() ?? null,
+            updatedAt: now.toISOString(),
+            deletedAt: null,
+            folderId,
+            ...contentStoredAt(now),
+          },
+        },
+        ...derivatives.operations,
+      ] satisfies StorageMetadataOperation[],
+      steps: [
+        {
+          action: "rename",
+          sourceKey: staged.storageKey,
+          targetKey: incomingKey,
+          ...stagedBytes,
+          expectedFileStat: staged.fileStat ?? null,
+        },
+        ...replaced.setAsideSteps,
+        {
+          action: "rename",
+          sourceKey: incomingKey,
+          targetKey: existing.storageKey,
+          ...stagedBytes,
+        },
+        ...replaced.cleanupSteps,
+        ...derivatives.steps,
+      ] satisfies StorageMutationStepInput[],
+      entities: [
+        {
+          entityType: "file",
+          entityId: existing.id,
+          preRevision,
+          postRevision: preRevision + 1,
+          beforeJson: toMetadataJson({
+            storageKey: existing.storageKey,
+            sizeBytes: existing.sizeBytes,
+            contentChecksum: content?.checksum ?? null,
+          }),
+          afterJson: toMetadataJson({
+            storageKey: existing.storageKey,
+            sizeBytes: staged.sizeBytes,
+            contentChecksum: staged.checksum,
+          }),
+        },
+        ...derivatives.entities,
+      ] satisfies StorageMutationEntityInput[],
+      details: {
+        stagedStorageKey: staged.storageKey,
+        incomingKey,
+        replacedKey: replaced.targetKey,
+      },
+    };
+  };
+
+  /** Every name a new file or folder in this folder has to avoid. */
+  const namesIn = async (ownerUserId: string, folderId: string) => {
+    const activeRepo = await resolveRepo();
+    const [folders, files] = await Promise.all([
+      activeRepo.listChildFolders(ownerUserId, folderId, {
+        includeDeleted: false,
+      }),
+      activeRepo.listChildFiles(ownerUserId, folderId, {
+        includeDeleted: false,
+        includeMissing: true,
+      }),
+    ]);
+    return [...folders, ...files].map(({ name }) => name);
   };
 
   type FileTrashEntryPlan = {
@@ -2131,32 +2213,21 @@ export const createFilesService = () => {
       currentFolder.id,
     ]);
     const trail: FolderSummary[] = [currentFolder];
-    const seen = new Set([currentFolder.id]);
     // Locked's path starts at Locked; its folder in Files never shows.
-    let parentId = currentFolder.isLockedRoot ? null : currentFolder.parentId;
-    let reachedRoot = false;
-
-    while (parentId && !seen.has(parentId)) {
-      const parent = folderMap.get(parentId);
-
-      if (!parent) {
-        break;
-      }
-
+    let reachedRoot = currentFolder.isLockedRoot;
+    for (const parent of reachedRoot
+      ? []
+      : folderAndParents(
+          folderMap.get(currentFolder.parentId ?? ""),
+          folderMap,
+        )) {
       trail.unshift(parent);
-      seen.add(parent.id);
-
       if (parent.id === filesRoot.id || parent.isLockedRoot) {
         reachedRoot = true;
         break;
       }
-
-      parentId = parent.parentId;
     }
-
-    if (!reachedRoot && !currentFolder.isLockedRoot) {
-      trail.unshift(filesRoot);
-    }
+    if (!reachedRoot) trail.unshift(filesRoot);
 
     return trail.map((folder) => ({
       id: folder.id,
@@ -2432,146 +2503,6 @@ export const createFilesService = () => {
     });
   };
 
-  type FolderPurgeDerivative = {
-    id: string;
-    storageKey: string | null;
-    sizeBytes: bigint | null;
-    storageRevision: number;
-  };
-
-  const buildFolderPurgeOperations = ({
-    currentFolder,
-    descendants,
-    files,
-    derivatives,
-    versions,
-  }: {
-    currentFolder: FolderSummary;
-    descendants: FolderSummary[];
-    files: StoredFile[];
-    derivatives: FolderPurgeDerivative[];
-    versions: ReturnType<typeof buildFileVersionPurge>;
-  }): StorageMetadataOperation[] => [
-    ...versions.operations,
-    ...derivatives.map((item): StorageMetadataOperation => ({
-      action: "delete",
-      entityType: "derivative",
-      entityId: item.id,
-      preRevision: item.storageRevision,
-    })),
-    ...files.map((item): StorageMetadataOperation => ({
-      action: "delete",
-      entityType: "file",
-      entityId: item.id,
-      preRevision: item.storageRevision ?? 0,
-    })),
-    ...[...descendants].reverse().map((item): StorageMetadataOperation => ({
-      action: "delete",
-      entityType: "folder",
-      entityId: item.id,
-      preRevision: item.storageRevision ?? 0,
-    })),
-    {
-      action: "delete",
-      entityType: "folder",
-      entityId: currentFolder.id,
-      preRevision: currentFolder.storageRevision ?? 0,
-    },
-    {
-      action: "delete_trash_entry",
-      entityId: currentFolder.trashEntryId!,
-    },
-  ];
-
-  const buildIsolatedFolderPurgeSteps = ({
-    storageRootKey,
-    treeManifestDigest,
-    quarantineKey,
-  }: {
-    storageRootKey: string;
-    treeManifestDigest: string | null;
-    quarantineKey: string;
-  }): StorageMutationStepInput[] => {
-    if (!treeManifestDigest) {
-      throw new StorageMutationAmbiguityError(
-        "Isolated trash tree lacks its captured manifest.",
-      );
-    }
-    return [
-      {
-        action: "rename",
-        sourceKey: storageRootKey,
-        targetKey: quarantineKey,
-        expectedNodeType: "directory",
-        treeManifestDigest,
-      },
-      {
-        action: "delete_tree",
-        targetKey: quarantineKey,
-        expectedNodeType: "directory",
-        treeManifestDigest,
-      },
-    ];
-  };
-
-  const appendDerivativePurgeSteps = async (
-    steps: StorageMutationStepInput[],
-    derivatives: FolderPurgeDerivative[],
-  ) => {
-    for (const derivative of derivatives) {
-      if (!derivative.storageKey) continue;
-      steps.push({
-        action: "delete_file",
-        targetKey: derivative.storageKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: derivative.sizeBytes,
-        expectedChecksum: await fingerprintFileIfDeterminable(
-          derivative.storageKey,
-        ),
-      });
-    }
-  };
-
-  const buildFolderPurgeEntities = ({
-    currentFolder,
-    descendants,
-    files,
-    derivatives,
-    versions,
-  }: {
-    currentFolder: FolderSummary;
-    descendants: FolderSummary[];
-    files: StoredFile[];
-    derivatives: FolderPurgeDerivative[];
-    versions: ReturnType<typeof buildFileVersionPurge>;
-  }): StorageMutationEntityInput[] => [
-    ...versions.entities,
-    ...derivatives.map((item) => ({
-      entityType: "derivative" as const,
-      entityId: item.id,
-      preRevision: item.storageRevision,
-      postRevision: item.storageRevision + 1,
-      beforeJson: toMetadataJson({ storageKey: item.storageKey }),
-      afterJson: null,
-    })),
-    ...files.map((item) => ({
-      entityType: "file" as const,
-      entityId: item.id,
-      preRevision: item.storageRevision ?? 0,
-      postRevision: (item.storageRevision ?? 0) + 1,
-      beforeJson: toMetadataJson({ storageKey: item.storageKey }),
-      afterJson: null,
-    })),
-    ...[currentFolder, ...descendants].map((item) => ({
-      entityType: "folder" as const,
-      entityId: item.id,
-      preRevision: item.storageRevision ?? 0,
-      postRevision: (item.storageRevision ?? 0) + 1,
-      beforeJson: toMetadataJson({ deletedAt: item.deletedAt }),
-      afterJson: null,
-    })),
-  ];
-
   const durableFolderPurgeRequestHash = (
     currentFolder: FolderSummary,
     parentId?: string | null,
@@ -2626,36 +2557,26 @@ export const createFilesService = () => {
         folderIds,
       })
     ).filter((item) => item.trashEntryId === currentFolder.trashEntryId);
-    const [derivatives, versions] = await Promise.all([
-      findStoredMediaDerivatives(files.map((item) => item.id)),
-      findFileVersions(files.map((item) => item.id)).then(
-        buildFileVersionPurge,
+    const plan = await planFolderPurge({
+      filesRoot: getStorageRoot(),
+      trashEntry: {
+        id: currentFolder.trashEntryId,
+        storageRootKey: trashEntry.storageRootKey,
+        treeManifestDigest: trashEntry.treeManifestDigest,
+      },
+      folders: [currentFolder, ...descendants],
+      files,
+      quarantineKey: path.posix.join(
+        "tmp",
+        "quarantine",
+        randomUUID(),
+        currentFolder.name,
       ),
-    ]);
-    const quarantineKey = path.posix.join(
-      "tmp",
-      "quarantine",
-      randomUUID(),
-      currentFolder.name,
-    );
-    const steps = buildIsolatedFolderPurgeSteps({
-      storageRootKey: trashEntry.storageRootKey,
-      treeManifestDigest: trashEntry.treeManifestDigest,
-      quarantineKey,
     });
-    await appendDerivativePurgeSteps(steps, derivatives);
-    steps.push(...versions.steps);
     const counts = {
       deletedFolderCount: 1 + descendants.length,
       deletedFileCount: files.length,
     };
-    const operations = buildFolderPurgeOperations({
-      currentFolder,
-      descendants,
-      files,
-      derivatives,
-      versions,
-    });
     await runDurableStorageMutation({
       kind: "folder_purge",
       ownerUserId: currentFolder.ownerUserId,
@@ -2665,17 +2586,10 @@ export const createFilesService = () => {
         currentFolder,
         parentId,
       ),
-      metadataOperations: operations,
-      // The root folder and its trash entry go last.
-      details: { bulkOperationsEnd: operations.length - 2 },
-      steps,
-      entities: buildFolderPurgeEntities({
-        currentFolder,
-        descendants,
-        files,
-        derivatives,
-        versions,
-      }),
+      metadataOperations: plan.operations,
+      details: plan.details,
+      steps: plan.steps,
+      entities: plan.entities,
       resultJson: counts,
     });
     return counts;
@@ -3557,10 +3471,10 @@ export const createFilesService = () => {
         ...folder,
         name: normalizedName,
       };
-      const nextFolderMap = buildUpdatedFolderMap({
-        folderMap: currentFolderMap,
-        updatedFolders: [nextFolder],
-      });
+      const nextFolderMap = new Map(currentFolderMap).set(
+        nextFolder.id,
+        nextFolder,
+      );
       const activeFromStorageKey = buildFolderStorageKey({
         folder,
         folderMap: currentFolderMap,
@@ -3744,10 +3658,10 @@ export const createFilesService = () => {
         ...folder,
         parentId: destinationFolder.id,
       };
-      const nextFolderMap = buildUpdatedFolderMap({
-        folderMap: currentFolderMap,
-        updatedFolders: [nextFolder],
-      });
+      const nextFolderMap = new Map(currentFolderMap).set(
+        nextFolder.id,
+        nextFolder,
+      );
       const fromStorageKey = buildFolderStorageKey({
         folder,
         folderMap: currentFolderMap,
@@ -4036,10 +3950,10 @@ export const createFilesService = () => {
         parentId: restoreLocation.folderId,
         deletedAt: null,
       };
-      const nextFolderMap = buildUpdatedFolderMap({
-        folderMap: currentFolderMap,
-        updatedFolders: [nextFolder],
-      });
+      const nextFolderMap = new Map(currentFolderMap).set(
+        nextFolder.id,
+        nextFolder,
+      );
       const trashEntry = folder.trashEntryId
         ? await getDb()
             .selectFrom("TrashEntry")
@@ -5009,107 +4923,27 @@ export const createFilesService = () => {
         throw new FilesError("FILE_DELETE_REQUIRES_TRASH");
       }
 
-      const [derivatives, versions] = await Promise.all([
-        getDb()
-          .selectFrom("MediaDerivative")
-          .select(["id", "storageKey", "sizeBytes", "storageRevision"])
-          .where("fileId", "=", file.id)
-          .where("storageKey", "is not", null)
-          .execute(),
-        findFileVersions([file.id]).then(buildFileVersionPurge),
-      ]);
-      const derivativeSteps: StorageMutationStepInput[] = [];
-      for (const derivative of derivatives) {
-        if (!derivative.storageKey) continue;
-        derivativeSteps.push({
-          action: "delete_file",
-          targetKey: derivative.storageKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: derivative.sizeBytes,
-          expectedChecksum: await fingerprintFileIfDeterminable(
-            derivative.storageKey,
-          ),
-        });
-      }
-      const content = await requireStoredContent(file);
       const quarantineKey = path.posix.join(
         "tmp",
         "quarantine",
         randomUUID(),
         file.name,
       );
-      const operations: StorageMetadataOperation[] = [
-        ...versions.operations,
-        ...derivatives.map((derivative): StorageMetadataOperation => ({
-          action: "delete",
-          entityType: "derivative",
-          entityId: derivative.id,
-          preRevision: derivative.storageRevision,
-        })),
-        {
-          action: "delete",
-          entityType: "file",
-          entityId: file.id,
-          preRevision: file.storageRevision ?? 0,
-        },
-      ];
-      if (file.trashEntryId) {
-        operations.push({
-          action: "delete_trash_entry",
-          entityId: file.trashEntryId,
-        });
-      }
+      const plan = await planFilePurge({
+        filesRoot: getStorageRoot(),
+        file,
+        content: await requireStoredContent(file),
+        quarantineKey,
+      });
       await runDurableStorageMutation({
         kind: "file_purge",
         ownerUserId: file.ownerUserId,
         idempotencyKey,
         parentId: storageMutationParentId,
         requestHashPayload,
-        metadataOperations: operations,
-        steps: [
-          ...buildDurableFileSteps({
-            file,
-            toStorageKey: quarantineKey,
-            content,
-          }),
-          ...(content
-            ? [
-                {
-                  action: "delete_file" as const,
-                  targetKey: quarantineKey,
-                  expectedNodeType: "file" as const,
-                  expectedSizeBytes: content.sizeBytes,
-                  expectedChecksum: content.checksum,
-                },
-              ]
-            : []),
-          ...derivativeSteps,
-          ...versions.steps,
-        ],
-        entities: [
-          ...versions.entities,
-          ...derivatives.map((derivative) => ({
-            entityType: "derivative" as const,
-            entityId: derivative.id,
-            preRevision: derivative.storageRevision,
-            postRevision: derivative.storageRevision + 1,
-            beforeJson: toMetadataJson({
-              storageKey: derivative.storageKey,
-            }),
-            afterJson: null,
-          })),
-          {
-            entityType: "file",
-            entityId: file.id,
-            preRevision: file.storageRevision ?? 0,
-            postRevision: (file.storageRevision ?? 0) + 1,
-            beforeJson: toMetadataJson({
-              storageKey: file.storageKey,
-              deletedAt: file.deletedAt.toISOString(),
-            }),
-            afterJson: null,
-          },
-        ],
+        metadataOperations: plan.operations,
+        steps: plan.steps,
+        entities: plan.entities,
         details: { quarantineKey },
       });
       return { deletedFileId: file.id };
@@ -5225,21 +5059,12 @@ export const createFilesService = () => {
         plan: Extract<(typeof plans)[number], { kind: "folder" }>,
       ) => {
         const activeRepo = await resolveRepo();
-        const [siblingFolders, siblingFiles] = await Promise.all([
-          activeRepo.listChildFolders(ownerUserId, destination.id, {
-            includeDeleted: false,
-          }),
-          activeRepo.listChildFiles(ownerUserId, destination.id, {
-            includeDeleted: false,
-            includeMissing: true,
-          }),
-        ]);
         const { folder: top } = await this.createFolder({
           ...actor,
           parentId: destination.id,
           name: buildSafeRenamedFileName(
             plan.folder.name,
-            [...siblingFolders, ...siblingFiles].map(({ name }) => name),
+            await namesIn(ownerUserId, destination.id),
             { keepExtension: false },
           ),
         });
@@ -5656,25 +5481,19 @@ export const createFilesService = () => {
               );
 
               const existing = activeConflict.item;
-              const stagedStorageKey = storageKeyForAbsolutePath(
-                stagedFile.tmpPath,
-              );
               const operationId = itemIdempotencyKey
                 ? deterministicUuid(
                     `upload-replace:${targetFolder.ownerUserId}:${itemIdempotencyKey}`,
                   )
                 : randomUUID();
-              const incomingKey = path.posix.join(
-                "tmp",
-                "incoming",
-                operationId,
-                existing.name,
-              );
-              const content = await readStoredContent(existing);
-              const replaced = planReplacedContent({
-                file: existing,
-                content,
-                newChecksum: stagedFile.actualChecksum,
+              const plan = await planUploadReplace({
+                existing,
+                staged: {
+                  ...stagedFile,
+                  storageKey: storageKeyForAbsolutePath(stagedFile.tmpPath),
+                  checksum: stagedFile.actualChecksum,
+                },
+                folderId: targetFolder.id,
                 operationId,
                 sitting: item.replaceOnly
                   ? await findEditorSitting(existing.id, item.editSession)
@@ -5685,10 +5504,7 @@ export const createFilesService = () => {
               const addedBytes =
                 BigInt(stagedFile.sizeBytes) -
                 BigInt(existing.sizeBytes) +
-                replaced.keptBytes;
-              const derivativeInvalidation = await buildDerivativeInvalidation(
-                existing.id,
-              );
+                plan.keptBytes;
               await runDurableStorageMutation({
                 signal,
                 kind: "upload_replace",
@@ -5707,71 +5523,11 @@ export const createFilesService = () => {
                     ownerUserId: targetFolder.ownerUserId,
                     additionalBytes: String(addedBytes),
                   },
-                  ...replaced.operations,
-                  {
-                    action: "update",
-                    entityType: "file",
-                    entityId: existing.id,
-                    preRevision: existing.storageRevision ?? 0,
-                    data: {
-                      mimeType: stagedFile.mimeType,
-                      sizeBytes: String(stagedFile.sizeBytes),
-                      contentChecksum: stagedFile.actualChecksum,
-                      clientModifiedAt:
-                        stagedFile.clientModifiedAt?.toISOString() ?? null,
-                      updatedAt: new Date().toISOString(),
-                      deletedAt: null,
-                      folderId: targetFolder.id,
-                      ...contentStoredAt(new Date()),
-                    },
-                  },
-                  ...derivativeInvalidation.operations,
+                  ...plan.operations,
                 ],
-                steps: [
-                  {
-                    action: "rename",
-                    sourceKey: stagedStorageKey,
-                    targetKey: incomingKey,
-                    expectedNodeType: "file",
-                    expectedSizeBytes: BigInt(stagedFile.sizeBytes),
-                    expectedChecksum: stagedFile.actualChecksum,
-                  },
-                  ...replaced.setAsideSteps,
-                  {
-                    action: "rename",
-                    sourceKey: incomingKey,
-                    targetKey: existing.storageKey,
-                    expectedNodeType: "file",
-                    expectedSizeBytes: BigInt(stagedFile.sizeBytes),
-                    expectedChecksum: stagedFile.actualChecksum,
-                  },
-                  ...replaced.cleanupSteps,
-                  ...derivativeInvalidation.steps,
-                ],
-                entities: [
-                  {
-                    entityType: "file",
-                    entityId: existing.id,
-                    preRevision: existing.storageRevision ?? 0,
-                    postRevision: (existing.storageRevision ?? 0) + 1,
-                    beforeJson: toMetadataJson({
-                      storageKey: existing.storageKey,
-                      sizeBytes: existing.sizeBytes,
-                      contentChecksum: content?.checksum ?? null,
-                    }),
-                    afterJson: toMetadataJson({
-                      storageKey: existing.storageKey,
-                      sizeBytes: stagedFile.sizeBytes,
-                      contentChecksum: stagedFile.actualChecksum,
-                    }),
-                  },
-                  ...derivativeInvalidation.entities,
-                ],
-                details: {
-                  stagedStorageKey,
-                  incomingKey,
-                  replacedKey: replaced.targetKey,
-                },
+                steps: plan.steps,
+                entities: plan.entities,
+                details: plan.details,
                 resultJson: serializeFileMutationResult({
                   file: toFileSummary({
                     ...existing,
@@ -5801,26 +5557,8 @@ export const createFilesService = () => {
             }
 
             if (item.conflictStrategy === "safeRename") {
-              const siblings = await Promise.all([
-                activeRepo.listChildFolders(
-                  targetFolder.ownerUserId,
-                  targetFolder.id,
-                  {
-                    includeDeleted: false,
-                  },
-                ),
-                activeRepo.listChildFiles(
-                  targetFolder.ownerUserId,
-                  targetFolder.id,
-                  {
-                    includeDeleted: false,
-                    includeMissing: true,
-                  },
-                ),
-              ]);
               finalName = buildSafeRenamedFileName(normalizedName, [
-                ...siblings[0].map((folder) => folder.name),
-                ...siblings[1].map((file) => file.name),
+                ...(await namesIn(targetFolder.ownerUserId, targetFolder.id)),
                 ...pendingCreates.map((entry) => entry.name),
               ]);
             } else {
@@ -6026,23 +5764,19 @@ export const createFilesService = () => {
             assertRevision(activeConflict.item, ifRevision, ifFileId);
 
             const existing = activeConflict.item;
-            const operationId = durableMutationId;
-            const incomingKey = path.posix.join(
-              "tmp",
-              "incoming",
-              operationId,
-              existing.name,
-            );
-            const content = await readStoredContent(existing);
-            const replaced = planReplacedContent({
-              file: existing,
-              content,
-              newChecksum: durableContentChecksum,
-              operationId,
+            const plan = await planUploadReplace({
+              existing,
+              staged: {
+                storageKey: stagedStorageKey,
+                mimeType,
+                sizeBytes: totalSizeBytes,
+                checksum: durableContentChecksum,
+                fileStat: stagedFileStat,
+                clientModifiedAt,
+              },
+              folderId: targetFolder.id,
+              operationId: durableMutationId,
             });
-            const derivativeInvalidation = await buildDerivativeInvalidation(
-              existing.id,
-            );
             await runDurableStorageMutation({
               kind: "upload_replace",
               mutationId: durableMutationId,
@@ -6051,22 +5785,7 @@ export const createFilesService = () => {
               uploadSessionId,
               uploadSessionAttempt: attempt,
               metadataOperations: [
-                {
-                  action: "update",
-                  entityType: "file",
-                  entityId: existing.id,
-                  preRevision: existing.storageRevision ?? 0,
-                  data: {
-                    mimeType,
-                    sizeBytes: String(totalSizeBytes),
-                    contentChecksum: durableContentChecksum,
-                    clientModifiedAt: clientModifiedAt?.toISOString() ?? null,
-                    updatedAt: new Date().toISOString(),
-                    deletedAt: null,
-                    folderId: targetFolder.id,
-                    ...contentStoredAt(new Date()),
-                  },
-                },
+                ...plan.operations,
                 {
                   action: "complete_upload_session",
                   entityId: uploadSessionId,
@@ -6075,47 +5794,11 @@ export const createFilesService = () => {
                   completedAt: new Date().toISOString(),
                   storageMutationId: durableMutationId,
                 },
-                ...replaced.operations,
-                ...derivativeInvalidation.operations,
-                ...replaced.quotaOperations,
+                ...plan.quotaOperations,
               ],
-              steps: [
-                {
-                  action: "rename",
-                  sourceKey: stagedStorageKey,
-                  targetKey: incomingKey,
-                  expectedNodeType: "file",
-                  expectedSizeBytes: BigInt(totalSizeBytes),
-                  expectedChecksum: durableContentChecksum,
-                  expectedFileStat: stagedFileStat,
-                },
-                ...replaced.setAsideSteps,
-                ...derivativeInvalidation.steps,
-                {
-                  action: "rename",
-                  sourceKey: incomingKey,
-                  targetKey: existing.storageKey,
-                  expectedNodeType: "file",
-                  expectedSizeBytes: BigInt(totalSizeBytes),
-                  expectedChecksum: durableContentChecksum,
-                },
-                ...replaced.cleanupSteps,
-              ],
+              steps: plan.steps,
               entities: [
-                {
-                  entityType: "file",
-                  entityId: existing.id,
-                  preRevision: existing.storageRevision ?? 0,
-                  postRevision: (existing.storageRevision ?? 0) + 1,
-                  beforeJson: toMetadataJson({
-                    sizeBytes: existing.sizeBytes,
-                    contentChecksum: content?.checksum ?? null,
-                  }),
-                  afterJson: toMetadataJson({
-                    sizeBytes: totalSizeBytes,
-                    contentChecksum: durableContentChecksum,
-                  }),
-                },
+                ...plan.entities,
                 {
                   entityType: "upload_session",
                   entityId: uploadSessionId,
@@ -6124,13 +5807,8 @@ export const createFilesService = () => {
                   beforeJson: toMetadataJson({ status: "committing" }),
                   afterJson: toMetadataJson({ status: "completed" }),
                 },
-                ...derivativeInvalidation.entities,
               ],
-              details: {
-                stagedStorageKey,
-                incomingKey,
-                replacedKey: replaced.targetKey,
-              },
+              details: plan.details,
               requestHashPayload: {
                 uploadSessionId,
                 ownerUserId: targetFolder.ownerUserId,
@@ -6151,22 +5829,10 @@ export const createFilesService = () => {
           }
 
           if (conflictStrategy === "safeRename") {
-            const siblings = await Promise.all([
-              activeRepo.listChildFolders(
-                targetFolder.ownerUserId,
-                targetFolder.id,
-                { includeDeleted: false },
-              ),
-              activeRepo.listChildFiles(
-                targetFolder.ownerUserId,
-                targetFolder.id,
-                { includeDeleted: false, includeMissing: true },
-              ),
-            ]);
-            finalName = buildSafeRenamedFileName(normalizedName, [
-              ...siblings[0].map((f) => f.name),
-              ...siblings[1].map((f) => f.name),
-            ]);
+            finalName = buildSafeRenamedFileName(
+              normalizedName,
+              await namesIn(targetFolder.ownerUserId, targetFolder.id),
+            );
           } else {
             throw new FilesError(
               "FILE_NAME_CONFLICT",

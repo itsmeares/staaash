@@ -9,9 +9,11 @@ import type { FileHandle } from "node:fs/promises";
 
 // One check per malformed Range header shape, in RFC order.
 // fallow-ignore-next-line complexity
-const parseSingleByteRange = (
+export const parseSingleByteRange = (
   rangeHeader: string,
   size: number,
+  /** How much a range without an end gets. The browser asks for more later. */
+  openEndedBytes = size,
 ): { start: number; end: number } | null => {
   if (!rangeHeader.startsWith("bytes=")) return null;
   const part = rangeHeader.slice("bytes=".length).trim();
@@ -26,7 +28,10 @@ const parseSingleByteRange = (
   }
   const start = Number(s);
   if (!Number.isFinite(start) || start < 0 || start >= size) return null;
-  const end = e === "" ? size - 1 : Math.min(Number(e), size - 1);
+  const end = Math.min(
+    e === "" ? start + openEndedBytes - 1 : Number(e),
+    size - 1,
+  );
   if (!Number.isFinite(end) || end < start) return null;
   return { start, end };
 };
@@ -110,6 +115,7 @@ export const respondWithFile = (
     return new Response("Range not satisfiable.", {
       status: 416,
       headers: {
+        "cache-control": "no-store",
         "content-range": `bytes */${sizeBytes}`,
         "content-type": "text/plain; charset=utf-8",
       },

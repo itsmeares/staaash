@@ -6,6 +6,7 @@ import { StorageMutationConflictError } from "@staaash/db/storage-mutations";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { FilesError } from "@/server/files/errors";
+import { clearTrash } from "@/server/files/clear-trash";
 import { filesService } from "@/server/files/service";
 import { app } from "@/server/http/app";
 import { getStoragePath } from "@/server/storage";
@@ -260,6 +261,12 @@ it("gives a retried prepare the folders its first try made", async () => {
   expect(
     await countRows(db.selectFrom("Folder").where("parentId", "=", inbox.id)),
   ).toBe(3);
+
+  // The owner deletes it for good before the visitor's last retry.
+  const actor = { actorUserId: owner.id };
+  await filesService.trashFolder({ ...actor, folderId: sent[1]!.id });
+  await clearTrash(actor, randomUUID());
+  expect(await prepareWith("lost-reply")).toHaveLength(2);
 });
 
 it("gives a prepare retried while the first still runs one set of folders", async () => {

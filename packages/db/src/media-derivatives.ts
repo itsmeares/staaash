@@ -4,6 +4,7 @@ export { canHaveThumbnail } from "@staaash/config/media-types";
 import {
   MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
   ensureBackgroundJobScheduled,
+  truncateJobError,
 } from "./jobs";
 
 /**
@@ -85,13 +86,6 @@ export type DerivativeGenerateReason =
 
 export type MediaDerivativeRecord = Selectable<Database["MediaDerivative"]>;
 
-const MAX_STORED_ERROR_LENGTH = 2000;
-
-export const truncateDerivativeError = (err: string): string =>
-  err.length > MAX_STORED_ERROR_LENGTH
-    ? err.slice(0, MAX_STORED_ERROR_LENGTH) + "…"
-    : err;
-
 export const buildDerivativeStorageKey = (
   ownerUserId: string,
   fileId: string,
@@ -108,8 +102,8 @@ export const buildDerivativeStorageKey = (
 
 export const buildDerivativeDedupeKey = (
   fileId: string,
-  kind: DerivativeKind,
-  profile: DerivativeProfile,
+  kind: string,
+  profile: string,
 ) => `${MEDIA_DERIVATIVE_GENERATE_JOB_KIND}:${fileId}:${kind}:${profile}`;
 
 export const scheduleDerivativeGenerate = async ({
@@ -204,7 +198,7 @@ export const settleDerivativeIfOwned = async (
         ? { status: DERIVATIVE_STATUS_STALE, storageKey: null, sizeBytes: null }
         : {
             status: DERIVATIVE_STATUS_FAILED,
-            error: truncateDerivativeError(outcome.error),
+            error: truncateJobError(outcome.error),
           },
     )
     .where("id", "=", id)

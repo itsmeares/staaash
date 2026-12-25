@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import { validator } from "hono/validator";
-import { getCookie } from "hono/cookie";
 import { z } from "zod";
 
 import { getStorageMutationHealth } from "@staaash/db/storage-mutations";
@@ -60,6 +59,7 @@ import {
   sessionToken,
   type AppEnv,
   type Session,
+  jsonInput,
 } from "@/server/http/core";
 import { getListWindow, listQuerySchema } from "@/server/list-window";
 import { lockedService } from "@/server/locked/service";
@@ -81,7 +81,7 @@ import {
 import { getSearchPage } from "@/server/retrieval/search-page";
 import { getTextReadingStatus } from "@/server/file-text";
 import { getSystemSettings } from "@/server/settings";
-import { SHARE_ACCESS_COOKIE_NAME } from "@/server/sharing/access-cookie";
+import { shareLinkOf } from "@/server/sharing/access-cookie";
 import {
   isServerFault,
   isShareError,
@@ -117,10 +117,10 @@ import { toTrashClientItems } from "@/src/workspace/trash/trash-helpers";
 // public API contract.
 
 const ListBody = z.object({ query: listQuerySchema.partial().default({}) });
-const listJson = validator("json", (value) => ListBody.parse(value));
+const listJson = jsonInput(ListBody);
 // Locked's trash lists on its own; the main trash never shows it.
-const trashJson = validator("json", (value) =>
-  ListBody.extend({ locked: z.boolean().optional() }).parse(value),
+const trashJson = jsonInput(
+  ListBody.extend({ locked: z.boolean().optional() }),
 );
 
 /** The signed-in person as the top bar and menus show them. */
@@ -196,9 +196,6 @@ const filesProps = async (
   });
 };
 
-const shareCookie = (c: Context) =>
-  getCookie(c, SHARE_ACCESS_COOKIE_NAME) ?? null;
-
 /** A share page that cannot show its item says why, without the details. */
 const shareFailure = (error: unknown) => {
   if (isServerFault(error)) throw error;
@@ -261,9 +258,7 @@ const userViews = user
   )
   .post(
     "/recovered-notice/seen",
-    validator("json", (value) =>
-      z.object({ ids: z.array(z.string().max(100)).max(50) }).parse(value),
-    ),
+    jsonInput(z.object({ ids: z.array(z.string().max(100)).max(50) })),
     async (c) => {
       await markRecoveredNoticeSeen(
         c.var.session.user.id,
@@ -472,9 +467,7 @@ const userViews = user
   )
   .post(
     "/recent/activity/resolve",
-    validator("json", (value) =>
-      ListBody.extend({ ids: z.array(z.string()) }).parse(value),
-    ),
+    jsonInput(ListBody.extend({ ids: z.array(z.string()) })),
     async (c) => {
       const { query, ids } = c.req.valid("json");
       return c.json(
@@ -489,9 +482,7 @@ const userViews = user
   )
   .post(
     "/clean-up/keep-all",
-    validator("json", (value) =>
-      z.object({ ids: z.array(z.string()), keep: z.boolean() }).parse(value),
-    ),
+    jsonInput(z.object({ ids: z.array(z.string()), keep: z.boolean() })),
     async (c) => {
       const { ids, keep } = c.req.valid("json");
       await keepAllCopies(c.var.session.user.id, ids, keep);
@@ -603,6 +594,7 @@ const userViews = user
   .get("/settings", async (c) => {
     const { session } = c.var;
     const prefs = session.user.preferences;
+    const hasPassword = session.user.hasPassword && passwordLogin();
     const [storage, sessions] = await Promise.all([
       getStorageBreakdown(session.user.id),
       authService.listOwnSessions(session.user.id),
@@ -632,25 +624,21 @@ const userViews = user
           email: session.user.email,
           avatarUrl: session.user.avatarUrl,
           role: roleLabel(session.user.role),
-          canChangePassword: session.user.hasPassword && passwordLogin(),
-          twoStep:
-            session.user.hasPassword && passwordLogin()
-              ? {
-                  on: session.user.twoStepOn,
-                  recoveryCodesLeft: session.user.recoveryCodesLeft,
-                  required: (await getSystemSettings()).requireTwoStep,
-                }
-              : null,
-          passkeys:
-            session.user.hasPassword && passwordLogin()
-              ? await listPasskeys(session.user.id)
-              : null,
+          canChangePassword: hasPassword,
+          twoStep: hasPassword
+            ? {
+                on: session.user.twoStepOn,
+                recoveryCodesLeft: session.user.recoveryCodesLeft,
+                required: (await getSystemSettings()).requireTwoStep,
+              }
+            : null,
+          passkeys: hasPassword ? await listPasskeys(session.user.id) : null,
           sso: env.oidc
             ? {
                 name: env.oidc.providerName,
                 linked: session.user.oidcLinked,
                 // Disconnecting must leave a way back in.
-                canDisconnect: session.user.hasPassword && passwordLogin(),
+                canDisconnect: hasPassword,
               }
             : null,
         },
@@ -930,13 +918,11 @@ const shareViews = router()
       z.object({ folderId: z.string().optional() }).parse(value),
     ),
     async (c) => {
-      const token = c.req.param("token");
       const { folderId } = c.req.valid("query");
       try {
         const resolution = await sharingService.resolvePublicShare({
-          token,
+          ...shareLinkOf(c),
           requestedFolderId: folderId,
-          shareAccessCookieValue: shareCookie(c),
         });
         return c.json(await sharePage(resolution));
       } catch (error) {
@@ -946,8 +932,8 @@ const shareViews = router()
   )
   // A file's own address shows its folder, with the file open over it.
   .get("/s/:token/view/files/:fileId", async (c) => {
-    const { token, fileId } = c.req.param();
-    const link = { token, shareAccessCookieValue: shareCookie(c) };
+    const { fileId } = c.req.param();
+    const link = shareLinkOf(c);
     try {
       const root = await sharingService.resolvePublicShareContext(link);
       if (root.kind !== "folder") {
@@ -955,8 +941,7 @@ const shareViews = router()
       }
       // A locked link says so before it says anything about the file.
       const file = root.access.isUnlocked
-        ? (await sharingService.getSharedNestedFileContent({ ...link, fileId }))
-            .file
+        ? (await sharingService.getSharedFileContent({ ...link, fileId })).file
         : null;
       const resolution = await sharingService.resolvePublicShare({
         ...link,

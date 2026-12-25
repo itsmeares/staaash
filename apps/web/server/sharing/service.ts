@@ -25,6 +25,7 @@ import { authCrypto } from "@/server/auth/crypto";
 import { claimTry, clearTries } from "@/server/auth/wrong-tries";
 import { shouldGenerateMediaPreview } from "@/server/media/preview-generation-policy";
 import { getAuthSecret, getSystemSettings } from "@/server/settings";
+import { getShareStatus } from "@/server/sharing/mutation-response";
 import type { FilesRepository } from "@/server/files/repository";
 import type { FilesActor } from "@/server/files/types";
 import type {
@@ -36,6 +37,7 @@ import {
   buildFilePathLabel,
   buildFolderMap,
   buildFolderPathLabel,
+  folderAndParents,
 } from "@/server/files/path-labels";
 import {
   assertStorageEntityReadable,
@@ -120,20 +122,10 @@ const isFolderDeletedInTree = ({
   folder: FolderSummary;
   folderMap: Map<string, FolderSummary>;
 }) => {
-  if (folder.locked) return true;
-  let current: FolderSummary | undefined = folder;
-  const seen = new Set<string>();
-
-  while (current && !seen.has(current.id)) {
-    if (current.deletedAt) {
-      return true;
-    }
-
-    seen.add(current.id);
-    current = current.parentId ? folderMap.get(current.parentId) : undefined;
-  }
-
-  return false;
+  return (
+    folder.locked ||
+    [...folderAndParents(folder, folderMap)].some(({ deletedAt }) => deletedAt)
+  );
 };
 
 const isFileDeletedInTree = ({
@@ -143,23 +135,13 @@ const isFileDeletedInTree = ({
   file: StoredFile;
   folderMap: Map<string, FolderSummary>;
 }) => {
-  if (file.deletedAt || file.locked) {
-    return true;
-  }
-
-  let ancestor = file.folderId ? folderMap.get(file.folderId) : undefined;
-  const seen = new Set<string>();
-
-  while (ancestor && !seen.has(ancestor.id)) {
-    if (ancestor.deletedAt) {
-      return true;
-    }
-
-    seen.add(ancestor.id);
-    ancestor = ancestor.parentId ? folderMap.get(ancestor.parentId) : undefined;
-  }
-
-  return false;
+  return (
+    file.deletedAt !== null ||
+    file.locked ||
+    [...folderAndParents(folderMap.get(file.folderId ?? ""), folderMap)].some(
+      ({ deletedAt }) => deletedAt,
+    )
+  );
 };
 
 const isFolderWithinRoot = ({
@@ -171,19 +153,9 @@ const isFolderWithinRoot = ({
   rootFolderId: string;
   folderMap: Map<string, FolderSummary>;
 }) => {
-  let current = folderMap.get(folderId);
-  const seen = new Set<string>();
-
-  while (current && !seen.has(current.id)) {
-    if (current.id === rootFolderId) {
-      return true;
-    }
-
-    seen.add(current.id);
-    current = current.parentId ? folderMap.get(current.parentId) : undefined;
-  }
-
-  return false;
+  return [...folderAndParents(folderMap.get(folderId), folderMap)].some(
+    ({ id }) => id === rootFolderId,
+  );
 };
 
 const toFileSummary = (file: StoredFile): FileSummary => ({
@@ -244,30 +216,6 @@ const newUploadColumns = (
     senderName: upload.senderName ?? defaultSenderName(access),
     uploadLimitBytes: upload.uploadLimitBytes ?? null,
   };
-};
-
-const getShareStatus = ({
-  share,
-  targetUnavailable,
-  now,
-}: {
-  share: StoredShareLink;
-  targetUnavailable: boolean;
-  now: Date;
-}): ShareLinkStatus => {
-  if (share.revokedAt) {
-    return "revoked";
-  }
-
-  if (share.expiresAt.getTime() <= now.getTime()) {
-    return "expired";
-  }
-
-  if (targetUnavailable) {
-    return "target-unavailable";
-  }
-
-  return "active";
 };
 
 type MediaPreviewSettings = {
@@ -611,36 +559,38 @@ export const createSharingService = ({
     },
     secret: string,
     base: string,
-  ): ShareLinkSummary => ({
-    id: share.id,
-    createdByUserId: share.createdByUserId,
-    targetType: share.targetType,
-    fileId: share.fileId,
-    folderId: share.folderId,
-    shareUrl: buildShareUrl(secret, share.tokenLookupKey, base),
-    hasPassword: Boolean(share.passwordHash),
-    downloadDisabled: share.downloadDisabled,
-    access: share.access,
-    label: share.label,
-    uploadTitle: share.uploadTitle,
-    uploadNote: share.uploadNote,
-    senderName: share.senderName,
-    uploadLimitBytes:
-      share.uploadLimitBytes === null ? null : Number(share.uploadLimitBytes),
-    receivedFiles: share.receivedFiles,
-    receivedBytes: Number(share.receivedBytes),
-    lastReceivedAt: share.lastReceivedAt,
-    expiresAt: share.expiresAt,
-    revokedAt: share.revokedAt,
-    createdAt: share.createdAt,
-    updatedAt: share.updatedAt,
-    status: getShareStatus({
-      share,
-      targetUnavailable,
-      now: now(),
-    }),
-    target,
-  });
+  ): ShareLinkSummary => {
+    const status = getShareStatus(share, now());
+    return {
+      id: share.id,
+      createdByUserId: share.createdByUserId,
+      targetType: share.targetType,
+      fileId: share.fileId,
+      folderId: share.folderId,
+      shareUrl: buildShareUrl(secret, share.tokenLookupKey, base),
+      hasPassword: Boolean(share.passwordHash),
+      downloadDisabled: share.downloadDisabled,
+      access: share.access,
+      label: share.label,
+      uploadTitle: share.uploadTitle,
+      uploadNote: share.uploadNote,
+      senderName: share.senderName,
+      uploadLimitBytes:
+        share.uploadLimitBytes === null ? null : Number(share.uploadLimitBytes),
+      receivedFiles: share.receivedFiles,
+      receivedBytes: Number(share.receivedBytes),
+      lastReceivedAt: share.lastReceivedAt,
+      expiresAt: share.expiresAt,
+      revokedAt: share.revokedAt,
+      createdAt: share.createdAt,
+      updatedAt: share.updatedAt,
+      status:
+        status === "active" && targetUnavailable
+          ? "target-unavailable"
+          : status,
+      target,
+    };
+  };
 
   const getManagedShare = async ({
     actor,
@@ -673,13 +623,9 @@ export const createSharingService = ({
       throw new ShareError("SHARE_NOT_FOUND");
     }
 
-    if (share.revokedAt) {
-      throw new ShareError("SHARE_INVALID");
-    }
-
-    if (share.expiresAt.getTime() <= now().getTime()) {
-      throw new ShareError("SHARE_EXPIRED");
-    }
+    const status = getShareStatus(share, now());
+    if (status === "revoked") throw new ShareError("SHARE_INVALID");
+    if (status === "expired") throw new ShareError("SHARE_EXPIRED");
 
     return share;
   };
@@ -885,18 +831,9 @@ export const createSharingService = ({
   ) => {
     const breadcrumbs: Array<{ id: string; name: string; href: string }> = [];
     const trail: FolderSummary[] = [];
-    let pointer: FolderSummary | undefined = currentFolder;
-    const seen = new Set<string>();
-
-    while (pointer && !seen.has(pointer.id)) {
-      trail.unshift(pointer);
-      seen.add(pointer.id);
-
-      if (pointer.id === rootFolder.id) {
-        break;
-      }
-
-      pointer = pointer.parentId ? folderMap.get(pointer.parentId) : undefined;
+    for (const folder of folderAndParents(currentFolder, folderMap)) {
+      trail.unshift(folder);
+      if (folder.id === rootFolder.id) break;
     }
 
     for (const folder of trail) {
@@ -1522,19 +1459,8 @@ export const createSharingService = ({
 
     async getSharedFileDownload(input: {
       token: string;
-      shareAccessCookieValue?: string | null;
-    }): Promise<ShareDownloadResult> {
-      const { file } = await resolvePublicFile({ ...input, download: true });
-      return {
-        file,
-        contentType: file.mimeType || "application/octet-stream",
-        contentLength: file.sizeBytes,
-      };
-    },
-
-    async getSharedNestedFileDownload(input: {
-      token: string;
-      fileId: string;
+      /** A file in a shared folder. Left out, the shared file itself. */
+      fileId?: string;
       shareAccessCookieValue?: string | null;
     }): Promise<ShareDownloadResult> {
       const { file } = await resolvePublicFile({ ...input, download: true });
@@ -1572,20 +1498,7 @@ export const createSharingService = ({
       });
     },
 
-    async getSharedFileContent(input: {
-      token: string;
-      shareAccessCookieValue?: string | null;
-    }) {
-      return resolvePublicFile(input);
-    },
-
-    async getSharedNestedFileContent(input: {
-      token: string;
-      fileId: string;
-      shareAccessCookieValue?: string | null;
-    }) {
-      return resolvePublicFile(input);
-    },
+    getSharedFileContent: resolvePublicFile,
   };
 };
 

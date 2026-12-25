@@ -120,16 +120,11 @@ export const createShareThumbnailResponse = async ({
   fileId?: string;
   shareAccessCookieValue?: string | null;
 }) => {
-  const { file, downloadDisabled } = fileId
-    ? await sharingService.getSharedNestedFileContent({
-        token,
-        fileId,
-        shareAccessCookieValue,
-      })
-    : await sharingService.getSharedFileContent({
-        token,
-        shareAccessCookieValue,
-      });
+  const { file, downloadDisabled } = await sharingService.getSharedFileContent({
+    token,
+    fileId,
+    shareAccessCookieValue,
+  });
   await assertStorageEntityReadable("file", file.id);
   const derivative = await findReadyDerivative(
     file.id,
@@ -162,16 +157,12 @@ export const createPublicShareContentRouteResponse = async ({
   shareAccessCookieValue: string | null;
 }): Promise<Response> => {
   try {
-    const { file, downloadDisabled } = fileId
-      ? await sharingService.getSharedNestedFileContent({
-          token,
-          fileId,
-          shareAccessCookieValue,
-        })
-      : await sharingService.getSharedFileContent({
-          token,
-          shareAccessCookieValue,
-        });
+    const { file, downloadDisabled } =
+      await sharingService.getSharedFileContent({
+        token,
+        fileId,
+        shareAccessCookieValue,
+      });
     return await createPublicShareContentResponse({
       request,
       file,

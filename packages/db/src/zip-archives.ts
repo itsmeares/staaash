@@ -1,4 +1,5 @@
-import { getDb, sql, toJson } from "./client";
+import { getDb, type Selectable, sql, toJson } from "./client";
+import type { DB } from "./generated/database";
 import { scheduleZipArchiveGenerate } from "./jobs";
 
 export const ZIP_ARCHIVE_STATUS_QUEUED = "queued" as const;
@@ -6,22 +7,7 @@ export const ZIP_ARCHIVE_STATUS_PROCESSING = "processing" as const;
 export const ZIP_ARCHIVE_STATUS_READY = "ready" as const;
 export const ZIP_ARCHIVE_STATUS_FAILED = "failed" as const;
 
-export type ZipArchiveRecord = {
-  id: string;
-  userId: string;
-  contentKey: string;
-  idsJson: unknown;
-  status: string;
-  storageKey: string | null;
-  fileName: string | null;
-  sizeBytes: bigint | null;
-  fileCount: number | null;
-  error: string | null;
-  expiresAt: Date;
-  createdAt: Date;
-  updatedAt: Date;
-  storageRevision: number;
-};
+export type ZipArchiveRecord = Selectable<DB["ZipArchive"]>;
 
 export const findOrCreateZipArchive = async ({
   userId,
@@ -40,6 +26,14 @@ export const findOrCreateZipArchive = async ({
   return getDb()
     .transaction()
     .execute(async (db) => {
+      const schedule = (archiveId: string) =>
+        scheduleZipArchiveGenerate({
+          archiveId,
+          sourceSizeBytes,
+          fileCount: idsJson.fileIds.length,
+          folderCount: idsJson.folderIds.length,
+          transaction: db,
+        });
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${contentKey}, 0))`.execute(
         db,
       );
@@ -56,13 +50,7 @@ export const findOrCreateZipArchive = async ({
             (retentionDays === 0 || existing.expiresAt > new Date()))
         ) {
           if (existing.status === ZIP_ARCHIVE_STATUS_QUEUED) {
-            await scheduleZipArchiveGenerate({
-              archiveId: existing.id,
-              sourceSizeBytes,
-              fileCount: idsJson.fileIds.length,
-              folderCount: idsJson.folderIds.length,
-              transaction: db,
-            });
+            await schedule(existing.id);
           }
           return { archive: existing, created: false };
         }
@@ -85,13 +73,7 @@ export const findOrCreateZipArchive = async ({
         })
         .returningAll()
         .executeTakeFirstOrThrow();
-      await scheduleZipArchiveGenerate({
-        archiveId: archive.id,
-        sourceSizeBytes,
-        fileCount: idsJson.fileIds.length,
-        folderCount: idsJson.folderIds.length,
-        transaction: db,
-      });
+      await schedule(archive.id);
       return { archive, created: true };
     });
 };

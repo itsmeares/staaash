@@ -22,6 +22,7 @@ import {
   DIRECT_UPLOAD_REQUEST_TOO_LARGE_MESSAGE,
   DIRECT_UPLOAD_MAX_REQUEST_BYTES,
 } from "@/lib/upload-limits";
+import { FOLDER_SWATCHES } from "@/lib/folder-color";
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { authService } from "@/server/auth/service";
 import { createRangeResponseFromPath } from "@/server/downloads/range-response";
@@ -51,7 +52,11 @@ import {
 } from "@/server/files/folder-operation";
 import { toBatchMoveOperationResponse } from "@/server/files/move-operation";
 import { filesService } from "@/server/files/service";
-import type { FilesActor, FolderMutationResult } from "@/server/files/types";
+import type {
+  FileMutationResult,
+  FilesActor,
+  FolderMutationResult,
+} from "@/server/files/types";
 import {
   getAccessiblePrivateFile,
   keepLockedOutOfCache,
@@ -94,6 +99,7 @@ import {
   recordFolderAccessBestEffort,
 } from "@/server/retrieval/recent-tracking";
 import { retrievalService } from "@/server/retrieval/service";
+import type { RecentAction } from "@/server/retrieval/types";
 import { getSystemSettings } from "@/server/settings";
 import { getStoragePath } from "@/server/storage";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
@@ -193,24 +199,12 @@ const FavoriteSchema = z
   })
   .openapi("Favorite");
 
-const fileRoute = <const Action extends string>(
-  action: Action,
-  summary: string,
-) =>
-  createRoute({
-    method: "post",
-    path: `/api/files/files/{fileId}/${action}`,
-    tags: ["Files"],
-    summary,
-    middleware: mutation,
-    request: { params: FileParams },
-    responses: { 200: json(FileMutationSchema, "Done."), ...errorResponses },
-  });
+type Extra = { query?: z.ZodObject; body?: ReturnType<typeof jsonBody> };
 
-const fileBodyRoute = <const Action extends string, Body extends z.ZodType>(
+const fileRoute = <const Action extends string, E extends Extra = {}>(
   action: Action,
   summary: string,
-  body: Body,
+  extra?: E,
 ) =>
   createRoute({
     method: "post",
@@ -218,20 +212,15 @@ const fileBodyRoute = <const Action extends string, Body extends z.ZodType>(
     tags: ["Files"],
     summary,
     middleware: mutation,
-    request: { params: FileParams, query: RevisionQuery, body: jsonBody(body) },
+    request: { params: FileParams, ...(extra as E) },
     responses: { 200: json(FileMutationSchema, "Done."), ...errorResponses },
   });
 
 // Folder changes take Prefer: respond-async; a large tree then answers 202.
-const folderResponses = {
-  200: json(FolderMutationSchema, "Done."),
-  202: json(FolderOperationSchema, "Started in the background."),
-  ...errorResponses,
-};
-
-const folderRoute = <const Action extends string>(
+const folderRoute = <const Action extends string, E extends Extra = {}>(
   action: Action,
   summary: string,
+  extra?: E,
 ) =>
   createRoute({
     method: "post",
@@ -239,43 +228,24 @@ const folderRoute = <const Action extends string>(
     tags: ["Folders"],
     summary,
     middleware: mutation,
-    request: { params: FolderParams },
-    responses: folderResponses,
-  });
-
-const folderBodyRoute = <const Action extends string, Body extends z.ZodType>(
-  action: Action,
-  summary: string,
-  body: Body,
-) =>
-  createRoute({
-    method: "post",
-    path: `/api/files/folders/{folderId}/${action}`,
-    tags: ["Folders"],
-    summary,
-    middleware: mutation,
-    request: {
-      params: FolderParams,
-      query: RevisionQuery,
-      body: jsonBody(body),
+    request: { params: FolderParams, ...(extra as E) },
+    responses: {
+      200: json(FolderMutationSchema, "Done."),
+      202: json(FolderOperationSchema, "Started in the background."),
+      ...errorResponses,
     },
-    responses: folderResponses,
   });
 
-const renameFile = fileBodyRoute("rename", "Rename a file.", NameBody);
-const moveFile = fileBodyRoute(
-  "move",
-  "Move a file to another folder.",
-  MoveBody,
-);
-const trashFile = createRoute({
-  method: "post",
-  path: "/api/files/files/{fileId}/trash",
-  tags: ["Files"],
-  summary: "Move a file to the trash.",
-  middleware: mutation,
-  request: { params: FileParams, query: RevisionQuery },
-  responses: { 200: json(FileMutationSchema, "Done."), ...errorResponses },
+const renameFile = fileRoute("rename", "Rename a file.", {
+  query: RevisionQuery,
+  body: jsonBody(NameBody),
+});
+const moveFile = fileRoute("move", "Move a file to another folder.", {
+  query: RevisionQuery,
+  body: jsonBody(MoveBody),
+});
+const trashFile = fileRoute("trash", "Move a file to the trash.", {
+  query: RevisionQuery,
 });
 const restoreFile = fileRoute("restore", "Restore a file from the trash.");
 const deleteFile = fileRoute(
@@ -393,21 +363,19 @@ const deleteAllVersions = createRoute({
   },
 });
 
-const renameFolder = folderBodyRoute("rename", "Rename a folder.", NameBody);
-const moveFolder = folderBodyRoute(
-  "move",
-  "Move a folder and everything in it.",
-  MoveBody,
-);
-const trashFolder = createRoute({
-  method: "post",
-  path: "/api/files/folders/{folderId}/trash",
-  tags: ["Folders"],
-  summary: "Move a folder and everything in it to the trash.",
-  middleware: mutation,
-  request: { params: FolderParams, query: RevisionQuery },
-  responses: folderResponses,
+const renameFolder = folderRoute("rename", "Rename a folder.", {
+  query: RevisionQuery,
+  body: jsonBody(NameBody),
 });
+const moveFolder = folderRoute("move", "Move a folder and everything in it.", {
+  query: RevisionQuery,
+  body: jsonBody(MoveBody),
+});
+const trashFolder = folderRoute(
+  "trash",
+  "Move a folder and everything in it to the trash.",
+  { query: RevisionQuery },
+);
 const restoreFolder = folderRoute(
   "restore",
   "Restore a folder from the trash.",
@@ -426,47 +394,76 @@ const folderOperationStatus = createRoute({
   },
 });
 
-type FolderAccess = Parameters<
-  typeof recordFolderAccessBestEffort
->[0]["action"];
+/** Null when it is not a change of this kind that this person started. */
+const findOwnOperation = async (
+  c: Context<AppEnv>,
+  id: string,
+  kind: "batch_move" | "clear_trash",
+) => {
+  const mutation = await findStorageMutation(id);
+  if (
+    mutation?.kind !== kind ||
+    mutation.parentId !== null ||
+    mutation.ownerUserId !== c.var.session.user.id
+  ) {
+    return null;
+  }
+  return mutation;
+};
+
+/** Runs a file change and keeps it in the activity list. */
+const fileChange = async (
+  c: Context<AppEnv>,
+  action: RecentAction,
+  run: (
+    input: FilesActor & { fileId: string; idempotencyKey: string },
+  ) => Promise<FileMutationResult>,
+) => {
+  const actor = actorOf(c.var.session);
+  const fileId = c.req.param("fileId")!;
+  const { idempotencyKey } = c.var;
+  const result = await run({ ...actor, fileId, idempotencyKey });
+  await recordFileAccessBestEffort({ ...actor, fileId, action });
+  return c.json(result, 200);
+};
 
 /**
  * Runs a folder change in the request. With Prefer: respond-async and a large
- * tree, it starts the change in the background and returns its operation.
+ * tree, it starts the change in the background and answers its operation.
  */
 const folderChange = async (
   c: Context<AppEnv>,
-  {
-    folderId,
-    access,
-    run,
-  }: {
-    folderId: string;
-    access: FolderAccess;
-    run: (
-      actor: FilesActor,
-      onPrepared?: (mutationId: string) => void,
-    ) => Promise<FolderMutationResult>;
-  },
+  action: RecentAction,
+  run: (
+    input: FilesActor & {
+      folderId: string;
+      idempotencyKey: string;
+      onStorageMutationPrepared?: (mutationId: string) => void;
+    },
+  ) => Promise<FolderMutationResult>,
 ) => {
   const actor = actorOf(c.var.session);
-  const outcome = await runFolderChange({
+  const folderId = c.req.param("folderId")!;
+  const { idempotencyKey } = c.var;
+  const { operation, result } = await runFolderChange({
     actor,
     folderId,
-    idempotencyKey: c.var.idempotencyKey,
+    idempotencyKey,
     background: /\brespond-async\b/i.test(c.req.header("prefer") ?? ""),
-    change: async (onPrepared) => {
-      const result = await run(actor, onPrepared);
-      await recordFolderAccessBestEffort({
+    change: async (onStorageMutationPrepared) => {
+      const changed = await run({
         ...actor,
         folderId,
-        action: access,
+        idempotencyKey,
+        onStorageMutationPrepared,
       });
-      return result;
+      await recordFolderAccessBestEffort({ ...actor, folderId, action });
+      return changed;
     },
   });
-  if (outcome.operation) c.header("Preference-Applied", "respond-async");
-  return outcome;
+  if (!operation) return c.json(result, 200);
+  c.header("Preference-Applied", "respond-async");
+  return c.json(operation, 202);
 };
 
 const favoriteFile = createRoute({
@@ -543,18 +540,6 @@ const ensureFolders = createRoute({
   },
 });
 
-const SWATCHES = [
-  "stone",
-  "red",
-  "orange",
-  "amber",
-  "green",
-  "teal",
-  "blue",
-  "violet",
-  "pink",
-] as const;
-
 const folderAppearance = createRoute({
   method: "post",
   path: "/api/files/folders/{folderId}/appearance",
@@ -567,7 +552,7 @@ const folderAppearance = createRoute({
       z.object({
         color: z
           .union([
-            z.enum(SWATCHES),
+            z.enum(FOLDER_SWATCHES.map(({ name }) => name)),
             z.string().regex(/^#[0-9a-f]{6}$/i),
             z.null(),
           ])
@@ -1091,55 +1076,34 @@ const setFavorite = <Kind extends "file" | "folder">(
 };
 
 export const filesRoutes = router()
-  .openapi(renameFile, async (c) => {
-    const actor = actorOf(c.var.session);
-    const { fileId } = c.req.valid("param");
-    const result = await filesService.renameFile({
-      ...actor,
-      ifRevision: c.req.valid("query").ifRevision,
-      fileId,
-      name: c.req.valid("json").name,
-      idempotencyKey: c.var.idempotencyKey,
-    });
-    await recordFileAccessBestEffort({ ...actor, fileId, action: "renamed" });
-    return c.json(result, 200);
-  })
-  .openapi(moveFile, async (c) => {
-    const actor = actorOf(c.var.session);
-    const { fileId } = c.req.valid("param");
-    const result = await filesService.moveFile({
-      ...actor,
-      ifRevision: c.req.valid("query").ifRevision,
-      fileId,
-      destinationFolderId: c.req.valid("json").destinationFolderId,
-      idempotencyKey: c.var.idempotencyKey,
-    });
-    await recordFileAccessBestEffort({ ...actor, fileId, action: "moved" });
-    return c.json(result, 200);
-  })
-  .openapi(trashFile, async (c) => {
-    const actor = actorOf(c.var.session);
-    const { fileId } = c.req.valid("param");
-    const result = await filesService.trashFile({
-      ...actor,
-      ifRevision: c.req.valid("query").ifRevision,
-      fileId,
-      idempotencyKey: c.var.idempotencyKey,
-    });
-    await recordFileAccessBestEffort({ ...actor, fileId, action: "trashed" });
-    return c.json(result, 200);
-  })
-  .openapi(restoreFile, async (c) => {
-    const actor = actorOf(c.var.session);
-    const { fileId } = c.req.valid("param");
-    const result = await filesService.restoreFile({
-      ...actor,
-      fileId,
-      idempotencyKey: c.var.idempotencyKey,
-    });
-    await recordFileAccessBestEffort({ ...actor, fileId, action: "restored" });
-    return c.json(result, 200);
-  })
+  .openapi(renameFile, (c) =>
+    fileChange(c, "renamed", (input) =>
+      filesService.renameFile({
+        ...input,
+        ...c.req.valid("query"),
+        ...c.req.valid("json"),
+      }),
+    ),
+  )
+  .openapi(moveFile, (c) =>
+    fileChange(c, "moved", (input) =>
+      filesService.moveFile({
+        ...input,
+        ...c.req.valid("query"),
+        ...c.req.valid("json"),
+      }),
+    ),
+  )
+  .openapi(trashFile, (c) =>
+    fileChange(c, "trashed", (input) =>
+      filesService.trashFile({ ...input, ...c.req.valid("query") }),
+    ),
+  )
+  .openapi(restoreFile, (c) =>
+    fileChange(c, "restored", (input) =>
+      filesService.restoreFile({ ...input }),
+    ),
+  )
   .openapi(deleteFile, async (c) =>
     c.json(
       await filesService.deleteFile({
@@ -1159,19 +1123,15 @@ export const filesRoutes = router()
       200,
     ),
   )
-  .openapi(restoreVersion, async (c) => {
-    const actor = actorOf(c.var.session);
-    const { fileId, versionId } = c.req.valid("param");
-    const result = await filesService.restoreFileVersion({
-      ...actor,
-      fileId,
-      versionId,
-      ifRevision: c.req.valid("query").ifRevision,
-      idempotencyKey: c.var.idempotencyKey,
-    });
-    await recordFileAccessBestEffort({ ...actor, fileId, action: "uploaded" });
-    return c.json(result, 200);
-  })
+  .openapi(restoreVersion, (c) =>
+    fileChange(c, "uploaded", (input) =>
+      filesService.restoreFileVersion({
+        ...input,
+        ...c.req.valid("param"),
+        ...c.req.valid("query"),
+      }),
+    ),
+  )
   .openapi(deleteVersion, async (c) => {
     const { fileId, versionId } = c.req.valid("param");
     return c.json(
@@ -1219,76 +1179,34 @@ export const filesRoutes = router()
     if (!response) throw new FilesError("FILE_VERSION_DAMAGED");
     return keepLockedOutOfCache(file, response);
   })
-  .openapi(renameFolder, async (c) => {
-    const { folderId } = c.req.valid("param");
-    const { ifRevision } = c.req.valid("query");
-    const { name } = c.req.valid("json");
-    const { operation, result } = await folderChange(c, {
-      folderId,
-      access: "renamed",
-      run: (actor, onStorageMutationPrepared) =>
-        filesService.renameFolder({
-          ...actor,
-          ifRevision,
-          folderId,
-          name,
-          idempotencyKey: c.var.idempotencyKey,
-          onStorageMutationPrepared,
-        }),
-    });
-    return operation ? c.json(operation, 202) : c.json(result, 200);
-  })
-  .openapi(moveFolder, async (c) => {
-    const { folderId } = c.req.valid("param");
-    const { ifRevision } = c.req.valid("query");
-    const { destinationFolderId } = c.req.valid("json");
-    const { operation, result } = await folderChange(c, {
-      folderId,
-      access: "moved",
-      run: (actor, onStorageMutationPrepared) =>
-        filesService.moveFolder({
-          ...actor,
-          ifRevision,
-          folderId,
-          destinationFolderId,
-          idempotencyKey: c.var.idempotencyKey,
-          onStorageMutationPrepared,
-        }),
-    });
-    return operation ? c.json(operation, 202) : c.json(result, 200);
-  })
-  .openapi(trashFolder, async (c) => {
-    const { folderId } = c.req.valid("param");
-    const { ifRevision } = c.req.valid("query");
-    const { operation, result } = await folderChange(c, {
-      folderId,
-      access: "trashed",
-      run: (actor, onStorageMutationPrepared) =>
-        filesService.trashFolder({
-          ...actor,
-          ifRevision,
-          folderId,
-          idempotencyKey: c.var.idempotencyKey,
-          onStorageMutationPrepared,
-        }),
-    });
-    return operation ? c.json(operation, 202) : c.json(result, 200);
-  })
-  .openapi(restoreFolder, async (c) => {
-    const { folderId } = c.req.valid("param");
-    const { operation, result } = await folderChange(c, {
-      folderId,
-      access: "restored",
-      run: (actor, onStorageMutationPrepared) =>
-        filesService.restoreFolder({
-          ...actor,
-          folderId,
-          idempotencyKey: c.var.idempotencyKey,
-          onStorageMutationPrepared,
-        }),
-    });
-    return operation ? c.json(operation, 202) : c.json(result, 200);
-  })
+  .openapi(renameFolder, (c) =>
+    folderChange(c, "renamed", (input) =>
+      filesService.renameFolder({
+        ...input,
+        ...c.req.valid("query"),
+        ...c.req.valid("json"),
+      }),
+    ),
+  )
+  .openapi(moveFolder, (c) =>
+    folderChange(c, "moved", (input) =>
+      filesService.moveFolder({
+        ...input,
+        ...c.req.valid("query"),
+        ...c.req.valid("json"),
+      }),
+    ),
+  )
+  .openapi(trashFolder, (c) =>
+    folderChange(c, "trashed", (input) =>
+      filesService.trashFolder({ ...input, ...c.req.valid("query") }),
+    ),
+  )
+  .openapi(restoreFolder, (c) =>
+    folderChange(c, "restored", (input) =>
+      filesService.restoreFolder({ ...input }),
+    ),
+  )
   .openapi(folderOperationStatus, async (c) => {
     const { operationId } = c.req.valid("param");
     const operation = await readFolderOperation(
@@ -1426,16 +1344,12 @@ export const filesRoutes = router()
   })
   .openapi(batchMoveStatus, async (c) => {
     const { session } = c.var;
-    const mutation = await findStorageMutation(c.req.valid("param").mutationId);
-    if (
-      !mutation ||
-      mutation.kind !== "batch_move" ||
-      mutation.parentId !== null ||
-      !canAccessPrivateNamespace({
-        ...actorOf(session),
-        namespaceOwnerUserId: mutation.ownerUserId,
-      })
-    ) {
+    const mutation = await findOwnOperation(
+      c,
+      c.req.valid("param").mutationId,
+      "batch_move",
+    );
+    if (!mutation) {
       throw httpError(404, "MOVE_NOT_FOUND", "Move operation not found.");
     }
     const [operation] = await hideLockedMoves(session, [
@@ -1462,16 +1376,12 @@ export const filesRoutes = router()
     return c.json(result, 200);
   })
   .openapi(emptyTrashStatus, async (c) => {
-    const mutation = await findStorageMutation(c.req.valid("param").mutationId);
-    if (
-      !mutation ||
-      mutation.kind !== "clear_trash" ||
-      mutation.parentId !== null ||
-      !canAccessPrivateNamespace({
-        ...actorOf(c.var.session),
-        namespaceOwnerUserId: mutation.ownerUserId,
-      })
-    ) {
+    const mutation = await findOwnOperation(
+      c,
+      c.req.valid("param").mutationId,
+      "clear_trash",
+    );
+    if (!mutation) {
       throw httpError(404, "OPERATION_NOT_FOUND", "Operation not found.");
     }
     c.header("cache-control", "no-store");

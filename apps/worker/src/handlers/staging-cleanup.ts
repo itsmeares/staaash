@@ -11,7 +11,10 @@ import {
   sql,
 } from "@staaash/db/client";
 import { pruneStorageChanges } from "@staaash/db/storage-changes";
-import { pruneFinishedStorageMutations } from "@staaash/db/storage-mutations";
+import {
+  BLOCKING_STATUSES,
+  pruneFinishedStorageMutations,
+} from "@staaash/db/storage-mutations";
 import {
   ACTIVE_UPLOAD_SESSION_STATUSES,
   TERMINAL_UPLOAD_SESSION_STATUSES,
@@ -23,6 +26,10 @@ import {
   UPLOAD_TERMINAL_RETENTION_MS,
 } from "@staaash/db/upload-sessions";
 
+import {
+  activeGeneratedTempKeys,
+  findActiveGeneratedJobKeys,
+} from "../generated-temps.js";
 import { cleanupExpiredStagingFiles } from "../storage-maintenance.js";
 import type { WorkerStoragePaths } from "../storage-maintenance.js";
 import type { JobContext } from "../job-context.js";
@@ -82,23 +89,12 @@ const pathIsInside = (root: string, candidate: string) => {
   );
 };
 
-const pathIsAbsent = async (targetPath: string) => {
+const exists = async (targetPath: string) => {
   try {
     await access(targetPath);
-    return false;
+    return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT";
-  }
-};
-
-const getPathPresence = async (targetPath: string) => {
-  try {
-    await access(targetPath);
-    return "present" as const;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return "absent" as const;
-    }
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
 };
@@ -139,57 +135,6 @@ const listGeneratedTemps = async (storagePaths: WorkerStoragePaths) => {
   return temps;
 };
 
-const listActiveGeneratedPaths = async ({
-  client,
-  storagePaths,
-  derivativeIds,
-}: {
-  client: Db;
-  storagePaths: WorkerStoragePaths;
-  derivativeIds: string[];
-}) => {
-  const [activeJobs, derivatives] = await Promise.all([
-    client
-      .selectFrom("BackgroundJob")
-      .select(["kind", "dedupeKey"])
-      .where("kind", "in", [
-        "media.derivative.generate",
-        "zip.archive.generate",
-      ])
-      .where("status", "in", ["queued", "running"])
-      .execute(),
-    client
-      .selectFrom("MediaDerivative")
-      .select(["id", "fileId", "kind", "profile"])
-      .where("id", "in", derivativeIds)
-      .execute(),
-  ]);
-  const activeKeys = new Set(activeJobs.flatMap((job) => job.dedupeKey ?? []));
-  const activeGeneratedPaths = new Set(
-    derivatives
-      .filter((item) =>
-        activeKeys.has(
-          `media.derivative.generate:${item.fileId}:${item.kind}:${item.profile}`,
-        ),
-      )
-      .flatMap((item) => [
-        path.resolve(storagePaths.tmpRoot, "derivatives", `${item.id}.jpg.tmp`),
-        path.resolve(storagePaths.tmpRoot, "derivatives", `${item.id}.mp4.tmp`),
-      ]),
-  );
-  for (const key of activeKeys) {
-    if (!key.startsWith("zip.archive.generate:")) continue;
-    activeGeneratedPaths.add(
-      path.resolve(
-        storagePaths.tmpRoot,
-        "archives",
-        `${key.slice("zip.archive.generate:".length)}.zip.tmp`,
-      ),
-    );
-  }
-  return activeGeneratedPaths;
-};
-
 /**
  * A generated temp is job output that no journal owns yet. A publish journal
  * owns its temp from the moment it is prepared, and every path an unfinished
@@ -213,13 +158,25 @@ const removeAbandonedGeneratedTemps = async ({
 }) => {
   const temps = await listGeneratedTemps(storagePaths);
   if (temps.length === 0) return [];
-  const activeGeneratedPaths = await listActiveGeneratedPaths({
-    client,
-    storagePaths,
-    derivativeIds: temps
-      .filter((temp) => temp.namespace === "derivatives")
-      .map((temp) => temp.entityId),
-  });
+  const [jobKeys, derivatives] = await Promise.all([
+    findActiveGeneratedJobKeys(client),
+    client
+      .selectFrom("MediaDerivative")
+      .select(["id", "fileId", "kind", "profile"])
+      .where(
+        "id",
+        "in",
+        temps
+          .filter((temp) => temp.namespace === "derivatives")
+          .map((temp) => temp.entityId),
+      )
+      .execute(),
+  ]);
+  const activeGeneratedPaths = new Set(
+    activeGeneratedTempKeys(jobKeys, derivatives).map((key) =>
+      path.resolve(storagePaths.filesRoot, key),
+    ),
+  );
   const warnings: string[] = [];
   for (const { absolutePath } of temps) {
     if (
@@ -345,8 +302,7 @@ const recoverStaleCommittingSessions = async ({
       if (!pathIsInside(tmpRoot, session.tmpPath)) {
         throw new Error("Session staging path is outside the temporary root.");
       }
-      const presence = await getPathPresence(session.tmpPath);
-      if (presence === "absent") {
+      if (!(await exists(session.tmpPath))) {
         throw new Error(
           "Commit outcome ambiguous: original staging path is missing.",
         );
@@ -427,7 +383,7 @@ const releaseTerminalStaging = async ({
         throw new Error("Session staging path is outside the temporary root.");
       }
       await removeStagingPath(session.tmpPath);
-      if (!(await pathIsAbsent(session.tmpPath))) {
+      if (await exists(session.tmpPath)) {
         throw new Error("Staging path still exists after deletion.");
       }
       await client
@@ -626,15 +582,7 @@ export const cleanupUploadSessionLifecycle = async ({
       "StorageMutationStep.mutationId",
     )
     .select(["sourceKey", "targetKey"])
-    .where("StorageMutation.status", "in", [
-      "preparing",
-      "prepared",
-      "running",
-      "retrying",
-      "metadata_committed",
-      "finalizing",
-      "recovery_required",
-    ])
+    .where("StorageMutation.status", "in", ["preparing", ...BLOCKING_STATUSES])
     .execute();
   const protectedPaths = new Set([
     ...protectedSessions.map((session) => path.resolve(session.tmpPath)),

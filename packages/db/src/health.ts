@@ -9,7 +9,6 @@ export type QueueBacklogSummary = {
   failed: number;
   dead: number;
   cancelled: number;
-  oldestQueuedAgeSeconds: number | null;
   staleRunning: number;
   status: HealthCheckStatus;
   probeStatus: "healthy" | "error";
@@ -101,22 +100,21 @@ export const areMigrationsApplied = async (
   });
 };
 
+const NO_JOBS = { queued: 0, running: 0, failed: 0, dead: 0, cancelled: 0 };
+
+const unavailable = (message: string): QueueBacklogSummary => ({
+  ...NO_JOBS,
+  staleRunning: 0,
+  status: "error",
+  probeStatus: "error",
+  message,
+});
+
 export const getQueueBacklogSummary = async (
   databaseUrl = process.env.DATABASE_URL,
 ): Promise<QueueBacklogSummary> => {
   if (!databaseUrl) {
-    return {
-      queued: 0,
-      running: 0,
-      failed: 0,
-      dead: 0,
-      cancelled: 0,
-      oldestQueuedAgeSeconds: null,
-      staleRunning: 0,
-      status: "error",
-      probeStatus: "error",
-      message: "DATABASE_URL is not configured.",
-    };
+    return unavailable("DATABASE_URL is not configured.");
   }
 
   try {
@@ -130,13 +128,7 @@ export const getQueueBacklogSummary = async (
         [ZIP_ARCHIVE_GENERATE_JOB_KIND],
       );
 
-      const counts = {
-        queued: 0,
-        running: 0,
-        failed: 0,
-        dead: 0,
-        cancelled: 0,
-      };
+      const counts = { ...NO_JOBS };
 
       for (const row of result.rows) {
         if (row.status in counts) {
@@ -144,24 +136,19 @@ export const getQueueBacklogSummary = async (
         }
       }
 
-      const [oldestQueuedResult, staleRunningResult] = await Promise.all([
-        client.query<{ age_seconds: string | null }>(
-          'SELECT EXTRACT(EPOCH FROM (NOW() - MIN("runAt")))::text AS age_seconds FROM "BackgroundJob" WHERE status = $1',
-          ["queued"],
-        ),
-        client.query<{ count: string }>(
-          `SELECT COUNT(*)::text AS count
+      const staleRunningResult = await client.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count
            FROM "BackgroundJob"
            WHERE status = 'running'
              AND (
                ("leaseExpiresAt" IS NOT NULL AND "leaseExpiresAt" <= NOW())
                OR ("leaseExpiresAt" IS NULL AND "lockedAt" <= NOW() - INTERVAL '60 seconds')
              )`,
-        ),
-      ]);
+      );
+      const staleRunning = Number(staleRunningResult.rows[0]?.count ?? 0);
 
       const status: HealthCheckStatus =
-        counts.dead > 0 || Number(staleRunningResult.rows[0]?.count ?? 0) > 0
+        counts.dead > 0 || staleRunning > 0
           ? "error"
           : counts.failed > 0
             ? "warning"
@@ -170,28 +157,11 @@ export const getQueueBacklogSummary = async (
       return {
         ...counts,
         probeStatus: "healthy",
-        oldestQueuedAgeSeconds: oldestQueuedResult.rows[0]?.age_seconds
-          ? Math.max(
-              0,
-              Math.floor(Number(oldestQueuedResult.rows[0].age_seconds)),
-            )
-          : null,
-        staleRunning: Number(staleRunningResult.rows[0]?.count ?? 0),
+        staleRunning,
         status,
       };
     });
   } catch (error) {
-    return {
-      queued: 0,
-      running: 0,
-      failed: 0,
-      dead: 0,
-      cancelled: 0,
-      oldestQueuedAgeSeconds: null,
-      staleRunning: 0,
-      status: "error",
-      probeStatus: "error",
-      message: getErrorMessage(error),
-    };
+    return unavailable(getErrorMessage(error));
   }
 };

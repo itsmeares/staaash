@@ -1,7 +1,6 @@
-import { validator } from "hono/validator";
 import { z } from "zod";
 
-import { router } from "@/server/http/core";
+import { router, jsonInput } from "@/server/http/core";
 import {
   lookForBackups,
   retryRestore,
@@ -16,14 +15,10 @@ const wanted = z.object({ drive: z.string(), backup: z.string() });
  * uses yet.
  */
 export const restoreRoutes = router()
-  .post(
-    "/api/restore",
-    validator("json", (value) => wanted.parse(value)),
-    async (c) => {
-      await startRestore(c.req.valid("json"));
-      return c.json({ ok: true as const });
-    },
-  )
+  .post("/api/restore", jsonInput(wanted), async (c) => {
+    await startRestore(c.req.valid("json"));
+    return c.json({ ok: true as const });
+  })
   .post("/api/restore/look", async (c) => {
     await lookForBackups();
     return c.json({ ok: true as const });

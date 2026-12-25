@@ -1,7 +1,11 @@
 import { AUTO_TIME_ZONE, isValidTimeZone } from "@staaash/config/time-zone";
 import { z } from "zod";
 
-const normalizeEmail = (value: string) => value.trim().toLowerCase();
+const emailSchema = z
+  .string()
+  .trim()
+  .email("Enter an email like name@example.com.")
+  .transform((value) => value.toLowerCase());
 
 const optionalDisplayName = z
   .string()
@@ -38,31 +42,19 @@ export const instanceNameSchema = z
 
 export const bootstrapInputSchema = z.object({
   instanceName: instanceNameSchema,
-  email: z
-    .string()
-    .trim()
-    .email("Enter an email like name@example.com.")
-    .transform(normalizeEmail),
+  email: emailSchema,
   displayName: optionalDisplayName,
   password: passwordSchema,
 });
 
 export const signInInputSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .email("Enter an email like name@example.com.")
-    .transform(normalizeEmail),
+  email: emailSchema,
   password: z.string().min(1).max(128),
   code: z.string().max(40).optional(),
 });
 
 export const adminCreateUserInputSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .email("Enter an email like name@example.com.")
-    .transform(normalizeEmail),
+  email: emailSchema,
   signInWith: z.enum(["password", "oidc"]).optional(),
   temporaryPassword: z.string().optional(),
   confirmTemporaryPassword: z.string().optional(),
@@ -73,12 +65,7 @@ export const adminCreateUserInputSchema = z.object({
 });
 
 export const adminUpdateUserInputSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .email("Enter an email like name@example.com.")
-    .transform(normalizeEmail)
-    .optional(),
+  email: emailSchema.optional(),
   displayName: optionalNullableDisplayName,
   // Left out keeps the limit; null removes it.
   storageLimitBytes: storageLimitSchema.optional(),

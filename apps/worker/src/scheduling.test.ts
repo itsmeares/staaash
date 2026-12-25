@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { nextDailyRunAtUtc, nextDailyWindowEndUtc } from "./scheduling.js";
+import { nextDailyRunAtUtc } from "./scheduling.js";
 
 describe("daily scheduling", () => {
   it("schedules today's local run when it is still ahead", () => {
@@ -43,12 +43,12 @@ describe("daily scheduling", () => {
     ).toBe("2026-10-25T02:00:00.000Z");
   });
 
-  it("keeps the dedupe window open until the following local daily run", () => {
+  it("returns the following day for a time that is itself a daily run", () => {
     expect(
-      nextDailyWindowEndUtc({
+      nextDailyRunAtUtc({
         timeZone: "Europe/London",
         localTime: "02:00",
-        runAt: new Date("2026-05-27T01:00:00.000Z"),
+        now: new Date("2026-05-27T01:00:00.000Z"),
       }).toISOString(),
     ).toBe("2026-05-28T01:00:00.000Z");
   });

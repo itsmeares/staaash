@@ -115,30 +115,6 @@ const recoverForwardMutation = async ({
 const isCleanupMutation = (mutation: StorageMutationRecord) =>
   mutation.status === "metadata_committed" || mutation.status === "finalizing";
 
-const recoverCleanupMutation = async ({
-  mutation,
-  storagePaths,
-  leaseOwner,
-}: {
-  mutation: StorageMutationRecord;
-  storagePaths: WorkerStoragePaths;
-  leaseOwner: string;
-}) => {
-  try {
-    return await recoverStorageMutationCleanup({
-      mutationId: mutation.id,
-      filesRoot: storagePaths.filesRoot,
-      leaseOwner,
-    });
-  } catch (error) {
-    console.warn("[worker] Storage mutation cleanup deferred.", {
-      mutationId: mutation.id,
-      error: error instanceof Error ? error.message : "Unknown error.",
-    });
-    return false;
-  }
-};
-
 const recoverMutation = async ({
   mutation,
   storagePaths,
@@ -148,11 +124,14 @@ const recoverMutation = async ({
   storagePaths: WorkerStoragePaths;
   leaseOwner: string;
 }) => {
-  if (isCleanupMutation(mutation)) {
-    return recoverCleanupMutation({ mutation, storagePaths, leaseOwner });
-  }
   try {
-    return await recoverForwardMutation({ mutation, storagePaths, leaseOwner });
+    return await (isCleanupMutation(mutation)
+      ? recoverStorageMutationCleanup({
+          mutationId: mutation.id,
+          filesRoot: storagePaths.filesRoot,
+          leaseOwner,
+        })
+      : recoverForwardMutation({ mutation, storagePaths, leaseOwner }));
   } catch (error) {
     // Executor already persisted retry vs recovery-required classification.
     // One failed mutation must not stop recovery of unrelated owners.

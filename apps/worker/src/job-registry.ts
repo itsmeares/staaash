@@ -51,7 +51,7 @@ import {
 } from "./handlers/backup.js";
 import type { JobContext } from "./job-context.js";
 import { TerminalJobError } from "./job-context.js";
-import { nextDailyRunAtUtc, nextDailyWindowEndUtc } from "./scheduling.js";
+import { nextDailyRunAtUtc } from "./scheduling.js";
 
 type JobRegistryEntry = {
   kind: SupportedBackgroundJobKind;
@@ -173,7 +173,7 @@ const JOB_REGISTRY: Record<SupportedBackgroundJobKind, JobRegistryEntry> = {
     cancellable: false,
     scheduleDaily: true,
     parsePayload: parseWith(emptyPayloadSchema),
-    run: async (job) => handleTrashRetention(job),
+    run: handleTrashRetention,
   },
   [FILE_VERSION_RETENTION_JOB_KIND]: {
     kind: FILE_VERSION_RETENTION_JOB_KIND,
@@ -304,10 +304,10 @@ const resolveSchedule = async (
       : nextDailyRunAtUtc({ timeZone, localTime: maintenanceRunTime, now });
     return {
       runAt,
-      windowEnd: nextDailyWindowEndUtc({
+      windowEnd: nextDailyRunAtUtc({
         timeZone,
         localTime: maintenanceRunTime,
-        runAt,
+        now: runAt,
       }),
     };
   }
@@ -346,10 +346,8 @@ export const schedulePeriodicJobs = async (
 
     await ensureBackgroundJobScheduled({
       kind: entry.kind,
-      runAt: schedule.runAt,
-      payloadJson: {},
       maxAttempts: entry.maxAttempts,
-      windowEnd: schedule.windowEnd,
+      ...schedule,
       now,
     });
   }
@@ -365,10 +363,8 @@ export const scheduleNextPeriodicRun = async (
 
   await ensureBackgroundJobScheduled({
     kind,
-    runAt: schedule.runAt,
-    payloadJson: {},
     maxAttempts: entry.maxAttempts,
-    windowEnd: schedule.windowEnd,
+    ...schedule,
     now,
   });
 };

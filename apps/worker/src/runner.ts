@@ -50,6 +50,11 @@ const isAbortError = (error: unknown) =>
   (error instanceof Error &&
     (error.name === "AbortError" || error.message.includes("aborted")));
 
+const sleep = (ms: number, signal: AbortSignal) =>
+  delay(ms, undefined, { signal }).catch((error: unknown) => {
+    if (!isAbortError(error)) throw error;
+  });
+
 export class WorkerRunner {
   private stopping = false;
   private idleDelayMs = MIN_IDLE_DELAY_MS;
@@ -114,16 +119,8 @@ export class WorkerRunner {
       }
 
       if (!this.stopping) {
-        await heartbeatWorkerInstance({
-          id: this.options.workerId,
-          status: "idle",
-          currentJobId: null,
-        }).catch(() => undefined);
-        await delay(this.idleDelayMs, undefined, {
-          signal: this.idleWait.signal,
-        }).catch((error: unknown) => {
-          if (!isAbortError(error)) throw error;
-        });
+        await this.markIdle();
+        await sleep(this.idleDelayMs, this.idleWait.signal);
       }
     }
 
@@ -147,6 +144,23 @@ export class WorkerRunner {
       Promise.allSettled(active).then(() => undefined),
       delay(timeoutMs, undefined, { ref: false }).then(() => undefined),
     ]);
+  }
+
+  private markIdle() {
+    return heartbeatWorkerInstance({
+      id: this.options.workerId,
+      status: "idle",
+      currentJobId: null,
+    }).catch(() => undefined);
+  }
+
+  private acknowledgeCancel(jobId: string, message: string) {
+    return recordBackgroundJobEvent({
+      jobId,
+      type: "cancel_ack",
+      message,
+      workerId: this.options.workerId,
+    });
   }
 
   private wakeStorage() {
@@ -195,11 +209,7 @@ export class WorkerRunner {
       }
 
       if (!this.stopping) {
-        await delay(waitMs, undefined, { signal: wait.signal }).catch(
-          (error: unknown) => {
-            if (!isAbortError(error)) throw error;
-          },
-        );
+        await sleep(waitMs, wait.signal);
       }
       this.storageWaits.delete(wait);
     }
@@ -242,11 +252,7 @@ export class WorkerRunner {
       await this.runClaimedJob(job, controller);
     } finally {
       this.activeJobController = null;
-      await heartbeatWorkerInstance({
-        id: this.options.workerId,
-        status: "idle",
-        currentJobId: null,
-      }).catch(() => undefined);
+      await this.markIdle();
     }
 
     return true;
@@ -338,12 +344,7 @@ export class WorkerRunner {
     // early for its own reasons is finished; leaving the job running would
     // hand it back out when the lease runs out, forever.
     if (current?.status === "cancelled") {
-      await recordBackgroundJobEvent({
-        jobId: job.id,
-        type: "cancel_ack",
-        message: "Worker observed cancellation.",
-        workerId: this.options.workerId,
-      });
+      await this.acknowledgeCancel(job.id, "Worker observed cancellation.");
       return;
     }
 
@@ -364,12 +365,10 @@ export class WorkerRunner {
     );
 
     if (current?.status === "cancelled") {
-      await recordBackgroundJobEvent({
-        jobId: job.id,
-        type: "cancel_ack",
-        message: "Worker stopped after cancellation.",
-        workerId: this.options.workerId,
-      });
+      await this.acknowledgeCancel(
+        job.id,
+        "Worker stopped after cancellation.",
+      );
       return;
     }
 
@@ -389,18 +388,12 @@ export class WorkerRunner {
 
     if (job.kind === "restore.reconcile" && updatedJob) {
       if (updatedJob.status === "queued") {
-        await markRestoreReconciliationRunQueued({
-          backgroundJobId: job.id,
-          errorMessage,
-        });
+        await markRestoreReconciliationRunQueued(job.id, errorMessage);
       } else if (
         updatedJob.status === "dead" ||
         updatedJob.status === "failed"
       ) {
-        await failRestoreReconciliationRun({
-          backgroundJobId: job.id,
-          errorMessage,
-        });
+        await failRestoreReconciliationRun(job.id, errorMessage);
       }
     }
 

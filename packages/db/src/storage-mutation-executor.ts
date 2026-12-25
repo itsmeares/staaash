@@ -278,37 +278,50 @@ export const calculateStorageFileChecksum = async (
   return computeFileSha256(candidate);
 };
 
-const readTreeManifestRecords = async (treeRoot: string) => {
-  const records: string[] = [];
+/** Everything below a folder, in name order. Links and special files are refused. */
+const walkTree = async (
+  treeRoot: string,
+  onEntry: (entry: {
+    isDirectory: boolean;
+    relativeKey: string;
+    entryPath: string;
+  }) => Promise<void> | void,
+) => {
   const visit = async (directoryPath: string, prefix: string) => {
     const entries = await readdir(directoryPath, { withFileTypes: true });
     entries.sort((left, right) =>
       left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
     );
     for (const entry of entries) {
-      const relative = path.posix.join(prefix, entry.name);
+      const relativeKey = path.posix.join(prefix, entry.name);
       const entryPath = path.resolve(directoryPath, entry.name);
       if (entry.isSymbolicLink()) {
         throw new StorageMutationAmbiguityError(
           "Tree manifest contains symbolic link.",
         );
       }
-      if (entry.isDirectory()) {
-        records.push(`D ${relative}`);
-        await visit(entryPath, relative);
-      } else if (entry.isFile()) {
-        const info = await lstat(entryPath);
-        records.push(
-          `F ${relative} ${info.size} ${await computeFileSha256(entryPath)}`,
-        );
-      } else {
+      const isDirectory = entry.isDirectory();
+      if (!isDirectory && !entry.isFile()) {
         throw new StorageMutationAmbiguityError(
           "Tree manifest contains unsupported node.",
         );
       }
+      await onEntry({ isDirectory, relativeKey, entryPath });
+      if (isDirectory) await visit(entryPath, relativeKey);
     }
   };
   await visit(treeRoot, "");
+};
+
+const readTreeManifestRecords = async (treeRoot: string) => {
+  const records: string[] = [];
+  await walkTree(treeRoot, async ({ isDirectory, relativeKey, entryPath }) => {
+    records.push(
+      isDirectory
+        ? `D ${relativeKey}`
+        : `F ${relativeKey} ${(await lstat(entryPath)).size} ${await computeFileSha256(entryPath)}`,
+    );
+  });
   return records;
 };
 
@@ -351,39 +364,20 @@ const TREE_STAT_SETTLE_MS = 2_000;
 
 const readTreeStatEntries = async (treeRoot: string) => {
   const entries: TreeStatEntry[] = [];
-  const visit = async (directoryPath: string, prefix: string) => {
-    const children = await readdir(directoryPath, { withFileTypes: true });
-    children.sort((left, right) =>
-      left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
-    );
-    for (const child of children) {
-      const relativeKey = path.posix.join(prefix, child.name);
-      const childPath = path.resolve(directoryPath, child.name);
-      if (child.isSymbolicLink()) {
-        throw new StorageMutationAmbiguityError(
-          "Tree manifest contains symbolic link.",
-        );
-      }
-      if (child.isDirectory()) {
-        entries.push({ kind: "directory", relativeKey });
-        await visit(childPath, relativeKey);
-      } else if (child.isFile()) {
-        const info = await lstat(childPath, { bigint: true });
-        entries.push({
-          kind: "file",
-          relativeKey,
-          sizeBytes: info.size,
-          modifiedAtNs: info.mtimeNs,
-          record: `F ${relativeKey} ${info.size} ${info.ino} ${info.mtimeNs} ${info.ctimeNs}`,
-        });
-      } else {
-        throw new StorageMutationAmbiguityError(
-          "Tree manifest contains unsupported node.",
-        );
-      }
+  await walkTree(treeRoot, async ({ isDirectory, relativeKey, entryPath }) => {
+    if (isDirectory) {
+      entries.push({ kind: "directory", relativeKey });
+      return;
     }
-  };
-  await visit(treeRoot, "");
+    const info = await lstat(entryPath, { bigint: true });
+    entries.push({
+      kind: "file",
+      relativeKey,
+      sizeBytes: info.size,
+      modifiedAtNs: info.mtimeNs,
+      record: `F ${relativeKey} ${info.size} ${info.ino} ${info.mtimeNs} ${info.ctimeNs}`,
+    });
+  });
   return entries;
 };
 
@@ -1017,11 +1011,7 @@ const isCaseOnlyRename = async (source: string, target: string) => {
   ) {
     return false;
   }
-  const [sourceInfo, targetInfo] = await Promise.all([
-    lstat(source, { bigint: true }),
-    lstat(target, { bigint: true }),
-  ]);
-  return sourceInfo.dev === targetInfo.dev && sourceInfo.ino === targetInfo.ino;
+  return isSameNode(source, target);
 };
 
 const readStepPaths = async (filesRoot: string, step: StorageMutationStep) => {
@@ -2117,32 +2107,17 @@ export const recoverStorageMutationCleanup = async ({
       mutationId,
       leaseOwner,
       leaseToken: mutation.leaseToken,
-      resultJson:
-        mutation.resultJson === null
-          ? undefined
-          : (mutation.resultJson as JsonValue),
+      resultJson: resultJsonForCompletion(mutation, undefined),
       undone: storageReviewOutcomeOf(mutation.intentJson) === "undone",
     });
     return true;
   } catch (error) {
-    if (
-      error instanceof StorageMutationAmbiguityError ||
-      error instanceof StorageMutationIntentError
-    ) {
-      await requireStorageMutationRecovery({
-        mutationId,
-        leaseOwner,
-        leaseToken: mutation.leaseToken,
-        error: messageOf(error),
-      }).catch(() => undefined);
-    } else {
-      await retryStorageMutation({
-        mutationId,
-        leaseOwner,
-        leaseToken: mutation.leaseToken,
-        error: messageOf(error),
-      }).catch(() => undefined);
-    }
+    await persistExecutionFailure({
+      error,
+      mutationId,
+      leaseOwner,
+      leaseToken: mutation.leaseToken,
+    });
     throw error;
   }
 };

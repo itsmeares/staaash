@@ -818,7 +818,7 @@ describe("sharing service", () => {
       await expect(
         targetType === "file"
           ? service.getSharedFileDownload(download)
-          : service.getSharedNestedFileDownload({
+          : service.getSharedFileDownload({
               ...download,
               fileId: sharedFile.id,
             }),
@@ -920,7 +920,7 @@ describe("sharing service", () => {
       }),
     ).toMatchObject({ kind: "upload", folder: { id: sharedFolder.id } });
     await expect(
-      service.getSharedNestedFileContent({
+      service.getSharedFileContent({
         token: created.token,
         fileId: childFile.id,
       }),
@@ -1147,7 +1147,7 @@ describe("sharing service", () => {
       expiresAt: addDays(5),
     });
     await expect(
-      containmentService.getSharedNestedFileContent({
+      containmentService.getSharedFileContent({
         token: containmentShare.token,
         fileId: "outside-file",
       }),
@@ -1197,13 +1197,13 @@ describe("sharing service", () => {
       },
     });
     expect(
-      await service.getSharedNestedFileContent({
+      await service.getSharedFileContent({
         token: created.token,
         fileId: childFile.id,
       }),
     ).toMatchObject({ file: childFile });
     expect(
-      await service.getSharedNestedFileDownload({
+      await service.getSharedFileDownload({
         token: created.token,
         fileId: childFile.id,
       }),
@@ -1264,7 +1264,7 @@ describe("sharing service", () => {
       expiresAt: addDays(5),
     });
     await expect(
-      service.getSharedNestedFileContent({ token: created.token, fileId: "" }),
+      service.getSharedFileContent({ token: created.token, fileId: "" }),
     ).rejects.toMatchObject({ code: "SHARE_ACCESS_DENIED" });
   });
 
@@ -1293,7 +1293,7 @@ describe("sharing service", () => {
       },
     );
     await expect(
-      service.getSharedNestedFileDownload({
+      service.getSharedFileDownload({
         token: created.token,
         fileId: childFile.id,
       }),
@@ -1308,7 +1308,7 @@ describe("sharing service", () => {
           : new Map(),
     );
     await expect(
-      service.getSharedNestedFileContent({
+      service.getSharedFileContent({
         token: created.token,
         fileId: childFile.id,
       }),
@@ -1359,7 +1359,7 @@ describe("sharing service", () => {
     });
     const resolveSpy = vi.spyOn(sharingRepo.repo, "findShareByTokenHash");
 
-    const result = await service.getSharedNestedFileContent({
+    const result = await service.getSharedFileContent({
       token: created.token,
       fileId: childFile.id,
     });

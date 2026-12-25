@@ -16,7 +16,7 @@ export const sharedPreviewStatus = async (input: {
   fileId: string;
   shareAccessCookieValue: string | null;
 }) => {
-  const { file } = await sharingService.getSharedNestedFileContent(input);
+  const { file } = await sharingService.getSharedFileContent(input);
   return getPrivatePreviewStatus(
     file.id,
     needsPhotoPreview(file) ? DERIVATIVE_KIND_PHOTO : DERIVATIVE_KIND_PREVIEW,
@@ -35,16 +35,11 @@ export const sharedVideoCopy = async ({
   shareAccessCookieValue: string | null;
   make: boolean;
 }) => {
-  const { file } = fileId
-    ? await sharingService.getSharedNestedFileContent({
-        token,
-        fileId,
-        shareAccessCookieValue,
-      })
-    : await sharingService.getSharedFileContent({
-        token,
-        shareAccessCookieValue,
-      });
+  const { file } = await sharingService.getSharedFileContent({
+    token,
+    fileId,
+    shareAccessCookieValue,
+  });
   if (file.viewerKind !== "video") {
     throw httpError(404, "NOT_A_VIDEO", "This file is not a video.");
   }

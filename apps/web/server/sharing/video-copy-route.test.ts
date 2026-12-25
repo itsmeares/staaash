@@ -9,7 +9,6 @@ import {
 
 const mocks = vi.hoisted(() => ({
   getSharedFileContent: vi.fn(),
-  getSharedNestedFileContent: vi.fn(),
   getPrivatePreviewStatus: vi.fn(),
   getSystemSettings: vi.fn(),
   scheduleDerivativeGenerate: vi.fn(),
@@ -19,7 +18,6 @@ vi.mock("@/server/sharing/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/sharing/service")>()),
   sharingService: {
     getSharedFileContent: mocks.getSharedFileContent,
-    getSharedNestedFileContent: mocks.getSharedNestedFileContent,
   },
 }));
 vi.mock("@/server/files/derivative-status", () => ({
@@ -52,7 +50,7 @@ const shared = (viewerKind: string) => ({
 describe("shared video copy route", () => {
   beforeEach(() => {
     mocks.getSharedFileContent.mockResolvedValue(shared("video"));
-    mocks.getSharedNestedFileContent.mockResolvedValue(shared("video"));
+    mocks.getSharedFileContent.mockResolvedValue(shared("video"));
     mocks.getSystemSettings.mockResolvedValue({
       mediaPreviewEnabled: true,
       mediaPreviewGenerateOnFirstView: true,
@@ -76,7 +74,7 @@ describe("shared video copy route", () => {
       status: "queued",
       generatedAt: null,
     });
-    expect(mocks.getSharedNestedFileContent).toHaveBeenCalledWith({
+    expect(mocks.getSharedFileContent).toHaveBeenCalledWith({
       token: "tok",
       fileId: "file-1",
       shareAccessCookieValue: null,

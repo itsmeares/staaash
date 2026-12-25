@@ -85,7 +85,7 @@ it("serves complete scoped shares and archives, and fails closed across access c
       files: [expect.objectContaining({ id: file.id })],
     },
   });
-  expect(await service.getSharedNestedFileContent(input)).toMatchObject({
+  expect(await service.getSharedFileContent(input)).toMatchObject({
     file: { id: file.id },
     downloadDisabled: false,
     hasPassword: false,
@@ -116,13 +116,13 @@ it("serves complete scoped shares and archives, and fails closed across access c
   await mkdir(path.dirname(foreignPath), { recursive: true });
   await writeFile(foreignPath, "f");
   await expect(
-    service.getSharedNestedFileContent({
+    service.getSharedFileContent({
       token: created.token,
       fileId: foreign.id,
     }),
   ).rejects.toMatchObject({ code: "SHARE_ACCESS_DENIED" });
   await expect(
-    service.getSharedNestedFileDownload({
+    service.getSharedFileDownload({
       token: created.token,
       fileId: foreign.id,
     }),
@@ -144,12 +144,12 @@ it("serves complete scoped shares and archives, and fails closed across access c
     .where("id", "=", created.share.id)
     .returning("id")
     .executeTakeFirstOrThrow();
-  expect(await service.getSharedNestedFileContent(input)).toMatchObject({
+  expect(await service.getSharedFileContent(input)).toMatchObject({
     downloadDisabled: true,
   });
-  await expect(
-    service.getSharedNestedFileDownload(input),
-  ).rejects.toMatchObject({ code: "SHARE_DOWNLOAD_DISABLED" });
+  await expect(service.getSharedFileDownload(input)).rejects.toMatchObject({
+    code: "SHARE_DOWNLOAD_DISABLED",
+  });
   await expect(
     service.createFolderArchive({ token: created.token }),
   ).rejects.toMatchObject({ code: "SHARE_DOWNLOAD_DISABLED" });
@@ -179,9 +179,7 @@ it("serves complete scoped shares and archives, and fails closed across access c
       postRevision: 1,
     })
     .execute();
-  await expect(
-    service.getSharedNestedFileDownload(input),
-  ).rejects.toMatchObject({
+  await expect(service.getSharedFileDownload(input)).rejects.toMatchObject({
     code: "STORAGE_RECOVERY_REQUIRED",
     mutationId: mutation.id,
   });
@@ -220,9 +218,9 @@ it("serves complete scoped shares and archives, and fails closed across access c
     .where("id", "=", file.id)
     .returning("id")
     .executeTakeFirstOrThrow();
-  await expect(service.getSharedNestedFileContent(input)).rejects.toMatchObject(
-    { code: "SHARE_ACCESS_DENIED" },
-  );
+  await expect(service.getSharedFileContent(input)).rejects.toMatchObject({
+    code: "SHARE_ACCESS_DENIED",
+  });
   await db
     .updateTable("File")
     .set({ folderId: deep.id })
@@ -235,9 +233,9 @@ it("serves complete scoped shares and archives, and fails closed across access c
     .where("id", "=", deep.id)
     .returning("id")
     .executeTakeFirstOrThrow();
-  await expect(service.getSharedNestedFileContent(input)).rejects.toMatchObject(
-    { code: "SHARE_ACCESS_DENIED" },
-  );
+  await expect(service.getSharedFileContent(input)).rejects.toMatchObject({
+    code: "SHARE_ACCESS_DENIED",
+  });
   await expect(
     service.resolvePublicShare({
       token: created.token,
@@ -250,7 +248,7 @@ it("serves complete scoped shares and archives, and fails closed across access c
     .where("id", "=", created.share.id)
     .returning("id")
     .executeTakeFirstOrThrow();
-  await expect(service.getSharedNestedFileContent(input)).rejects.toMatchObject(
-    { code: "SHARE_INVALID" },
-  );
+  await expect(service.getSharedFileContent(input)).rejects.toMatchObject({
+    code: "SHARE_INVALID",
+  });
 });

@@ -14,7 +14,6 @@ import {
 
 const mocks = vi.hoisted(() => ({
   findReadyDerivative: vi.fn(),
-  getSharedNestedFileContent: vi.fn(),
   getStoragePath: vi.fn(),
   getSharedFileContent: vi.fn(),
   assertStorageEntityReadable: vi.fn(),
@@ -58,7 +57,6 @@ vi.mock("@/server/storage", () => ({
 
 vi.mock("@/server/sharing/service", () => ({
   sharingService: {
-    getSharedNestedFileContent: mocks.getSharedNestedFileContent,
     getSharedFileContent: mocks.getSharedFileContent,
   },
 }));
@@ -134,7 +132,7 @@ describe("public share thumbnail route", () => {
 
   it("returns the ready thumbnail for nested files in folder shares", async () => {
     const { app } = await import("@/server/http/app");
-    mocks.getSharedNestedFileContent.mockResolvedValue(makeResolution());
+    mocks.getSharedFileContent.mockResolvedValue(makeResolution());
 
     const response = await app.request(
       new Request("http://localhost/s/token/files/file-1/thumbnail"),
@@ -142,7 +140,7 @@ describe("public share thumbnail route", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/jpeg");
-    expect(mocks.getSharedNestedFileContent).toHaveBeenCalledWith({
+    expect(mocks.getSharedFileContent).toHaveBeenCalledWith({
       token: "token",
       fileId: "file-1",
       shareAccessCookieValue: null,

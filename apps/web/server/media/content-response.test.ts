@@ -84,25 +84,20 @@ describe("media content response", () => {
     openMock.mockResolvedValueOnce(fakeHandle);
     getStoragePathMock.mockReturnValueOnce("C:\\temp\\clip.mp4");
 
-    const { createInlineOriginalContentResponse, MediaContentError } =
+    const { createInlineOriginalContentResponse } =
       await import("@/server/media/content-response");
 
-    await expect(
-      createInlineOriginalContentResponse({
-        request: new Request("http://localhost/content", {
-          headers: {
-            range: "bytes=abc-def",
-          },
-        }),
-        file: makeFile(),
+    const response = await createInlineOriginalContentResponse({
+      request: new Request("http://localhost/content", {
+        headers: {
+          range: "bytes=abc-def",
+        },
       }),
-    ).rejects.toMatchObject({
-      name: MediaContentError.name,
-      status: 416,
-      headers: {
-        "content-range": "bytes */100",
-      },
+      file: makeFile(),
     });
+    expect(response.status).toBe(416);
+    expect(response.headers.get("content-range")).toBe("bytes */100");
+    expect(response.headers.get("cache-control")).toBe("no-store");
 
     expect(fakeHandle.close).toHaveBeenCalledTimes(1);
     expect(fakeHandle.createReadStream).not.toHaveBeenCalled();
@@ -188,11 +183,13 @@ describe("media content response", () => {
     expect(response.headers.get("content-range")).toBe(
       `bytes 0-${2 * 1024 * 1024 - 1}/${size}`,
     );
-    expect(fakeHandle.createReadStream).toHaveBeenCalledWith({
-      start: 0,
-      end: 2 * 1024 * 1024 - 1,
-      highWaterMark: 512 * 1024,
-    });
+    expect(fakeHandle.createReadStream).toHaveBeenCalledWith(
+      expect.objectContaining({
+        start: 0,
+        end: 2 * 1024 * 1024 - 1,
+        highWaterMark: 512 * 1024,
+      }),
+    );
     const body = await response.arrayBuffer();
     expect(body.byteLength).toBe(2 * 1024 * 1024);
   });

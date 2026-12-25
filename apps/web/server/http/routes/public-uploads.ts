@@ -1,11 +1,10 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { getCookie } from "hono/cookie";
 
 import { assertStorageProtocolReady } from "@/server/durable-storage-mutation";
 import { errorResponses, jsonError, router } from "@/server/http/core";
 import { json, jsonBody, sha256Schema } from "@/server/http/schemas";
-import { SHARE_ACCESS_COOKIE_NAME } from "@/server/sharing/access-cookie";
+import { shareLinkOf } from "@/server/sharing/access-cookie";
 import {
   cancelVisitorUpload,
   completeVisitorUpload,
@@ -19,13 +18,8 @@ import { requireStorageProtocol } from "@/server/uploads/chunk-upload";
 const TokenParams = z.object({ token: z.string() });
 const UploadParams = TokenParams.extend({ id: z.string() });
 
-const link = (c: Context) => ({
-  token: c.req.param("token")!,
-  shareAccessCookieValue: getCookie(c, SHARE_ACCESS_COOKIE_NAME) ?? null,
-});
-
 const sending = (c: Context) => ({
-  ...link(c),
+  ...shareLinkOf(c),
   idempotencyKey: readStorageIdempotencyKey(c.req.raw),
 });
 
@@ -167,7 +161,7 @@ const routes = router()
     const protocolResponse = await requireStorageProtocol();
     if (protocolResponse) return protocolResponse;
     return writeVisitorChunk({
-      ...link(c),
+      ...shareLinkOf(c),
       id: c.req.valid("param").id,
       request: c.req.raw,
       body: c.env?.incoming,
@@ -176,13 +170,16 @@ const routes = router()
   .openapi(complete, async (c) => {
     await assertStorageProtocolReady();
     return completeVisitorUpload({
-      ...link(c),
+      ...shareLinkOf(c),
       id: c.req.valid("param").id,
       body: c.req.valid("json"),
     });
   })
   .openapi(cancel, async (c) => {
-    await cancelVisitorUpload({ ...link(c), id: c.req.valid("param").id });
+    await cancelVisitorUpload({
+      ...shareLinkOf(c),
+      id: c.req.valid("param").id,
+    });
     return c.body(null, 204);
   });
 

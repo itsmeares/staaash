@@ -33,9 +33,11 @@ import {
   INLINE_MEDIA_OPEN_ENDED_RANGE_BYTES,
   MediaContentError,
   createInlineOriginalContentResponse,
-  parseSingleByteRange,
 } from "./content-response";
-import { respondWithFile } from "@/server/downloads/range-response";
+import {
+  parseSingleByteRange,
+  respondWithFile,
+} from "@/server/downloads/range-response";
 
 const findReadyDerivativeForFile = async (fileId: string) => {
   const copy = await findReadyDerivative(fileId);
@@ -69,23 +71,19 @@ const serveDerivativeBytes = async (
       "x-content-type-options": "nosniff",
     };
 
-    const parseRange = (header: string) => {
-      try {
-        return parseSingleByteRange(header, sizeBytes, {
-          openEndedRangeBytes: mimeType.toLowerCase().startsWith("video/")
-            ? INLINE_MEDIA_OPEN_ENDED_RANGE_BYTES
-            : undefined,
-        });
-      } catch {
-        return null;
-      }
-    };
-
     return respondWithFile(
       fileHandle,
       sizeBytes,
       baseHeaders,
-      rangeHeader ? parseRange(rangeHeader) : undefined,
+      rangeHeader
+        ? parseSingleByteRange(
+            rangeHeader,
+            sizeBytes,
+            mimeType.toLowerCase().startsWith("video/")
+              ? INLINE_MEDIA_OPEN_ENDED_RANGE_BYTES
+              : undefined,
+          )
+        : undefined,
       request.signal,
     );
   } catch (error) {

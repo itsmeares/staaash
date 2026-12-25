@@ -2,7 +2,10 @@ import { contentDisposition } from "@/server/downloads/content-disposition";
 import { servedMimeType } from "@/server/downloads/served-type";
 import { open } from "node:fs/promises";
 
-import { nodeBodyStream } from "@/server/downloads/body-stream";
+import {
+  parseSingleByteRange,
+  respondWithFile,
+} from "@/server/downloads/range-response";
 import { getStoragePath } from "@/server/storage";
 import { markContentMissing } from "@/server/files/content-missing";
 import { filesRepository } from "@/server/files/repository";
@@ -12,11 +15,6 @@ import {
   getPublicShareSafeInlineMimeType,
   PUBLIC_SHARE_CONTENT_SECURITY_POLICY,
 } from "./public-share-content-policy";
-
-type ByteRange = {
-  start: number;
-  end: number;
-};
 
 export const INLINE_MEDIA_OPEN_ENDED_RANGE_BYTES = 2 * 1024 * 1024;
 
@@ -38,103 +36,11 @@ export class MediaContentError extends Error {
   }
 }
 
-// One check per malformed Range header shape, in RFC order.
-// fallow-ignore-next-line complexity
-export const parseSingleByteRange = (
-  rangeHeader: string,
-  sizeBytes: number,
-  options?: {
-    openEndedRangeBytes?: number;
-  },
-): ByteRange => {
-  if (!rangeHeader.startsWith("bytes=")) {
-    throw new MediaContentError(416, "Malformed range request.", {
-      headers: {
-        "content-range": `bytes */${sizeBytes}`,
-      },
-    });
-  }
-
-  const requestedRange = rangeHeader.slice("bytes=".length).trim();
-
-  if (requestedRange.length === 0 || requestedRange.includes(",")) {
-    throw new MediaContentError(416, "Only a single byte range is supported.", {
-      headers: {
-        "content-range": `bytes */${sizeBytes}`,
-      },
-    });
-  }
-
-  const [startToken, endToken] = requestedRange.split("-", 2);
-
-  if (startToken === undefined || endToken === undefined) {
-    throw new MediaContentError(416, "Malformed range request.", {
-      headers: {
-        "content-range": `bytes */${sizeBytes}`,
-      },
-    });
-  }
-
-  if (startToken === "") {
-    const suffixLength = Number(endToken);
-
-    if (!Number.isInteger(suffixLength) || suffixLength <= 0) {
-      throw new MediaContentError(416, "Malformed range request.", {
-        headers: {
-          "content-range": `bytes */${sizeBytes}`,
-        },
-      });
-    }
-
-    const start = Math.max(sizeBytes - suffixLength, 0);
-
-    return {
-      start,
-      end: sizeBytes - 1,
-    };
-  }
-
-  const start = Number(startToken);
-
-  if (!Number.isInteger(start) || start < 0 || start >= sizeBytes) {
-    throw new MediaContentError(416, "Requested range is out of bounds.", {
-      headers: {
-        "content-range": `bytes */${sizeBytes}`,
-      },
-    });
-  }
-
-  if (endToken === "") {
-    return {
-      start,
-      end: Math.min(
-        start + (options?.openEndedRangeBytes ?? sizeBytes) - 1,
-        sizeBytes - 1,
-      ),
-    };
-  }
-
-  const requestedEnd = Number(endToken);
-
-  if (!Number.isInteger(requestedEnd) || requestedEnd < start) {
-    throw new MediaContentError(416, "Malformed range request.", {
-      headers: {
-        "content-range": `bytes */${sizeBytes}`,
-      },
-    });
-  }
-
-  return {
-    start,
-    end: Math.min(requestedEnd, sizeBytes - 1),
-  };
-};
-
 // A text editor saves against this tag, so it must name the exact bytes sent.
 // createInlineOriginalContentResponse checks it again once the bytes are open.
 const versionTag = (file: StoredFile) => `"${file.storageRevision ?? 0}"`;
 
-const createBaseHeaders = (file: StoredFile): HeadersInit => ({
+const createBaseHeaders = (file: StoredFile): Record<string, string> => ({
   "cache-control": "private, max-age=0, must-revalidate",
   etag: versionTag(file),
   "content-disposition": contentDisposition("inline", file.name),
@@ -210,33 +116,16 @@ export const createInlineOriginalContentResponse = async ({
     throw new MediaContentError(404, "File content is unavailable.");
   }
 
-  let streamCreated = false;
-
   try {
     await assertRecordCurrent(file);
 
-    const stat = await fileHandle.stat();
+    const { size } = await fileHandle.stat();
+    const headers = createBaseHeaders(file);
+    const respond = (range?: ReturnType<typeof parseSingleByteRange>) =>
+      respondWithFile(fileHandle, size, headers, range, request.signal);
 
-    const createStream = (options?: { start: number; end: number }) => {
-      const nodeStream = fileHandle.createReadStream({
-        ...options,
-        highWaterMark: 512 * 1024,
-      });
-      streamCreated = true;
-      return nodeBodyStream(nodeStream, request.signal, () =>
-        fileHandle.close().catch(() => {}),
-      );
-    };
-
-    if (file.viewerKind === "image") {
-      return new Response(createStream(), {
-        status: 200,
-        headers: {
-          ...createBaseHeaders(file),
-          "content-length": String(stat.size),
-        },
-      });
-    }
+    if (file.viewerKind === "image") return respond();
+    headers["accept-ranges"] = "bytes";
 
     const ifRange = request.headers.get("if-range");
     // A range of a version the caller no longer has would mix two versions.
@@ -244,46 +133,19 @@ export const createInlineOriginalContentResponse = async ({
       ifRange === null || ifRange === versionTag(file)
         ? request.headers.get("range")
         : null;
-    const baseHeaders = {
-      ...createBaseHeaders(file),
-      "accept-ranges": "bytes",
-    };
+    if (!rangeHeader) return respond();
 
-    if (!rangeHeader) {
-      return new Response(createStream(), {
-        status: 200,
-        headers: {
-          ...baseHeaders,
-          "content-length": String(stat.size),
-        },
-      });
-    }
-
-    const { start, end } = parseSingleByteRange(rangeHeader, stat.size, {
-      openEndedRangeBytes:
+    return respond(
+      parseSingleByteRange(
+        rangeHeader,
+        size,
         file.viewerKind === "video"
           ? INLINE_MEDIA_OPEN_ENDED_RANGE_BYTES
           : undefined,
-    });
-    const contentLength = end - start + 1;
-
-    return new Response(createStream({ start, end }), {
-      status: 206,
-      headers: {
-        ...baseHeaders,
-        "content-length": String(contentLength),
-        "content-range": `bytes ${start}-${end}/${stat.size}`,
-      },
-    });
+      ),
+    );
   } catch (error) {
-    if (!streamCreated) {
-      try {
-        await fileHandle.close();
-      } catch {
-        // Ignore secondary close failures and preserve the original error.
-      }
-    }
-
+    await fileHandle.close().catch(() => {});
     throw error;
   }
 };

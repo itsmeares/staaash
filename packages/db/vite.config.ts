@@ -32,6 +32,7 @@ export default defineConfig({
       "folder-tree": "src/folder-tree.ts",
       "media-derivatives": "src/media-derivatives.ts",
       "file-versions": "src/file-versions.ts",
+      "trash-purge": "src/trash-purge.ts",
       "archive-selection": "src/archive-selection.ts",
       "zip-archives": "src/zip-archives.ts",
       "file-text": "src/file-text.ts",

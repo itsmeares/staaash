@@ -40,16 +40,13 @@ import {
   requireOwner,
   requireUser,
   router,
+  jsonInput,
 } from "@/server/http/core";
 import { lockedService } from "@/server/locked/service";
 import { getBaseUrl } from "@/server/request";
-import { validator } from "hono/validator";
 
 // Owner-only routes for the bundled web UI. They are not part of the public
 // API contract, so they stay out of openapi.json.
-
-const json = <T extends z.ZodType>(schema: T) =>
-  validator("json", (value) => schema.parse(value) as z.output<T>);
 
 const jobFailure = (fallback: string) => (error: unknown) => {
   throw httpError(
@@ -149,7 +146,7 @@ export const adminRoutes = admin
   })
   .post(
     "/storage/mutations/:mutationId/review",
-    json(
+    jsonInput(
       z.object({
         choice: z.enum(["finish", "keep", "undo", "remove", "retry"]),
         seen: z.string().max(100).nullable(),
@@ -172,7 +169,7 @@ export const adminRoutes = admin
     const kind = z.enum(ALL_SUPPORTED_JOB_KINDS).parse(c.req.query("kind"));
     return c.json({ ids: await getAdminProblemJobIds(kind) });
   })
-  .post("/jobs/run", json(RunJobBody), async (c) => {
+  .post("/jobs/run", jsonInput(RunJobBody), async (c) => {
     const { kind } = c.req.valid("json");
     const enqueue = {
       "staging.cleanup": () => enqueueAdminStagingCleanup(),
@@ -262,15 +259,15 @@ export const adminRoutes = admin
       jobId: result.job.id,
     });
   })
-  .put("/settings", json(z.record(z.string(), z.string())), async (c) => {
+  .put("/settings", jsonInput(z.record(z.string(), z.string())), async (c) => {
     const result = await saveSystemSettings(c.req.valid("json"));
     return c.json(result, result.fieldErrors ? 400 : 200);
   })
-  .put("/backups/settings", json(backupSettingsSchema), async (c) => {
+  .put("/backups/settings", jsonInput(backupSettingsSchema), async (c) => {
     await saveBackupSettings(c.req.valid("json"));
     return c.json({ ok: true as const });
   })
-  .put("/backups/drive", json(BackupDriveBody), async (c) => {
+  .put("/backups/drive", jsonInput(BackupDriveBody), async (c) => {
     const { name, enabled } = c.req.valid("json");
     await setBackupDrive(name, enabled);
     return c.json({ ok: true as const });
@@ -283,7 +280,7 @@ export const adminRoutes = admin
     await requestBackupRun();
     return c.json({ ok: true as const });
   })
-  .post("/users", json(CreateUserBody), async (c) => {
+  .post("/users", jsonInput(CreateUserBody), async (c) => {
     const result = await authService.createUser(
       c.var.session.user.id,
       c.req.valid("json"),
@@ -325,7 +322,7 @@ export const adminRoutes = admin
     );
     return c.json({ ok: true as const });
   })
-  .patch("/users/:userId", json(UpdateUserBody), async (c) => {
+  .patch("/users/:userId", jsonInput(UpdateUserBody), async (c) => {
     const user = await authService.updateUser(
       c.var.session.user.id,
       c.req.param("userId"),
@@ -333,19 +330,23 @@ export const adminRoutes = admin
     );
     return c.json({ user: userView(user) });
   })
-  .post("/users/:userId/password-reset", json(PasswordResetBody), async (c) => {
-    const body = c.req.valid("json");
-    const result = await authService.resetTemporaryPassword(
-      c.var.session.user.id,
-      c.req.param("userId"),
-      body,
-    );
-    return c.json({
-      user: userView(result.user),
-      temporaryPassword: result.temporaryPassword,
-      signInUrl: new URL("/", getBaseUrl(c.req.raw.headers)).toString(),
-    });
-  })
+  .post(
+    "/users/:userId/password-reset",
+    jsonInput(PasswordResetBody),
+    async (c) => {
+      const body = c.req.valid("json");
+      const result = await authService.resetTemporaryPassword(
+        c.var.session.user.id,
+        c.req.param("userId"),
+        body,
+      );
+      return c.json({
+        user: userView(result.user),
+        temporaryPassword: result.temporaryPassword,
+        signInUrl: new URL("/", getBaseUrl(c.req.raw.headers)).toString(),
+      });
+    },
+  )
   .post("/users/:userId/turn-off", async (c) => {
     await authService.turnOffUser(c.var.session.user.id, c.req.param("userId"));
     return c.json({ ok: true as const });
@@ -354,7 +355,7 @@ export const adminRoutes = admin
     await authService.turnOnUser(c.var.session.user.id, c.req.param("userId"));
     return c.json({ ok: true as const });
   })
-  .post("/users/:userId/delete", json(DeleteUserBody), async (c) => {
+  .post("/users/:userId/delete", jsonInput(DeleteUserBody), async (c) => {
     await authService.deleteUser(
       c.var.session.user.id,
       c.req.param("userId"),
@@ -362,14 +363,18 @@ export const adminRoutes = admin
     );
     return c.json({ ok: true as const });
   })
-  .post("/users/:userId/delete/resume", json(ResumeDeleteBody), async (c) => {
-    await authService.resumeDelete(
-      c.var.session.user.id,
-      c.req.param("userId"),
-      c.req.valid("json"),
-    );
-    return c.json({ ok: true as const });
-  })
+  .post(
+    "/users/:userId/delete/resume",
+    jsonInput(ResumeDeleteBody),
+    async (c) => {
+      await authService.resumeDelete(
+        c.var.session.user.id,
+        c.req.param("userId"),
+        c.req.valid("json"),
+      );
+      return c.json({ ok: true as const });
+    },
+  )
   .post("/users/:userId/delete/keep", async (c) => {
     await authService.keepAccount(c.var.session.user.id, c.req.param("userId"));
     return c.json({ ok: true as const });

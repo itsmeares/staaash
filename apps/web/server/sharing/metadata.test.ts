@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   findReadyDerivative: vi.fn(),
   findReadyThumbnail: vi.fn(),
   getSetupState: vi.fn(),
-  getSharedNestedFileContent: vi.fn(),
+  getSharedFileContent: vi.fn(),
   resolvePublicShareContext: vi.fn(),
 }));
 
@@ -40,7 +40,7 @@ vi.mock("@/server/auth/service", () => ({
 
 vi.mock("@/server/sharing/service", () => ({
   sharingService: {
-    getSharedNestedFileContent: mocks.getSharedNestedFileContent,
+    getSharedFileContent: mocks.getSharedFileContent,
     resolvePublicShareContext: mocks.resolvePublicShareContext,
   },
 }));
@@ -467,7 +467,7 @@ describe("share metadata", () => {
 
   it("emits nested shared file metadata from folder shares", async () => {
     mocks.resolvePublicShareContext.mockResolvedValue(makeFolderResolution());
-    mocks.getSharedNestedFileContent.mockResolvedValue({
+    mocks.getSharedFileContent.mockResolvedValue({
       file: makeFile({
         id: "nested-file",
         name: "nested-photo.jpg",
@@ -561,7 +561,7 @@ describe("share metadata", () => {
           ...first,
           share: makeShare({ hasPassword: true }),
         });
-      mocks.getSharedNestedFileContent.mockResolvedValue({
+      mocks.getSharedFileContent.mockResolvedValue({
         file: makeFile({ id: "nested-file" }),
       });
 
@@ -578,7 +578,7 @@ describe("share metadata", () => {
 
   it("hides a nested file that leaves the shared folder during the picture wait", async () => {
     mocks.resolvePublicShareContext.mockResolvedValue(makeFolderResolution());
-    mocks.getSharedNestedFileContent
+    mocks.getSharedFileContent
       .mockResolvedValueOnce({ file: makeFile({ id: "nested-file" }) })
       .mockRejectedValueOnce(new Error("File is no longer shared."));
 

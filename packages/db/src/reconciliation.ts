@@ -1,4 +1,5 @@
-import { getDb, sql, toJson } from "./client";
+import { getDb, sql, toJson, type Updateable } from "./client";
+import type { DB, RestoreReconciliationStatus } from "./generated/database";
 
 export const rebuildFolderSizeTotals = async () => {
   await sql`
@@ -34,12 +35,6 @@ export const verifyCommittedStorageUsage = async () => {
     "Committed storage usage does not match file metadata. A startup audit failure prevents web and worker startup for the entire instance, even if only one account is affected. A restore audit failure stops reconciliation. Affected totals remain unavailable. Stop all writers, investigate the mismatch, and rebuild usage before restarting.",
   );
 };
-
-export type RestoreReconciliationStatus =
-  | "queued"
-  | "running"
-  | "succeeded"
-  | "failed";
 
 export type RestoreReconciliationMissingOriginal = {
   fileId: string;
@@ -226,18 +221,8 @@ export const findRestoreReconciliationRunByBackgroundJobId = async (
   return record ? toRunRecord(record) : null;
 };
 
-export const readLatestRestoreReconciliationRun =
-  async (): Promise<RestoreReconciliationRunRecord | null> => {
-    const record = await getDb()
-      .selectFrom("RestoreReconciliationRun")
-      .selectAll()
-      .orderBy("createdAt", "desc")
-      .orderBy("id", "desc")
-      .limit(1)
-      .executeTakeFirst();
-
-    return record ? toRunRecord(record) : null;
-  };
+export const readLatestRestoreReconciliationRun = async () =>
+  (await listRecentRestoreReconciliationRuns({ limit: 1 }))[0] ?? null;
 
 export const listRecentRestoreReconciliationRuns = async ({
   limit = 5,
@@ -255,81 +240,56 @@ export const listRecentRestoreReconciliationRuns = async ({
   ).map(toRunRecord);
 };
 
-export const markRestoreReconciliationRunRunning = async ({
-  backgroundJobId,
-  startedAt = new Date(),
-}: {
-  backgroundJobId: string;
-  startedAt?: Date;
-}): Promise<RestoreReconciliationRunRecord> => {
-  return toRunRecord(
+const updateRun = async (
+  backgroundJobId: string,
+  data: Updateable<DB["RestoreReconciliationRun"]>,
+): Promise<RestoreReconciliationRunRecord> =>
+  toRunRecord(
     await getDb()
       .updateTable("RestoreReconciliationRun")
-      .set({ status: "running", startedAt, completedAt: null, lastError: null })
+      .set(data)
       .where("backgroundJobId", "=", backgroundJobId)
       .returningAll()
       .executeTakeFirstOrThrow(),
   );
-};
 
-export const markRestoreReconciliationRunQueued = async ({
-  backgroundJobId,
-  errorMessage,
-}: {
-  backgroundJobId: string;
-  errorMessage: string;
-}): Promise<RestoreReconciliationRunRecord> => {
-  return toRunRecord(
-    await getDb()
-      .updateTable("RestoreReconciliationRun")
-      .set({ status: "queued", completedAt: null, lastError: errorMessage })
-      .where("backgroundJobId", "=", backgroundJobId)
-      .returningAll()
-      .executeTakeFirstOrThrow(),
-  );
-};
+export const markRestoreReconciliationRunRunning = (backgroundJobId: string) =>
+  updateRun(backgroundJobId, {
+    status: "running",
+    startedAt: new Date(),
+    completedAt: null,
+    lastError: null,
+  });
 
-export const completeRestoreReconciliationRun = async ({
-  backgroundJobId,
-  details,
-  completedAt = new Date(),
-}: {
-  backgroundJobId: string;
-  details: RestoreReconciliationIssueDetails;
-  completedAt?: Date;
-}): Promise<RestoreReconciliationRunRecord> => {
-  return toRunRecord(
-    await getDb()
-      .updateTable("RestoreReconciliationRun")
-      .set({
-        status: "succeeded",
-        completedAt,
-        missingOriginalCount: details.missingOriginals.length,
-        orphanedStorageCount: details.orphanedStorageKeys.length,
-        detailsJson: toJson(details),
-        lastError: null,
-      })
-      .where("backgroundJobId", "=", backgroundJobId)
-      .returningAll()
-      .executeTakeFirstOrThrow(),
-  );
-};
+export const markRestoreReconciliationRunQueued = (
+  backgroundJobId: string,
+  lastError: string,
+) =>
+  updateRun(backgroundJobId, {
+    status: "queued",
+    completedAt: null,
+    lastError,
+  });
 
-export const failRestoreReconciliationRun = async ({
-  backgroundJobId,
-  errorMessage,
-  completedAt = new Date(),
-}: {
-  backgroundJobId: string;
-  errorMessage: string;
-  completedAt?: Date;
-}): Promise<RestoreReconciliationRunRecord> => {
-  return toRunRecord(
-    await getDb()
-      .updateTable("RestoreReconciliationRun")
-      .set({ status: "failed", completedAt, lastError: errorMessage })
-      .where("backgroundJobId", "=", backgroundJobId)
-      .returningAll()
-      .executeTakeFirstOrThrow(),
-  );
-};
+export const completeRestoreReconciliationRun = (
+  backgroundJobId: string,
+  details: RestoreReconciliationIssueDetails,
+) =>
+  updateRun(backgroundJobId, {
+    status: "succeeded",
+    completedAt: new Date(),
+    missingOriginalCount: details.missingOriginals.length,
+    orphanedStorageCount: details.orphanedStorageKeys.length,
+    detailsJson: toJson(details),
+    lastError: null,
+  });
+
+export const failRestoreReconciliationRun = (
+  backgroundJobId: string,
+  lastError: string,
+) =>
+  updateRun(backgroundJobId, {
+    status: "failed",
+    completedAt: new Date(),
+    lastError,
+  });

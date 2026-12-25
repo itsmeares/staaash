@@ -1,6 +1,6 @@
 import { getDb, sql } from "@staaash/db/client";
 
-import { hydrateRetrievalPage } from "@/server/retrieval/page";
+import { hydrateAll } from "@/server/retrieval/page";
 import { storageReadPredicate } from "@/server/storage-read-guard";
 import { orderCopies } from "@/src/workspace/clean-up/copy-order";
 import { toRecentClientItem } from "@/src/workspace/recent/recent-helpers";
@@ -64,7 +64,7 @@ const listCopies = async (userId: string) =>
     )
   ).rows;
 
-type Item = Awaited<ReturnType<typeof hydrateRetrievalPage>>["items"][number];
+type Item = Awaited<ReturnType<typeof hydrateAll>>[number];
 
 const toCopy = (row: CopyRow, item: Item) => ({
   ...toRecentClientItem(item),
@@ -82,16 +82,10 @@ type Copy = ReturnType<typeof toCopy>;
  */
 export async function getDuplicates(userId: string) {
   const rows = await listCopies(userId);
-  const items = new Map<string, Item>();
-  for (let offset = 0; offset < rows.length; offset += 1000) {
-    const page = await hydrateRetrievalPage(userId, {
-      items: rows
-        .slice(offset, offset + 1000)
-        .map(({ id }) => ({ id, kind: "file" as const })),
-      total: rows.length,
-    });
-    for (const item of page.items) items.set(item.id, item);
-  }
+  const refs = rows.map(({ id }) => ({ id, kind: "file" as const }));
+  const items = new Map(
+    (await hydrateAll(userId, refs)).map((item) => [item.id, item]),
+  );
   const groups = new Map<
     string,
     { checksum: string; sizeBytes: number; kept: boolean; items: Copy[] }

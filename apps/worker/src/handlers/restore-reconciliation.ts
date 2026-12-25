@@ -13,7 +13,16 @@ import {
 } from "@staaash/db/reconciliation";
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 
-import type { WorkerStoragePaths } from "../storage-maintenance.js";
+import { BLOCKING_STATUSES } from "@staaash/db/storage-mutations";
+
+import {
+  activeGeneratedTempKeys,
+  findActiveGeneratedJobKeys,
+} from "../generated-temps.js";
+import {
+  toStorageKey,
+  type WorkerStoragePaths,
+} from "../storage-maintenance.js";
 import {
   buildTrackedStorageKeys,
   isStorageKeyTracked,
@@ -38,9 +47,6 @@ type ReconciliationVersionRecord = ReconciliationFileRecord & {
   fileId: string;
 };
 
-const toStorageKey = (filesRoot: string, absolutePath: string) =>
-  path.relative(filesRoot, absolutePath).split(path.sep).join(path.posix.sep);
-
 // Owners see the area and the item's own name, except inside Locked.
 const safeStorageLabel = (storageKey: string, locked = false) => {
   const parts = storageKey.split("/");
@@ -48,17 +54,6 @@ const safeStorageLabel = (storageKey: string, locked = false) => {
     return `${parts[0]}/…/Locked item`;
   }
   return parts.length <= 2 ? storageKey : `${parts[0]}/…/${parts.at(-1)}`;
-};
-
-const readTriggeredByUserId = (payloadJson: unknown) => {
-  if (!payloadJson || typeof payloadJson !== "object") {
-    return null;
-  }
-
-  const triggeredByUserId = (payloadJson as { triggeredByUserId?: unknown })
-    .triggeredByUserId;
-
-  return typeof triggeredByUserId === "string" ? triggeredByUserId : null;
 };
 
 const walkCommittedStorageTree = async (
@@ -343,26 +338,6 @@ const markReconciledStorageStatus = async ({
   }
 };
 
-const ensureReconciliationRun = async (
-  job: BackgroundJobRecord,
-  triggeredByUserId: string | null,
-) => {
-  await ensureRestoreReconciliationRun({
-    triggeredByUserId,
-    backgroundJobId: job.id,
-  });
-  await markRestoreReconciliationRunRunning({ backgroundJobId: job.id });
-};
-
-const PREPARED_MUTATION_STATUSES = [
-  "prepared",
-  "running",
-  "retrying",
-  "metadata_committed",
-  "finalizing",
-  "recovery_required",
-] as const;
-
 // Reads in-progress work before the rows it turns into, so work that finishes
 // between the two reads already shows in the rows.
 // fallow-ignore-next-line complexity
@@ -372,7 +347,7 @@ const loadReconciliationContext = async (client: Db, filesRoot: string) => {
     recoveryRequired,
     mutationFiles,
     activeUploadSessions,
-    activeGeneratedJobs,
+    activeGeneratedJobKeys,
     liveTempKeys,
   ] = await Promise.all([
     client
@@ -388,7 +363,7 @@ const loadReconciliationContext = async (client: Db, filesRoot: string) => {
         "step.sourceKey",
         "step.targetKey",
       ])
-      .where("mutation.status", "in", PREPARED_MUTATION_STATUSES)
+      .where("mutation.status", "in", BLOCKING_STATUSES)
       .execute(),
     client
       .selectFrom("StorageMutation")
@@ -404,10 +379,7 @@ const loadReconciliationContext = async (client: Db, filesRoot: string) => {
       )
       .select("entity.entityId")
       .where("entity.entityType", "in", ["file", "version"])
-      .where("mutation.status", "in", [
-        "preparing",
-        ...PREPARED_MUTATION_STATUSES,
-      ])
+      .where("mutation.status", "in", ["preparing", ...BLOCKING_STATUSES])
       .execute(),
     client
       .selectFrom("UploadSession")
@@ -420,15 +392,7 @@ const loadReconciliationContext = async (client: Db, filesRoot: string) => {
         "committing",
       ])
       .execute(),
-    client
-      .selectFrom("BackgroundJob")
-      .select(["kind", "dedupeKey"])
-      .where("kind", "in", [
-        "media.derivative.generate",
-        "zip.archive.generate",
-      ])
-      .where("status", "in", ["queued", "running"])
-      .execute(),
+    findActiveGeneratedJobKeys(client),
     collectLiveTempKeys(filesRoot),
   ]);
   const [fileRecords, versionRecords, derivatives, archives] =
@@ -476,17 +440,10 @@ const loadReconciliationContext = async (client: Db, filesRoot: string) => {
     recoveryRequired,
     mutationFiles,
     activeUploadSessions,
-    activeGeneratedJobs,
+    activeGeneratedJobKeys,
     liveTempKeys,
   };
 };
-
-type DerivativeContext = Awaited<
-  ReturnType<typeof loadReconciliationContext>
->["derivatives"];
-type GeneratedJobContext = Awaited<
-  ReturnType<typeof loadReconciliationContext>
->["activeGeneratedJobs"];
 
 const activeUploadStorageKeys = (
   filesRoot: string,
@@ -496,32 +453,6 @@ const activeUploadStorageKeys = (
     const relative = path.relative(filesRoot, session.tmpPath);
     return relative && !relative.startsWith("..") && !path.isAbsolute(relative)
       ? [relative.split(path.sep).join(path.posix.sep)]
-      : [];
-  });
-
-const generatedJobStorageKeys = (
-  jobs: GeneratedJobContext,
-  derivatives: DerivativeContext,
-) =>
-  jobs.flatMap((job) => {
-    const key = job.dedupeKey;
-    if (!key) return [];
-    if (key.startsWith("zip.archive.generate:")) {
-      return [
-        `tmp/archives/${key.slice("zip.archive.generate:".length)}.zip.tmp`,
-      ];
-    }
-    if (!key.startsWith("media.derivative.generate:")) return [];
-    const derivative = derivatives.find(
-      (item) =>
-        key ===
-        `media.derivative.generate:${item.fileId}:${item.kind}:${item.profile}`,
-    );
-    return derivative
-      ? [
-          `tmp/derivatives/${derivative.id}.jpg.tmp`,
-          `tmp/derivatives/${derivative.id}.mp4.tmp`,
-        ]
       : [];
   });
 
@@ -543,7 +474,10 @@ const buildAdditionalKnownStorageKeys = ({
     context.activeUploadSessions,
   ),
   ...context.liveTempKeys,
-  ...generatedJobStorageKeys(context.activeGeneratedJobs, context.derivatives),
+  ...activeGeneratedTempKeys(
+    context.activeGeneratedJobKeys,
+    context.derivatives,
+  ),
 ];
 
 /**
@@ -584,13 +518,9 @@ const confirmIssues = async (
   );
   const present = await Promise.all(
     untracked.map((key) =>
-      lstat(path.join(storagePaths.filesRoot, key)).then(
-        () => true,
-        (error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return false;
-          throw error;
-        },
-      ),
+      lstat(path.join(storagePaths.filesRoot, key))
+        .then(() => true)
+        .catch(ignoreGone(false)),
     ),
   );
   const versionRows = new Map(
@@ -633,8 +563,14 @@ export const handleRestoreReconciliation = async (
   await verifyCommittedStorageUsage();
   await rebuildFolderSizeTotals();
   await recoverStorageMutations({ storagePaths });
-  const triggeredByUserId = readTriggeredByUserId(job.payloadJson);
-  await ensureReconciliationRun(job, triggeredByUserId);
+  const { triggeredByUserId = null } = job.payloadJson as {
+    triggeredByUserId?: string;
+  };
+  await ensureRestoreReconciliationRun({
+    triggeredByUserId,
+    backgroundJobId: job.id,
+  });
+  await markRestoreReconciliationRunRunning(job.id);
   const context = await loadReconciliationContext(
     client,
     storagePaths.filesRoot,
@@ -682,8 +618,5 @@ export const handleRestoreReconciliation = async (
     checkedAt,
   });
 
-  await completeRestoreReconciliationRun({
-    backgroundJobId: job.id,
-    details,
-  });
+  await completeRestoreReconciliationRun(job.id, details);
 };

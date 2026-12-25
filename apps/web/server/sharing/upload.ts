@@ -75,6 +75,10 @@ const createFolderAs = async (
       error.code === "STORAGE_MUTATION_RECOVERING"
     )
       throw new UploadAdmissionError("UPLOAD_ADMISSION_BUSY");
+    // The first try made it, and the owner has deleted it for good since. It is
+    // made again with the folders inside it.
+    if (error instanceof FilesError && error.code === "FOLDER_NOT_FOUND")
+      return true;
     if (!(error instanceof FilesError && error.code === "FOLDER_NAME_CONFLICT"))
       throw error;
   }

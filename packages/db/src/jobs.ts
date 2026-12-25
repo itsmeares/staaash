@@ -69,7 +69,6 @@ export type BackgroundJobRecord = Omit<
   Selectable<DB["BackgroundJob"]>,
   "payloadJson" | "progressJson"
 > & { payloadJson: unknown; progressJson: unknown };
-export type BackgroundJobEventRecord = Selectable<DB["BackgroundJobEvent"]>;
 export type WorkerInstanceRecord = Selectable<DB["WorkerInstance"]>;
 
 type JobFilter = ExpressionBuilder<DB, "BackgroundJob">;
@@ -89,7 +88,7 @@ const notifyBackgroundJobStateChanged = async (
   await (client.isTransaction ? sent : sent.catch(() => undefined));
 };
 
-const truncateJobError = (value: string) =>
+export const truncateJobError = (value: string) =>
   value.length > MAX_STORED_ERROR_LENGTH
     ? `${value.slice(0, MAX_STORED_ERROR_LENGTH)}…`
     : value;
@@ -365,15 +364,13 @@ export const ensureBackgroundJobScheduled = async ({
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    await tx
-      .insertInto("BackgroundJobEvent")
-      .values({
-        jobId: job.id,
-        type: "queued",
-        message: "Job queued.",
-        metadataJson: toJson({ source: "scheduler" }),
-      })
-      .execute();
+    await recordBackgroundJobEvent({
+      client: tx,
+      jobId: job.id,
+      type: "queued",
+      message: "Job queued.",
+      metadataJson: { source: "scheduler" },
+    });
     await notifyBackgroundJobStateChanged(tx, job.id);
 
     return { created: true, job };
@@ -464,16 +461,14 @@ export const claimDueBackgroundJob = async ({
       .where("id", "=", workerId)
       .execute();
 
-    await tx
-      .insertInto("BackgroundJobEvent")
-      .values({
-        jobId: job.id,
-        type: "claimed",
-        message: "Job claimed by worker.",
-        workerId,
-        metadataJson: toJson({ leaseExpiresAt: leaseExpiresAt.toISOString() }),
-      })
-      .execute();
+    await recordBackgroundJobEvent({
+      client: tx,
+      jobId: job.id,
+      type: "claimed",
+      message: "Job claimed by worker.",
+      workerId,
+      metadataJson: { leaseExpiresAt: leaseExpiresAt.toISOString() },
+    });
     await notifyBackgroundJobStateChanged(tx, job.id);
 
     return claimed;
@@ -574,16 +569,13 @@ export const markBackgroundJobSucceeded = async ({
     errorCode: null,
   });
 
-  await client
-    .insertInto("BackgroundJobEvent")
-    .values({
-      jobId,
-      type: "succeeded",
-      message: "Job completed successfully.",
-      workerId: workerId ?? null,
-      metadataJson: toJson({}),
-    })
-    .execute();
+  await recordBackgroundJobEvent({
+    client: client,
+    jobId,
+    type: "succeeded",
+    message: "Job completed successfully.",
+    workerId,
+  });
   await notifyBackgroundJobStateChanged(client, jobId);
 
   return job;
@@ -610,16 +602,14 @@ const markBackgroundJobTerminalInTransaction = async ({
     errorCode,
   });
 
-  await client
-    .insertInto("BackgroundJobEvent")
-    .values({
-      jobId,
-      type: "failed",
-      message: truncateJobError(errorMessage),
-      workerId: workerId ?? null,
-      metadataJson: toJson({ errorCode, terminal: true }),
-    })
-    .execute();
+  await recordBackgroundJobEvent({
+    client: client,
+    jobId,
+    type: "failed",
+    message: truncateJobError(errorMessage),
+    workerId,
+    metadataJson: { errorCode, terminal: true },
+  });
   await settleJobDerivatives(client, job, now, errorMessage);
   await notifyBackgroundJobStateChanged(client, jobId);
 
@@ -697,21 +687,19 @@ export const markBackgroundJobFailed = async ({
     if (shouldDeadLetter)
       await settleJobDerivatives(tx, updated, now, errorMessage);
 
-    await tx
-      .insertInto("BackgroundJobEvent")
-      .values({
-        jobId,
-        type: shouldDeadLetter ? "dead" : "retry_scheduled",
-        message: truncateJobError(errorMessage),
-        workerId: workerId ?? null,
-        metadataJson: toJson({
-          errorCode,
-          nextRunAt: shouldDeadLetter ? null : nextRunAt.toISOString(),
-          attemptCount: job.attemptCount,
-          maxAttempts: job.maxAttempts,
-        }),
-      })
-      .execute();
+    await recordBackgroundJobEvent({
+      client: tx,
+      jobId,
+      type: shouldDeadLetter ? "dead" : "retry_scheduled",
+      message: truncateJobError(errorMessage),
+      workerId,
+      metadataJson: {
+        errorCode,
+        nextRunAt: shouldDeadLetter ? null : nextRunAt.toISOString(),
+        attemptCount: job.attemptCount,
+        maxAttempts: job.maxAttempts,
+      },
+    });
     await notifyBackgroundJobStateChanged(tx, jobId);
 
     return updated;
@@ -757,24 +745,17 @@ const runAdminJobAction = (
       .returningAll()
       .executeTakeFirst();
     if (!updated) {
-      const current = await tx
-        .selectFrom("BackgroundJob")
-        .selectAll()
-        .where("id", "=", jobId)
-        .executeTakeFirst();
-      if (!current) throw new Error(`Background job ${jobId} not found.`);
+      const current = await requireJob(tx, jobId);
       if (action.allowUnchanged) return { ...current, actionApplied: false };
       throw new Error("This job changed. Refresh and try again.");
     }
     await action.after?.(tx, job);
-    await tx
-      .insertInto("BackgroundJobEvent")
-      .values({
-        jobId,
-        ...action.event,
-        metadataJson: toJson({ actorUserId }),
-      })
-      .execute();
+    await recordBackgroundJobEvent({
+      client: tx,
+      jobId,
+      ...action.event,
+      metadataJson: { actorUserId },
+    });
     await notifyBackgroundJobStateChanged(tx, jobId);
 
     return { ...updated, actionApplied: true };

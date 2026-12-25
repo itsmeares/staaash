@@ -26,7 +26,7 @@ import { getTextReading } from "@/server/file-text";
 import { FilesError } from "@/server/files/errors";
 import { downloadPrivateFile } from "@/server/files/download";
 import { runFolderChange } from "@/server/files/folder-operation";
-import { buildFolderMap } from "@/server/files/path-labels";
+import { buildFolderMap, folderAndParents } from "@/server/files/path-labels";
 import { filesRepository as repo } from "@/server/files/repository";
 import { filesService } from "@/server/files/service";
 import type {
@@ -185,13 +185,9 @@ const folderPaths = async (root: FolderSummary, folderIds: string[]) => {
   );
   return (folderId: string | null) => {
     const names: string[] = [];
-    const seen = new Set<string>();
-    let at = folderId ? folders.get(folderId) : undefined;
-    while (at && !seen.has(at.id)) {
+    for (const at of folderAndParents(folders.get(folderId ?? ""), folders)) {
       if (at.id === root.id) return pathFrom(names.reverse());
-      seen.add(at.id);
       names.push(at.name);
-      at = at.parentId ? folders.get(at.parentId) : undefined;
     }
     return null;
   };
@@ -325,6 +321,9 @@ const readPicture = async (
   };
 };
 
+const notText = (path: string, file: StoredFile) =>
+  `${path} is not a text file (${file.mimeType}). read_file reads text, PDFs, Office files, EPUB books and pictures.`;
+
 const readText = async (
   session: Session,
   path: string,
@@ -343,9 +342,7 @@ const readText = async (
     last + 1 < file.sizeBytes,
   );
   if (!page) {
-    throw new ToolError(
-      `${path} is not a text file (${file.mimeType}). read_file reads text, PDFs, Office files, EPUB books and pictures.`,
-    );
+    throw new ToolError(notText(path, file));
   }
   const next = offset + page.end;
   const rest =
@@ -452,7 +449,7 @@ const refusal = (path: string, file: StoredFile, text: FileTextRecord) => {
     case "unreadable":
       return `${path} could not be read. It may be damaged.`;
     default:
-      return `${path} is not a text file (${file.mimeType}). read_file reads text, PDFs, Office files, EPUB books and pictures.`;
+      return notText(path, file);
   }
 };
 

@@ -231,7 +231,6 @@ function healthView(state: State): Plain<InstanceHealthSummary> {
       failed: counts.failed,
       dead: counts.dead,
       cancelled: counts.cancelled,
-      oldestQueuedAgeSeconds: null,
       staleRunning: 0,
       status: failed ? "warning" : "healthy",
       probeStatus: "healthy",

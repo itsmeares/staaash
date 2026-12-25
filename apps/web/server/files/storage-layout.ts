@@ -12,6 +12,7 @@ import {
 } from "@/server/storage";
 
 import { FilesError } from "./errors";
+import { folderAndParents } from "./path-labels";
 import type { FolderSummary, StoredFile } from "./types";
 
 // Every disk can hold Windows names. Startup lifts this once it finds a disk
@@ -139,18 +140,10 @@ const buildFolderPathSegments = ({
   folderMap: Map<string, FolderSummary>;
   filesRoot: FolderSummary;
 }) => {
-  if (folder.id === filesRoot.id) {
-    return [];
-  }
-
   const segments: string[] = [];
-  const visited = new Set<string>();
-  let current: FolderSummary | undefined = folder;
-
-  while (current && !visited.has(current.id) && current.id !== filesRoot.id) {
-    visited.add(current.id);
+  for (const current of folderAndParents(folder, folderMap)) {
+    if (current.id === filesRoot.id) break;
     segments.unshift(current.name);
-    current = current.parentId ? folderMap.get(current.parentId) : undefined;
   }
 
   return segments;

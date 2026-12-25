@@ -1,7 +1,6 @@
 import { unavailableHtml } from "@/server/sharing/unavailable-page";
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { getCookie } from "hono/cookie";
 
 import {
   applyCookie,
@@ -17,7 +16,7 @@ import {
 } from "@/server/media/content-response";
 import {
   buildShareAccessCookie,
-  SHARE_ACCESS_COOKIE_NAME,
+  shareLinkOf,
 } from "@/server/sharing/access-cookie";
 import {
   createArchiveResponse,
@@ -35,9 +34,6 @@ import { StorageEntityUnavailableError } from "@/server/storage-read-guard";
 
 const TokenParams = z.object({ token: z.string() });
 const FileParams = TokenParams.extend({ fileId: z.string() });
-
-const accessCookie = (c: Context) =>
-  getCookie(c, SHARE_ACCESS_COOKIE_NAME) ?? null;
 
 const bytes = <const Path extends string, Params extends z.ZodObject>(
   path: Path,
@@ -219,146 +215,77 @@ const imageError = (error: unknown) => {
   );
 };
 
+const image = (c: Context, fileId?: string) =>
+  createShareThumbnailResponse({
+    request: c.req.raw,
+    ...shareLinkOf(c),
+    fileId,
+  }).catch(imageError);
+
+const inline = (c: Context, fileId?: string) =>
+  createPublicShareContentRouteResponse({
+    request: c.req.raw,
+    ...shareLinkOf(c),
+    fileId,
+  });
+
+const save = async (c: Context, fileId?: string) =>
+  createFileDownloadResponse(
+    await sharingService.getSharedFileDownload({ ...shareLinkOf(c), fileId }),
+    c.req.raw,
+  );
+
+const showInline = async (c: Context, fileId?: string) => {
+  const link = shareLinkOf(c);
+  const { file } = await sharingService.getSharedFileContent({
+    ...link,
+    fileId,
+  });
+  if (!file.viewerKind) return notPreviewable();
+  return c.redirect(
+    `/s/${encodeURIComponent(link.token)}${fileId === undefined ? "" : `/files/${fileId}`}/content`,
+    307,
+  );
+};
+
+const playableCopy = (c: Context, make: boolean, fileId?: string) =>
+  sharedVideoCopy({ ...shareLinkOf(c), fileId, make });
+
 const routes = router()
-  .openapi(rootThumbnail, (c) =>
-    createShareThumbnailResponse({
-      request: c.req.raw,
-      ...c.req.valid("param"),
-      shareAccessCookieValue: accessCookie(c),
-    }).catch(imageError),
-  )
-  .openapi(content, (c) =>
-    createPublicShareContentRouteResponse({
-      request: c.req.raw,
-      token: c.req.valid("param").token,
-      shareAccessCookieValue: accessCookie(c),
-    }),
-  )
-  .openapi(nestedContent, (c) =>
-    createPublicShareContentRouteResponse({
-      request: c.req.raw,
-      ...c.req.valid("param"),
-      shareAccessCookieValue: accessCookie(c),
-    }),
-  )
-  .openapi(download, async (c) =>
-    createFileDownloadResponse(
-      await sharingService.getSharedFileDownload({
-        token: c.req.valid("param").token,
-        shareAccessCookieValue: accessCookie(c),
-      }),
-      c.req.raw,
-    ),
-  )
-  .openapi(nestedDownload, async (c) =>
-    createFileDownloadResponse(
-      await sharingService.getSharedNestedFileDownload({
-        ...c.req.valid("param"),
-        shareAccessCookieValue: accessCookie(c),
-      }),
-      c.req.raw,
-    ),
-  )
+  .openapi(rootThumbnail, (c) => image(c))
+  .openapi(content, (c) => inline(c))
+  .openapi(nestedContent, (c) => inline(c, c.req.valid("param").fileId))
+  .openapi(download, (c) => save(c))
+  .openapi(nestedDownload, (c) => save(c, c.req.valid("param").fileId))
   .openapi(archive, async (c) =>
     createArchiveResponse(
-      await sharingService.createFolderArchive({
-        token: c.req.valid("param").token,
-        shareAccessCookieValue: accessCookie(c),
-      }),
+      await sharingService.createFolderArchive(shareLinkOf(c)),
       c.req.raw.signal,
     ),
   )
-  .openapi(poster, (c) =>
-    createShareThumbnailResponse({
-      request: c.req.raw,
-      token: c.req.valid("param").token,
-      shareAccessCookieValue: accessCookie(c),
-    }).catch(imageError),
-  )
-  .openapi(nestedPoster, (c) =>
-    createShareThumbnailResponse({
-      request: c.req.raw,
-      ...c.req.valid("param"),
-      shareAccessCookieValue: accessCookie(c),
-    }).catch(imageError),
-  )
-  .openapi(thumbnail, (c) =>
-    createShareThumbnailResponse({
-      request: c.req.raw,
-      ...c.req.valid("param"),
-      shareAccessCookieValue: accessCookie(c),
-    }).catch(imageError),
-  )
-  .openapi(preview, async (c) => {
-    const { token } = c.req.valid("param");
-    const { file } = await sharingService.getSharedFileContent({
-      token,
-      shareAccessCookieValue: accessCookie(c),
-    });
-    if (!file.viewerKind) return notPreviewable();
-    return c.redirect(`/s/${encodeURIComponent(token)}/content`, 307);
-  })
-  .openapi(nestedPreview, async (c) => {
-    const { token, fileId } = c.req.valid("param");
-    const { file } = await sharingService.getSharedNestedFileContent({
-      token,
-      fileId,
-      shareAccessCookieValue: accessCookie(c),
-    });
-    if (!file.viewerKind) return notPreviewable();
-    return c.redirect(
-      `/s/${encodeURIComponent(token)}/files/${fileId}/content`,
-      307,
-    );
-  })
+  .openapi(poster, (c) => image(c))
+  .openapi(nestedPoster, (c) => image(c, c.req.valid("param").fileId))
+  .openapi(thumbnail, (c) => image(c, c.req.valid("param").fileId))
+  .openapi(preview, (c) => showInline(c))
+  .openapi(nestedPreview, (c) => showInline(c, c.req.valid("param").fileId))
   .openapi(nestedPreviewStatus, async (c) =>
     c.json(
       await sharedPreviewStatus({
-        ...c.req.valid("param"),
-        shareAccessCookieValue: accessCookie(c),
+        ...shareLinkOf(c),
+        fileId: c.req.valid("param").fileId,
       }),
       200,
     ),
   )
   .openapi(videoCopyStatus, async (c) =>
-    c.json(
-      await sharedVideoCopy({
-        ...c.req.valid("param"),
-        shareAccessCookieValue: accessCookie(c),
-        make: false,
-      }),
-      200,
-    ),
+    c.json(await playableCopy(c, false), 200),
   )
   .openapi(nestedVideoCopyStatus, async (c) =>
-    c.json(
-      await sharedVideoCopy({
-        ...c.req.valid("param"),
-        shareAccessCookieValue: accessCookie(c),
-        make: false,
-      }),
-      200,
-    ),
+    c.json(await playableCopy(c, false, c.req.valid("param").fileId), 200),
   )
-  .openapi(makeVideoCopy, async (c) =>
-    c.json(
-      await sharedVideoCopy({
-        ...c.req.valid("param"),
-        shareAccessCookieValue: accessCookie(c),
-        make: true,
-      }),
-      200,
-    ),
-  )
+  .openapi(makeVideoCopy, async (c) => c.json(await playableCopy(c, true), 200))
   .openapi(nestedMakeVideoCopy, async (c) =>
-    c.json(
-      await sharedVideoCopy({
-        ...c.req.valid("param"),
-        shareAccessCookieValue: accessCookie(c),
-        make: true,
-      }),
-      200,
-    ),
+    c.json(await playableCopy(c, true, c.req.valid("param").fileId), 200),
   )
   .openapi(unlock, async (c) => {
     const { token } = c.req.valid("param");
@@ -381,21 +308,15 @@ const routes = router()
     return c.json({ ok: true as const }, 200);
   })
   .openapi(storageUnavailable, async (c) => {
-    const { token } = c.req.valid("param");
+    const link = shareLinkOf(c);
     const { fileId, folderId, returnTo } = c.req.valid("query");
-    const shareAccessCookieValue = accessCookie(c);
     try {
       if (fileId) {
-        await sharingService.getSharedNestedFileContent({
-          token,
-          fileId,
-          shareAccessCookieValue,
-        });
+        await sharingService.getSharedFileContent({ ...link, fileId });
       } else {
         await sharingService.resolvePublicShare({
-          token,
+          ...link,
           requestedFolderId: folderId,
-          shareAccessCookieValue,
         });
       }
     } catch (error) {
@@ -409,7 +330,7 @@ const routes = router()
         },
       });
     }
-    const safePrefix = `/s/${encodeURIComponent(token)}`;
+    const safePrefix = `/s/${encodeURIComponent(link.token)}`;
     return c.redirect(
       returnTo?.startsWith(safePrefix) && !returnTo.startsWith("//")
         ? returnTo
