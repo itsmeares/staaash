@@ -69,6 +69,7 @@ import {
   resolveActivitySelection,
 } from "@/server/retrieval/activity-page";
 import {
+  getHomeRecents,
   getPinnedFavorites,
   getRetrievalPage,
   getRetrievalSelection,
@@ -269,14 +270,9 @@ const userViews = user
   )
   .get("/home", async (c) => {
     const { session } = c.var;
-    const [favorites, recent, pickUp, shares] = await Promise.all([
+    const [favorites, recents, shares] = await Promise.all([
       getPinnedFavorites(session.user.id),
-      getRetrievalPage(session.user.id, "recent", { limit: 8, liveOnly: true }),
-      getRetrievalPage(session.user.id, "recent", {
-        limit: 6,
-        liveOnly: true,
-        filesOnly: true,
-      }),
+      getHomeRecents(session.user.id),
       getSharesPage(
         actorOf(session),
         getShareBaseUrl(c.req.raw.headers),
@@ -290,11 +286,10 @@ const userViews = user
       plain({
         hasFavorites: favorites.length > 0,
         pinned: pinnedFavorites(favorites).map(toRecentClientItem),
-        recent: recent.items
+        recent: recents.recent
           .filter((item) => !item.deletedAt)
-          .map(toActivityClientItem)
-          .slice(0, 8),
-        pickUp: pickUp.items.map(toActivityClientItem),
+          .map(toActivityClientItem),
+        pickUp: recents.files.map(toActivityClientItem),
         shares: shares.items.slice(0, 5).map((share) => ({
           id: share.id,
           name: share.target.name,
