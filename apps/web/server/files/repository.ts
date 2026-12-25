@@ -115,10 +115,6 @@ type ChildSelection = {
   names?: string[];
 };
 
-type FindFileOptions = {
-  includeMissing?: boolean;
-};
-
 type UpdateFolderParams = {
   id: string;
   color?: string | null;
@@ -167,81 +163,16 @@ const updateFolderRow = async (
   return readFolder(db, id);
 };
 
+type NameQuery = {
+  ownerUserId: string;
+  parentId: string;
+  excludeFolderId?: string;
+  excludeFileId?: string;
+};
+
 type NameConflict =
   | { kind: "folder"; item: FolderSummary }
   | { kind: "file"; item: StoredFile };
-
-export type FilesRepository = {
-  findActiveNameConflict(input: {
-    ownerUserId: string;
-    parentId: string;
-    name: string;
-    excludeFolderId?: string;
-    excludeFileId?: string;
-  }): Promise<NameConflict | null>;
-  /** What holds each of these names in the folder, by the name asked for. */
-  findActiveNameConflicts(input: {
-    ownerUserId: string;
-    parentId: string;
-    names: string[];
-    excludeFolderId?: string;
-    excludeFileId?: string;
-  }): Promise<Map<string, NameConflict>>;
-  findFilesRoot(ownerUserId: string): Promise<FolderSummary | null>;
-  findLockedRoot(ownerUserId: string): Promise<FolderSummary | null>;
-  findFolderById(folderId: string): Promise<FolderSummary | null>;
-  listFolderAncestors(
-    ownerUserId: string,
-    folderIds: string[],
-  ): Promise<FolderSummary[]>;
-  listFolderSubtree(
-    ownerUserId: string,
-    folderId: string,
-    options?: ListFoldersOptions,
-  ): Promise<FolderSummary[]>;
-  listFilesInFolders(
-    ownerUserId: string,
-    folderIds: string[],
-    options?: Pick<ListFilesOptions, "includeDeleted">,
-  ): Promise<StoredFile[]>;
-  findFileById(
-    fileId: string,
-    options?: FindFileOptions,
-  ): Promise<StoredFile | null>;
-  countChildren(
-    ownerUserId: string,
-    folderId: string,
-  ): Promise<{ folders: number; files: number }>;
-  listChildFolders(
-    ownerUserId: string,
-    parentId: string,
-    options?: ListFoldersOptions & ChildSelection,
-  ): Promise<FolderSummary[]>;
-  listChildFiles(
-    ownerUserId: string,
-    folderId: string | null,
-    options?: ListFilesOptions & ChildSelection,
-  ): Promise<StoredFile[]>;
-  listFoldersByOwner(
-    ownerUserId: string,
-    options?: ListFoldersOptions,
-  ): Promise<FolderSummary[]>;
-  listFilesByOwner(
-    ownerUserId: string,
-    options?: ListFilesOptions,
-  ): Promise<StoredFile[]>;
-  listFilesByIds(
-    ownerUserId: string,
-    fileIds: string[],
-    options?: ListFilesOptions,
-  ): Promise<StoredFile[]>;
-  updateFolder(params: UpdateFolderParams): Promise<FolderSummary>;
-  /** False when the file is no longer at this revision. */
-  markFileStorageMissing(
-    fileId: string,
-    storageRevision: number,
-  ): Promise<boolean>;
-};
 
 const inTreeOrder = (folders: ReturnType<typeof selectFolders>) =>
   folders
@@ -262,7 +193,7 @@ export const createFilesRepository = (
   // A disk that ignores case cannot hold names that differ only in case.
   namesIgnoreCase = async () =>
     (await assertStorageFilesystemSupported(getStorageRoot())).ignoresCase,
-): FilesRepository => {
+) => {
   const findFoldersByIds = async (
     ownerUserId: string,
     ids: { id: string }[],
@@ -279,20 +210,24 @@ export const createFilesRepository = (
   };
 
   return {
-    async findActiveNameConflict({ name, ...input }) {
+    async findActiveNameConflict({
+      name,
+      ...input
+    }: NameQuery & { name: string }): Promise<NameConflict | null> {
       const found = await this.findActiveNameConflicts({
         ...input,
         names: [name],
       });
       return found.get(name) ?? null;
     },
+    /** What holds each of these names in the folder, by the name asked for. */
     async findActiveNameConflicts({
       ownerUserId,
       parentId,
       names,
       excludeFolderId,
       excludeFileId,
-    }) {
+    }: NameQuery & { names: string[] }) {
       const ignoresCase = await namesIgnoreCase();
       const asked = sql<{ name: string }>`unnest(${names}::text[])`.as<"asked">(
         sql`asked(name)`,
@@ -335,14 +270,14 @@ export const createFilesRepository = (
       }
       return found;
     },
-    async findLockedRoot(ownerUserId) {
+    async findLockedRoot(ownerUserId: string) {
       const folder = await selectFolders(getDb())
         .where("Folder.ownerUserId", "=", ownerUserId)
         .where("Folder.isLockedRoot", "=", true)
         .executeTakeFirst();
       return folder ? toFolderSummary(folder) : null;
     },
-    async findFilesRoot(ownerUserId) {
+    async findFilesRoot(ownerUserId: string) {
       const roots = await selectFolders(getDb())
         .where("Folder.ownerUserId", "=", ownerUserId)
         .where("Folder.isFilesRoot", "=", true)
@@ -352,7 +287,7 @@ export const createFilesRepository = (
       }
       return roots[0] ? toFolderSummary(roots[0]) : null;
     },
-    async findFolderById(folderId) {
+    async findFolderById(folderId: string) {
       const folder = await selectFolders(getDb())
         .where("Folder.id", "=", folderId)
         .executeTakeFirst();
@@ -360,13 +295,17 @@ export const createFilesRepository = (
       return folder ? toFolderSummary(folder) : null;
     },
 
-    async listFolderAncestors(ownerUserId, folderIds) {
+    async listFolderAncestors(ownerUserId: string, folderIds: string[]) {
       if (folderIds.length === 0) return [];
       const ids = await readFolderAncestorIds(getDb(), ownerUserId, folderIds);
       return findFoldersByIds(ownerUserId, ids);
     },
 
-    async listFolderSubtree(ownerUserId, folderId, options) {
+    async listFolderSubtree(
+      ownerUserId: string,
+      folderId: string,
+      options?: ListFoldersOptions,
+    ) {
       const ids = await readFolderSubtreeIds(
         getDb(),
         ownerUserId,
@@ -376,7 +315,11 @@ export const createFilesRepository = (
       return findFoldersByIds(ownerUserId, ids);
     },
 
-    async listFilesInFolders(ownerUserId, folderIds, options = {}) {
+    async listFilesInFolders(
+      ownerUserId: string,
+      folderIds: string[],
+      options: Pick<ListFilesOptions, "includeDeleted"> = {},
+    ) {
       if (folderIds.length === 0) return [];
       let files = selectFiles(getDb())
         .where("File.ownerUserId", "=", ownerUserId)
@@ -386,7 +329,10 @@ export const createFilesRepository = (
       return (await inFolderOrder(files).execute()).map(toStoredFile);
     },
 
-    async findFileById(fileId, options = {}) {
+    async findFileById(
+      fileId: string,
+      options: Pick<ListFilesOptions, "includeMissing"> = {},
+    ) {
       let files = selectFiles(getDb()).where("File.id", "=", fileId);
       if (!options.includeMissing)
         files = files.where("File.storageStatus", "=", "available");
@@ -395,7 +341,7 @@ export const createFilesRepository = (
       return file ? toStoredFile(file) : null;
     },
 
-    async countChildren(ownerUserId, folderId) {
+    async countChildren(ownerUserId: string, folderId: string) {
       const [folders, files] = await Promise.all([
         getDb()
           .selectFrom("Folder")
@@ -416,7 +362,11 @@ export const createFilesRepository = (
       return { folders: Number(folders.count), files: Number(files.count) };
     },
 
-    async listChildFolders(ownerUserId, parentId, options = {}) {
+    async listChildFolders(
+      ownerUserId: string,
+      parentId: string,
+      options: ListFoldersOptions & ChildSelection = {},
+    ) {
       let folders = selectFolders(getDb())
         .where("Folder.ownerUserId", "=", ownerUserId)
         .where("Folder.parentId", "=", parentId);
@@ -433,7 +383,11 @@ export const createFilesRepository = (
       return rows.map(toFolderSummary);
     },
 
-    async listChildFiles(ownerUserId, folderId, options = {}) {
+    async listChildFiles(
+      ownerUserId: string,
+      folderId: string | null,
+      options: ListFilesOptions & ChildSelection = {},
+    ) {
       let files = selectFiles(getDb())
         .where("File.ownerUserId", "=", ownerUserId)
         .where("File.folderId", "=", folderId);
@@ -452,7 +406,10 @@ export const createFilesRepository = (
       return rows.map(toStoredFile);
     },
 
-    async listFoldersByOwner(ownerUserId, options = {}) {
+    async listFoldersByOwner(
+      ownerUserId: string,
+      options: ListFoldersOptions = {},
+    ) {
       let folders = selectFolders(getDb()).where(
         "Folder.ownerUserId",
         "=",
@@ -464,19 +421,11 @@ export const createFilesRepository = (
       return (await inTreeOrder(folders).execute()).map(toFolderSummary);
     },
 
-    async listFilesByOwner(ownerUserId, options = {}) {
-      let files = selectFiles(getDb()).where(
-        "File.ownerUserId",
-        "=",
-        ownerUserId,
-      );
-      if (!options.includeDeleted)
-        files = files.where("File.deletedAt", "is", null);
-
-      return (await inFolderOrder(files).execute()).map(toStoredFile);
-    },
-
-    async listFilesByIds(ownerUserId, fileIds, options = {}) {
+    async listFilesByIds(
+      ownerUserId: string,
+      fileIds: string[],
+      options: ListFilesOptions = {},
+    ) {
       if (fileIds.length === 0) return [];
       let files = selectFiles(getDb())
         .where("File.ownerUserId", "=", ownerUserId)
@@ -488,9 +437,11 @@ export const createFilesRepository = (
       return (await files.execute()).map(toStoredFile);
     },
 
-    updateFolder: ({ id, ...data }) => updateFolderRow(getDb(), id, data),
+    updateFolder: ({ id, ...data }: UpdateFolderParams) =>
+      updateFolderRow(getDb(), id, data),
 
-    async markFileStorageMissing(fileId, storageRevision) {
+    /** False when the file is no longer at this revision. */
+    async markFileStorageMissing(fileId: string, storageRevision: number) {
       const checkedAt = new Date();
       const { numUpdatedRows } = await getDb()
         .updateTable("File")
@@ -506,5 +457,7 @@ export const createFilesRepository = (
     },
   };
 };
+
+export type FilesRepository = ReturnType<typeof createFilesRepository>;
 
 export const filesRepository = createFilesRepository();

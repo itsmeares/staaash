@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   getPublicShareFilePreview: vi.fn(),
   getAdminStorageSummary: vi.fn(),
   getStorageMutationHealth: vi.fn(),
-  getAdminHealthSummary: vi.fn(),
+  getReadiness: vi.fn(),
 }));
 
 vi.mock("@/server/auth/service", () => ({
@@ -55,7 +55,7 @@ vi.mock("@/server/sharing/public-file-preview", () => ({
 
 vi.mock("@/server/health", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/health")>()),
-  getAdminHealthSummary: mocks.getAdminHealthSummary,
+  getReadiness: mocks.getReadiness,
 }));
 vi.mock("@/server/admin/storage", () => ({
   getAdminStorageSummary: mocks.getAdminStorageSummary,
@@ -297,7 +297,7 @@ describe("view routes", () => {
         id: "s1",
         user: user({ role: "admin", isAdmin: true }),
       });
-      mocks.getAdminHealthSummary.mockResolvedValue({
+      mocks.getReadiness.mockResolvedValue({
         failures: [],
         storageMutations: { counts: { recovery_required: 2, retrying: 1 } },
         reconciliation: {
@@ -320,7 +320,7 @@ describe("view routes", () => {
         id: "s1",
         user: user({ role: "admin", isAdmin: true }),
       });
-      mocks.getAdminHealthSummary.mockResolvedValue({
+      mocks.getReadiness.mockResolvedValue({
         failures: ["STORAGE_MUTATION_HEALTH_UNAVAILABLE"],
         storageMutations: { counts: {} },
         reconciliation: { status: "healthy", runStatus: null, message: "" },
@@ -333,7 +333,7 @@ describe("view routes", () => {
     it("refuses members", async () => {
       mocks.getRequestSession.mockResolvedValue({ id: "s1", user: user() });
       expect((await get("/api/views/admin/maintenance")).status).toBe(403);
-      expect(mocks.getAdminHealthSummary).not.toHaveBeenCalled();
+      expect(mocks.getReadiness).not.toHaveBeenCalled();
     });
   });
 

@@ -36,17 +36,6 @@ export function describeDevice(userAgent: string | null | undefined) {
   return browser ?? system ?? "Unknown browser";
 }
 
-/** An IPv4 address the way people write it, not IPv4-mapped IPv6. */
-const formatSessionIp = (value: string | null) => {
-  if (!value) return null;
-
-  if (value.startsWith("::ffff:")) {
-    return value.slice("::ffff:".length);
-  }
-
-  return value;
-};
-
 /** A stored session as the device list shows it. */
 export const toDevice = (
   session: {
@@ -61,7 +50,8 @@ export const toDevice = (
 ): Device => ({
   id: session.id,
   device: session.deviceName ?? describeDevice(session.userAgent),
-  ipAddress: formatSessionIp(session.ipAddress),
+  // An IPv4 address the way people write it, not IPv4-mapped IPv6.
+  ipAddress: session.ipAddress?.replace(/^::ffff:/, "") ?? null,
   lastSeenAt: session.lastSeenAt?.toISOString() ?? null,
   createdAt: session.createdAt.toISOString(),
   current: session.id === current.id || session.id === current.deviceSessionId,

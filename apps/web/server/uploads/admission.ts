@@ -108,8 +108,6 @@ export class UploadAdmissionError extends Error {
   }
 }
 
-type UploadTransactionClient = Db;
-
 type LockedSettings = {
   id: string;
   maxUploadBytes: bigint;
@@ -120,7 +118,7 @@ type LockedSettings = {
 type LockedUser = {
   id: string;
   storageLimitBytes: bigint | null;
-  committedStorageBytes: bigint | null;
+  committedStorageBytes: bigint;
 };
 
 type AdmissionStats = {
@@ -132,18 +130,6 @@ type AdmissionStats = {
   instanceOutstandingGrowthBytes: bigint;
   userTerminalCount: bigint;
   instanceTerminalCount: bigint;
-  userCommittedBytes: bigint;
-};
-
-const toBigInt = (value: unknown): bigint => {
-  if (typeof value === "bigint") return value;
-  if (typeof value === "number" || typeof value === "string") {
-    return BigInt(value);
-  }
-  if (value && typeof value === "object" && "toString" in value) {
-    return BigInt(value.toString());
-  }
-  throw new TypeError("Expected a PostgreSQL integer aggregate.");
 };
 
 /**
@@ -152,7 +138,7 @@ const toBigInt = (value: unknown): bigint => {
  * session stuck, so they wait past a busy moment instead.
  */
 export const runUploadTransaction = async <T>(
-  callback: (tx: UploadTransactionClient) => Promise<T>,
+  callback: (tx: Db) => Promise<T>,
   { admitted = false }: { admitted?: boolean } = {},
 ): Promise<T> => {
   try {
@@ -167,10 +153,7 @@ export const runUploadTransaction = async <T>(
   }
 };
 
-const lockUploadCapacityRows = async (
-  tx: UploadTransactionClient,
-  ownerUserId: string,
-) => {
+const lockUploadCapacityRows = async (tx: Db, ownerUserId: string) => {
   const settingsRows = (
     await sql<LockedSettings>`
     SELECT
@@ -189,7 +172,11 @@ const lockUploadCapacityRows = async (
   }
 
   const userRows = (
-    await sql<LockedUser>`
+    await sql<
+      Omit<LockedUser, "committedStorageBytes"> & {
+        committedStorageBytes: bigint | null;
+      }
+    >`
     SELECT "id", "storageLimitBytes", "committedStorageBytes"
     FROM "User"
     WHERE "id" = ${ownerUserId}
@@ -200,16 +187,14 @@ const lockUploadCapacityRows = async (
   if (!user) {
     throw new UploadAdmissionError("UPLOAD_ADMISSION_BUSY");
   }
-  if (user.committedStorageBytes === null) {
+  const { committedStorageBytes } = user;
+  if (committedStorageBytes === null) {
     throw new UploadAdmissionError("UPLOAD_STORAGE_CAPACITY_UNAVAILABLE");
   }
-  return { settings, user };
+  return { settings, user: { ...user, committedStorageBytes } };
 };
 
-const readAdmissionStats = async (
-  tx: UploadTransactionClient,
-  ownerUserId: string,
-) => {
+const readAdmissionStats = async (tx: Db, ownerUserId: string) => {
   const rows = (
     await sql<AdmissionStats>`
     WITH active AS MATERIALIZED (
@@ -233,32 +218,18 @@ const readAdmissionStats = async (
     SELECT
       (SELECT COUNT(*) FROM active WHERE "ownerUserId" = ${ownerUserId}) AS "userActiveCount",
       (SELECT COUNT(*) FROM active) AS "instanceActiveCount",
-      (SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM active WHERE "ownerUserId" = ${ownerUserId})
+      (SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM active WHERE "ownerUserId" = ${ownerUserId})::bigint
         + (SELECT COALESCE(SUM("reservedBytes"), 0) FROM "StorageMutation"
-           WHERE "ownerUserId" = ${ownerUserId} AND "reservedBytes" IS NOT NULL) AS "userActiveReservedBytes",
-      (SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM unreleased WHERE "ownerUserId" = ${ownerUserId}) AS "userStagingLiabilityBytes",
-      (SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM unreleased) AS "instanceStagingLiabilityBytes",
+           WHERE "ownerUserId" = ${ownerUserId} AND "reservedBytes" IS NOT NULL)::bigint AS "userActiveReservedBytes",
+      (SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM unreleased WHERE "ownerUserId" = ${ownerUserId})::bigint AS "userStagingLiabilityBytes",
+      (SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM unreleased)::bigint AS "instanceStagingLiabilityBytes",
       (SELECT COALESCE(SUM(GREATEST("totalSizeBytes" - "receivedBytes", 0)), 0)
-       FROM active WHERE "stagingReleasedAt" IS NULL) AS "instanceOutstandingGrowthBytes",
+       FROM active WHERE "stagingReleasedAt" IS NULL)::bigint AS "instanceOutstandingGrowthBytes",
       (SELECT COUNT(*) FROM terminal WHERE "ownerUserId" = ${ownerUserId}) AS "userTerminalCount",
-      (SELECT COUNT(*) FROM terminal) AS "instanceTerminalCount",
-      (SELECT "committedStorageBytes" FROM "User" WHERE id = ${ownerUserId}) AS "userCommittedBytes"
+      (SELECT COUNT(*) FROM terminal) AS "instanceTerminalCount"
   `.execute(tx)
   ).rows;
-  const row = rows[0]!;
-  return {
-    userActiveCount: toBigInt(row.userActiveCount),
-    instanceActiveCount: toBigInt(row.instanceActiveCount),
-    userActiveReservedBytes: toBigInt(row.userActiveReservedBytes),
-    userStagingLiabilityBytes: toBigInt(row.userStagingLiabilityBytes),
-    instanceStagingLiabilityBytes: toBigInt(row.instanceStagingLiabilityBytes),
-    instanceOutstandingGrowthBytes: toBigInt(
-      row.instanceOutstandingGrowthBytes,
-    ),
-    userTerminalCount: toBigInt(row.userTerminalCount),
-    instanceTerminalCount: toBigInt(row.instanceTerminalCount),
-    userCommittedBytes: toBigInt(row.userCommittedBytes),
-  };
+  return rows[0]!;
 };
 
 // fallow-ignore-next-line unused-export
@@ -374,7 +345,9 @@ const assertUserQuotaCapacity = (
   if (
     user.storageLimitBytes !== null &&
     user.storageLimitBytes > 0n &&
-    stats.userCommittedBytes + stats.userActiveReservedBytes + requestedBytes >
+    user.committedStorageBytes +
+      stats.userActiveReservedBytes +
+      requestedBytes >
       user.storageLimitBytes
   ) {
     throw new UploadAdmissionError("USER_STORAGE_QUOTA_EXCEEDED");
@@ -510,14 +483,14 @@ export const reserveResumableSession = async ({
 // Received files plus uploads still on their way must fit the link's cap.
 // The link row lock orders this against the trigger that counts a commit.
 const assertUploadLinkRoom = async (
-  tx: UploadTransactionClient,
+  tx: Db,
   shareLinkId: string,
   requestedBytes: bigint,
 ) => {
   const [link] = (
     await sql<{ uploadLimitBytes: bigint | null; usedBytes: bigint }>`
     SELECT "uploadLimitBytes", "receivedBytes" + (
-      SELECT COALESCE(SUM("totalSizeBytes"), 0) FROM "UploadSession"
+      SELECT COALESCE(SUM("totalSizeBytes"), 0)::bigint FROM "UploadSession"
       WHERE "shareLinkId" = ${shareLinkId}
         AND (("status" IN ('allocating', 'created', 'receiving') AND "expiresAt" > CURRENT_TIMESTAMP)
              OR "status" = 'committing')
@@ -529,7 +502,7 @@ const assertUploadLinkRoom = async (
   if (!link) throw new UploadAdmissionError("UPLOAD_LINK_LIMIT_EXCEEDED");
   if (
     link.uploadLimitBytes !== null &&
-    toBigInt(link.usedBytes) + requestedBytes > toBigInt(link.uploadLimitBytes)
+    link.usedBytes + requestedBytes > link.uploadLimitBytes
   ) {
     throw new UploadAdmissionError("UPLOAD_LINK_LIMIT_EXCEEDED");
   }

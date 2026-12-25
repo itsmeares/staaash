@@ -37,15 +37,18 @@ import {
   liveItemMenu,
   useWorkspaceItemActions,
 } from "../use-workspace-item-actions";
-import { locationColumn, sizeColumn } from "../workspace-item-helpers";
+import {
+  filterWorkspaceItems,
+  locationColumn,
+  sizeColumn,
+  type WorkspaceItemFilterType,
+} from "../workspace-item-helpers";
 import {
   ACTION_LABELS,
   batchLabel,
-  filterRecentItems,
   sortRecentItems,
   type ActivityRow,
   type RecentClientItem,
-  type RecentFilterType,
   type RecentSortKey,
 } from "./recent-helpers";
 
@@ -97,7 +100,7 @@ export function RecentView({
   const isCoarsePointer = useCoarsePointer();
   const { now, timeZone, clock } = useTime();
   const [view, setView] = useViewMode("recent");
-  const [filterType, setFilterType] = useState<RecentFilterType>("all");
+  const [filterType, setFilterType] = useState<WorkspaceItemFilterType>("all");
   const sort = useListSort<RecentSortKey>("at", "desc");
   const finder = useListFind("Find in recent");
   const { continuous, listQuery } = useRecentList(
@@ -116,7 +119,7 @@ export function RecentView({
 
   // Items stay after trashing, faded, so they can come back.
   const visibleItems = useMemo(() => {
-    const marked = filterRecentItems(
+    const marked = filterWorkspaceItems(
       items.map((item) =>
         actions.trashedIds.has(item.id) && !item.deletedAt
           ? { ...item, deletedAt: new Date().toISOString() }
@@ -135,9 +138,6 @@ export function RecentView({
     sort.direction,
     sort.key,
   ]);
-
-  // The timeline grid shows every item; the activity list folds bursts.
-  const rows: ActivityRow[] = visibleItems;
 
   const whenOf = (item: ActivityRow) => {
     const time = formatGroupedTime(item.at, now, timeZone, clock);
@@ -177,11 +177,11 @@ export function RecentView({
           ),
           data: row,
         };
-  const listItems = rows.map(toListItem);
+  const listItems = visibleItems.map(toListItem);
   const groups =
     activity || sort.key === "at"
       ? groupByDate(
-          rows,
+          visibleItems,
           (row) => row.at,
           now,
           timeZone,
@@ -193,7 +193,7 @@ export function RecentView({
       : undefined;
   const isLive = (row: ActivityRow) =>
     !row.deletedAt && !row.storageMutationStatus;
-  const selectable = rows.filter(isLive);
+  const selectable = visibleItems.filter(isLive);
   const itemsOf = (picked: ActivityRow[]) =>
     picked.flatMap((row) => (row.batchAnchor ? [row] : (row.batch ?? [row])));
   const countOf = (picked: ActivityRow[]) =>
@@ -376,7 +376,7 @@ function useRecentList(
   show: "activity" | "added",
   view: "list" | "grid",
   sort: ReturnType<typeof useListSort<RecentSortKey>>,
-  filterType: RecentFilterType,
+  filterType: WorkspaceItemFilterType,
   find: string,
 ) {
   const listQuery = {

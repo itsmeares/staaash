@@ -103,7 +103,7 @@ import type {
   FilesListing as ServerFilesListing,
   FolderSummary as ServerFolderSummary,
 } from "@/server/files/types";
-import type { ShareFilesLookup as ServerShareFilesLookup } from "@/server/sharing";
+import type { ShareFilesLookup as ServerShareFilesLookup } from "@/server/sharing/types";
 
 import { Breadcrumbs } from "../breadcrumbs";
 import { chooseMoveDestination } from "../move-dialog";
@@ -156,7 +156,7 @@ import { useCoarsePointer } from "../use-coarse-pointer";
 import { LockButton, LockedTabs } from "../locked/locked-header";
 import { useKeepLockedOpenWhileUploading } from "../locked/locked-client";
 import { moveToLocked } from "../locked/move-to-locked";
-import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
+import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing/types";
 import type { Plain } from "@/lib/plain";
 import { plural } from "@/lib/plural";
 

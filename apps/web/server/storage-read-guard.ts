@@ -81,23 +81,15 @@ export const createStorageEntityUnavailableResponse = (
     },
   );
 
-const getStorageMutationState = async (
-  entityType: StorageMutationEntityType,
-  entityId: string,
-): Promise<StorageMutationState | null> => {
-  const row = await findBlockingStorageMutationForEntity({
-    entityType,
-    entityId,
-  });
-  return row?.mutation ?? null;
-};
-
 export const assertStorageEntityReadable = async (
   entityType: StorageMutationEntityType,
   entityId: string,
 ) => {
-  const state = await getStorageMutationState(entityType, entityId);
-  if (state) throw new StorageEntityUnavailableError(state);
+  const row = await findBlockingStorageMutationForEntity({
+    entityType,
+    entityId,
+  });
+  if (row) throw new StorageEntityUnavailableError(row.mutation);
 };
 
 export const assertThumbnailReadable = async (

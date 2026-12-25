@@ -69,9 +69,6 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
   const broadFolders = vi
     .spyOn(filesRepository, "listFoldersByOwner")
     .mockRejectedValue(new Error("Unrelated folders must not be loaded"));
-  const broadFiles = vi
-    .spyOn(filesRepository, "listFilesByOwner")
-    .mockRejectedValue(new Error("Unrelated files must not be loaded"));
   try {
     const outer = (
       await service.createFolder({ ...actor, parentId: root.id, name: "Outer" })
@@ -218,10 +215,8 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
       ),
     ).toBe(100000);
     expect(broadFolders).not.toHaveBeenCalled();
-    expect(broadFiles).not.toHaveBeenCalled();
   } finally {
     broadFolders.mockRestore();
-    broadFiles.mockRestore();
     await db.deleteFrom("File").where("ownerUserId", "=", user.id).execute();
   }
 }, 120000);
@@ -261,9 +256,6 @@ it("resolves only requested upload names and keeps missing-file and private-acco
   const broadFolders = vi
     .spyOn(filesRepository, "listFoldersByOwner")
     .mockRejectedValue(new Error("Unrelated folders"));
-  const broadFiles = vi
-    .spyOn(filesRepository, "listFilesByOwner")
-    .mockRejectedValue(new Error("Unrelated files"));
   try {
     const result = await service.ensureFolderPaths({
       ...actor,
@@ -298,7 +290,6 @@ it("resolves only requested upload names and keeps missing-file and private-acco
     ).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     broadFolders.mockRestore();
-    broadFiles.mockRestore();
   }
 });
 

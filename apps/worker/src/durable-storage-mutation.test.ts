@@ -1,3 +1,4 @@
+import { hashStorageMutationRequest } from "@staaash/db/storage-mutations";
 import {
   afterEach,
   beforeEach,
@@ -30,11 +31,8 @@ vi.mock("@staaash/db/storage-mutation-executor", () => ({
   claimAndExecuteStorageMutation: mocks.claimAndExecuteStorageMutation,
 }));
 
-const {
-  buildArtifactPublishSteps,
-  hashWorkerStorageRequest,
-  runWorkerStorageMutation,
-} = await import("./durable-storage-mutation.js");
+const { buildArtifactPublishSteps, runWorkerStorageMutation } =
+  await import("./durable-storage-mutation.js");
 
 const storagePaths = {
   filesRoot: "C:/storage",
@@ -82,7 +80,7 @@ describe("worker durable mutation prepare ownership", () => {
       id: input.mutationId,
       kind: input.kind,
       ownerUserId: input.ownerUserId,
-      requestHash: hashWorkerStorageRequest(input.requestHashPayload),
+      requestHash: hashStorageMutationRequest(input.requestHashPayload),
     });
 
     await expect(runWorkerStorageMutation(input)).rejects.toMatchObject({

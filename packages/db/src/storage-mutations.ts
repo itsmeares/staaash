@@ -755,123 +755,91 @@ const assertOwnerQuotaAvailable = async (
   }
 };
 
-// Runs inside the metadata commit, after this mutation's own reservation was
-// released, so the check sees the real committed total.
-const applyOwnerQuotaAssertion = (
+const applyMetadataOperation = async (
   tx: Db,
-  operation: Extract<
-    StorageMetadataOperation,
-    { action: "assert_owner_quota" }
-  >,
-) =>
-  assertOwnerQuotaAvailable(
-    tx,
-    operation.ownerUserId,
-    BigInt(operation.additionalBytes),
-  );
-
-type MetadataOperationHandler = (
-  tx: Db,
-  operation: NonUpdateMetadataOperation,
-) => Promise<void>;
-
-const metadataOperationHandlers: Record<
-  Exclude<NonUpdateMetadataOperation["action"], "create_file">,
-  MetadataOperationHandler
-> = {
-  create_file_version: async (tx, raw) => {
-    const operation = raw as Extract<
-      NonUpdateMetadataOperation,
-      { action: "create_file_version" }
-    >;
-    await tx
-      .insertInto("FileVersion")
-      .values({
-        ...operation.data,
-        sizeBytes: BigInt(operation.data.sizeBytes),
-        clientModifiedAt: operation.data.clientModifiedAt
-          ? new Date(operation.data.clientModifiedAt)
-          : null,
-        savedAt: new Date(operation.data.savedAt),
-        storageRevision: 0,
-      })
-      .execute();
-  },
-  create_folder: async (tx, raw) => {
-    const operation = raw as Extract<
-      NonUpdateMetadataOperation,
-      { action: "create_folder" }
-    >;
-    await tx
-      .insertInto("Folder")
-      .values({ ...operation.data, storageRevision: 0 })
-      .execute();
-  },
-  complete_upload_session: async (tx, raw) => {
-    const operation = raw as Extract<
-      NonUpdateMetadataOperation,
-      { action: "complete_upload_session" }
-    >;
-    const completedAt = new Date(operation.completedAt);
-    const result = await tx
-      .updateTable("UploadSession")
-      .set({
-        status: "completed",
-        terminalAt: completedAt,
-        stagingReleasedAt: completedAt,
-        committedFileId: operation.committedFileId,
-        cleanupLastError: null,
-      })
-      .where("id", "=", operation.entityId)
-      .where("ownerUserId", "=", operation.ownerUserId)
-      .where("status", "=", "committing")
-      .where("stagingReleasedAt", "is", null)
-      .where("storageMutationId", "=", operation.storageMutationId)
-      .executeTakeFirst();
-    assertOneMetadataRow(
-      Number(result.numUpdatedRows),
-      `Upload session ${operation.entityId} is not committing.`,
-    );
-    await tx
-      .deleteFrom("UploadChunk")
-      .where("sessionId", "=", operation.entityId)
-      .execute();
-  },
-  create_trash_entry: async (tx, raw) => {
-    const operation = raw as Extract<
-      NonUpdateMetadataOperation,
-      { action: "create_trash_entry" }
-    >;
-    await tx
-      .insertInto("TrashEntry")
-      .values({
-        ...operation.data,
-        deletedAt: new Date(operation.data.deletedAt),
-      })
-      .execute();
-  },
-  delete_trash_entry: async (tx, raw) => {
-    const operation = raw as Extract<
-      NonUpdateMetadataOperation,
-      { action: "delete_trash_entry" }
-    >;
-    const result = await tx
-      .deleteFrom("TrashEntry")
-      .where("id", "=", operation.entityId)
-      .executeTakeFirst();
-    assertOneMetadataRow(
-      Number(result.numDeletedRows),
-      `Trash entry ${operation.entityId} is missing.`,
-    );
-  },
-  assert_owner_quota: (tx, raw) =>
-    applyOwnerQuotaAssertion(
-      tx,
-      raw as Extract<
-        NonUpdateMetadataOperation,
-        { action: "assert_owner_quota" }
-      >,
-    ),
+  operation: Exclude<NonUpdateMetadataOperation, { action: "create_file" }>,
+) => {
+  switch (operation.action) {
+    case "create_file_version":
+      await tx
+        .insertInto("FileVersion")
+        .values({
+          ...operation.data,
+          sizeBytes: BigInt(operation.data.sizeBytes),
+          clientModifiedAt: operation.data.clientModifiedAt
+            ? new Date(operation.data.clientModifiedAt)
+            : null,
+          savedAt: new Date(operation.data.savedAt),
+          storageRevision: 0,
+        })
+        .execute();
+      return;
+    case "create_folder":
+      await tx
+        .insertInto("Folder")
+        .values({ ...operation.data, storageRevision: 0 })
+        .execute();
+      return;
+    case "complete_upload_session": {
+      const completedAt = new Date(operation.completedAt);
+      const result = await tx
+        .updateTable("UploadSession")
+        .set({
+          status: "completed",
+          terminalAt: completedAt,
+          stagingReleasedAt: completedAt,
+          committedFileId: operation.committedFileId,
+          cleanupLastError: null,
+        })
+        .where("id", "=", operation.entityId)
+        .where("ownerUserId", "=", operation.ownerUserId)
+        .where("status", "=", "committing")
+        .where("stagingReleasedAt", "is", null)
+        .where("storageMutationId", "=", operation.storageMutationId)
+        .executeTakeFirst();
+      assertOneMetadataRow(
+        Number(result.numUpdatedRows),
+        `Upload session ${operation.entityId} is not committing.`,
+      );
+      await tx
+        .deleteFrom("UploadChunk")
+        .where("sessionId", "=", operation.entityId)
+        .execute();
+      return;
+    }
+    case "create_trash_entry":
+      await tx
+        .insertInto("TrashEntry")
+        .values({
+          ...operation.data,
+          deletedAt: new Date(operation.data.deletedAt),
+        })
+        .execute();
+      return;
+    case "delete_trash_entry": {
+      const result = await tx
+        .deleteFrom("TrashEntry")
+        .where("id", "=", operation.entityId)
+        .executeTakeFirst();
+      assertOneMetadataRow(
+        Number(result.numDeletedRows),
+        `Trash entry ${operation.entityId} is missing.`,
+      );
+      return;
+    }
+    // Runs after this mutation's own reservation was released, so the check
+    // sees the real committed total.
+    case "assert_owner_quota":
+      await assertOwnerQuotaAvailable(
+        tx,
+        operation.ownerUserId,
+        BigInt(operation.additionalBytes),
+      );
+      return;
+    // A stored change this version does not know must stop, not be skipped.
+    default:
+      throw new StorageMutationIntentError("Invalid metadata operation.");
+  }
 };
 
 const bulkOperationCountOf = (intent: RecoverableStorageMutationIntent) => {
@@ -983,7 +951,7 @@ const applyMetadataOperations = async (
       operationIndex += batch.length;
       continue;
     }
-    await metadataOperationHandlers[operation.action](tx, operation);
+    await applyMetadataOperation(tx, operation);
     operationIndex += 1;
   }
 };

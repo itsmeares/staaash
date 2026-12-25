@@ -3,7 +3,7 @@
 import { getDb, sql } from "@staaash/db/client";
 
 import { canAccessPrivateNamespace } from "@/server/access";
-import { FilesError } from "@/server/files/errors";
+import { FilesError, type FilesErrorCode } from "@/server/files/errors";
 import { filesRepository } from "@/server/files/repository";
 import type {
   FilesActor,
@@ -12,104 +12,47 @@ import type {
 } from "@/server/files/types";
 import type { FavoriteMutationResult, RecentAction } from "./types";
 
-type FileFavoriteInput = FilesActor & {
-  fileId: string;
-  isFavorite: boolean;
-};
+type File = FilesActor & { fileId: string };
+type Folder = FilesActor & { folderId: string };
 
-type FileQuickAccessInput = FilesActor & {
-  fileId: string;
-  quickAccessPinned: boolean;
-};
-
-type FolderFavoriteInput = FilesActor & {
-  folderId: string;
-  isFavorite: boolean;
-};
-
-type FolderQuickAccessInput = FilesActor & {
-  folderId: string;
-  quickAccessPinned: boolean;
-};
-
-type FileAccessInput = FilesActor & {
-  fileId: string;
-  action: RecentAction;
-};
-
-type FolderAccessInput = FilesActor & {
-  folderId: string;
-  action: RecentAction;
-};
-
-const assertFolderAccess = (
-  actor: FilesActor,
-  folder: FolderSummary | null,
+/** Missing, someone else's and trashed items all answer the same. */
+const assertUsable = <Item extends FileSummary | FolderSummary>(
+  item: Item | null,
+  actorUserId: string,
+  missing: FilesErrorCode,
+  { allowTrashed = false } = {},
 ) => {
-  if (!folder) {
-    throw new FilesError("FOLDER_NOT_FOUND");
-  }
-
   if (
+    !item ||
     !canAccessPrivateNamespace({
-      actorUserId: actor.actorUserId,
-      namespaceOwnerUserId: folder.ownerUserId,
-    })
+      actorUserId,
+      namespaceOwnerUserId: item.ownerUserId,
+    }) ||
+    (item.deletedAt && !allowTrashed)
   ) {
-    throw new FilesError("FOLDER_NOT_FOUND");
+    throw new FilesError(missing);
   }
   // Locked keeps no favorites, so they can't show anywhere else.
-  if (folder.locked) throw new FilesError("LOCKED_NOT_ALLOWED");
-
-  return folder;
+  if (item.locked) throw new FilesError("LOCKED_NOT_ALLOWED");
+  return item;
 };
 
-const assertFileAccess = (actor: FilesActor, file: FileSummary | null) => {
-  if (!file) {
-    throw new FilesError("FILE_NOT_FOUND");
-  }
-
-  if (
-    !canAccessPrivateNamespace({
-      actorUserId: actor.actorUserId,
-      namespaceOwnerUserId: file.ownerUserId,
-    })
-  ) {
-    throw new FilesError("FILE_NOT_FOUND");
-  }
-  if (file.locked) throw new FilesError("LOCKED_NOT_ALLOWED");
-
-  return file;
-};
-
-const assertActiveFolder = (folder: FolderSummary) => {
-  if (folder.deletedAt) {
-    throw new FilesError("FOLDER_NOT_FOUND");
-  }
-
-  return folder;
-};
-
-const assertActiveFile = (file: FileSummary) => {
-  if (file.deletedAt) {
-    throw new FilesError("FILE_NOT_FOUND");
-  }
-
-  return file;
-};
-
-const findOwnFile = async (actor: FilesActor, fileId: string) =>
-  assertActiveFile(
-    assertFileAccess(actor, await filesRepository.findFileById(fileId)),
+const assertOwnFile = async ({ actorUserId, fileId }: File) => {
+  assertUsable(
+    await filesRepository.findFileById(fileId),
+    actorUserId,
+    "FILE_NOT_FOUND",
   );
+};
 
 /** The top folder can't be a favorite. */
-const findOwnFolder = async (actor: FilesActor, folderId: string) => {
-  const folder = assertActiveFolder(
-    assertFolderAccess(actor, await filesRepository.findFolderById(folderId)),
+const assertOwnFolder = async ({ actorUserId, folderId }: Folder) => {
+  const folder = assertUsable(
+    await filesRepository.findFolderById(folderId),
+    actorUserId,
+    "FOLDER_NOT_FOUND",
   );
   if (folder.isFilesRoot) throw new FilesError("FOLDER_ROOT_IMMUTABLE");
-  return folder;
 };
 
 // Exported for tests, which set the clock.
@@ -121,8 +64,8 @@ export const createRetrievalService = ({
     actorUserId: userId,
     fileId,
     isFavorite,
-  }: FileFavoriteInput): Promise<FavoriteMutationResult> {
-    await findOwnFile({ actorUserId: userId }, fileId);
+  }: File & { isFavorite: boolean }): Promise<FavoriteMutationResult> {
+    await assertOwnFile({ actorUserId: userId, fileId });
 
     if (isFavorite) {
       await getDb()
@@ -152,8 +95,8 @@ export const createRetrievalService = ({
     actorUserId: userId,
     fileId,
     quickAccessPinned,
-  }: FileQuickAccessInput): Promise<FavoriteMutationResult> {
-    await findOwnFile({ actorUserId: userId }, fileId);
+  }: File & { quickAccessPinned: boolean }): Promise<FavoriteMutationResult> {
+    await assertOwnFile({ actorUserId: userId, fileId });
     const quickAccessPinnedAt = quickAccessPinned ? now() : null;
     const { numUpdatedRows } = await getDb()
       .updateTable("FavoriteFile")
@@ -173,8 +116,8 @@ export const createRetrievalService = ({
     actorUserId: userId,
     folderId,
     isFavorite,
-  }: FolderFavoriteInput): Promise<FavoriteMutationResult> {
-    await findOwnFolder({ actorUserId: userId }, folderId);
+  }: Folder & { isFavorite: boolean }): Promise<FavoriteMutationResult> {
+    await assertOwnFolder({ actorUserId: userId, folderId });
 
     if (isFavorite) {
       await getDb()
@@ -209,8 +152,8 @@ export const createRetrievalService = ({
     actorUserId: userId,
     folderId,
     quickAccessPinned,
-  }: FolderQuickAccessInput): Promise<FavoriteMutationResult> {
-    await findOwnFolder({ actorUserId: userId }, folderId);
+  }: Folder & { quickAccessPinned: boolean }): Promise<FavoriteMutationResult> {
+    await assertOwnFolder({ actorUserId: userId, folderId });
     const quickAccessPinnedAt = quickAccessPinned ? now() : null;
     const { numUpdatedRows } = await getDb()
       .updateTable("FavoriteFolder")
@@ -238,11 +181,11 @@ export const createRetrievalService = ({
     actorUserId: userId,
     fileId,
     action,
-  }: FileAccessInput): Promise<void> {
+  }: File & { action: RecentAction }): Promise<void> {
     const found = await filesRepository.findFileById(fileId);
     // Locked keeps no history, so Recent never names what is inside.
     if (found?.locked) return;
-    assertFileAccess({ actorUserId: userId }, found);
+    assertUsable(found, userId, "FILE_NOT_FOUND", { allowTrashed: true });
 
     const latest = { lastInteractedAt: now(), lastAction: action };
     await getDb()
@@ -281,10 +224,13 @@ export const createRetrievalService = ({
     actorUserId: userId,
     folderId,
     action,
-  }: FolderAccessInput): Promise<void> {
+  }: Folder & { action: RecentAction }): Promise<void> {
     const found = await filesRepository.findFolderById(folderId);
     if (found?.locked) return;
-    if (assertFolderAccess({ actorUserId: userId }, found).isFilesRoot) return;
+    const folder = assertUsable(found, userId, "FOLDER_NOT_FOUND", {
+      allowTrashed: true,
+    });
+    if (folder.isFilesRoot) return;
 
     const latest = { lastInteractedAt: now(), lastAction: action };
     await getDb()

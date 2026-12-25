@@ -125,9 +125,6 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
     })
     .returningAll()
     .executeTakeFirstOrThrow();
-  const fileReads = vi
-    .spyOn(filesRepository, "listFilesByOwner")
-    .mockRejectedValue(new Error("Unrelated owner files"));
   const folderReads = vi
     .spyOn(filesRepository, "listFoldersByOwner")
     .mockRejectedValue(new Error("Unrelated owner folders"));
@@ -279,10 +276,8 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
       .execute();
     expect((await getRetrievalPage(owner.id, "favorites")).items).toEqual([]);
     expect((await getRetrievalPage(owner.id, "recent")).items).toEqual([]);
-    expect(fileReads).not.toHaveBeenCalled();
     expect(folderReads).not.toHaveBeenCalled();
   } finally {
-    fileReads.mockRestore();
     folderReads.mockRestore();
   }
 });

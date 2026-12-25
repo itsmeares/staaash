@@ -123,7 +123,7 @@ const rootOf = async (session: Session) => {
   const folderId = session.key?.folderId;
   const root = folderId
     ? await repo.findFolderById(folderId)
-    : await repo.findFilesRoot!(session.user.id);
+    : await repo.findFilesRoot(session.user.id);
   // A key never opens Locked, so a folder moved there counts as gone.
   if (
     !root ||

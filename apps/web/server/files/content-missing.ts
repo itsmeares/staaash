@@ -17,13 +17,12 @@ import type { StoredFile } from "./types";
  */
 export const markContentMissing = async (
   file: Pick<StoredFile, "id" | "storageRevision">,
-  repo: Pick<
-    typeof filesRepository,
-    "markFileStorageMissing"
-  > = filesRepository,
 ) => {
   await assertStorageEntityReadable("file", file.id);
   if (!(await isFilesFolderThere(getStorageRoot())))
     throw new FilesDiskMissingError();
-  return repo.markFileStorageMissing(file.id, file.storageRevision ?? 0);
+  return filesRepository.markFileStorageMissing(
+    file.id,
+    file.storageRevision ?? 0,
+  );
 };

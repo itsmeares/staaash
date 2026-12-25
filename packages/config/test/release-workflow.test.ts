@@ -200,7 +200,7 @@ describe("release workflow topology", () => {
     );
     expect(postResolution).toContain("resolveReleaseById({ context })");
     expect(postResolution).toContain(
-      "const release = requirePublishedRelease(context, releaseId);",
+      "const { release } = resolvePublishedReleaseById({ context, releaseId });",
     );
     expect(orchestrator.match(/releases\/latest/gu)).toHaveLength(1);
   });

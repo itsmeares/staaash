@@ -454,5 +454,3 @@ export const getReadiness = async () => {
     versionInfo: resolveVersionHealth(instanceState, settingsProbe.settings),
   });
 };
-
-export const getAdminHealthSummary = async () => getReadiness();

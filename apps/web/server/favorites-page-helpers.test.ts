@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   toFavoriteClientItem,
-  filterFavoriteItems,
   pinnedFavorites,
   sortFavoriteItems,
   type FavoriteClientItem,
@@ -121,9 +120,6 @@ describe("favorites page helpers", () => {
       }),
     ];
 
-    expect(filterFavoriteItems(items, "image").map((item) => item.id)).toEqual([
-      "a",
-    ]);
     expect(
       sortFavoriteItems(items, "name", "asc").map((item) => item.id),
     ).toEqual(["a", "b", "c", "d"]);

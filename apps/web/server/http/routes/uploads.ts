@@ -11,10 +11,7 @@ import {
 } from "@/server/http/core";
 import { json, jsonBody, sha256Schema } from "@/server/http/schemas";
 import { readStorageIdempotencyKey } from "@/server/storage-idempotency";
-import {
-  requireStorageProtocol,
-  writeUploadChunk,
-} from "@/server/uploads/chunk-upload";
+import { writeUploadChunk } from "@/server/uploads/chunk-upload";
 import { completeResumableUpload } from "@/server/uploads/complete";
 import {
   cancelAndCleanupResumableSession,
@@ -213,11 +210,10 @@ export const uploadRoutes = router()
   })
   .openapi(writeChunk, async (c) => {
     const ownerUserId = c.var.session.user.id;
-    const [protocolResponse, uploadSession] = await Promise.all([
-      requireStorageProtocol(),
+    const [, uploadSession] = await Promise.all([
+      assertStorageProtocolReady(),
       findActiveResumableSession(c.req.valid("param").id, ownerUserId, false),
     ]);
-    if (protocolResponse) return protocolResponse;
     if (!uploadSession) throw notFound();
     return writeUploadChunk({
       request: c.req.raw,

@@ -4,10 +4,6 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import {
-  assertStorageProtocolReady,
-  StorageProtocolNotReadyError,
-} from "@/server/durable-storage-mutation";
 import { getUploadChunkIndex } from "@/server/uploads/chunk-protocol";
 import { hashRecordedChunk } from "@/server/uploads/rolling-checksum";
 import {
@@ -16,25 +12,6 @@ import {
 } from "@/server/uploads/session-service";
 
 type UploadRange = { start: number; end: number };
-
-const storageProtocolUnavailableResponse = (error: unknown) =>
-  error instanceof StorageProtocolNotReadyError
-    ? Response.json(
-        { error: error.message, code: error.code },
-        { status: error.status },
-      )
-    : null;
-
-export const requireStorageProtocol = async () => {
-  try {
-    await assertStorageProtocolReady();
-    return null;
-  } catch (error) {
-    const response = storageProtocolUnavailableResponse(error);
-    if (response) return response;
-    throw error;
-  }
-};
 
 const parseContentRange = (
   header: string,

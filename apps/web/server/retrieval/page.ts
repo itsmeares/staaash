@@ -86,7 +86,7 @@ export async function hydrateRetrievalPage(
     fileStates,
     folderStates,
   ] = await Promise.all([
-    repo.findFilesRoot!(userId),
+    repo.findFilesRoot(userId),
     repo.listFilesByIds(userId, fileIds, {
       includeDeleted: true,
       includeMissing: true,

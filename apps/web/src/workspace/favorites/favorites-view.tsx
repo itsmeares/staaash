@@ -30,12 +30,15 @@ import {
   liveItemMenu,
   useWorkspaceItemActions,
 } from "../use-workspace-item-actions";
-import { locationColumn, sizeColumn } from "../workspace-item-helpers";
 import {
-  filterFavoriteItems,
+  filterWorkspaceItems,
+  locationColumn,
+  sizeColumn,
+  type WorkspaceItemFilterType,
+} from "../workspace-item-helpers";
+import {
   sortFavoriteItems,
   type FavoriteClientItem,
-  type FavoriteFilterType,
   type FavoriteSortKey,
 } from "./favorites-helpers";
 
@@ -55,7 +58,7 @@ export function FavoritesView({
   const isCoarsePointer = useCoarsePointer();
   const { now, timeZone } = useTime();
   const [view, setView] = useViewMode("favorites");
-  const [filterType, setFilterType] = useState<FavoriteFilterType>("all");
+  const [filterType, setFilterType] = useState<WorkspaceItemFilterType>("all");
   const sort = useListSort<FavoriteSortKey>("favoritedAt", "desc");
   const finder = useListFind("Find in favorites");
   const continuous = useContinuousList({
@@ -97,7 +100,7 @@ export function FavoritesView({
   const visibleItems = useMemo(
     () =>
       sortFavoriteItems(
-        filterFavoriteItems(activeItems, filterType),
+        filterWorkspaceItems(activeItems, filterType),
         sort.key,
         sort.direction,
       ),

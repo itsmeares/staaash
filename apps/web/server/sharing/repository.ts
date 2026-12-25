@@ -1,7 +1,5 @@
 import {
-  type Database,
   getDb,
-  type Selectable,
   type ShareAccess,
   type ShareSenderName,
   sql,
@@ -9,8 +7,6 @@ import {
 
 import { ShareError } from "./errors";
 import type { StoredShareLink } from "./types";
-
-type ShareLinkRecord = Selectable<Database["ShareLink"]>;
 
 type UploadLinkColumns = {
   uploadTitle: string | null;
@@ -51,31 +47,6 @@ type UpdateShareParams = Partial<UploadLinkColumns> & {
   revokedAt?: Date | null;
 };
 
-const toStoredShareLink = (shareLink: ShareLinkRecord): StoredShareLink => ({
-  id: shareLink.id,
-  createdByUserId: shareLink.createdByUserId,
-  targetType: shareLink.targetType,
-  fileId: shareLink.fileId,
-  folderId: shareLink.folderId,
-  tokenLookupKey: shareLink.tokenLookupKey,
-  tokenHash: shareLink.tokenHash,
-  passwordHash: shareLink.passwordHash,
-  downloadDisabled: shareLink.downloadDisabled,
-  access: shareLink.access,
-  label: shareLink.label,
-  uploadTitle: shareLink.uploadTitle,
-  uploadNote: shareLink.uploadNote,
-  senderName: shareLink.senderName,
-  uploadLimitBytes: shareLink.uploadLimitBytes,
-  receivedFiles: shareLink.receivedFiles,
-  receivedBytes: shareLink.receivedBytes,
-  lastReceivedAt: shareLink.lastReceivedAt,
-  expiresAt: shareLink.expiresAt,
-  revokedAt: shareLink.revokedAt,
-  createdAt: shareLink.createdAt,
-  updatedAt: shareLink.updatedAt,
-});
-
 export type ShareTargetIds = { fileIds: string[]; folderIds: string[] };
 
 export type SharingRepository = {
@@ -101,7 +72,7 @@ const createSharingRepository = (): SharingRepository => {
         .where("id", "=", shareId)
         .executeTakeFirst();
 
-      return shareLink ? toStoredShareLink(shareLink) : null;
+      return shareLink ?? null;
     },
 
     async findShareByTokenHash(tokenHash) {
@@ -114,7 +85,7 @@ const createSharingRepository = (): SharingRepository => {
         .where("creator.disabledAt", "is", null)
         .executeTakeFirst();
 
-      return shareLink ? toStoredShareLink(shareLink) : null;
+      return shareLink ?? null;
     },
 
     async listSharesByCreator(createdByUserId, targets) {
@@ -134,7 +105,7 @@ const createSharingRepository = (): SharingRepository => {
         .orderBy("updatedAt", "desc")
         .execute();
 
-      return shareLinks.map(toStoredShareLink);
+      return shareLinks;
     },
 
     async saveShareForTarget(params) {
@@ -203,7 +174,7 @@ const createSharingRepository = (): SharingRepository => {
                 .returningAll()
                 .executeTakeFirstOrThrow();
 
-          return toStoredShareLink(shareLink);
+          return shareLink;
         });
     },
 
@@ -217,7 +188,7 @@ const createSharingRepository = (): SharingRepository => {
       const shareLink = await link.returningAll().executeTakeFirst();
       if (!shareLink) throw new ShareError("SHARE_CHANGED");
 
-      return toStoredShareLink(shareLink);
+      return shareLink;
     },
 
     async deleteShare(shareId) {

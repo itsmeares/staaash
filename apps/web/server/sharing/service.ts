@@ -272,53 +272,6 @@ const ensureSharedDerivative = async ({
   await touchDerivativeShared(fileId, kind, profile, now);
 };
 
-const schedulePreviewsForShare = async ({
-  access,
-  targetType,
-  file,
-  folderId,
-  settings,
-  files,
-  folderMap,
-  now,
-}: {
-  access: ShareAccess;
-  targetType: ShareTargetType;
-  file: StoredFile | null;
-  folderId: string | null;
-  settings: MediaPreviewSettings;
-  files: StoredFile[];
-  folderMap: Map<string, FolderSummary>;
-  now: Date;
-}): Promise<void> => {
-  // Nobody sees an upload link's files, so it makes no previews.
-  if (access === "upload") return;
-  const sharedFiles =
-    targetType === "file"
-      ? file
-        ? [file]
-        : []
-      : files.filter(
-          (f) =>
-            folderId &&
-            !f.deletedAt &&
-            f.folderId &&
-            isFolderWithinRoot({
-              folderId: f.folderId,
-              rootFolderId: folderId,
-              folderMap,
-            }),
-        );
-
-  await Promise.all(
-    sharedFiles.flatMap((f) =>
-      sharedDerivativesFor(f, settings, targetType).map((derivative) =>
-        ensureSharedDerivative({ fileId: f.id, ...derivative, now }),
-      ),
-    ),
-  );
-};
-
 // Test-only dependency-injection seam.
 // fallow-ignore-next-line unused-export
 export const createSharingService = ({
@@ -354,24 +307,16 @@ export const createSharingService = ({
     if (blocked) throw new StorageEntityUnavailableError(blocked);
   };
 
-  const resolveFilesState = async (ownerUserId: string) => {
-    const activeFilesRepo = await resolveFilesRepo();
-    const [filesRoot, folders, files] = await Promise.all([
-      findFilesRoot(ownerUserId),
-      activeFilesRepo.listFoldersByOwner(ownerUserId, {
-        includeDeleted: true,
-      }),
-      activeFilesRepo.listFilesByOwner(ownerUserId, { includeDeleted: true }),
-    ]);
-
-    return {
-      filesRoot,
-      folders,
-      files,
-      folderMap: buildFolderMap(folders),
-      fileMap: new Map(files.map((file) => [file.id, file])),
-    };
-  };
+  /** Every folder above an item, which decide if it counts as deleted. */
+  const readFoldersAbove = async (
+    ownerUserId: string,
+    folderId: string | null | undefined,
+  ) =>
+    buildFolderMap(
+      await (
+        await resolveFilesRepo()
+      ).listFolderAncestors(ownerUserId, folderId ? [folderId] : []),
+    );
 
   const assertCanManageTarget = (
     actor: FilesActor,
@@ -675,21 +620,16 @@ export const createSharingService = ({
     const share = await getValidatedPublicShare(token);
     if (share.access === "upload" && !allowUpload)
       throw new ShareError("SHARE_ACCESS_DENIED");
-    const repository = await resolveFilesRepo();
     const [{ file, folder }, filesRoot] = await Promise.all([
       findPublicTarget(share),
       findFilesRoot(share.createdByUserId),
     ]);
     if ((file ?? folder)?.ownerUserId !== share.createdByUserId)
       throw new ShareError("SHARE_TARGET_UNAVAILABLE");
-    const ancestorId =
-      share.targetType === "file" ? file!.folderId : folder!.id;
-    const folders = ancestorId
-      ? await repository.listFolderAncestors(share.createdByUserId, [
-          ancestorId,
-        ])
-      : [];
-    const folderMap = buildFolderMap(folders);
+    const folderMap = await readFoldersAbove(
+      share.createdByUserId,
+      folder?.id ?? file?.folderId,
+    );
     assertActiveTarget({
       targetType: share.targetType,
       file,
@@ -697,7 +637,7 @@ export const createSharingService = ({
       folderMap,
     });
     await assertStorageEntityReadable(share.targetType, (file ?? folder)!.id);
-    await assertFoldersReadable(folders);
+    await assertFoldersReadable([...folderMap.values()]);
     return {
       share,
       access: getAccessState({ share, shareAccessCookieValue }),
@@ -717,17 +657,16 @@ export const createSharingService = ({
     const file = await repository.findFileById(fileId);
     if (!file || file.ownerUserId !== share.createdByUserId || !file.folderId)
       throw new ShareError("SHARE_ACCESS_DENIED");
-    const ancestors = await repository.listFolderAncestors(
+    const folderMap = await readFoldersAbove(
       share.createdByUserId,
-      [file.folderId],
+      file.folderId,
     );
-    const folderMap = buildFolderMap(ancestors);
     if (
       isFileDeletedInTree({ file, folderMap }) ||
       !isFolderWithinRoot({ folderId: file.folderId, rootFolderId, folderMap })
     )
       throw new ShareError("SHARE_ACCESS_DENIED");
-    await assertFoldersReadable(ancestors);
+    await assertFoldersReadable([...folderMap.values()]);
     await assertStorageEntityReadable("file", file.id);
     return file;
   };
@@ -821,6 +760,15 @@ export const createSharingService = ({
         isFolderWithinRoot({ folderId: folder.id, rootFolderId, folderMap }),
     );
   };
+
+  const listSharedFiles = async (
+    ownerUserId: string,
+    folders: FolderSummary[],
+  ) =>
+    (await resolveFilesRepo()).listFilesInFolders(
+      ownerUserId,
+      folders.map(({ id }) => id),
+    );
 
   const buildPublicBreadcrumbs = (
     rootFolder: FolderSummary,
@@ -967,21 +915,41 @@ export const createSharingService = ({
     };
   };
 
-  const schedulePreviewsForFolder = async (
-    share: StoredShareLink,
-    access: ShareAccess,
-  ) => {
-    const { files, folderMap } = await resolveFilesState(share.createdByUserId);
-    await schedulePreviewsForShare({
-      access,
-      targetType: share.targetType,
-      file: null,
-      folderId: share.folderId,
-      settings: await getSystemSettings(),
-      files,
-      folderMap,
-      now: now(),
-    });
+  const schedulePreviews = async ({
+    access,
+    targetType,
+    file,
+    ownerUserId,
+    folderId,
+  }: {
+    access: ShareAccess;
+    targetType: ShareTargetType;
+    file: StoredFile | null;
+    ownerUserId: string;
+    folderId: string | null;
+  }) => {
+    // Nobody sees an upload link's files, so it makes no previews.
+    if (access === "upload") return;
+    const files = folderId
+      ? await listSharedFiles(
+          ownerUserId,
+          await findSharedFolders(ownerUserId, folderId),
+        )
+      : file
+        ? [file]
+        : [];
+    const settings = await getSystemSettings();
+    await Promise.all(
+      files.flatMap((shared) =>
+        sharedDerivativesFor(shared, settings, targetType).map((derivative) =>
+          ensureSharedDerivative({
+            fileId: shared.id,
+            ...derivative,
+            now: now(),
+          }),
+        ),
+      ),
+    );
   };
 
   return {
@@ -1013,7 +981,6 @@ export const createSharingService = ({
       assertUploadTarget(access, targetType);
       const filesRepo = await resolveFilesRepo();
       const actor = { actorUserId };
-      const settings = await getSystemSettings();
       const effectiveExpiresAt =
         expiresAt ?? new Date(now().getTime() + SHARE_DEFAULT_LIFETIME_MS);
 
@@ -1024,8 +991,6 @@ export const createSharingService = ({
         );
       }
 
-      const filesState = await resolveFilesState(actorUserId);
-      const { folderMap } = filesState;
       const file =
         targetType === "file" && fileId
           ? await filesRepo.findFileById(fileId)
@@ -1040,7 +1005,10 @@ export const createSharingService = ({
         targetType,
         file,
         folder,
-        folderMap,
+        folderMap: await readFoldersAbove(
+          actorUserId,
+          folder?.id ?? file?.folderId,
+        ),
       });
 
       const { base } = await resolveSecretAndBaseUrl(baseUrl);
@@ -1070,15 +1038,12 @@ export const createSharingService = ({
       // The link may be an older one made again, with a new password.
       await clearTries(shareTryKey(savedShare.id));
 
-      const scheduling = schedulePreviewsForShare({
+      const scheduling = schedulePreviews({
         access,
         targetType,
         file,
-        folderId: folderId ?? null,
-        settings,
-        files: filesState.files,
-        folderMap,
-        now: now(),
+        ownerUserId: actorUserId,
+        folderId: folder?.id ?? null,
       }).catch((err: unknown) => {
         console.error("[sharing] Failed to schedule preview generation.", err);
       });
@@ -1203,7 +1168,13 @@ export const createSharingService = ({
       });
       if (issued) {
         // Nobody could see the files until now, so they had no previews made.
-        void schedulePreviewsForFolder(share, access).catch((err: unknown) => {
+        void schedulePreviews({
+          access,
+          targetType: share.targetType,
+          file: null,
+          ownerUserId: actorUserId,
+          folderId: share.folderId,
+        }).catch((err: unknown) => {
           console.error(
             "[sharing] Failed to schedule preview generation.",
             err,
@@ -1252,7 +1223,6 @@ export const createSharingService = ({
         },
         shareId,
       });
-      const { folderMap } = await resolveFilesState(actorUserId);
       const filesRepo = await resolveFilesRepo();
       const file =
         share.targetType === "file" && share.fileId
@@ -1267,7 +1237,10 @@ export const createSharingService = ({
         targetType: share.targetType,
         file,
         folder,
-        folderMap,
+        folderMap: await readFoldersAbove(
+          actorUserId,
+          folder?.id ?? file?.folderId,
+        ),
       });
 
       const { base } = await resolveSecretAndBaseUrl(baseUrl);
@@ -1481,14 +1454,13 @@ export const createSharingService = ({
         throw new ShareError("SHARE_PASSWORD_REQUIRED");
       if (resolved.share.downloadDisabled)
         throw new ShareError("SHARE_DOWNLOAD_DISABLED");
-      const repository = await resolveFilesRepo();
       const folders = await findSharedFolders(
         resolved.share.createdByUserId,
         resolved.folder!.id,
       );
-      const files = await repository.listFilesInFolders(
+      const files = await listSharedFiles(
         resolved.share.createdByUserId,
-        folders.map(({ id }) => id),
+        folders,
       );
       return createSharedFolderArchive({
         rootFolder: resolved.folder!,

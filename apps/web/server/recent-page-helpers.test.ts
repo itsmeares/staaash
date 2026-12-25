@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   toRecentClientItem,
-  filterRecentItems,
   sortRecentItems,
   type RecentClientItem,
 } from "@/src/workspace/recent/recent-helpers";
@@ -104,9 +103,6 @@ describe("recent page helpers", () => {
       }),
     ];
 
-    expect(filterRecentItems(items, "image").map((item) => item.id)).toEqual([
-      "a",
-    ]);
     expect(
       sortRecentItems(items, "name", "asc").map((item) => item.id),
     ).toEqual(["a", "b", "c"]);

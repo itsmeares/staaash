@@ -299,7 +299,7 @@ const startEngine = () => {
         notify(event.title, event.body);
         return;
       case "answer":
-        answers.get(event.requestId)?.(event.answer);
+        answers.get(event.requestId)?.answer(event.answer);
         answers.delete(event.requestId);
         return;
       case "trash":
@@ -334,11 +334,10 @@ const startEngine = () => {
   });
   child.on("exit", () => {
     // Questions this run never answered get no answer.
-    for (const [requestId, answer] of answers) {
-      if (asked.get(requestId) !== child) continue;
-      answer(null);
+    for (const [requestId, asked] of answers) {
+      if (asked.child !== child) continue;
+      asked.answer(null);
       answers.delete(requestId);
-      asked.delete(requestId);
     }
     // Only a crash restarts it; stopEngine clears `engine` first.
     if (engine !== child) return;
@@ -372,19 +371,20 @@ const stopEngine = async (cancelUploads = false) => {
 };
 
 let nextRequest = 0;
-const answers = new Map<number, (answer: EngineAnswer | null) => void>();
-const asked = new Map<number, UtilityProcess>();
+const answers = new Map<
+  number,
+  { child: UtilityProcess; answer: (answer: EngineAnswer | null) => void }
+>();
 /** The engine's answer; null when no engine runs or it stops first. */
 const ask = <T extends EngineAnswer>(question: EngineQuestion) =>
   new Promise<T | null>((resolve) => {
     const child = engine;
     if (!child) return resolve(null);
     const requestId = (nextRequest += 1);
-    answers.set(requestId, (answer) => {
-      asked.delete(requestId);
-      resolve(answer as T | null);
+    answers.set(requestId, {
+      child,
+      answer: (answer) => resolve(answer as T | null),
     });
-    asked.set(requestId, child);
     child.postMessage({ ...question, requestId } satisfies EngineCommand);
   });
 

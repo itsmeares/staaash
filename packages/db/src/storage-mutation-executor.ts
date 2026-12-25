@@ -1404,39 +1404,6 @@ const removeMutationDirectory = async (
   }
 };
 
-const deleteExistingMutationNode = async ({
-  target,
-  state,
-  step,
-  assertLease,
-  allowOwnedPartialTreeDelete,
-  trustStats,
-}: {
-  target: string;
-  state: StoragePathState;
-  step: StorageMutationStep;
-  assertLease: () => Promise<void>;
-  allowOwnedPartialTreeDelete: boolean;
-  trustStats: boolean;
-}) => {
-  if (step.action === "delete_file") {
-    await deleteMutationFile(target, step, assertLease, trustStats);
-    return;
-  }
-  if (step.action === "delete_tree") {
-    await deleteMutationTree(
-      target,
-      state,
-      step,
-      assertLease,
-      allowOwnedPartialTreeDelete,
-      trustStats,
-    );
-    return;
-  }
-  await removeMutationDirectory(target, state, assertLease);
-};
-
 const applyDelete = async (
   filesRoot: string,
   step: StorageMutationRecord["steps"][number],
@@ -1459,14 +1426,20 @@ const applyDelete = async (
     }
     return;
   }
-  await deleteExistingMutationNode({
-    target,
-    state,
-    step,
-    assertLease,
-    allowOwnedPartialTreeDelete,
-    trustStats,
-  });
+  if (step.action === "delete_file") {
+    await deleteMutationFile(target, step, assertLease, trustStats);
+  } else if (step.action === "delete_tree") {
+    await deleteMutationTree(
+      target,
+      state,
+      step,
+      assertLease,
+      allowOwnedPartialTreeDelete,
+      trustStats,
+    );
+  } else {
+    await removeMutationDirectory(target, state, assertLease);
+  }
   await syncParents(target);
   await removeEmptyArtifactAncestors(filesRoot, key, target);
 };

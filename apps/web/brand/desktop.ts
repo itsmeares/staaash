@@ -1,9 +1,5 @@
 import type { Page } from "@playwright/test";
-import type {
-  Activity,
-  AppState,
-  DesktopApi,
-} from "../../desktop/src/shared/types";
+import type { AppState, DesktopApi } from "../../desktop/src/shared/types";
 
 /** The desktop app's window, served by the brand config's second server. */
 export const desktopURL = `http://127.0.0.1:${process.env.STAAASH_DESKTOP_UI_PORT}/`;
@@ -19,22 +15,6 @@ export async function showDesktop(page: Page) {
     ({ port, MB }) => {
       if (location.port !== port) return;
       const minutes = (count: number) => Date.now() - count * 60_000;
-      const activity = (
-        pairId: string,
-        rel: string,
-        direction: Activity["direction"],
-        bytes: number,
-        doneBytes: number,
-        at: number,
-      ): Activity => ({
-        pairId,
-        rel,
-        direction,
-        state: doneBytes < bytes ? "active" : "done",
-        bytes,
-        doneBytes,
-        at,
-      });
       const pair = (id: string, remoteLabel: string, folder: string) => ({
         id,
         localPath: `C:\\Users\\Jesse\\Staaash\\${folder}`,
@@ -90,67 +70,35 @@ export async function showDesktop(page: Page) {
           issues: [],
           links: [],
           folderSizes: {},
-          activity: [
-            activity(
-              "renovation",
-              "Kitchen walkthrough.mp4",
-              "up",
-              148 * MB,
-              98 * MB,
-              minutes(0),
-            ),
-            activity(
-              "renovation",
-              "Attic room.jpg",
-              "up",
-              4.1 * MB,
-              1.2 * MB,
-              minutes(0),
-            ),
-            activity(
-              "renovation",
-              "Sage paint.jpg",
-              "up",
-              3.8 * MB,
-              3.8 * MB,
-              minutes(1),
-            ),
-            activity(
-              "renovation",
-              "Study window.jpg",
-              "up",
-              4.4 * MB,
-              4.4 * MB,
-              minutes(1),
-            ),
-            activity(
-              "documents",
-              "Mortgage statement 2026.pdf",
-              "down",
-              0.6 * MB,
-              0.6 * MB,
-              minutes(4),
-            ),
-            activity(
-              "music",
-              "Piano practice.m4a",
-              "down",
-              7.2 * MB,
-              7.2 * MB,
-              minutes(12),
-            ),
-            activity(
-              "photos",
-              "Lisbon 2026/IMG_4255.jpg",
-              "up",
-              4.1 * MB,
-              4.1 * MB,
-              minutes(26),
-            ),
-          ],
+          activity: (
+            [
+              ["renovation", "Kitchen walkthrough.mp4", "up", 148, 98, 0],
+              ["renovation", "Attic room.jpg", "up", 4.1, 1.2, 0],
+              ["renovation", "Sage paint.jpg", "up", 3.8, 3.8, 1],
+              ["renovation", "Study window.jpg", "up", 4.4, 4.4, 1],
+              ["documents", "Mortgage statement 2026.pdf", "down", 0.6, 0.6, 4],
+              ["music", "Piano practice.m4a", "down", 7.2, 7.2, 12],
+              ["photos", "Lisbon 2026/IMG_4255.jpg", "up", 4.1, 4.1, 26],
+            ] as const
+          ).map(([pairId, rel, direction, size, done, minutesAgo]) => ({
+            pairId,
+            rel,
+            direction,
+            state: done < size ? ("active" as const) : ("done" as const),
+            bytes: size * MB,
+            doneBytes: done * MB,
+            at: minutes(minutesAgo),
+          })),
         },
       };
       const done = async () => {};
+      const openFiles = {
+        folder:
+          "C:\\Users\\Jesse\\AppData\\Roaming\\Staaash\\Open files\\jesse@devries.home (drive.devries.home)",
+        bytes: 6.4 * MB,
+        files: 3,
+        unsent: 0,
+      };
       const api: DesktopApi = {
         getState: async () => state,
         onState: () => () => {},
@@ -168,22 +116,10 @@ export async function showDesktop(page: Page) {
         openStaaash: async () => ({ error: null }),
         openFolder: done,
         openSyncLog: done,
-        openFilesInfo: async () => ({
-          folder:
-            "C:\\Users\\Jesse\\AppData\\Roaming\\Staaash\\Open files\\jesse@devries.home (drive.devries.home)",
-          bytes: 6.4 * MB,
-          files: 3,
-          unsent: 0,
-        }),
+        openFilesInfo: async () => openFiles,
         showOpenFiles: done,
         moveOpenFiles: async () => null,
-        clearOpenFiles: async () => ({
-          folder:
-            "C:\\Users\\Jesse\\AppData\\Roaming\\Staaash\\Open files\\jesse@devries.home (drive.devries.home)",
-          bytes: 6.4 * MB,
-          files: 3,
-          unsent: 0,
-        }),
+        clearOpenFiles: async () => openFiles,
         syncNow: done,
         resolveConflict: done,
         resolvePair: done,

@@ -10,35 +10,22 @@ import {
 
 import { buildRestoreReconciliationHealthSummary } from "@/server/restore";
 
-import type { AdminIntegritySummary, JsonAdminIntegritySummary } from "./types";
-
 const RESTORE_RECONCILE_DEDUPE_KEY = "restore.reconcile.manual";
 
-const toJsonAdminRestoreReconciliationRun = (
-  run: NonNullable<AdminIntegritySummary["latestRun"]>,
-) => ({
-  ...run,
-  startedAt: run.startedAt?.toISOString() ?? null,
-  completedAt: run.completedAt?.toISOString() ?? null,
-  createdAt: run.createdAt.toISOString(),
-  updatedAt: run.updatedAt.toISOString(),
-});
+export const getAdminIntegritySummary = async () => {
+  const recentRuns = await listRecentRestoreReconciliationRuns({
+    limit: 5,
+  });
+  const latestRun = recentRuns[0] ?? null;
 
-export const getAdminIntegritySummary =
-  async (): Promise<AdminIntegritySummary> => {
-    const recentRuns = await listRecentRestoreReconciliationRuns({
-      limit: 5,
-    });
-    const latestRun = recentRuns[0] ?? null;
-
-    return {
-      health: buildRestoreReconciliationHealthSummary(latestRun),
-      latestRun,
-      recentRuns,
-      hasActiveRun:
-        latestRun?.status === "queued" || latestRun?.status === "running",
-    };
+  return {
+    health: buildRestoreReconciliationHealthSummary(latestRun),
+    latestRun,
+    recentRuns,
+    hasActiveRun:
+      latestRun?.status === "queued" || latestRun?.status === "running",
   };
+};
 
 export const enqueueAdminRestoreReconciliation = async (
   actorUserId: string,
@@ -68,13 +55,3 @@ export const enqueueAdminRestoreReconciliation = async (
     run,
   };
 };
-
-export const toJsonAdminIntegritySummary = (
-  summary: AdminIntegritySummary,
-): JsonAdminIntegritySummary => ({
-  ...summary,
-  latestRun: summary.latestRun
-    ? toJsonAdminRestoreReconciliationRun(summary.latestRun)
-    : null,
-  recentRuns: summary.recentRuns.map(toJsonAdminRestoreReconciliationRun),
-});

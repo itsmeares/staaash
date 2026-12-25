@@ -17,7 +17,8 @@ import {
   type SettingsActionState,
   type SettingsField,
 } from "@/server/admin/settings-schema";
-import { enqueueAdminUpdateCheck } from "@/server/admin/updates";
+import { UPDATE_CHECK_JOB_KIND } from "@staaash/db/jobs";
+import { enqueueAdminJob } from "@/server/admin/jobs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -91,7 +92,7 @@ export async function saveSystemSettings(
       previous?.updateCheckRepository !== settings.updateCheckRepository ||
       previous?.updateCheckEnabled === false)
   ) {
-    await enqueueAdminUpdateCheck();
+    await enqueueAdminJob(UPDATE_CHECK_JOB_KIND);
   }
   // Backup times are in the drive's time zone.
   if (previous?.timeZone !== settings.timeZone) await forgetPlannedBackup();

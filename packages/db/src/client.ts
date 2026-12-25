@@ -13,11 +13,10 @@ export type Database = DB;
 /** A piece of SQL to put into a query. */
 export type Sql = RawBuilder<unknown>;
 
+// On globalThis, so reloading the code in development reuses the pools.
 const globalForDatabase = globalThis as typeof globalThis & {
   __staaashDatabase?: ReturnType<typeof createDatabase>;
 };
-
-let productionDatabase: ReturnType<typeof createDatabase> | undefined;
 
 // node-postgres hands out bigint as text, so that sums would join digits.
 const typeParsers = new TypeOverrides();
@@ -97,15 +96,8 @@ function createDatabase() {
   };
 }
 
-function getDatabase() {
-  if (process.env.NODE_ENV !== "production") {
-    globalForDatabase.__staaashDatabase ??= createDatabase();
-    return globalForDatabase.__staaashDatabase;
-  }
-
-  productionDatabase ??= createDatabase();
-  return productionDatabase;
-}
+const getDatabase = () =>
+  (globalForDatabase.__staaashDatabase ??= createDatabase());
 
 export const getDb = () => getDatabase().db;
 

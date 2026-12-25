@@ -18,7 +18,6 @@ vi.mock("@staaash/db/folder-tree", () => ({
 }));
 
 vi.mock("@/server/durable-storage-mutation", () => ({
-  hashDurableStorageRequest: mocks.hash,
   prepareDurableStorageMutationParent: mocks.prepare,
 }));
 
@@ -38,6 +37,7 @@ vi.mock("@staaash/db/client", async (importOriginal) => {
 
 vi.mock("@staaash/db/storage-mutations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@staaash/db/storage-mutations")>()),
+  hashStorageMutationRequest: mocks.hash,
   listRecentBatchMoveMutations: mocks.listRecent,
 }));
 

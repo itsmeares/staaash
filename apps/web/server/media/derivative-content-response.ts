@@ -39,11 +39,6 @@ import {
   respondWithFile,
 } from "@/server/downloads/range-response";
 
-const findReadyDerivativeForFile = async (fileId: string) => {
-  const copy = await findReadyDerivative(fileId);
-  return copy?.storageKey ? copy : null;
-};
-
 const serveDerivativeBytes = async (
   request: Request,
   storageKey: string,
@@ -129,12 +124,6 @@ export const createReadyDerivativeContentResponse = async ({
 };
 
 /**
- * The saved JPEG of a photo the browser cannot draw (RAW, HEIC, TIFF). Until
- * the worker has made it, this queues it and answers 503, so the viewer waits
- * instead of getting bytes it cannot show. The web server never decodes the
- * photo itself.
- */
-/**
  * Queues the JPEG of a photo someone opened without one. False when making it
  * failed for good, so none is coming.
  */
@@ -157,6 +146,12 @@ export const queuePhotoPreview = async (
   return true;
 };
 
+/**
+ * The saved JPEG of a photo the browser cannot draw (RAW, HEIC, TIFF). Until
+ * the worker has made it, this queues it and answers 503, so the viewer waits
+ * instead of getting bytes it cannot show. The web server never decodes the
+ * photo itself.
+ */
 export const createPhotoPreviewResponse = async ({
   request,
   file,
@@ -214,7 +209,7 @@ export const createInlineContentResponse = async ({
   }
   await assertStorageEntityReadable("file", file.id);
 
-  const derivative = await findReadyDerivativeForFile(file.id);
+  const derivative = await findReadyDerivative(file.id);
 
   if (derivative?.storageKey && derivative.sizeBytes !== null) {
     await assertStorageEntityReadable("derivative", derivative.id);

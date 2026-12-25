@@ -13,7 +13,6 @@ import {
   writeVisitorChunk,
 } from "@/server/sharing/upload";
 import { readStorageIdempotencyKey } from "@/server/storage-idempotency";
-import { requireStorageProtocol } from "@/server/uploads/chunk-upload";
 
 const TokenParams = z.object({ token: z.string() });
 const UploadParams = TokenParams.extend({ id: z.string() });
@@ -158,8 +157,7 @@ const routes = router()
     );
   })
   .openapi(chunk, async (c) => {
-    const protocolResponse = await requireStorageProtocol();
-    if (protocolResponse) return protocolResponse;
+    await assertStorageProtocolReady();
     return writeVisitorChunk({
       ...shareLinkOf(c),
       id: c.req.valid("param").id,

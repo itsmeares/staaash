@@ -38,7 +38,7 @@ import {
 } from "@/lib/time";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@staaash/ui/utils";
-import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
+import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing/types";
 
 import { useCoarsePointer } from "../use-coarse-pointer";
 import {

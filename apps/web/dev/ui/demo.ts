@@ -1,4 +1,8 @@
-import type { ViewerKind } from "@staaash/config/media-types";
+import {
+  resolveUploadMimeType,
+  resolveViewerKind,
+  type ViewerKind,
+} from "@staaash/config/media-types";
 import { demoAccount } from "../../lib/demo";
 import bram from "./assets/demo/avatars/bram.jpg?inline";
 import fenna from "./assets/demo/avatars/fenna.jpg?inline";
@@ -117,23 +121,24 @@ const file = (
   folder: DemoFolderKey | null,
   daysAgo: number,
   asset: string,
-  mimeType: string,
-  viewerKind: ViewerKind | null,
-): DemoFile => ({
-  key,
-  name,
-  folder,
-  daysAgo,
-  asset: `demo/${asset}`,
-  mimeType,
-  viewerKind,
-});
+): DemoFile => {
+  const mimeType = resolveUploadMimeType("", name);
+  return {
+    key,
+    name,
+    folder,
+    daysAgo,
+    asset: `demo/${asset}`,
+    mimeType,
+    viewerKind: resolveViewerKind(mimeType, name),
+  };
+};
 
 const withThumbnail = (demoFile: DemoFile): DemoFile => ({
   ...demoFile,
-  thumbnailAsset: demoFile.asset.replace(/\.(jpg|mp4)$/, ".thumb.jpg"),
+  thumbnailAsset: demoFile.asset.replace(/\.[^.]+$/, ".thumb.jpg"),
 });
-const photo = (number: number, daysAgo: number): DemoFile =>
+const photo = (number: number, daysAgo: number) =>
   withThumbnail(
     file(
       `img-${number}`,
@@ -141,52 +146,14 @@ const photo = (number: number, daysAgo: number): DemoFile =>
       "lisbon",
       daysAgo,
       `img-${number}.jpg`,
-      "image/jpeg",
-      "image",
     ),
   );
 const renovationPhoto = (key: string, name: string, daysAgo: number) =>
-  withThumbnail(
-    file(
-      key,
-      `${name}.jpg`,
-      "renovation",
-      daysAgo,
-      `${key}.jpg`,
-      "image/jpeg",
-      "image",
-    ),
-  );
+  withThumbnail(file(key, `${name}.jpg`, "renovation", daysAgo, `${key}.jpg`));
+const printFile = (key: string, name: string, daysAgo: number, asset: string) =>
+  withThumbnail(file(key, name, "prints", daysAgo, `prints/${asset}`));
+
 const GiB = 1024 ** 3;
-
-const markdown = "text/markdown";
-const pdf = "application/pdf";
-
-const printFile = (
-  key: string,
-  name: string,
-  daysAgo: number,
-  asset: string,
-  mimeType: string,
-  viewerKind: ViewerKind | null,
-  thumbnail: boolean,
-): DemoFile => ({
-  ...file(
-    key,
-    name,
-    "prints",
-    daysAgo,
-    `prints/${asset}`,
-    mimeType,
-    viewerKind,
-  ),
-  ...(thumbnail && {
-    thumbnailAsset: `demo/prints/${asset.replace(/[.][^.]+$/, ".thumb.jpg")}`,
-  }),
-});
-
-const word =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export const demoFiles: DemoFile[] = [
   file(
@@ -195,8 +162,6 @@ export const demoFiles: DemoFile[] = [
     "documents",
     2,
     "lease-renewal.docx",
-    word,
-    "office",
   ),
   file(
     "household-budget",
@@ -204,8 +169,6 @@ export const demoFiles: DemoFile[] = [
     "documents",
     4,
     "household-budget-2027.xlsx",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "office",
   ),
   file(
     "family-plan",
@@ -213,8 +176,6 @@ export const demoFiles: DemoFile[] = [
     "documents",
     6,
     "family-plan-2027.pptx",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "office",
   ),
   file(
     "lease-2019",
@@ -222,8 +183,6 @@ export const demoFiles: DemoFile[] = [
     "documents",
     400,
     "lease-renewal.doc",
-    "application/msword",
-    "office",
   ),
   file(
     "lease-odt",
@@ -231,109 +190,24 @@ export const demoFiles: DemoFile[] = [
     "documents",
     30,
     "lease-renewal.odt",
-    "application/vnd.oasis.opendocument.text",
-    "office",
   ),
-  printFile(
-    "print-pot",
-    "Ribbed plant pot.3mf",
-    2,
-    "pot.3mf",
-    "model/3mf",
-    "model",
-    true,
-  ),
-  printFile(
-    "print-stand",
-    "Headphone stand.3mf",
-    6,
-    "stand.3mf",
-    "model/3mf",
-    "model",
-    true,
-  ),
+  printFile("print-pot", "Ribbed plant pot.3mf", 2, "pot.3mf"),
+  printFile("print-stand", "Headphone stand.3mf", 6, "stand.3mf"),
   printFile(
     "print-organizer",
     "Desk organizer 3 slots.3mf",
     9,
     "organizer.3mf",
-    "model/3mf",
-    "model",
-    true,
   ),
-  printFile(
-    "print-hook",
-    "Wall hook.3mf",
-    12,
-    "hook.3mf",
-    "model/3mf",
-    "model",
-    true,
-  ),
-  printFile(
-    "print-clips",
-    "Cable clips x6.gcode",
-    3,
-    "clips.gcode",
-    "text/x-gcode",
-    "text",
-    true,
-  ),
-  printFile(
-    "print-wheel",
-    "Spool holder wheel.gcode",
-    5,
-    "wheel.gcode",
-    "text/x-gcode",
-    "text",
-    true,
-  ),
-  printFile(
-    "print-gear",
-    "Gear 24T.stl",
-    15,
-    "gear.stl",
-    "model/stl",
-    "model",
-    true,
-  ),
-  printFile(
-    "print-bracket",
-    "Shelf bracket v2.stl",
-    20,
-    "bracket.stl",
-    "model/stl",
-    "model",
-    true,
-  ),
-  printFile(
-    "print-lamp",
-    "Desk lamp.glb",
-    8,
-    "lamp.glb",
-    "model/gltf-binary",
-    "model",
-    true,
-  ),
-  file(
-    "welcome",
-    "Welcome to Staaash.md",
-    null,
-    170,
-    "welcome.md",
-    markdown,
-    "text",
-  ),
-  file("to-do", "To do.md", null, 1, "to-do.md", markdown, "text"),
-  file(
-    "budget",
-    "Budget 2026.csv",
-    null,
-    6,
-    "budget-2026.csv",
-    "text/csv",
-    "text",
-  ),
+  printFile("print-hook", "Wall hook.3mf", 12, "hook.3mf"),
+  printFile("print-clips", "Cable clips x6.gcode", 3, "clips.gcode"),
+  printFile("print-wheel", "Spool holder wheel.gcode", 5, "wheel.gcode"),
+  printFile("print-gear", "Gear 24T.stl", 15, "gear.stl"),
+  printFile("print-bracket", "Shelf bracket v2.stl", 20, "bracket.stl"),
+  printFile("print-lamp", "Desk lamp.glb", 8, "lamp.glb"),
+  file("welcome", "Welcome to Staaash.md", null, 170, "welcome.md"),
+  file("to-do", "To do.md", null, 1, "to-do.md"),
+  file("budget", "Budget 2026.csv", null, 6, "budget-2026.csv"),
   renovationPhoto("kitchen-today", "Kitchen today", 2),
   renovationPhoto("kitchen-idea", "Kitchen idea", 2),
   renovationPhoto("drawer-handles", "Drawer handles", 2),
@@ -350,59 +224,29 @@ export const demoFiles: DemoFile[] = [
   renovationPhoto("front-of-house", "Front of house", 10),
   renovationPhoto("shutters-idea", "Shutters idea", 12),
   renovationPhoto("door-colour", "Door colour idea", 12),
-  file(
-    "floor-plan",
-    "Floor plan.pdf",
-    "plans",
-    9,
-    "floor-plan.pdf",
-    pdf,
-    "pdf",
-  ),
+  file("floor-plan", "Floor plan.pdf", "plans", 9, "floor-plan.pdf"),
   file(
     "kitchen-quote",
     "Kitchen quote.pdf",
     "renovation",
     5,
     "kitchen-quote-van-dijk.pdf",
-    pdf,
-    "pdf",
   ),
-  file(
-    "measurements",
-    "Measurements.md",
-    "plans",
-    3,
-    "measurements.md",
-    markdown,
-    "text",
-  ),
+  file("measurements", "Measurements.md", "plans", 3, "measurements.md"),
   file(
     "renovation-budget",
     "Renovation budget.csv",
     "plans",
     5,
     "renovation-budget.csv",
-    "text/csv",
-    "text",
   ),
-  file(
-    "taxes",
-    "Taxes 2025.pdf",
-    "documents",
-    12,
-    "taxes-2025.pdf",
-    pdf,
-    "pdf",
-  ),
+  file("taxes", "Taxes 2025.pdf", "documents", 12, "taxes-2025.pdf"),
   file(
     "mortgage",
     "Mortgage statement 2026.pdf",
     "documents",
     40,
     "mortgage-statement-2026.pdf",
-    pdf,
-    "pdf",
   ),
   file(
     "home-insurance",
@@ -410,8 +254,6 @@ export const demoFiles: DemoFile[] = [
     "documents",
     60,
     "home-insurance.pdf",
-    pdf,
-    "pdf",
   ),
   file(
     "car-insurance",
@@ -419,8 +261,6 @@ export const demoFiles: DemoFile[] = [
     "documents",
     95,
     "car-insurance.pdf",
-    pdf,
-    "pdf",
   ),
   file(
     "energy",
@@ -428,8 +268,6 @@ export const demoFiles: DemoFile[] = [
     "documents",
     30,
     "energy-bill-march.pdf",
-    pdf,
-    "pdf",
   ),
   file(
     "school-report",
@@ -437,18 +275,8 @@ export const demoFiles: DemoFile[] = [
     "documents",
     20,
     "fenna-school-report.pdf",
-    pdf,
-    "pdf",
   ),
-  file(
-    "homelab-notes",
-    "Homelab notes.md",
-    "homelab",
-    3,
-    "homelab-notes.md",
-    markdown,
-    "text",
-  ),
+  file("homelab-notes", "Homelab notes.md", "homelab", 3, "homelab-notes.md"),
   file(
     "compose",
     "docker-compose.yml",
@@ -456,8 +284,6 @@ export const demoFiles: DemoFile[] = [
     3,
     // Stored under another name so dependency bots do not read it as a real stack.
     "homelab-stack.yml",
-    "application/yaml",
-    "text",
   ),
   file(
     "backup-log",
@@ -466,18 +292,8 @@ export const demoFiles: DemoFile[] = [
     4,
     // Stored as .txt because the repository ignores *.log files.
     "backup-log.txt",
-    "text/plain",
-    "text",
   ),
-  file(
-    "piano",
-    "Piano practice.m4a",
-    "music",
-    4,
-    "piano-practice.m4a",
-    "audio/mp4",
-    "audio",
-  ),
+  file("piano", "Piano practice.m4a", "music", 4, "piano-practice.m4a"),
   ...[
     4183, 4186, 4198, 4204, 4210, 4213, 4216, 4228, 4234, 4246, 4252, 4255,
   ].map((number, index) => photo(number, 200 - Math.floor(index / 3))),
@@ -488,36 +304,16 @@ export const demoFiles: DemoFile[] = [
       "lisbon",
       197,
       "beach-sunset.mp4",
-      "video/mp4",
-      "video",
     ),
   ),
-  file(
-    "packing",
-    "Packing list.md",
-    "lisbon",
-    205,
-    "packing-list.md",
-    markdown,
-    "text",
-  ),
-  file(
-    "appeltaart",
-    "Appeltaart.md",
-    "recipes",
-    14,
-    "appeltaart.md",
-    markdown,
-    "text",
-  ),
+  file("packing", "Packing list.md", "lisbon", 205, "packing-list.md"),
+  file("appeltaart", "Appeltaart.md", "recipes", 14, "appeltaart.md"),
   file(
     "stamppot",
     "Stamppot boerenkool.md",
     "recipes",
     25,
     "stamppot-boerenkool.md",
-    markdown,
-    "text",
   ),
   file(
     "sourdough",
@@ -525,8 +321,6 @@ export const demoFiles: DemoFile[] = [
     "recipes",
     90,
     "sourdough-starter.md",
-    markdown,
-    "text",
   ),
   file(
     "brief",
@@ -534,8 +328,6 @@ export const demoFiles: DemoFile[] = [
     "work",
     7,
     "client-brief-fietsdepot.pdf",
-    pdf,
-    "pdf",
   ),
   file(
     "proposal",
@@ -543,27 +335,9 @@ export const demoFiles: DemoFile[] = [
     "work",
     6,
     "proposal-fietsdepot.docx",
-    word,
-    "office",
   ),
-  file(
-    "hours",
-    "Hours October.csv",
-    "work",
-    17,
-    "hours-october.csv",
-    "text/csv",
-    "text",
-  ),
-  file(
-    "invoice",
-    "Invoice 2026-031.pdf",
-    "work",
-    17,
-    "invoice-2026-031.pdf",
-    pdf,
-    "pdf",
-  ),
+  file("hours", "Hours October.csv", "work", 17, "hours-october.csv"),
+  file("invoice", "Invoice 2026-031.pdf", "work", 17, "invoice-2026-031.pdf"),
   {
     ...file(
       "phone-backup",
@@ -571,9 +345,8 @@ export const demoFiles: DemoFile[] = [
       null,
       320,
       "old-phone-backup.zip",
-      "application/zip",
-      null,
     ),
+    mimeType: "application/zip",
     sizeBytes: Math.round(38.4 * GiB),
   },
 ];

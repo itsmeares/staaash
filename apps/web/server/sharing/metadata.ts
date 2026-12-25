@@ -9,7 +9,7 @@ import type { PublicShareContext } from "./types";
 
 const DEFAULT_INSTANCE_NAME = "Staaash";
 
-type OpenGraphMedia = {
+type CardMedia = {
   url: string;
   alt?: string;
   type?: string;
@@ -18,25 +18,15 @@ type OpenGraphMedia = {
 };
 
 /** What a link preview (chat apps, social sites) reads from a share page. */
-type Metadata = {
+type ShareCard = {
   title: string;
   description: string;
-  robots?: { index: false; follow: false };
-  openGraph: {
-    title: string;
-    description: string;
-    siteName: string;
-    type: string;
-    url: string;
-    images?: OpenGraphMedia[];
-    videos?: OpenGraphMedia[];
-  };
-  twitter: {
-    card: string;
-    title: string;
-    description: string;
-    images?: string[];
-  };
+  siteName: string;
+  url: string;
+  noindex?: boolean;
+  image?: CardMedia;
+  /** A player, which needs a picture to show first. */
+  video?: CardMedia;
 };
 
 const escapeHtml = (value: string | number) =>
@@ -47,87 +37,38 @@ const escapeHtml = (value: string | number) =>
     .replaceAll(">", "&gt;");
 
 /** The <head> tags for a share page. */
-export const toMetaTags = ({
-  title,
-  description,
-  robots,
-  openGraph,
-  twitter,
-}: Metadata) => {
+export const toMetaTags = (card: ShareCard) => {
+  const { title, description, image, video } = card;
   const tag = (
     attribute: "name" | "property",
     key: string,
     value: string | number,
   ) => `<meta ${attribute}="${key}" content="${escapeHtml(value)}" />`;
-  const media = (kind: "image" | "video", items: OpenGraphMedia[] = []) =>
-    items.flatMap(({ url, alt, type, width, height }) => [
-      tag("property", `og:${kind}`, url),
-      ...(alt ? [tag("property", `og:${kind}:alt`, alt)] : []),
-      ...(type ? [tag("property", `og:${kind}:type`, type)] : []),
-      ...(width ? [tag("property", `og:${kind}:width`, width)] : []),
-      ...(height ? [tag("property", `og:${kind}:height`, height)] : []),
-    ]);
+  const media = (kind: "image" | "video", item?: CardMedia) =>
+    item
+      ? [
+          tag("property", `og:${kind}`, item.url),
+          ...(["alt", "type", "width", "height"] as const).flatMap((key) =>
+            item[key] ? [tag("property", `og:${kind}:${key}`, item[key])] : [],
+          ),
+        ]
+      : [];
   return [
     `<title>${escapeHtml(title)}</title>`,
     tag("name", "description", description),
-    ...(robots ? [tag("name", "robots", "noindex, nofollow")] : []),
-    tag("property", "og:title", openGraph.title),
-    tag("property", "og:description", openGraph.description),
-    tag("property", "og:site_name", openGraph.siteName),
-    tag("property", "og:type", openGraph.type),
-    tag("property", "og:url", openGraph.url),
-    ...media("image", openGraph.images),
-    ...media("video", openGraph.videos),
-    tag("name", "twitter:card", twitter.card),
-    tag("name", "twitter:title", twitter.title),
-    tag("name", "twitter:description", twitter.description),
-    ...(twitter.images ?? []).map((url) => tag("name", "twitter:image", url)),
+    ...(card.noindex ? [tag("name", "robots", "noindex, nofollow")] : []),
+    tag("property", "og:title", title),
+    tag("property", "og:description", description),
+    tag("property", "og:site_name", card.siteName),
+    tag("property", "og:type", video ? "video.other" : "website"),
+    tag("property", "og:url", card.url),
+    ...media("image", image),
+    ...media("video", video),
+    tag("name", "twitter:card", image ? "summary_large_image" : "summary"),
+    tag("name", "twitter:title", title),
+    tag("name", "twitter:description", description),
+    ...(image ? [tag("name", "twitter:image", image.url)] : []),
   ].join("\n    ");
-};
-type VideoEmbedMetadata = {
-  type: string;
-  width?: number;
-  height?: number;
-};
-
-type ImageEmbedMetadata = {
-  type?: string;
-  width?: number;
-  height?: number;
-};
-
-type GenericShareMetadataTarget = {
-  kind: "generic";
-  pagePath: string;
-  noindex: boolean;
-};
-
-type FileShareMetadataTarget = {
-  kind: "file";
-  pagePath: string;
-  contentPath: string;
-  imagePath?: string | null;
-  file: FileSummary;
-  videoEmbedMetadata: VideoEmbedMetadata | null;
-  imageMetadata?: ImageEmbedMetadata | null;
-};
-
-type FolderShareMetadataTarget = {
-  kind: "folder";
-  pagePath: string;
-  folderName: string;
-  description?: string;
-};
-
-type ShareMetadataTarget =
-  | GenericShareMetadataTarget
-  | FileShareMetadataTarget
-  | FolderShareMetadataTarget;
-
-type ShareMetadataInput = {
-  baseUrl: string;
-  instanceName?: string | null;
-  target: ShareMetadataTarget;
 };
 
 type SharePageMetadataInput = {
@@ -141,135 +82,6 @@ type SharePageMetadataInput = {
 
 const toAbsoluteUrl = (path: string, baseUrl: string) =>
   new URL(path, baseUrl).toString();
-
-const buildGenericDescription = (instanceName: string) =>
-  `A file or folder shared via ${instanceName}.`;
-
-const buildGenericShareMetadata = ({
-  baseUrl,
-  instanceName,
-  pagePath,
-  noindex,
-}: {
-  baseUrl: string;
-  instanceName: string;
-  pagePath: string;
-  noindex: boolean;
-}): Metadata => {
-  const title = `${instanceName} share`;
-  const description = buildGenericDescription(instanceName);
-  const pageUrl = toAbsoluteUrl(pagePath, baseUrl);
-
-  return {
-    title,
-    description,
-    ...(noindex ? { robots: { index: false, follow: false } } : {}),
-    openGraph: {
-      title,
-      description,
-      siteName: instanceName,
-      type: "website",
-      url: pageUrl,
-    },
-    twitter: {
-      card: "summary",
-      title,
-      description,
-    },
-  };
-};
-
-// Exported for its unit tests.
-// fallow-ignore-next-line unused-export complexity
-export const buildShareMetadata = ({
-  baseUrl,
-  instanceName: rawInstanceName,
-  target,
-}: ShareMetadataInput): Metadata => {
-  const instanceName = rawInstanceName?.trim() || DEFAULT_INSTANCE_NAME;
-
-  if (target.kind === "generic") {
-    return buildGenericShareMetadata({
-      baseUrl,
-      instanceName,
-      pagePath: target.pagePath,
-      noindex: target.noindex,
-    });
-  }
-
-  const pageUrl = toAbsoluteUrl(target.pagePath, baseUrl);
-
-  if (target.kind === "folder") {
-    const title = `${target.folderName} - ${instanceName}`;
-    const description =
-      target.description ?? `Folder shared via ${instanceName}.`;
-
-    return {
-      title,
-      description,
-      openGraph: {
-        title,
-        description,
-        siteName: instanceName,
-        type: "website",
-        url: pageUrl,
-      },
-      twitter: {
-        card: "summary",
-        title,
-        description,
-      },
-    };
-  }
-
-  const file = target.file;
-  const title = `${file.name} - ${instanceName}`;
-  const description = `${file.mimeType} - ${formatBytes(file.sizeBytes)} shared via ${instanceName}.`;
-  const mediaUrl = toAbsoluteUrl(target.contentPath, baseUrl);
-  const posterUrl = target.imagePath
-    ? toAbsoluteUrl(target.imagePath, baseUrl)
-    : null;
-  const videoEmbedMetadata = target.videoEmbedMetadata;
-  const imageMetadata =
-    target.imageMetadata && posterUrl
-      ? { url: posterUrl, alt: file.name, ...target.imageMetadata }
-      : null;
-  const shouldExposeVideo =
-    videoEmbedMetadata !== null && imageMetadata !== null;
-
-  return {
-    title,
-    description,
-    openGraph: {
-      title,
-      description,
-      siteName: instanceName,
-      type: shouldExposeVideo ? "video.other" : "website",
-      url: pageUrl,
-      ...(imageMetadata
-        ? {
-            images: [imageMetadata],
-          }
-        : {}),
-      ...(shouldExposeVideo
-        ? {
-            videos: [
-              {
-                url: mediaUrl,
-                ...videoEmbedMetadata,
-              },
-            ],
-          }
-        : {}),
-    },
-    twitter: {
-      card: imageMetadata ? "summary_large_image" : "summary",
-      title,
-      description,
-      ...(imageMetadata ? { images: [imageMetadata.url] } : {}),
-    },
-  };
-};
 
 const getInstanceName = async (): Promise<string> => {
   try {
@@ -291,30 +103,28 @@ const buildFolderSharePath = (token: string, folderId: string) =>
 const buildFileSharePath = (token: string, fileId: string) =>
   `/s/${encodeURIComponent(token)}/files/${encodeURIComponent(fileId)}`;
 
-const buildFileMetadata = async (
+const buildFileCard = async (
   file: FileSummary,
   pagePath: string,
   baseUrl: string,
-  instanceName: string,
+  siteName: string,
   signal?: AbortSignal,
-) => {
+): Promise<ShareCard> => {
   const [picture, video] = await Promise.all([
     getCardPicture(file, signal),
     getCardVideo(file),
   ]);
-  return buildShareMetadata({
-    baseUrl,
-    instanceName,
-    target: {
-      kind: "file",
-      pagePath,
-      contentPath: `${pagePath}/content`,
-      imagePath: `${pagePath}/thumbnail`,
-      file,
-      videoEmbedMetadata: video,
-      imageMetadata: picture,
-    },
-  });
+  const url = toAbsoluteUrl(pagePath, baseUrl);
+  return {
+    title: `${file.name} - ${siteName}`,
+    description: `${file.mimeType} - ${formatBytes(file.sizeBytes)} shared via ${siteName}.`,
+    siteName,
+    url,
+    ...(picture && {
+      image: { url: `${url}/thumbnail`, alt: file.name, ...picture },
+      ...(video && { video: { url: `${url}/content`, ...video } }),
+    }),
+  };
 };
 
 // One branch per share state the link card can show.
@@ -326,28 +136,25 @@ export const getSharePageMetadata = async ({
   shareAccessCookieValue,
   token,
   signal,
-}: SharePageMetadataInput): Promise<Metadata> => {
-  const instanceName = await getInstanceName();
+}: SharePageMetadataInput): Promise<ShareCard> => {
+  const siteName = await getInstanceName();
   const fallbackPath = fileId
     ? buildFileSharePath(token, fileId)
     : folderId
       ? buildFolderSharePath(token, folderId)
       : buildRootSharePath(token);
 
-  const fallbackMetadata = () =>
-    buildShareMetadata({
-      baseUrl,
-      instanceName,
-      target: {
-        kind: "generic",
-        pagePath: fallbackPath,
-        noindex: true,
-      },
-    });
+  const fallback: ShareCard = {
+    title: `${siteName} share`,
+    description: `A file or folder shared via ${siteName}.`,
+    siteName,
+    url: toAbsoluteUrl(fallbackPath, baseUrl),
+    noindex: true,
+  };
 
   // The card can wait seconds for its picture; a password or revocation
   // added meanwhile must still hide the file's name and size.
-  const stillShared = async (metadata: Metadata) =>
+  const stillShared = async (card: ShareCard) =>
     shouldExposeShareDetails(
       await sharingService.resolvePublicShareContext({
         token,
@@ -355,8 +162,8 @@ export const getSharePageMetadata = async ({
         baseUrl,
       }),
     )
-      ? metadata
-      : fallbackMetadata();
+      ? card
+      : fallback;
 
   try {
     const resolution = await sharingService.resolvePublicShareContext({
@@ -367,26 +174,22 @@ export const getSharePageMetadata = async ({
     });
 
     if (!shouldExposeShareDetails(resolution)) {
-      return fallbackMetadata();
+      return fallback;
     }
 
     if (resolution.kind === "upload") {
-      if (fileId || folderId) return fallbackMetadata();
-      return buildShareMetadata({
-        baseUrl,
-        instanceName,
-        target: {
-          kind: "folder",
-          pagePath: buildRootSharePath(token),
-          folderName: uploadLinkTitle(resolution),
-          description: `Send files through ${instanceName}.`,
-        },
-      });
+      if (fileId || folderId) return fallback;
+      return {
+        title: `${uploadLinkTitle(resolution)} - ${siteName}`,
+        description: `Send files through ${siteName}.`,
+        siteName,
+        url: fallback.url,
+      };
     }
 
     if (fileId) {
       if (resolution.kind !== "folder") {
-        return fallbackMetadata();
+        return fallback;
       }
 
       const { file } = await sharingService.getSharedFileContent({
@@ -395,11 +198,11 @@ export const getSharePageMetadata = async ({
         shareAccessCookieValue,
       });
 
-      const metadata = await buildFileMetadata(
+      const card = await buildFileCard(
         file,
         buildFileSharePath(token, file.id),
         baseUrl,
-        instanceName,
+        siteName,
         signal,
       );
       // Throws if the file left the shared folder during the wait.
@@ -408,33 +211,34 @@ export const getSharePageMetadata = async ({
         fileId,
         shareAccessCookieValue,
       });
-      return await stillShared(metadata);
+      return await stillShared(card);
     }
 
     if (resolution.kind === "file") {
       return await stillShared(
-        await buildFileMetadata(
+        await buildFileCard(
           resolution.file,
           buildRootSharePath(token),
           baseUrl,
-          instanceName,
+          siteName,
           signal,
         ),
       );
     }
 
-    return buildShareMetadata({
-      baseUrl,
-      instanceName,
-      target: {
-        kind: "folder",
-        pagePath: folderId
-          ? buildFolderSharePath(token, resolution.listing.currentFolder.id)
+    const folder = resolution.listing.currentFolder;
+    return {
+      title: `${folder.name} - ${siteName}`,
+      description: `Folder shared via ${siteName}.`,
+      siteName,
+      url: toAbsoluteUrl(
+        folderId
+          ? buildFolderSharePath(token, folder.id)
           : buildRootSharePath(token),
-        folderName: resolution.listing.currentFolder.name,
-      },
-    });
+        baseUrl,
+      ),
+    };
   } catch {
-    return fallbackMetadata();
+    return fallback;
   }
 };

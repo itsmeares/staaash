@@ -15,6 +15,7 @@ import {
   readFolderSubtreeIds,
 } from "@staaash/db/folder-tree";
 import {
+  hashStorageMutationRequest,
   buildStorageMutationChildRequestHashPayload,
   completeStorageMutationParent,
   recordStorageMutationParentChild,
@@ -31,10 +32,7 @@ import {
 } from "@staaash/db/storage-mutation-executor";
 
 import type { WorkerStoragePaths } from "../storage-maintenance.js";
-import {
-  hashWorkerStorageRequest,
-  runWorkerStorageMutation,
-} from "../durable-storage-mutation.js";
+import { runWorkerStorageMutation } from "../durable-storage-mutation.js";
 import {
   assertTrashItemEligible,
   parseClearTrashIntent,
@@ -393,7 +391,7 @@ const assertChildIdentity = (
     existing.parentId !== parent.id ||
     existing.kind !== expectedKind ||
     existing.ownerUserId !== parent.ownerUserId ||
-    existing.requestHash !== hashWorkerStorageRequest(requestHashPayload)
+    existing.requestHash !== hashStorageMutationRequest(requestHashPayload)
   ) {
     throw new Error(`Child of ${parent.kind}: idempotency identity mismatch.`);
   }
@@ -438,15 +436,13 @@ const requireBatchDestination = async (
     .where("id", "=", destinationFolderId)
     .executeTakeFirst();
   if (
-    [
-      !destination,
-      destination?.ownerUserId !== ownerUserId,
-      destination?.deletedAt,
-    ].some(Boolean)
+    !destination ||
+    destination.ownerUserId !== ownerUserId ||
+    destination.deletedAt
   ) {
     throw new Error("DESTINATION_FOLDER_NOT_FOUND");
   }
-  return destination!;
+  return destination;
 };
 
 const requireActiveBatchFile = <
@@ -458,12 +454,10 @@ const requireActiveBatchFile = <
   file: T | undefined,
   ownerUserId: string,
 ): T => {
-  if (
-    [!file, file?.ownerUserId !== ownerUserId, file?.deletedAt].some(Boolean)
-  ) {
+  if (!file || file.ownerUserId !== ownerUserId || file.deletedAt) {
     throw new Error("FILE_NOT_FOUND");
   }
-  return file!;
+  return file;
 };
 
 const resolveBatchFileChecksum = async (
@@ -749,39 +743,37 @@ const buildBatchFolderMovePlan = async ({
   const db = getDb();
   const folder = layout.folderMap.get(itemId);
   if (
-    [
-      !folder,
-      folder?.isFilesRoot,
-      folder?.isLockedRoot,
-      folder?.deletedAt,
-      folder?.id === destination.id,
-    ].some(Boolean)
+    !folder ||
+    folder.isFilesRoot ||
+    folder.isLockedRoot ||
+    folder.deletedAt ||
+    folder.id === destination.id
   ) {
     throw new Error("FOLDER_NOT_FOUND");
   }
-  if (folder!.parentId === destination.id) throw new Error("FOLDER_MOVE_NOOP");
+  if (folder.parentId === destination.id) throw new Error("FOLDER_MOVE_NOOP");
   const { descendantIds } = layout;
   const conflict = await nameTaken(
     parent.ownerUserId,
     destination.id,
-    folder!.name,
-    folder!.id,
+    folder.name,
+    folder.id,
   );
   if (conflict && !destination.isLockedRoot) {
     throw new Error("FOLDER_NAME_CONFLICT");
   }
   const name = conflict
-    ? await freeLockedName(parent.ownerUserId, destination.id, folder!.name, {
+    ? await freeLockedName(parent.ownerUserId, destination.id, folder.name, {
         keepExtension: false,
       })
-    : folder!.name;
-  const sourceKey = layout.resolve(folder!.id);
+    : folder.name;
+  const sourceKey = layout.resolve(folder.id);
   const targetKey = path.posix.join(destinationKey, name);
   const files = await db
     .selectFrom("File")
     .selectAll()
     .where("ownerUserId", "=", parent.ownerUserId)
-    .where("folderId", "in", [folder!.id, ...descendantIds])
+    .where("folderId", "in", [folder.id, ...descendantIds])
     .where("deletedAt", "is", null)
     .execute();
   const targetStorageKey = (storageKey: string) =>
@@ -823,11 +815,11 @@ const buildBatchFolderMovePlan = async ({
       {
         action: "update" as const,
         entityType: "folder" as const,
-        entityId: folder!.id,
-        preRevision: folder!.storageRevision,
+        entityId: folder.id,
+        preRevision: folder.storageRevision,
         data: {
           parentId: destination.id,
-          ...(name !== folder!.name ? { name } : {}),
+          ...(name !== folder.name ? { name } : {}),
         },
       },
     ],
@@ -843,10 +835,10 @@ const buildBatchFolderMovePlan = async ({
     entities: [
       {
         entityType: "folder" as const,
-        entityId: folder!.id,
-        preRevision: folder!.storageRevision,
-        postRevision: folder!.storageRevision + 1,
-        beforeJson: { parentId: folder!.parentId, name: folder!.name },
+        entityId: folder.id,
+        preRevision: folder.storageRevision,
+        postRevision: folder.storageRevision + 1,
+        beforeJson: { parentId: folder.parentId, name: folder.name },
         afterJson: { parentId: destination.id, name },
       },
       ...descendants.map((descendant) => ({
@@ -1164,13 +1156,13 @@ const buildClearTrashFolderPlan = async ({
     .executeTakeFirst();
   if (!root) return { replay: await resolvePriorFolderPurge(item) };
   assertRetentionEligibility(parent, item, root);
-  const validIdentity = [
-    root.ownerUserId === parent.ownerUserId,
-    Boolean(root.deletedAt),
-    Boolean(root.trashEntryId),
-    Boolean(root.storageRootKey),
-  ].every(Boolean);
-  if (!validIdentity) throw new Error("Clear-trash folder identity changed.");
+  if (
+    root.ownerUserId !== parent.ownerUserId ||
+    !root.deletedAt ||
+    !root.trashEntryId ||
+    !root.storageRootKey
+  )
+    throw new Error("Clear-trash folder identity changed.");
   const [folders, files] = await Promise.all([
     db
       .selectFrom("Folder")
@@ -1186,8 +1178,8 @@ const buildClearTrashFolderPlan = async ({
   const plan = await planFolderPurge({
     filesRoot: storagePaths.filesRoot,
     trashEntry: {
-      id: root.trashEntryId!,
-      storageRootKey: root.storageRootKey!,
+      id: root.trashEntryId,
+      storageRootKey: root.storageRootKey,
       treeManifestDigest: root.treeManifestDigest,
     },
     folders,

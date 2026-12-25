@@ -35,7 +35,6 @@ export type RestoreReconciliationHealthSummary = {
   message: string;
 };
 
-export type { QueueBacklogSummary } from "@staaash/db/health";
 import type { QueueBacklogSummary } from "@staaash/db/health";
 
 export type InstanceHealthSummary = {

@@ -297,8 +297,6 @@ const routes = router()
       c,
       buildShareAccessCookie(
         {
-          shareId: result.share.id,
-          tokenLookupKey: result.share.tokenLookupKey,
           accessFingerprint: result.accessFingerprint,
           token,
         },

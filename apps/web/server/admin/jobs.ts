@@ -3,18 +3,12 @@ import { getDb } from "@staaash/db/client";
 import {
   ALL_SUPPORTED_JOB_KINDS,
   MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
-  STAGING_CLEANUP_JOB_KIND,
-  TRASH_RETENTION_JOB_KIND,
-  FILE_VERSION_RETENTION_JOB_KIND,
   ZIP_ARCHIVE_GENERATE_JOB_KIND,
-  cancelBackgroundJob,
   ensureBackgroundJobScheduled,
   getQueueOperationalSummary,
   listBackgroundJobEvents,
-  dismissBackgroundJob,
-  retryBackgroundJob,
   type BackgroundJobRecord,
-  type QueueOperationalSummary,
+  type SupportedBackgroundJobKind,
 } from "@staaash/db/jobs";
 
 // A zip belongs to one download, and the person downloading sees how it went.
@@ -31,7 +25,7 @@ export const getAdminJobStateSnapshot = async () => {
 
   const entries = Object.entries(lastRuns);
   const named = await addPreviewOwners(
-    entries.flatMap(([, job]) => (job ? [toJsonAdminJob(job)] : [])),
+    entries.flatMap(([, job]) => (job ? [job] : [])),
   );
   const byId = new Map(named.map((job) => [job.id, job]));
   return {
@@ -60,8 +54,7 @@ const getAdminProblemJobs = async () => {
   return addPreviewOwners(
     perKind
       .flat()
-      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-      .map(toJsonAdminJob),
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()),
   );
 };
 
@@ -82,61 +75,27 @@ export const getAdminJobEvents = async (jobId: string) => {
   );
 };
 
-export const cancelAdminJob = async (jobId: string, actorUserId: string) =>
-  cancelBackgroundJob({ jobId, actorUserId });
-
-export const retryAdminJob = async (
-  jobId: string,
-  actorUserId: string,
-  failedOnly = false,
-) => retryBackgroundJob({ jobId, actorUserId, failedOnly });
-
-export const dismissAdminJob = async (jobId: string, actorUserId: string) =>
-  dismissBackgroundJob({ jobId, actorUserId });
-
-export const enqueueAdminStagingCleanup = async (now = new Date()) =>
-  ensureBackgroundJobScheduled({
-    kind: STAGING_CLEANUP_JOB_KIND,
+/** Queues a job now, unless one of its kind already waits or runs. */
+export const enqueueAdminJob = (kind: SupportedBackgroundJobKind) => {
+  const now = new Date();
+  return ensureBackgroundJobScheduled({
+    kind,
     runAt: now,
     payloadJson: { source: "admin-manual-trigger" },
     windowEnd: now,
     now,
   });
+};
 
-export const enqueueAdminFileVersionRetention = async (now = new Date()) =>
-  ensureBackgroundJobScheduled({
-    kind: FILE_VERSION_RETENTION_JOB_KIND,
-    runAt: now,
-    payloadJson: { source: "admin-manual-trigger" },
-    windowEnd: now,
-    now,
-  });
+const isWaiting = (job: BackgroundJobRecord) => job.status === "queued";
 
-export const enqueueAdminTrashRetention = async (now = new Date()) =>
-  ensureBackgroundJobScheduled({
-    kind: TRASH_RETENTION_JOB_KIND,
-    runAt: now,
-    payloadJson: { source: "admin-manual-trigger" },
-    windowEnd: now,
-    now,
-  });
-
-const isFinishedAdminJob = (job: BackgroundJobRecord) =>
-  job.status === "succeeded" ||
-  job.status === "failed" ||
-  job.status === "dead" ||
-  job.status === "cancelled";
-
-const selectRepresentativeAdminJob = (
-  jobs: BackgroundJobRecord[],
-  now = new Date(),
-) =>
+const selectRepresentativeAdminJob = (jobs: BackgroundJobRecord[], now: Date) =>
   jobs.find((job) => job.status === "running") ??
-  jobs.find((job) => job.status === "queued" && job.runAt <= now) ??
+  jobs.find((job) => isWaiting(job) && job.runAt <= now) ??
   // A dismissed or cancelled run says less than the last real one.
-  jobs.find((job) => isFinishedAdminJob(job) && job.status !== "cancelled") ??
-  jobs.find(isFinishedAdminJob) ??
-  jobs.find((job) => job.status === "queued") ??
+  jobs.find((job) => !isWaiting(job) && job.status !== "cancelled") ??
+  jobs.find((job) => !isWaiting(job)) ??
+  jobs[0] ??
   null;
 
 const getLastRunPerKind = async () => {
@@ -152,44 +111,10 @@ const getLastRunPerKind = async () => {
   ) as Record<string, (typeof results)[number]["job"]>;
 };
 
-const toJsonAdminJob = (item: BackgroundJobRecord) => ({
-  ...item,
-  payloadJson: item.payloadJson as Record<string, unknown> | null,
-  runAt: item.runAt.toISOString(),
-  lockedAt: item.lockedAt?.toISOString() ?? null,
-  leaseExpiresAt: item.leaseExpiresAt?.toISOString() ?? null,
-  timeoutAt: item.timeoutAt?.toISOString() ?? null,
-  startedAt: item.startedAt?.toISOString() ?? null,
-  completedAt: item.completedAt?.toISOString() ?? null,
-  cancelledAt: item.cancelledAt?.toISOString() ?? null,
-  createdAt: item.createdAt.toISOString(),
-  updatedAt: item.updatedAt.toISOString(),
-});
-
-const toJsonAdminJobSummary = (summary: QueueOperationalSummary) => ({
-  ...summary,
-  workers: summary.workers.map((worker) => ({
-    ...worker,
-    startedAt: worker.startedAt.toISOString(),
-    lastHeartbeatAt: worker.lastHeartbeatAt.toISOString(),
-    stoppedAt: worker.stoppedAt?.toISOString() ?? null,
-    createdAt: worker.createdAt.toISOString(),
-    updatedAt: worker.updatedAt.toISOString(),
-  })),
-});
-
-export const toJsonAdminJobStateSnapshot = (
-  snapshot: Awaited<ReturnType<typeof getAdminJobStateSnapshot>>,
-) => ({
-  summary: toJsonAdminJobSummary(snapshot.summary),
-  problems: snapshot.problems,
-  lastRuns: snapshot.lastRuns,
-});
-
 /** One kind's latest runs, with the owner's name on each preview job. */
 export const getAdminJobRuns = async (kind: string) => ({
   items: await addPreviewOwners(
-    (await listAdminBackgroundJobs({ kind, limit: 100 })).map(toJsonAdminJob),
+    await listAdminBackgroundJobs({ kind, limit: 100 }),
   ),
 });
 
@@ -230,7 +155,7 @@ const ADMIN_EVENT_TYPES = new Set([
 const isPreviewJob = (job: { kind: string }) =>
   job.kind === MEDIA_DERIVATIVE_GENERATE_JOB_KIND;
 
-const addPreviewOwners = async (items: ReturnType<typeof toJsonAdminJob>[]) => {
+const addPreviewOwners = async (items: BackgroundJobRecord[]) => {
   const fileIdOf = (job: (typeof items)[number]) =>
     isPreviewJob(job)
       ? (job.payloadJson as { fileId?: string } | null)?.fileId
