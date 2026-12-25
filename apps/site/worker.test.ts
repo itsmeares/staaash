@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import worker from "./worker";
 
-const release = "https://github.com/itsmeares/staaash/releases/latest";
+const releases = "https://github.com/itsmeares/staaash/releases";
+const release = `${releases}/latest`;
 const env = {
   ASSETS: { fetch: async () => new Response("page", { status: 404 }) },
 };
@@ -13,9 +14,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("sends a download to the newest file for that system", async () => {
   const lists: Record<string, string> = {
-    "latest.yml": "- url: App-9.1.0-win-arm64.exe\n- url: App-9.1.0-x64.exe",
-    "latest-mac.yml": "- url: App-9.1.0.zip\n- url: App-9.1.0.dmg",
-    "latest-linux.yml": "- url: App-9.1.0.deb\n- url: App-9.1.0.AppImage",
+    "latest.yml":
+      "version: 9.1.0\n- url: App-9.1.0-win-arm64.exe\n- url: App-9.1.0-x64.exe",
+    "latest-mac.yml":
+      "version: 9.1.0\n- url: App-9.1.0.zip\n- url: App-9.1.0.dmg",
+    "latest-linux.yml":
+      "version: 9.1.0\n- url: App-9.1.0.deb\n- url: App-9.1.0.AppImage",
   };
   vi.stubGlobal("fetch", async (url: string) => {
     const list = lists[url.replace(`${release}/download/`, "")];
@@ -30,9 +34,31 @@ it("sends a download to the newest file for that system", async () => {
     const response = await get(`/download/${system}`);
     expect(response.status).toBe(302);
     expect(response.headers.get("Location")).toBe(
-      `${release}/download/${file}`,
+      `${releases}/download/v9.1.0/${file}`,
     );
   }
+});
+
+it("sends a download to the file known at build time when GitHub is busy", async () => {
+  vi.stubGlobal("fetch", async () => new Response("", { status: 429 }));
+  const windows = `${releases}/download/v9.0.0/App-9.0.0-x64.exe`;
+  const built = {
+    ASSETS: {
+      fetch: async (request: Request) =>
+        new URL(request.url).pathname === "/downloads.json"
+          ? Response.json({ windows, macos: null })
+          : new Response("page", { status: 404 }),
+    },
+  };
+  const location = async (system: string) =>
+    (
+      await worker.fetch(
+        new Request(`https://staaash.org/download/${system}`),
+        built,
+      )
+    ).headers.get("Location");
+  expect(await location("windows")).toBe(windows);
+  expect(await location("macos")).toBe(release);
 });
 
 it("sends a download to the release page when GitHub does not answer", async () => {
