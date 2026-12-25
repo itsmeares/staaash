@@ -20,6 +20,7 @@ const PUBLIC_SHARE_CONTENT_SECURITY_POLICY =
 const mocks = vi.hoisted(() => ({
   findFirst: vi.fn(),
   assertStorageEntityReadable: vi.fn(async () => undefined),
+  assertThumbnailReadable: vi.fn(async () => undefined),
   getStoragePath: vi.fn(),
   getSystemSettings: vi.fn(),
   markFileStorageMissing: vi.fn(),
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/server/storage-read-guard", () => ({
   assertStorageEntityReadable: mocks.assertStorageEntityReadable,
+  assertThumbnailReadable: mocks.assertThumbnailReadable,
 }));
 
 vi.mock("@staaash/db/media-derivatives", async () => ({

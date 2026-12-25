@@ -3472,6 +3472,63 @@ export const findBlockingStorageMutationForEntity = async ({
     : null;
 };
 
+/**
+ * What checking the file and then its thumbnail would find, in one statement:
+ * a change to the file, a recovery that holds its owner, a change to the
+ * thumbnail. The first one found goes into the error, so the order matters.
+ */
+export const findBlockingStorageMutationForThumbnail = ({
+  ownerUserId,
+  fileId,
+  derivativeId,
+}: {
+  ownerUserId: string;
+  fileId: string;
+  derivativeId: string | null;
+}) =>
+  getDb()
+    .selectFrom("StorageMutationEntity as entity")
+    .innerJoin(
+      "StorageMutation as mutation",
+      "mutation.id",
+      "entity.mutationId",
+    )
+    .select([
+      "mutation.id",
+      "kind",
+      "status",
+      sql<number>`CASE entity."entityType" WHEN 'file' THEN 0 ELSE 2 END`.as(
+        "rank",
+      ),
+    ])
+    .where((eb) =>
+      eb.or([
+        eb.and({ "entity.entityType": "file", "entity.entityId": fileId }),
+        ...(derivativeId
+          ? [
+              eb.and({
+                "entity.entityType": "derivative",
+                "entity.entityId": derivativeId,
+              }),
+            ]
+          : []),
+      ]),
+    )
+    .where("mutation.status", "in", BLOCKING_STATUSES)
+    .unionAll(
+      getDb()
+        .selectFrom("StorageMutation as mutation")
+        .select(["id", "kind", "status", sql<number>`1`.as("rank")])
+        .where("kind", "=", "legacy_recovery")
+        .where("status", "=", "recovery_required")
+        .where((eb) =>
+          eb.or([eb("ownerUserId", "=", ownerUserId), holdsWholeDrive(eb)]),
+        ),
+    )
+    .orderBy("rank")
+    .limit(1)
+    .executeTakeFirst();
+
 type BlockingEntityOwner = { id: string; ownerUserId: string };
 
 const listBlockingEntityOwners = async ({
