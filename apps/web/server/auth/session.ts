@@ -14,6 +14,9 @@ const baseCookie = (context?: CookieRequestContext) => ({
   path: "/",
 });
 
+// Browsers cap cookies at 400 days, and Hono refuses to set a longer one.
+const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 400;
+
 export const buildSessionCookie = (
   value: string,
   expiresAt: Date,
@@ -21,7 +24,9 @@ export const buildSessionCookie = (
 ) => ({
   ...baseCookie(context),
   value,
-  expires: expiresAt,
+  expires: new Date(
+    Math.min(expiresAt.getTime(), Date.now() + COOKIE_MAX_AGE_SECONDS * 1000),
+  ),
 });
 
 export const buildClearedSessionCookie = (context?: CookieRequestContext) => ({
@@ -41,6 +46,5 @@ export const buildThemeCookie = (
   sameSite: "lax" as const,
   secure: resolveSecureCookie(context),
   path: "/",
-  // Browsers cap cookies at 400 days.
-  maxAge: 60 * 60 * 24 * 400,
+  maxAge: COOKIE_MAX_AGE_SECONDS,
 });

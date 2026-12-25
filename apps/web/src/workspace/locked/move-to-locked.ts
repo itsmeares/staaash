@@ -50,17 +50,17 @@ export async function moveToLocked(
   },
 ) {
   if (items.length === 0) return;
-  const state = await queryClient.fetchQuery(lockedQuery);
-  if (!state.rootId) return offerSetUp(setUp);
-  const ok = await confirmAction({
-    title: `Move ${itemsLabel(items.length)} to Locked?`,
-    description: moveNote(items.length),
-    confirmLabel: "Move to Locked",
-  });
-  if (!ok) return;
-  // Before the move, which can finish on the server and still fail here.
-  stopLockedSong(items);
   try {
+    const state = await queryClient.fetchQuery(lockedQuery);
+    if (!state.rootId) return offerSetUp(setUp);
+    const ok = await confirmAction({
+      title: `Move ${itemsLabel(items.length)} to Locked?`,
+      description: moveNote(items.length),
+      confirmLabel: "Move to Locked",
+    });
+    if (!ok) return;
+    // Before the move, which can finish on the server and still fail here.
+    stopLockedSong(items);
     const moved = reportMoved(items, await submitMove(items, state.rootId));
     dropDrafts(moved);
     void refresh();

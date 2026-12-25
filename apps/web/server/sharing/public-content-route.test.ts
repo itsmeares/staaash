@@ -469,6 +469,20 @@ describe("public share content routes", () => {
     },
   );
 
+  it("does not call a link wrong when the server fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("database down");
+    mocks.getSharedFileContent.mockRejectedValue(failure);
+    const { app } = await import("@/server/http/app");
+
+    const response = await app.request("http://localhost/s/token/content");
+
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain("not valid");
+    expect(log).toHaveBeenCalledWith("[share]", failure);
+    log.mockRestore();
+  });
+
   it("does not call a link wrong when the files disk is gone", async () => {
     mocks.getSharedFileContent.mockResolvedValue({
       file: makeFile({ mimeType: "text/plain", name: "file.txt" }),

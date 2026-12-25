@@ -44,6 +44,8 @@ export function useViewerGestures({
   const start = useRef<{ point: Point; zoom: number; spread: number } | null>(
     null,
   );
+  // Two fingers were down, so what is left of the gesture is no swipe or tap.
+  const pinched = useRef(false);
   const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
 
@@ -52,6 +54,14 @@ export function useViewerGestures({
     setZoom(1);
   }, []);
 
+  const begin = (finger: Point) => {
+    start.current = {
+      point: { x: finger.x - offset.x, y: finger.y - offset.y },
+      zoom,
+      spread: distance([...pointers.current.values()]),
+    };
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     if (event.pointerType === "mouse") return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -59,11 +69,8 @@ export function useViewerGestures({
       x: event.clientX,
       y: event.clientY,
     });
-    start.current = {
-      point: { x: event.clientX - offset.x, y: event.clientY - offset.y },
-      zoom,
-      spread: distance([...pointers.current.values()]),
-    };
+    pinched.current = pointers.current.size > 1;
+    begin({ x: event.clientX, y: event.clientY });
   };
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
@@ -101,9 +108,15 @@ export function useViewerGestures({
   const onPointerUp = (event: PointerEvent<HTMLElement>) => {
     const started = start.current;
     if (!pointers.current.delete(event.pointerId) || !started) return;
-    if (pointers.current.size > 0) return;
+    const [left] = pointers.current.values();
+    if (left) {
+      // Goes on from the finger that stays, not from the one that lifted.
+      begin(left);
+      return;
+    }
     start.current = null;
-    finish(started.zoom);
+    if (!pinched.current) finish(started.zoom);
+    else if (zoom === 1) setOffset({ x: 0, y: 0 });
   };
 
   // Close fades as the photo is pulled down.

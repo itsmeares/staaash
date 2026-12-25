@@ -157,7 +157,7 @@
 ~ Folder <root> {"modifiedAt":"<time>"}
 
 ## Move several items in the worker
-+ RecentFolder {"folderId":"<Folder 13>","id":"<RecentFolder 109>","lastInteractedAt":"<time>","userId":"<owner>"}
++ RecentFolder {"folderId":"<Folder 13>","id":"<RecentFolder 109>","lastAction":"moved","lastInteractedAt":"<time>","userId":"<owner>"}
 + StorageChange {"createdAt":"<time>","itemId":"<Folder 13>","itemType":"folder","kind":"moved","mutationId":"<StorageMutation 110>-0","name":"Trip","ownerUserId":"<owner>","parentId":"<Folder 7>","path":"Pictures/Trip","previousParentId":"<root>","previousPath":"Trip","seq":"<seq>","storageRevision":3}
 + StorageMutation {"attemptCount":1,"claimFailureCount":0,"completedAt":"<time>","createdAt":"<time>","id":"<StorageMutation 110>","idempotencyKey":"batch move","intentJson":{"redacted":true},"kind":"batch_move","lastAttemptAt":"<time>","leaseToken":1,"metadataOperationsApplied":0,"ownerUserId":"<owner>","requestHash":"<id 120>","resultJson":{"items":[{"id":"<Folder 13>","kind":"folder"}],"source":"direct","results":[{"id":"<Folder 13>","kind":"folder","status":"moved"}],"children":[],"movedCount":1,"failedCount":0,"destinationFolderId":"<Folder 7>"},"status":"succeeded","updatedAt":"<time>"}
 + StorageMutation {"attemptCount":1,"claimFailureCount":0,"completedAt":"<time>","createdAt":"<time>","id":"<StorageMutation 110>-0","idempotencyKey":"batch move:0","intentJson":{"redacted":true},"kind":"folder_move","lastAttemptAt":"<time>","leaseToken":1,"metadataCommittedAt":"<time>","metadataOperationsApplied":0,"ownerUserId":"<owner>","parentId":"<StorageMutation 110>","requestHash":"<id 121>","status":"succeeded","updatedAt":"<time>"}

@@ -71,11 +71,13 @@ const recordBatchMoveAccess = async (
           userId: ownerUserId,
           folderId: item.id,
           lastInteractedAt: interactedAt,
+          lastAction: "moved",
         })
         .onConflict((conflict) =>
-          conflict
-            .columns(["userId", "folderId"])
-            .doUpdateSet({ lastInteractedAt: interactedAt }),
+          conflict.columns(["userId", "folderId"]).doUpdateSet({
+            lastInteractedAt: interactedAt,
+            lastAction: "moved",
+          }),
         )
         .execute();
       return;
@@ -93,11 +95,13 @@ const recordBatchMoveAccess = async (
         userId: ownerUserId,
         fileId: item.id,
         lastInteractedAt: interactedAt,
+        lastAction: "moved",
       })
       .onConflict((conflict) =>
-        conflict
-          .columns(["userId", "fileId"])
-          .doUpdateSet({ lastInteractedAt: interactedAt }),
+        conflict.columns(["userId", "fileId"]).doUpdateSet({
+          lastInteractedAt: interactedAt,
+          lastAction: "moved",
+        }),
       )
       .execute();
   } catch (error) {

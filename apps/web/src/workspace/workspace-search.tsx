@@ -69,11 +69,16 @@ const lockedResults = (q: string, signal: AbortSignal) =>
     };
     return {
       total: page.total,
-      results: page.items.map(({ locationLabel, mimeType, ...item }) => ({
-        ...item,
-        mimeType: mimeType ?? null,
-        location: locationLabel,
-      })),
+      // Folders first, as the panel draws them; arrow keys follow this order.
+      results: page.items
+        .map(({ locationLabel, mimeType, ...item }) => ({
+          ...item,
+          mimeType: mimeType ?? null,
+          location: locationLabel,
+        }))
+        .sort(
+          (a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"),
+        ),
     };
   });
 

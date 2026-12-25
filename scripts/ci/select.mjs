@@ -49,7 +49,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       ...new Set(
         Array.from(
           lock.matchAll(
-            /^  ['"]?((?:kysely|pg(?:-[a-z-]+)?|next)@[^('\s:"]+)/gm,
+            /^  ['"]?((?:kysely|pg(?:-[a-z-]+)?|hono|@hono\/node-server)@[^('\s:"]+)/gm,
           ),
           (match) => match[1],
         ),
@@ -75,7 +75,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const before = readPackage(base, file).dependencies ?? {};
       const after = readPackage("HEAD", file).dependencies ?? {};
       return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-        .filter((name) => /^(?:kysely$|pg$|next$|tsx$|@staaash\/)/.test(name))
+        .filter((name) =>
+          /^(?:kysely$|pg$|hono$|@hono\/node-server$|tsx$|@staaash\/)/.test(
+            name,
+          ),
+        )
         .some((name) => before[name] !== after[name]);
     });
   const result = selectSuites(files, {

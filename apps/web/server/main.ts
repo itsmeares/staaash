@@ -90,7 +90,8 @@ const withClient = async () => {
           .replace(/<title>.*?<\/title>\s*/, "")
           .replace(/<meta\s+name="description"[^>]*>\s*/, "")
           .replace(/<link\s+rel="manifest"[^>]*>\s*/, "")
-          .replace("<!--share-meta-->", toMetaTags(metadata)),
+          // A function, because "$$" in a file name is a command in a string.
+          .replace("<!--share-meta-->", () => toMetaTags(metadata)),
       );
     };
   // Separate routes: one pattern with two optional parts lost the item id

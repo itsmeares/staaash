@@ -210,7 +210,9 @@ export const issueOidcInvite = async (oidc: OidcEnv, userId: string) => {
 /** The account an invite link was made for. A used or old link fails. */
 export const redeemOidcInvite = async (invite: string) =>
   (
-    await consumeCode(invite, "invite").catch(() => {
-      throw new AuthError("OIDC_INVITE_INVALID");
+    await consumeCode(invite, "invite").catch((error: unknown) => {
+      throw error instanceof AuthError
+        ? new AuthError("OIDC_INVITE_INVALID")
+        : error;
     })
   ).userId;

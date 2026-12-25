@@ -679,6 +679,14 @@ it("does not resolve an upload that is still being written", async () => {
   expect(r.ctx.resolved).not.toHaveBeenCalled();
 });
 
+it("uploads a file dated in the future", async () => {
+  const r = await rig(["a.txt"]);
+  const ahead = new Date("2099-01-01");
+  await utimes(path.join(r.directory, "a.txt"), ahead, ahead);
+  await syncPair(r.ctx);
+  expect(r.start).toHaveBeenCalled();
+});
+
 // Root and Windows can read a file whose mode bits forbid it.
 it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
   "keeps an unreadable file's issue without resolving it",

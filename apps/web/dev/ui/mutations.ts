@@ -26,6 +26,7 @@ import {
   within,
   publicFile,
   publicFolder,
+  removeItems,
 } from "./state";
 import { assertLockedOpen, lockedRootOf } from "./locked";
 
@@ -215,14 +216,7 @@ function deleteItem(state: State, item: File | Folder) {
       .filter((file) => folderIds.has(file.folderId!))
       .map((file) => file.id),
   ]);
-  state.files = state.files.filter((file) => !ids.has(file.id));
-  state.folders = state.folders.filter((folder) => !ids.has(folder.id));
-  // Like the server, versions go with their file.
-  for (const id of ids) {
-    state.blobs.delete(id);
-    state.versions.delete(id);
-  }
-  state.shares = state.shares.filter((share) => !ids.has(share.targetId));
+  removeItems(state, ids);
   return { deletedFileId: item.id };
 }
 const actions: Record<
@@ -341,10 +335,16 @@ function replaceFile(
   const versions = state.versions.get(existing.id) ?? [];
   // Like the server: the first version of a sitting is kept.
   const { editSession } = conflict;
-  if (!existing.contentMissing && !sittingCovers(editSession, versions[0], now))
+  if (
+    !existing.contentMissing &&
+    !sittingCovers(editSession, versions[0], now)
+  ) {
+    const versionId = crypto.randomUUID();
+    const replaced = state.blobs.get(existing.id);
+    if (replaced) state.blobs.set(versionId, replaced);
     state.versions.set(existing.id, [
       {
-        id: crypto.randomUUID(),
+        id: versionId,
         mimeType: existing.mimeType,
         sizeBytes: existing.sizeBytes,
         savedAt: existing.modifiedAt,
@@ -356,6 +356,7 @@ function replaceFile(
       },
       ...versions,
     ]);
+  }
   existing.contentMissing = false;
   existing.mimeType = mimeType;
   existing.viewerKind = resolveViewerKind(mimeType, existing.name);

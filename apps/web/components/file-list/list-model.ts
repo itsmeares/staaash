@@ -5,8 +5,10 @@
 
 export type SelectionState = {
   selected: ReadonlySet<string>;
-  /** The anchor for shift ranges and arrow keys. */
+  /** Where arrow keys go on from. */
   last: string | null;
+  /** Where the shift range that ends at `last` began. */
+  anchor?: string;
 };
 
 export const emptySelection: SelectionState = {
@@ -35,12 +37,13 @@ export function applyClick(
 ): SelectionState {
   if (modifiers.toggle)
     return { selected: toggled(state.selected, id), last: id };
-  if (modifiers.range && state.last) {
-    const a = ids.indexOf(state.last);
+  const anchor = state.anchor ?? state.last;
+  if (modifiers.range && anchor) {
+    const a = ids.indexOf(anchor);
     const b = ids.indexOf(id);
     if (a >= 0 && b >= 0) {
       const [from, to] = a < b ? [a, b] : [b, a];
-      return { selected: new Set(ids.slice(from, to + 1)), last: state.last };
+      return { selected: new Set(ids.slice(from, to + 1)), last: id, anchor };
     }
   }
   return { selected: new Set([id]), last: id };
@@ -94,10 +97,10 @@ export function moveSelection(
           : Math.min(ids.length - 1, Math.max(0, current + step[key]));
   const id = ids[target]!;
   if (!extend) return { selected: new Set([id]), last: id };
-  const anchor = current < 0 ? target : current;
-  const [from, to] = anchor < target ? [anchor, target] : [target, anchor];
-  const range = ids.slice(from, to + 1);
-  return { selected: new Set([...state.selected, ...range]), last: id };
+  const began = state.anchor ? ids.indexOf(state.anchor) : current;
+  const from = began < 0 ? target : began;
+  const range = ids.slice(Math.min(from, target), Math.max(from, target) + 1);
+  return { selected: new Set(range), last: id, anchor: ids[from] };
 }
 
 /** Drops ids that are no longer listed, keeping the same object if nothing changed. */
@@ -111,6 +114,7 @@ export function pruneSelection(
   return {
     selected: new Set(kept),
     last: state.last && listed.has(state.last) ? state.last : null,
+    anchor: state.anchor && listed.has(state.anchor) ? state.anchor : undefined,
   };
 }
 

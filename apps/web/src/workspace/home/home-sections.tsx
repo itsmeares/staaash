@@ -35,26 +35,28 @@ export type HomeShare = {
 };
 
 function SectionTitle({
+  id,
   title,
   href,
   linkLabel,
 }: {
+  id: string;
   title: string;
-  href?: string;
-  linkLabel?: string;
+  href: string;
+  linkLabel: string;
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <h2 className="m-0 font-sans text-body font-semibold">{title}</h2>
-      {href ? (
-        <AppLink
-          className="inline-flex items-center gap-1 rounded-sm text-meta text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          href={href}
-        >
-          {linkLabel}
-          <ArrowRight aria-hidden className="size-3.5" />
-        </AppLink>
-      ) : null}
+      <h2 className="m-0 font-sans text-body font-semibold" id={id}>
+        {title}
+      </h2>
+      <AppLink
+        className="inline-flex items-center gap-1 rounded-sm text-meta text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        href={href}
+      >
+        {linkLabel}
+        <ArrowRight aria-hidden className="size-3.5" />
+      </AppLink>
     </div>
   );
 }
@@ -154,21 +156,22 @@ export function HomeSections({
         <section aria-labelledby="home-pinned" className="grid gap-3">
           <SectionTitle
             href="/favorites"
+            id="home-pinned"
             linkLabel="Favorites"
             title="Pinned"
           />
-          <PinnedChips
-            id="home-pinned"
-            items={pinned}
-            menuFor={menuFor}
-            onOpen={actions.open}
-          />
+          <PinnedChips items={pinned} menuFor={menuFor} onOpen={actions.open} />
         </section>
       ) : null}
 
       <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <section aria-labelledby="home-recent" className="grid min-w-0 gap-2">
-          <SectionTitle href="/recent" linkLabel="All recent" title="Recent" />
+          <SectionTitle
+            href="/recent"
+            id="home-recent"
+            linkLabel="All recent"
+            title="Recent"
+          />
           <FileList
             coarse={coarse}
             columns={[]}
@@ -187,6 +190,7 @@ export function HomeSections({
         <section aria-labelledby="home-shared" className="grid min-w-0 gap-2">
           <SectionTitle
             href="/shared"
+            id="home-shared"
             linkLabel="Manage"
             title="Shared links"
           />

@@ -86,6 +86,13 @@ test("refuses removed routes, fields, enum values, and new required inputs", () 
   assert.match(problems.join("\n"), /properties\/name was removed/);
   assert.match(problems.join("\n"), /no longer allows "folder"/);
   assert.match(problems.join("\n"), /now requires note/);
+  const added = spec();
+  const { post } = added.paths["/api/items/{id}"];
+  post.parameters.push({ in: "query", name: "size", required: true });
+  post.parameters.push({ in: "query", name: "sort" });
+  assert.deepEqual(breakingChanges(spec(), added), [
+    "POST /api/items/{id}/parameters/query:size is new and required",
+  ]);
   const stricter = spec();
   stricter.paths["/api/items/{id}"].post.parameters[1].required = true;
   assert.match(

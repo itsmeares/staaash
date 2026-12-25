@@ -71,7 +71,7 @@ export function FileVersionsSection({
   };
   onChanged: () => void;
 }) {
-  const { now, timeZone } = useTime();
+  const { now, timeZone, clock } = useTime();
   const [list, setList] = useState<VersionList | null>(null);
   const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -93,7 +93,7 @@ export function FileVersionsSection({
   }, [base, file.storageRevision, reload]);
 
   const when = (value: Date | string) => (
-    <span title={formatDateTime(value, timeZone)}>
+    <span title={formatDateTime(value, timeZone, clock)}>
       {formatRelativeTime(value, now, timeZone, "long")}
     </span>
   );

@@ -1,3 +1,5 @@
+import { ZodError } from "zod";
+
 export type ShareErrorCode =
   | "SHARE_ACCESS_DENIED"
   | "SHARE_CHANGED"
@@ -54,3 +56,10 @@ export class ShareError extends Error {
 
 export const isShareError = (error: unknown): error is ShareError =>
   error instanceof ShareError;
+
+/** The server failed, which says nothing about the link itself. */
+export const isServerFault = (error: unknown) => {
+  if (error instanceof ZodError) return false;
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status !== "number" || status >= 500;
+};

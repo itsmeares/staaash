@@ -14,6 +14,7 @@ import {
   pathOf,
   publicFolder,
   previewStatus,
+  removeItems,
 } from "./state";
 import {
   owned,
@@ -242,14 +243,7 @@ export function mountFiles(app: Hono<PreviewEnv>) {
     const files = state.files.filter(inTrash);
     const folders = state.folders.filter(inTrash);
     const ids = new Set([...files, ...folders].map((i) => i.id));
-    state.files = state.files.filter((f) => !ids.has(f.id));
-    state.folders = state.folders.filter((f) => !ids.has(f.id));
-    state.shares = state.shares.filter((s) => !ids.has(s.targetId));
-    // Like the server, versions go with their file.
-    for (const id of ids) {
-      state.blobs.delete(id);
-      state.versions.delete(id);
-    }
+    removeItems(state, ids);
     const response = {
       deletedFileCount: files.length,
       deletedFolderCount: folders.length,

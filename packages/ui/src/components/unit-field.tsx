@@ -36,14 +36,14 @@ export function UnitField({
 }: {
   id: string;
   name: string;
-  /** In the base unit; "" when `placeholder` allows leaving it empty. */
+  /** In the base unit; "" when the box is empty. */
   value: string;
   units: Unit[];
   onChange: (value: string) => void;
   /** Saves right away, for forms without a Save button. */
   onCommit?: (value: string) => void;
   invalid?: boolean;
-  /** Shown when empty, e.g. "No limit". Without it the field is required. */
+  /** Shown when empty, e.g. "No limit". */
   placeholder?: string;
   /** The unit an empty field starts in. */
   emptyUnit?: string;
@@ -62,7 +62,7 @@ export function UnitField({
     const number = Number(nextText);
     let next = value;
     if (nextText.trim() === "") {
-      if (placeholder) next = "";
+      next = "";
     } else if (Number.isFinite(number)) {
       next = String(Math.round(number * nextUnit.factor));
     }

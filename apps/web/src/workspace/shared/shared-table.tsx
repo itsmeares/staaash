@@ -265,8 +265,10 @@ const linkColumns = (
 /** Live links on top; turned off and expired ones folded below. */
 /** Deletes links, says how it went, and offers Retry on a failure. */
 const removeLinks = async (targets: ShareLinkSummary[], done: () => void) => {
+  let deleted = 0;
   try {
-    for (const share of targets) await deleteLink(share);
+    for (; deleted < targets.length; deleted++)
+      await deleteLink(targets[deleted]!);
     toast.success(
       targets.length === 1
         ? "Link deleted."
@@ -274,7 +276,7 @@ const removeLinks = async (targets: ShareLinkSummary[], done: () => void) => {
     );
   } catch (caught) {
     toast.error(caught instanceof Error ? caught.message : "Delete failed.", {
-      retry: () => void removeLinks(targets, done),
+      retry: () => void removeLinks(targets.slice(deleted), done),
     });
   }
   done();

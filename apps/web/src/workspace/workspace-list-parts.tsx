@@ -66,18 +66,16 @@ export const listBackgroundMenu = (
 
 /** Pinned files and folders as chips, on Home and Favorites. */
 export function PinnedChips<T extends ListedItem>({
-  id,
   items,
   menuFor,
   onOpen,
 }: {
-  id?: string;
   items: T[];
   menuFor: (item: T) => DashboardContextMenuGroup[];
   onOpen: (item: T) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2" id={id}>
+    <div className="flex flex-wrap gap-2">
       {items.map((item) => (
         <DashboardItemContextMenu groups={menuFor(item)} key={item.id}>
           <button

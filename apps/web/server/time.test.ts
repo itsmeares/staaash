@@ -39,7 +39,7 @@ describe("formatRelativeTime", () => {
     expect(formatRelativeTime("2025-09-30T12:00:00.000Z", now, "UTC")).toBe(
       "30 Sep 2025",
     );
-    expect(formatDateTime("2026-09-30T14:05:00.000Z", "UTC")).toBe(
+    expect(formatDateTime("2026-09-30T14:05:00.000Z", "UTC", "24h")).toBe(
       "30 Sep 2026, 14:05",
     );
   });
@@ -150,22 +150,32 @@ describe("zoned formatting", () => {
   it("keeps date-specific daylight-saving offsets when reusing a formatter", () => {
     const summer = "2026-07-01T12:00:00.000Z";
     const winter = "2026-12-01T12:00:00.000Z";
-    expect(formatDateTime(summer, "Europe/London")).toBe("1 Jul 2026, 13:00");
-    expect(formatDateTime(winter, "Europe/London")).toBe("1 Dec 2026, 12:00");
-    expect(formatDateTime(summer, "America/New_York")).toBe(
+    expect(formatDateTime(summer, "Europe/London", "24h")).toBe(
+      "1 Jul 2026, 13:00",
+    );
+    expect(formatDateTime(winter, "Europe/London", "24h")).toBe(
+      "1 Dec 2026, 12:00",
+    );
+    expect(formatDateTime(summer, "America/New_York", "24h")).toBe(
       "1 Jul 2026, 08:00",
     );
-    expect(formatDateTime(winter, "America/New_York")).toBe(
+    expect(formatDateTime(winter, "America/New_York", "24h")).toBe(
       "1 Dec 2026, 07:00",
     );
-    expect(formatDateTime(summer, "Europe/London")).toBe("1 Jul 2026, 13:00");
+    expect(formatDateTime(summer, "Europe/London", "24h")).toBe(
+      "1 Jul 2026, 13:00",
+    );
   });
 
   it("renders absolute times in the requested zone", () => {
     const value = "2026-07-01T12:00:00.000Z";
-    expect(formatDateTime(value, "UTC")).toBe("1 Jul 2026, 12:00");
-    expect(formatDateTime(value, "Europe/London")).toBe("1 Jul 2026, 13:00");
-    expect(formatDateTime(value, "America/New_York")).toBe("1 Jul 2026, 08:00");
+    expect(formatDateTime(value, "UTC", "24h")).toBe("1 Jul 2026, 12:00");
+    expect(formatDateTime(value, "Europe/London", "24h")).toBe(
+      "1 Jul 2026, 13:00",
+    );
+    expect(formatDateTime(value, "America/New_York", "24h")).toBe(
+      "1 Jul 2026, 08:00",
+    );
     expect(formatDateTime(value, "UTC", "12h")).toMatch(
       /^1 Jul 2026, 12:00\spm$/i,
     );

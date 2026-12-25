@@ -4,7 +4,7 @@ import { getCookie } from "hono/cookie";
 
 import { assertStorageProtocolReady } from "@/server/durable-storage-mutation";
 import { errorResponses, jsonError, router } from "@/server/http/core";
-import { json, jsonBody } from "@/server/http/schemas";
+import { json, jsonBody, sha256Schema } from "@/server/http/schemas";
 import { SHARE_ACCESS_COOKIE_NAME } from "@/server/sharing/access-cookie";
 import {
   cancelVisitorUpload,
@@ -123,14 +123,7 @@ const complete = createRoute({
     "Verify the checksum and add the file. Never replaces a file: a taken name gets a free one.",
   request: {
     params: UploadParams,
-    body: jsonBody(
-      z.object({
-        expectedChecksum: z
-          .string()
-          .trim()
-          .regex(/^[a-f0-9]{64}$/i),
-      }),
-    ),
+    body: jsonBody(z.object({ expectedChecksum: sha256Schema })),
   },
   responses: {
     201: { description: "Added. Answers `{ name }`, the name that was sent." },

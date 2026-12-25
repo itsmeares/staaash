@@ -10,7 +10,13 @@ import {
   automaticOcrMode,
   scanPlan,
 } from "@staaash/config/ocr";
-import { type State, timestamp, jobKinds, sampleDisk } from "./state";
+import {
+  type State,
+  jobKinds,
+  removeItems,
+  sampleDisk,
+  timestamp,
+} from "./state";
 import { backupsStatus } from "./backups";
 import { storageView } from "./views";
 import {
@@ -359,10 +365,10 @@ export function settleDeletes(state: State) {
   );
   for (const user of done) {
     state.users = state.users.filter((other) => other.id !== user.id);
-    state.files = state.files.filter((file) => file.ownerUserId !== user.id);
-    state.folders = state.folders.filter(
-      (folder) => folder.ownerUserId !== user.id,
+    const owned = [...state.files, ...state.folders].filter(
+      (item) => item.ownerUserId === user.id,
     );
+    removeItems(state, new Set(owned.map((item) => item.id)));
     state.shares = state.shares.filter((share) => share.ownerId !== user.id);
   }
 }

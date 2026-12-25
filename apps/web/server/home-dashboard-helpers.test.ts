@@ -32,6 +32,10 @@ describe("home dashboard helpers", () => {
     expect(formatTimeUntil("2026-05-16T14:00:00.000Z", now)).toBe("2 hours");
     expect(formatTimeUntil("2026-05-20T12:00:00.000Z", now)).toBe("4 days");
     expect(formatTimeUntil("2026-06-13T12:00:00.000Z", now)).toBe("4 weeks");
+    // Never more time than is left.
+    expect(formatTimeUntil("2026-05-24T12:00:00.000Z", now)).toBe("8 days");
+    expect(formatTimeUntil("2026-05-17T13:00:00.000Z", now)).toBe("25 hours");
+    expect(formatTimeUntil("2027-05-17T12:00:00.000Z", now)).toBe("1 year");
     expect(formatTimeUntil("2026-05-15T12:00:00.000Z", now)).toBe("expired");
   });
 });

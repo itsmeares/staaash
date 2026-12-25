@@ -48,7 +48,7 @@ describe("applyClick", () => {
       ids,
     );
     expect(sorted(down)).toEqual(["b", "c", "d", "e"]);
-    expect(down.last).toBe("b");
+    expect(down).toMatchObject({ last: "e", anchor: "b" });
     const up = applyClick(down, "a", { toggle: false, range: true }, ids);
     expect(sorted(up)).toEqual(["a", "b"]);
   });
@@ -109,6 +109,10 @@ describe("moveSelection", () => {
       extend: true,
     });
     expect(sorted(next)).toEqual(["b", "c"]);
+    const back = moveSelection(next, "ArrowUp", ids, { extend: true });
+    expect(sorted(back)).toEqual(["b"]);
+    const above = moveSelection(back, "ArrowUp", ids, { extend: true });
+    expect(sorted(above)).toEqual(["a", "b"]);
   });
 
   it("goes to the ends with Home and End", () => {
@@ -122,6 +126,14 @@ describe("pruneSelection", () => {
     const next = pruneSelection(state(["a", "z"], "z"), ids);
     expect(sorted(next)).toEqual(["a"]);
     expect(next.last).toBeNull();
+  });
+
+  it("keeps where a shift range began when another item leaves", () => {
+    const shift = { toggle: false, range: true };
+    const range = applyClick(state(["b"], "b"), "e", shift, ids);
+    const left = ids.filter((id) => id !== "d");
+    const next = applyClick(pruneSelection(range, left), "f", shift, left);
+    expect(sorted(next)).toEqual(["b", "c", "e", "f"]);
   });
 
   it("returns the same state when nothing changed", () => {

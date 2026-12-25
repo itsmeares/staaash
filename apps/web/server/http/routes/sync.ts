@@ -351,7 +351,9 @@ export const syncRoutes = router()
     return streamSSE(c, async (stream) => {
       // Signing out or revoking the device ends a stream already open.
       const signedIn = async () => {
-        if (await getRequestSession(token)) return true;
+        // A failed lookup also closes, so the app reconnects. Nothing awaits a
+        // notification, so a throw here would end the whole server.
+        if (await getRequestSession(token).catch(() => null)) return true;
         await stream.close();
         return false;
       };

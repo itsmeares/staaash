@@ -1311,7 +1311,7 @@ export function ActivityPage({
       </div>
       <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto pb-3">
         <UpdateNotice state={state} />
-        {issues.length + links + conflicts.length > 0 ? (
+        {issues.length + shownLinks + conflicts.length > 0 ? (
           <ul aria-label="Needs you" className="m-0 list-none p-0 pt-3">
             {issues.length > cards.length || shownLinks > 0 ? (
               <NotSyncingBanner

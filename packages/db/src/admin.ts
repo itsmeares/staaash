@@ -69,7 +69,7 @@ export const getAdminStorageUsageSummary =
   async (): Promise<AdminStorageUsageSummary> => {
     const db = getDb();
 
-    const [users, fileGroups, folderGroups] = await Promise.all([
+    const [users, fileGroups, versionGroups, folderGroups] = await Promise.all([
       db
         .selectFrom("User")
         .select([
@@ -94,6 +94,14 @@ export const getAdminStorageUsageSummary =
         .groupBy("ownerUserId")
         .execute(),
       db
+        .selectFrom("FileVersion")
+        .select([
+          "ownerUserId",
+          sql<bigint>`sum("sizeBytes")::bigint`.as("bytes"),
+        ])
+        .groupBy("ownerUserId")
+        .execute(),
+      db
         .selectFrom("Folder")
         .select((eb) => [
           "ownerUserId",
@@ -107,6 +115,9 @@ export const getAdminStorageUsageSummary =
 
     const fileUsageByOwner = new Map(
       fileGroups.map((group) => [group.ownerUserId, group] as const),
+    );
+    const versionBytesByOwner = new Map(
+      versionGroups.map((group) => [group.ownerUserId, group.bytes] as const),
     );
     const folderUsageByOwner = new Map(
       folderGroups.map((group) => [group.ownerUserId, group] as const),
@@ -126,7 +137,8 @@ export const getAdminStorageUsageSummary =
         createdAt: user.createdAt,
         retainedFileCount: Number(fileUsage?.files ?? 0),
         retainedFolderCount: Number(folderUsage?.folders ?? 0),
-        retainedBytes: fileUsage?.bytes ?? 0n,
+        retainedBytes:
+          (fileUsage?.bytes ?? 0n) + (versionBytesByOwner.get(user.id) ?? 0n),
         lastContentActivityAt: buildStorageActivityTimestamp(
           fileUsage?.lastUpdatedAt ?? null,
           folderUsage?.lastModifiedAt ?? null,

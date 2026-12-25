@@ -387,7 +387,8 @@ type CommitResumableUploadInput = FilesActor & {
   ifRevision?: number;
   /** With replace: the id of that file, so a newer file of the same name is kept. */
   ifFileId?: string;
-  /** The commit attempt a rollback may put back, from `beginSessionCommit`. */
+  /** This commit attempt, from `beginSessionCommit`; a newer one ends it. */
+  attempt?: Date;
 };
 
 /**
@@ -6337,6 +6338,7 @@ export const createFilesService = ({
       clientModifiedAt = null,
       ifRevision,
       ifFileId,
+      attempt,
     }: CommitResumableUploadInput): Promise<FileSummary> {
       await assertStorageProtocolReady();
       const normalizedName = normalizeFileName(originalName);
@@ -6463,6 +6465,7 @@ export const createFilesService = ({
               ownerUserId: targetFolder.ownerUserId,
               idempotencyKey: `resumable:${uploadSessionId}:complete`,
               uploadSessionId,
+              uploadSessionAttempt: attempt,
               metadataOperations: [
                 {
                   action: "update",
@@ -6606,6 +6609,7 @@ export const createFilesService = ({
           ownerUserId: targetFolder.ownerUserId,
           idempotencyKey: `resumable:${uploadSessionId}:complete`,
           uploadSessionId,
+          uploadSessionAttempt: attempt,
           metadataOperations: [
             {
               action: "create_file",

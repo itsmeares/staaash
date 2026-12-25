@@ -21,7 +21,7 @@ const parseSingleByteRange = (
   if (s === undefined || e === undefined) return null;
   if (s === "") {
     const suffix = Number(e);
-    if (!Number.isFinite(suffix) || suffix <= 0) return null;
+    if (!Number.isFinite(suffix) || suffix <= 0 || size === 0) return null;
     return { start: Math.max(size - suffix, 0), end: size - 1 };
   }
   const start = Number(s);

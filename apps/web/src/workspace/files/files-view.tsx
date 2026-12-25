@@ -305,7 +305,7 @@ export function FilesView({
     useTransferContext();
   const uploading = useUploads((uploads) => uploads.some(isUnderWay));
   useKeepLockedOpenWhileUploading(locked && uploading);
-  const { now, timeZone } = useTime();
+  const { now, timeZone, clock } = useTime();
   const [view, setView] = useViewMode("files");
   const landing = useLanding(initialListing.currentFolder.id, view);
   const details = useDetailsPanel();
@@ -956,38 +956,24 @@ export function FilesView({
         ? `/api/files/folders/${id}/rename`
         : `/api/files/files/${id}/rename`;
 
-    const logicalAction = `rename:${kind}:${id}:${name}`;
-    if (kind === "folder") {
-      await followFolderOperation(
-        () =>
-          submitStorageMutationPost({
-            action: endpoint,
-            logicalAction,
-            json: { name },
-            headers: { Prefer: "respond-async" },
-          }),
-        `Renaming to ${name}`,
-      ).catch((error: unknown) =>
-        toast.error(`Couldn't rename to ${name}`, {
-          description: error instanceof Error ? error.message : undefined,
-        }),
-      );
-    } else {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": getStorageMutationKey(logicalAction),
-        },
-        body: JSON.stringify({ name }),
+    const submit = (headers?: Record<string, string>) =>
+      submitStorageMutationPost({
+        action: endpoint,
+        logicalAction: `rename:${kind}:${id}:${name}`,
+        json: { name },
+        headers,
       });
-      finishStorageMutationKey(logicalAction, response);
-      if (!response.ok) {
-        const { error } = (await response.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        toast.error(`Couldn't rename to ${name}`, { description: error });
-      }
+    try {
+      await (kind === "folder"
+        ? followFolderOperation(
+            () => submit({ Prefer: "respond-async" }),
+            `Renaming to ${name}`,
+          )
+        : submit());
+    } catch (error) {
+      toast.error(`Couldn't rename to ${name}`, {
+        description: error instanceof Error ? error.message : undefined,
+      });
     }
     startTransition(() => void refresh());
   };
@@ -1002,15 +988,15 @@ export function FilesView({
     kind: "folder" | "file",
     isFavorite: boolean,
   ) => {
-    const endpoint =
-      kind === "folder"
-        ? `/api/files/folders/${id}/favorite`
-        : `/api/files/files/${id}/favorite`;
-    await fetch(endpoint, {
+    const response = await fetch(`/api/files/${kind}s/${id}/favorite`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isFavorite: !isFavorite }),
-    });
+    }).catch(() => null);
+    if (!response?.ok) {
+      toast.error("Favorite could not be updated.");
+      return;
+    }
     startTransition(() => void refresh());
   };
 
@@ -2173,7 +2159,7 @@ export function FilesView({
     .join(" / ");
   // Details dates read "2 days ago"; the exact time is on hover.
   const when = (value: Date | string) => (
-    <span title={formatDateTime(value, timeZone)}>
+    <span title={formatDateTime(value, timeZone, clock)}>
       {formatRelativeTime(value, now, timeZone, "long")}
     </span>
   );

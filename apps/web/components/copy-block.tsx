@@ -1,6 +1,6 @@
 import { Copy } from "lucide-react";
 
-import { copyText } from "@/lib/clipboard";
+import { COPY_FAILED, copyText } from "@/lib/clipboard";
 import { Button } from "@staaash/ui/components/button";
 import { toast, toastManager } from "@staaash/ui/components/toast";
 
@@ -9,7 +9,7 @@ const copy = async (text: string) => {
     await copyText(text);
     toastManager.add({ title: "Copied", type: "success", timeout: 1500 });
   } catch {
-    toast.error("Could not copy. Select the text and copy it yourself.");
+    toast.error(COPY_FAILED);
   }
 };
 

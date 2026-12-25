@@ -1,48 +1,20 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { ensurePathWithinRepo, repoRoot } from "./repo-path.mjs";
 
-const envFilePath = path.join(repoRoot, ".env");
-
-const parseDotEnv = async (filePath) => {
-  if (!existsSync(filePath)) {
-    return {};
-  }
-
-  const fileContents = await readFile(filePath, "utf8");
-  const entries = {};
-
-  for (const rawLine of fileContents.split(/\r?\n/u)) {
-    const line = rawLine.trim();
-
-    if (!line || line.startsWith("#")) {
-      continue;
-    }
-
-    const separatorIndex = line.indexOf("=");
-
-    if (separatorIndex <= 0) {
-      continue;
-    }
-
-    const key = line.slice(0, separatorIndex).trim();
-    const value = line.slice(separatorIndex + 1).trim();
-    entries[key] = value.replace(/^(['"])(.*)\1$/u, "$2");
-  }
-
-  return entries;
-};
+// The dev server and the migrations read this file too.
+const envFile = path.join(repoRoot, ".env.local");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const toAbsoluteRepoPath = (candidatePath) =>
   path.isAbsolute(candidatePath)
     ? path.resolve(candidatePath)
     : path.resolve(repoRoot, candidatePath);
 
-const envValues = await parseDotEnv(envFilePath);
-const configuredFilesRoot = envValues.FILES_ROOT
-  ? toAbsoluteRepoPath(envValues.FILES_ROOT)
+const configuredFilesRoot = process.env.UPLOAD_LOCATION
+  ? toAbsoluteRepoPath(process.env.UPLOAD_LOCATION)
   : null;
 
 const resetTargets = new Set(
@@ -68,7 +40,6 @@ for (const targetPath of resetTargets) {
 execFileSync("pnpm", ["db:migrate", "--reset"], {
   cwd: repoRoot,
   stdio: "inherit",
-  env: { ...process.env, ...envValues },
   // On Windows pnpm is a script that only a shell can start.
   shell: process.platform === "win32",
 });

@@ -51,7 +51,7 @@ export function CopyPicker({
   onKeepAll: (on: boolean) => void;
   onSkip: () => void;
 }) {
-  const { timeZone } = useTime();
+  const { timeZone, clock } = useTime();
   const { items } = set;
   // One copy in use is the one to keep. With more, or none, it is a choice.
   const inUse = items.filter((item) => reasonsOf(item).length);
@@ -139,8 +139,8 @@ export function CopyPicker({
           rows={[
             ["Location", shown.locationLabel],
             ["Size", formatWorkspaceFileSize(shown.sizeBytes)],
-            ["Added", formatDateTime(shown.at, timeZone)],
-            ["Modified", formatDateTime(shown.modifiedAt, timeZone)],
+            ["Added", formatDateTime(shown.at, timeZone, clock)],
+            ["Modified", formatDateTime(shown.modifiedAt, timeZone, clock)],
           ]}
         />
       </div>
@@ -158,7 +158,7 @@ export function FilePanel({
   onTrash: () => void;
   onSkip: () => void;
 }) {
-  const { timeZone } = useTime();
+  const { timeZone, clock } = useTime();
   const press = useFreshPress();
   return (
     <section className="grid gap-4">
@@ -169,7 +169,7 @@ export function FilePanel({
         <DetailsRows
           rows={[
             ["Location", file.locationLabel],
-            ["Added", formatDateTime(file.at, timeZone)],
+            ["Added", formatDateTime(file.at, timeZone, clock)],
           ]}
         />
       </div>

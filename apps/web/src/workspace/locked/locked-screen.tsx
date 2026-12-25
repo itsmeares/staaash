@@ -266,7 +266,7 @@ function NewPin({
 }
 
 function SetUpPin({ state }: { state: LockedState }) {
-  const { timeZone } = useTime();
+  const { timeZone, clock } = useTime();
   return (
     <NewPin
       action="Set PIN"
@@ -275,7 +275,7 @@ function SetUpPin({ state }: { state: LockedState }) {
           <Alert>
             <AlertDescription>
               The owner of this server cleared your PIN on{" "}
-              {formatDateTime(state.clearedAt, timeZone)}. Set a new one.
+              {formatDateTime(state.clearedAt, timeZone, clock)}. Set a new one.
             </AlertDescription>
           </Alert>
         ) : null

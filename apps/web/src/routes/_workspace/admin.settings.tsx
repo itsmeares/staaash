@@ -9,7 +9,11 @@ export const Route = createFileRoute("/_workspace/admin/settings")({
   validateSearch: z.object({ section: z.string().optional() }),
   beforeLoad: async ({ context }) => {
     const { info } = await context.queryClient.ensureQueryData(shellQuery);
-    if (!info.isOwner) throw redirect({ href: "/admin?error=owner" });
+    if (!info.isOwner) {
+      throw redirect({
+        href: `/admin?error=${encodeURIComponent("Only the owner can open these settings.")}`,
+      });
+    }
   },
   loader: ({ context }) =>
     context.queryClient.ensureQueryData(adminSettingsQuery),

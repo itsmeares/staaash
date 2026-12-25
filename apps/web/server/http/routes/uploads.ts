@@ -9,7 +9,7 @@ import {
   requireUser,
   router,
 } from "@/server/http/core";
-import { json, jsonBody } from "@/server/http/schemas";
+import { json, jsonBody, sha256Schema } from "@/server/http/schemas";
 import { readStorageIdempotencyKey } from "@/server/storage-idempotency";
 import {
   requireStorageProtocol,
@@ -23,11 +23,9 @@ import {
   findActiveResumableSession,
 } from "@/server/uploads/session-service";
 
-const Checksum = z
-  .string()
-  .trim()
-  .regex(/^[a-f0-9]{64}$/i)
-  .openapi({ description: "SHA-256 of the whole file, hex." });
+const Checksum = sha256Schema.openapi({
+  description: "SHA-256 of the whole file, hex.",
+});
 
 const SessionParams = z.object({ id: z.string() });
 

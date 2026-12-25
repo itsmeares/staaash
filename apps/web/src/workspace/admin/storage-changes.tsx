@@ -1,3 +1,4 @@
+import { plural } from "@/lib/plural";
 import { ChevronLeft } from "lucide-react";
 import { MutationRow } from "./storage-mutation-row";
 import { AppLink } from "@/components/app-link";
@@ -13,9 +14,6 @@ import { AdminGroup, AdminPage } from "./admin-panel";
 import { adminStorageQuery } from "@/src/queries";
 
 import { summaryOf } from "./storage-change";
-
-const plural = (count: number, word: string) =>
-  `${count} ${word}${count === 1 ? "" : "s"}`;
 
 const words = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
@@ -112,7 +110,7 @@ function FixedGroup({
                 {item.choice ? outcomes[item.choice] : "Fixed"} ·{" "}
                 {fixedBy(item, nameOf)}
                 {item.keptCount
-                  ? ` · ${plural(item.keptCount, "copy")} kept`
+                  ? ` · ${plural(item.keptCount, "copy", "copies")} kept`
                   : ""}
               </span>
             </span>

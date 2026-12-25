@@ -391,6 +391,17 @@ describe("preview follow-up regressions", () => {
     expect(stale.status).toBe(409);
     expect(await stale.json()).toMatchObject({ code: "REVISION_MISMATCH" });
     expect(await (await client.request(content)).text()).toBe("edited\n");
+
+    expect((await save(revision + 1, "second edit\n")).status).toBe(200);
+    const { versions: list } = await client.read<{
+      versions: { id: string }[];
+    }>("/api/files/files/owner-notes/versions");
+    const restored = await client.request(
+      `/api/files/files/owner-notes/versions/${list[0]!.id}/restore`,
+      { method: "POST" },
+    );
+    expect(restored.status).toBe(200);
+    expect(await (await client.request(content)).text()).toBe("edited\n");
   });
 
   it("opens a new empty text file as text", async () => {

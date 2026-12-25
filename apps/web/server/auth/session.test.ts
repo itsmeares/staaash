@@ -41,6 +41,14 @@ describe("auth session cookies", () => {
       },
     );
     const expiresAt = new Date("2026-05-11T12:00:00.000Z");
+    // Hono throws on a cookie that lasts longer than 400 days.
+    const { expires } = buildSessionCookie(
+      "session-token",
+      new Date(Date.now() + 500 * 86_400_000),
+    );
+    expect(expires.getTime()).toBeLessThanOrEqual(
+      Date.now() + 400 * 86_400_000,
+    );
 
     expect(buildSessionCookie("session-token", expiresAt)).toEqual({
       name: SESSION_COOKIE_NAME,

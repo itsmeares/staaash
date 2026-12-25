@@ -34,6 +34,7 @@ Var Port
 Var Account
 Var Firewall
 Var Installed
+Var SetupFailed
 Var PortField
 Var AccountField
 Var FirewallField
@@ -46,7 +47,7 @@ Var FirewallField
 !insertmacro MUI_PAGE_LICENSE "${PAYLOAD}\LICENSE.txt"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipOnUpdate
 !insertmacro MUI_PAGE_DIRECTORY
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipOnUpdate
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenSetUp
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDataDir
 !define MUI_DIRECTORYPAGE_VARIABLE $DataDir
 !define MUI_PAGE_HEADER_TEXT "Choose where your files live"
@@ -75,6 +76,7 @@ Function .onInit
   SetShellVarContext all
 
   ReadRegStr $Installed HKLM "${REG_KEY}" "Version"
+  ReadRegStr $SetupFailed HKLM "${REG_KEY}" "SetupFailed"
   ReadRegStr $0 HKLM "${REG_KEY}" "InstallDir"
   ${If} $0 != ""
     StrCpy $INSTDIR $0
@@ -127,20 +129,27 @@ Function SkipOnUpdate
   ${EndIf}
 FunctionEnd
 
+; A first install that never started asks for the folder and options again,
+; since one of them may be why, such as a port already in use.
+Function SkipWhenSetUp
+  ${If} $Installed != ""
+  ${AndIf} $SetupFailed == ""
+    Abort
+  ${EndIf}
+FunctionEnd
+
 Function CheckDataDir
   ; The app folder is replaced on every update, so data cannot live in it.
-  StrLen $0 $INSTDIR
-  StrCpy $1 $DataDir $0
-  ${If} $1 == $INSTDIR
+  StrLen $0 "$INSTDIR\"
+  StrCpy $1 "$DataDir\" $0
+  ${If} $1 == "$INSTDIR\"
     MessageBox MB_ICONEXCLAMATION "Pick a data folder outside the Staaash Server program folder."
     Abort
   ${EndIf}
 FunctionEnd
 
 Function OptionsPage
-  ${If} $Installed != ""
-    Abort
-  ${EndIf}
+  Call SkipWhenSetUp
   !insertmacro MUI_HEADER_TEXT "Server options" "How other devices reach Staaash."
   nsDialogs::Create 1018
   Pop $0
@@ -245,6 +254,9 @@ Section "Staaash Server"
   File /r "${PAYLOAD}\*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
+  ${If} $Installed == ""
+    WriteRegStr HKLM "${REG_KEY}" "SetupFailed" "1"
+  ${EndIf}
   WriteRegStr HKLM "${REG_KEY}" "Version" "${VERSION}"
   WriteRegStr HKLM "${REG_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "${REG_KEY}" "DataDir" "$DataDir"
@@ -272,6 +284,8 @@ Section "Staaash Server"
     MessageBox MB_ICONSTOP "Setup failed. See the details below or $DataDir\logs\setup.log." /SD IDOK
     SetErrorLevel $0
     Abort
+  ${Else}
+    DeleteRegValue HKLM "${REG_KEY}" "SetupFailed"
   ${EndIf}
 SectionEnd
 

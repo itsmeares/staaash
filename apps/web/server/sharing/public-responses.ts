@@ -22,7 +22,11 @@ import { sharingService } from "@/server/sharing/service";
 import { queueCardPicture } from "@/server/sharing/chat-media";
 import { createRangeResponseFromPath } from "@/server/downloads/range-response";
 import { markContentMissing } from "@/server/files/content-missing";
-import { ShareError, isShareError } from "@/server/sharing/errors";
+import {
+  isServerFault,
+  isShareError,
+  ShareError,
+} from "@/server/sharing/errors";
 import { FilesDiskMissingError } from "@/server/startup";
 import type { ShareDownloadResult } from "@/server/sharing/types";
 import {
@@ -80,13 +84,18 @@ export const createShareErrorResponse = (error: unknown) => {
       },
     });
   }
-  const normalized =
+  let { status, message } =
     isShareError(error) || error instanceof FilesDiskMissingError
       ? error
       : new ShareError("SHARE_INVALID");
+  if (isServerFault(error) && !(error instanceof FilesDiskMissingError)) {
+    console.error("[share]", error);
+    status = 500;
+    message = "Something went wrong on the server. Try again in a moment.";
+  }
 
-  return new Response(normalized.message, {
-    status: normalized.status,
+  return new Response(message, {
+    status,
     headers: {
       "content-type": "text/plain; charset=utf-8",
       // A share can come back (restore, new password), so a browser must

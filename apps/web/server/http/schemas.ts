@@ -2,6 +2,13 @@ import { z } from "@hono/zod-openapi";
 
 import type { AuthSession, AuthUser } from "@/server/auth/types";
 
+/** The stored checksums are lower case; some tools send upper case. */
+export const sha256Schema = z
+  .string()
+  .trim()
+  .regex(/^[a-f0-9]{64}$/i)
+  .toLowerCase();
+
 export const OkSchema = z.object({ ok: z.literal(true) });
 
 export const PreviewStatus = z.object({
