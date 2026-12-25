@@ -1,16 +1,13 @@
-import {
-  type CookieRequestContext,
-  resolveSecureCookie,
-} from "@/server/cookie-security";
+import { resolveSecureCookie } from "@/server/cookie-security";
 
 export const SESSION_COOKIE_NAME = "staaash_session";
 const THEME_COOKIE_NAME = "staaash_theme";
 
-const baseCookie = (context?: CookieRequestContext) => ({
+const baseCookie = (request: Pick<Request, "headers" | "url">) => ({
   name: SESSION_COOKIE_NAME,
   httpOnly: true,
   sameSite: "lax" as const,
-  secure: resolveSecureCookie(context),
+  secure: resolveSecureCookie(request),
   path: "/",
 });
 
@@ -20,17 +17,19 @@ const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 400;
 export const buildSessionCookie = (
   value: string,
   expiresAt: Date,
-  context?: CookieRequestContext,
+  request: Pick<Request, "headers" | "url">,
 ) => ({
-  ...baseCookie(context),
+  ...baseCookie(request),
   value,
   expires: new Date(
     Math.min(expiresAt.getTime(), Date.now() + COOKIE_MAX_AGE_SECONDS * 1000),
   ),
 });
 
-export const buildClearedSessionCookie = (context?: CookieRequestContext) => ({
-  ...baseCookie(context),
+export const buildClearedSessionCookie = (
+  request: Pick<Request, "headers" | "url">,
+) => ({
+  ...baseCookie(request),
   value: "",
   expires: new Date(0),
   maxAge: 0,
@@ -38,13 +37,13 @@ export const buildClearedSessionCookie = (context?: CookieRequestContext) => ({
 
 export const buildThemeCookie = (
   theme: string,
-  context?: CookieRequestContext,
+  request: Pick<Request, "headers" | "url">,
 ) => ({
   name: THEME_COOKIE_NAME,
   value: theme,
   httpOnly: false,
   sameSite: "lax" as const,
-  secure: resolveSecureCookie(context),
+  secure: resolveSecureCookie(request),
   path: "/",
   maxAge: COOKIE_MAX_AGE_SECONDS,
 });

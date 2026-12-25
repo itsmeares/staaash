@@ -13,7 +13,6 @@ import {
 } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
-  cookieGet: vi.fn(),
   findReadyDerivative: vi.fn(),
   getSharedNestedFileContent: vi.fn(),
   getStoragePath: vi.fn(),
@@ -99,7 +98,6 @@ describe("public share thumbnail route", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.cookieGet.mockReturnValue(null);
     mocks.getStoragePath.mockReturnValue(thumbPath);
     mocks.getSharedFileContent.mockResolvedValue(makeResolution());
     mocks.findReadyDerivative.mockResolvedValue({

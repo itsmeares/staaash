@@ -58,7 +58,7 @@ it("keeps what was last done with each item, trashed items included", async () =
 
   let clock = new Date("2026-02-01T10:00:00Z");
   const service = createRetrievalService({ now: () => clock });
-  const actor = { actorUserId: owner.id, actorRole: "member" as const };
+  const actor = { actorUserId: owner.id };
   await service.recordFileAccess({
     ...actor,
     fileId: kept.id,
@@ -157,7 +157,6 @@ it("records an upload group in one write, without Locked or missing files", asyn
   const clock = new Date("2026-02-01T10:00:00Z");
   await createRetrievalService({ now: () => clock }).recordFilesAccess({
     actorUserId: owner.id,
-    actorRole: "member",
     // A file purged since its upload no longer exists.
     fileIds: [fresh.id, replaced.id, hidden.id, randomUUID()],
     action: "uploaded",

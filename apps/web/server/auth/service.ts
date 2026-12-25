@@ -8,11 +8,7 @@ import { z } from "zod";
 
 import { env, type OidcEnv } from "@/lib/env";
 import { canAccessAdminSurface } from "@/server/access";
-import {
-  authCrypto,
-  getAuthSecret,
-  type AuthCrypto,
-} from "@/server/auth/crypto";
+import { authCrypto, getAuthSecret } from "@/server/auth/crypto";
 import { AuthError } from "@/server/auth/errors";
 import type { KnownBrowser } from "@/server/auth/known-browser";
 import {
@@ -61,7 +57,6 @@ import type {
 } from "@/server/auth/types";
 import { getSystemSettings } from "@/server/settings";
 import {
-  ensureUserCommittedStorageDirectories,
   getUserFilesRootStorageKey,
   getUserTrashRootStorageKey,
   getStorageRoot,
@@ -78,7 +73,7 @@ import {
 
 import { KEY_IDLE_DAYS } from "./keys";
 import { runOrAwaitProvisioning } from "./provision-wait";
-import type { AuthRepository, CreateUserParams } from "./repository";
+import { authRepository, type CreateUserParams } from "./repository";
 
 type AuthResult = {
   session: AuthSession;
@@ -87,10 +82,7 @@ type AuthResult = {
 };
 
 type CreateAuthServiceOptions = {
-  repo?: AuthRepository;
-  crypto?: AuthCrypto;
   now?: () => Date;
-  sessionMaxAgeDays?: number;
   oidc?: OidcEnv | null;
 };
 
@@ -189,10 +181,7 @@ const PASSWORD_FRESH_MS = 10 * 60_000;
 // Exported for its unit tests.
 // fallow-ignore-next-line unused-export
 export const createAuthService = ({
-  repo,
-  crypto = authCrypto,
   now = () => new Date(),
-  sessionMaxAgeDays,
   oidc = env.oidc,
 }: CreateAuthServiceOptions = {}) => {
   const passwordLogin = oidc?.passwordLogin ?? true;
@@ -217,16 +206,6 @@ export const createAuthService = ({
     return oidc;
   };
 
-  const resolveRepo = async (): Promise<AuthRepository> =>
-    repo ?? (await import("./repository")).authRepository;
-
-  const resolveSettings = async () => {
-    const s = await getSystemSettings();
-    return {
-      sessionMaxAgeDays: sessionMaxAgeDays ?? s.sessionMaxAgeDays,
-    };
-  };
-
   // A device stays signed in while it keeps syncing, and a key with no end
   // date while it is used. A browser or a dated key keeps its end.
   const extendOnUse = async (session: SessionRecord, seenAt: Date) => {
@@ -234,7 +213,7 @@ export const createAuthService = ({
       return session.key.noEnd ? addDays(seenAt, KEY_IDLE_DAYS) : undefined;
     }
     return session.deviceName
-      ? addDays(seenAt, (await resolveSettings()).sessionMaxAgeDays)
+      ? addDays(seenAt, (await getSystemSettings()).sessionMaxAgeDays)
       : undefined;
   };
 
@@ -272,16 +251,17 @@ export const createAuthService = ({
     password: string,
     knownBrowser: KnownBrowser | null | undefined,
   ) => {
-    const activeRepo = await resolveRepo();
-    const user = await activeRepo.findUserById(userId);
-    const stored = user ? await activeRepo.findUserByEmail(user.email) : null;
+    const user = await authRepository.findUserById(userId);
+    const stored = user
+      ? await authRepository.findUserByEmail(user.email)
+      : null;
     if (!stored?.passwordHash) throw new AuthError("CURRENT_PASSWORD_WRONG");
     // Counted like sign-in. New sessions come without the password, from a
     // desktop app or the provider, so a count per session would let one
     // guess on without end.
     const tryKey = signInTryKey(userId, knownBrowser);
     await claimTry(tryKey, now());
-    if (!(await crypto.verifyPassword(password, stored.passwordHash))) {
+    if (!(await authCrypto.verifyPassword(password, stored.passwordHash))) {
       throw new AuthError("CURRENT_PASSWORD_WRONG");
     }
     await clearTries(tryKey);
@@ -302,14 +282,9 @@ export const createAuthService = ({
   };
 
   const readInstanceName = async () =>
-    (await (await resolveRepo()).getSetupState()).instanceName?.trim() ||
-    "Staaash";
+    (await authRepository.getSetupState()).instanceName?.trim() || "Staaash";
 
   const provisionUserStorage = async (user: AuthUser) => {
-    if (repo) {
-      await ensureUserCommittedStorageDirectories(user.storageId);
-      return;
-    }
     const filesRoot = await getDb()
       .selectFrom("Folder")
       .select(["id", "storageRevision"])
@@ -358,7 +333,6 @@ export const createAuthService = ({
   };
 
   const assertUserStorageProvisioningReady = async () => {
-    if (repo) return;
     const instance = await getDb()
       .selectFrom("Instance")
       .select("storageProtocolVersion")
@@ -371,8 +345,7 @@ export const createAuthService = ({
   };
 
   const requireAdmin = async (actorUserId: string) => {
-    const activeRepo = await resolveRepo();
-    const actor = await activeRepo.findUserById(actorUserId);
+    const actor = await authRepository.findUserById(actorUserId);
 
     if (!actor || !canAccessAdminSurface(actor.role)) {
       throw new AuthError("ACCESS_DENIED");
@@ -384,7 +357,7 @@ export const createAuthService = ({
   /** An admin looking up someone; missing people are an error. */
   const requireUser = async (actorUserId: string, targetUserId: string) => {
     await requireAdmin(actorUserId);
-    const user = await (await resolveRepo()).findUserById(targetUserId);
+    const user = await authRepository.findUserById(targetUserId);
     if (!user) throw new AuthError("USER_NOT_FOUND");
     return user;
   };
@@ -418,13 +391,12 @@ export const createAuthService = ({
     if (user.disabledAt) throw new AuthError("ACCOUNT_DISABLED");
     const issuedAt = now();
     await getAuthSecret();
-    const tokenPair = crypto.issueOpaqueToken();
-    const activeRepo = await resolveRepo();
-    const { sessionMaxAgeDays: maxDays } = await resolveSettings();
-    const session = await activeRepo.createSession({
+    const tokenPair = authCrypto.issueOpaqueToken();
+    const { sessionMaxAgeDays } = await getSystemSettings();
+    const session = await authRepository.createSession({
       userId: user.id,
       tokenHash: tokenPair.tokenHash,
-      expiresAt: addDays(issuedAt, maxDays),
+      expiresAt: addDays(issuedAt, sessionMaxAgeDays),
       metadata,
       now: issuedAt,
     });
@@ -445,12 +417,11 @@ export const createAuthService = ({
   const createUserWithStorageId = async (
     params: Omit<CreateUserParams, "storageId">,
   ) => {
-    const activeRepo = await resolveRepo();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
-        return await activeRepo.createUser({
+        return await authRepository.createUser({
           ...params,
           storageId: generateStorageId(params.email, attempt),
         });
@@ -472,14 +443,13 @@ export const createAuthService = ({
 
   /** A first sign-in with no account yet, when OIDC_AUTO_REGISTER allows it. */
   const registerFromOidc = async (config: OidcEnv, identity: OidcIdentity) => {
-    const activeRepo = await resolveRepo();
     const email = z
       .string()
       .trim()
       .toLowerCase()
       .email()
       .safeParse(identity.email ?? "");
-    if (email.success && (await activeRepo.findUserByEmail(email.data))) {
+    if (email.success && (await authRepository.findUserByEmail(email.data))) {
       throw new AuthError("OIDC_CONNECT_FIRST");
     }
     if (!config.autoRegister) throw new AuthError("OIDC_NOT_INVITED");
@@ -503,7 +473,7 @@ export const createAuthService = ({
 
   return {
     async getSetupState(): Promise<SetupState> {
-      return (await resolveRepo()).getSetupState();
+      return authRepository.getSetupState();
     },
 
     async bootstrap(
@@ -511,8 +481,7 @@ export const createAuthService = ({
       metadata?: SessionMetadata,
     ): Promise<AuthResult> {
       const parsed = bootstrapInputSchema.parse(input);
-      const activeRepo = await resolveRepo();
-      const setupState = await activeRepo.getSetupState();
+      const setupState = await authRepository.getSetupState();
 
       // Comes first, so only a new owner sees the storage error and its command.
       if (setupState.isBootstrapped) {
@@ -521,9 +490,9 @@ export const createAuthService = ({
       await assertUserStorageProvisioningReady();
 
       const createdAt = now();
-      const passwordHash = await crypto.hashPassword(parsed.password);
+      const passwordHash = await authCrypto.hashPassword(parsed.password);
       const authSecret = await getAuthSecret();
-      const user = await activeRepo.createBootstrap({
+      const user = await authRepository.createBootstrap({
         instanceName: parsed.instanceName,
         email: parsed.email,
         storageId: generateStorageId(parsed.email),
@@ -539,7 +508,7 @@ export const createAuthService = ({
 
     /** A session for a user who already proved who they are, such as a device. */
     async createSession(userId: string, metadata: SessionMetadata) {
-      const user = await (await resolveRepo()).findUserById(userId);
+      const user = await authRepository.findUserById(userId);
       if (!user) throw new AuthError("NOT_SIGNED_IN");
       return createSessionForUser(user, metadata);
     },
@@ -551,21 +520,22 @@ export const createAuthService = ({
     ): Promise<AuthResult> {
       requirePasswordLogin();
       const parsed = signInInputSchema.parse(input);
-      const activeRepo = await resolveRepo();
-      const setupState = await activeRepo.getSetupState();
+      const setupState = await authRepository.getSetupState();
 
       if (!setupState.isBootstrapped) {
         throw new AuthError("SETUP_REQUIRED");
       }
 
-      const user = await activeRepo.findUserByEmail(parsed.email);
+      const user = await authRepository.findUserByEmail(parsed.email);
 
       if (!user?.passwordHash) {
         throw new AuthError("INVALID_CREDENTIALS");
       }
       const tryKey = signInTryKey(user.id, knownBrowser);
       await claimTry(tryKey, now());
-      if (!(await crypto.verifyPassword(parsed.password, user.passwordHash))) {
+      if (
+        !(await authCrypto.verifyPassword(parsed.password, user.passwordHash))
+      ) {
         throw new AuthError("INVALID_CREDENTIALS");
       }
       await clearTries(tryKey);
@@ -576,7 +546,7 @@ export const createAuthService = ({
       const result = await createSessionForUser(user, metadata);
       // Turned on since the account was read, so nobody asked for the code.
       if (result.user.twoStepOn && !user.twoStepOn) {
-        await activeRepo.revokeSessionById(result.session.id, now());
+        await authRepository.revokeSessionById(result.session.id, now());
         throw new AuthError("CODE_REQUIRED");
       }
       return result;
@@ -590,9 +560,8 @@ export const createAuthService = ({
       }
 
       await getAuthSecret();
-      const tokenHash = crypto.hashOpaqueToken(rawToken);
-      const activeRepo = await resolveRepo();
-      const session = await activeRepo.findSessionByTokenHash(tokenHash);
+      const tokenHash = authCrypto.hashOpaqueToken(rawToken);
+      const session = await authRepository.findSessionByTokenHash(tokenHash);
 
       if (!session) {
         return null;
@@ -606,7 +575,7 @@ export const createAuthService = ({
         session.user.disabledAt
       ) {
         if (!session.revokedAt) {
-          await activeRepo.revokeSessionById(session.id, seenAt);
+          await authRepository.revokeSessionById(session.id, seenAt);
         }
 
         return null;
@@ -620,7 +589,7 @@ export const createAuthService = ({
         seenAt.getTime() - lastSeenAt.getTime() >= SEEN_EVERY_MS
       ) {
         const extendedTo = await extendOnUse(session, seenAt);
-        await activeRepo.touchSessionLastSeen(
+        await authRepository.touchSessionLastSeen(
           session.id,
           lastSeenAt,
           seenAt,
@@ -653,25 +622,24 @@ export const createAuthService = ({
         return;
       }
 
-      const tokenHash = crypto.hashOpaqueToken(rawToken);
-      const activeRepo = await resolveRepo();
-      const session = await activeRepo.findSessionByTokenHash(tokenHash);
+      const tokenHash = authCrypto.hashOpaqueToken(rawToken);
+      const session = await authRepository.findSessionByTokenHash(tokenHash);
 
       if (session && !session.revokedAt) {
-        await activeRepo.revokeSessionById(session.id, now());
+        await authRepository.revokeSessionById(session.id, now());
       }
     },
 
     async listUsers(actorUserId: string) {
       await requireAdmin(actorUserId);
-      return (await resolveRepo()).listUsers();
+      return authRepository.listUsers();
     },
 
     getUser: requireUser,
 
     async listUserSessions(actorUserId: string, targetUserId: string) {
       await requireUser(actorUserId, targetUserId);
-      return (await resolveRepo()).listUserSessions(targetUserId);
+      return authRepository.listUserSessions(targetUserId);
     },
 
     async createUser(
@@ -685,7 +653,7 @@ export const createAuthService = ({
       const viaOidc = parsed.signInWith === "oidc" || !passwordLogin;
       if (viaOidc) requireOidc();
 
-      if (await (await resolveRepo()).findUserByEmail(parsed.email)) {
+      if (await authRepository.findUserByEmail(parsed.email)) {
         throw new AuthError("USER_ALREADY_EXISTS");
       }
 
@@ -711,7 +679,7 @@ export const createAuthService = ({
       const issuedAt = now();
       const user = await createUserWithStorageId({
         ...base,
-        passwordHash: await crypto.hashPassword(password),
+        passwordHash: await authCrypto.hashPassword(password),
         temporaryPasswordIssuedAt: issuedAt,
         temporaryPasswordIssuedByUserId: actorUserId,
         passwordChangeRequiredAt: requirePasswordChange ? issuedAt : null,
@@ -731,15 +699,14 @@ export const createAuthService = ({
       input: AdminUpdateUserInput,
     ) {
       await requireOwner(actorUserId);
-      const activeRepo = await resolveRepo();
-      const existing = await activeRepo.findUserById(targetUserId);
+      const existing = await authRepository.findUserById(targetUserId);
 
       if (!existing) {
         throw new AuthError("USER_NOT_FOUND");
       }
 
       const parsed = adminUpdateUserInputSchema.parse(input);
-      const user = await activeRepo.updateUser({
+      const user = await authRepository.updateUser({
         userId: targetUserId,
         email: parsed.email,
         displayName: parsed.displayName,
@@ -761,8 +728,7 @@ export const createAuthService = ({
     ): Promise<TemporaryPasswordResult> {
       await requireOwner(actorUserId);
       requirePasswordLogin();
-      const activeRepo = await resolveRepo();
-      const existing = await activeRepo.findUserById(targetUserId);
+      const existing = await authRepository.findUserById(targetUserId);
 
       if (!existing) {
         throw new AuthError("USER_NOT_FOUND");
@@ -770,8 +736,8 @@ export const createAuthService = ({
 
       const { password, requirePasswordChange } =
         normalizeTemporaryPasswordInput(input);
-      const passwordHash = await crypto.hashPassword(password);
-      const user = await activeRepo.setTemporaryPassword({
+      const passwordHash = await authCrypto.hashPassword(password);
+      const user = await authRepository.setTemporaryPassword({
         userId: targetUserId,
         issuedByUserId: actorUserId,
         passwordHash,
@@ -799,8 +765,7 @@ export const createAuthService = ({
         throw new AuthError("PASSWORD_CONFIRMATION_MISMATCH");
       }
 
-      const activeRepo = await resolveRepo();
-      const user = await activeRepo.findUserById(userId);
+      const user = await authRepository.findUserById(userId);
 
       if (!user) {
         throw new AuthError("USER_NOT_FOUND");
@@ -810,8 +775,8 @@ export const createAuthService = ({
         return user;
       }
 
-      const passwordHash = await crypto.hashPassword(parsed.password);
-      const updated = await activeRepo.changeRequiredPassword({
+      const passwordHash = await authCrypto.hashPassword(parsed.password);
+      const updated = await authRepository.changeRequiredPassword({
         userId,
         currentSessionId,
         passwordHash,
@@ -837,17 +802,16 @@ export const createAuthService = ({
         throw new AuthError("CURRENT_SESSION_REVOKE_BLOCKED");
       }
 
-      const activeRepo = await resolveRepo();
-      const user = await activeRepo.findUserById(targetUserId);
+      const user = await authRepository.findUserById(targetUserId);
 
       if (!user) {
         throw new AuthError("USER_NOT_FOUND");
       }
 
       // Only a session of the selected user, never someone else's.
-      const sessions = await activeRepo.listUserSessions(targetUserId);
+      const sessions = await authRepository.listUserSessions(targetUserId);
       if (sessions.some((session) => session.id === sessionId)) {
-        await activeRepo.revokeSessionById(sessionId, now());
+        await authRepository.revokeSessionById(sessionId, now());
       }
     },
 
@@ -857,14 +821,13 @@ export const createAuthService = ({
       currentSessionId: string,
     ) {
       await requireOwner(actorUserId);
-      const activeRepo = await resolveRepo();
-      const sessions = await activeRepo.listUserSessions(targetUserId);
+      const sessions = await authRepository.listUserSessions(targetUserId);
 
       if (sessions.some((session) => session.id === currentSessionId)) {
         throw new AuthError("CURRENT_SESSION_REVOKE_BLOCKED");
       }
 
-      await activeRepo.revokeUserSessions(targetUserId, now());
+      await authRepository.revokeUserSessions(targetUserId, now());
     },
 
     async savePreferences(
@@ -883,7 +846,7 @@ export const createAuthService = ({
         avatarUrl?: string | null;
       },
     ) {
-      return (await resolveRepo()).savePreferences({
+      return authRepository.savePreferences({
         userId,
         ...prefs,
         onboardingCompletedAt: new Date(),
@@ -910,12 +873,10 @@ export const createAuthService = ({
       if (parsed.password !== parsed.confirmPassword) {
         throw new AuthError("PASSWORD_CONFIRMATION_MISMATCH");
       }
-      await (
-        await resolveRepo()
-      ).changeRequiredPassword({
+      await authRepository.changeRequiredPassword({
         userId,
         currentSessionId,
-        passwordHash: await crypto.hashPassword(parsed.password),
+        passwordHash: await authCrypto.hashPassword(parsed.password),
         now: now(),
       });
     },
@@ -990,14 +951,13 @@ export const createAuthService = ({
       metadata?: SessionMetadata,
     ): Promise<AuthResult> {
       requirePasswordLogin();
-      const activeRepo = await resolveRepo();
       const passkey = await checkPasskey(response, host, now());
-      const user = await activeRepo.findUserById(passkey.userId);
+      const user = await authRepository.findUserById(passkey.userId);
       if (!user) throw new AuthError("PASSKEY_WRONG");
       const result = await createSessionForUser(user, metadata);
       // Deleted meanwhile, by its person or by a reset of the password.
       if (!(await passkeyExists(passkey.id))) {
-        await activeRepo.revokeSessionById(result.session.id, now());
+        await authRepository.revokeSessionById(result.session.id, now());
         throw new AuthError("PASSKEY_WRONG");
       }
       return result;
@@ -1024,19 +984,18 @@ export const createAuthService = ({
       metadata?: SessionMetadata,
     ): Promise<AuthResult> {
       const config = requireOidc();
-      const activeRepo = await resolveRepo();
-      if (!(await activeRepo.getSetupState()).isBootstrapped) {
+      if (!(await authRepository.getSetupState()).isBootstrapped) {
         throw new AuthError("SETUP_REQUIRED");
       }
 
-      let user = await activeRepo.findUserByOidc(identity);
+      let user = await authRepository.findUserByOidc(identity);
       if (invitedUserId && user?.id !== invitedUserId) {
         if (user) throw new AuthError("OIDC_ALREADY_LINKED");
-        const invited = await activeRepo.findUserById(invitedUserId);
+        const invited = await authRepository.findUserById(invitedUserId);
         if (!invited || invited.oidcLinked) {
           throw new AuthError("OIDC_INVITE_INVALID");
         }
-        user = await activeRepo.setOidcLink(invited.id, identity);
+        user = await authRepository.setOidcLink(invited.id, identity);
       }
       user ??= await registerFromOidc(config, identity);
 
@@ -1046,7 +1005,8 @@ export const createAuthService = ({
         : user.isAdmin;
       if (!user.isOwner && isAdmin !== user.isAdmin) {
         user =
-          (await activeRepo.updateUser({ userId: user.id, isAdmin })) ?? user;
+          (await authRepository.updateUser({ userId: user.id, isAdmin })) ??
+          user;
       }
 
       return createSessionForUser(user, { ...metadata, viaOidc: true });
@@ -1055,16 +1015,15 @@ export const createAuthService = ({
     /** Links the signed-in account to the identity it just proved. */
     async connectOidc(userId: string, identity: OidcIdentity) {
       requireOidc();
-      return (await resolveRepo()).setOidcLink(userId, identity);
+      return authRepository.setOidcLink(userId, identity);
     },
 
     /** Only while a password still lets you back in. */
     async disconnectOwnOidc(userId: string) {
-      const activeRepo = await resolveRepo();
-      const user = await activeRepo.findUserById(userId);
+      const user = await authRepository.findUserById(userId);
       if (!user) throw new AuthError("USER_NOT_FOUND");
       requireAnotherSignIn(user);
-      return activeRepo.setOidcLink(userId, null);
+      return authRepository.setOidcLink(userId, null);
     },
 
     /** The owner can unlink anyone; a new invite link connects them again. */
@@ -1072,7 +1031,7 @@ export const createAuthService = ({
       await requireOwner(actorUserId);
       const user = await requireUser(actorUserId, targetUserId);
       if (actorUserId === targetUserId) requireAnotherSignIn(user);
-      return (await resolveRepo()).setOidcLink(targetUserId, null);
+      return authRepository.setOidcLink(targetUserId, null);
     },
 
     /** An invite link is only for an account that is not linked yet. */
@@ -1089,13 +1048,13 @@ export const createAuthService = ({
     async turnOffUser(actorUserId: string, targetUserId: string) {
       const user = await requireRemovableUser(actorUserId, targetUserId);
       if (user.disabledAt) return;
-      await (await resolveRepo()).turnOffUser(targetUserId, now());
+      await authRepository.turnOffUser(targetUserId, now());
     },
 
     /** Lets them sign in again. Old devices and keys stay signed out. */
     async turnOnUser(actorUserId: string, targetUserId: string) {
       await requireRemovableUser(actorUserId, targetUserId);
-      if (!(await (await resolveRepo()).turnOnUser(targetUserId, now()))) {
+      if (!(await authRepository.turnOnUser(targetUserId, now()))) {
         throw new AuthError("ACCOUNT_DELETING");
       }
     },
@@ -1108,7 +1067,7 @@ export const createAuthService = ({
       if (email.trim().toLowerCase() !== user.email.toLowerCase()) {
         throw new AuthError("DELETE_CONFIRM_MISMATCH");
       }
-      if (!(await (await resolveRepo()).startDelete(targetUserId, now()))) {
+      if (!(await authRepository.startDelete(targetUserId, now()))) {
         throw new AuthError("ACCOUNT_DELETING");
       }
     },
@@ -1120,11 +1079,7 @@ export const createAuthService = ({
       { includeUnknown }: { includeUnknown: boolean },
     ) {
       await requireRemovableUser(actorUserId, targetUserId);
-      if (
-        !(await (
-          await resolveRepo()
-        ).resumeDelete(targetUserId, includeUnknown))
-      ) {
+      if (!(await authRepository.resumeDelete(targetUserId, includeUnknown))) {
         throw new AuthError("USER_NOT_FOUND");
       }
     },
@@ -1132,14 +1087,14 @@ export const createAuthService = ({
     /** Stops a delete that waits on unknown files; the account stays off. */
     async keepAccount(actorUserId: string, targetUserId: string) {
       await requireRemovableUser(actorUserId, targetUserId);
-      if (!(await (await resolveRepo()).keepAccount(targetUserId))) {
+      if (!(await authRepository.keepAccount(targetUserId))) {
         throw new AuthError("DELETE_RUNNING");
       }
     },
 
     /** The browsers signed in to your own account. */
     async listOwnSessions(userId: string) {
-      return (await resolveRepo()).listUserSessions(userId);
+      return authRepository.listUserSessions(userId);
     },
 
     /** Signs one of your own other devices out, or all of them. */
@@ -1153,13 +1108,12 @@ export const createAuthService = ({
       if (sessionId && currentIds.includes(sessionId)) {
         throw new AuthError("CURRENT_SESSION_REVOKE_BLOCKED");
       }
-      const activeRepo = await resolveRepo();
-      const sessions = await activeRepo.listUserSessions(userId);
+      const sessions = await authRepository.listUserSessions(userId);
       const targets = sessions.filter((session) =>
         sessionId ? session.id === sessionId : !currentIds.includes(session.id),
       );
       for (const session of targets) {
-        await activeRepo.revokeSessionById(session.id, now());
+        await authRepository.revokeSessionById(session.id, now());
       }
     },
   };

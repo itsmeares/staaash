@@ -64,7 +64,7 @@ const createOwner = async (storageLimitBytes: bigint | null = null) => {
     .returningAll()
     .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  return { id, root, actor: { actorUserId: id, actorRole: "member" as const } };
+  return { id, root, actor: { actorUserId: id } };
 };
 
 const placeFile = async (

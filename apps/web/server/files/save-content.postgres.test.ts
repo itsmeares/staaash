@@ -127,7 +127,7 @@ const drive = async () => {
     save,
     edit,
     post,
-    actor: { actorUserId: id, actorRole: "member" as const },
+    actor: { actorUserId: id },
   };
 };
 

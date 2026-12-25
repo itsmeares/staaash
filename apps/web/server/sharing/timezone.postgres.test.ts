@@ -82,7 +82,7 @@ it("lists a share that expires in an hour as active on a non-UTC server", async 
   await setDatabaseTimezone("Asia/Tokyo");
 
   const page = await getSharesPage(
-    { actorUserId: owner.id, actorRole: "member" },
+    { actorUserId: owner.id },
     "http://localhost",
     true,
   );

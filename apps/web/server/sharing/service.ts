@@ -393,9 +393,7 @@ export const createSharingService = ({
 
   const findFilesRoot = async (ownerUserId: string) => {
     const repository = await resolveFilesRepo();
-    const root = filesRepo
-      ? await repository.ensureFilesRoot(ownerUserId)
-      : await repository.findFilesRoot?.(ownerUserId);
+    const root = await repository.findFilesRoot(ownerUserId);
     if (!root) throw new StorageProtocolNotReadyError();
     return root;
   };
@@ -1054,7 +1052,6 @@ export const createSharingService = ({
     /** A new link. `addLink` keeps the item's other links as they are. */
     async createOrReissueShare({
       actorUserId,
-      actorRole,
       targetType,
       fileId,
       folderId,
@@ -1079,7 +1076,7 @@ export const createSharingService = ({
       }) {
       assertUploadTarget(access, targetType);
       const filesRepo = await resolveFilesRepo();
-      const actor = { actorUserId, actorRole };
+      const actor = { actorUserId };
       const settings = await getSystemSettings();
       const effectiveExpiresAt =
         expiresAt ?? new Date(now().getTime() + SHARE_DEFAULT_LIFETIME_MS);
@@ -1207,7 +1204,6 @@ export const createSharingService = ({
      */
     async updateShare({
       actorUserId,
-      actorRole,
       shareId,
       expiresAt,
       downloadDisabled,
@@ -1232,7 +1228,6 @@ export const createSharingService = ({
       const share = await getManagedShare({
         actor: {
           actorUserId,
-          actorRole,
         },
         shareId,
       });
@@ -1284,7 +1279,6 @@ export const createSharingService = ({
 
     async updateSharePassword({
       actorUserId,
-      actorRole,
       shareId,
       password,
     }: FilesActor & {
@@ -1294,7 +1288,6 @@ export const createSharingService = ({
       const share = await getManagedShare({
         actor: {
           actorUserId,
-          actorRole,
         },
         shareId,
       });
@@ -1311,7 +1304,6 @@ export const createSharingService = ({
 
     async reissueShare({
       actorUserId,
-      actorRole,
       shareId,
       baseUrl,
     }: FilesActor & {
@@ -1321,7 +1313,6 @@ export const createSharingService = ({
       const share = await getManagedShare({
         actor: {
           actorUserId,
-          actorRole,
         },
         shareId,
       });
@@ -1369,7 +1360,6 @@ export const createSharingService = ({
 
     async revokeShare({
       actorUserId,
-      actorRole,
       shareId,
     }: FilesActor & {
       shareId: string;
@@ -1377,7 +1367,6 @@ export const createSharingService = ({
       const share = await getManagedShare({
         actor: {
           actorUserId,
-          actorRole,
         },
         shareId,
       });
@@ -1390,7 +1379,6 @@ export const createSharingService = ({
 
     async deleteShare({
       actorUserId,
-      actorRole,
       shareId,
     }: FilesActor & {
       shareId: string;
@@ -1398,7 +1386,6 @@ export const createSharingService = ({
       await getManagedShare({
         actor: {
           actorUserId,
-          actorRole,
         },
         shareId,
       });

@@ -66,12 +66,12 @@ export const rows = async (table: string, where = "true", values?: unknown[]) =>
 export const row = async (table: string, id: string) =>
   (await rows(table, "id = $1", [id]))[0] ?? null;
 
-export const createInstance = (storageProtocolVersion = 2) =>
+export const createInstance = () =>
   insert("Instance", {
     id: "singleton",
     name: "Test drive",
     authSecret: "test-only",
-    storageProtocolVersion,
+    storageProtocolVersion: 2,
   });
 
 export const createOwner = async () => {
@@ -91,7 +91,7 @@ export const createOwner = async () => {
   return {
     id,
     rootId: root.id,
-    actor: { actorUserId: id, actorRole: "member" as const },
+    actor: { actorUserId: id },
   };
 };
 

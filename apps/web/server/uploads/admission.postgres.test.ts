@@ -90,7 +90,7 @@ const assertTestIsolation = () => {
 
 const createUser = async (storageLimitBytes: bigint | null = null) => {
   const id = randomUUID();
-  return db
+  const user = await db
     .insertInto("User")
     .values({
       id,
@@ -101,6 +101,11 @@ const createUser = async (storageLimitBytes: bigint | null = null) => {
     })
     .returningAll()
     .executeTakeFirstOrThrow();
+  await db
+    .insertInto("Folder")
+    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
+    .execute();
+  return user;
 };
 
 const setLimits = async ({
@@ -289,7 +294,7 @@ const getCommittedTarget = async ({
   ownerStorageId: string;
   name: string;
 }) => {
-  const filesRoot = await filesRepo.ensureFilesRoot(ownerUserId);
+  const filesRoot = (await filesRepo.findFilesRoot(ownerUserId))!;
   const storageKey = buildFileStorageKey({
     file: {
       ownerStorageId,
@@ -298,7 +303,6 @@ const getCommittedTarget = async ({
     },
     folderMap: new Map([[filesRoot.id, filesRoot]]),
     filesRoot,
-    trashed: false,
   });
   return { filesRoot, storageKey, targetPath: getStoragePath(storageKey) };
 };
@@ -397,7 +401,6 @@ const commitInput = ({
   totalSizeBytes: number;
   conflictStrategy?: "safeRename" | "replace";
 }) => ({
-  actorRole: "owner" as const,
   actorUserId: ownerUserId,
   uploadSessionId: sessionId,
   tmpPath,
@@ -478,7 +481,7 @@ describe("UPL-01 PostgreSQL admission control", () => {
         .returning("id")
         .executeTakeFirstOrThrow();
       const uploader = role === "owner" ? owner : await createUser();
-      const folder = await filesRepo.ensureFilesRoot(uploader.id);
+      const folder = (await filesRepo.findFilesRoot(uploader.id))!;
       const authenticate = (id: string, isOwner: boolean) =>
         vi.mocked(getRequestSession).mockResolvedValue({
           user: { id, role: isOwner ? "owner" : "member", isOwner },
@@ -719,12 +722,11 @@ describe("UPL-01 PostgreSQL admission control", () => {
 
   it("serializes a resumable reservation against ordinary committed growth", async () => {
     const user = await createUser(100n);
-    const filesRoot = await filesRepo.ensureFilesRoot(user.id);
+    const filesRoot = (await filesRepo.findFilesRoot(user.id))!;
     const results = await expectOneAdmission([
       reserve({ ownerUserId: user.id, sizeBytes: 60 }),
       filesService.uploadFiles({
         actorUserId: user.id,
-        actorRole: "member",
         folderId: filesRoot.id,
         items: [
           {
@@ -837,7 +839,7 @@ describe("UPL-01 PostgreSQL admission control", () => {
 
   it("reads the Idempotency-Key a client sends to start an upload", async () => {
     const user = await createUser();
-    const folder = await filesRepo.ensureFilesRoot(user.id);
+    const folder = (await filesRepo.findFilesRoot(user.id))!;
     vi.mocked(getRequestSession).mockResolvedValue({
       user: { id: user.id, role: "member", isOwner: false },
     } as Awaited<ReturnType<typeof getRequestSession>>);
@@ -1006,7 +1008,6 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
   it("lets only the newest attempt of a handed-over replace commit", async () => {
     const user = await createUser(100n);
     const name = "handed-over-replace.bin";
-    await filesRepo.ensureFilesRoot(user.id);
     const session = await createReadyToCommitSession({
       ownerUserId: user.id,
       name,
@@ -1316,7 +1317,6 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
   it("atomically transfers a committing reservation to committed usage", async () => {
     const user = await createUser(100n);
     const name = "complete.bin";
-    await filesRepo.ensureFilesRoot(user.id);
     const session = await createReadyToCommitSession({
       ownerUserId: user.id,
       name,
@@ -1860,7 +1860,6 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
     const user = await createUser(100n);
     const name = "grandfathered.bin";
     const bytes = Buffer.alloc(80, 1);
-    await filesRepo.ensureFilesRoot(user.id);
     await setLimits({
       maxUploadBytes: 100n,
       perUserBytes: 100n,

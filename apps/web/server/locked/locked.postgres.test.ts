@@ -149,7 +149,7 @@ const lockedDrive = async () => {
     secret.id,
     `files/${id}/.staaash-locked/Secret/plan.txt`,
   );
-  const actor = { actorUserId: id, actorRole: "member" as const };
+  const actor = { actorUserId: id };
   return { user, root, lockedRoot, secret, file, call, session, actor };
 };
 

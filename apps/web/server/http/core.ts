@@ -107,7 +107,6 @@ export const isLockedOpen = (session: Session, now = new Date()) =>
 
 export const actorOf = (session: Session) => ({
   actorUserId: session.user.id,
-  actorRole: session.user.role,
   lockedOpen: isLockedOpen(session),
 });
 

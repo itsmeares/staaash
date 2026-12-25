@@ -93,6 +93,13 @@ it("adds, pins, unpins and removes favorites", async () => {
     expect(await rows(table)).toEqual([]);
     await favorite(false);
   }
+  await expect(
+    retrievalService.setFileFavorite({
+      ...(await createOwner()).actor,
+      fileId: file.id,
+      isFavorite: true,
+    }),
+  ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
 });
 
 it("changes only the account fields it was given", async () => {

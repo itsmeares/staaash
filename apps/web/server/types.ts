@@ -7,14 +7,6 @@ export type SearchMatchKind = "exact" | "prefix" | "substring" | "text";
 
 export type HealthCheckStatus = "healthy" | "warning" | "error";
 
-export type SearchResultItem = {
-  id: string;
-  name: string;
-  path: string;
-  modifiedAt: Date;
-  matchKind: SearchMatchKind;
-};
-
 export type WorkerHeartbeatStatus = {
   status: HealthCheckStatus;
   lastSeenAt: string | null;
@@ -107,37 +99,5 @@ export type InstanceHealthSummary = {
     lastUpdateCheckAt: string | null;
     updateStatus: import("@/server/admin/updates").UpdateStatus;
     latestVersion: string | null;
-  };
-};
-
-export type JsonStorageWarningSummary = Omit<
-  StorageWarningSummary,
-  "freeBytes" | "totalBytes"
-> & {
-  freeBytes: string | null;
-  totalBytes: string | null;
-};
-
-export type JsonInstanceHealthSummary = Omit<
-  InstanceHealthSummary,
-  "storageWarnings" | "storageMutations"
-> & {
-  storageWarnings: JsonStorageWarningSummary;
-  storageMutations: Omit<
-    InstanceHealthSummary["storageMutations"],
-    "oldest" | "active"
-  > & {
-    oldest:
-      | (Omit<
-          NonNullable<InstanceHealthSummary["storageMutations"]["oldest"]>,
-          "createdAt"
-        > & { createdAt: string })
-      | null;
-    active: Array<
-      Omit<
-        InstanceHealthSummary["storageMutations"]["active"][number],
-        "createdAt"
-      > & { createdAt: string }
-    >;
   };
 };

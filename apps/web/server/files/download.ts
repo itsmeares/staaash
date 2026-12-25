@@ -91,7 +91,6 @@ export const downloadPrivateFile = async ({
   // File is readable — record recents best-effort before streaming.
   await recordFileAccessBestEffort({
     actorUserId: session.user.id,
-    actorRole: session.user.role,
     fileId: file.id,
     action: "downloaded",
   });

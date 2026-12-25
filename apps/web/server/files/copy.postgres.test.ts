@@ -43,7 +43,7 @@ const drive = async (storageLimitBytes: bigint | null = null) => {
     .returningAll()
     .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  const actor = { actorUserId: id, actorRole: "member" as const };
+  const actor = { actorUserId: id };
   const upload = async (
     folderId: string,
     name: string,

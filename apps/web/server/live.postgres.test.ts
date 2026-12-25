@@ -75,7 +75,7 @@ const createUser = async (owner = false) => {
     user,
     root,
     token: sessionToken,
-    actor: { actorUserId: id, actorRole: "member" as const },
+    actor: { actorUserId: id },
   };
 };
 

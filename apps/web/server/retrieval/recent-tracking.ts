@@ -15,14 +15,12 @@ type FolderAccessInput = FilesActor & {
 
 export const recordFileAccessBestEffort = async ({
   actorUserId,
-  actorRole,
   fileId,
   action,
 }: FileAccessInput): Promise<void> => {
   try {
     await retrievalService.recordFileAccess({
       actorUserId,
-      actorRole,
       fileId,
       action,
     });
@@ -55,14 +53,12 @@ export const recordFilesAccessBestEffort = async (
 
 export const recordFolderAccessBestEffort = async ({
   actorUserId,
-  actorRole,
   folderId,
   action,
 }: FolderAccessInput): Promise<void> => {
   try {
     await retrievalService.recordFolderAccess({
       actorUserId,
-      actorRole,
       folderId,
       action,
     });

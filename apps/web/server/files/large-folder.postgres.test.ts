@@ -24,7 +24,7 @@ import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { assertStorageEntityReadable } from "../storage-read-guard";
 import { getStoragePath, getStorageRoot } from "../storage";
-import { startClearTrash } from "./clear-trash";
+import { clearTrash, startClearTrash } from "./clear-trash";
 import {
   countFolderTreeItems,
   readFolderOperation,
@@ -106,7 +106,7 @@ const createOwner = async () => {
     .returningAll()
     .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  return { id, root, actor: { actorUserId: id, actorRole: "member" as const } };
+  return { id, root, actor: { actorUserId: id } };
 };
 
 const SUBFOLDERS = 30;
@@ -263,7 +263,7 @@ it("trashes, restores, renames and deletes a folder of 1,531 items a chunk at a 
       .where("rootEntityId", "=", folder.id)
       .executeTakeFirstOrThrow()
   ).storageRootKey!;
-  await service.clearTrash(actor);
+  await clearTrash(actor, randomUUID());
   const purge = await latestMutation(id, "folder_purge");
   expect(purge.status).toBe("succeeded");
   expect(await changesOf(purge.id)).toEqual([
@@ -589,7 +589,6 @@ it("leaves nothing behind when a chunked preparation is refused", async () => {
   // The folder is free for the next change.
   await service.renameFolder({
     actorUserId: id,
-    actorRole: "member",
     folderId: folder.id,
     name: "Free",
   });
@@ -674,7 +673,6 @@ const settled = async (operationId: string, actorUserId: string) => {
   for (let attempt = 0; attempt < 600; attempt += 1) {
     const operation = await readFolderOperation(operationId, {
       actorUserId,
-      actorRole: "member",
     });
     if (operation && !["queued", "running"].includes(operation.status)) {
       return operation;

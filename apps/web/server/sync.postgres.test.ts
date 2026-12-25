@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
-import { getDb, toJson, sql } from "@staaash/db/client";
+import { getDb, sql } from "@staaash/db/client";
 import {
   appendStorageChanges,
   currentStorageChangeCursor,
@@ -70,7 +70,7 @@ const createOwner = async () => {
   return {
     user,
     root,
-    actor: { actorUserId: id, actorRole: "member" as const },
+    actor: { actorUserId: id },
   };
 };
 
@@ -468,23 +468,6 @@ it("answers a retry of a finished change with the item as it is now", async () =
     idempotencyKey: renameKey,
   };
   await service.renameFile(rename);
-  // The reply saved before the change still has the old revision.
-  const stale = await db
-    .selectFrom("StorageMutation")
-    .selectAll()
-    .where("idempotencyKey", "=", renameKey)
-    .executeTakeFirstOrThrow();
-  const staleJson = stale.resultJson as { response: { file: object } };
-  await db
-    .updateTable("StorageMutation")
-    .set({
-      resultJson: toJson({
-        response: { file: { ...staleJson.response.file, storageRevision: 1 } },
-      }),
-    })
-    .where("id", "=", stale.id)
-    .returning("id")
-    .executeTakeFirstOrThrow();
   expect((await service.renameFile(rename)).file).toMatchObject({
     name: "final.txt",
     storageRevision: 2,
@@ -758,7 +741,7 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
     originDeviceId: device.session.id,
   });
 
-  const admin = await app.request("/api/admin/health", { headers: bearer });
+  const admin = await app.request("/api/admin/integrity", { headers: bearer });
   expect(admin.status).toBe(403);
 
   const statusOf = async (path: string) =>
@@ -806,7 +789,6 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
   // The next change closes the open stream instead of reaching the device.
   await service.createFolder({
     actorUserId: user.id,
-    actorRole: "member",
     parentId: root.id,
     name: "After sign-out",
   });

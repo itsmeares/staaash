@@ -115,7 +115,7 @@ const drive = async () => {
     .returningAll()
     .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  const actor = { actorUserId: id, actorRole: "member" as const };
+  const actor = { actorUserId: id };
   return {
     id,
     actor,

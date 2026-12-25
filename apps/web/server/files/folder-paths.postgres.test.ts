@@ -73,7 +73,6 @@ const ensure = (
 ) =>
   service.ensureFolderPaths({
     actorUserId: id,
-    actorRole: "member",
     parentId: rootId,
     paths,
   });
@@ -168,7 +167,6 @@ it("refuses a path that runs through a file and creates nothing", async () => {
   const owner = await drive();
   await service.uploadFiles({
     actorUserId: owner.id,
-    actorRole: "member",
     folderId: owner.rootId,
     idempotencyKey: randomUUID(),
     items: [
@@ -273,7 +271,6 @@ it("creates the path again when its folder was renamed since the first request",
   const first = await ensure(owner, ["Trip/Photos"]);
   await service.renameFolder({
     actorUserId: owner.id,
-    actorRole: "member",
     folderId: first.folders[0]!.folderId,
     name: "Pictures",
   });
@@ -308,7 +305,6 @@ it(
     beforeFolderCreate.run = () =>
       service.renameFolder({
         actorUserId: owner.id,
-        actorRole: "member",
         folderId: folders[0]!.folderId,
         name: "Moved",
       });
@@ -316,7 +312,6 @@ it(
     await expect(
       service.ensureFolderPaths({
         actorUserId: owner.id,
-        actorRole: "member",
         parentId: folders[1]!.folderId,
         paths: ["A", "B"],
       }),
@@ -367,7 +362,6 @@ it(
           spy.mockRestore();
           await service.renameFolder({
             actorUserId: owner.id,
-            actorRole: "member",
             folderId: outer!.folderId,
             name: "Moved",
           });

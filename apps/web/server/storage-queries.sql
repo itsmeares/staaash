@@ -96,6 +96,8 @@ insert into "StorageChange" ("ownerUserId", "mutationId", "kind", "itemType", "i
 
 insert into "StorageMutation" ("id", "kind", "status", "ownerUserId", "idempotencyKey", "requestHash", "intentJson", "resultJson", "reservedBytes", "originDeviceId", "nextAttemptAt") values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning "id";
 
+insert into "StorageMutation" ("id", "kind", "status", "ownerUserId", "requestHash", "intentJson", "reservedBytes", "originDeviceId", "nextAttemptAt") values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning "id";
+
 insert into "StorageMutation" ("id", "kind", "status", "ownerUserId", "requestHash", "intentJson", "resultJson", "reservedBytes", "originDeviceId", "nextAttemptAt") values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning "id";
 
 insert into "SystemSettings" ("id") values ($1) on conflict ("id") do nothing;
@@ -124,7 +126,7 @@ select "Folder"."id", "Folder"."ownerUserId", "owner"."storageId" as "ownerStora
 
 select "Folder"."id", "Folder"."ownerUserId", "owner"."storageId" as "ownerStorageId", "Folder"."parentId", "Folder"."name", "Folder"."isFilesRoot", "Folder"."isLockedRoot", "Folder"."locked", "trash"."locked" as "trashedFromLocked", "Folder"."color", "Folder"."icon", "Folder"."deletedAt", "Folder"."storageRevision", "Folder"."trashEntryId", "Folder"."createdAt", "Folder"."modifiedAt" from "Folder" inner join "User" as "owner" on "owner"."id" = "Folder"."ownerUserId" left join "TrashEntry" as "trash" on "trash"."id" = "Folder"."trashEntryId" where "Folder"."ownerUserId" = $1 and "Folder"."id" = any($2) order by "Folder"."isFilesRoot" desc, "Folder"."parentId", "Folder"."name", "Folder"."createdAt";
 
-select "Folder"."id", "Folder"."ownerUserId", "owner"."storageId" as "ownerStorageId", "Folder"."parentId", "Folder"."name", "Folder"."isFilesRoot", "Folder"."isLockedRoot", "Folder"."locked", "trash"."locked" as "trashedFromLocked", "Folder"."color", "Folder"."icon", "Folder"."deletedAt", "Folder"."storageRevision", "Folder"."trashEntryId", "Folder"."createdAt", "Folder"."modifiedAt" from "Folder" inner join "User" as "owner" on "owner"."id" = "Folder"."ownerUserId" left join "TrashEntry" as "trash" on "trash"."id" = "Folder"."trashEntryId" where "Folder"."ownerUserId" = $1 and "Folder"."isFilesRoot" = $2 order by "Folder"."createdAt";
+select "Folder"."id", "Folder"."ownerUserId", "owner"."storageId" as "ownerStorageId", "Folder"."parentId", "Folder"."name", "Folder"."isFilesRoot", "Folder"."isLockedRoot", "Folder"."locked", "trash"."locked" as "trashedFromLocked", "Folder"."color", "Folder"."icon", "Folder"."deletedAt", "Folder"."storageRevision", "Folder"."trashEntryId", "Folder"."createdAt", "Folder"."modifiedAt" from "Folder" inner join "User" as "owner" on "owner"."id" = "Folder"."ownerUserId" left join "TrashEntry" as "trash" on "trash"."id" = "Folder"."trashEntryId" where "Folder"."ownerUserId" = $1 and "Folder"."isFilesRoot" = $2;
 
 select "Folder"."id", "Folder"."ownerUserId", "owner"."storageId" as "ownerStorageId", "Folder"."parentId", "Folder"."name", "Folder"."isFilesRoot", "Folder"."isLockedRoot", "Folder"."locked", "trash"."locked" as "trashedFromLocked", "Folder"."color", "Folder"."icon", "Folder"."deletedAt", "Folder"."storageRevision", "Folder"."trashEntryId", "Folder"."createdAt", "Folder"."modifiedAt", "asked"."name" as "askedName" from "Folder" inner join "User" as "owner" on "owner"."id" = "Folder"."ownerUserId" left join "TrashEntry" as "trash" on "trash"."id" = "Folder"."trashEntryId" inner join unnest($1::text[]) as asked(name) on "Folder"."name" = asked.name where "Folder"."ownerUserId" = $2 and "Folder"."parentId" = $3 and "Folder"."deletedAt" is null and "Folder"."id" != $4 order by "Folder"."createdAt";
 
@@ -232,9 +234,13 @@ update "StorageMutation" set "resultJson" = $1 where "idempotencyKey" = $2 and "
 
 update "StorageMutation" set "status" = "finalizing" where "id" = $2 and "leaseOwner" = $3 and "leaseToken" = $4 and "status" = "metadata_committed" and "leaseExpiresAt" > $6;
 
+update "StorageMutation" set "status" = "metadata_committed", "metadataCommittedAt" = $2 where "id" = $3 and "leaseOwner" = $4 and "leaseToken" = $5 and "status" = "running" and "leaseExpiresAt" > $7;
+
 update "StorageMutation" set "status" = "metadata_committed", "metadataCommittedAt" = $2, "resultJson" = $3 where "id" = $4 and "leaseOwner" = $5 and "leaseToken" = $6 and "status" = "running" and "leaseExpiresAt" > $8;
 
 update "StorageMutation" set "status" = "prepared" where "id" = $2;
+
+update "StorageMutation" set "status" = "succeeded", "completedAt" = $2, "intentJson" = $3, "leaseOwner" = $4, "leaseExpiresAt" = $5, "lastError" = $6 where "id" = $7 and "leaseOwner" = $8 and "leaseToken" = $9 and "leaseExpiresAt" > $10;
 
 update "StorageMutation" set "status" = "succeeded", "resultJson" = $2, "completedAt" = $3, "intentJson" = $4, "leaseOwner" = $5, "leaseExpiresAt" = $6, "lastError" = $7 where "id" = $8 and "leaseOwner" = $9 and "leaseToken" = $10 and "leaseExpiresAt" > $11;
 

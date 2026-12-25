@@ -45,12 +45,19 @@ describe("auth session cookies", () => {
     const { expires } = buildSessionCookie(
       "session-token",
       new Date(Date.now() + 500 * 86_400_000),
+      requestContext("http://localhost:2113/"),
     );
     expect(expires.getTime()).toBeLessThanOrEqual(
       Date.now() + 400 * 86_400_000,
     );
 
-    expect(buildSessionCookie("session-token", expiresAt)).toEqual({
+    expect(
+      buildSessionCookie(
+        "session-token",
+        expiresAt,
+        requestContext("http://localhost:2113/"),
+      ),
+    ).toEqual({
       name: SESSION_COOKIE_NAME,
       value: "session-token",
       httpOnly: true,
@@ -67,7 +74,9 @@ describe("auth session cookies", () => {
         secureCookies: false,
       });
 
-    expect(buildClearedSessionCookie()).toEqual({
+    expect(
+      buildClearedSessionCookie(requestContext("http://localhost:2113/")),
+    ).toEqual({
       name: SESSION_COOKIE_NAME,
       value: "",
       httpOnly: true,
@@ -137,13 +146,5 @@ describe("auth session cookies", () => {
       path: "/",
       maxAge: 60 * 60 * 24 * 400,
     });
-  });
-
-  it("falls back to secure cookies in production when no request is passed", async () => {
-    const { buildThemeCookie } = await loadSessionModule({
-      nodeEnv: "production",
-    });
-
-    expect(buildThemeCookie("dark")).toMatchObject({ secure: true });
   });
 });

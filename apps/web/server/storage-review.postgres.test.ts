@@ -44,6 +44,7 @@ import {
   it,
 } from "vite-plus/test";
 
+import { clearTrash } from "@/server/files/clear-trash";
 import { filesService } from "@/server/files/service";
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
@@ -963,7 +964,6 @@ describe("storage review", () => {
         const crash = new Error("The server stopped.");
         await expect(
           filesService[change]({
-            actorRole: "member",
             actorUserId: drive.user.id,
             folderId,
             name: "Renamed",
@@ -1054,7 +1054,6 @@ describe("storage review", () => {
         // The way back out of the trash.
         if (!trashed) return;
         await filesService.restoreFolder({
-          actorRole: "member",
           actorUserId: stopped.drive.user.id,
           folderId: stopped.folderId,
         });
@@ -1072,10 +1071,10 @@ describe("storage review", () => {
           const stopped = await stopChange();
           await choose(stopped.mutationId, "keep", stopped.drive.user.id);
 
-          await filesService.clearTrash({
-            actorRole: "member",
-            actorUserId: stopped.drive.user.id,
-          });
+          await clearTrash(
+            { actorUserId: stopped.drive.user.id },
+            randomUUID(),
+          );
 
           expect(await filesBelow(stopped)).toEqual([]);
         },

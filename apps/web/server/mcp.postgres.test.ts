@@ -54,7 +54,7 @@ const drive = async () => {
     .returningAll()
     .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  const actor = { actorUserId: id, actorRole: "member" as const };
+  const actor = { actorUserId: id };
   const { folders } = await files.ensureFolderPaths({
     ...actor,
     parentId: root.id,
@@ -181,7 +181,6 @@ describe("MCP", () => {
       .executeTakeFirstOrThrow();
     await files.uploadFiles({
       actorUserId: id,
-      actorRole: "member",
       folderId: root.id,
       idempotencyKey: randomUUID(),
       items: [
@@ -559,7 +558,6 @@ describe("MCP", () => {
     const token = await key(id, { folderId: trips });
     await files.trashFolder({
       actorUserId: id,
-      actorRole: "member",
       folderId: trips,
       idempotencyKey: randomUUID(),
     });

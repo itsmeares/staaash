@@ -199,7 +199,7 @@ it("clears every sign-in wait for one account and no other", async () => {
 
 it("makes one link wait after five wrong passwords, and a new password starts over", async () => {
   const owner = await person();
-  const actor = { actorUserId: owner.id, actorRole: "member" as const };
+  const actor = { actorUserId: owner.id };
   const root = await db
     .insertInto("Folder")
     .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })

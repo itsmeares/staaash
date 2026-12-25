@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
-import { getDb, sql, toJson } from "@staaash/db/client";
+import { getDb, toJson } from "@staaash/db/client";
 import { getListWindow } from "./list-window";
 import { getHomeRecents, getRetrievalPage } from "./retrieval/page";
 import { getSearchPage } from "./retrieval/search-page";
@@ -10,12 +10,6 @@ import {
 } from "./retrieval/activity-page";
 import { createFilesService } from "./files/service";
 import { getViewerWindow } from "./files/viewer-window";
-import {
-  compareSearchResults,
-  getSearchMatchKind,
-  normalizeSearchText,
-  prepareSearchCandidate,
-} from "./search";
 
 const db = getDb();
 async function fixture() {
@@ -307,68 +301,39 @@ it("leads to the folder of a file whose content is missing", async () => {
 });
 
 it("keeps search matching and rank order across page boundaries", async () => {
-  const { user, folder, files } = await fixture();
-  const candidates = [
-    {
-      id: folder.id,
-      kind: "folder",
-      name: folder.name,
-      pathLabel: `Files / ${folder.name}`,
-      modifiedAt: folder.modifiedAt,
-    },
-    ...files.map((file) => ({
-      id: file.id,
-      kind: "file",
-      name: file.originalName,
-      pathLabel: `Files / ${folder.name} / ${file.originalName}`,
-      modifiedAt: file.modifiedAt,
-    })),
+  const { user, folder } = await fixture();
+  // Newest first. File n of the fixture is n minutes old, the folder is new.
+  const files = Array.from({ length: 233 }, (_, n) => 232 - n);
+  const all = ["folder" as const, ...files];
+  const numbered = files.filter((n) => n < 3 || n > 9);
+  const expected: [query: string, matches: (number | "folder")[]][] = [
+    ["txt", files.filter((n) => n !== 3)],
+    // The folder's name is in the path of every file.
+    ["cafe", all],
+    ["photos", all],
+    // A whole word comes before the start of one: the folder is in "Files".
+    ["file", [...numbered, "folder"]],
+    ["232", [232]],
+    ["resume", [3]],
+    ["istanbul", [5]],
+    ["łodz", [6]],
+    ["full", [7]],
+    ["οσ", [8]],
+    ["ος", []],
+    ["padded.txt", [9]],
   ];
-  for (const query of [
-    "txt",
-    "cafe",
-    "file",
-    "232",
-    "resume",
-    "istanbul",
-    "łodz",
-    "full",
-    "photos",
-    "ος",
-    "οσ",
-    "padded.txt",
-  ]) {
-    const nameCandidates = (
-      await sql<{
-        id: string;
-      }>`SELECT id FROM "File" WHERE "ownerUserId"=${user.id} AND "searchName" LIKE ('%' || unaccent(lower(${query})) || '%')`.execute(
-        db,
-      )
-    ).rows;
-    const ids = new Set(nameCandidates.map((row) => row.id));
-    const expected = candidates
-      .filter(
-        (item) =>
-          item.kind === "folder" ||
-          ids.has(item.id) ||
-          normalizeSearchText(folder.name).includes(normalizeSearchText(query)),
-      )
-      .flatMap((item) => {
-        const candidate = prepareSearchCandidate(item.name, item.pathLabel);
-        const matchKind = getSearchMatchKind(
-          normalizeSearchText(query),
-          candidate,
-        );
-        return matchKind ? [{ ...item, ...candidate, matchKind }] : [];
-      })
-      .sort(compareSearchResults);
+  for (const [query, matches] of expected) {
     const first = await getSearchPage(user.id, query);
     const second = await getSearchPage(user.id, query, { offset: 50 });
-    expect(first.total, query).toBe(expected.length);
+    expect(first.total, query).toBe(matches.length);
     expect(
       [...first.items, ...second.items].map((item) => item.id),
       query,
-    ).toEqual(expected.slice(0, 100).map((item) => item.id));
+    ).toEqual(
+      matches
+        .slice(0, 100)
+        .map((n) => (n === "folder" ? folder.id : `${user.id}-${n}`)),
+    );
   }
 });
 
@@ -531,7 +496,6 @@ it("keeps complete folder Details counts across batches and filters", async () =
     ]) {
       const listing = await service.getFilesListing({
         actorUserId: user.id,
-        actorRole: "member",
         folderId: folder.id,
         query,
       });

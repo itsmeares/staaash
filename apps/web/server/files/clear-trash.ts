@@ -15,23 +15,15 @@ import {
 import { isLockedClosed } from "@/server/access";
 import { FilesError } from "@/server/files/errors";
 import { operationStatus } from "@/server/files/move-operation";
-import { filesService } from "@/server/files/service";
+import { type ClearTrashParent, filesService } from "@/server/files/service";
 import type {
   ClearTrashOperationResponse,
+  FilesActor,
   TrashClearResult,
 } from "@/server/files/types";
 
-type ClearTrashInput = Parameters<typeof filesService.clearTrash>[0];
-type ClearTrashActor = Pick<
-  ClearTrashInput,
-  "actorUserId" | "actorRole" | "lockedOpen"
->;
-type ClearTrashOrderedItems = NonNullable<
-  ClearTrashInput["storageMutationOrderedItems"]
->;
-type ClearTrashPriorChildren = NonNullable<
-  ClearTrashInput["storageMutationPriorChildren"]
->;
+type ClearTrashOrderedItems = ClearTrashParent["orderedItems"];
+type ClearTrashPriorChildren = ClearTrashParent["priorChildren"];
 type PreparedClearTrash = Awaited<
   ReturnType<typeof prepareDurableStorageMutationParent>
 >;
@@ -43,14 +35,14 @@ const clearTrashRequestHash = (locked: boolean) =>
   );
 
 // Checked before any replay, so a closed Locked never learns of a running one.
-const assertLockedTrashOpen = (actor: ClearTrashActor, locked: boolean) => {
+const assertLockedTrashOpen = (actor: FilesActor, locked: boolean) => {
   if (isLockedClosed(actor, { locked })) throw new FilesError("LOCKED");
 };
 
 // Trash from before 1.0 has no folder of its own and cannot be purged. It
 // stays, so it cannot stop the rest of the trash from being emptied.
 const readClearTrashItems = async (
-  actor: ClearTrashActor,
+  actor: FilesActor,
   locked: boolean,
 ): Promise<ClearTrashOrderedItems> => {
   const listing = await filesService.listTrashFolders({ ...actor, locked });
@@ -101,7 +93,7 @@ const prepareClearTrash = async ({
   orderedItems,
   locked,
 }: {
-  actor: ClearTrashActor;
+  actor: FilesActor;
   idempotencyKey: string;
   orderedItems: ClearTrashOrderedItems;
   locked: boolean;
@@ -131,7 +123,7 @@ const executePreparedClearTrash = async ({
   locked,
 }: {
   parent: PreparedClearTrash;
-  actor: ClearTrashActor;
+  actor: FilesActor;
   idempotencyKey: string;
   orderedItems: ClearTrashOrderedItems;
   locked: boolean;
@@ -156,13 +148,13 @@ const executePreparedClearTrash = async ({
   const result = await filesService.clearTrash({
     ...actor,
     idempotencyKey,
-    storageMutationParentId: claimedParent.id,
-    storageMutationParentLeaseOwner: leaseOwner,
-    storageMutationParentLeaseToken: claimedParent.leaseToken,
-    storageMutationOrderedItems: storedIntent.orderedItems ?? orderedItems,
-    storageMutationPriorChildren: readClearTrashPriorChildren(
-      parent.mutation.resultJson,
-    ),
+    parent: {
+      id: claimedParent.id,
+      leaseOwner,
+      leaseToken: claimedParent.leaseToken,
+      orderedItems: storedIntent.orderedItems ?? orderedItems,
+      priorChildren: readClearTrashPriorChildren(parent.mutation.resultJson),
+    },
     locked,
   });
   await completeStorageMutationParent({
@@ -179,7 +171,7 @@ const executePreparedClearTrash = async ({
  * the stored result or resumes the unfinished parent.
  */
 export const clearTrash = async (
-  actor: ClearTrashActor,
+  actor: FilesActor,
   idempotencyKey: string,
   { locked = false }: { locked?: boolean } = {},
 ) => {
@@ -285,7 +277,7 @@ const findUnfinishedClearTrash = (ownerUserId: string, requestHash: string) =>
  * run instead of queueing behind its locks.
  */
 export const startClearTrash = async (
-  actor: ClearTrashActor,
+  actor: FilesActor,
   idempotencyKey: string,
   { locked = false }: { locked?: boolean } = {},
 ) => {

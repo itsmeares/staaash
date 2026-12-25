@@ -33,25 +33,6 @@ export const getUserFilesRootStorageKey = (storageId: string) =>
 export const getUserTrashRootStorageKey = (storageId: string) =>
   path.posix.join(STORAGE_DIRECTORIES.trash, storageId);
 
-const buildCommittedStorageKey = ({
-  storageId,
-  folderPathSegments,
-  fileName,
-  trashed,
-}: {
-  storageId: string;
-  folderPathSegments: string[];
-  fileName: string;
-  trashed: boolean;
-}) =>
-  path.posix.join(
-    trashed
-      ? getUserTrashRootStorageKey(storageId)
-      : getUserFilesRootStorageKey(storageId),
-    ...folderPathSegments,
-    fileName,
-  );
-
 export const getActiveCommittedStorageKey = ({
   storageId,
   folderPathSegments,
@@ -61,28 +42,11 @@ export const getActiveCommittedStorageKey = ({
   folderPathSegments: string[];
   fileName: string;
 }) =>
-  buildCommittedStorageKey({
-    storageId,
-    folderPathSegments,
+  path.posix.join(
+    getUserFilesRootStorageKey(storageId),
+    ...folderPathSegments,
     fileName,
-    trashed: false,
-  });
-
-export const getTrashedCommittedStorageKey = ({
-  storageId,
-  folderPathSegments,
-  fileName,
-}: {
-  storageId: string;
-  folderPathSegments: string[];
-  fileName: string;
-}) =>
-  buildCommittedStorageKey({
-    storageId,
-    folderPathSegments,
-    fileName,
-    trashed: true,
-  });
+  );
 
 export const getActiveFolderStorageKey = ({
   storageId,
@@ -93,33 +57,11 @@ export const getActiveFolderStorageKey = ({
 }) =>
   path.posix.join(getUserFilesRootStorageKey(storageId), ...folderPathSegments);
 
-export const getTrashedFolderStorageKey = ({
-  storageId,
-  folderPathSegments,
-}: {
-  storageId: string;
-  folderPathSegments: string[];
-}) =>
-  path.posix.join(getUserTrashRootStorageKey(storageId), ...folderPathSegments);
-
 export const getTmpUploadPath = (uploadId: string) =>
   resolveWithinRoot(STORAGE_DIRECTORIES.tmp, `${uploadId}.upload`);
 
 export const getWorkerHeartbeatPath = () =>
   resolveWithinRoot(STORAGE_DIRECTORIES.tmp, "worker-heartbeat.json");
-
-export const ensureUserCommittedStorageDirectories = async (
-  storageId: string,
-) => {
-  await Promise.all([
-    mkdir(resolveWithinRoot(getUserFilesRootStorageKey(storageId)), {
-      recursive: true,
-    }),
-    mkdir(resolveWithinRoot(getUserTrashRootStorageKey(storageId)), {
-      recursive: true,
-    }),
-  ]);
-};
 
 export const ensureStorageDirectories = async () => {
   await Promise.all(

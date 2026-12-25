@@ -1,11 +1,9 @@
-import type { UserRole } from "@/server/types";
 import type { ViewerKind } from "@staaash/config/media-types";
 import type { StorageMutationState } from "@/server/storage-read-guard";
 import type { FolderPreviewFile } from "@/server/files/folder-previews";
 
 export type FilesActor = {
   actorUserId: string;
-  actorRole: UserRole;
   /** Locked is open in this browser. Missing means closed. */
   lockedOpen?: boolean;
 };

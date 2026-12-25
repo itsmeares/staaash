@@ -97,7 +97,6 @@ const upload = (
   signal?: AbortSignal,
 ) =>
   filesService.uploadFiles({
-    actorRole: "member",
     actorUserId: owner.id,
     folderId: folder.id,
     idempotencyKey: key,

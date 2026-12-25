@@ -9,8 +9,6 @@ import {
   getActiveCommittedStorageKey,
   getActiveFolderStorageKey,
   getStoragePath,
-  getTrashedCommittedStorageKey,
-  getTrashedFolderStorageKey,
 } from "@/server/storage";
 
 import { FilesError } from "./errors";
@@ -162,40 +160,29 @@ export const buildFolderStorageKey = ({
   folder,
   folderMap,
   filesRoot,
-  trashed,
 }: {
   folder: FolderSummary;
   folderMap: Map<string, FolderSummary>;
   filesRoot: FolderSummary;
-  trashed: boolean;
 }) => {
-  const folderPathSegments = buildFolderPathSegments({
-    folder,
-    folderMap,
-    filesRoot,
+  return getActiveFolderStorageKey({
+    storageId: folder.ownerStorageId,
+    folderPathSegments: buildFolderPathSegments({
+      folder,
+      folderMap,
+      filesRoot,
+    }),
   });
-
-  return trashed
-    ? getTrashedFolderStorageKey({
-        storageId: folder.ownerStorageId,
-        folderPathSegments,
-      })
-    : getActiveFolderStorageKey({
-        storageId: folder.ownerStorageId,
-        folderPathSegments,
-      });
 };
 
 export const buildFileStorageKey = ({
   file,
   folderMap,
   filesRoot,
-  trashed,
 }: {
   file: Pick<StoredFile, "ownerStorageId" | "folderId" | "name">;
   folderMap: Map<string, FolderSummary>;
   filesRoot: FolderSummary;
-  trashed: boolean;
 }) => {
   const parentFolder = file.folderId
     ? (folderMap.get(file.folderId) ?? filesRoot)
@@ -206,15 +193,9 @@ export const buildFileStorageKey = ({
     filesRoot,
   });
 
-  return trashed
-    ? getTrashedCommittedStorageKey({
-        storageId: file.ownerStorageId,
-        folderPathSegments,
-        fileName: file.name,
-      })
-    : getActiveCommittedStorageKey({
-        storageId: file.ownerStorageId,
-        folderPathSegments,
-        fileName: file.name,
-      });
+  return getActiveCommittedStorageKey({
+    storageId: file.ownerStorageId,
+    folderPathSegments,
+    fileName: file.name,
+  });
 };

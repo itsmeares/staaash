@@ -52,7 +52,7 @@ const drive = async () => {
     .returningAll()
     .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  const actor = { actorUserId: id, actorRole: "member" as const };
+  const actor = { actorUserId: id };
   const { folder } = await service.createFolder({
     ...actor,
     parentId: root.id,
