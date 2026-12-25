@@ -23,7 +23,6 @@ describe("recent-tracking best-effort helpers", () => {
     await expect(
       recordFileAccessBestEffort({
         actorUserId: "user-1",
-        actorRole: "member",
         fileId: "file-1",
         action: "opened",
       }),
@@ -55,7 +54,6 @@ describe("recent-tracking best-effort helpers", () => {
     await expect(
       recordFolderAccessBestEffort({
         actorUserId: "user-1",
-        actorRole: "member",
         folderId: "folder-1",
         action: "renamed",
       }),
@@ -87,7 +85,6 @@ describe("recent-tracking best-effort helpers", () => {
     await expect(
       recordFileAccessBestEffort({
         actorUserId: "user-1",
-        actorRole: "member",
         fileId: "file-1",
         action: "opened",
       }),

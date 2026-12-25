@@ -179,7 +179,7 @@ const storagePaths = () => {
 };
 
 const ownerId = randomUUID();
-const actor = { actorUserId: ownerId, actorRole: "member" as const };
+const actor = { actorUserId: ownerId };
 let rootId: string;
 
 beforeAll(async () => {

@@ -46,7 +46,6 @@ const multipartRequest = (
   url = "http://localhost:3000/api/files/files",
 ) => {
   const body = new FormData();
-  body.append("redirectTo", "/home");
   body.append(
     "manifest",
     JSON.stringify([{ clientKey: "client-1", originalName: "notes.txt" }]),
@@ -144,7 +143,6 @@ describe("direct upload route", () => {
     ]);
     expect(uploadFiles).toHaveBeenCalledWith({
       actorUserId: "user-1",
-      actorRole: "member",
       lockedOpen: false,
       folderId: null,
       items: ["upload-item"],

@@ -158,7 +158,7 @@ it("keeps sparse retrieval and owned-share results complete without loading unre
     const sharing = createSharingService({
       now: () => new Date("2026-10-17T00:00:00Z"),
     });
-    const actor = { actorUserId: owner.id, actorRole: "member" as const };
+    const actor = { actorUserId: owner.id };
     const summaries = await sharing.listOwnedShares(actor);
     expect(new Set(summaries.active.map((share) => share.id))).toEqual(
       new Set([shares[0].id, shares[1].id, folderShare.id]),

@@ -1,9 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-import {
-  type CookieRequestContext,
-  resolveSecureCookie,
-} from "@/server/cookie-security";
+import { resolveSecureCookie } from "@/server/cookie-security";
 import { getAuthSecret } from "@/server/settings";
 
 /**
@@ -37,7 +34,7 @@ export const readKnownBrowser = async (
 export const buildKnownBrowserCookie = async (
   userId: string,
   known: KnownBrowser | null,
-  context?: CookieRequestContext,
+  request: Pick<Request, "headers" | "url">,
 ) => {
   const browserId =
     known?.userId === userId
@@ -49,7 +46,7 @@ export const buildKnownBrowserCookie = async (
     value: `${userId}.${browserId}.${signature}`,
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: resolveSecureCookie(context),
+    secure: resolveSecureCookie(request),
     path: "/",
     // Browsers cap cookies at 400 days.
     maxAge: 60 * 60 * 24 * 400,

@@ -5,6 +5,7 @@ import { getDb, sql } from "@staaash/db/client";
 import { STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS } from "@staaash/db/storage-mutation-executor";
 import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { filesRepository } from "./repository";
+import { clearTrash } from "./clear-trash";
 import { createFilesService } from "./service";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { getStoragePath, getStorageRoot } from "../storage";
@@ -49,7 +50,7 @@ const createOwner = async () => {
   return {
     user,
     root,
-    actor: { actorUserId: id, actorRole: "member" as const },
+    actor: { actorUserId: id },
   };
 };
 
@@ -178,7 +179,7 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
       ),
     ).toBe(100000);
     await service.trashFolder({ ...actor, folderId: outer.id });
-    const purge = await service.clearTrash(actor);
+    const { result: purge } = await clearTrash(actor, randomUUID());
     expect(purge.deletedFileCount).toBe(131);
     expect(purge.deletedFolderCount).toBe(2);
     expect(
@@ -201,7 +202,7 @@ it("keeps every byte and separate trash entry through scoped folder changes in a
     await service.trashFolder({ ...actor, folderId: wide.id });
     await service.restoreFolder({ ...actor, folderId: wide.id });
     await service.trashFolder({ ...actor, folderId: wide.id });
-    const widePurge = await service.clearTrash(actor);
+    const { result: widePurge } = await clearTrash(actor, randomUUID());
     expect(widePurge.deletedFolderCount).toBe(1001);
     expect(widePurge.deletedFileCount).toBe(0);
     expect(

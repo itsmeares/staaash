@@ -170,7 +170,6 @@ describe("private file download route", () => {
     expect(await response.text()).toBe("hello world");
     expect(recordFileAccessBestEffort).toHaveBeenCalledWith({
       actorUserId: "alice",
-      actorRole: "member",
       fileId: "file-1",
       action: "downloaded",
     });

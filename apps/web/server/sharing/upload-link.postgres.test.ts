@@ -64,7 +64,6 @@ const setup = async (settings: {
   });
   const { token, share } = await sharingService.createOrReissueShare({
     actorUserId: owner.id,
-    actorRole: "member",
     targetType: "folder",
     folderId: inbox.id,
     access: "upload",
@@ -344,7 +343,6 @@ it("gives a retried start the same upload and holds the link's room once", async
   });
   const { token: otherToken } = await sharingService.createOrReissueShare({
     actorUserId: owner.id,
-    actorRole: "member",
     targetType: "folder",
     folderId: drop.id,
     access: "upload",
@@ -411,7 +409,6 @@ it("keeps uploads inside the link's folder, its size limit, and its lifetime", a
 
   await sharingService.revokeShare({
     actorUserId: owner.id,
-    actorRole: "member",
     shareId,
   });
   expect((await prepare(token, null)).status).toBeGreaterThanOrEqual(400);
@@ -448,7 +445,6 @@ const addLink = async (
 ) =>
   sharingService.createOrReissueShare({
     actorUserId: owner.id,
-    actorRole: "member",
     targetType: "folder",
     folderId: inbox.id,
     addLink: true,
@@ -547,7 +543,6 @@ it("keeps a folder's other links when one is added, replaced or turned off", asy
 
   await sharingService.revokeShare({
     actorUserId: base.owner.id,
-    actorRole: "member",
     shareId: replaced.share.id,
   });
   expect([await works(base.token), await works(replaced.token)]).toEqual([
@@ -582,7 +577,6 @@ it("never opens an address that became upload only during another change", async
   ) =>
     service.updateShare({
       actorUserId: base.owner.id,
-      actorRole: "member",
       shareId: added.share.id,
       expiresAt: added.share.expiresAt,
       downloadDisabled: false,
@@ -647,7 +641,6 @@ it("refuses uploads through a view link", async () => {
   const { owner, inbox } = await setup({});
   const { token } = await sharingService.createOrReissueShare({
     actorUserId: owner.id,
-    actorRole: "member",
     targetType: "folder",
     folderId: inbox.id,
   });

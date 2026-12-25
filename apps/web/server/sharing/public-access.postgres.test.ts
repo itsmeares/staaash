@@ -64,7 +64,6 @@ it("serves complete scoped shares and archives, and fails closed across access c
   const service = createSharingService({ filesRepo: repository });
   const created = await service.createOrReissueShare({
     actorUserId: owner.id,
-    actorRole: "member",
     targetType: "folder",
     folderId: shared.id,
   });

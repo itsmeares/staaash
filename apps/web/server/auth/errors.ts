@@ -168,8 +168,3 @@ export class AuthError extends Error {
     this.status = authErrorStatuses[code];
   }
 }
-
-const isAuthError = (error: unknown): error is AuthError =>
-  error instanceof AuthError;
-
-const getAuthErrorMessage = (code: AuthErrorCode) => authErrorMessages[code];

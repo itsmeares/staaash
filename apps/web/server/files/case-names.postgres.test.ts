@@ -99,7 +99,6 @@ const createAtOnce = async (
     names.map((name) =>
       service.createFolder({
         actorUserId: id,
-        actorRole: "member",
         parentId: rootId,
         name,
       }),
@@ -150,7 +149,6 @@ it(
     for (const name of ["Foo", "foo"].filter((n) => !latin.rows.includes(n))) {
       await service.createFolder({
         actorUserId: owner.id,
-        actorRole: "member",
         parentId: owner.rootId,
         name,
       });

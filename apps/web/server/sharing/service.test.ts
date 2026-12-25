@@ -62,6 +62,7 @@ import type { StoredShareLink } from "@/server/sharing/types";
 import type { FilesRepository } from "@/server/files/repository";
 import type { FolderSummary, StoredFile } from "@/server/files/types";
 
+const request = new Request("http://localhost:2113/");
 const fixedNow = new Date("2026-04-01T12:00:00.000Z");
 
 const addDays = (days: number) =>
@@ -335,7 +336,7 @@ const createFakeSharingRepository = () => {
 };
 
 const fakeFilesRepo = {
-  async ensureFilesRoot() {
+  async findFilesRoot() {
     return filesRoot;
   },
   async findFolderById(folderId: string) {
@@ -467,7 +468,6 @@ describe("sharing service", () => {
 
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
       expiresAt: addDays(7),
@@ -476,7 +476,6 @@ describe("sharing service", () => {
     const originalShareUrl = created.shareUrl;
     const reissued = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
       expiresAt: addDays(8),
@@ -495,7 +494,6 @@ describe("sharing service", () => {
       now: () => fixedNow,
     }).createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
     });
@@ -512,7 +510,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: childFile.id,
     });
@@ -540,7 +537,6 @@ describe("sharing service", () => {
 
     const listed = await service.listOwnedShares({
       actorUserId: "user-1",
-      actorRole: "member",
     });
     expect(listed.active[0].shareUrl.endsWith(`/s/${legacyToken}`)).toBe(true);
     await expect(
@@ -558,7 +554,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: childFile.id,
     });
@@ -605,7 +600,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: childFile.id,
     });
@@ -643,7 +637,6 @@ describe("sharing service", () => {
 
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       expiresAt: addDays(5),
@@ -660,12 +653,15 @@ describe("sharing service", () => {
       token: created.token,
       password: "secret-pass",
     });
-    const cookie = buildShareAccessCookie({
-      shareId: unlocked.share.id,
-      tokenLookupKey: unlocked.share.tokenLookupKey,
-      accessFingerprint: unlocked.accessFingerprint,
-      token: created.token,
-    });
+    const cookie = buildShareAccessCookie(
+      {
+        shareId: unlocked.share.id,
+        tokenLookupKey: unlocked.share.tokenLookupKey,
+        accessFingerprint: unlocked.accessFingerprint,
+        token: created.token,
+      },
+      request,
+    );
     const resolvedAfterUnlock = await service.resolvePublicShare({
       token: created.token,
       shareAccessCookieValue: cookie.value,
@@ -675,7 +671,6 @@ describe("sharing service", () => {
 
     await service.updateSharePassword({
       actorUserId: "user-1",
-      actorRole: "member",
       shareId: unlocked.share.id,
       password: "next-secret-pass",
     });
@@ -699,7 +694,6 @@ describe("sharing service", () => {
       });
       const created = await service.createOrReissueShare({
         actorUserId: "user-1",
-        actorRole: "member",
         targetType: "folder",
         folderId: sharedFolder.id,
         expiresAt: addDays(5),
@@ -710,7 +704,6 @@ describe("sharing service", () => {
       if (revoked) {
         await service.revokeShare({
           actorUserId: "user-1",
-          actorRole: "member",
           shareId: created.share.id,
         });
       }
@@ -720,7 +713,6 @@ describe("sharing service", () => {
 
       const reissued = await service.reissueShare({
         actorUserId: "user-1",
-        actorRole: "member",
         shareId: created.share.id,
       });
 
@@ -750,7 +742,6 @@ describe("sharing service", () => {
       });
       const created = await service.createOrReissueShare({
         actorUserId: "user-1",
-        actorRole: "member",
         targetType,
         ...(targetType === "file"
           ? { fileId: sharedFile.id }
@@ -764,16 +755,18 @@ describe("sharing service", () => {
         token: created.token,
         password: "secret-pass",
       });
-      const oldCookie = buildShareAccessCookie({
-        shareId: created.share.id,
-        tokenLookupKey: created.share.tokenLookupKey,
-        accessFingerprint: unlocked.accessFingerprint,
-        token: created.token,
-      });
+      const oldCookie = buildShareAccessCookie(
+        {
+          shareId: created.share.id,
+          tokenLookupKey: created.share.tokenLookupKey,
+          accessFingerprint: unlocked.accessFingerprint,
+          token: created.token,
+        },
+        request,
+      );
       if (revoked) {
         await service.revokeShare({
           actorUserId: "user-1",
-          actorRole: "member",
           shareId: created.share.id,
         });
       }
@@ -781,7 +774,6 @@ describe("sharing service", () => {
 
       const reissued = await service.reissueShare({
         actorUserId: "user-1",
-        actorRole: "member",
         shareId: created.share.id,
       });
 
@@ -805,12 +797,15 @@ describe("sharing service", () => {
         token: reissued.token,
         password: "secret-pass",
       });
-      const newCookie = buildShareAccessCookie({
-        shareId: reissued.share.id,
-        tokenLookupKey: reissued.share.tokenLookupKey,
-        accessFingerprint: newUnlock.accessFingerprint,
-        token: reissued.token,
-      });
+      const newCookie = buildShareAccessCookie(
+        {
+          shareId: reissued.share.id,
+          tokenLookupKey: reissued.share.tokenLookupKey,
+          accessFingerprint: newUnlock.accessFingerprint,
+          token: reissued.token,
+        },
+        request,
+      );
       const resolved = await service.resolvePublicShare({
         token: reissued.token,
         shareAccessCookieValue: newCookie.value,
@@ -830,7 +825,6 @@ describe("sharing service", () => {
       ).rejects.toMatchObject({ code: "SHARE_DOWNLOAD_DISABLED" });
       const shares = await service.listOwnedShares({
         actorUserId: "user-1",
-        actorRole: "member",
       });
       expect(shares.inactive).toHaveLength(0);
       expect(shares.active[0]).toMatchObject({
@@ -840,7 +834,6 @@ describe("sharing service", () => {
       });
       await service.revokeShare({
         actorUserId: "user-1",
-        actorRole: "member",
         shareId: reissued.share.id,
       });
       await expect(
@@ -858,7 +851,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       expiresAt: addDays(5),
@@ -899,7 +891,6 @@ describe("sharing service", () => {
     await expect(
       service.createOrReissueShare({
         actorUserId: "user-1",
-        actorRole: "member",
         targetType: "file",
         fileId: sharedFile.id,
         access: "upload",
@@ -907,7 +898,6 @@ describe("sharing service", () => {
     ).rejects.toMatchObject({ code: "SHARE_INVALID" });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       access: "upload",
@@ -946,7 +936,7 @@ describe("sharing service", () => {
       filesRepo: fakeFilesRepo,
       now: () => fixedNow,
     });
-    const owner = { actorUserId: "user-1", actorRole: "member" } as const;
+    const owner = { actorUserId: "user-1" } as const;
     const created = await service.createOrReissueShare({
       ...owner,
       targetType: "folder",
@@ -1002,7 +992,7 @@ describe("sharing service", () => {
       filesRepo: fakeFilesRepo,
       now: () => fixedNow,
     });
-    const owner = { actorUserId: "user-1", actorRole: "member" } as const;
+    const owner = { actorUserId: "user-1" } as const;
     const { share } = await service.createOrReissueShare({
       ...owner,
       targetType: "folder",
@@ -1041,7 +1031,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       expiresAt: addDays(5),
@@ -1099,7 +1088,6 @@ describe("sharing service", () => {
     });
     const passwordShare = await passwordService.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
       expiresAt: addDays(5),
@@ -1117,7 +1105,6 @@ describe("sharing service", () => {
     });
     const expiredShare = await expiredService.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
       expiresAt: addDays(1),
@@ -1135,14 +1122,12 @@ describe("sharing service", () => {
     });
     const revokedShare = await revokedService.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
       expiresAt: addDays(5),
     });
     await revokedService.revokeShare({
       actorUserId: "user-1",
-      actorRole: "member",
       shareId: revokedShare.share.id,
     });
     await expect(
@@ -1157,7 +1142,6 @@ describe("sharing service", () => {
     });
     const containmentShare = await containmentService.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       expiresAt: addDays(5),
@@ -1180,7 +1164,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       expiresAt: addDays(5),
@@ -1240,7 +1223,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       expiresAt: addDays(5),
@@ -1277,7 +1259,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
       expiresAt: addDays(5),
@@ -1296,7 +1277,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       expiresAt: addDays(5),
@@ -1344,7 +1324,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
       expiresAt: addDays(5),
@@ -1373,7 +1352,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       expiresAt: addDays(5),
@@ -1414,7 +1392,6 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
       expiresAt: addDays(5),
@@ -1435,12 +1412,11 @@ describe("sharing service", () => {
     });
     const created = await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: sharedFile.id,
       expiresAt: addDays(5),
     });
-    const stranger = { actorUserId: "user-2", actorRole: "member" } as const;
+    const stranger = { actorUserId: "user-2" } as const;
 
     await expect(
       service.createOrReissueShare({
@@ -1477,7 +1453,6 @@ describe("sharing service", () => {
 
     await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: smallVideoFile.id,
       expiresAt: addDays(7),
@@ -1521,7 +1496,6 @@ describe("sharing service", () => {
     });
     await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: smallVideoFile.id,
       expiresAt: addDays(7),
@@ -1600,7 +1574,6 @@ describe("sharing service", () => {
 
     await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "file",
       fileId: rawPhoto.id,
       expiresAt: addDays(7),
@@ -1638,7 +1611,6 @@ describe("sharing service", () => {
 
     await service.createOrReissueShare({
       actorUserId: "user-1",
-      actorRole: "member",
       targetType: "folder",
       folderId: sharedFolder.id,
       expiresAt: addDays(7),

@@ -106,7 +106,7 @@ const createPerson = async () => {
     .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   await mkdir(getStoragePath(`.trash/${id}`), { recursive: true });
-  const actor = { actorUserId: id, actorRole: "member" as const };
+  const actor = { actorUserId: id };
   const upload = (name: string, content: string) =>
     files.uploadFiles({
       ...actor,

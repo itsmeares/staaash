@@ -140,26 +140,26 @@ type EditorSitting = {
   keepOriginal: boolean;
 };
 
-type CreateFilesServiceOptions = {
-  now?: () => Date;
-  scheduleStagingCleanupJob?: (runAt: Date) => Promise<void>;
-};
-
 type DurableRequest = {
   idempotencyKey?: string | null;
   /** A background request is accepted only after its journal is prepared. */
   onStorageMutationPrepared?: (mutationId: string) => void;
   storageMutationParentId?: string | null;
-  storageMutationParentLeaseOwner?: string | null;
-  storageMutationParentLeaseToken?: bigint | null;
-  storageMutationOrderedItems?: Array<{
+};
+
+/** The journal entry an empty-trash runs under, and what it has to delete. */
+export type ClearTrashParent = {
+  id: string;
+  leaseOwner: string;
+  leaseToken: bigint;
+  orderedItems: Array<{
     kind: "file" | "folder";
     id: string;
     deletedAt: string;
     storageRevision: number;
     trashEntryId: string | null;
   }>;
-  storageMutationPriorChildren?: Array<{
+  priorChildren: Array<{
     ordinal: number;
     result: Record<string, unknown>;
   }>;
@@ -786,10 +786,7 @@ const storageKeyForAbsolutePath = (absolutePath: string) => {
 
 // Test-only dependency-injection seam.
 // fallow-ignore-next-line unused-export
-export const createFilesService = ({
-  now = () => new Date(),
-  scheduleStagingCleanupJob,
-}: CreateFilesServiceOptions = {}) => {
+export const createFilesService = () => {
   const resolveRepo = async (): Promise<FilesRepository> =>
     (await import("./repository")).filesRepository;
 
@@ -854,7 +851,6 @@ export const createFilesService = ({
   };
 
   const findDirectMutationReplay = async ({
-    actorRole,
     actorUserId,
     lockedOpen,
     idempotencyKey,
@@ -880,13 +876,12 @@ export const createFilesService = ({
       entityType,
       entityId,
       requestHashPayload,
-      actorRole,
       actorUserId,
       lockedOpen,
     });
     if (prior.status !== "preparing") onPrepared?.(prior.id);
     assertDirectMutationReplayComplete(prior);
-    return { ...prior, actor: { actorRole, actorUserId, lockedOpen } };
+    return { ...prior, actor: { actorUserId, lockedOpen } };
   };
 
   const serializeFolderMutationResult = (
@@ -949,44 +944,13 @@ export const createFilesService = ({
       ? ((resultJson.response as Record<string, unknown> | undefined) ?? null)
       : null;
 
-  const replayRestoreLocation = (
-    response: Record<string, unknown> | null,
-  ): FolderRestoreLocation | undefined =>
-    response?.restoredTo &&
-    typeof response.restoredTo === "object" &&
-    !Array.isArray(response.restoredTo)
-      ? (response.restoredTo as FolderRestoreLocation)
+  const replayRestoreLocation = (resultJson: JsonValue | null) => {
+    const restoredTo = mutationReplayResponse(resultJson)?.restoredTo;
+    return restoredTo &&
+      typeof restoredTo === "object" &&
+      !Array.isArray(restoredTo)
+      ? (restoredTo as FolderRestoreLocation)
       : undefined;
-
-  const replayFolderSummary = (value: unknown): FolderSummary | null => {
-    if (!value || typeof value !== "object" || Array.isArray(value))
-      return null;
-    const folder = value as Record<string, unknown>;
-    if (typeof folder.id !== "string") return null;
-    return {
-      ...(folder as unknown as FolderSummary),
-      deletedAt:
-        typeof folder.deletedAt === "string"
-          ? new Date(folder.deletedAt)
-          : null,
-      createdAt: new Date(String(folder.createdAt)),
-      updatedAt: new Date(String(folder.updatedAt)),
-      // A reply stored by an older version has no modifiedAt.
-      modifiedAt: new Date(String(folder.modifiedAt ?? folder.updatedAt)),
-      storageMutation: null,
-    };
-  };
-
-  const parseFolderMutationReplay = (
-    resultJson: JsonValue | null,
-  ): FolderMutationResult | null => {
-    const response = mutationReplayResponse(resultJson);
-    const folder = replayFolderSummary(response?.folder);
-    if (!folder) return null;
-    return {
-      folder,
-      restoredTo: replayRestoreLocation(response),
-    };
   };
 
   const replayFileSummary = (value: unknown): FileSummary | undefined => {
@@ -1004,23 +968,6 @@ export const createFilesService = ({
         String(file.modifiedAt ?? file.clientModifiedAt ?? file.updatedAt),
       ),
       storageMutation: null,
-    };
-  };
-
-  const parseFileMutationReplay = (
-    resultJson: JsonValue | null,
-  ): FileMutationResult | null => {
-    const response = mutationReplayResponse(resultJson);
-    const file = replayFileSummary(response?.file);
-    const deletedFileId =
-      typeof response?.deletedFileId === "string"
-        ? response.deletedFileId
-        : undefined;
-    if (!file && !deletedFileId) return null;
-    return {
-      file,
-      deletedFileId,
-      restoredTo: replayRestoreLocation(response),
     };
   };
 
@@ -1111,7 +1058,9 @@ export const createFilesService = ({
     (prior.idempotencyKey === idempotencyKey
       ? {
           requestHash: prior.requestHash,
-          file: parseFileMutationReplay(prior.resultJson)?.file,
+          file: replayFileSummary(
+            mutationReplayResponse(prior.resultJson)?.file,
+          ),
         }
       : null);
 
@@ -1184,7 +1133,7 @@ export const createFilesService = ({
     assertFileAccess(replay.actor, current);
     return {
       file: toFileSummary(current),
-      restoredTo: parseFileMutationReplay(replay.resultJson)?.restoredTo,
+      restoredTo: replayRestoreLocation(replay.resultJson),
     };
   };
 
@@ -1199,7 +1148,7 @@ export const createFilesService = ({
     assertFolderAccess(replay.actor, folder);
     return {
       folder,
-      restoredTo: parseFolderMutationReplay(replay.resultJson)?.restoredTo,
+      restoredTo: replayRestoreLocation(replay.resultJson),
     };
   };
 
@@ -1873,7 +1822,7 @@ export const createFilesService = ({
     return updated;
   };
 
-  const ensureFilesRoot = async (ownerUserId: string) => {
+  const requireFilesRoot = async (ownerUserId: string) => {
     const activeRepo = await resolveRepo();
 
     await assertStorageProtocolReady();
@@ -1885,13 +1834,12 @@ export const createFilesService = ({
   };
 
   const getOwnedFolder = async ({
-    actorRole,
     actorUserId,
     lockedOpen,
     folderId,
   }: FolderLookupInput) => {
     const folder = assertFolderAccess(
-      { actorRole, actorUserId, lockedOpen },
+      { actorUserId, lockedOpen },
       await (await resolveRepo()).findFolderById(folderId),
     );
     await assertStorageEntityReadable("folder", folder.id);
@@ -1899,14 +1847,13 @@ export const createFilesService = ({
   };
 
   const getOwnedFile = async ({
-    actorRole,
     actorUserId,
     lockedOpen,
     fileId,
     includeMissing,
   }: FileLookupInput & { includeMissing?: boolean }) => {
     const file = assertFileAccess(
-      { actorRole, actorUserId, lockedOpen },
+      { actorUserId, lockedOpen },
       await (
         await resolveRepo()
       ).findFileById(fileId, {
@@ -2009,7 +1956,7 @@ export const createFilesService = ({
     // One journal entry per folder costs a full prepare, commit and
     // finalize each. Missing folders are planned first, parents before
     // children, and created a group at a time.
-    const filesRoot = await ensureFilesRoot(targetFolder.ownerUserId);
+    const filesRoot = await requireFilesRoot(targetFolder.ownerUserId);
     const folderMap = await readFolderMap(targetFolder.ownerUserId, [
       targetFolder.id,
     ]);
@@ -2072,9 +2019,9 @@ export const createFilesService = ({
           isLockedRoot: false,
           locked: parentFolder.locked,
           deletedAt: null,
-          createdAt: now(),
-          updatedAt: now(),
-          modifiedAt: now(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          modifiedAt: new Date(),
         };
         missing.add(folder.id);
         folderMap.set(folder.id, folder);
@@ -2084,7 +2031,6 @@ export const createFilesService = ({
             folder,
             folderMap,
             filesRoot,
-            trashed: false,
           }),
         });
       } else {
@@ -2417,7 +2363,7 @@ export const createFilesService = ({
 
   // Best-effort: a queue failure must not fail an upload that is already saved.
   const scheduleUploadWork = (files: FileSummary[]) => {
-    void scheduleFileTextRead(now()).catch((error) => {
+    void scheduleFileTextRead(new Date()).catch((error) => {
       console.error("[files] Failed to schedule reading.", error);
     });
     void (async () => {
@@ -2436,7 +2382,7 @@ export const createFilesService = ({
                   kind: DERIVATIVE_KIND_THUMBNAIL,
                   profile: DERIVATIVE_PROFILE_THUMB,
                   reason: "upload",
-                  now: now(),
+                  now: new Date(),
                 }),
               ]
             : []),
@@ -2448,7 +2394,7 @@ export const createFilesService = ({
                   kind: DERIVATIVE_KIND_PHOTO,
                   profile: DERIVATIVE_PROFILE_PHOTO,
                   reason: "upload",
-                  now: now(),
+                  now: new Date(),
                 }),
               ]
             : []),
@@ -2459,7 +2405,7 @@ export const createFilesService = ({
                 scheduleDerivativeGenerate({
                   fileId: file.id,
                   reason: "upload",
-                  now: now(),
+                  now: new Date(),
                 }),
               ]
             : []),
@@ -2470,12 +2416,8 @@ export const createFilesService = ({
     });
   };
 
-  const scheduleStagingCleanup = async (runAt = now()) => {
-    if (scheduleStagingCleanupJob) {
-      await scheduleStagingCleanupJob(runAt);
-      return;
-    }
-
+  const scheduleStagingCleanup = async () => {
+    const runAt = new Date();
     const {
       ensureBackgroundJobScheduled,
       STAGING_CLEANUP_JOB_KIND,
@@ -2739,42 +2681,11 @@ export const createFilesService = ({
     return counts;
   };
 
-  type ClearTrashPlannedItem = {
-    kind: "file" | "folder";
-    id: string;
-    deletedAt: string;
-    storageRevision: number;
-    trashEntryId: string | null;
-  };
+  type ClearTrashPlannedItem = ClearTrashParent["orderedItems"][number];
   type ClearTrashChildResult = Record<string, unknown> & {
     deletedFolderCount?: number;
     deletedFileCount?: number;
   };
-  type ClearTrashLease = {
-    parentId?: string | null;
-    leaseOwner?: string | null;
-    leaseToken?: bigint | null;
-  };
-
-  const completeClearTrashLease = ({
-    parentId,
-    leaseOwner,
-    leaseToken,
-  }: ClearTrashLease) =>
-    parentId && leaseOwner && leaseToken !== null && leaseToken !== undefined
-      ? { parentId, leaseOwner, leaseToken }
-      : null;
-
-  const renewClearTrashLease = async (lease: ClearTrashLease) => {
-    const complete = completeClearTrashLease(lease);
-    if (!complete) return;
-    await renewStorageMutationLease({
-      id: complete.parentId,
-      leaseOwner: complete.leaseOwner,
-      leaseToken: complete.leaseToken,
-    });
-  };
-
   const clearTrashCounts = (
     result: ClearTrashChildResult,
     planned: ClearTrashPlannedItem,
@@ -2837,27 +2748,24 @@ export const createFilesService = ({
   };
 
   const recordClearTrashChild = async ({
-    lease,
+    parent,
     childId,
     ordinal,
     result,
   }: {
-    lease: ClearTrashLease;
+    parent: ClearTrashParent;
     childId: string | null;
     ordinal: number;
     result: Record<string, unknown>;
-  }) => {
-    const complete = completeClearTrashLease(lease);
-    if (!complete) return;
-    await recordStorageMutationParentChild({
-      parentId: complete.parentId,
+  }) =>
+    recordStorageMutationParentChild({
+      parentId: parent.id,
       childId,
       ordinal,
       result: toMetadataJson(result),
-      leaseOwner: complete.leaseOwner,
-      leaseToken: complete.leaseToken,
+      leaseOwner: parent.leaseOwner,
+      leaseToken: parent.leaseToken,
     });
-  };
 
   // Replay checks for one clear-trash child, one per stored outcome.
   // fallow-ignore-next-line complexity
@@ -2865,16 +2773,15 @@ export const createFilesService = ({
     childKey,
     planned,
     ordinal,
-    lease,
+    parent,
     actorUserId,
   }: {
-    childKey?: string;
+    childKey: string;
     planned: ClearTrashPlannedItem;
     ordinal: number;
-    lease: ClearTrashLease;
+    parent: ClearTrashParent;
     actorUserId: string;
   }): Promise<ClearTrashChildResult | null> => {
-    if (!childKey || !lease.parentId) return null;
     const child = await getDb()
       .selectFrom("StorageMutation")
       .select([
@@ -2899,7 +2806,7 @@ export const createFilesService = ({
     );
     assertClearTrashChildReplayIdentity({
       child,
-      parentId: lease.parentId,
+      parentId: parent.id,
       ownerUserId: actorUserId,
       expectedKind,
       requestHash,
@@ -2919,7 +2826,7 @@ export const createFilesService = ({
       ...counts,
     };
     await recordClearTrashChild({
-      lease,
+      parent,
       childId: child.id,
       ordinal,
       result,
@@ -2940,8 +2847,8 @@ export const createFilesService = ({
     currentFiles: Map<string, TrashListing["files"][number]>;
     currentFolders: Map<string, TrashListing["items"][number]>;
     actor: FilesActor;
-    childKey?: string;
-    parentId?: string | null;
+    childKey: string;
+    parentId: string;
     deleteFile(input: FileLookupInput): Promise<FileMutationResult>;
   }): Promise<ClearTrashChildResult> => {
     if (planned.kind === "file") {
@@ -2984,25 +2891,24 @@ export const createFilesService = ({
   // Walks the children in order and records each outcome durably.
   // fallow-ignore-next-line complexity
   const runClearTrashChildren = async ({
-    orderedItems,
-    priorChildren,
+    parent,
     idempotencyKey,
     currentFiles,
     currentFolders,
     actor,
-    lease,
     deleteFile,
   }: {
-    orderedItems: ClearTrashPlannedItem[];
-    priorChildren: Map<number, Record<string, unknown>>;
-    idempotencyKey?: string | null;
+    parent: ClearTrashParent;
+    idempotencyKey: string;
     currentFiles: Map<string, TrashListing["files"][number]>;
     currentFolders: Map<string, TrashListing["items"][number]>;
     actor: FilesActor;
-    lease: ClearTrashLease;
     deleteFile(input: FileLookupInput): Promise<FileMutationResult>;
   }): Promise<TrashClearResult> => {
-    assertClearTrashPlan(orderedItems);
+    assertClearTrashPlan(parent.orderedItems);
+    const priorChildren = new Map(
+      parent.priorChildren.map((child) => [child.ordinal, child.result]),
+    );
     let deletedFolderCount = 0;
     let deletedFileCount = 0;
     const addResult = (
@@ -3013,21 +2919,23 @@ export const createFilesService = ({
       deletedFolderCount += counts.deletedFolderCount;
       deletedFileCount += counts.deletedFileCount;
     };
-    for (const [ordinal, planned] of orderedItems.entries()) {
-      await renewClearTrashLease(lease);
+    for (const [ordinal, planned] of parent.orderedItems.entries()) {
+      await renewStorageMutationLease({
+        id: parent.id,
+        leaseOwner: parent.leaseOwner,
+        leaseToken: parent.leaseToken,
+      });
       const prior = priorChildren.get(ordinal);
       if (prior) {
         addResult(prior, planned);
         continue;
       }
-      const childKey = idempotencyKey
-        ? `${idempotencyKey}:${ordinal}`
-        : undefined;
+      const childKey = `${idempotencyKey}:${ordinal}`;
       const completed = await completedClearTrashChild({
         childKey,
         planned,
         ordinal,
-        lease,
+        parent,
         actorUserId: actor.actorUserId,
       });
       if (completed) {
@@ -3040,19 +2948,17 @@ export const createFilesService = ({
         currentFolders,
         actor,
         childKey,
-        parentId: lease.parentId,
+        parentId: parent.id,
         deleteFile,
       });
       addResult(result, planned);
-      const child = childKey
-        ? await getDb()
-            .selectFrom("StorageMutation")
-            .select("id")
-            .where("idempotencyKey", "=", childKey)
-            .executeTakeFirst()
-        : null;
+      const child = await getDb()
+        .selectFrom("StorageMutation")
+        .select("id")
+        .where("idempotencyKey", "=", childKey)
+        .executeTakeFirst();
       await recordClearTrashChild({
-        lease,
+        parent,
         childId: child?.id ?? null,
         ordinal,
         result,
@@ -3067,7 +2973,6 @@ export const createFilesService = ({
      * written directly rather than through the storage journal.
      */
     async setFolderAppearance({
-      actorRole,
       actorUserId,
       lockedOpen,
       folderId,
@@ -3075,17 +2980,13 @@ export const createFilesService = ({
       icon,
     }: FolderLookupInput & { color?: string | null; icon?: string | null }) {
       const folder = assertActiveFolder(
-        await getOwnedFolder({ actorRole, actorUserId, lockedOpen, folderId }),
+        await getOwnedFolder({ actorUserId, lockedOpen, folderId }),
       );
       return (await resolveRepo()).updateFolder({
         id: folder.id,
         ...(color === undefined ? {} : { color }),
         ...(icon === undefined ? {} : { icon }),
       });
-    },
-
-    async ensureFilesRoot(ownerUserId: string) {
-      return ensureFilesRoot(ownerUserId);
     },
 
     /**
@@ -3096,7 +2997,7 @@ export const createFilesService = ({
       const activeRepo = await resolveRepo();
       const existing = await activeRepo.findLockedRoot(ownerUserId);
       if (existing) return existing;
-      const filesRoot = await ensureFilesRoot(ownerUserId);
+      const filesRoot = await requireFilesRoot(ownerUserId);
       if (
         await activeRepo.findActiveNameConflict({
           ownerUserId,
@@ -3117,18 +3018,15 @@ export const createFilesService = ({
         isLockedRoot: true,
         locked: true,
         deletedAt: null,
-        createdAt: now(),
-        updatedAt: now(),
-        modifiedAt: now(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        modifiedAt: new Date(),
       };
       await runDurableStorageMutation({
         kind: "folder_create",
         ownerUserId,
         idempotencyKey,
         requestHashPayload: { kind: "locked_root", ownerUserId },
-        resultJson: serializeFolderMutationResult({
-          folder: { ...lockedRoot, storageRevision: 0 },
-        }),
         metadataOperations: [
           {
             action: "create_folder",
@@ -3151,7 +3049,6 @@ export const createFilesService = ({
                 [lockedRoot.id, lockedRoot],
               ]),
               filesRoot,
-              trashed: false,
             }),
             expectedNodeType: "directory",
             treeManifestDigest: EMPTY_TREE_MANIFEST_DIGEST,
@@ -3178,7 +3075,6 @@ export const createFilesService = ({
     },
 
     async getFilesListing({
-      actorRole,
       actorUserId,
       lockedOpen,
       folderId,
@@ -3189,10 +3085,9 @@ export const createFilesService = ({
       query?: ListQuery;
       selected?: Awaited<ReturnType<typeof getListWindow>>;
     }): Promise<FilesListing> {
-      const filesRoot = await ensureFilesRoot(actorUserId);
+      const filesRoot = await requireFilesRoot(actorUserId);
       const currentFolder = folderId
         ? await getActiveOwnedFolder({
-            actorRole,
             actorUserId,
             lockedOpen,
             folderId,
@@ -3270,11 +3165,10 @@ export const createFilesService = ({
       { locked = false }: { locked?: boolean } = {},
     ): Promise<MoveTarget[]> {
       if (locked && !lockedOpen) throw new FilesError("LOCKED");
-      return buildMoveTargets(await ensureFilesRoot(actorUserId), locked);
+      return buildMoveTargets(await requireFilesRoot(actorUserId), locked);
     },
 
     async listTrashFolders({
-      actorRole,
       actorUserId,
       lockedOpen,
       query,
@@ -3287,7 +3181,7 @@ export const createFilesService = ({
       locked?: boolean;
     }): Promise<TrashListing> {
       if (locked && !lockedOpen) throw new FilesError("LOCKED");
-      const filesRoot = await ensureFilesRoot(actorUserId);
+      const filesRoot = await requireFilesRoot(actorUserId);
       const {
         window,
         folders: allFolders,
@@ -3311,7 +3205,7 @@ export const createFilesService = ({
       );
       const items: TrashFolderSummary[] = await Promise.all(
         folders.map(async (folder) => {
-          assertFolderAccess({ actorRole, actorUserId, lockedOpen }, folder);
+          assertFolderAccess({ actorUserId, lockedOpen }, folder);
           return {
             folder,
             originalPathLabel: buildFolderPathLabel({
@@ -3329,7 +3223,7 @@ export const createFilesService = ({
       );
       const files: TrashFileSummary[] = await Promise.all(
         retainedFiles.map(async (file) => {
-          assertFileAccess({ actorRole, actorUserId, lockedOpen }, file);
+          assertFileAccess({ actorUserId, lockedOpen }, file);
           return {
             file: toFileSummary(file),
             originalPathLabel: buildFilePathLabel({
@@ -3348,16 +3242,6 @@ export const createFilesService = ({
             ),
           };
         }),
-      );
-      items.sort(
-        (a, b) =>
-          (b.folder.deletedAt?.getTime() ?? 0) -
-          (a.folder.deletedAt?.getTime() ?? 0),
-      );
-      files.sort(
-        (a, b) =>
-          (b.file.deletedAt?.getTime() ?? 0) -
-          (a.file.deletedAt?.getTime() ?? 0),
       );
       const [folderStates, fileStates] = await Promise.all([
         getStorageMutationStateMap(
@@ -3391,21 +3275,18 @@ export const createFilesService = ({
     },
 
     async clearTrash({
-      actorRole,
       actorUserId,
       lockedOpen,
       idempotencyKey,
-      storageMutationParentId,
-      storageMutationParentLeaseOwner,
-      storageMutationParentLeaseToken,
-      storageMutationOrderedItems,
-      storageMutationPriorChildren,
-      locked = false,
-    }: FilesActor &
-      DurableRequest & { locked?: boolean }): Promise<TrashClearResult> {
+      parent,
+      locked,
+    }: FilesActor & {
+      idempotencyKey: string;
+      parent: ClearTrashParent;
+      locked: boolean;
+    }): Promise<TrashClearResult> {
       await assertStorageProtocolReady();
       const listing = await this.listTrashFolders({
-        actorRole,
         actorUserId,
         lockedOpen,
         locked,
@@ -3417,41 +3298,13 @@ export const createFilesService = ({
       const currentFolders = new Map(
         listing.items.map((item) => [item.folder.id, item]),
       );
-      const orderedItems = storageMutationOrderedItems ?? [
-        ...listing.files.map((item) => ({
-          kind: "file" as const,
-          id: item.file.id,
-          deletedAt: item.file.deletedAt!.toISOString(),
-          storageRevision: item.file.storageRevision ?? 0,
-          trashEntryId: item.file.trashEntryId ?? null,
-        })),
-        ...listing.items.map((item) => ({
-          kind: "folder" as const,
-          id: item.folder.id,
-          deletedAt: item.folder.deletedAt!.toISOString(),
-          storageRevision: item.folder.storageRevision ?? 0,
-          trashEntryId: item.folder.trashEntryId ?? null,
-        })),
-      ];
-      const priorChildren = new Map(
-        (storageMutationPriorChildren ?? []).map((child) => [
-          child.ordinal,
-          child.result,
-        ]),
-      );
 
       return runClearTrashChildren({
-        orderedItems,
-        priorChildren,
+        parent,
         idempotencyKey,
         currentFiles,
         currentFolders,
-        actor: { actorRole, actorUserId, lockedOpen },
-        lease: {
-          parentId: storageMutationParentId,
-          leaseOwner: storageMutationParentLeaseOwner,
-          leaseToken: storageMutationParentLeaseToken,
-        },
+        actor: { actorUserId, lockedOpen },
         deleteFile: (input) => this.deleteFile(input),
       });
     },
@@ -3459,7 +3312,6 @@ export const createFilesService = ({
     // Durable create keeps validation, intent, and replay ordering explicit.
     // fallow-ignore-next-line complexity
     async createFolder({
-      actorRole,
       actorUserId,
       lockedOpen,
       parentId,
@@ -3473,49 +3325,26 @@ export const createFilesService = ({
         parentId: parentId ?? null,
         name: normalizedName,
       };
-      if (idempotencyKey) {
-        const prior = await getDb()
-          .selectFrom("StorageMutation")
-          .selectAll()
-          .where("idempotencyKey", "=", idempotencyKey)
-          .executeTakeFirst();
-        if (prior) {
-          if (
-            prior.kind !== "folder_create" ||
-            prior.requestHash !==
-              hashDurableStorageRequest(requestHashPayload) ||
-            !canAccessPrivateNamespace({
-              actorUserId,
-              namespaceOwnerUserId: prior.ownerUserId,
-            })
-          ) {
-            throw new StorageMutationConflictError(
-              "STORAGE_IDEMPOTENCY_KEY_REUSED",
-            );
-          }
-          if (prior.status === "recovery_required") {
-            throw new StorageMutationConflictError("STORAGE_RECOVERY_REQUIRED");
-          }
-          if (prior.status !== "succeeded") {
-            throw new StorageMutationConflictError(
-              "STORAGE_MUTATION_RECOVERING",
-            );
-          }
-          const response = parseFolderMutationReplay(prior.resultJson);
-          if (!response) {
-            throw new StorageMutationConflictError("STORAGE_RECOVERY_REQUIRED");
-          }
-          return response;
-        }
-      }
+      const folderId = idempotencyKey
+        ? deterministicUuid(`folder-create:${actorUserId}:${idempotencyKey}`)
+        : randomUUID();
+      const replay = await findDirectMutationReplay({
+        actorUserId,
+        lockedOpen,
+        idempotencyKey,
+        kind: "folder_create",
+        entityType: "folder",
+        entityId: folderId,
+        requestHashPayload,
+      });
+      if (replay) return replayFolderMutation(replay, folderId);
       const parentFolder = parentId
         ? await getActiveOwnedFolder({
-            actorRole,
             actorUserId,
             lockedOpen,
             folderId: parentId,
           })
-        : await ensureFilesRoot(actorUserId);
+        : await requireFilesRoot(actorUserId);
 
       await assertNoFolderNameConflict({
         ownerUserId: parentFolder.ownerUserId,
@@ -3527,11 +3356,7 @@ export const createFilesService = ({
         parentFolder.id,
       ]);
       const virtualFolder: FolderSummary = {
-        id: idempotencyKey
-          ? deterministicUuid(
-              `folder-create:${parentFolder.ownerUserId}:${idempotencyKey}`,
-            )
-          : randomUUID(),
+        id: folderId,
         ownerUserId: parentFolder.ownerUserId,
         ownerStorageId: parentFolder.ownerStorageId,
         parentId: parentFolder.id,
@@ -3540,15 +3365,14 @@ export const createFilesService = ({
         isLockedRoot: false,
         locked: parentFolder.locked,
         deletedAt: null,
-        createdAt: now(),
-        updatedAt: now(),
-        modifiedAt: now(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        modifiedAt: new Date(),
       };
       const folderStorageKey = buildFolderStorageKey({
         folder: virtualFolder,
         folderMap: new Map(folderMap).set(virtualFolder.id, virtualFolder),
-        filesRoot: await ensureFilesRoot(parentFolder.ownerUserId),
-        trashed: false,
+        filesRoot: await requireFilesRoot(parentFolder.ownerUserId),
       });
 
       await runDurableStorageMutation({
@@ -3600,16 +3424,10 @@ export const createFilesService = ({
       if (!folder) {
         throw new Error("Durable folder create committed without metadata.");
       }
-      const result = { folder };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFolderMutationResult(result),
-      );
-      return result;
+      return { folder };
     },
 
     async ensureFolderPaths({
-      actorRole,
       actorUserId,
       lockedOpen,
       parentId,
@@ -3622,7 +3440,6 @@ export const createFilesService = ({
       const requestedPaths = paths.map(parseFolderUploadPath);
 
       const targetFolder = await getActiveOwnedFolder({
-        actorRole,
         actorUserId,
         lockedOpen,
         folderId: parentId,
@@ -3676,7 +3493,6 @@ export const createFilesService = ({
     // Durable rename keeps validation, intent, and replay ordering explicit.
     // fallow-ignore-next-line complexity
     async renameFolder({
-      actorRole,
       actorUserId,
       lockedOpen,
       ifRevision,
@@ -3693,7 +3509,6 @@ export const createFilesService = ({
         name: normalizedName,
       };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -3705,14 +3520,13 @@ export const createFilesService = ({
       });
       if (replay) return replayFolderMutation(replay, folderId);
       const folder = await getActiveOwnedFolder({
-        actorRole,
         actorUserId,
         lockedOpen,
         folderId,
       });
       assertRevision(folder, ifRevision);
       assertMutableFolder(folder);
-      const filesRoot = await ensureFilesRoot(folder.ownerUserId);
+      const filesRoot = await requireFilesRoot(folder.ownerUserId);
 
       await assertNoFolderNameConflict({
         ownerUserId: folder.ownerUserId,
@@ -3751,13 +3565,11 @@ export const createFilesService = ({
         folder,
         folderMap: currentFolderMap,
         filesRoot,
-        trashed: false,
       });
       const activeToStorageKey = buildFolderStorageKey({
         folder: nextFolder,
         folderMap: nextFolderMap,
         filesRoot,
-        trashed: false,
       });
 
       const activeFiles = descendantFiles.filter(
@@ -3776,7 +3588,6 @@ export const createFilesService = ({
             folder: descendant,
             folderMap: currentFolderMap,
             filesRoot,
-            trashed: false,
           }),
         ),
         files: activeFiles,
@@ -3787,7 +3598,6 @@ export const createFilesService = ({
             folder: descendant,
             folderMap: nextFolderMap,
             filesRoot,
-            trashed: false,
           }),
         ),
       );
@@ -3801,8 +3611,8 @@ export const createFilesService = ({
             ...folder,
             name: normalizedName,
             storageRevision: (folder.storageRevision ?? 0) + 1,
-            updatedAt: now(),
-            modifiedAt: now(),
+            updatedAt: new Date(),
+            modifiedAt: new Date(),
           },
         }),
         rootFolder: folder,
@@ -3831,23 +3641,16 @@ export const createFilesService = ({
               file: descendantFile,
               folderMap: nextFolderMap,
               filesRoot,
-              trashed: false,
             }),
           },
         })),
       });
-      const result = { folder: durableFolder };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFolderMutationResult(result),
-      );
-      return result;
+      return { folder: durableFolder };
     },
 
     // Tree CAS and path movement are one ordered recovery protocol.
     // fallow-ignore-next-line complexity
     async moveFolder({
-      actorRole,
       actorUserId,
       lockedOpen,
       ifRevision,
@@ -3870,7 +3673,6 @@ export const createFilesService = ({
             destinationFolderId: destinationFolderId ?? null,
           };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -3882,7 +3684,6 @@ export const createFilesService = ({
       });
       if (replay) return replayFolderMutation(replay, folderId);
       const folder = await getActiveOwnedFolder({
-        actorRole,
         actorUserId,
         lockedOpen,
         folderId,
@@ -3892,12 +3693,11 @@ export const createFilesService = ({
 
       const destinationFolder = destinationFolderId
         ? await getActiveOwnedFolder({
-            actorRole,
             actorUserId,
             lockedOpen,
             folderId: destinationFolderId,
           })
-        : await ensureFilesRoot(actorUserId);
+        : await requireFilesRoot(actorUserId);
 
       if (destinationFolder.id === folder.id) {
         throw new FilesError("FOLDER_MOVE_CYCLE");
@@ -3925,7 +3725,7 @@ export const createFilesService = ({
         name: folder.name,
         excludeFolderId: folder.id,
       });
-      const filesRoot = await ensureFilesRoot(folder.ownerUserId);
+      const filesRoot = await requireFilesRoot(folder.ownerUserId);
       const folderIds = new Set([
         folder.id,
         ...descendants.map((item) => item.id),
@@ -3952,13 +3752,11 @@ export const createFilesService = ({
         folder,
         folderMap: currentFolderMap,
         filesRoot,
-        trashed: false,
       });
       const toStorageKey = buildFolderStorageKey({
         folder: nextFolder,
         folderMap: nextFolderMap,
         filesRoot,
-        trashed: false,
       });
 
       const activeFiles = descendantFiles.filter(
@@ -3974,7 +3772,6 @@ export const createFilesService = ({
             folder: descendant,
             folderMap: currentFolderMap,
             filesRoot,
-            trashed: false,
           }),
         ),
         files: activeFiles,
@@ -3987,7 +3784,6 @@ export const createFilesService = ({
               folder: descendant,
               folderMap: nextFolderMap,
               filesRoot,
-              trashed: false,
             }),
           ),
       );
@@ -4002,8 +3798,8 @@ export const createFilesService = ({
             ...folder,
             parentId: destinationFolder.id,
             storageRevision: (folder.storageRevision ?? 0) + 1,
-            updatedAt: now(),
-            modifiedAt: now(),
+            updatedAt: new Date(),
+            modifiedAt: new Date(),
           },
         }),
         rootFolder: folder,
@@ -4033,23 +3829,16 @@ export const createFilesService = ({
               file: descendantFile,
               folderMap: nextFolderMap,
               filesRoot,
-              trashed: false,
             }),
           },
         })),
       });
-      const result = { folder: durableFolder };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFolderMutationResult(result),
-      );
-      return result;
+      return { folder: durableFolder };
     },
 
     // Trash membership capture and tree movement are one recovery protocol.
     // fallow-ignore-next-line complexity
     async trashFolder({
-      actorRole,
       actorUserId,
       lockedOpen,
       ifRevision,
@@ -4060,7 +3849,6 @@ export const createFilesService = ({
       await assertStorageProtocolReady();
       const requestHashPayload = { kind: "folder_trash", folderId };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -4072,7 +3860,6 @@ export const createFilesService = ({
       });
       if (replay) return replayFolderMutation(replay, folderId);
       const folder = await getActiveOwnedFolder({
-        actorRole,
         actorUserId,
         lockedOpen,
         folderId,
@@ -4080,7 +3867,7 @@ export const createFilesService = ({
       assertRevision(folder, ifRevision);
       assertMutableFolder(folder);
 
-      const deletedAt = now();
+      const deletedAt = new Date();
       const descendants = await collectDescendants({
         ownerUserId: folder.ownerUserId,
         folderId: folder.id,
@@ -4095,7 +3882,7 @@ export const createFilesService = ({
         folderIds,
         includeDeleted: false,
       });
-      const filesRoot = await ensureFilesRoot(folder.ownerUserId);
+      const filesRoot = await requireFilesRoot(folder.ownerUserId);
       const folderMap = await readFolderMap(
         folder.ownerUserId,
         [folder.id],
@@ -4105,7 +3892,6 @@ export const createFilesService = ({
         folder,
         folderMap,
         filesRoot,
-        trashed: false,
       });
       const trashEntryId = idempotencyKey
         ? deterministicUuid(`folder-trash:${folder.id}:${idempotencyKey}`)
@@ -4127,7 +3913,6 @@ export const createFilesService = ({
               folder: member,
               folderMap,
               filesRoot,
-              trashed: false,
             }),
           ),
           files: descendantFiles,
@@ -4181,18 +3966,12 @@ export const createFilesService = ({
           treeManifestDigest,
         },
       });
-      const result = { folder: durableFolder };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFolderMutationResult(result),
-      );
-      return result;
+      return { folder: durableFolder };
     },
 
     // Restore membership validation and tree movement are one recovery protocol.
     // fallow-ignore-next-line complexity
     async restoreFolder({
-      actorRole,
       actorUserId,
       lockedOpen,
       folderId,
@@ -4202,7 +3981,6 @@ export const createFilesService = ({
       await assertStorageProtocolReady();
       const requestHashPayload = { kind: "folder_restore", folderId };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -4214,7 +3992,6 @@ export const createFilesService = ({
       });
       if (replay) return replayFolderMutation(replay, folderId);
       const folder = await getOwnedFolder({
-        actorRole,
         actorUserId,
         lockedOpen,
         folderId,
@@ -4225,7 +4002,7 @@ export const createFilesService = ({
         throw new FilesError("FOLDER_ALREADY_ACTIVE");
       }
 
-      const filesRoot = await ensureFilesRoot(folder.ownerUserId);
+      const filesRoot = await requireFilesRoot(folder.ownerUserId);
       const restoreLocation = await getRestoreLocation(folder, filesRoot);
       const descendants = await collectDescendants({
         ownerUserId: folder.ownerUserId,
@@ -4278,7 +4055,6 @@ export const createFilesService = ({
         folder: nextFolder,
         folderMap: nextFolderMap,
         filesRoot,
-        trashed: false,
       });
 
       const memberFolders = [folder, ...memberDescendants];
@@ -4288,7 +4064,6 @@ export const createFilesService = ({
             folder: member,
             folderMap: nextFolderMap,
             filesRoot,
-            trashed: false,
           }),
         ),
       );
@@ -4314,7 +4089,6 @@ export const createFilesService = ({
             file: descendantFile,
             folderMap: nextFolderMap,
             filesRoot,
-            trashed: false,
           }),
         },
       }));
@@ -4343,19 +4117,13 @@ export const createFilesService = ({
         expectedTreeManifestDigest:
           trashEntry.treeManifestDigest ?? "missing-captured-tree-manifest",
       });
-      const result = {
+      return {
         folder: durableFolder,
         restoredTo: restoreLocation,
       };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFolderMutationResult(result),
-      );
-      return result;
     },
 
     async renameFile({
-      actorRole,
       actorUserId,
       lockedOpen,
       ifRevision,
@@ -4372,7 +4140,6 @@ export const createFilesService = ({
         name: normalizedName,
       };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -4383,13 +4150,12 @@ export const createFilesService = ({
       });
       if (replay) return replayFileMutation(replay, fileId);
       const file = await getActiveOwnedFile({
-        actorRole,
         actorUserId,
         lockedOpen,
         fileId,
       });
       assertRevision(file, ifRevision);
-      const filesRoot = await ensureFilesRoot(file.ownerUserId);
+      const filesRoot = await requireFilesRoot(file.ownerUserId);
       const parentId = file.folderId ?? filesRoot.id;
 
       await assertNoFileNameConflict({
@@ -4407,7 +4173,6 @@ export const createFilesService = ({
         file: nextFile,
         folderMap,
         filesRoot,
-        trashed: false,
       });
 
       const durableRename = await durablyUpdateFile({
@@ -4415,12 +4180,6 @@ export const createFilesService = ({
         idempotencyKey,
         parentId: storageMutationParentId,
         requestHashPayload,
-        resultJson: serializeFileMutationResult({
-          file: toFileSummary({
-            ...file,
-            name: normalizedName,
-          }),
-        }),
         file,
         toStorageKey: nextStorageKey,
         data: {
@@ -4428,16 +4187,10 @@ export const createFilesService = ({
           storageKey: nextStorageKey,
         },
       });
-      const result = { file: toFileSummary(durableRename) };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFileMutationResult(result),
-      );
-      return result;
+      return { file: toFileSummary(durableRename) };
     },
 
     async moveFile({
-      actorRole,
       actorUserId,
       lockedOpen,
       ifRevision,
@@ -4459,7 +4212,6 @@ export const createFilesService = ({
             destinationFolderId: destinationFolderId ?? null,
           };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -4470,7 +4222,6 @@ export const createFilesService = ({
       });
       if (replay) return replayFileMutation(replay, fileId);
       const file = await getActiveOwnedFile({
-        actorRole,
         actorUserId,
         lockedOpen,
         fileId,
@@ -4479,12 +4230,11 @@ export const createFilesService = ({
 
       const destinationFolder = destinationFolderId
         ? await getActiveOwnedFolder({
-            actorRole,
             actorUserId,
             lockedOpen,
             folderId: destinationFolderId,
           })
-        : await ensureFilesRoot(actorUserId);
+        : await requireFilesRoot(actorUserId);
 
       if (destinationFolder.id === file.folderId) {
         throw new FilesError("FILE_MOVE_NOOP");
@@ -4496,7 +4246,7 @@ export const createFilesService = ({
         name: file.name,
         excludeFileId: file.id,
       });
-      const filesRoot = await ensureFilesRoot(file.ownerUserId);
+      const filesRoot = await requireFilesRoot(file.ownerUserId);
       const folderMap = await readFolderMap(file.ownerUserId, [
         destinationFolder.id,
       ]);
@@ -4507,7 +4257,6 @@ export const createFilesService = ({
         },
         folderMap,
         filesRoot,
-        trashed: false,
       });
 
       const durableMove = await durablyUpdateFile({
@@ -4515,12 +4264,6 @@ export const createFilesService = ({
         idempotencyKey,
         parentId: storageMutationParentId,
         requestHashPayload,
-        resultJson: serializeFileMutationResult({
-          file: toFileSummary({
-            ...file,
-            folderId: destinationFolder.id,
-          }),
-        }),
         file,
         guardEntities: [folderGuardEntity(destinationFolder)],
         toStorageKey: nextStorageKey,
@@ -4529,16 +4272,10 @@ export const createFilesService = ({
           storageKey: nextStorageKey,
         },
       });
-      const result = { file: toFileSummary(durableMove) };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFileMutationResult(result),
-      );
-      return result;
+      return { file: toFileSummary(durableMove) };
     },
 
     async trashFile({
-      actorRole,
       actorUserId,
       lockedOpen,
       ifRevision,
@@ -4548,7 +4285,6 @@ export const createFilesService = ({
       await assertStorageProtocolReady();
       const requestHashPayload = { kind: "file_trash", fileId };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -4559,14 +4295,13 @@ export const createFilesService = ({
       });
       if (replay) return replayFileMutation(replay, fileId);
       const file = await getActiveOwnedFile({
-        actorRole,
         actorUserId,
         lockedOpen,
         fileId,
         includeMissing: true,
       });
       assertRevision(file, ifRevision);
-      const deletedAt = now();
+      const deletedAt = new Date();
       const trashEntryId = idempotencyKey
         ? deterministicUuid(`file-trash:${file.id}:${idempotencyKey}`)
         : randomUUID();
@@ -4582,12 +4317,6 @@ export const createFilesService = ({
         kind: "file_trash",
         idempotencyKey,
         requestHashPayload,
-        resultJson: serializeFileMutationResult({
-          file: toFileSummary({
-            ...file,
-            deletedAt,
-          }),
-        }),
         file,
         toStorageKey: trashedStorageKey,
         data: {
@@ -4601,12 +4330,7 @@ export const createFilesService = ({
           storageRootKey: trashedStorageKey,
         },
       });
-      const result = { file: toFileSummary(durableTrash) };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFileMutationResult(result),
-      );
-      return result;
+      return { file: toFileSummary(durableTrash) };
     },
 
     /**
@@ -4617,7 +4341,6 @@ export const createFilesService = ({
     // Builds one journal entry for both files; each branch is a guard.
     // fallow-ignore-next-line complexity
     async keepMine({
-      actorRole,
       actorUserId,
       lockedOpen,
       fileId,
@@ -4636,7 +4359,6 @@ export const createFilesService = ({
         ifRevision,
       };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -4648,14 +4370,12 @@ export const createFilesService = ({
       if (replay) return replayFileMutation(replay, fileId);
       const [original, copy] = await Promise.all([
         getActiveOwnedFile({
-          actorRole,
           actorUserId,
           lockedOpen,
           fileId,
           includeMissing: true,
         }),
         getActiveOwnedFile({
-          actorRole,
           actorUserId,
           lockedOpen,
           fileId: conflictCopyId,
@@ -4699,8 +4419,8 @@ export const createFilesService = ({
         sizeBytes: String(copy.sizeBytes),
         contentChecksum: copyChecksum,
         clientModifiedAt: copy.clientModifiedAt?.toISOString() ?? null,
-        updatedAt: now().toISOString(),
-        ...contentStoredAt(now()),
+        updatedAt: new Date().toISOString(),
+        ...contentStoredAt(new Date()),
       };
       const entity = (
         file: StoredFile,
@@ -4785,16 +4505,10 @@ export const createFilesService = ({
       });
       const updated = await (await resolveRepo()).findFileById(original.id);
       if (!updated) throw new Error("Keep mine lost the original file.");
-      const result = { file: toFileSummary(updated) };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFileMutationResult(result),
-      );
-      return result;
+      return { file: toFileSummary(updated) };
     },
 
     async listFileVersions({
-      actorRole,
       actorUserId,
       lockedOpen,
       fileId,
@@ -4805,7 +4519,6 @@ export const createFilesService = ({
       // Versions keep their own bytes, so they stay reachable when the
       // current content is missing.
       const file = await getOwnedFile({
-        actorRole,
         actorUserId,
         lockedOpen,
         fileId,
@@ -4850,14 +4563,12 @@ export const createFilesService = ({
 
     /** The version's bytes, for a download route that checked nothing else. */
     async getFileVersionContent({
-      actorRole,
       actorUserId,
       lockedOpen,
       fileId,
       versionId,
     }: FileLookupInput & { versionId: string }) {
       const file = await getOwnedFile({
-        actorRole,
         actorUserId,
         lockedOpen,
         fileId,
@@ -4890,7 +4601,6 @@ export const createFilesService = ({
      * file keeps its id, name and links.
      */
     async restoreFileVersion({
-      actorRole,
       actorUserId,
       lockedOpen,
       fileId,
@@ -4909,7 +4619,6 @@ export const createFilesService = ({
         ifRevision: ifRevision ?? null,
       };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -4920,7 +4629,6 @@ export const createFilesService = ({
       });
       if (replay) return replayFileMutation(replay, fileId);
       const file = await getOwnedFile({
-        actorRole,
         actorUserId,
         lockedOpen,
         fileId,
@@ -4959,9 +4667,9 @@ export const createFilesService = ({
         sizeBytes: String(version.sizeBytes),
         contentChecksum: version.contentChecksum,
         // Restored content is the newest change, for sync and the file list.
-        clientModifiedAt: now().toISOString(),
-        updatedAt: now().toISOString(),
-        ...contentStoredAt(now()),
+        clientModifiedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        ...contentStoredAt(new Date()),
       };
       await runDurableStorageMutation({
         kind: "file_version_restore",
@@ -5031,16 +4739,11 @@ export const createFilesService = ({
       const updated = await (await resolveRepo()).findFileById(file.id);
       if (!updated) throw new Error("Version restore lost the file.");
       const result = { file: toFileSummary(updated) };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFileMutationResult(result),
-      );
       scheduleUploadWork([result.file]);
       return result;
     },
 
     async deleteFileVersion({
-      actorRole,
       actorUserId,
       lockedOpen,
       fileId,
@@ -5050,7 +4753,6 @@ export const createFilesService = ({
       await assertStorageProtocolReady();
       const requestHashPayload = { kind: "version_purge", fileId, versionId };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -5061,7 +4763,6 @@ export const createFilesService = ({
       });
       if (replay) return { deletedVersionId: versionId };
       const file = await getOwnedFile({
-        actorRole,
         actorUserId,
         lockedOpen,
         fileId,
@@ -5089,14 +4790,12 @@ export const createFilesService = ({
      * person can choose Replace or Keep both before any byte is sent.
      */
     async findUploadNameConflicts({
-      actorRole,
       actorUserId,
       lockedOpen,
       folderId,
       names,
     }: FolderLookupInput & { names: string[] }) {
       const folder = await getActiveOwnedFolder({
-        actorRole,
         actorUserId,
         lockedOpen,
         folderId,
@@ -5193,7 +4892,6 @@ export const createFilesService = ({
     },
 
     async restoreFile({
-      actorRole,
       actorUserId,
       lockedOpen,
       fileId,
@@ -5202,7 +4900,6 @@ export const createFilesService = ({
       await assertStorageProtocolReady();
       const requestHashPayload = { kind: "file_restore", fileId };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -5213,7 +4910,6 @@ export const createFilesService = ({
       });
       if (replay) return replayFileMutation(replay, fileId);
       const file = await getOwnedFile({
-        actorRole,
         actorUserId,
         lockedOpen,
         fileId,
@@ -5224,7 +4920,7 @@ export const createFilesService = ({
         throw new FilesError("FILE_ALREADY_ACTIVE");
       }
 
-      const filesRoot = await ensureFilesRoot(file.ownerUserId);
+      const filesRoot = await requireFilesRoot(file.ownerUserId);
       const restoreLocation = await getRestoreLocation(
         {
           parentId: file.folderId,
@@ -5250,20 +4946,14 @@ export const createFilesService = ({
         },
         folderMap,
         filesRoot,
-        trashed: false,
       });
 
       const durableRestore = await durablyUpdateFile({
         kind: "file_restore",
         idempotencyKey,
         requestHashPayload,
-        resultJson: serializeFileMutationResult({
-          file: toFileSummary({
-            ...file,
-            folderId: restoreLocation.folderId,
-            deletedAt: null,
-          }),
-          restoredTo: restoreLocation,
+        resultJson: toMetadataJson({
+          response: { restoredTo: restoreLocation },
         }),
         file,
         toStorageKey: restoredStorageKey,
@@ -5276,21 +4966,15 @@ export const createFilesService = ({
         deleteTrashEntryId: file.trashEntryId,
         guardEntities: restoreGuard(restoreLocation, folderMap),
       });
-      const result = {
+      return {
         file: toFileSummary(durableRestore),
         restoredTo: restoreLocation,
       };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFileMutationResult(result),
-      );
-      return result;
     },
 
     // Quarantine, metadata deletion, and cleanup are one ordered protocol.
     // fallow-ignore-next-line complexity
     async deleteFile({
-      actorRole,
       actorUserId,
       lockedOpen,
       fileId,
@@ -5305,7 +4989,6 @@ export const createFilesService = ({
           })
         : { kind: "file_purge" as const, fileId };
       const replay = await findDirectMutationReplay({
-        actorRole,
         actorUserId,
         lockedOpen,
         idempotencyKey,
@@ -5316,7 +4999,6 @@ export const createFilesService = ({
       });
       if (replay) return replayFileMutation(replay, fileId);
       const file = await getOwnedFile({
-        actorRole,
         actorUserId,
         lockedOpen,
         fileId,
@@ -5429,16 +5111,8 @@ export const createFilesService = ({
           },
         ],
         details: { quarantineKey },
-        resultJson: serializeFileMutationResult({
-          deletedFileId: file.id,
-        }),
       });
-      const result = { deletedFileId: file.id };
-      await persistDirectMutationReplay(
-        idempotencyKey,
-        serializeFileMutationResult(result),
-      );
-      return result;
+      return { deletedFileId: file.id };
     },
 
     /**
@@ -5447,13 +5121,12 @@ export const createFilesService = ({
      * A failure part way keeps what was already copied.
      */
     async copyItems({
-      actorRole,
       actorUserId,
       lockedOpen,
       items,
       destinationFolderId,
     }: CopyItemsInput): Promise<CopyItemsResult> {
-      const actor = { actorRole, actorUserId, lockedOpen };
+      const actor = { actorUserId, lockedOpen };
       const destination = await getActiveOwnedFolder({
         ...actor,
         folderId: destinationFolderId,
@@ -5619,7 +5292,6 @@ export const createFilesService = ({
     // Upload staging, conflict handling, and durable promotion are one protocol.
     // fallow-ignore-next-line complexity
     async uploadFiles({
-      actorRole,
       actorUserId,
       lockedOpen,
       folderId,
@@ -5629,7 +5301,7 @@ export const createFilesService = ({
     }: UploadFilesInput): Promise<UploadFilesResult> {
       assertStorageAdmissionActive(signal);
       await assertStorageProtocolReady();
-      const uploadDeadline = await createUploadDeadline(now().getTime());
+      const uploadDeadline = await createUploadDeadline(new Date().getTime());
       const preStagedUploads = new Map<
         number,
         Awaited<ReturnType<typeof stageUpload>>
@@ -5702,7 +5374,7 @@ export const createFilesService = ({
                     item,
                   ),
                 ),
-                { actorRole, actorUserId, lockedOpen },
+                { actorUserId, lockedOpen },
               ),
             );
             preStagedUploads.delete(itemOrdinal);
@@ -5723,19 +5395,18 @@ export const createFilesService = ({
       }
       let targetFolder: FolderSummary;
       let activeRepo: Awaited<ReturnType<typeof resolveRepo>>;
-      let filesRoot: Awaited<ReturnType<typeof ensureFilesRoot>>;
+      let filesRoot: Awaited<ReturnType<typeof requireFilesRoot>>;
       let folderMap: Awaited<ReturnType<typeof readFolderMap>>;
       try {
         targetFolder = folderId
           ? await getActiveOwnedFolder({
-              actorRole,
               actorUserId,
               lockedOpen,
               folderId,
             })
-          : await ensureFilesRoot(actorUserId);
+          : await requireFilesRoot(actorUserId);
         activeRepo = await resolveRepo();
-        filesRoot = await ensureFilesRoot(targetFolder.ownerUserId);
+        filesRoot = await requireFilesRoot(targetFolder.ownerUserId);
         folderMap = await readFolderMap(targetFolder.ownerUserId, [
           targetFolder.id,
         ]);
@@ -5863,9 +5534,9 @@ export const createFilesService = ({
                   locked: targetFolder.locked,
                   clientModifiedAt: stagedFile.clientModifiedAt,
                   deletedAt: null,
-                  createdAt: now(),
-                  updatedAt: now(),
-                  modifiedAt: stagedFile.clientModifiedAt ?? now(),
+                  createdAt: new Date(),
+                  updatedAt: new Date(),
+                  modifiedAt: stagedFile.clientModifiedAt ?? new Date(),
                 })),
               ),
             ),
@@ -5963,7 +5634,7 @@ export const createFilesService = ({
           ) {
             await throwReplaceTargetGone(
               activeRepo,
-              { actorRole, actorUserId, lockedOpen },
+              { actorUserId, lockedOpen },
               item.ifFileId,
             );
           }
@@ -6048,10 +5719,10 @@ export const createFilesService = ({
                       contentChecksum: stagedFile.actualChecksum,
                       clientModifiedAt:
                         stagedFile.clientModifiedAt?.toISOString() ?? null,
-                      updatedAt: now().toISOString(),
+                      updatedAt: new Date().toISOString(),
                       deletedAt: null,
                       folderId: targetFolder.id,
-                      ...contentStoredAt(now()),
+                      ...contentStoredAt(new Date()),
                     },
                   },
                   ...derivativeInvalidation.operations,
@@ -6108,8 +5779,8 @@ export const createFilesService = ({
                     sizeBytes: stagedFile.sizeBytes,
                     clientModifiedAt: stagedFile.clientModifiedAt,
                     storageStatus: "available",
-                    updatedAt: now(),
-                    modifiedAt: stagedFile.clientModifiedAt ?? now(),
+                    updatedAt: new Date(),
+                    modifiedAt: stagedFile.clientModifiedAt ?? new Date(),
                   }),
                 }),
               });
@@ -6174,7 +5845,6 @@ export const createFilesService = ({
             },
             folderMap,
             filesRoot,
-            trashed: false,
           });
           const fileId = itemIdempotencyKey
             ? uploadCreateFileId(targetFolder.ownerUserId, itemIdempotencyKey)
@@ -6238,7 +5908,6 @@ export const createFilesService = ({
     // Resumable commit keeps session, quota, and byte promotion ordering explicit.
     // fallow-ignore-next-line complexity
     async commitResumableUpload({
-      actorRole,
       actorUserId,
       lockedOpen,
       uploadSessionId,
@@ -6318,14 +5987,13 @@ export const createFilesService = ({
 
       const targetFolder = folderId
         ? await getActiveOwnedFolder({
-            actorRole,
             actorUserId,
             lockedOpen,
             folderId,
           })
-        : await ensureFilesRoot(actorUserId);
+        : await requireFilesRoot(actorUserId);
       const activeRepo = await resolveRepo();
-      const filesRoot = await ensureFilesRoot(targetFolder.ownerUserId);
+      const filesRoot = await requireFilesRoot(targetFolder.ownerUserId);
       const folderMap = await readFolderMap(targetFolder.ownerUserId, [
         targetFolder.id,
       ]);
@@ -6393,10 +6061,10 @@ export const createFilesService = ({
                     sizeBytes: String(totalSizeBytes),
                     contentChecksum: durableContentChecksum,
                     clientModifiedAt: clientModifiedAt?.toISOString() ?? null,
-                    updatedAt: now().toISOString(),
+                    updatedAt: new Date().toISOString(),
                     deletedAt: null,
                     folderId: targetFolder.id,
-                    ...contentStoredAt(now()),
+                    ...contentStoredAt(new Date()),
                   },
                 },
                 {
@@ -6404,7 +6072,7 @@ export const createFilesService = ({
                   entityId: uploadSessionId,
                   ownerUserId: targetFolder.ownerUserId,
                   committedFileId: existing.id,
-                  completedAt: now().toISOString(),
+                  completedAt: new Date().toISOString(),
                   storageMutationId: durableMutationId,
                 },
                 ...replaced.operations,
@@ -6516,7 +6184,6 @@ export const createFilesService = ({
           },
           folderMap,
           filesRoot,
-          trashed: false,
         });
         const fileId = `file-${uploadSessionId}`;
         await runDurableStorageMutation({
@@ -6546,7 +6213,7 @@ export const createFilesService = ({
               entityId: uploadSessionId,
               ownerUserId: targetFolder.ownerUserId,
               committedFileId: fileId,
-              completedAt: now().toISOString(),
+              completedAt: new Date().toISOString(),
               storageMutationId: durableMutationId,
             },
           ],

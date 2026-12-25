@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { Client } from "pg";
 import { expect, it } from "vite-plus/test";
-import { getDb, sql } from "@staaash/db/client";
+import { getDb } from "@staaash/db/client";
 import { getSearchPage } from "@/server/retrieval/search-page";
-import {
-  getSearchMatchKind,
-  normalizeSearchText,
-  prepareSearchCandidate,
-} from "@/server/search";
 import { createFilesRepository } from "./repository";
 
 it("keeps indexed candidates complete for literal normalized name matching across writes", async () => {
@@ -86,44 +80,35 @@ it("keeps indexed candidates complete for literal normalized name matching acros
     (await getSearchPage(owner.id, query)).items.filter(
       (item) => item.kind === "file",
     );
-  for (const query of [
-    "resume",
-    "RÉSUMÉ",
-    "e",
-    "re",
-    "xlsx",
-    "none",
-    "%",
-    "_",
-    "100%_",
-    "a\\b",
-    "istanbul",
-    "Ł",
-    "ﬁ",
-    "ＡＢＣ",
-    "e\u0301",
-  ]) {
-    const candidates = (
-      await sql<{ id: string; originalName: string; folderId: string | null }>`
-      SELECT id, "originalName", "folderId" FROM "File" WHERE "ownerUserId" = ${owner.id}
-      AND "deletedAt" IS NULL AND "storageStatus" = 'available'
-      AND (strpos(unaccent(lower("originalName")), unaccent(lower(${query}))) > 0
-        OR ("folderId" = ${folder.id} AND position(staaash_list_search_text(${query}) in staaash_list_search_text(${folder.name})) > 0))`.execute(
-        db,
-      )
-    ).rows;
-    const expected = candidates.filter((file) =>
-      getSearchMatchKind(
-        normalizeSearchText(query),
-        prepareSearchCandidate(
-          file.originalName,
-          `Files / ${file.folderId === folder.id ? "Finance / " : ""}${file.originalName}`,
-        ),
-      ),
-    );
-    expect((await search(query)).map((file) => file.id).sort(), query).toEqual(
-      expected.map((file) => file.id).sort(),
-    );
+  // Every second file is in "Finance", whose name counts for its files.
+  const inFinance = [
+    "resume-notes.txt",
+    "100%_done.txt",
+    "İstanbul.txt",
+    "ﬁle.txt",
+    "e\u0301cho.txt",
+  ];
+  for (const [query, names] of [
+    ["resume", ["Résumé.TXT", "resume-notes.txt"]],
+    ["RÉSUMÉ", ["Résumé.TXT", "resume-notes.txt"]],
+    ["re", ["Résumé.TXT", "resume-notes.txt"]],
+    ["e", ["Résumé.TXT", "budget.xlsx", ...inFinance]],
+    ["xlsx", ["budget.xlsx"]],
+    ["none", []],
+    ["%", ["100%_done.txt"]],
+    ["_", ["100%_done.txt"]],
+    ["100%_", ["100%_done.txt"]],
+    ["a\\b", ["a\\b.txt"]],
+    ["istanbul", ["İstanbul.txt"]],
+    ["Ł", ["Łódź.txt"]],
+    ["ﬁ", ["ﬁle.txt", ...inFinance.filter((name) => name !== "ﬁle.txt")]],
+    ["ＡＢＣ", ["ＡＢＣ.txt"]],
+    ["e\u0301", ["Résumé.TXT", "budget.xlsx", ...inFinance]],
+  ] satisfies [string, string[]][]) {
+    expect(
+      (await search(query)).map((file) => file.name).sort(),
+      query,
+    ).toEqual(names.sort());
   }
   const renamed = await db
     .selectFrom("File")

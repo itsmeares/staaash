@@ -3338,7 +3338,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     const sourceKey = `files/${user.storageId}/child-source.bin`;
     const targetKey = `files/${user.storageId}/child-target.bin`;
     const source = path.join(storageRoot(), ...sourceKey.split("/"));
-    const target = path.join(storageRoot(), ...targetKey.split("/"));
     await mkdir(path.dirname(source), { recursive: true });
     await writeFile(source, "killed-after-rename");
     const checksum = createHash("sha256")

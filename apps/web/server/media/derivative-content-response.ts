@@ -4,9 +4,7 @@ import { open } from "node:fs/promises";
 import { needsPhotoPreview } from "@staaash/config/media-types";
 import {
   DERIVATIVE_KIND_PHOTO,
-  DERIVATIVE_KIND_PREVIEW,
   DERIVATIVE_KIND_THUMBNAIL,
-  DERIVATIVE_PROFILE_1080P,
   DERIVATIVE_PROFILE_PHOTO,
   DERIVATIVE_PROFILE_THUMB,
   DERIVATIVE_STATUS_FAILED,

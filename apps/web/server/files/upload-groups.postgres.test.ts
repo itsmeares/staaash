@@ -61,7 +61,6 @@ const upload = (
 ) =>
   service.uploadFiles({
     actorUserId: id,
-    actorRole: "member",
     folderId: rootId,
     idempotencyKey,
     items: items.map((item) => ({

@@ -3,6 +3,10 @@ import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getDb, sql } from "@staaash/db/client";
+import {
+  ensureBackgroundJobScheduled,
+  STAGING_CLEANUP_JOB_KIND,
+} from "@staaash/db/jobs";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
@@ -11,7 +15,16 @@ import { whileRefusing } from "../refuse-changes.test-helper";
 import { getStoragePath, getStorageRoot } from "../storage";
 import type { UploadRequestItem } from "../uploads";
 import { filesRepository } from "./repository";
-import { createFilesService } from "./service";
+import { clearTrash } from "./clear-trash";
+import { createFilesService, filesService } from "./service";
+
+vi.mock("@staaash/db/jobs", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@staaash/db/jobs")>();
+  return {
+    ...original,
+    ensureBackgroundJobScheduled: vi.fn(original.ensureBackgroundJobScheduled),
+  };
+});
 
 const db = getDb();
 const service = createFilesService();
@@ -44,7 +57,7 @@ const drive = async () => {
       passwordHash: "test-only",
     })
     .execute();
-  const actor = { actorUserId: id, actorRole: "member" as const };
+  const actor = { actorUserId: id };
   const root = await db
     .insertInto("Folder")
     .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
@@ -344,7 +357,7 @@ it("renames, trashes, restores and empties a folder that holds a lost file", asy
     "lost.txt",
   ]);
   await service.trashFolder(target);
-  await service.clearTrash(owner.actor);
+  await clearTrash(owner.actor, randomUUID());
   await expect(fileRow(lost.id)).rejects.toThrow();
   await expect(fileRow(kept.id)).rejects.toThrow();
 });
@@ -659,9 +672,16 @@ it("saves an upload even when its cleanup cannot be scheduled", async () => {
   const error = new Error("Scheduler unavailable");
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
-  const { uploadedFiles } = await createFilesService({
-    scheduleStagingCleanupJob: () => Promise.reject(error),
-  }).uploadFiles({
+  const schedule = vi
+    .mocked(ensureBackgroundJobScheduled)
+    .getMockImplementation()!;
+  vi.mocked(ensureBackgroundJobScheduled).mockImplementation((job) =>
+    job.kind === STAGING_CLEANUP_JOB_KIND
+      ? Promise.reject(error)
+      : schedule(job),
+  );
+
+  const { uploadedFiles } = await service.uploadFiles({
     ...owner.actor,
     folderId: owner.root.id,
     items: [
@@ -728,9 +748,8 @@ it("empties the trash and leaves everything else alone", async () => {
     (await fileRow(loose.id)).storageKey,
   ];
 
-  await expect(service.clearTrash(owner.actor)).resolves.toEqual({
-    deletedFolderCount: 1,
-    deletedFileCount: 2,
+  await expect(clearTrash(owner.actor, randomUUID())).resolves.toMatchObject({
+    result: { deletedFolderCount: 1, deletedFileCount: 2 },
   });
 
   await expect(owner.names()).resolves.toEqual(["kept.txt"]);
@@ -749,30 +768,15 @@ it("does not empty items restored, or trashed again, since the person pressed it
   await service.trashFolder({ ...owner.actor, folderId: back.id });
   await service.trashFile({ ...owner.actor, fileId: again.id });
   const pressed = await service.listTrashFolders(owner.actor);
-  const seen = [
-    ...pressed.files.map((item) => ({ kind: "file" as const, ...item.file })),
-    ...pressed.items.map((item) => ({
-      kind: "folder" as const,
-      ...item.folder,
-    })),
-  ].map(({ kind, id, deletedAt, storageRevision, trashEntryId }) => ({
-    kind,
-    id,
-    deletedAt: deletedAt!.toISOString(),
-    storageRevision: storageRevision!,
-    trashEntryId: trashEntryId!,
-  }));
-  expect(seen).toHaveLength(2);
+  expect([...pressed.items, ...pressed.files]).toHaveLength(2);
   await service.restoreFolder({ ...owner.actor, folderId: back.id });
   await service.restoreFile({ ...owner.actor, fileId: again.id });
   await service.trashFile({ ...owner.actor, fileId: again.id });
 
-  await expect(
-    service.clearTrash({
-      ...owner.actor,
-      storageMutationOrderedItems: seen,
-    }),
-  ).resolves.toEqual({ deletedFolderCount: 0, deletedFileCount: 0 });
+  vi.spyOn(filesService, "listTrashFolders").mockResolvedValueOnce(pressed);
+  await expect(clearTrash(owner.actor, randomUUID())).resolves.toMatchObject({
+    result: { deletedFolderCount: 0, deletedFileCount: 0 },
+  });
 
   await expect(owner.names()).resolves.toEqual(["Back"]);
   await expect(onDisk(backFile.id)).resolves.toBe("back");

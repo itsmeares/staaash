@@ -1,19 +1,16 @@
 import { getFolderSizeBytes } from "@/server/files/folder-size";
 import type { FilesListing } from "@/server/files/types";
 import { getDb } from "@staaash/db/client";
-import type { FilesActor } from "@/server/files/types";
 import { sharingService } from "@/server/sharing/service";
 
 /** Share links and favorites for a Files listing, as `FilesView` props. */
 export async function loadFilesViewProps({
   actorUserId,
-  actorRole,
   listing,
   baseUrl,
   showFolderPreviews,
 }: {
   actorUserId: string;
-  actorRole: FilesActor["actorRole"];
   listing: FilesListing;
   baseUrl: string;
   showFolderPreviews: boolean;
@@ -22,7 +19,6 @@ export async function loadFilesViewProps({
     await Promise.all([
       sharingService.getFilesShareLookup({
         actorUserId,
-        actorRole,
         currentFolderId: listing.currentFolder.id,
         childFolderIds: listing.childFolders.map((folder) => folder.id),
         fileIds: listing.files.map((file) => file.id),

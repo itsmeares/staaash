@@ -55,7 +55,7 @@ const exists = (storageKey: string) =>
 /** Outer/Inner, with Outer renamed to Moved just before `kind` is admitted. */
 const driveWithRenameBefore = async (kind: string) => {
   const id = randomUUID();
-  const actor = { actorUserId: id, actorRole: "member" as const };
+  const actor = { actorUserId: id };
   await db
     .insertInto("User")
     .values({

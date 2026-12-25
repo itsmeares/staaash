@@ -9,7 +9,11 @@ import {
 import { beforeAll, expect, it } from "vite-plus/test";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
 import { getStoragePath, getStorageRoot } from "../storage";
-import { startClearTrash, toClearTrashOperationResponse } from "./clear-trash";
+import {
+  clearTrash,
+  startClearTrash,
+  toClearTrashOperationResponse,
+} from "./clear-trash";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
 
@@ -48,7 +52,7 @@ const createOwner = async () => {
     .returningAll()
     .executeTakeFirstOrThrow();
   await mkdir(getStoragePath(`files/${id}/Old`), { recursive: true });
-  return { id, root, actor: { actorUserId: id, actorRole: "member" as const } };
+  return { id, root, actor: { actorUserId: id } };
 };
 
 const createStoredFile = async (
@@ -235,7 +239,7 @@ it("counts items another cleanup deleted before the worker got to them", async (
     .set({ releasedAt: new Date() })
     .where("mutationId", "=", started.operationId)
     .execute();
-  await service.clearTrash(actor);
+  await clearTrash(actor, randomUUID());
 
   await runWorkerTrashLane();
 

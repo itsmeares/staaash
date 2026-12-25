@@ -20,7 +20,6 @@ const PUBLIC_SHARE_CONTENT_SECURITY_POLICY =
   "sandbox; default-src 'none'; form-action 'none'; base-uri 'none'";
 
 const mocks = vi.hoisted(() => ({
-  cookieGet: vi.fn(),
   getSharedFileContent: vi.fn(),
   getSharedNestedFileContent: vi.fn(),
   resolvePublicShare: vi.fn(),
@@ -133,7 +132,6 @@ describe("public share content routes", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.cookieGet.mockReturnValue(null);
     mocks.getStoragePath.mockImplementation((storageKey: string) =>
       paths.get(storageKey),
     );

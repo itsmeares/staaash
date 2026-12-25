@@ -1,9 +1,6 @@
 import { createHmac } from "node:crypto";
 
-import {
-  type CookieRequestContext,
-  resolveSecureCookie,
-} from "@/server/cookie-security";
+import { resolveSecureCookie } from "@/server/cookie-security";
 import { getAuthSecretSync } from "@/server/settings";
 
 export const SHARE_ACCESS_COOKIE_NAME = "staaash_share_access";
@@ -32,11 +29,11 @@ export const buildShareAccessFingerprint = ({
     .update(passwordHash)
     .digest("base64url");
 
-const baseCookie = (context?: CookieRequestContext) => ({
+const baseCookie = (request: Pick<Request, "headers" | "url">) => ({
   name: SHARE_ACCESS_COOKIE_NAME,
   httpOnly: true,
   sameSite: "lax" as const,
-  secure: resolveSecureCookie(context),
+  secure: resolveSecureCookie(request),
 });
 
 type ShareCookiePayload = {
@@ -81,7 +78,7 @@ export const buildShareAccessCookie = (
   }: ShareCookiePayload & {
     token: string;
   },
-  context?: CookieRequestContext,
+  request: Pick<Request, "headers" | "url">,
 ) => {
   const payload = serializePayload({
     shareId,
@@ -90,7 +87,7 @@ export const buildShareAccessCookie = (
   });
 
   return {
-    ...baseCookie(context),
+    ...baseCookie(request),
     path: `/s/${encodeURIComponent(token)}`,
     value: `${payload}.${signValue(payload)}`,
   };

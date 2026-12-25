@@ -34,16 +34,19 @@ describe("share access cookies", () => {
       buildShareAccessFingerprint,
       verifyShareAccessCookie,
     } = await loadAccessCookieModule();
-    const cookie = buildShareAccessCookie({
-      shareId: "share-1",
-      tokenLookupKey: "lookup-1",
-      accessFingerprint: buildShareAccessFingerprint({
+    const cookie = buildShareAccessCookie(
+      {
         shareId: "share-1",
         tokenLookupKey: "lookup-1",
-        passwordHash: "hash:v1",
-      }),
-      token: "lookup-1.signature",
-    });
+        accessFingerprint: buildShareAccessFingerprint({
+          shareId: "share-1",
+          tokenLookupKey: "lookup-1",
+          passwordHash: "hash:v1",
+        }),
+        token: "lookup-1.signature",
+      },
+      requestContext("http://localhost:2113/"),
+    );
     const [payload] = cookie.value.split(".");
     const decodedPayload = Buffer.from(payload, "base64url").toString("utf8");
 
@@ -143,20 +146,5 @@ describe("share access cookies", () => {
         }),
       ),
     ).toMatchObject({ secure: false });
-  });
-
-  it("keeps the secure production fallback without request context", async () => {
-    const { buildShareAccessCookie } = await loadAccessCookieModule({
-      nodeEnv: "production",
-    });
-
-    expect(
-      buildShareAccessCookie({
-        shareId: "share-1",
-        tokenLookupKey: "lookup-1",
-        accessFingerprint: "fingerprint-1",
-        token: "lookup-1.signature",
-      }),
-    ).toMatchObject({ secure: true });
   });
 });

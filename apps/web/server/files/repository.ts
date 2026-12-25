@@ -3,7 +3,6 @@ import {
   type Db,
   getDb,
   type InferResult,
-  type Insertable,
   sql,
   type Updateable,
 } from "@staaash/db/client";
@@ -103,13 +102,15 @@ type FileRecord = InferResult<ReturnType<typeof selectFiles>>[number];
 
 type ListFoldersOptions = {
   includeDeleted?: boolean;
-  ids?: string[];
-  names?: string[];
 };
 
 type ListFilesOptions = {
   includeDeleted?: boolean;
   includeMissing?: boolean;
+};
+
+/** Only these children, by id or by name. */
+type ChildSelection = {
   ids?: string[];
   names?: string[];
 };
@@ -120,9 +121,6 @@ type FindFileOptions = {
 
 type UpdateFolderParams = {
   id: string;
-  name?: string;
-  parentId?: string | null;
-  deletedAt?: Date | null;
   color?: string | null;
   icon?: string | null;
 };
@@ -151,40 +149,12 @@ const toStoredFile = ({
   locked: (inLocked ?? false) || (trashedFromLocked ?? false),
 });
 
-const sortLegacyRoots = (folders: FolderRecord[]) =>
-  [...folders].sort((left, right) => {
-    const leftDeletedRank = left.deletedAt ? 1 : 0;
-    const rightDeletedRank = right.deletedAt ? 1 : 0;
-
-    return (
-      leftDeletedRank - rightDeletedRank ||
-      left.createdAt.getTime() - right.createdAt.getTime() ||
-      left.id.localeCompare(right.id)
-    );
-  });
-
-const listLegacyRoots = (db: Db, ownerUserId: string) =>
-  selectFolders(db)
-    .where("Folder.ownerUserId", "=", ownerUserId)
-    .where("Folder.isFilesRoot", "=", true)
-    .orderBy("Folder.createdAt")
-    .execute();
-
 const readFolder = async (db: Db, id: string) =>
   toFolderSummary(
     await selectFolders(db)
       .where("Folder.id", "=", id)
       .executeTakeFirstOrThrow(),
   );
-
-const insertFolder = async (db: Db, values: Insertable<Database["Folder"]>) => {
-  const { id } = await db
-    .insertInto("Folder")
-    .values(values)
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  return readFolder(db, id);
-};
 
 const updateFolderRow = async (
   db: Db,
@@ -217,7 +187,6 @@ export type FilesRepository = {
     excludeFolderId?: string;
     excludeFileId?: string;
   }): Promise<Map<string, NameConflict>>;
-  ensureFilesRoot(ownerUserId: string): Promise<FolderSummary>;
   findFilesRoot(ownerUserId: string): Promise<FolderSummary | null>;
   findLockedRoot(ownerUserId: string): Promise<FolderSummary | null>;
   findFolderById(folderId: string): Promise<FolderSummary | null>;
@@ -228,7 +197,7 @@ export type FilesRepository = {
   listFolderSubtree(
     ownerUserId: string,
     folderId: string,
-    options?: Pick<ListFoldersOptions, "includeDeleted">,
+    options?: ListFoldersOptions,
   ): Promise<FolderSummary[]>;
   listFilesInFolders(
     ownerUserId: string,
@@ -246,12 +215,12 @@ export type FilesRepository = {
   listChildFolders(
     ownerUserId: string,
     parentId: string,
-    options?: ListFoldersOptions,
+    options?: ListFoldersOptions & ChildSelection,
   ): Promise<FolderSummary[]>;
   listChildFiles(
     ownerUserId: string,
     folderId: string | null,
-    options?: ListFilesOptions,
+    options?: ListFilesOptions & ChildSelection,
   ): Promise<StoredFile[]>;
   listFoldersByOwner(
     ownerUserId: string,
@@ -374,50 +343,15 @@ export const createFilesRepository = (
       return folder ? toFolderSummary(folder) : null;
     },
     async findFilesRoot(ownerUserId) {
-      const roots = sortLegacyRoots(
-        await listLegacyRoots(getDb(), ownerUserId),
-      );
+      const roots = await selectFolders(getDb())
+        .where("Folder.ownerUserId", "=", ownerUserId)
+        .where("Folder.isFilesRoot", "=", true)
+        .execute();
       if (roots.length > 1) {
         throw new Error("Multiple files roots require storage recovery.");
       }
       return roots[0] ? toFolderSummary(roots[0]) : null;
     },
-    async ensureFilesRoot(ownerUserId) {
-      const existingRoots = await listLegacyRoots(getDb(), ownerUserId);
-      if (existingRoots.length === 1) return toFolderSummary(existingRoots[0]!);
-
-      return getDb()
-        .transaction()
-        .execute(async (tx) => {
-          const [root, ...duplicates] = sortLegacyRoots(
-            await listLegacyRoots(tx, ownerUserId),
-          );
-          if (!root)
-            return insertFolder(tx, {
-              ownerUserId,
-              name: "Files",
-              isFilesRoot: true,
-            });
-          if (!duplicates.length) return toFolderSummary(root);
-
-          const repaired = await updateFolderRow(tx, root.id, {
-            isFilesRoot: true,
-            parentId: null,
-            deletedAt: null,
-          });
-          await tx
-            .updateTable("Folder")
-            .set({ isFilesRoot: false, parentId: repaired.id })
-            .where(
-              "id",
-              "in",
-              duplicates.map(({ id }) => id),
-            )
-            .execute();
-          return repaired;
-        });
-    },
-
     async findFolderById(folderId) {
       const folder = await selectFolders(getDb())
         .where("Folder.id", "=", folderId)

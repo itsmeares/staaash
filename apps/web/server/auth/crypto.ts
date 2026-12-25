@@ -7,18 +7,6 @@ const scryptAsync = promisify(scrypt);
 const PASSWORD_HASH_VERSION = "s1";
 const PASSWORD_KEY_LENGTH = 64;
 
-export type TokenPair = {
-  token: string;
-  tokenHash: string;
-};
-
-export type AuthCrypto = {
-  hashOpaqueToken(token: string): string;
-  issueOpaqueToken(): TokenPair;
-  hashPassword(password: string): Promise<string>;
-  verifyPassword(password: string, passwordHash: string): Promise<boolean>;
-};
-
 const hashOpaqueToken = (token: string) => {
   return createHash("sha256")
     .update(getAuthSecretSync())
@@ -27,7 +15,7 @@ const hashOpaqueToken = (token: string) => {
     .digest("base64url");
 };
 
-const issueOpaqueToken = (): TokenPair => {
+const issueOpaqueToken = () => {
   const token = randomBytes(32).toString("base64url");
 
   return {
@@ -67,7 +55,7 @@ const verifyPassword = async (password: string, passwordHash: string) => {
   );
 };
 
-export const authCrypto: AuthCrypto = {
+export const authCrypto = {
   hashOpaqueToken,
   issueOpaqueToken,
   hashPassword,

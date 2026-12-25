@@ -152,7 +152,6 @@ describe("files storage layout", () => {
         folder: tripsFolder,
         folderMap,
         filesRoot,
-        trashed: false,
       }),
     ).toBe("files/johnsmith/Photos/Trips");
 
@@ -165,22 +164,8 @@ describe("files storage layout", () => {
         },
         folderMap,
         filesRoot,
-        trashed: false,
       }),
     ).toBe("files/johnsmith/Photos/Trips/my-photo.jpg");
-
-    expect(
-      buildFileStorageKey({
-        file: {
-          ownerStorageId: "johnsmith",
-          folderId: "trips",
-          name: "my-photo.jpg",
-        },
-        folderMap,
-        filesRoot,
-        trashed: true,
-      }),
-    ).toBe(".trash/johnsmith/Photos/Trips/my-photo.jpg");
   });
 
   it("keeps isolated trash components within UTF-8 filesystem limits", () => {

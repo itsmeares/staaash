@@ -47,18 +47,6 @@ const cleanSenderName = (value: string | null | undefined) =>
     .slice(0, MAX_SENDER_NAME_LENGTH)
     .trim() || null;
 
-const ownerActor = async (share: StoredShareLink): Promise<FilesActor> => {
-  const { isOwner, isAdmin } = await getDb()
-    .selectFrom("User")
-    .select(["isOwner", "isAdmin"])
-    .where("id", "=", share.createdByUserId)
-    .executeTakeFirstOrThrow();
-  return {
-    actorUserId: share.createdByUserId,
-    actorRole: isOwner ? "owner" : isAdmin ? "admin" : "member",
-  };
-};
-
 /** The visitor sends the key; mixing in the link keeps it to that link. */
 const linkKey = (shareId: string, idempotencyKey: string, part: string) =>
   createHash("sha256")
@@ -161,7 +149,7 @@ export const prepareVisitorUpload = async ({
   const name = share.senderName === "off" ? null : cleanSenderName(senderName);
   if (share.senderName === "required" && !name)
     throw new ShareError("SHARE_SENDER_NAME_REQUIRED");
-  const actor = await ownerActor(share);
+  const actor = { actorUserId: share.createdByUserId };
 
   const folderId = name
     ? (
@@ -303,7 +291,7 @@ export const completeVisitorUpload = async ({
   });
   const response = await completeResumableUpload({
     body,
-    actor: await ownerActor(share),
+    actor: { actorUserId: share.createdByUserId },
     id,
   });
   if (response.ok)

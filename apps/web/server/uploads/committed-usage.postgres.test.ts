@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { Client } from "pg";
 import { expect, it } from "vite-plus/test";
 import { getDb, sql } from "@staaash/db/client";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
@@ -171,7 +170,6 @@ it("quarantines a mismatched counter and blocks both admission and file growth",
   await expect(
     filesService.uploadFiles({
       actorUserId: owner.id,
-      actorRole: "member",
       folderId: root.id,
       items: [
         {
