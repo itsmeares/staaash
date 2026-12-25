@@ -38,26 +38,23 @@ it("keeps the account of the newest sign-in when an older one answers late", asy
       token: "test-device-token",
       session: { user: { email, avatarUrl: null } },
     });
-  let answerOlder: (response: Response) => void = () => {};
+  const { promise: older, resolve: answerOlder } =
+    Promise.withResolvers<Response>();
   const fetchToken = vi
     .fn()
-    .mockReturnValueOnce(
-      new Promise<Response>((resolve) => {
-        answerOlder = resolve;
-      }),
-    )
+    .mockReturnValueOnce(older)
     .mockResolvedValue(answer("newer@example.test"));
   vi.stubGlobal("fetch", fetchToken);
   const signIn = () =>
     signInWithBrowser("https://drive.example.test", "Test computer");
 
-  const older = signIn();
+  const first = signIn();
   await vi.waitFor(() => expect(fetchToken).toHaveBeenCalledOnce());
   await expect(signIn()).resolves.toMatchObject({
     email: "newer@example.test",
   });
   answerOlder(answer("older@example.test"));
-  await expect(older).rejects.toThrow("A newer sign-in replaced this.");
+  await expect(first).rejects.toThrow("A newer sign-in replaced this.");
 });
 
 it.each([null, "data:image/jpeg;base64,photo"])(

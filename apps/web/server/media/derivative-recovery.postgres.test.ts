@@ -452,14 +452,8 @@ it("rechecks a row changed by a newer attempt while recovery waits for its lock"
     })
     .returningAll()
     .executeTakeFirstOrThrow();
-  let unlock!: () => void;
-  let locked!: () => void;
-  const held = new Promise<void>((resolve) => {
-    locked = resolve;
-  });
-  const released = new Promise<void>((resolve) => {
-    unlock = resolve;
-  });
+  const { promise: held, resolve: locked } = Promise.withResolvers<void>();
+  const { promise: released, resolve: unlock } = Promise.withResolvers<void>();
   const writer = db.transaction().execute(async (tx) => {
     await sql`SELECT id FROM "MediaDerivative" WHERE id = ${derivative.id} FOR UPDATE`.execute(
       tx,

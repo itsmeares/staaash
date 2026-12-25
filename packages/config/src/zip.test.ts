@@ -125,10 +125,7 @@ describe("ZIP compression", () => {
       const second = path.join(root, "second.bin");
       await writeFile(first, randomBytes(128 * 1024));
       await writeFile(second, randomBytes(128 * 1024));
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
       let sampling = false;
       const original = vi.mocked(open).getMockImplementation()!;
       const handles: Awaited<ReturnType<typeof open>>[] = [];

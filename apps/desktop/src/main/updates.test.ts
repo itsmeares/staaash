@@ -187,16 +187,8 @@ it("a candidate install keeps asking for candidates newer than any release", asy
 
 it("switching to Stable during a lookup keeps candidates off", async () => {
   setPlatform("linux");
-  let answer = (_response: Response) => {};
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(
-      () =>
-        new Promise<Response>((resolve) => {
-          answer = resolve;
-        }),
-    ),
-  );
+  const { promise, resolve: answer } = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", () => promise);
   const updates = startUpdates(vi.fn(), true);
   const pending = updates.check();
   updates.setReleaseCandidates(false);

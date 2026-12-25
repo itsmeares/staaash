@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const originalPublicUrl = process.env.STAAASH_PUBLIC_URL;
-
 const makeHeaders = (values: Record<string, string> = {}) => ({
   get(name: string) {
     return values[name] ?? null;
@@ -13,44 +11,38 @@ const directIpHeaders = makeHeaders({
   host: "46.1.113.7:2113",
 });
 
+// The address is read once, when the module loads.
+const load = (publicUrl?: string) => {
+  vi.stubEnv("STAAASH_PUBLIC_URL", publicUrl);
+  vi.resetModules();
+  return import("./request");
+};
+
 describe("request base URLs", () => {
   afterEach(() => {
-    if (originalPublicUrl === undefined) {
-      delete process.env.STAAASH_PUBLIC_URL;
-    } else {
-      process.env.STAAASH_PUBLIC_URL = originalPublicUrl;
-    }
-    vi.resetModules();
+    vi.unstubAllEnvs();
   });
 
   it("falls back to request headers for share URLs", async () => {
-    delete process.env.STAAASH_PUBLIC_URL;
-    vi.resetModules();
-    const { getShareBaseUrl } = await import("./request");
+    const { getShareBaseUrl } = await load();
 
     expect(getShareBaseUrl(directIpHeaders)).toBe("http://46.1.113.7:2113");
   });
 
   it("uses the canonical public URL for share URLs when configured", async () => {
-    process.env.STAAASH_PUBLIC_URL = "https://drive.example.com/";
-    vi.resetModules();
-    const { getShareBaseUrl } = await import("./request");
+    const { getShareBaseUrl } = await load("https://drive.example.com/");
 
     expect(getShareBaseUrl(directIpHeaders)).toBe("https://drive.example.com");
   });
 
   it("accepts a canonical HTTP URL for IP-only installs", async () => {
-    process.env.STAAASH_PUBLIC_URL = "http://46.1.113.7:2113/";
-    vi.resetModules();
-    const { getShareBaseUrl } = await import("./request");
+    const { getShareBaseUrl } = await load("http://46.1.113.7:2113/");
 
     expect(getShareBaseUrl(directIpHeaders)).toBe("http://46.1.113.7:2113");
   });
 
   it("uses the preserved host and forwarded HTTPS protocol for Caddy", async () => {
-    delete process.env.STAAASH_PUBLIC_URL;
-    vi.resetModules();
-    const { getBaseUrl } = await import("./request");
+    const { getBaseUrl } = await load();
 
     expect(
       getBaseUrl(
@@ -63,9 +55,7 @@ describe("request base URLs", () => {
   });
 
   it("ignores forwarded hosts and reads the first of several proxies", async () => {
-    delete process.env.STAAASH_PUBLIC_URL;
-    vi.resetModules();
-    const { getBaseUrl } = await import("./request");
+    const { getBaseUrl } = await load();
 
     expect(
       getBaseUrl(
@@ -79,9 +69,7 @@ describe("request base URLs", () => {
   });
 
   it("falls back to localhost for malformed host headers", async () => {
-    delete process.env.STAAASH_PUBLIC_URL;
-    vi.resetModules();
-    const { getBaseUrl } = await import("./request");
+    const { getBaseUrl } = await load();
 
     expect(getBaseUrl(makeHeaders({ host: "drive.example.com/path" }))).toBe(
       "http://localhost",

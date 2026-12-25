@@ -77,8 +77,7 @@ test("Settings turns two-step sign-in on and off", async ({ page }) => {
 
 /** Holds the answers of one address back until the returned function runs. */
 const hold = async (page: Page, url: string) => {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route(url, async (route) => {
     await held;
     await route.continue();

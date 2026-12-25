@@ -2,18 +2,12 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
 import { getDb, toJson } from "@staaash/db/client";
 import { getStorageMutationHealth } from "@staaash/db/storage-mutations";
+import { createOwner } from "../plain-sql.test-helper";
+
+const db = getDb();
 
 it("finds a selected recovery beyond the health preview and drops it once finished", async () => {
-  const db = getDb();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@recovery.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   const ids = Array.from({ length: 26 }, () => randomUUID());
   await db
     .insertInto("StorageMutation")
@@ -62,18 +56,9 @@ it("finds a selected recovery beyond the health preview and drops it once finish
 });
 
 it("shows no names from inside Locked on a stuck change", async () => {
-  const db = getDb();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@recovery.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   const id = randomUUID();
-  const secret = `files/${owner.storageId}/.staaash-locked/Tax return.pdf`;
+  const secret = `files/${owner.id}/.staaash-locked/Tax return.pdf`;
   await db
     .insertInto("StorageMutation")
     .values({
@@ -93,7 +78,7 @@ it("shows no names from inside Locked on a stuck change", async () => {
       ordinal: 0,
       action: "rename",
       sourceKey: secret,
-      targetKey: `files/${owner.storageId}/Inbox/a.pdf`,
+      targetKey: `files/${owner.id}/Inbox/a.pdf`,
     })
     .execute();
   const [mutation] = (await getStorageMutationHealth(new Date(), id)).active;

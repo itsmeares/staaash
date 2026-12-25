@@ -12,6 +12,8 @@ vi.mock("@/server/auth/service", () => ({
   },
 }));
 
+const { app } = await import("@/server/http/app");
+
 const request = () =>
   new Request("http://localhost:3000/api/auth/password-change-required", {
     method: "POST",
@@ -40,7 +42,6 @@ describe("required password change route", () => {
     changeRequiredPassword.mockResolvedValueOnce({
       preferences: null,
     });
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request());
 
@@ -61,7 +62,6 @@ describe("required password change route", () => {
 
   it("rejects a missing authenticated session before changing the password", async () => {
     getSession.mockResolvedValueOnce(null);
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request());
 

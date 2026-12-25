@@ -103,8 +103,7 @@ test("a ready zip asked for twice downloads once, next to a failed upload", asyn
     route.fulfill({ status: 400, json: { error: "Not now." } }),
   );
   let asked = 0;
-  let release = () => {};
-  const both = new Promise<void>((resolve) => (release = resolve));
+  const { promise: both, resolve: release } = Promise.withResolvers<void>();
   await page.route("**/api/files/archives", async (route) => {
     await route.fulfill({ json: { archiveId: "ready", status: "ready" } });
     if (++asked === 2) release();
@@ -295,14 +294,7 @@ test("does not add desktop controls to the ordinary web drive", async ({
 }) => {
   await page.goto("/files");
   await expect(transfers(page)).toHaveCount(0);
-  const hold = () => {
-    let release!: () => void;
-    const promise = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    return { release, promise };
-  };
-  let upload = hold();
+  let upload = Promise.withResolvers<void>();
   await page.route("**/api/files/files", async (route) => {
     if (route.request().method() === "POST") await upload.promise;
     await route.continue();
@@ -326,7 +318,7 @@ test("does not add desktop controls to the ordinary web drive", async ({
   await expect(
     page.getByRole("button", { name: "Cancel all", exact: true }),
   ).toBeVisible();
-  upload.release();
+  upload.resolve();
   await expect(
     page.getByRole("button", { name: "Actions for First upload.txt" }),
   ).toBeVisible();
@@ -336,13 +328,13 @@ test("does not add desktop controls to the ordinary web drive", async ({
   );
   await page.getByRole("button", { name: "Close transfers" }).click();
   await expect(transfers(page)).toHaveCount(0);
-  upload = hold();
+  upload = Promise.withResolvers<void>();
   await choose("Second upload.txt");
   // The next upload starts folded, and leaves by itself once it is done.
   await expect(
     transfers(page).getByRole("button", { name: "Show files" }),
   ).toBeVisible();
-  upload.release();
+  upload.resolve();
   await expect(transfers(page).getByText("1 file uploaded")).toBeVisible();
   await expect(transfers(page)).toHaveCount(0, { timeout: 12000 });
 });

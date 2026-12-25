@@ -147,10 +147,8 @@ describe("directory flushes", () => {
 
   it("shares a flush with a caller that arrives while the folder opens", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "staaash-flush-"));
-    let release = () => {};
-    opening.hold = new Promise((resolve) => {
-      release = resolve;
-    });
+    const { promise, resolve: release } = Promise.withResolvers<void>();
+    opening.hold = promise;
     try {
       const first = syncDirectory(directory);
       await new Promise((resolve) => setTimeout(resolve, 0));

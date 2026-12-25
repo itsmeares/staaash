@@ -686,8 +686,7 @@ test("shows a change made elsewhere right after your own", async ({ page }) => {
 
 /** Holds reads of the saved Trip notes until the returned call. */
 async function holdNotesRead(page: Page) {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route(
     "**/api/files/files/owner-notes/content**",
     async (route) => {

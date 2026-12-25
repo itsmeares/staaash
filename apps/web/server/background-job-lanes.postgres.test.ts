@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vite-plus/test";
+import { beforeEach, expect, it } from "vite-plus/test";
 import { getDb, toJson } from "@staaash/db/client";
 import {
+  type BackgroundJobLane,
+  ensureBackgroundJobScheduled,
   claimDueBackgroundJob,
   registerWorkerInstance,
   renewBackgroundJobLease,
@@ -11,10 +13,39 @@ import {
 } from "@staaash/db/jobs";
 import { countRows } from "./count-rows.test-helper";
 
+const db = getDb();
+const now = new Date();
+let queueName: string;
+beforeEach(() => {
+  queueName = randomUUID();
+});
+
+const claim = (workerId: string, lane?: BackgroundJobLane) =>
+  claimDueBackgroundJob({ workerId, lane, queueName, now });
+
+const succeed = (jobId: string, workerId: string) =>
+  markBackgroundJobSucceeded({ jobId, workerId, now });
+
+async function addWorker() {
+  const id = randomUUID();
+  await registerWorkerInstance({ id, hostname: "test", pid: 1 });
+  return id;
+}
+
+// The lease ran out while the job was still marked as running.
+const expireLease = (id: string, lockedBy: string) =>
+  db
+    .updateTable("BackgroundJob")
+    .set({
+      status: "running",
+      lockedBy,
+      leaseExpiresAt: new Date(now.getTime() - 1),
+    })
+    .where("id", "=", id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
 it("keeps archive lanes separate through competing claims, expiry and retry", async () => {
-  const db = getDb();
-  const queueName = randomUUID();
-  const now = new Date();
   const ids = ["large", "small", "cleanup", "future"].map(() => randomUUID());
   const [large, small, cleanup, future] = ids;
   await db
@@ -30,19 +61,9 @@ it("keeps archive lanes separate through competing claims, expiry and retry", as
       })),
     )
     .execute();
-  const workers = [randomUUID(), randomUUID(), randomUUID()];
-  for (const id of workers) {
-    await registerWorkerInstance({ id, hostname: "test", pid: 1 });
-  }
+  const workers = [await addWorker(), await addWorker(), await addWorker()];
   const claims = await Promise.all(
-    workers.slice(0, 2).map((workerId) =>
-      claimDueBackgroundJob({
-        workerId,
-        lane: "small-archive",
-        queueName,
-        now,
-      }),
-    ),
+    workers.slice(0, 2).map((workerId) => claim(workerId, "small-archive")),
   );
   expect(claims.filter(Boolean)).toHaveLength(1);
   const claimed = claims.find((job) => job !== null)!;
@@ -52,61 +73,23 @@ it("keeps archive lanes separate through competing claims, expiry and retry", as
     workerId: claimed.lockedBy!,
     now,
   });
-  expect(
-    await claimDueBackgroundJob({
-      workerId: workers[1],
-      lane: "small-archive",
-      queueName,
-      now,
-    }),
-  ).toBeNull();
+  expect(await claim(workers[1], "small-archive")).toBeNull();
 
-  const general = await claimDueBackgroundJob({
-    workerId: workers[2],
-    queueName,
-    now,
-  });
+  const general = await claim(workers[2]);
   expect(general?.id).toBe(cleanup);
-  await markBackgroundJobSucceeded({
-    jobId: cleanup,
-    workerId: workers[2],
-    now,
-  });
-  expect(
-    (await claimDueBackgroundJob({ workerId: workers[2], queueName, now }))?.id,
-  ).toBe(large);
+  await succeed(cleanup, workers[2]);
+  expect((await claim(workers[2]))?.id).toBe(large);
 
-  await db
-    .updateTable("BackgroundJob")
-    .set({ leaseExpiresAt: new Date(now.getTime() - 1) })
-    .where("id", "=", small)
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const reclaimed = await claimDueBackgroundJob({
-    workerId: workers[1],
-    lane: "small-archive",
-    queueName,
-    now,
-  });
+  await expireLease(small, claimed.lockedBy!);
+  const reclaimed = await claim(workers[1], "small-archive");
   expect(reclaimed).toMatchObject({ id: small, attemptCount: 2 });
   await expect(
     renewBackgroundJobLease({ jobId: small, workerId: workers[2], now }),
   ).rejects.toThrow("could not be renewed");
   await cancelBackgroundJob({ jobId: small, actorUserId: "test-owner", now });
   await retryBackgroundJob({ jobId: small, actorUserId: "test-owner", now });
-  expect(
-    await claimDueBackgroundJob({ workerId: workers[2], queueName, now }),
-  ).toBeNull();
-  expect(
-    (
-      await claimDueBackgroundJob({
-        workerId: workers[0],
-        lane: "small-archive",
-        queueName,
-        now,
-      })
-    )?.id,
-  ).toBe(small);
+  expect(await claim(workers[2])).toBeNull();
+  expect((await claim(workers[0], "small-archive"))?.id).toBe(small);
   expect(
     (
       await db
@@ -119,9 +102,6 @@ it("keeps archive lanes separate through competing claims, expiry and retry", as
 });
 
 it("keeps small media exclusive, including queued jobs, malformed payloads and expired owners", async () => {
-  const db = getDb();
-  const queueName = randomUUID();
-  const now = new Date();
   const payloads = [
     { kind: "thumbnail" },
     { kind: "poster" },
@@ -143,13 +123,9 @@ it("keeps small media exclusive, including queued jobs, malformed payloads and e
       })),
     )
     .execute();
-  const workers = [randomUUID(), randomUUID()];
-  for (const id of workers)
-    await registerWorkerInstance({ id, hostname: "test", pid: 1 });
+  const workers = [await addWorker(), await addWorker()];
   const claims = await Promise.all(
-    workers.map((workerId) =>
-      claimDueBackgroundJob({ workerId, lane: "small-media", queueName, now }),
-    ),
+    workers.map((workerId) => claim(workerId, "small-media")),
   );
   const claimed = claims.filter((job) => job !== null);
   expect(new Set(claimed.map((job) => job.id)).size).toBe(claimed.length);
@@ -157,90 +133,32 @@ it("keeps small media exclusive, including queued jobs, malformed payloads and e
   expect(
     claimed.every((job) => ids.slice(0, 2).some((id) => id === job.id)),
   ).toBe(true);
-  for (const job of claimed)
-    await markBackgroundJobSucceeded({
-      jobId: job.id,
-      workerId: job.lockedBy!,
-      now,
-    });
+  for (const job of claimed) await succeed(job.id, job.lockedBy!);
   // A losing claim retries through the normal runner loop.
-  let remaining = await claimDueBackgroundJob({
-    workerId: workers[0],
-    lane: "small-media",
-    queueName,
-    now,
-  });
-  if (remaining)
-    await markBackgroundJobSucceeded({
-      jobId: remaining.id,
-      workerId: workers[0],
-      now,
-    });
-  expect(
-    await claimDueBackgroundJob({
-      workerId: workers[1],
-      lane: "small-media",
-      queueName,
-      now,
-    }),
-  ).toBeNull();
+  let remaining = await claim(workers[0], "small-media");
+  if (remaining) await succeed(remaining.id, workers[0]);
+  expect(await claim(workers[1], "small-media")).toBeNull();
   const general: string[] = [];
   for (let i = 0; i < 4; i++) {
-    const job = await claimDueBackgroundJob({
-      workerId: workers[0],
-      queueName,
-      now,
-    });
+    const job = await claim(workers[0]);
     expect(job).not.toBeNull();
     general.push(job!.id);
-    await markBackgroundJobSucceeded({
-      jobId: job!.id,
-      workerId: workers[0],
-      now,
-    });
+    await succeed(job!.id, workers[0]);
   }
   expect(general).toEqual(ids.slice(2));
-  await db
-    .updateTable("BackgroundJob")
-    .set({
-      status: "running",
-      lockedBy: workers[0],
-      leaseExpiresAt: new Date(now.getTime() - 1),
-    })
-    .where("id", "=", ids[0])
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  remaining = await claimDueBackgroundJob({
-    workerId: workers[1],
-    lane: "small-media",
-    queueName,
-    now,
-  });
+  await expireLease(ids[0], workers[0]);
+  remaining = await claim(workers[1], "small-media");
   expect(remaining).toMatchObject({ id: ids[0], lockedBy: workers[1] });
   await expect(
     renewBackgroundJobLease({ jobId: ids[0], workerId: workers[0], now }),
   ).rejects.toThrow("could not be renewed");
   await cancelBackgroundJob({ jobId: ids[0], actorUserId: "test-owner", now });
   await retryBackgroundJob({ jobId: ids[0], actorUserId: "test-owner", now });
-  expect(
-    await claimDueBackgroundJob({ workerId: workers[0], queueName, now }),
-  ).toBeNull();
-  expect(
-    (
-      await claimDueBackgroundJob({
-        workerId: workers[0],
-        lane: "small-media",
-        queueName,
-        now,
-      })
-    )?.id,
-  ).toBe(ids[0]);
+  expect(await claim(workers[0])).toBeNull();
+  expect((await claim(workers[0], "small-media"))?.id).toBe(ids[0]);
 });
 
 it("queues thumbnail bursts without losing jobs or duplicating a shared request", async () => {
-  const { ensureBackgroundJobScheduled } = await import("@staaash/db/jobs");
-  const db = getDb();
-  const queueName = randomUUID();
   for (let batch = 0; batch < 4; batch++) {
     const jobs = await Promise.all(
       Array.from({ length: 5 }, (_, index) =>
@@ -285,7 +203,6 @@ it("queues thumbnail bursts without losing jobs or duplicating a shared request"
 });
 
 it("marks a zip failed when its job is cancelled, so asking again queues it", async () => {
-  const db = getDb();
   const userId = randomUUID();
   await db
     .insertInto("User")
@@ -334,9 +251,6 @@ it("marks a zip failed when its job is cancelled, so asking again queues it", as
 });
 
 it("gives reading file text its own lane", async () => {
-  const db = getDb();
-  const queueName = randomUUID();
-  const now = new Date();
   const [text, cleanup] = [randomUUID(), randomUUID()];
   await db
     .insertInto("BackgroundJob")
@@ -352,14 +266,10 @@ it("gives reading file text its own lane", async () => {
       })),
     )
     .execute();
-  const workerId = randomUUID();
-  await registerWorkerInstance({ id: workerId, hostname: "test", pid: 1 });
+  const workerId = await addWorker();
 
-  const general = await claimDueBackgroundJob({ workerId, queueName, now });
+  const general = await claim(workerId);
   expect(general?.id).toBe(cleanup);
-  expect(await claimDueBackgroundJob({ workerId, queueName, now })).toBeNull();
-  expect(
-    (await claimDueBackgroundJob({ workerId, lane: "text", queueName, now }))
-      ?.id,
-  ).toBe(text);
+  expect(await claim(workerId)).toBeNull();
+  expect((await claim(workerId, "text"))?.id).toBe(text);
 });

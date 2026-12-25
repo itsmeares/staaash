@@ -16,10 +16,8 @@ afterEach(() => {
 });
 
 it("shows progress while the server prepares a change, then follows its journal", async () => {
-  let accept!: (value: unknown) => void;
-  const prepared = new Promise((resolve) => {
-    accept = resolve;
-  });
+  const { promise: prepared, resolve: accept } =
+    Promise.withResolvers<unknown>();
   const fetch = vi.fn().mockResolvedValue(
     Response.json({
       operationId: "saved",

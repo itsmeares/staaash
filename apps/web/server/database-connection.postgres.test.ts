@@ -56,8 +56,7 @@ it("saves nothing when a failed query inside a change was caught", async () => {
 
 it("gives up waiting when every storage connection is busy", async () => {
   const storage = getStorageDb();
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   const busy = Array.from({ length: 3 }, () =>
     storage.connection().execute(async (connection) => {
       await sql`SELECT 1`.execute(connection);

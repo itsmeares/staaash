@@ -78,9 +78,7 @@ describe("private media derivative routes", () => {
       generatedAt: new Date("2026-09-08T12:00:00.000Z"),
     });
 
-    const response = await app.request(
-      new Request("http://localhost:3000/api/files/files/file-1/derivative"),
-    );
+    const response = await app.request("/api/files/files/file-1/derivative");
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
@@ -93,9 +91,7 @@ describe("private media derivative routes", () => {
     setSession("owner-1", "owner");
     setFile("member-1");
 
-    const response = await app.request(
-      new Request("http://localhost:3000/api/files/files/file-1/derivative"),
-    );
+    const response = await app.request("/api/files/files/file-1/derivative");
 
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toMatchObject({
@@ -276,12 +272,10 @@ describe("private media derivative routes", () => {
   );
 
   it("rejects cross-origin generation before authentication", async () => {
-    const response = await app.request(
-      new Request("http://localhost:3000/api/files/files/file-1/derivative", {
-        method: "POST",
-        headers: { host: "localhost:3000", origin: "https://other.example" },
-      }),
-    );
+    const response = await app.request("/api/files/files/file-1/derivative", {
+      method: "POST",
+      headers: { host: "localhost:3000", origin: "https://other.example" },
+    });
     expect(response.status).toBe(403);
     expect(mocks.getRequestSession).not.toHaveBeenCalled();
     expect(mocks.scheduleDerivativeGenerate).not.toHaveBeenCalled();
@@ -326,12 +320,10 @@ describe("private media derivative routes", () => {
 
   describe("playable copy", () => {
     const videoCopy = (method = "POST") =>
-      app.request(
-        new Request("http://localhost:3000/api/files/files/file-1/video-copy", {
-          method,
-          headers: { host: "localhost:3000", origin: "http://localhost:3000" },
-        }),
-      );
+      app.request("/api/files/files/file-1/video-copy", {
+        method,
+        headers: { host: "localhost:3000", origin: "http://localhost:3000" },
+      });
 
     beforeEach(() => {
       mocks.getSystemSettings.mockResolvedValue({

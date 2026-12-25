@@ -61,6 +61,8 @@ vi.mock("@/server/sharing/service", () => ({
   },
 }));
 
+const { app } = await import("@/server/http/app");
+
 const fixedNow = new Date("2026-05-31T12:00:00.000Z");
 
 const makeFile = () => ({
@@ -112,11 +114,7 @@ describe("public share thumbnail route", () => {
   it.each(["thumbnail", "poster"])(
     "returns the ready thumbnail from /s/token/%s",
     async (action) => {
-      const { app } = await import("@/server/http/app");
-
-      const response = await app.request(
-        new Request(`http://localhost/s/token/${action}`),
-      );
+      const response = await app.request(`/s/token/${action}`);
 
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("image/jpeg");
@@ -131,12 +129,9 @@ describe("public share thumbnail route", () => {
   );
 
   it("returns the ready thumbnail for nested files in folder shares", async () => {
-    const { app } = await import("@/server/http/app");
     mocks.getSharedFileContent.mockResolvedValue(makeResolution());
 
-    const response = await app.request(
-      new Request("http://localhost/s/token/files/file-1/thumbnail"),
-    );
+    const response = await app.request("/s/token/files/file-1/thumbnail");
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/jpeg");
@@ -148,12 +143,9 @@ describe("public share thumbnail route", () => {
   });
 
   it("returns an uncached 404 when the thumbnail is not ready", async () => {
-    const { app } = await import("@/server/http/app");
     mocks.findReadyDerivative.mockResolvedValue(null);
 
-    const response = await app.request(
-      new Request("http://localhost/s/token/thumbnail"),
-    );
+    const response = await app.request("/s/token/thumbnail");
 
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -161,29 +153,23 @@ describe("public share thumbnail route", () => {
   });
 
   it("refuses a locked share before reading its thumbnail", async () => {
-    const { app } = await import("@/server/http/app");
     const { ShareError } = await import("@/server/sharing/errors");
     mocks.getSharedFileContent.mockRejectedValue(
       new ShareError("SHARE_PASSWORD_REQUIRED"),
     );
 
-    const response = await app.request(
-      new Request("http://localhost/s/token/thumbnail"),
-    );
+    const response = await app.request("/s/token/thumbnail");
 
     expect(response.status).toBe(404);
     expect(mocks.findReadyDerivative).not.toHaveBeenCalled();
   });
 
   it("returns fail-closed recovery state for a blocked source file", async () => {
-    const { app } = await import("@/server/http/app");
     mocks.assertStorageEntityReadable.mockRejectedValueOnce(
       new TestStorageEntityUnavailableError("blocked"),
     );
 
-    const response = await app.request(
-      new Request("http://localhost/s/token/thumbnail"),
-    );
+    const response = await app.request("/s/token/thumbnail");
 
     expect(response.status).toBe(503);
     expect(response.headers.get("X-Storage-Mutation-Id")).toBe("mutation-1");

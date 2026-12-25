@@ -327,10 +327,8 @@ describe("uploadFile", () => {
     const events: string[] = [];
     const lastStart = SMALL_UPLOAD_BYTES + chunk;
     let lastCalled = false;
-    let releaseLast = () => {};
-    const lastHeld = new Promise<void>((resolve) => {
-      releaseLast = resolve;
-    });
+    const { promise: lastHeld, resolve: releaseLast } =
+      Promise.withResolvers<void>();
     const api = {
       startUpload: newSession(chunk),
       uploadChunk: async (_id: string, start: number) => {

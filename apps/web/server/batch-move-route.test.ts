@@ -172,15 +172,13 @@ describe("batch move route", () => {
       },
     ]);
 
-    const response = await app.request(
-      new Request("http://localhost:3000/api/files/move", {
-        headers: {
-          accept: "application/json",
-          host: "localhost:3000",
-          origin: "http://localhost:3000",
-        },
-      }),
-    );
+    const response = await app.request("/api/files/move", {
+      headers: {
+        accept: "application/json",
+        host: "localhost:3000",
+        origin: "http://localhost:3000",
+      },
+    });
 
     expect(response.status).toBe(200);
     expect(mocks.listRecent).toHaveBeenCalledWith({

@@ -27,8 +27,7 @@ test("a passkey window that was closed stays closed", async ({
   });
   await page.goto("/settings");
 
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route("**/api/user/passkeys", async (route) => {
     await held;
     await route.continue();

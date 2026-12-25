@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const {
   getRequestSession,
@@ -35,6 +35,8 @@ vi.mock("@/server/storage-read-guard", async (importOriginal) => ({
   getStorageMutationStateMap,
 }));
 
+const { app } = await import("@/server/http/app");
+
 import { StorageEntityUnavailableError } from "@/server/storage-read-guard";
 
 const makeArchive = (overrides: Record<string, unknown> = {}) => ({
@@ -55,20 +57,24 @@ const makeArchive = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const request = () =>
-  new Request("http://localhost/api/files/archives/archive-1", {
+const publication = (status: "finalizing" | "recovery_required") =>
+  new StorageEntityUnavailableError({
+    id: "publication",
+    kind: "archive_publish",
+    status,
+  });
+
+const callRoute = (path = "") =>
+  app.request(`/api/files/archives/archive-1${path}`, {
     headers: { Accept: "application/json" },
   });
 
-const callRoute = async () => {
-  const { app } = await import("@/server/http/app");
-
-  return app.request(request());
-};
-
 describe("archive routes", () => {
-  afterEach(() => {
+  beforeEach(() => {
     vi.resetAllMocks();
+    getRequestSession.mockResolvedValue({
+      user: { id: "alice", role: "member" },
+    });
   });
 
   it("requires authentication", async () => {
@@ -81,9 +87,6 @@ describe("archive routes", () => {
   });
 
   it("returns the status payload to the archive owner", async () => {
-    getRequestSession.mockResolvedValueOnce({
-      user: { id: "alice", role: "member" },
-    });
     findZipArchiveById.mockResolvedValueOnce(
       makeArchive({
         status: "ready",
@@ -105,16 +108,9 @@ describe("archive routes", () => {
   });
 
   it("keeps a published archive processing until its journal permits reads", async () => {
-    getRequestSession.mockResolvedValue({
-      user: { id: "alice", role: "member" },
-    });
     findZipArchiveById.mockResolvedValue(makeArchive({ status: "ready" }));
     assertStorageEntityReadable.mockRejectedValueOnce(
-      new StorageEntityUnavailableError({
-        id: "publication",
-        kind: "archive_publish",
-        status: "finalizing",
-      }),
+      publication("finalizing"),
     );
 
     const blocked = await callRoute();
@@ -126,16 +122,9 @@ describe("archive routes", () => {
   });
 
   it("reports recovery-required archives as unavailable", async () => {
-    getRequestSession.mockResolvedValueOnce({
-      user: { id: "alice", role: "member" },
-    });
     findZipArchiveById.mockResolvedValueOnce(makeArchive({ status: "ready" }));
     assertStorageEntityReadable.mockRejectedValueOnce(
-      new StorageEntityUnavailableError({
-        id: "publication",
-        kind: "archive_publish",
-        status: "recovery_required",
-      }),
+      publication("recovery_required"),
     );
 
     const response = await callRoute();
@@ -146,25 +135,13 @@ describe("archive routes", () => {
   });
 
   it("returns a structured 503 if publication blocks an immediate download", async () => {
-    getRequestSession.mockResolvedValueOnce({
-      user: { id: "alice", role: "member" },
-    });
     findZipArchiveById.mockResolvedValueOnce(
       makeArchive({ status: "ready", storageKey: "archives/archive-1.zip" }),
     );
     assertStorageEntityReadable.mockRejectedValueOnce(
-      new StorageEntityUnavailableError({
-        id: "publication",
-        kind: "archive_publish",
-        status: "finalizing",
-      }),
+      publication("finalizing"),
     );
-    const { app } = await import("@/server/http/app");
-    const response = await app.request(
-      new Request("http://localhost/api/files/archives/archive-1/download", {
-        headers: { Accept: "application/json" },
-      }),
-    );
+    const response = await callRoute("/download");
     expect(response.status).toBe(503);
     expect(response.headers.get("X-Storage-Mutation-Id")).toBe("publication");
     expect(await response.json()).toMatchObject({
@@ -173,19 +150,11 @@ describe("archive routes", () => {
   });
 
   it("never downloads a zip whose files changed or went into Locked since", async () => {
-    getRequestSession.mockResolvedValueOnce({
-      user: { id: "alice", role: "member" },
-    });
     findZipArchiveById.mockResolvedValueOnce(
       makeArchive({ status: "ready", storageKey: "archives/archive-1.zip" }),
     );
     readArchiveSelection.mockResolvedValueOnce({ contentKey: "now-different" });
-    const { app } = await import("@/server/http/app");
-    const response = await app.request(
-      new Request("http://localhost/api/files/archives/archive-1/download", {
-        headers: { Accept: "application/json" },
-      }),
-    );
+    const response = await callRoute("/download");
     expect(response.status).toBe(404);
     expect(readArchiveSelection).toHaveBeenCalledWith(
       "alice",
@@ -196,9 +165,6 @@ describe("archive routes", () => {
   });
 
   it("waits while a file in the zip is mid-move, so a move into Locked can't slip past", async () => {
-    getRequestSession.mockResolvedValueOnce({
-      user: { id: "alice", role: "member" },
-    });
     findZipArchiveById.mockResolvedValueOnce(
       makeArchive({ status: "ready", storageKey: "archives/archive-1.zip" }),
     );
@@ -211,12 +177,7 @@ describe("archive routes", () => {
     getStorageMutationStateMap.mockImplementation(async (kind: string) =>
       kind === "file" ? new Map([["file-1", moving]]) : new Map(),
     );
-    const { app } = await import("@/server/http/app");
-    const response = await app.request(
-      new Request("http://localhost/api/files/archives/archive-1/download", {
-        headers: { Accept: "application/json" },
-      }),
-    );
+    const response = await callRoute("/download");
     expect(response.status).toBe(503);
     expect(response.headers.get("X-Storage-Mutation-Id")).toBe("move-1");
   });
@@ -258,9 +219,6 @@ describe("archive routes", () => {
   });
 
   it("preserves the existing not-found response", async () => {
-    getRequestSession.mockResolvedValueOnce({
-      user: { id: "alice", role: "member" },
-    });
     findZipArchiveById.mockResolvedValueOnce(null);
 
     const response = await callRoute();

@@ -26,14 +26,10 @@ test("ignores an older successful archive poll after a newer error", async ({
   const accessDeniedMessage = "You do not have access to that folder.";
   let statusPollRequests = 0;
   let downloadRequests = 0;
-  let releaseFirstResponse = () => {};
-  const firstResponse = new Promise<void>((resolve) => {
-    releaseFirstResponse = resolve;
-  });
-  let markFirstHandled = () => {};
-  const firstHandled = new Promise<void>((resolve) => {
-    markFirstHandled = resolve;
-  });
+  const { promise: firstResponse, resolve: releaseFirstResponse } =
+    Promise.withResolvers<void>();
+  const { promise: firstHandled, resolve: markFirstHandled } =
+    Promise.withResolvers<void>();
 
   await page.route(`**/api/files/archives/${archiveId}`, async (route) => {
     statusPollRequests += 1;

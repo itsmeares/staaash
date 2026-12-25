@@ -82,17 +82,81 @@ const exists = (storageKey: string) =>
     () => false,
   );
 
+const textOf = (storageKey: string) =>
+  readFile(getStoragePath(storageKey), "utf8");
+
+const fileRow = (id: string) =>
+  db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+
+const markMissing = (id: string) =>
+  db
+    .updateTable("File")
+    .set({ storageStatus: "missing", storageMissingAt: new Date() })
+    .where("id", "=", id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+/** Oldest first. */
+const versionsOf = (fileId: string) =>
+  db
+    .selectFrom("FileVersion")
+    .selectAll()
+    .where("fileId", "=", fileId)
+    .orderBy("createdAt")
+    .execute();
+
+const savedAt = (versionId: string, time: number) =>
+  db
+    .updateTable("FileVersion")
+    .set({ createdAt: new Date(time) })
+    .where("id", "=", versionId)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+const HOUR = 60 * 60 * 1000;
+
+// Copies of a real version stand in for a cap's worth of newer edits, all
+// inside the retention days.
+async function addNewerCopies(
+  version: Awaited<ReturnType<typeof versionsOf>>[number],
+) {
+  const { id: _id, createdAt: _createdAt, ...copy } = version;
+  for (let index = 1; index <= MAX_FILE_VERSIONS_PER_FILE; index += 1) {
+    const storageKey = `versions/${version.ownerUserId}/copy-${index}.txt`;
+    await writeFile(getStoragePath(storageKey), "v0");
+    await db
+      .insertInto("FileVersion")
+      .values({
+        ...copy,
+        storageKey,
+        editSessionId: null,
+        keptUntilDeleted: false,
+        createdAt: new Date(Date.now() - HOUR + index * 1000),
+      })
+      .execute();
+  }
+}
+
+const runRetention = () =>
+  handleFileVersionRetention(
+    { id: randomUUID(), createdAt: new Date() } as Parameters<
+      typeof handleFileVersionRetention
+    >[0],
+    getWorkerStoragePaths(),
+    { signal: new AbortController().signal },
+  );
+
 it("keeps the replaced bytes as a version that counts toward storage", async () => {
   const owner = await createOwner();
   const file = await placeFile(owner.id, owner.rootId, "notes.txt", "one");
 
   await replace(owner, "notes.txt", "second");
 
-  const versions = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const versions = await versionsOf(file.id);
   expect(versions).toHaveLength(1);
   const [version] = versions;
   expect(version).toMatchObject({
@@ -103,12 +167,8 @@ it("keeps the replaced bytes as a version that counts toward storage", async () 
   expect(version!.storageKey).toMatch(
     new RegExp(`^versions/${owner.id}/[0-9a-f-]+\\.txt$`),
   );
-  expect(await readFile(getStoragePath(version!.storageKey), "utf8")).toBe(
-    "one",
-  );
-  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe(
-    "second",
-  );
+  expect(await textOf(version!.storageKey)).toBe("one");
+  expect(await textOf(file.storageKey)).toBe("second");
   expect(await usageOf(owner.id)).toBe(3n + 6n);
   await expect(verifyCommittedStorageUsage()).resolves.toBeUndefined();
 
@@ -129,30 +189,18 @@ it("refuses a replace when the new bytes do not fit beside the old version", asy
   await expect(replace(owner, "full.txt", "abcdef")).rejects.toMatchObject({
     code: "USER_STORAGE_QUOTA_EXCEEDED",
   });
-  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe(
-    "123456",
-  );
-  expect(
-    await countRows(db.selectFrom("FileVersion").where("fileId", "=", file.id)),
-  ).toBe(0);
+  expect(await textOf(file.storageKey)).toBe("123456");
+  expect(await versionsOf(file.id)).toHaveLength(0);
 });
 
 it("restores a version and keeps the current content as a version", async () => {
   const owner = await createOwner();
   const file = await placeFile(owner.id, owner.rootId, "plan.txt", "draft");
   await replace(owner, "plan.txt", "final!");
-  const [old] = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const [old] = await versionsOf(file.id);
   const usage = await usageOf(owner.id);
   const cursor = await currentStorageChangeCursor(getDb());
-  const current = await db
-    .selectFrom("File")
-    .selectAll()
-    .where("id", "=", file.id)
-    .executeTakeFirstOrThrow();
+  const current = await fileRow(file.id);
 
   await expect(
     service.restoreFileVersion({
@@ -172,7 +220,7 @@ it("restores a version and keeps the current content as a version", async () => 
   });
 
   expect(result.file).toMatchObject({ id: file.id, sizeBytes: 5 });
-  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe("draft");
+  expect(await textOf(file.storageKey)).toBe("draft");
   await expect(
     db
       .selectFrom("FileVersion")
@@ -180,15 +228,9 @@ it("restores a version and keeps the current content as a version", async () => 
       .where("id", "=", old!.id)
       .executeTakeFirst(),
   ).resolves.toBeUndefined();
-  const [kept] = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const [kept] = await versionsOf(file.id);
   expect(kept).toMatchObject({ sizeBytes: 6n });
-  expect(await readFile(getStoragePath(kept!.storageKey), "utf8")).toBe(
-    "final!",
-  );
+  expect(await textOf(kept!.storageKey)).toBe("final!");
   expect(await exists(old!.storageKey)).toBe(false);
   expect(await usageOf(owner.id)).toBe(usage);
 
@@ -206,11 +248,7 @@ it("deletes one version for good and frees its storage", async () => {
   const owner = await createOwner();
   const file = await placeFile(owner.id, owner.rootId, "a.txt", "older");
   await replace(owner, "a.txt", "new");
-  const [version] = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const [version] = await versionsOf(file.id);
 
   await service.deleteFileVersion({
     ...owner.actor,
@@ -218,9 +256,7 @@ it("deletes one version for good and frees its storage", async () => {
     versionId: version!.id,
   });
 
-  expect(
-    await countRows(db.selectFrom("FileVersion").where("fileId", "=", file.id)),
-  ).toBe(0);
+  expect(await versionsOf(file.id)).toHaveLength(0);
   expect(await exists(version!.storageKey)).toBe(false);
   expect(await usageOf(owner.id)).toBe(3n);
   await expect(
@@ -236,12 +272,7 @@ it("still lists and serves versions when the current content is missing", async 
   const owner = await createOwner();
   const file = await placeFile(owner.id, owner.rootId, "lost.txt", "kept");
   await replace(owner, "lost.txt", "gone");
-  await db
-    .updateTable("File")
-    .set({ storageStatus: "missing", storageMissingAt: new Date() })
-    .where("id", "=", file.id)
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  await markMissing(file.id);
 
   const listed = await service.listFileVersions({
     ...owner.actor,
@@ -253,9 +284,7 @@ it("still lists and serves versions when the current content is missing", async 
     fileId: file.id,
     versionId: listed.versions[0]!.id,
   });
-  expect(await readFile(getStoragePath(version.storageKey), "utf8")).toBe(
-    "kept",
-  );
+  expect(await textOf(version.storageKey)).toBe("kept");
 });
 
 it("puts an older version in place of content that is missing", async () => {
@@ -263,11 +292,7 @@ it("puts an older version in place of content that is missing", async () => {
   const file = await placeFile(owner.id, owner.rootId, "lost.txt", "kept");
   await replace(owner, "lost.txt", "gone");
   await rm(getStoragePath(file.storageKey));
-  await db
-    .updateTable("File")
-    .set({ storageStatus: "missing", storageMissingAt: new Date() })
-    .where("id", "=", file.id)
-    .execute();
+  await markMissing(file.id);
   const target = { ...owner.actor, fileId: file.id };
   const [version] = (await service.listFileVersions(target)).versions;
 
@@ -275,7 +300,7 @@ it("puts an older version in place of content that is missing", async () => {
     service.restoreFileVersion({ ...target, versionId: version!.id }),
   ).resolves.toMatchObject({ file: { id: file.id, contentMissing: false } });
 
-  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe("kept");
+  expect(await textOf(file.storageKey)).toBe("kept");
   expect((await service.listFileVersions(target)).versions).toEqual([]);
 });
 
@@ -285,11 +310,7 @@ it("refuses a restore when the damaged bytes it keeps do not fit the limit", asy
   await replace(owner, "a.txt", "four");
   // Damaged bytes are larger than the four the record counts.
   await writeFile(getStoragePath(file.storageKey), "eighteig");
-  await db
-    .updateTable("File")
-    .set({ storageStatus: "missing", storageMissingAt: new Date() })
-    .where("id", "=", file.id)
-    .execute();
+  await markMissing(file.id);
   const target = { ...owner.actor, fileId: file.id };
   const [version] = (await service.listFileVersions(target)).versions;
 
@@ -297,9 +318,7 @@ it("refuses a restore when the damaged bytes it keeps do not fit the limit", asy
     service.restoreFileVersion({ ...target, versionId: version!.id }),
   ).rejects.toMatchObject({ code: "USER_STORAGE_QUOTA_EXCEEDED" });
 
-  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe(
-    "eighteig",
-  );
+  expect(await textOf(file.storageKey)).toBe("eighteig");
   expect((await service.listFileVersions(target)).versions).toHaveLength(1);
 });
 
@@ -352,45 +371,17 @@ it("removes versions past the retention days and keeps newer ones", async () => 
   const file = await placeFile(owner.id, owner.rootId, "log.txt", "v1");
   await replace(owner, "log.txt", "v2");
   await replace(owner, "log.txt", "v3");
-  const [older, newer] = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .orderBy("createdAt")
-    .execute();
-  await db
-    .updateTable("FileVersion")
-    .set({ createdAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000) })
-    .where("id", "=", older!.id)
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const [older, newer] = await versionsOf(file.id);
+  await savedAt(older!.id, Date.now() - 31 * 24 * HOUR);
 
-  const job = { id: randomUUID(), createdAt: new Date() };
-  await handleFileVersionRetention(
-    job as Parameters<typeof handleFileVersionRetention>[0],
-    getWorkerStoragePaths(),
-    { signal: new AbortController().signal },
-  );
+  await runRetention();
 
-  const left = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const left = await versionsOf(file.id);
   expect(left.map((version) => version.id)).toEqual([newer!.id]);
   expect(await exists(older!.storageKey)).toBe(false);
   expect(await exists(newer!.storageKey)).toBe(true);
   await expect(verifyCommittedStorageUsage()).resolves.toBeUndefined();
 });
-
-const runRetention = () =>
-  handleFileVersionRetention(
-    { id: randomUUID(), createdAt: new Date() } as Parameters<
-      typeof handleFileVersionRetention
-    >[0],
-    getWorkerStoragePaths(),
-    { signal: new AbortController().signal },
-  );
 
 it("keeps no version when the new content is the same", async () => {
   const owner = await createOwner();
@@ -398,9 +389,7 @@ it("keeps no version when the new content is the same", async () => {
 
   await replace(owner, "same.txt", "same");
 
-  expect(
-    await countRows(db.selectFrom("FileVersion").where("fileId", "=", file.id)),
-  ).toBe(0);
+  expect(await versionsOf(file.id)).toHaveLength(0);
   expect(await usageOf(owner.id)).toBe(4n);
 });
 
@@ -408,11 +397,7 @@ it("refuses to restore a version whose bytes are gone and leaves the file alone"
   const owner = await createOwner();
   const file = await placeFile(owner.id, owner.rootId, "gone.txt", "old");
   await replace(owner, "gone.txt", "current");
-  const [version] = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const [version] = await versionsOf(file.id);
   await rm(getStoragePath(version!.storageKey));
 
   const listed = await service.listFileVersions({
@@ -430,58 +415,23 @@ it("refuses to restore a version whose bytes are gone and leaves the file alone"
       idempotencyKey: `restore-${randomUUID()}`,
     }),
   ).rejects.toMatchObject({ code: "FILE_VERSION_DAMAGED" });
-  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe(
-    "current",
-  );
-  await expect(
-    db
-      .selectFrom("File")
-      .selectAll()
-      .where("id", "=", file.id)
-      .executeTakeFirstOrThrow(),
-  ).resolves.toMatchObject({ storageStatus: "available" });
+  expect(await textOf(file.storageKey)).toBe("current");
+  expect(await fileRow(file.id)).toMatchObject({ storageStatus: "available" });
 });
 
 it("keeps only the newest versions of a file past the cap", async () => {
   const owner = await createOwner();
   const file = await placeFile(owner.id, owner.rootId, "busy.txt", "v0");
   await replace(owner, "busy.txt", "v1");
-  const [first] = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const [first] = await versionsOf(file.id);
   // Every copy is newer than the real version and all are inside retention,
   // so only the cap can remove the real one.
-  const hourAgo = Date.now() - 60 * 60 * 1000;
-  await db
-    .updateTable("FileVersion")
-    .set({ createdAt: new Date(hourAgo) })
-    .where("id", "=", first!.id)
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  // Copies of the real version stand in for a cap's worth of newer edits.
-  for (let index = 0; index < MAX_FILE_VERSIONS_PER_FILE; index += 1) {
-    const storageKey = `versions/${owner.id}/copy-${index}.txt`;
-    await writeFile(getStoragePath(storageKey), "v0");
-    const { id: _id, createdAt: _createdAt, ...copy } = first!;
-    await db
-      .insertInto("FileVersion")
-      .values({
-        ...copy,
-        storageKey,
-        createdAt: new Date(hourAgo + (index + 1) * 1000),
-      })
-      .execute();
-  }
+  await savedAt(first!.id, Date.now() - HOUR);
+  await addNewerCopies(first!);
 
   await runRetention();
 
-  const left = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const left = await versionsOf(file.id);
   expect(left).toHaveLength(MAX_FILE_VERSIONS_PER_FILE);
   expect(left.map((version) => version.id)).not.toContain(first!.id);
   expect(await exists(first!.storageKey)).toBe(false);
@@ -508,44 +458,15 @@ it("never lets the cleanup take the content from before the first editor save", 
       },
     ],
   });
-  const [kept] = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const [kept] = await versionsOf(file.id);
   expect(kept).toMatchObject({ keptUntilDeleted: true });
-  const monthAgo = Date.now() - 60 * 24 * 60 * 60 * 1000;
-  await db
-    .updateTable("FileVersion")
-    .set({ createdAt: new Date(monthAgo) })
-    .where("id", "=", kept!.id)
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  await savedAt(kept!.id, Date.now() - 60 * 24 * HOUR);
   // A cap's worth of newer edits, so neither the days nor the cap spare it.
-  const hourAgo = Date.now() - 60 * 60 * 1000;
-  for (let index = 0; index < MAX_FILE_VERSIONS_PER_FILE; index += 1) {
-    const storageKey = `versions/${owner.id}/copy-${index}.txt`;
-    await writeFile(getStoragePath(storageKey), "v0");
-    const { id: _id, createdAt: _createdAt, ...copy } = kept!;
-    await db
-      .insertInto("FileVersion")
-      .values({
-        ...copy,
-        storageKey,
-        editSessionId: null,
-        keptUntilDeleted: false,
-        createdAt: new Date(hourAgo + index * 1000),
-      })
-      .execute();
-  }
+  await addNewerCopies(kept!);
 
   await runRetention();
 
-  const left = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const left = await versionsOf(file.id);
   expect(left).toHaveLength(MAX_FILE_VERSIONS_PER_FILE + 1);
   expect(await exists(kept!.storageKey)).toBe(true);
   await expect(
@@ -627,11 +548,7 @@ it("dates each version by when its content was saved", async () => {
     ...owner.actor,
     fileId: file.id,
   });
-  const current = await db
-    .selectFrom("File")
-    .selectAll()
-    .where("id", "=", file.id)
-    .executeTakeFirstOrThrow();
+  const current = await fileRow(file.id);
   expect(new Set(versions.map((v) => v.savedAt.getTime())).size).toBe(2);
   expect(current.updatedAt.getTime()).toBeGreaterThanOrEqual(
     Math.max(...versions.map((v) => v.savedAt.getTime())),
@@ -642,11 +559,7 @@ it("deletes a damaged version as it is now on disk", async () => {
   const owner = await createOwner();
   const file = await placeFile(owner.id, owner.rootId, "bent.txt", "old");
   await replace(owner, "bent.txt", "current");
-  const [version] = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .execute();
+  const [version] = await versionsOf(file.id);
   await writeFile(getStoragePath(version!.storageKey), "changed bytes");
 
   await service.deleteFileVersion({
@@ -656,9 +569,7 @@ it("deletes a damaged version as it is now on disk", async () => {
     idempotencyKey: `delete-${randomUUID()}`,
   });
 
-  expect(
-    await countRows(db.selectFrom("FileVersion").where("fileId", "=", file.id)),
-  ).toBe(0);
+  expect(await versionsOf(file.id)).toHaveLength(0);
   expect(await exists(version!.storageKey)).toBe(false);
   expect(
     await countRows(
@@ -675,17 +586,8 @@ it("restores nothing when the file already holds that content", async () => {
   const file = await placeFile(owner.id, owner.rootId, "ab.txt", "A");
   await replace(owner, "ab.txt", "B");
   await replace(owner, "ab.txt", "A");
-  const versions = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .orderBy("createdAt")
-    .execute();
-  const before = await db
-    .selectFrom("File")
-    .selectAll()
-    .where("id", "=", file.id)
-    .executeTakeFirstOrThrow();
+  const versions = await versionsOf(file.id);
+  const before = await fileRow(file.id);
 
   const result = await service.restoreFileVersion({
     ...owner.actor,
@@ -695,9 +597,7 @@ it("restores nothing when the file already holds that content", async () => {
   });
 
   expect(result.file?.storageRevision).toBe(before.storageRevision);
-  expect(
-    await countRows(db.selectFrom("FileVersion").where("fileId", "=", file.id)),
-  ).toBe(versions.length);
+  expect(await versionsOf(file.id)).toHaveLength(versions.length);
 });
 
 it("does not call a restore done when the file's bytes drifted on disk", async () => {
@@ -705,12 +605,7 @@ it("does not call a restore done when the file's bytes drifted on disk", async (
   const file = await placeFile(owner.id, owner.rootId, "drift.txt", "A");
   await replace(owner, "drift.txt", "B");
   await replace(owner, "drift.txt", "A");
-  const [older] = await db
-    .selectFrom("FileVersion")
-    .selectAll()
-    .where("fileId", "=", file.id)
-    .orderBy("createdAt")
-    .execute();
+  const [older] = await versionsOf(file.id);
   await writeFile(getStoragePath(file.storageKey), "Z");
 
   await expect(
@@ -721,6 +616,6 @@ it("does not call a restore done when the file's bytes drifted on disk", async (
       idempotencyKey: `restore-${randomUUID()}`,
     }),
   ).rejects.toBeTruthy();
-  expect(await readFile(getStoragePath(file.storageKey), "utf8")).toBe("Z");
-  expect(await readFile(getStoragePath(older!.storageKey), "utf8")).toBe("A");
+  expect(await textOf(file.storageKey)).toBe("Z");
+  expect(await textOf(older!.storageKey)).toBe("A");
 });

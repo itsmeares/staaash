@@ -15,12 +15,15 @@ const mocks = vi.hoisted(() => ({
   run: vi.fn(),
   find: vi.fn(),
   succeeded: vi.fn(),
+  terminal: vi.fn(),
+  event: vi.fn().mockResolvedValue(undefined),
   claim: vi.fn(),
   heartbeat: vi.fn(),
   close: vi.fn(),
   recover: vi.fn().mockResolvedValue(0),
   due: vi.fn().mockResolvedValue(null),
   schedule: vi.fn().mockResolvedValue(undefined),
+  scheduleNext: vi.fn().mockResolvedValue(undefined),
   renew: vi.fn().mockResolvedValue(undefined),
   subscribers: [] as NotificationSubscriber[],
   wakes: [] as (() => void)[],
@@ -56,7 +59,8 @@ vi.mock("@staaash/db/jobs", async (importOriginal) => ({
   heartbeatWorkerInstance: mocks.heartbeat,
   findBackgroundJobById: mocks.find,
   markBackgroundJobSucceeded: mocks.succeeded,
-  recordBackgroundJobEvent: vi.fn().mockResolvedValue(undefined),
+  markBackgroundJobTerminal: mocks.terminal,
+  recordBackgroundJobEvent: mocks.event,
   renewBackgroundJobLease: mocks.renew,
 }));
 vi.mock("./job-registry.js", () => ({
@@ -66,7 +70,7 @@ vi.mock("./job-registry.js", () => ({
     parsePayload: () => {},
     run: mocks.run,
   }),
-  scheduleNextPeriodicRun: vi.fn().mockResolvedValue(undefined),
+  scheduleNextPeriodicRun: mocks.scheduleNext,
   schedulePeriodicJobs: mocks.schedule,
 }));
 vi.mock("./handlers/storage-mutation-recovery.js", () => ({
@@ -86,6 +90,7 @@ vi.mock("@staaash/db/notifications", () => ({
   },
 }));
 
+import { StorageAdmissionCancelledError } from "@staaash/db/storage-transactions";
 import { WorkerRunner } from "./runner.js";
 
 const makeRunner = (lane: BackgroundJobLane = "general") =>
@@ -99,6 +104,15 @@ const makeRunner = (lane: BackgroundJobLane = "general") =>
       uploadStagingTtlMs: 1000,
     },
   });
+function startRunner(lane?: BackgroundJobLane) {
+  const runner = makeRunner(lane);
+  const running = runner.start();
+  return async () => {
+    const stopped = runner.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.all([running, stopped]);
+  };
+}
 const movePolls = () =>
   mocks.recover.mock.calls.filter(
     ([options]) => (options as { kinds: string[] }).kinds[0] === "batch_move",
@@ -107,25 +121,24 @@ const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
 
-describe("worker idle wake-up", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.clearAllMocks();
-    mocks.subscribers = [];
-    mocks.wakes = [];
-    mocks.run.mockReset();
-    mocks.find.mockResolvedValue({ status: "running" });
-    mocks.claim.mockReset().mockResolvedValue(null);
-    mocks.due.mockReset().mockResolvedValue(null);
-    mocks.heartbeat.mockResolvedValue(undefined);
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  mocks.subscribers = [];
+  mocks.wakes = [];
+  mocks.run.mockReset();
+  mocks.find.mockResolvedValue({ status: "running" });
+  mocks.claim.mockReset().mockResolvedValue(null);
+  mocks.due.mockReset().mockResolvedValue(null);
+  mocks.heartbeat.mockResolvedValue(undefined);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
+describe("worker idle wake-up", () => {
   it("interrupts the longest idle wait and coalesces a notification burst", async () => {
-    const runner = makeRunner();
-    const running = runner.start();
+    const stop = startRunner();
     await vi.advanceTimersByTimeAsync(30_000);
     const before = mocks.claim.mock.calls.length;
     expect(before).toBe(5);
@@ -134,15 +147,12 @@ describe("worker idle wake-up", () => {
     expect(mocks.claim).toHaveBeenCalledTimes(before + 1);
     await vi.advanceTimersByTimeAsync(100);
     expect(mocks.claim).toHaveBeenCalledTimes(before + 1);
-    const stopped = runner.stop();
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all([running, stopped]);
+    await stop();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
   it("ignores other notices and rechecks the queue once listening resumes", async () => {
-    const runner = makeRunner();
-    const running = runner.start();
+    const stop = startRunner();
     await vi.advanceTimersByTimeAsync(30_000);
     const before = mocks.claim.mock.calls.length;
     const [subscriber] = mocks.subscribers;
@@ -152,39 +162,27 @@ describe("worker idle wake-up", () => {
     subscriber.onListening?.();
     await flush();
     expect(mocks.claim).toHaveBeenCalledTimes(before + 1);
-    const stopped = runner.stop();
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all([running, stopped]);
+    await stop();
   });
 
   it("retains a notification between the empty claim and the idle wait", async () => {
-    let finishHeartbeat = () => {};
-    mocks.heartbeat.mockReturnValueOnce(
-      new Promise<void>((resolve) => {
-        finishHeartbeat = resolve;
-      }),
-    );
-    const runner = makeRunner();
-    const running = runner.start();
+    const { promise, resolve: finishHeartbeat } = Promise.withResolvers<void>();
+    mocks.heartbeat.mockReturnValueOnce(promise);
+    const stop = startRunner();
     await flush();
     expect(mocks.claim).toHaveBeenCalledOnce();
     mocks.wake();
     finishHeartbeat();
     await flush();
     expect(mocks.claim).toHaveBeenCalledTimes(2);
-    const stopped = runner.stop();
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all([running, stopped]);
+    await stop();
   });
 
   it("keeps polling without notifications for missed signals and future jobs", async () => {
-    const runner = makeRunner();
-    const running = runner.start();
+    const stop = startRunner();
     await vi.advanceTimersByTimeAsync(90_000);
     expect(mocks.claim).toHaveBeenCalledTimes(7);
-    const stopped = runner.stop();
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all([running, stopped]);
+    await stop();
   });
 
   it("keeps an active job exclusive and still observes cancellation after a wake", async () => {
@@ -206,8 +204,7 @@ describe("worker idle wake-up", () => {
         return { cancelled: true };
       },
     );
-    const runner = makeRunner();
-    const running = runner.start();
+    const stop = startRunner();
     await flush();
     expect(mocks.run).toHaveBeenCalledOnce();
     for (let i = 0; i < 100; i++) mocks.wake();
@@ -217,46 +214,35 @@ describe("worker idle wake-up", () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(mocks.claim.mock.calls.length).toBeGreaterThan(1);
     expect(mocks.succeeded).not.toHaveBeenCalled();
-    const stopped = runner.stop();
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all([running, stopped]);
+    await stop();
   });
 
   it("finishes an idle runner on shutdown without waiting 30 seconds", async () => {
-    const runner = makeRunner();
-    const running = runner.start();
+    const stop = startRunner();
     await vi.advanceTimersByTimeAsync(30_000);
     const before = mocks.claim.mock.calls.length;
-    const stopped = runner.stop();
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all([running, stopped]);
+    await stop();
     expect(mocks.claim).toHaveBeenCalledTimes(before);
   });
 
   it("slows empty move polls and runs a handed-off move at once", async () => {
-    const runner = makeRunner();
-    const running = runner.start();
+    const stop = startRunner();
     await vi.advanceTimersByTimeAsync(60_000);
     // 1 s, then 2, 4, 8 and 16 s, then every 30 s.
     expect(movePolls()).toBe(6);
     mocks.subscribers[0].onNotification("staaash_storage_mutation_ready", "");
     await flush();
     expect(movePolls()).toBe(7);
-    const stopped = runner.stop();
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all([running, stopped]);
+    await stop();
   });
 
   it("polls again when a move retry falls due", async () => {
     mocks.due.mockImplementation(async () => new Date(Date.now() + 3_000));
-    const runner = makeRunner();
-    const running = runner.start();
+    const stop = startRunner();
     await vi.advanceTimersByTimeAsync(60_000);
     // Without the retry this would be 6 polls.
     expect(movePolls()).toBe(21);
-    const stopped = runner.stop();
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all([running, stopped]);
+    await stop();
   });
 
   it("runs small archives while a general job is blocked, with one job per lane", async () => {
@@ -330,26 +316,20 @@ describe("worker idle wake-up", () => {
   it.each(["small-archive", "small-media"] as const)(
     "does not duplicate maintenance in the %s runner",
     async (lane) => {
-      const runner = makeRunner(lane);
-      const running = runner.start();
+      const stop = startRunner(lane);
       await vi.advanceTimersByTimeAsync(61_000);
       expect(mocks.schedule).not.toHaveBeenCalled();
       expect(mocks.recover).not.toHaveBeenCalled();
       expect(
         mocks.claim.mock.calls.every(([options]) => options.lane === lane),
       ).toBe(true);
-      await runner.stop();
-      await running;
+      await stop();
     },
   );
 
   it("waits for an in-flight claim on shutdown without starting its job", async () => {
-    let finishClaim = (_job: object) => {};
-    mocks.claim.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finishClaim = resolve;
-      }),
-    );
+    const { promise, resolve: finishClaim } = Promise.withResolvers<object>();
+    mocks.claim.mockReturnValueOnce(promise);
     const runner = makeRunner("small-archive");
     const running = runner.start();
     await flush();
@@ -366,12 +346,8 @@ describe("worker idle wake-up", () => {
   });
 
   it("finishes shutdown when an in-flight claim fails", async () => {
-    let failClaim = (_error: Error) => {};
-    mocks.claim.mockReturnValueOnce(
-      new Promise((_, reject) => {
-        failClaim = reject;
-      }),
-    );
+    const { promise, reject: failClaim } = Promise.withResolvers<never>();
+    mocks.claim.mockReturnValueOnce(promise);
     const runner = makeRunner("small-archive");
     const running = runner.start();
     await flush();
@@ -381,4 +357,75 @@ describe("worker idle wake-up", () => {
     await expect(settled).resolves.toEqual([undefined, undefined]);
     expect(mocks.run).not.toHaveBeenCalled();
   });
+});
+
+describe("one job that does not finish the normal way", () => {
+  beforeEach(() => {
+    mocks.claim.mockResolvedValueOnce(
+      makeJob({ id: "job-1", kind: "media.derivative.generate" }),
+    );
+  });
+
+  // A handler that stops early used to leave the job running; the lease then
+  // ran out and the job was claimed again every minute, forever.
+  it("finishes a job whose handler stops early without a cancellation", async () => {
+    mocks.run.mockResolvedValueOnce({ cancelled: true });
+
+    await makeRunner().processNextJob();
+
+    expect(mocks.succeeded).toHaveBeenCalledWith({
+      jobId: "job-1",
+      workerId: "test-general",
+    });
+  });
+
+  it("keeps a finished job finished when its next run cannot be scheduled", async () => {
+    mocks.scheduleNext.mockRejectedValueOnce(new Error("busy"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await makeRunner().processNextJob();
+
+    expect(mocks.succeeded).toHaveBeenCalled();
+    expect(warn.mock.calls.map(([message]) => message)).toEqual([
+      "[worker] Failed to schedule the next periodic run.",
+    ]);
+    warn.mockRestore();
+  });
+
+  it("leaves a cancelled job cancelled", async () => {
+    mocks.find.mockResolvedValue({ status: "cancelled" });
+
+    await makeRunner().processNextJob();
+
+    expect(mocks.succeeded).not.toHaveBeenCalled();
+    expect(mocks.event).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "cancel_ack" }),
+    );
+  });
+
+  it.each(["return", "reject"])(
+    "does not mark a timed-out handler as successful after %s",
+    async (mode) => {
+      mocks.run.mockImplementationOnce(
+        (_job: unknown, _paths: unknown, { signal }: JobContext) =>
+          new Promise<void>((resolve, reject) =>
+            signal.addEventListener(
+              "abort",
+              () =>
+                mode === "return"
+                  ? resolve()
+                  : reject(new StorageAdmissionCancelledError()),
+              { once: true },
+            ),
+          ),
+      );
+      const processing = makeRunner().processNextJob();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await processing;
+      expect(mocks.succeeded).not.toHaveBeenCalled();
+      expect(mocks.terminal).toHaveBeenCalledWith(
+        expect.objectContaining({ jobId: "job-1", errorCode: "timeout" }),
+      );
+    },
+  );
 });

@@ -54,16 +54,14 @@ const item = (
   isLockedRoot: false,
 });
 const request = (ids: string[]) =>
-  app.request(
-    new Request("http://localhost/api/files/archives", {
-      method: "POST",
-      headers: {
-        Origin: "http://localhost",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ ids }),
-    }),
-  );
+  app.request("/api/files/archives", {
+    method: "POST",
+    headers: {
+      Origin: "http://localhost",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ids }),
+  });
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -34,12 +34,6 @@ import { SyncEngine } from "./engine";
 import { mtimeMsOf } from "./local";
 import * as pairSync from "./pair-sync";
 
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => (resolve = done));
-  return { promise, resolve };
-}
-
 type Reply = (response: ServerResponse) => void;
 
 const json =
@@ -173,8 +167,8 @@ it("does not reuse readings from another server", async () => {
 
 it("keeps the latest readings when paused during a pass", async () => {
   const pair = pairOf("a");
-  const { promise: ready, resolve: scanned } = deferred();
-  const { promise: held, resolve: finish } = deferred();
+  const { promise: ready, resolve: scanned } = Promise.withResolvers<void>();
+  const { promise: held, resolve: finish } = Promise.withResolvers<void>();
   vi.spyOn(pairSync, "syncPair").mockImplementation(async (ctx) => {
     ctx.scanned({
       entries: [{ rel: "local", type: "file", size: 7, mtimeMs: 0, ino: "1" }],
@@ -196,7 +190,7 @@ it("keeps the latest readings when paused during a pass", async () => {
 
 it("ends the running transfers when paused, without calling it a failure", async () => {
   const pair = pairOf("a");
-  const { promise: running, resolve: started } = deferred();
+  const { promise: running, resolve: started } = Promise.withResolvers<void>();
   vi.spyOn(pairSync, "syncPair").mockImplementation(
     (ctx) =>
       new Promise((_resolve, reject) => {
@@ -232,7 +226,7 @@ it("keeps a folder's transfers going when only waiting files are skipped", async
   };
   let moving = false;
   let ctx!: pairSync.PairContext;
-  const { promise: running, resolve: started } = deferred();
+  const { promise: running, resolve: started } = Promise.withResolvers<void>();
   // Only the first pass hangs; the one after the stop has nothing to do.
   vi.spyOn(pairSync, "syncPair")
     .mockResolvedValue(NOTHING_TO_DO)
@@ -282,7 +276,7 @@ it("keeps a folder's transfers going when only waiting files are skipped", async
 it("stops the folder when a change does more than skip files", async () => {
   const pair = pairOf("a");
   let ctx!: pairSync.PairContext;
-  const { promise: running, resolve: started } = deferred();
+  const { promise: running, resolve: started } = Promise.withResolvers<void>();
   const skip = vi.fn(() => true);
   vi.spyOn(pairSync, "syncPair")
     .mockResolvedValue(NOTHING_TO_DO)
@@ -671,8 +665,9 @@ describe("a folder that stopped syncing", () => {
 
   /** Starts a pass that stays in the first folder until `finish` is called. */
   const longPass = async () => {
-    const { promise: running, resolve: started } = deferred();
-    const { promise: held, resolve: finish } = deferred();
+    const { promise: running, resolve: started } =
+      Promise.withResolvers<void>();
+    const { promise: held, resolve: finish } = Promise.withResolvers<void>();
     vi.spyOn(pairSync, "syncPair").mockImplementation(async () => {
       started();
       await held;

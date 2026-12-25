@@ -208,8 +208,8 @@ it.each([1, 20])(
     const limit = lanes(filesAtOnce).smallUploads;
     let running = 0;
     let most = 0;
-    let overlapped = () => {};
-    const overlap = new Promise<void>((resolve) => (overlapped = resolve));
+    const { promise: overlap, resolve: overlapped } =
+      Promise.withResolvers<void>();
     r.start.mockImplementation(async (...args) => {
       most = Math.max(most, ++running);
       if (running > 1) overlapped();
