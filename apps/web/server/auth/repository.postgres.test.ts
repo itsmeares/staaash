@@ -95,3 +95,101 @@ describe("auth repository unique checks", () => {
     });
   });
 });
+
+describe("auth repository session lookup", () => {
+  afterEach(reset);
+
+  it("reads a session with its own user, and sees a sign-out at once", async () => {
+    const { authRepository } = await import("@/server/auth/repository");
+    const user = await authRepository.createUser({
+      ...newUser,
+      email: "repo-test-a@example.com",
+      storageId: "repo-test-a",
+    });
+    await authRepository.savePreferences({ userId: user.id, theme: "dark" });
+    const seenAt = new Date("2026-06-16T10:00:00.000Z");
+    const created = await authRepository.createSession({
+      userId: user.id,
+      tokenHash: "repo-test-token",
+      expiresAt: new Date("2027-06-16T10:00:00.000Z"),
+      metadata: { deviceName: "Laptop", viaOidc: true },
+      now: seenAt,
+    });
+    // Apart from the user's own dates, so a mix-up shows.
+    const createdAt = new Date("2026-01-01T00:00:00.000Z");
+    const updatedAt = new Date("2026-02-01T00:00:00.000Z");
+    await getDb()
+      .updateTable("Session")
+      .set({
+        createdAt,
+        updatedAt,
+        keyUse: "script",
+        keyReadOnly: true,
+        keyNoEnd: true,
+        lockedUntil: seenAt,
+      })
+      .where("id", "=", created.id)
+      .execute();
+
+    const found =
+      await authRepository.findSessionByTokenHash("repo-test-token");
+    expect(found).toEqual({
+      ...created,
+      key: { use: "script", readOnly: true, folderId: null, noEnd: true },
+      lockedUntil: seenAt,
+      createdAt,
+      updatedAt,
+      user: await authRepository.findUserById(user.id),
+      tokenHash: "repo-test-token",
+      revokedAt: null,
+    });
+    expect(found?.user.preferences?.theme).toBe("dark");
+
+    await authRepository.revokeSessionById(created.id, seenAt);
+    expect(
+      (await authRepository.findSessionByTokenHash("repo-test-token"))
+        ?.revokedAt,
+    ).toEqual(seenAt);
+    expect(
+      await authRepository.findSessionByTokenHash("repo-test-other"),
+    ).toBeNull();
+  });
+
+  it("saves last seen once when many requests arrive together, and never after a sign-out", async () => {
+    const { authRepository } = await import("@/server/auth/repository");
+    const user = await authRepository.createUser({
+      ...newUser,
+      email: "repo-test-a@example.com",
+      storageId: "repo-test-a",
+    });
+    const readAt = new Date("2026-06-16T10:00:00.000Z");
+    const { id } = await authRepository.createSession({
+      userId: user.id,
+      tokenHash: "repo-test-token",
+      expiresAt: new Date("2027-06-16T10:00:00.000Z"),
+      now: readAt,
+    });
+    const saved = async () =>
+      (await authRepository.findSessionByTokenHash("repo-test-token"))
+        ?.lastSeenAt;
+    const first = new Date("2026-06-16T10:01:00.000Z");
+    const later = new Date("2026-06-16T10:01:00.005Z");
+
+    await authRepository.touchSessionLastSeen(id, readAt, first);
+    await authRepository.touchSessionLastSeen(id, readAt, later);
+    expect(await saved()).toEqual(first);
+
+    // A key that was never used has no time yet.
+    await getDb()
+      .updateTable("Session")
+      .set({ lastSeenAt: null })
+      .where("id", "=", id)
+      .execute();
+    await authRepository.touchSessionLastSeen(id, null, later);
+    expect(await saved()).toEqual(later);
+
+    await authRepository.revokeSessionById(id, later);
+    await authRepository.touchSessionLastSeen(id, later, first);
+    expect(await saved()).toEqual(later);
+  });
+});

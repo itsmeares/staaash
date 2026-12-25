@@ -99,6 +99,9 @@ const TEMP_PASSWORD_ALPHABET =
   "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789" +
   TEMP_PASSWORD_SYMBOLS;
 
+/** How often "last seen" is saved: a page of thumbnails is one write, not one each. */
+const SEEN_EVERY_MS = 60_000;
+
 const addDays = (date: Date, days: number) =>
   new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
 
@@ -609,15 +612,30 @@ export const createAuthService = ({
         return null;
       }
 
-      const extendedTo = await extendOnUse(session, seenAt);
-      await activeRepo.touchSessionLastSeen(session.id, seenAt, extendedTo);
+      let { expiresAt, lastSeenAt } = session;
+      // A time in the future is from a clock that was wrong, so it is replaced.
+      if (
+        !lastSeenAt ||
+        lastSeenAt > seenAt ||
+        seenAt.getTime() - lastSeenAt.getTime() >= SEEN_EVERY_MS
+      ) {
+        const extendedTo = await extendOnUse(session, seenAt);
+        await activeRepo.touchSessionLastSeen(
+          session.id,
+          lastSeenAt,
+          seenAt,
+          extendedTo,
+        );
+        lastSeenAt = seenAt;
+        expiresAt = extendedTo ?? expiresAt;
+      }
 
       return {
         id: session.id,
-        expiresAt: extendedTo ?? session.expiresAt,
+        expiresAt,
         userAgent: session.userAgent,
         ipAddress: session.ipAddress,
-        lastSeenAt: seenAt,
+        lastSeenAt,
         deviceName: session.deviceName,
         deviceSessionId: session.deviceSessionId,
         key: session.key,

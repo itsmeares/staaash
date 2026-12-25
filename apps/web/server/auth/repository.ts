@@ -123,8 +123,10 @@ export type AuthRepository = {
   listUserSessions(userId: string): Promise<SessionRecord[]>;
   revokeSessionById(id: string, revokedAt: Date): Promise<void>;
   revokeUserSessions(userId: string, revokedAt: Date): Promise<void>;
+  /** Does nothing when another request saved it after `lastSeenAt` was read. */
   touchSessionLastSeen(
     id: string,
+    lastSeenAt: Date | null,
     seenAt: Date,
     expiresAt?: Date,
   ): Promise<void>;
@@ -281,7 +283,10 @@ const readUser = (user: UserWithPreferences) =>
     user.preferencesOf ? toPreferences(user as unknown as PreferenceRow) : null,
   );
 
-const toAuthSession = (session: SessionRow, user: AuthUser): SessionRecord => ({
+const toAuthSession = (
+  session: Omit<SessionRow, "userId" | "lockedResetUntil">,
+  user: AuthUser,
+): SessionRecord => ({
   id: session.id,
   expiresAt: session.expiresAt,
   userAgent: session.userAgent,
@@ -566,20 +571,43 @@ const createAuthRepository = (): AuthRepository => {
     },
 
     async findSessionByTokenHash(tokenHash) {
-      const session = await getDb()
-        .selectFrom("Session")
-        .selectAll()
-        .where("tokenHash", "=", tokenHash)
+      const row = await selectUsers(getDb())
+        .innerJoin("Session as session", "session.userId", "User.id")
+        .select([
+          "session.id as sessionId",
+          "session.createdAt as sessionCreatedAt",
+          "session.updatedAt as sessionUpdatedAt",
+          "session.tokenHash",
+          "session.expiresAt",
+          "session.revokedAt",
+          "session.userAgent",
+          "session.ipAddress",
+          "session.lastSeenAt",
+          "session.deviceName",
+          "session.deviceSessionId",
+          "session.keyUse",
+          "session.keyReadOnly",
+          "session.keyFolderId",
+          "session.keyNoEnd",
+          "session.lockedUntil",
+          "session.viaOidc",
+        ])
+        .where("session.tokenHash", "=", tokenHash)
         .executeTakeFirst();
-      const user = session && (await findUser(getDb(), session.userId));
+      if (!row) return null;
 
-      return user
-        ? {
-            ...toAuthSession(session, user),
-            tokenHash: session.tokenHash,
-            revokedAt: session.revokedAt,
-          }
-        : null;
+      // The plain id, createdAt and updatedAt are the user's.
+      const session = {
+        ...row,
+        id: row.sessionId,
+        createdAt: row.sessionCreatedAt,
+        updatedAt: row.sessionUpdatedAt,
+      };
+      return {
+        ...toAuthSession(session, readUser(row)),
+        tokenHash: row.tokenHash,
+        revokedAt: row.revokedAt,
+      };
     },
 
     async listUserSessions(userId) {
@@ -620,11 +648,12 @@ const createAuthRepository = (): AuthRepository => {
         .execute();
     },
 
-    async touchSessionLastSeen(id, seenAt, expiresAt) {
+    async touchSessionLastSeen(id, lastSeenAt, seenAt, expiresAt) {
       await getDb()
         .updateTable("Session")
         .set({ lastSeenAt: seenAt, ...(expiresAt ? { expiresAt } : {}) })
         .where("id", "=", id)
+        .where("lastSeenAt", "is not distinct from", lastSeenAt)
         .where("revokedAt", "is", null)
         .execute();
     },
