@@ -26,7 +26,10 @@ import {
 import { getSystemSettings } from "@/server/settings";
 import { getStoragePath } from "@/server/storage";
 import type { StoredFile } from "@/server/files/types";
-import { assertStorageEntityReadable } from "@/server/storage-read-guard";
+import {
+  assertStorageEntityReadable,
+  assertThumbnailReadable,
+} from "@/server/storage-read-guard";
 import { shouldGenerateMediaPreview } from "./preview-generation-policy";
 import {
   INLINE_MEDIA_OPEN_ENDED_RANGE_BYTES,
@@ -286,7 +289,6 @@ export const createThumbnailResponse = async ({
   if (!canHaveThumbnail(file.mimeType, file.name)) {
     throw new MediaContentError(404, "This file has no thumbnail.");
   }
-  await assertStorageEntityReadable("file", file.id);
 
   const thumbnail = await findDerivative(
     file.id,
@@ -294,12 +296,18 @@ export const createThumbnailResponse = async ({
     DERIVATIVE_PROFILE_THUMB,
   );
 
-  if (
+  const readyKey =
     thumbnail?.status === DERIVATIVE_STATUS_READY &&
-    thumbnail.storageKey &&
     thumbnail.sizeBytes !== null
-  ) {
-    await assertStorageEntityReadable("derivative", thumbnail.id);
+      ? thumbnail.storageKey
+      : null;
+  await assertThumbnailReadable({
+    ownerUserId: file.ownerUserId,
+    fileId: file.id,
+    derivativeId: thumbnail && readyKey ? thumbnail.id : null,
+  });
+
+  if (thumbnail && readyKey) {
     // Pages put the file's revision in the URL, since a browser reuses a
     // picture it already holds for the same address without asking. A rebuilt
     // thumbnail keeps the address, so the browser still checks back; a match
@@ -316,7 +324,7 @@ export const createThumbnailResponse = async ({
         ? new Response(null, { status: 304, headers: cacheHeaders })
         : await serveDerivativeBytes(
             request,
-            thumbnail.storageKey,
+            readyKey,
             Number(thumbnail.sizeBytes),
             thumbnail.mimeType ?? "image/jpeg",
             `${file.name}.jpg`,

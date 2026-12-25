@@ -1,6 +1,7 @@
 import { sql, type Sql } from "@staaash/db/client";
 import {
   findBlockingStorageMutationForEntity,
+  findBlockingStorageMutationForThumbnail,
   listBlockingStorageMutationsForEntities,
 } from "@staaash/db/storage-mutations";
 
@@ -96,6 +97,13 @@ export const assertStorageEntityReadable = async (
   entityId: string,
 ) => {
   const state = await getStorageMutationState(entityType, entityId);
+  if (state) throw new StorageEntityUnavailableError(state);
+};
+
+export const assertThumbnailReadable = async (
+  item: Parameters<typeof findBlockingStorageMutationForThumbnail>[0],
+) => {
+  const state = await findBlockingStorageMutationForThumbnail(item);
   if (state) throw new StorageEntityUnavailableError(state);
 };
 
