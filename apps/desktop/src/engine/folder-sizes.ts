@@ -1,6 +1,7 @@
 import type { SyncPair } from "../shared/types";
 import type { LocalScan } from "./local";
 import { baseName, leftOutOf, pathKey } from "./names";
+import { covered } from "./plan";
 import type { RemoteTree } from "./remote";
 
 export const folderSizes = (
@@ -18,15 +19,7 @@ export const folderSizes = (
   const excluded = new Set(
     [...ignored, ...skipped].map(({ rel }) => pathKey(rel)),
   );
-  const isExcluded = (rel: string) => {
-    let key = pathKey(rel);
-    while (key) {
-      if (excluded.has(key)) return true;
-      const slash = key.lastIndexOf("/");
-      key = slash < 0 ? "" : key.slice(0, slash);
-    }
-    return false;
-  };
+  const isExcluded = (rel: string) => covered(pathKey(rel), excluded);
   const remoteFiles = items.filter(({ item }) => item.type === "file");
   const server = remoteFiles.some(({ item }) => item.size === null)
     ? null

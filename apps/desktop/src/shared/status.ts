@@ -1,4 +1,5 @@
 import { formatBytes } from "@/lib/format-bytes";
+import { plural } from "@/lib/plural";
 
 import type { AppState, EngineStatus } from "./types";
 
@@ -10,7 +11,7 @@ const longerUploadTime = (minutes: number) => {
   }
   const days = Math.floor(hours / 24);
   const rest = hours % 24;
-  return `${days} day${days === 1 ? "" : "s"}${rest ? ` ${rest} hr` : ""}`;
+  return `${plural(days, "day")}${rest ? ` ${rest} hr` : ""}`;
 };
 
 export const uploadTimeLeft = (bytes: number, speed: number) => {
@@ -27,7 +28,7 @@ export const syncDetail = (status: EngineStatus) => {
   const folders = status.uncheckedFolders;
   return [
     status.pendingBytes ? `${formatBytes(status.pendingBytes)} left` : "",
-    folders ? `checking ${folders} more folder${folders === 1 ? "" : "s"}` : "",
+    folders ? `checking ${plural(folders, "more folder")}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -58,14 +59,14 @@ export const statusLine = (state: AppState, withBytes = false) => {
     case "syncing":
     case "starting":
       if (!status.pendingFiles) return "Checking for changes…";
-      return `Syncing ${status.pendingFiles.toLocaleString()} file${status.pendingFiles === 1 ? "" : "s"}${
+      return `Syncing ${plural(status.pendingFiles, "file")}${
         withBytes && status.pendingBytes
           ? ` · ${formatBytes(status.pendingBytes)} left`
           : ""
       }`;
     default:
       return attention
-        ? `${attention} item${attention === 1 ? "" : "s"} need${attention === 1 ? "s" : ""} you`
-        : `Up to date · ${status.fileCount.toLocaleString()} file${status.fileCount === 1 ? "" : "s"}`;
+        ? `${plural(attention, "item")} need${attention === 1 ? "s" : ""} you`
+        : `Up to date · ${plural(status.fileCount, "file")}`;
   }
 };

@@ -176,18 +176,20 @@ export function testEnv(state) {
   };
 }
 
+const migrateDatabase = (state) =>
+  compose(state, [
+    "run",
+    "--rm",
+    "--no-deps",
+    "-T",
+    "web",
+    "prisma",
+    "migrate",
+    "deploy",
+  ]);
+
 export async function startApp(state, migrate = true, configured = true) {
-  if (migrate)
-    compose(state, [
-      "run",
-      "--rm",
-      "--no-deps",
-      "-T",
-      "web",
-      "prisma",
-      "migrate",
-      "deploy",
-    ]);
+  if (migrate) migrateDatabase(state);
   await releasePort(state, state.webPort);
   compose(state, ["up", "-d", "web", ...(configured ? ["worker"] : [])]);
   state.origin = `http://${compose(state, ["port", "web", "2113"]).trim()}`;
@@ -333,16 +335,7 @@ async function validateInstallation(state, upgrade) {
     );
     state.image = process.env.STAAASH_UPGRADE_IMAGE;
   }
-  compose(state, [
-    "run",
-    "--rm",
-    "--no-deps",
-    "-T",
-    "web",
-    "prisma",
-    "migrate",
-    "deploy",
-  ]);
+  migrateDatabase(state);
   await run(["--filter", "web", "e2e:prepare"], testEnv(state));
   await startApp(state, false);
   if (upgrade) await validateUpgrade(state, candidate);

@@ -1,9 +1,15 @@
 import { readFileSync } from "node:fs";
 import { test, type Page } from "@playwright/test";
-import { demoShareToken, openDemo, saveWebp, settle } from "./demo";
+import {
+  demoShareToken,
+  openDemo,
+  saveWebp,
+  settle,
+  fontFaces,
+  servePage,
+} from "./demo";
 import { phone } from "./phone";
 
-const fonts = "../../packages/ui/fonts";
 const mark = readFileSync("../../design/Favicon/Staaash Favicon.svg", "utf8");
 
 // The brand kit colors, from design/README.md.
@@ -29,10 +35,7 @@ const titleCase = (theme: Theme) => (theme === "dark" ? "Dark" : "Light");
 const style = (css: string) => `<!doctype html>
 <meta charset="utf-8">
 <style>
-  @font-face { font-family: "Cabinet Grotesk"; font-weight: 800; src: url(/__brand/fonts/cabinet-grotesk-800.woff2); }
-  @font-face { font-family: "Switzer"; font-weight: 400; src: url(/__brand/fonts/switzer-400.woff2); }
-  @font-face { font-family: "Switzer"; font-weight: 500; src: url(/__brand/fonts/switzer-500.woff2); }
-  @font-face { font-family: "Switzer"; font-weight: 600; src: url(/__brand/fonts/switzer-600.woff2); }
+  ${fontFaces}
   * { margin: 0; box-sizing: border-box; }
   iframe { border: 0; display: block; }
   ${css}
@@ -84,15 +87,7 @@ const hero = (theme: Theme) => {
 async function render(tab: Page, theme: Theme, html: string) {
   await tab.emulateMedia({ colorScheme: theme });
   await openDemo(tab, true);
-  await tab.route("**/__brand/fonts/*", (route) =>
-    route.fulfill({
-      path: `${fonts}/${new URL(route.request().url()).pathname.split("/").pop()}`,
-    }),
-  );
-  await tab.route("**/__brand", (route) =>
-    route.fulfill({ contentType: "text/html", body: html }),
-  );
-  await tab.goto("/__brand");
+  await servePage(tab, html);
   await settle(tab);
   for (const frame of tab.frames().slice(1)) await settle(frame);
 }

@@ -131,65 +131,47 @@ cpSync(path.join(repo, "LICENSE"), path.join(payload, "LICENSE.txt"));
 
 unzipFlat(await download("node"), path.join(payload, "node"));
 
-// The server binaries only: no pgAdmin, StackBuilder, docs, or headers.
-const pgScratch = path.join(work, "pgsql");
-rmSync(pgScratch, { recursive: true, force: true });
-unzip(await download("postgres"), pgScratch);
-for (const part of [
-  "bin",
-  "lib",
-  "share",
-  "server_license.txt",
-  "commandlinetools_3rd_party_licenses.txt",
-]) {
-  cpSync(
-    path.join(pgScratch, "pgsql", part),
-    path.join(payload, "pgsql", part),
-    {
+/** Unzips a download and keeps only these parts of it, as [from, to]. */
+const copyParts = async (name, parts, target = name) => {
+  const scratch = path.join(work, name);
+  rmSync(scratch, { recursive: true, force: true });
+  unzipFlat(await download(name), scratch);
+  for (const [from, to = from] of parts)
+    cpSync(path.join(scratch, from), path.join(payload, target, to), {
       recursive: true,
-    },
-  );
-}
-rmSync(pgScratch, { recursive: true });
+    });
+  rmSync(scratch, { recursive: true });
+};
 
-const ffmpegScratch = path.join(work, "ffmpeg");
-rmSync(ffmpegScratch, { recursive: true, force: true });
-unzipFlat(await download("ffmpeg"), ffmpegScratch);
-for (const part of ["bin/ffmpeg.exe", "bin/ffprobe.exe", "LICENSE"]) {
-  cpSync(path.join(ffmpegScratch, part), path.join(payload, "ffmpeg", part));
-}
-rmSync(ffmpegScratch, { recursive: true });
-
+// The server binaries only: no pgAdmin, StackBuilder, docs, or headers.
+await copyParts(
+  "postgres",
+  [
+    ["bin"],
+    ["lib"],
+    ["share"],
+    ["server_license.txt"],
+    ["commandlinetools_3rd_party_licenses.txt"],
+  ],
+  "pgsql",
+);
+await copyParts("ffmpeg", [
+  ["bin/ffmpeg.exe"],
+  ["bin/ffprobe.exe"],
+  ["LICENSE"],
+]);
 // simple_dcraw and dcraw_emu read camera RAW photos for their previews.
-const librawScratch = path.join(work, "libraw");
-rmSync(librawScratch, { recursive: true, force: true });
-unzipFlat(await download("libraw"), librawScratch);
-for (const part of [
-  "bin/simple_dcraw.exe",
-  "bin/dcraw_emu.exe",
-  "bin/libraw.dll",
-  "COPYRIGHT",
-  "LICENSE.CDDL",
-  "LICENSE.LGPL",
-]) {
-  cpSync(path.join(librawScratch, part), path.join(payload, "libraw", part));
-}
-rmSync(librawScratch, { recursive: true });
-
+await copyParts("libraw", [
+  ["bin/simple_dcraw.exe"],
+  ["bin/dcraw_emu.exe"],
+  ["bin/libraw.dll"],
+  ["COPYRIGHT"],
+  ["LICENSE.CDDL"],
+  ["LICENSE.LGPL"],
+]);
 // pdftotext and pdftoppm read PDFs for search. The fonts and encodings in
 // share/poppler sit beside bin, where the programs look for them.
-const popplerScratch = path.join(work, "poppler");
-rmSync(popplerScratch, { recursive: true, force: true });
-unzipFlat(await download("poppler"), popplerScratch);
-for (const [from, to] of [
-  ["Library/bin", "bin"],
-  ["share/poppler", "share/poppler"],
-]) {
-  cpSync(path.join(popplerScratch, from), path.join(payload, "poppler", to), {
-    recursive: true,
-  });
-}
-rmSync(popplerScratch, { recursive: true });
+await copyParts("poppler", [["Library/bin", "bin"], ["share/poppler"]]);
 
 // PostgreSQL needs the Visual C++ runtime, which a fresh Windows Server lacks.
 mkdirSync(path.join(payload, "redist"));

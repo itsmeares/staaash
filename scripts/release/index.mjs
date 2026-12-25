@@ -1760,11 +1760,9 @@ const reconcileDraftRelease = async ({
   });
 };
 
-const verifyCompleteProvenance = ({ provenance, complete, published }) => {
+const verifyCompleteProvenance = ({ provenance, complete }) => {
   if (JSON.stringify(provenance) === JSON.stringify(complete)) return;
-  throw new Error(
-    `${published ? "Published" : "Draft"} release provenance conflicts with generated assets.`,
-  );
+  throw new Error("Release provenance does not match the generated assets.");
 };
 
 const reconcileReleaseAssets = async ({
@@ -1787,7 +1785,7 @@ const reconcileReleaseAssets = async ({
       uploadOptions,
     });
   } else {
-    verifyCompleteProvenance({ provenance, complete, published: true });
+    verifyCompleteProvenance({ provenance, complete });
   }
   await verifyAssets({ context, release: reconciled, localAssets });
   return reconciled;
@@ -1830,9 +1828,7 @@ const commandPublish = async () => {
     imageDigest,
     assets: localAssets,
   });
-  if (JSON.stringify(provenance) !== JSON.stringify(complete)) {
-    throw new Error("Release provenance is incomplete before publication.");
-  }
+  verifyCompleteProvenance({ provenance, complete });
   await verifyRemoteAssets({ context, release, localAssets });
   verifyRecordedTagIdentity(context);
 

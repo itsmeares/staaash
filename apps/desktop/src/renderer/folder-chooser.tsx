@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { formatBytes } from "@/lib/format-bytes";
 import { buildMoveTree, lineage } from "@/src/workspace/move-tree";
+import { plural } from "@/lib/plural";
 import { Alert, AlertDescription } from "@staaash/ui/components/alert";
 import { Button } from "@staaash/ui/components/button";
 import { FolderTreeRow } from "@staaash/ui/components/folder-tree";
@@ -579,7 +580,7 @@ export function FolderChooser({
         </div>
         <div className="flex items-center justify-between gap-2">
           <p className="m-0 text-meta text-muted-foreground">
-            {count === 1 ? "1 folder selected" : `${count} folders selected`}
+            {`${plural(count, "folder")} selected`}
           </p>
           <div className="flex gap-2">
             {onCancel ? (

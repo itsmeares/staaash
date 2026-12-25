@@ -3,6 +3,7 @@ import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { parseEnv } from "node:util";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptDirectory, "../../../");
@@ -14,21 +15,7 @@ const { chromium, expect } = require("@playwright/test");
 const runFile = process.argv[2];
 if (!runFile) throw new Error("drive-folder.mjs needs a run.env path");
 
-const parseEnv = (file) =>
-  Object.fromEntries(
-    readFileSync(file, "utf8")
-      .split(/\r?\n/u)
-      .filter((line) => line && !line.startsWith("#"))
-      .map((line) => {
-        const separator = line.indexOf("=");
-        return [
-          line.slice(0, separator),
-          line.slice(separator + 1).replace(/^"(.*)"$/u, "$1"),
-        ];
-      }),
-  );
-
-const env = parseEnv(runFile);
+const env = parseEnv(readFileSync(runFile, "utf8"));
 const stateDirectory = path.dirname(runFile);
 const evidenceDirectory = env.STAAASH_VERIFY_EVIDENCE_DIR;
 const publicUrl = env.STAAASH_VERIFY_URL;

@@ -79,6 +79,16 @@ const SCHEMA = `
   );
 `;
 
+/** Meta keys kept per folder pair, as `name:pairId`. */
+const PAIR_META = [
+  "ready",
+  "gone",
+  "allow-emptied",
+  "sizes",
+  "restored",
+  "left-open",
+];
+
 /**
  * The engine's memory between runs. Synchronous writes with a full fsync:
  * after a crash the base must still match what is on disk and on the server.
@@ -101,19 +111,9 @@ export class Store {
     this.db.close();
   }
 
-  private depth = 0;
-
   /** All or nothing; a transaction inside another joins it. */
   transaction<T>(run: () => T): T {
-    if (this.depth > 0) {
-      this.depth += 1;
-      try {
-        return run();
-      } finally {
-        this.depth -= 1;
-      }
-    }
-    this.depth = 1;
+    if (this.db.isTransaction) return run();
     this.db.exec("BEGIN");
     try {
       const result = run();
@@ -122,8 +122,6 @@ export class Store {
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
-    } finally {
-      this.depth = 0;
     }
   }
 
@@ -274,24 +272,14 @@ export class Store {
     for (const row of this.db.prepare("SELECT key FROM meta").all() as {
       key: string;
     }[]) {
-      const pairId =
-        /^(?:ready|gone|allow-emptied|sizes|restored|left-open):(.+)$/.exec(
-          row.key,
-        )?.[1];
-      if (pairId) known.add(pairId);
+      const [name, pairId] = row.key.split(/:(.+)/);
+      if (pairId && PAIR_META.includes(name!)) known.add(pairId);
     }
     this.transaction(() => {
       for (const pairId of known) {
         if (kept.has(pairId)) continue;
         this.clearPair(pairId);
-        for (const key of [
-          "ready",
-          "gone",
-          "allow-emptied",
-          "sizes",
-          "restored",
-          "left-open",
-        ]) {
+        for (const key of PAIR_META) {
           this.setMeta(`${key}:${pairId}`, null);
         }
       }

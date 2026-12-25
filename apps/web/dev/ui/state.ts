@@ -1,5 +1,5 @@
 import type { FirstRunKind } from "../../components/public/first-run";
-import { sampleBackups } from "./backup-samples";
+import { DAY_MS, sampleBackups } from "./backup-samples";
 import { photoSamples, sampleFiles } from "./fixtures";
 import { demoFiles, demoFolders, demoPeople, type DemoFolderKey } from "./demo";
 import { demoAccount, demoShareToken } from "../../lib/demo";
@@ -158,8 +158,6 @@ type SampleVersion = {
   editSessionId?: string;
   keptUntilDeleted?: boolean;
 };
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Older contents of one sample file, so the Versions section has something to show. */
 const seedVersions = (state: State) => {
@@ -443,7 +441,7 @@ const failedPreviews = (scenario: Scenario): Job[] =>
       }))
     : [];
 const daysAgo = (days: number) =>
-  new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  new Date(Date.now() - days * DAY_MS).toISOString();
 function seedDemoDrive(state: State, user: User) {
   const person = demoPeople.find((p) => p.id === user.id)!;
   // The owner gets the whole demo drive; the others a slice for the admin pages.
@@ -543,34 +541,23 @@ function seedDemoExtras(
     ["renovation", demoShareToken, "folder", false],
     ["floor-plan", "floor-plan", "file", true],
   ] as const)
-    state.shares.push({
-      ...viewLink,
+    addShare(state, daysAgo(10), {
       label: key === "renovation" ? "Family" : null,
       id: id(`share-${key}`),
       token,
       ownerId,
       targetId: id(key),
       targetType,
-      password: null,
       downloadDisabled,
       expiresAt: daysAgo(-30),
-      revokedAt: null,
-      createdAt: daysAgo(10),
-      updatedAt: daysAgo(10),
     });
-  state.shares.push({
-    ...viewLink,
+  addShare(state, daysAgo(9), {
     id: id("share-builders"),
     token: "builders",
     ownerId,
     targetId: id("renovation"),
     targetType: "folder",
-    password: null,
-    downloadDisabled: false,
     expiresAt: daysAgo(-30),
-    revokedAt: null,
-    createdAt: daysAgo(9),
-    updatedAt: daysAgo(9),
     access: "view_upload",
     label: "Builders",
     uploadNote: "Add photos of the site and any new quotes here.",
@@ -579,19 +566,13 @@ function seedDemoExtras(
     receivedBytes: 96_300_000,
     lastReceivedAt: daysAgo(1),
   });
-  state.shares.push({
-    ...viewLink,
+  addShare(state, daysAgo(12), {
     id: id("share-plans"),
     token: "send-quotes",
     ownerId,
     targetId: id("plans"),
     targetType: "folder",
-    password: null,
-    downloadDisabled: false,
     expiresAt: daysAgo(-30),
-    revokedAt: null,
-    createdAt: daysAgo(12),
-    updatedAt: daysAgo(12),
     access: "upload",
     uploadTitle: "Send me your quote",
     uploadNote:
@@ -783,7 +764,7 @@ function seedPhotos(state: State, user: User) {
   for (let index = 1; index <= 72; index++) {
     const sample = photoSamples[(index - 1) % photoSamples.length]!;
     const updatedAt = new Date(
-      Date.parse(timestamp) - index * 24 * 60 * 60 * 1000,
+      Date.parse(timestamp) - index * DAY_MS,
     ).toISOString();
     state.files.push({
       ...original,
@@ -815,51 +796,30 @@ function seedShares(state: State, user: User) {
     ["revoked", `${user.id}-notes`, "file", false, true],
     ["expired", `${user.id}-audio`, "file", false, false],
   ] as const)
-    state.shares.push({
-      ...viewLink,
+    addShare(state, timestamp, {
       id: `${user.id}-share-${suffix}`,
       token: `${user.id}-${suffix}`,
       ownerId: user.id,
       targetId,
       targetType,
       password: secret ? password : null,
-      downloadDisabled: false,
-      expiresAt:
-        suffix === "expired"
-          ? "2020-01-01T00:00:00.000Z"
-          : "2036-10-29T12:00:00.000Z",
+      ...(suffix === "expired" && { expiresAt: "2020-01-01T00:00:00.000Z" }),
       revokedAt: inactive ? timestamp : null,
-      createdAt: timestamp,
-      updatedAt: timestamp,
     });
-  state.shares.push({
-    ...viewLink,
+  addShare(state, timestamp, {
     id: `${user.id}-share-upload`,
     token: `${user.id}-upload`,
     ownerId: user.id,
     targetId: `${user.id}-documents`,
     targetType: "folder",
-    password: null,
-    downloadDisabled: false,
-    expiresAt: "2036-10-29T12:00:00.000Z",
-    revokedAt: null,
-    createdAt: timestamp,
-    updatedAt: timestamp,
     access: "upload",
   });
-  state.shares.push({
-    ...viewLink,
+  addShare(state, timestamp, {
     id: `${user.id}-share-view-upload`,
     token: `${user.id}-view-upload`,
     ownerId: user.id,
     targetId: `${user.id}-documents`,
     targetType: "folder",
-    password: null,
-    downloadDisabled: false,
-    expiresAt: "2036-10-29T12:00:00.000Z",
-    revokedAt: null,
-    createdAt: timestamp,
-    updatedAt: timestamp,
     access: "view_upload",
     label: "Family",
     senderName: "off",
@@ -909,7 +869,24 @@ export const viewLink: LinkFields = {
   receivedBytes: 0,
   lastReceivedAt: null,
 };
-type Upload = {
+/** A link that works for years, made at `at`, except where `values` differs. */
+const addShare = (
+  state: State,
+  at: string,
+  values: Pick<Share, "id" | "token" | "ownerId" | "targetId" | "targetType"> &
+    Partial<Share>,
+) =>
+  state.shares.push({
+    ...viewLink,
+    password: null,
+    downloadDisabled: false,
+    expiresAt: "2036-10-29T12:00:00.000Z",
+    revokedAt: null,
+    createdAt: at,
+    updatedAt: at,
+    ...values,
+  });
+export type Upload = {
   id: string;
   name: string;
   mimeType: string;

@@ -13,6 +13,7 @@ import {
   timestamp,
 } from "./state";
 import { devices } from "./views";
+import { DAY_MS } from "./backup-samples";
 import { backupsView } from "./backups";
 import { backupSettingsSchema } from "../../server/admin/backup-settings";
 import {
@@ -38,8 +39,6 @@ import {
   adminUpdateUserInputSchema,
   temporaryPasswordInputSchema,
 } from "../../server/auth/schema";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 function editableUser(state: State, id: string) {
   if (requireUser(state).role !== "owner")

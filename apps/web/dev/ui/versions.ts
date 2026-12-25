@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 
 import { resolveViewerKind } from "@staaash/config/media-types";
+import { DAY_MS } from "./backup-samples";
 import { byteResponse } from "./media";
 import { owned } from "./mutations";
 import {
@@ -10,8 +11,6 @@ import {
   type PreviewEnv,
   type State,
 } from "./state";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const versionOf = (state: State, fileId: string, versionId: string) => {
   const version = state.versions

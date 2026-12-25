@@ -1,9 +1,14 @@
 import { test, type Page } from "@playwright/test";
-import { demoShareToken, openDemo, saveWebp, settle } from "./demo";
+import {
+  demoShareToken,
+  openDemo,
+  saveWebp,
+  settle,
+  fontFaces,
+  servePage,
+} from "./demo";
 import { desktopURL, showDesktop } from "./desktop";
 import { phone } from "./phone";
-
-const fonts = "../../packages/ui/fonts";
 
 const themes = {
   dark: {
@@ -97,9 +102,7 @@ const head = (
   body: string,
   css: string,
 ) => `<!doctype html><meta charset="utf-8"><style>
-  @font-face { font-family: "Cabinet Grotesk"; font-weight: 800; src: url(/__brand/fonts/cabinet-grotesk-800.woff2); }
-  @font-face { font-family: "Switzer"; font-weight: 400; src: url(/__brand/fonts/switzer-400.woff2); }
-  @font-face { font-family: "Switzer"; font-weight: 600; src: url(/__brand/fonts/switzer-600.woff2); }
+  ${fontFaces}
   * { margin: 0; box-sizing: border-box; }
   html, body { background: transparent; }
   body { position: relative; overflow: hidden; color: ${themes[t].text}; font-family: Switzer; }
@@ -171,15 +174,7 @@ async function shoot(
   await tab.emulateMedia({ colorScheme: t });
   await openDemo(tab, true);
   await showDesktop(tab);
-  await tab.route("**/__brand/fonts/*", (route) =>
-    route.fulfill({
-      path: `${fonts}/${new URL(route.request().url()).pathname.split("/").pop()}`,
-    }),
-  );
-  await tab.route("**/__brand", (route) =>
-    route.fulfill({ contentType: "text/html", body: built.html }),
-  );
-  await tab.goto("/__brand");
+  await servePage(tab, built.html);
   await settle(tab);
   for (const frame of tab.frames().slice(1)) await settle(frame);
   await f.after?.(tab);

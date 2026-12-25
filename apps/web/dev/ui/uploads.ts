@@ -1,7 +1,7 @@
 import { jsonBody } from "./request";
 import type { Hono } from "hono";
 import { z } from "zod";
-import type { PreviewEnv } from "./state";
+import type { PreviewEnv, Upload } from "./state";
 import { uploadLink } from "./shares";
 import {
   type State,
@@ -88,6 +88,32 @@ async function writeChunk(
   );
   return { receivedBytes: upload.received, chunkIndex: start / (1024 * 1024) };
 }
+const startUpload = (
+  state: State,
+  folderId: string,
+  body: { originalName: string; mimeType: string; totalSizeBytes: number },
+  extra: Pick<Upload, "conflictStrategy" | "shareId">,
+) => {
+  const upload: Upload = {
+    id: crypto.randomUUID(),
+    name: body.originalName,
+    mimeType: body.mimeType,
+    folderId,
+    total: body.totalSizeBytes,
+    chunks: new Map(),
+    received: 0,
+    ...extra,
+  };
+  state.uploads.set(upload.id, upload);
+  return upload;
+};
+const joinedBytes = (upload: Upload) => {
+  if (upload.received !== upload.total)
+    throw new PreviewError(409, "Finish sending the sample upload first.");
+  const bytes = new Uint8Array(upload.total);
+  for (const [start, data] of upload.chunks) bytes.set(data, start);
+  return bytes;
+};
 export function mountUploads(app: Hono<PreviewEnv>) {
   app.get("/api/health/live", (c) => c.json({ status: "ok" }));
   app.post("/api/files/folders/ensure", async (c) => {
@@ -184,17 +210,9 @@ export function mountUploads(app: Hono<PreviewEnv>) {
       body.folderId ?? rootOf(c.var.state).id,
     );
     assertRoom(c.var.state, [body.totalSizeBytes]);
-    const upload = {
-      id: crypto.randomUUID(),
-      name: body.originalName,
-      mimeType: body.mimeType,
-      folderId: folder.id,
-      total: body.totalSizeBytes,
-      chunks: new Map<number, Uint8Array<ArrayBuffer>>(),
-      received: 0,
+    const upload = startUpload(c.var.state, folder.id, body, {
       conflictStrategy: body.conflictStrategy,
-    };
-    c.var.state.uploads.set(upload.id, upload);
+    });
     return c.json(sessionView(upload), 201);
   });
   app.get("/api/uploads/sessions/:id", (c) => {
@@ -221,10 +239,7 @@ export function mountUploads(app: Hono<PreviewEnv>) {
       ...conflictSchema.parse(text ? JSON.parse(text) : {}),
       conflictStrategy: upload.conflictStrategy,
     };
-    if (upload.received !== upload.total)
-      throw new PreviewError(409, "Finish sending the sample upload first.");
-    const bytes = new Uint8Array(upload.total);
-    for (const [start, data] of upload.chunks) bytes.set(data, start);
+    const bytes = joinedBytes(upload);
     c.var.state.uploads.delete(upload.id);
     try {
       return c.json(
@@ -358,18 +373,10 @@ function mountLinkUploads(app: Hono<PreviewEnv>) {
         "UPLOAD_LINK_LIMIT_EXCEEDED",
       );
     assertRoom(state, [body.totalSizeBytes]);
-    const upload = {
-      id: crypto.randomUUID(),
-      name: body.originalName,
-      mimeType: body.mimeType,
-      folderId: folder.id,
-      total: body.totalSizeBytes,
-      chunks: new Map<number, Uint8Array<ArrayBuffer>>(),
-      received: 0,
-      conflictStrategy: "safeRename" as const,
+    const upload = startUpload(state, folder.id, body, {
+      conflictStrategy: "safeRename",
       shareId: share.id,
-    };
-    state.uploads.set(upload.id, upload);
+    });
     return c.json(sessionView(upload), 201);
   });
   app.patch("/s/:token/uploads/:id", async (c) => {
@@ -391,10 +398,7 @@ function mountLinkUploads(app: Hono<PreviewEnv>) {
     const upload = linkUpload(state, share, c.req.param("id"));
     // Like the server, a repeated completion answers without saving again.
     if (upload.done) return c.json({ name: upload.name }, 201);
-    if (upload.received !== upload.total)
-      throw new PreviewError(409, "Finish sending the sample upload first.");
-    const bytes = new Uint8Array(upload.total);
-    for (const [start, data] of upload.chunks) bytes.set(data, start);
+    const bytes = joinedBytes(upload);
     asOwner(state, share, () =>
       addFile(state, upload.folderId, upload.name, upload.mimeType, bytes, {
         conflictStrategy: "safeRename",

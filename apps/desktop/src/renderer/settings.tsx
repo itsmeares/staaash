@@ -32,6 +32,7 @@ import {
 } from "@staaash/ui/components/toggle-group";
 import { BYTES, UnitField, type Unit } from "@staaash/ui/components/unit-field";
 import type { Theme } from "@/lib/theme";
+import { plural } from "@/lib/plural";
 
 import type {
   AppState,
@@ -586,7 +587,7 @@ function OpenFilesGroup({ folder }: { folder: string | null }) {
 
 const openFilesSummary = (info: OpenFilesInfo | null) => {
   if (!info) return undefined;
-  const count = `${info.files} file${info.files === 1 ? "" : "s"}, ${formatBytes(info.bytes)}`;
+  const count = `${plural(info.files, "file")}, ${formatBytes(info.bytes)}`;
   const unsent = info.unsent
     ? ` ${info.unsent} with changes not in your drive yet, so they stay.`
     : "";

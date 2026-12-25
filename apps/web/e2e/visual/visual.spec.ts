@@ -1,6 +1,13 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+  type Page,
+} from "@playwright/test";
 
 import {
   getMemberCredentials,
@@ -128,34 +135,37 @@ for (const theme of THEMES) {
     const label = `${theme}-${viewportName}`;
 
     test.describe(label, () => {
-      test.use({ viewport, colorScheme: theme });
-
-      test(`workspace ${label}`, async ({ browser }) => {
+      const openThemed = async (
+        browser: Browser,
+        options: BrowserContextOptions = {},
+      ) => {
         const context = await browser.newContext({
-          storageState: ownerStatePath,
           viewport,
           colorScheme: theme,
+          ...options,
         });
         await applyTheme(context, theme);
-        const page = await context.newPage();
+        return context.newPage();
+      };
+
+      test(`workspace ${label}`, async ({ browser }) => {
+        const page = await openThemed(browser, {
+          storageState: ownerStatePath,
+        });
 
         for (const route of WORKSPACE_ROUTES) {
           await page.goto(route);
           await shoot(page, `${label}/workspace-${slug(route)}`);
         }
 
-        await context.close();
+        await page.context().close();
       });
 
       test(`files interactions ${label}`, async ({ browser }) => {
-        const context = await browser.newContext({
+        const page = await openThemed(browser, {
           storageState: ownerStatePath,
-          viewport,
-          colorScheme: theme,
           hasTouch: viewportName === "mobile",
         });
-        await applyTheme(context, theme);
-        const page = await context.newPage();
         await page.goto("/files");
         await settle(page);
 
@@ -233,44 +243,31 @@ for (const theme of THEMES) {
           await shoot(page, `${label}/files-viewer`);
         });
 
-        await context.close();
+        await page.context().close();
       });
 
       test(`admin ${label}`, async ({ browser }) => {
-        const context = await browser.newContext({
+        const page = await openThemed(browser, {
           storageState: ownerStatePath,
-          viewport,
-          colorScheme: theme,
         });
-        await applyTheme(context, theme);
-        const page = await context.newPage();
 
         for (const route of ADMIN_ROUTES) {
           await page.goto(route);
           await shoot(page, `${label}/admin-${slug(route)}`);
         }
 
-        await context.close();
+        await page.context().close();
       });
 
       test(`member and public ${label}`, async ({ browser }) => {
-        const memberContext = await browser.newContext({
+        const memberPage = await openThemed(browser, {
           storageState: memberStatePath,
-          viewport,
-          colorScheme: theme,
         });
-        await applyTheme(memberContext, theme);
-        const memberPage = await memberContext.newPage();
         await memberPage.goto("/files");
         await shoot(memberPage, `${label}/member-files`);
-        await memberContext.close();
+        await memberPage.context().close();
 
-        const publicContext = await browser.newContext({
-          viewport,
-          colorScheme: theme,
-        });
-        await applyTheme(publicContext, theme);
-        const page = await publicContext.newPage();
+        const page = await openThemed(browser);
 
         await page.goto(getShareUrl());
         await shoot(page, `${label}/public-share`);
@@ -287,16 +284,11 @@ for (const theme of THEMES) {
         await page.waitForTimeout(1200);
         await shoot(page, `${label}/entry-form`);
 
-        await publicContext.close();
+        await page.context().close();
       });
 
       test(`onboarding ${label}`, async ({ browser }) => {
-        const context = await browser.newContext({
-          viewport,
-          colorScheme: theme,
-        });
-        await applyTheme(context, theme);
-        const page = await context.newPage();
+        const page = await openThemed(browser);
         const { identifier, password } = getOnboardingCredentials();
 
         await page.goto("/");
@@ -328,7 +320,7 @@ for (const theme of THEMES) {
           }
         }
 
-        await context.close();
+        await page.context().close();
       });
     });
   }
