@@ -65,7 +65,6 @@ export class WorkerRunner {
     private readonly options: {
       workerId: string;
       storagePaths: WorkerStoragePaths;
-      leaseMs?: number;
       lane?: BackgroundJobLane;
     },
   ) {}
@@ -230,7 +229,7 @@ export class WorkerRunner {
     const job = await claimDueBackgroundJob({
       workerId: this.options.workerId,
       lane: this.options.lane,
-      leaseMs: this.options.leaseMs ?? BACKGROUND_JOB_LEASE_MS,
+      leaseMs: BACKGROUND_JOB_LEASE_MS,
     });
 
     // A claim completed during shutdown is left leased for restart recovery.
@@ -269,23 +268,19 @@ export class WorkerRunner {
       return;
     }
 
-    const leaseMs = this.options.leaseMs ?? BACKGROUND_JOB_LEASE_MS;
-    const leaseTimer = setInterval(
-      () => {
-        void renewBackgroundJobLease({
+    const leaseTimer = setInterval(() => {
+      void renewBackgroundJobLease({
+        jobId: job.id,
+        workerId: this.options.workerId,
+        leaseMs: BACKGROUND_JOB_LEASE_MS,
+      }).catch((error) => {
+        console.warn("[worker] Failed to renew job lease.", {
           jobId: job.id,
-          workerId: this.options.workerId,
-          leaseMs,
-        }).catch((error) => {
-          console.warn("[worker] Failed to renew job lease.", {
-            jobId: job.id,
-            kind: job.kind,
-            error: getErrorMessage(error),
-          });
+          kind: job.kind,
+          error: getErrorMessage(error),
         });
-      },
-      Math.max(1000, Math.floor(leaseMs / 2)),
-    );
+      });
+    }, BACKGROUND_JOB_LEASE_MS / 2);
 
     const timeoutTimer = setTimeout(() => {
       controller.abort();
@@ -317,7 +312,7 @@ export class WorkerRunner {
         renewBackgroundJobLease({
           jobId: job.id,
           workerId: this.options.workerId,
-          leaseMs,
+          leaseMs: BACKGROUND_JOB_LEASE_MS,
           progressJson,
         }).then(() => undefined),
     };

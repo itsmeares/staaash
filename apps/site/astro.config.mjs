@@ -26,7 +26,7 @@ export default defineConfig({
       lastUpdated: true,
       pagination: true,
       head: [
-        ...umamiHead("staaash.org"),
+        ...umamiHead,
         // Google Search does not list SVG as a favicon format.
         {
           tag: "link",

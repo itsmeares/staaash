@@ -1204,7 +1204,6 @@ const registerIpc = () => {
       await signedOut(null, kept);
     }),
   );
-  handle("quit", () => app.quit());
 };
 
 /** How long a start waits for an update before the app opens without it. */

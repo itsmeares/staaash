@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, statfs, writeFile } from "node:fs/promises";
+import { access, readFile, statfs } from "node:fs/promises";
 import { constants } from "node:fs";
 
 import {
@@ -31,7 +31,6 @@ import {
 import type {
   HealthCheckStatus,
   InstanceHealthSummary,
-  JsonInstanceHealthSummary,
   StorageWarningSummary,
   RestoreReconciliationHealthSummary,
   WorkerHeartbeatStatus,
@@ -147,18 +146,6 @@ const getStorageWarnings = async () => {
   } catch {
     return toStorageWarningSummary(null, null);
   }
-};
-
-const writeWorkerHeartbeat = async (timestamp = new Date()) => {
-  await ensureStorageDirectories();
-  await mkdir(getStorageRoot(), { recursive: true });
-  await writeFile(
-    getWorkerHeartbeatPath(),
-    JSON.stringify({
-      timestamp: timestamp.toISOString(),
-    }),
-    "utf8",
-  );
 };
 
 const operationalStatus = (
@@ -469,27 +456,3 @@ export const getReadiness = async () => {
 };
 
 export const getAdminHealthSummary = async () => getReadiness();
-
-export const toJsonInstanceHealthSummary = (
-  summary: InstanceHealthSummary,
-): JsonInstanceHealthSummary => ({
-  ...summary,
-  storageMutations: {
-    ...summary.storageMutations,
-    oldest: summary.storageMutations.oldest
-      ? {
-          ...summary.storageMutations.oldest,
-          createdAt: summary.storageMutations.oldest.createdAt.toISOString(),
-        }
-      : null,
-    active: summary.storageMutations.active.map((mutation) => ({
-      ...mutation,
-      createdAt: mutation.createdAt.toISOString(),
-    })),
-  },
-  storageWarnings: {
-    ...summary.storageWarnings,
-    freeBytes: summary.storageWarnings.freeBytes?.toString() ?? null,
-    totalBytes: summary.storageWarnings.totalBytes?.toString() ?? null,
-  },
-});

@@ -50,7 +50,6 @@ const filesTab: WorkspaceNavItem = {
   href: "/files",
   label: "Files",
   icon: FolderOpen,
-  matchPrefix: "/files",
 };
 const sharedTab: WorkspaceNavItem = {
   href: "/shared",

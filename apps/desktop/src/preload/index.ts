@@ -48,7 +48,6 @@ const api: DesktopApi = {
   installUpdate: call("install-update") as DesktopApi["installUpdate"],
   checkForUpdates: call("check-updates") as DesktopApi["checkForUpdates"],
   signOut: call("sign-out") as DesktopApi["signOut"],
-  quit: call("quit") as DesktopApi["quit"],
   openFilesInfo: call("open-files-info") as DesktopApi["openFilesInfo"],
   showOpenFiles: call("show-open-files") as DesktopApi["showOpenFiles"],
   moveOpenFiles: call("move-open-files") as DesktopApi["moveOpenFiles"],

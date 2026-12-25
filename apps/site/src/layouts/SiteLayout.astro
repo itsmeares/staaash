@@ -43,7 +43,7 @@ const wrap = "mx-auto w-full max-w-[73.75rem] px-6";
     <meta property="og:url" content={canonical} />
     <meta name="twitter:card" content="summary_large_image" />
     {previewImage("og.png", "The drive for your homelab, with the pixel drive mark.").map(({ attrs }) => <meta {...attrs} />)}
-    {umamiHead("staaash.org").map(({ attrs }) => <script is:inline {...attrs}></script>)}
+    {umamiHead.map(({ attrs }) => <script is:inline {...attrs}></script>)}
   </head>
   <body class="overflow-x-clip text-base/relaxed">
     <header class="sticky top-0 z-10 bg-background/80 backdrop-blur-md backdrop-saturate-150">

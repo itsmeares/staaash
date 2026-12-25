@@ -28,8 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       app: ${{ steps.suites.outputs.app }}
-      upgrade: ${{ steps.suites.outputs.upgrade }}
-      recovery: ${{ steps.suites.outputs.recovery }}
+      safety: ${{ steps.suites.outputs.safety }}
       desktop: ${{ steps.suites.outputs.desktop }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -182,8 +181,7 @@ jobs:
       arch: ${{ matrix.arch }}
       runner: ${{ matrix.runner }}
       platform: ${{ matrix.platform }}
-      upgrade: ${{ needs.select.outputs.upgrade == 'true' }}
-      recovery: ${{ needs.select.outputs.recovery == 'true' }}
+      safety: ${{ needs.select.outputs.safety == 'true' }}
 
   desktop:
     needs: select

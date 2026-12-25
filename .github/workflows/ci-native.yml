@@ -12,10 +12,8 @@ on:
       platform:
         required: true
         type: string
-      upgrade:
-        required: true
-        type: boolean
-      recovery:
+      # Also test upgrades and recovery.
+      safety:
         required: true
         type: boolean
 
@@ -53,13 +51,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.upgrade && '["browser-1", "browser-2", "startup", "integration", "upgrade"]' || '["browser-1", "browser-2", "startup", "integration"]') }}
+        suite: ${{ fromJSON(inputs.safety && '["browser-1", "browser-2", "startup", "integration", "upgrade"]' || '["browser-1", "browser-2", "startup", "integration"]') }}
     runs-on: ${{ inputs.runner }}
     env:
       STAAASH_TEST_IMAGE: staaash-test:${{ github.sha }}
       STAAASH_TEST_MODE: ${{ startsWith(matrix.suite, 'browser') && 'browser' || 'system' }}
       STAAASH_TEST_UPGRADE: ${{ matrix.suite == 'upgrade' }}
-      STAAASH_TEST_RECOVERY: ${{ inputs.recovery }}
+      STAAASH_TEST_RECOVERY: ${{ inputs.safety }}
       SHARD: ${{ matrix.suite == 'browser-1' && '--shard=1/2' || matrix.suite == 'browser-2' && '--shard=2/2' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

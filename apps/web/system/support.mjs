@@ -49,11 +49,11 @@ export async function json(api, url, data, status = 200) {
   return response.json();
 }
 
-export async function signedIn(kind = "owner", baseURL = origin) {
+export async function signedIn(baseURL = origin) {
   const accounts = JSON.parse(
     await readFile(process.env.STAAASH_E2E_STATE_FILE, "utf8"),
   );
-  const [{ identifier, password }] = accounts[`${kind}s`];
+  const [{ identifier, password }] = accounts.owners;
   const api = await anonymous(baseURL);
   await json(api, "/api/auth/sign-in", { email: identifier, password });
   return api;
@@ -170,7 +170,6 @@ export async function archive(api, files) {
     expect(hash(execFileSync("unzip", ["-p", zip, file.name]))).toBe(
       hash(file.bytes),
     );
-  return archiveId;
 }
 
 export async function mediaFixture(name = "preview.mp4", duration = 2) {

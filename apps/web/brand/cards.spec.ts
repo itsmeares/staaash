@@ -11,7 +11,6 @@ const themes = {
     muted: "#9198a1",
     edge: "#2a2724",
     shadow: 0.5,
-    code: "#262c36",
     accent: "#d5ac76",
   },
   light: {
@@ -19,7 +18,6 @@ const themes = {
     muted: "#59636e",
     edge: "#dcd8d3",
     shadow: 0.16,
-    code: "#eff1f3",
     accent: "#8d5d24",
   },
 };
@@ -133,7 +131,6 @@ const card = (f: Feature, t: Theme, flip: boolean) => {
        .label { display: block; color: ${themes[t].accent}; font-weight: 600; font-size: 15px; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 12px; }
        h3 { font-family: "Cabinet Grotesk"; font-weight: 800; font-size: 40px; line-height: 1.08; text-wrap: balance; }
        p { color: ${themes[t].muted}; font-size: 20px; line-height: 1.5; margin-top: 16px; text-wrap: pretty; }
-       code { font-family: ui-monospace, monospace; font-size: 17px; background: ${themes[t].code}; color: ${themes[t].text}; padding: 2px 6px; border-radius: 6px; }
        .v { position: absolute; left: ${visualLeft}px; top: ${(h - vh) / 2}px; transform: scale(${scale}); transform-origin: 0 0; }`,
     ),
   };

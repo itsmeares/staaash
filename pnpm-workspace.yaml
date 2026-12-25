@@ -4,22 +4,12 @@ packages:
 overrides:
   # @electron/rebuild 4.2.1 still asks for node-gyp 12, which cannot extract with tar 8.
   "@electron/rebuild>node-gyp": 13.2.0
-  "@hono/node-server": 2.1.11
   # svgo 4.1.0 still asks for css-what 7; 8 only drops CommonJS, and svgo is ESM.
   css-what: 8.1.0
-  brace-expansion: 5.1.2
-  # Older minimatch calls the 1.x and 2.x API; these releases carry every fix.
-  minimatch@3>brace-expansion: 1.1.22
-  minimatch@5>brace-expansion: 2.1.8
   # GHSA-g3hv-75wg-m249 is only fixed in 11. The build tools that pull these in
   # use only minimatch(), Minimatch and match(), which 11 keeps.
   minimatch@>=7.0.0 <11.0.1: 11.0.10
-  esbuild@>=0.17.0 <0.28.1: ^0.28.2
-  esbuild@>=0.27.3 <0.28.1: ^0.28.2
   fast-uri: 4.2.4
-  hono: 5.0.5
-  ip-address: 10.7.7
-  postcss: 8.5.34
   # electron-builder 26 still asks for tar 7; its security fixes are in 8 only.
   tar: 8.1.5
   # Same vite-plus-core version that the vite-plus catalog version depends on.
@@ -29,7 +19,6 @@ allowBuilds:
   electron: true
   electron-winstaller: false
   esbuild: true
-  msw: true
   workerd: true
 catalog:
   vitest: 5.1.2
@@ -42,22 +31,4 @@ peerDependencyRules:
     vite: "*"
     vitest: "*"
 minimumReleaseAgeExclude:
-  - "@cloudflare/workerd-darwin-64@1.20261117.1"
-  - "@cloudflare/workerd-darwin-arm64@1.20261117.1"
-  - "@cloudflare/workerd-linux-64@1.20261117.1"
-  - "@cloudflare/workerd-linux-arm64@1.20261117.1"
-  - "@cloudflare/workerd-windows-64@1.20261117.1"
-  - miniflare@5.20261117.0-beta
-  - workerd@1.20261117.1
-  - wrangler@4.164.0
-  - "@voidzero-dev/vite-plus-core@8.3.8001"
-  - "@voidzero-dev/vite-plus-darwin-arm64@1.8.0"
-  - "@voidzero-dev/vite-plus-darwin-x64@1.8.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.8.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.8.0"
-  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.8.0"
-  - "@voidzero-dev/vite-plus-linux-x64-musl@1.8.0"
-  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.8.0"
-  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.8.0"
-  - vite-plus@1.8.0
   - hono@5.0.5

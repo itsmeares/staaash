@@ -21,7 +21,6 @@ import {
   adminMaintenance,
   adminStorage,
   adminUsers,
-  healthView,
   jobsView,
   settleDeletes,
   storageSummary,
@@ -185,38 +184,14 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
       result: reviewStorageChange(c.var.state, c.req.param("id"), choice),
     });
   });
-  app.get("/api/admin/health", (c) => c.json(healthView(c.var.state)));
   app.post("/api/admin/storage/mutations/:id/retry", (c) => {
     if (c.req.param("id") !== "sample-move")
       throw new PreviewError(404, "Sample mutation not found.");
     return c.json({ ok: true });
   });
   app.get("/api/admin/jobs", (c) => {
-    const state = c.var.state;
-    const statuses = c.req.query("status")?.split(",");
-    const kind = c.req.query("kind");
-    const items = state.jobs.filter(
-      (j) =>
-        (!statuses || statuses.includes(j.status)) &&
-        (!kind || j.kind === kind),
-    );
-    const limit = Math.min(
-      100,
-      Math.max(1, Number(c.req.query("limit")) || 25),
-    );
-    const page = Math.max(1, Number(c.req.query("page")) || 1);
-    return c.json({
-      items: items.slice((page - 1) * limit, page * limit),
-      nextCursor: null,
-      page,
-      pageCount: Math.max(1, Math.ceil(items.length / limit)),
-      pageSize: limit,
-      totalCount: items.length,
-      hasNextPage: page * limit < items.length,
-      hasPreviousPage: page > 1,
-      availableKinds: jobsView(state).jobKinds,
-      statusCounts: jobsView(state).initialSummary.statusCounts,
-    });
+    const kind = z.enum(jobKinds).parse(c.req.query("kind"));
+    return c.json({ items: c.var.state.jobs.filter((j) => j.kind === kind) });
   });
   app.get("/api/admin/jobs/problem-targets", (c) => {
     const kind = z.enum(jobKinds).parse(c.req.query("kind"));
@@ -322,7 +297,6 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
     Object.assign(drive, { enabled, lastError: null, lastFailedAt: null });
     return c.json({ ok: true as const });
   });
-  app.get("/api/admin/updates", (c) => c.json(updateView(c.var.state)));
   app.post("/api/admin/updates/check", (c) =>
     c.json({
       message: "Sample update check finished.",

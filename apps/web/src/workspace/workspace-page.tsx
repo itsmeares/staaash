@@ -3,12 +3,11 @@ import type * as React from "react";
 import { cn } from "@staaash/ui/utils";
 
 export function WorkspacePage({
-  as: Tag = "div",
   className,
   ...props
-}: React.ComponentProps<"div"> & { as?: "div" | "main" | "section" }) {
+}: React.ComponentProps<"div">) {
   return (
-    <Tag
+    <div
       className={cn("grid gap-5.5 max-lg:min-w-0", className)}
       data-slot="workspace-page"
       {...props}

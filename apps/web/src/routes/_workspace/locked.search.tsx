@@ -38,13 +38,7 @@ function LockedSearchPage() {
   }
   return (
     <div className="grid content-start gap-4">
-      <SearchResults
-        currentPath={buildHref(query)(1)}
-        items={data.items}
-        locked
-        query={query}
-        title={title}
-      />
+      <SearchResults items={data.items} locked query={query} title={title} />
       <PaginationControls
         buildHref={buildHref(query)}
         page={page}

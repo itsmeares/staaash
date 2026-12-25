@@ -78,7 +78,6 @@ type TransferContextValue = {
   currentFilesViewFolderId: string | null;
   beginUpload: (
     folderId: string,
-    currentPath: string,
     selection: FolderUploadSelection,
     destination?: string,
   ) => Promise<boolean>;
@@ -414,14 +413,9 @@ const filesUnderFreeNames = async (
   return files.filter(({ relativePath }) => !old.has(topOf(relativePath)));
 };
 
-const groupBody = (
-  members: UploadRequest[],
-  folderId: string,
-  currentPath: string,
-) => {
+const groupBody = (members: UploadRequest[], folderId: string) => {
   const formData = new FormData();
   formData.append("folderId", folderId);
-  formData.append("redirectTo", currentPath);
   formData.append(
     "manifest",
     JSON.stringify(
@@ -725,11 +719,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
   // key, so a retry of one file replays what the group saved.
   // Each branch is one upload outcome the user can see.
   // fallow-ignore-next-line complexity
-  const uploadGroup = async (
-    members: UploadRequest[],
-    folderId: string,
-    currentPath: string,
-  ) => {
+  const uploadGroup = async (members: UploadRequest[], folderId: string) => {
     const controller = new AbortController();
     for (const { key } of members) {
       uploadAbortControllers.current.get(key)?.abort();
@@ -761,7 +751,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         body: () => {
           inRequest ??= owned();
           groupsUnderWay.current.add(controller);
-          return groupBody(inRequest, folderId, currentPath);
+          return groupBody(inRequest, folderId);
         },
         onProgress: (loaded, total) => {
           if (loaded >= total) groupsSentOnce.current.add(controller);
@@ -794,7 +784,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       } else if (remaining.length > 0) {
         // Someone cancelled a replacement of this group: send the rest again
         // without it.
-        startUploads(remaining, folderId, currentPath);
+        startUploads(remaining, folderId);
       }
       return;
     }
@@ -1045,11 +1035,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     if (!shared) dropSession(sessionKey);
   };
 
-  const startUploads = (
-    requests: UploadRequest[],
-    folderId: string,
-    currentPath: string,
-  ) => {
+  const startUploads = (requests: UploadRequest[], folderId: string) => {
     const small: UploadRequest[] = [];
     for (const request of requests) {
       if (request.file.size < CHUNKED_UPLOAD_THRESHOLD) {
@@ -1062,7 +1048,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       void uploadLargeFile(request, folderId, controller.signal);
     }
     for (const group of groupUploads(small)) {
-      void uploadGroup(group, folderId, currentPath);
+      void uploadGroup(group, folderId);
     }
   };
 
@@ -1122,7 +1108,6 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
   /** Resolves once the files are on the list, or with false without room. */
   const beginUpload = async (
     folderId: string,
-    currentPath: string,
     selection: FolderUploadSelection,
     destination?: string,
   ) => {
@@ -1145,7 +1130,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         toast.error(shortage);
         return false;
       }
-      queueUpload(folderId, currentPath, { ...selection, files }, destination);
+      queueUpload(folderId, { ...selection, files }, destination);
       return true;
     };
     // What the person skips needs no room, so the question comes first. A
@@ -1182,11 +1167,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
   /** Sends rows that are on the list, after making the folders they go into. */
   // Folders come first, then the files that go into them.
   // fallow-ignore-next-line complexity
-  const sendRows = async (
-    rows: Upload[],
-    currentPath: string,
-    directoryPaths: string[] = [],
-  ) => {
+  const sendRows = async (rows: Upload[], directoryPaths: string[] = []) => {
     const byRoot = groupBy(rows, (row) =>
       row.folderId ? undefined : row.folderUploadRootId,
     );
@@ -1255,7 +1236,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     }
     const byFolder = groupBy(ready(), ({ key }) => targets.get(key));
     for (const [folderId, group] of byFolder) {
-      startUploads(group, folderId, currentPath);
+      startUploads(group, folderId);
     }
   };
 
@@ -1269,7 +1250,6 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
 
   const queueUpload = (
     folderId: string,
-    currentPath: string,
     selection: {
       files: Array<
         FolderUploadSelection["files"][number] & { replace?: ReplaceTarget }
@@ -1315,7 +1295,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         : current.filter((upload) => upload.status !== "sent")),
       ...rows,
     ]);
-    void sendRows(rows, currentPath, selection.directoryPaths).catch((error) =>
+    void sendRows(rows, selection.directoryPaths).catch((error) =>
       failRows(rows, error),
     );
   };
@@ -1392,7 +1372,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     );
     const asksAgain = (row: Upload) => row.replace && row.folderId;
     const send = (some: Upload[]) =>
-      sendRows(some, "").catch((error) => failRows(some, error));
+      sendRows(some).catch((error) => failRows(some, error));
     void send(rows.filter((row) => !asksAgain(row)));
     void (async () => {
       const byFolder = groupBy(rows.filter(asksAgain), (row) => row.folderId);

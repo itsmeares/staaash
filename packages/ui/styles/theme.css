@@ -41,12 +41,9 @@
   --radius-3xl: 1.375rem;
 
   /* Elevation: only for things that float above the page. */
-  --shadow-panel: 0 16px 36px -14px oklch(0 0 0 / 0.4);
-  --shadow-dialog: 0 24px 60px -24px oklch(0 0 0 / 0.5);
   --shadow-floating:
     0 18px 44px -16px oklch(0 0 0 / 0.45), 0 2px 6px oklch(0 0 0 / 0.06);
   --shadow-selection-bar: 0 16px 36px -14px oklch(0 0 0 / 0.45);
-  --shadow-rail: -12px 0 40px -20px oklch(0 0 0 / 0.35);
   --shadow-raised: var(--edge-drop), var(--edge-highlight);
 
   /* Breakpoints: xs 560 · sm 640 · md 720 · lg 1024 · xl 1280 · 3xl 1600 */
@@ -54,16 +51,9 @@
   --breakpoint-md: 45rem;
   --breakpoint-3xl: 100rem;
 
-  /* Product sizes: h-control, h-row, w-sidebar, max-w-settings, … */
-  --spacing-control: 2rem;
-  --spacing-control-sm: 1.75rem;
-  --spacing-row: 2.75rem;
-  --spacing-row-sm: 2.5rem;
-  --spacing-row-home: 3.5rem;
+  /* Product sizes: w-sidebar, w-rail */
   --spacing-sidebar: 15rem;
   --spacing-rail: 4rem;
-  --spacing-admin-sidebar: 18.75rem;
-  --container-settings: 57.5rem;
 
   /* Motion. Durations: press 100, hover 150, pop 150 in / 100 out,
      enter 260 in / 150 out, slide 270, toast 300 in / 180 out, morph 300,
@@ -89,18 +79,6 @@
     0.9915 68.74%,
     1 100%
   );
-  --animate-overlay-in: overlay-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
-
-  @keyframes overlay-in {
-    from {
-      opacity: 0;
-      scale: 0.98;
-    }
-    to {
-      opacity: 1;
-      scale: 1;
-    }
-  }
 }
 
 @theme inline {

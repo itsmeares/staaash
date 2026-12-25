@@ -35,7 +35,7 @@ const kindPath = (item: WorkspaceActionItem) =>
  * in different folders. Trash is optimistic: `trashedIds` holds items the
  * list leaves out while the server moves them.
  */
-export function useWorkspaceItemActions(redirectTo: string) {
+export function useWorkspaceItemActions() {
   const navigate = useNavigate();
   const refresh = useRefresh();
   const { handleDownload } = useTransferContext();
@@ -166,7 +166,7 @@ export function useWorkspaceItemActions(redirectTo: string) {
             Accept: "application/json",
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ ...change, redirectTo }),
+          body: JSON.stringify(change),
         },
       );
       if (!response.ok) {

@@ -7,9 +7,6 @@ const dryRun = process.argv.includes("--dry-run");
 
 const explicitTargets = [
   ".cache",
-  ".eslintcache",
-  ".parcel-cache",
-  ".tmp",
   ".vite",
   "coverage",
   "playwright-report",
@@ -19,6 +16,8 @@ const explicitTargets = [
   "apps/web/coverage",
   "apps/web/playwright-report",
   "apps/web/test-results",
+  "apps/desktop/dist",
+  "apps/site/dist",
   "apps/worker/coverage",
   "apps/worker/dist",
   "packages/config/coverage",

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
-  list: vi.fn(),
   lastRuns: vi.fn(),
   summary: vi.fn(),
   files: vi.fn(),
@@ -10,8 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@staaash/db/admin", async (original) => ({
   ...(await original<typeof import("@staaash/db/admin")>()),
-  listAdminBackgroundJobs: mocks.list,
-  listAdminBackgroundJobItems: mocks.lastRuns,
+  listAdminBackgroundJobs: mocks.lastRuns,
 }));
 vi.mock("@staaash/db/jobs", async (original) => ({
   ...(await original<typeof import("@staaash/db/jobs")>()),
@@ -29,10 +27,9 @@ vi.mock("@staaash/db/client", async (importOriginal) => {
 
 import {
   getAdminJobEvents,
-  getAdminJobListResponse,
+  getAdminJobRuns,
   getAdminJobStateSnapshot,
   getAdminProblemJobIds,
-  parseAdminJobFilters,
 } from "./jobs";
 
 const date = new Date("2026-11-10T12:00:00Z");
@@ -57,19 +54,16 @@ const previewJob = (id: string, fileId: string) => ({
 describe("admin job data", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.list.mockResolvedValue({
-      items: [previewJob("job-1", "file-1"), previewJob("job-2", "missing")],
-    });
     mocks.lastRuns.mockResolvedValue([]);
-    mocks.summary.mockResolvedValue({ failed: 0, dead: 2 });
+    mocks.summary.mockResolvedValue({ workers: [] });
     mocks.files.mockResolvedValue([
       { id: "file-1", displayName: "Mia Chen", email: "mia@x.test" },
     ]);
   });
 
   it("names whose drive a failed preview is in, never the file, and handles deleted files", async () => {
-    mocks.lastRuns.mockImplementation(async ({ kind, status }) =>
-      status && kind === "media.derivative.generate"
+    mocks.lastRuns.mockImplementation(async ({ kind, statuses }) =>
+      statuses && kind === "media.derivative.generate"
         ? [previewJob("job-1", "file-1"), previewJob("job-2", "missing")]
         : [],
     );
@@ -88,7 +82,7 @@ describe("admin job data", () => {
     expect(kinds).not.toContain("zip.archive.generate");
     expect(mocks.lastRuns).toHaveBeenCalledWith({
       kind: "restore.reconcile",
-      status: ["failed", "dead"],
+      statuses: ["failed", "dead"],
       limit: 20,
     });
   });
@@ -115,15 +109,13 @@ describe("admin job data", () => {
       "Cancelled by admin.",
       null,
     ];
-    mocks.list.mockResolvedValue({
-      items: errors.map((lastError, index) => ({
+    mocks.lastRuns.mockResolvedValue(
+      errors.map((lastError, index) => ({
         ...previewJob(`job-${index}`, "file-1"),
         lastError,
       })),
-    });
-    const { items } = await getAdminJobListResponse(
-      parseAdminJobFilters({ status: "failed,dead" }),
     );
+    const { items } = await getAdminJobRuns("media.derivative.generate");
     expect(items.map((job) => job.lastError)).toEqual([
       "Couldn't read this file.",
       "The file was deleted.",

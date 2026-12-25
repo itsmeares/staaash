@@ -1,6 +1,5 @@
 import type { getBackupsStatus } from "./backups";
 import type {
-  AdminBackgroundJobListResult as DbAdminBackgroundJobListResult,
   AdminStorageUsageSummary as DbAdminStorageUsageSummary,
   AdminUserStorageRow as DbAdminUserStorageRow,
 } from "@staaash/db/admin";
@@ -19,8 +18,6 @@ import type {
 export type AdminUserStorageRow = DbAdminUserStorageRow;
 
 export type AdminStorageSummary = DbAdminStorageUsageSummary;
-
-export type AdminJobListResponse = DbAdminBackgroundJobListResult;
 
 export type AdminRestoreReconciliationRun = DbRestoreReconciliationRunRecord;
 
@@ -57,51 +54,6 @@ export type AdminOverviewSummary = {
     notSetUp: number;
   };
   updates: UpdateState;
-};
-
-export type JsonAdminUserStorageRow = Omit<
-  AdminUserStorageRow,
-  "retainedBytes" | "createdAt" | "lastContentActivityAt"
-> & {
-  retainedBytes: string;
-  createdAt: string;
-  lastContentActivityAt: string | null;
-};
-
-export type JsonAdminStorageSummary = Omit<
-  AdminStorageSummary,
-  "retainedBytes" | "rows"
-> & {
-  retainedBytes: string;
-  rows: JsonAdminUserStorageRow[];
-};
-
-export type JsonAdminJobListResponse = Omit<AdminJobListResponse, "items"> & {
-  items: Array<
-    Omit<
-      AdminJobListResponse["items"][number],
-      | "runAt"
-      | "lockedAt"
-      | "leaseExpiresAt"
-      | "timeoutAt"
-      | "startedAt"
-      | "completedAt"
-      | "cancelledAt"
-      | "createdAt"
-      | "updatedAt"
-    > & {
-      runAt: string;
-      lockedAt: string | null;
-      leaseExpiresAt: string | null;
-      timeoutAt: string | null;
-      startedAt: string | null;
-      completedAt: string | null;
-      cancelledAt: string | null;
-      createdAt: string;
-      updatedAt: string;
-      ownerName?: string | null;
-    }
-  >;
 };
 
 export type JsonRestoreReconciliationIssueDetails =

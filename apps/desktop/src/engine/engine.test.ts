@@ -764,7 +764,6 @@ describe("what the engine says when a pass fails", () => {
     replies = { ...replies, ...reply };
     const status = await syncOnce([pairOf("a")]);
     expect(status.state).toBe(state);
-    expect(status.lastSyncAt).toBeNull();
     expect(logged.map((each) => each.stage)).toEqual([
       "reading server changes",
     ]);

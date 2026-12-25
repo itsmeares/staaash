@@ -354,7 +354,6 @@ export function mountAuth(app: Hono<PreviewEnv>) {
     Object.assign(state.settings, settings);
     return c.json({ ok: true });
   });
-  app.get("/auth/device-callback", (c) => c.redirect("/", 303));
   mountTwoStep(app);
   mountPasskeys(app);
   app.use("/api/*", async (c, next) => {

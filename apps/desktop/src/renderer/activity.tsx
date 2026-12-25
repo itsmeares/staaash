@@ -217,30 +217,22 @@ const placeOf = (folder: string, rel: string) => {
   return inside ? `${folder}/${inside}` : folder;
 };
 
-/** A file's icon, name, and place, with an optional line saying why. */
+/** A file's icon, name, and place. */
 function FileLabel({
   rel,
   place,
-  folder = false,
   mark,
-  note,
 }: {
   rel: string;
   place: string;
-  folder?: boolean;
-  mark?: ReactNode;
-  note?: string;
+  mark: ReactNode;
 }) {
   return (
     <>
       <ItemTypeIcon
         className="grid size-8.5 shrink-0 place-items-center rounded-[0.625rem]"
         size={17}
-        visual={
-          folder
-            ? getItemVisual("folder", null, fileName(rel))
-            : fileVisual(rel)
-        }
+        visual={fileVisual(rel)}
       />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-body font-medium">
@@ -250,11 +242,6 @@ function FileLabel({
           {mark}
           <span className="truncate">{place}</span>
         </span>
-        {note ? (
-          <span className="mt-0.5 block text-label text-muted-foreground">
-            {note}
-          </span>
-        ) : null}
       </span>
     </>
   );

@@ -71,7 +71,6 @@ export function FromPhone() {
         if (folder) {
           const hasRoom = await begin.current(
             folder.id,
-            "",
             createFolderUploadSelection(files),
             folder.name,
           );

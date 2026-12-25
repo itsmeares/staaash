@@ -26,7 +26,7 @@ const titleCase = (theme: Theme) => (theme === "dark" ? "Dark" : "Light");
 
 // Live app screens in iframes, so their text is drawn at its final size and
 // angle instead of being shrunk from a screenshot.
-const style = (theme: Theme, css: string) => `<!doctype html>
+const style = (css: string) => `<!doctype html>
 <meta charset="utf-8">
 <style>
   @font-face { font-family: "Cabinet Grotesk"; font-weight: 800; src: url(/__brand/fonts/cabinet-grotesk-800.woff2); }
@@ -42,7 +42,6 @@ const style = (theme: Theme, css: string) => `<!doctype html>
 const banner = (theme: Theme) => {
   const c = themes[theme];
   return `${style(
-    theme,
     `
   body { width: 1280px; height: 640px; overflow: hidden; position: relative; background: ${c.background}; color: ${c.text}; font-family: Switzer; }
   .copy { position: absolute; left: 84px; top: 124px; width: 470px; }
@@ -70,7 +69,6 @@ const hero = (theme: Theme) => {
   const c = themes[theme];
   const shadow = theme === "dark" ? 0.5 : 0.16;
   return `${style(
-    theme,
     `
   html, body { background: transparent; }
   body { width: 1160px; height: 740px; overflow: hidden; position: relative; }

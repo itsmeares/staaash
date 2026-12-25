@@ -183,18 +183,14 @@ const isDue = (eb: JobFilter, now: Date) =>
     leaseRanOut(eb, now),
   ]);
 
-const leaseRanOut = (
-  eb: JobFilter,
-  now: Date,
-  lockCutoff = staleLockCutoff(now),
-) =>
+const leaseRanOut = (eb: JobFilter, now: Date) =>
   eb.and([
     eb("status", "=", "running"),
     eb.or([
       eb("leaseExpiresAt", "<=", now),
       eb.and([
         eb("leaseExpiresAt", "is", null),
-        eb("lockedAt", "<=", lockCutoff),
+        eb("lockedAt", "<=", staleLockCutoff(now)),
       ]),
     ]),
   ]);
@@ -1012,15 +1008,12 @@ export const markWorkerInstanceStopped = async ({
   return worker;
 };
 
-export const listWorkerInstances = async ({
-  limit = 25,
-  client = getDb(),
-}: { limit?: number; client?: Db } = {}) =>
-  client
+export const listWorkerInstances = async () =>
+  getDb()
     .selectFrom("WorkerInstance")
     .selectAll()
     .orderBy("lastHeartbeatAt", "desc")
-    .limit(Math.min(Math.max(limit, 1), 100))
+    .limit(25)
     .execute();
 
 const SUCCEEDED_JOB_RETENTION_DAYS = 7;
@@ -1067,56 +1060,31 @@ export const pruneFinishedJobs = async (db: Db, now = new Date()) => {
 export type QueueOperationalSummary = {
   statusCounts: Record<BackgroundJobStatus, number> & { total: number };
   countsByKind: Record<string, Partial<Record<BackgroundJobStatus, number>>>;
-  oldestQueuedAgeSeconds: number | null;
   oldestDueQueuedAgeSeconds: number | null;
-  nextQueuedRunAt: Date | null;
-  staleRunning: number;
-  failed: number;
-  dead: number;
   workers: WorkerInstanceRecord[];
 };
 
 export const getQueueOperationalSummary = async ({
   now = new Date(),
-  staleLeaseMs = BACKGROUND_JOB_LEASE_MS,
-  client = getDb(),
-}: {
-  now?: Date;
-  staleLeaseMs?: number;
-  client?: Db;
-} = {}): Promise<QueueOperationalSummary> => {
-  const staleCutoff = new Date(now.getTime() - staleLeaseMs);
-  const queued = client
-    .selectFrom("BackgroundJob")
-    .select("runAt")
-    .where("status", "=", "queued")
-    .orderBy("runAt")
-    .limit(1);
-  const [
-    groups,
-    oldestQueued,
-    oldestDueQueued,
-    nextQueued,
-    staleRunning,
-    workers,
-  ] = await Promise.all([
-    client
+}: { now?: Date } = {}): Promise<QueueOperationalSummary> => {
+  const [groups, oldestDueQueued, workers] = await Promise.all([
+    getDb()
       .selectFrom("BackgroundJob")
       .select((eb) => ["kind", "status", eb.fn.countAll().as("jobs")])
       .groupBy(["kind", "status"])
       .execute(),
-    queued.executeTakeFirst(),
-    queued.where("runAt", "<=", now).executeTakeFirst(),
-    queued.where("runAt", ">", now).executeTakeFirst(),
-    client
+    getDb()
       .selectFrom("BackgroundJob")
-      .select((eb) => eb.fn.countAll().as("jobs"))
-      .where((eb) => leaseRanOut(eb, now, staleCutoff))
-      .executeTakeFirstOrThrow(),
-    listWorkerInstances({ client }),
+      .select("runAt")
+      .where("status", "=", "queued")
+      .where("runAt", "<=", now)
+      .orderBy("runAt")
+      .limit(1)
+      .executeTakeFirst(),
+    listWorkerInstances(),
   ]);
 
-  const workerStaleAfterMs = staleLeaseMs * 2;
+  const workerStaleAfterMs = BACKGROUND_JOB_LEASE_MS * 2;
   const workersWithEffectiveStatus = workers.map((worker) => {
     const heartbeatAgeMs = now.getTime() - worker.lastHeartbeatAt.getTime();
 
@@ -1151,22 +1119,12 @@ export const getQueueOperationalSummary = async ({
   return {
     statusCounts,
     countsByKind,
-    oldestQueuedAgeSeconds: oldestQueued
-      ? Math.max(
-          0,
-          Math.floor((now.getTime() - oldestQueued.runAt.getTime()) / 1000),
-        )
-      : null,
     oldestDueQueuedAgeSeconds: oldestDueQueued
       ? Math.max(
           0,
           Math.floor((now.getTime() - oldestDueQueued.runAt.getTime()) / 1000),
         )
       : null,
-    nextQueuedRunAt: nextQueued?.runAt ?? null,
-    staleRunning: Number(staleRunning.jobs),
-    failed: statusCounts.failed,
-    dead: statusCounts.dead,
     workers: workersWithEffectiveStatus,
   };
 };

@@ -111,7 +111,7 @@ export function RecentView({
   );
   const items = continuous.items;
 
-  const actions = useWorkspaceItemActions("/recent");
+  const actions = useWorkspaceItemActions();
   const activity = show === "activity";
 
   // Items stay after trashing, faded, so they can come back.

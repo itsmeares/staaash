@@ -60,14 +60,14 @@ await test("CI detects locked runtime updates without treating tooling peer chan
     );
     git("add", "pnpm-lock.yaml");
     commit();
-    assert.equal(select().upgrade, false);
+    assert.equal(select().safety, false);
     await writeFile(
       path.join(root, "pnpm-lock.yaml"),
       "packages:\n  'hono@16.1.0(typescript@6.0.0)': {}\n",
     );
     git("add", "pnpm-lock.yaml");
     commit();
-    assert.equal(select().upgrade, true);
+    assert.equal(select().safety, true);
     await writeFile(
       path.join(root, "package.json"),
       JSON.stringify({ version: "2.0.0" }),
@@ -76,8 +76,7 @@ await test("CI detects locked runtime updates without treating tooling peer chan
     commit();
     assert.deepEqual(select(), {
       app: true,
-      upgrade: true,
-      recovery: true,
+      safety: true,
       desktop: true,
     });
   } finally {

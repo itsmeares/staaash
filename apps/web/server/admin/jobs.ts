@@ -1,9 +1,4 @@
-import {
-  listAdminBackgroundJobItems,
-  listAdminBackgroundJobs,
-  type AdminBackgroundJobListFilters,
-  type AdminBackgroundJobListResult,
-} from "@staaash/db/admin";
+import { listAdminBackgroundJobs } from "@staaash/db/admin";
 import { getDb } from "@staaash/db/client";
 import {
   ALL_SUPPORTED_JOB_KINDS,
@@ -22,83 +17,15 @@ import {
   type QueueOperationalSummary,
 } from "@staaash/db/jobs";
 
-import type { JsonAdminJobListResponse } from "./types";
-
 // A zip belongs to one download, and the person downloading sees how it went.
 export const ADMIN_JOB_KINDS = ALL_SUPPORTED_JOB_KINDS.filter(
   (kind) => kind !== ZIP_ARCHIVE_GENERATE_JOB_KIND,
 );
 
-const ADMIN_JOB_STATUSES = [
-  "queued",
-  "running",
-  "succeeded",
-  "failed",
-  "dead",
-  "cancelled",
-] as const;
-
-type AdminJobStatusFilter = (typeof ADMIN_JOB_STATUSES)[number];
-
-export const parseAdminJobFilters = (params: {
-  status?: string | null;
-  kind?: string | null;
-  cursor?: string | null;
-  limit?: string | null;
-  page?: string | null;
-}) => {
-  const statuses = parseAdminJobStatusFilter(params.status);
-  const kind = params.kind?.trim() ?? "";
-
-  return {
-    status: statuses,
-    kind: ALL_SUPPORTED_JOB_KINDS.includes(
-      kind as (typeof ALL_SUPPORTED_JOB_KINDS)[number],
-    )
-      ? kind
-      : null,
-    cursor: params.cursor?.trim() || null,
-    limit: normalizeAdminJobLimit(params.limit),
-    page: normalizeAdminJobPage(params.page),
-  } satisfies Pick<
-    AdminBackgroundJobListFilters,
-    "status" | "kind" | "cursor" | "limit" | "page"
-  >;
-};
-
-const parseAdminJobStatusFilter = (status?: string | null) => {
-  const values = [
-    ...new Set(
-      (status ?? "")
-        .split(",")
-        .map((value) => value.trim())
-        .filter((value): value is AdminJobStatusFilter =>
-          ADMIN_JOB_STATUSES.includes(value as AdminJobStatusFilter),
-        ),
-    ),
-  ];
-
-  if (values.length === 0) return null;
-  if (values.length === 1) return values[0]!;
-  return values;
-};
-
-const normalizeAdminJobLimit = (limit?: string | null) => {
-  const parsed = Number.parseInt(limit ?? "", 10);
-  return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 100) : 25;
-};
-
-const normalizeAdminJobPage = (page?: string | null) => {
-  const parsed = Number.parseInt(page ?? "", 10);
-  return Number.isFinite(parsed) ? Math.max(parsed, 1) : 1;
-};
-
-export const getAdminJobSummary = async () => getQueueOperationalSummary();
-
 export const getAdminJobStateSnapshot = async () => {
   const [lastRuns, summary, problems] = await Promise.all([
     getLastRunPerKind(),
-    getAdminJobSummary(),
+    getQueueOperationalSummary(),
     getAdminProblemJobs(),
   ]);
 
@@ -123,9 +50,9 @@ export const getAdminJobStateSnapshot = async () => {
 const getAdminProblemJobs = async () => {
   const perKind = await Promise.all(
     ADMIN_JOB_KINDS.map((kind) =>
-      listAdminBackgroundJobItems({
+      listAdminBackgroundJobs({
         kind,
-        status: ["failed", "dead"],
+        statuses: ["failed", "dead"],
         limit: 20,
       }),
     ),
@@ -216,7 +143,7 @@ const getLastRunPerKind = async () => {
   const now = new Date();
   const results = await Promise.all(
     ADMIN_JOB_KINDS.map(async (kind) => {
-      const jobs = await listAdminBackgroundJobItems({ kind, limit: 100 });
+      const jobs = await listAdminBackgroundJobs({ kind, limit: 100 });
       return { kind, job: selectRepresentativeAdminJob(jobs, now) };
     }),
   );
@@ -224,13 +151,6 @@ const getLastRunPerKind = async () => {
     results.map(({ kind, job }) => [kind, job]),
   ) as Record<string, (typeof results)[number]["job"]>;
 };
-
-const toJsonAdminJobListResponse = (
-  response: AdminBackgroundJobListResult,
-) => ({
-  ...response,
-  items: response.items.map(toJsonAdminJob),
-});
 
 const toJsonAdminJob = (item: BackgroundJobRecord) => ({
   ...item,
@@ -246,9 +166,8 @@ const toJsonAdminJob = (item: BackgroundJobRecord) => ({
   updatedAt: item.updatedAt.toISOString(),
 });
 
-export const toJsonAdminJobSummary = (summary: QueueOperationalSummary) => ({
+const toJsonAdminJobSummary = (summary: QueueOperationalSummary) => ({
   ...summary,
-  nextQueuedRunAt: summary.nextQueuedRunAt?.toISOString() ?? null,
   workers: summary.workers.map((worker) => ({
     ...worker,
     startedAt: worker.startedAt.toISOString(),
@@ -267,15 +186,12 @@ export const toJsonAdminJobStateSnapshot = (
   lastRuns: snapshot.lastRuns,
 });
 
-/** The job list as JSON, with the owner's name on each preview job. */
-export const getAdminJobListResponse = async (
-  filters: ReturnType<typeof parseAdminJobFilters>,
-) => {
-  const response = toJsonAdminJobListResponse(
-    await listAdminBackgroundJobs(filters),
-  );
-  return { ...response, items: await addPreviewOwners(response.items) };
-};
+/** One kind's latest runs, with the owner's name on each preview job. */
+export const getAdminJobRuns = async (kind: string) => ({
+  items: await addPreviewOwners(
+    (await listAdminBackgroundJobs({ kind, limit: 100 })).map(toJsonAdminJob),
+  ),
+});
 
 const STORAGE_BUSY_ERRORS = new Set([
   "Another durable storage mutation owns this resource.",
@@ -314,12 +230,8 @@ const ADMIN_EVENT_TYPES = new Set([
 const isPreviewJob = (job: { kind: string }) =>
   job.kind === MEDIA_DERIVATIVE_GENERATE_JOB_KIND;
 
-const addPreviewOwners = async <
-  T extends JsonAdminJobListResponse["items"][number],
->(
-  items: T[],
-) => {
-  const fileIdOf = (job: T) =>
+const addPreviewOwners = async (items: ReturnType<typeof toJsonAdminJob>[]) => {
+  const fileIdOf = (job: (typeof items)[number]) =>
     isPreviewJob(job)
       ? (job.payloadJson as { fileId?: string } | null)?.fileId
       : undefined;

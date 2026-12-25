@@ -578,12 +578,11 @@ const isCompact = () =>
 const isSlide = location.pathname.includes("/presentationeditor/");
 let compactApplied = null;
 const folded = { thumbnails: false, notes: false, rulers: false };
-function syncCompactLayout(force = false) {
+function syncCompactLayout() {
   const api = w.Asc?.editor;
   if (!api) return;
   const compact = isCompact();
-  if (!force && compact === compactApplied) return;
-  const crossed = compact !== compactApplied;
+  if (compact === compactApplied) return;
   compactApplied = compact;
   try {
     if (isSlide && typeof api.ShowThumbnails === "function") {
@@ -619,7 +618,6 @@ function syncCompactLayout(force = false) {
         folded.rulers = false;
       }
     }
-    if (!crossed) return;
     setTimeout(() => {
       if (typeof api.WordControl?.OnResize === "function")
         api.WordControl.OnResize();
@@ -635,12 +633,12 @@ function syncCompactLayout(force = false) {
 let resizeTimer = 0;
 const followViewport = () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => syncCompactLayout(), 200);
+  resizeTimer = setTimeout(syncCompactLayout, 200);
 };
 const waitForDocument = setInterval(() => {
   if (!w.Asc?.editor?.isDocumentLoadComplete) return;
   clearInterval(waitForDocument);
-  syncCompactLayout(true);
+  syncCompactLayout();
   addEventListener("resize", followViewport);
   addEventListener("orientationchange", followViewport);
 }, 200);

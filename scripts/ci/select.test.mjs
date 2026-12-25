@@ -6,8 +6,7 @@ import { selectSuites } from "./select.mjs";
 await test("ordinary UI changes run both native suites without upgrade drills", () => {
   assert.deepEqual(selectSuites(["apps/web/components/file-list/row.tsx"]), {
     app: true,
-    upgrade: false,
-    recovery: false,
+    safety: false,
     desktop: false,
   });
 });
@@ -15,8 +14,7 @@ await test("ordinary UI changes run both native suites without upgrade drills", 
 await test("documentation does not start application stacks", () => {
   assert.deepEqual(selectSuites(["docs/architecture.md", "README.md"]), {
     app: false,
-    upgrade: false,
-    recovery: false,
+    safety: false,
     desktop: false,
   });
 });
@@ -28,7 +26,7 @@ await test("website changes do not start application stacks", () => {
       "apps/site/src/content/docs/docs/index.mdx",
       "apps/site/package.json",
     ]),
-    { app: false, upgrade: false, recovery: false, desktop: false },
+    { app: false, safety: false, desktop: false },
   );
   assert.equal(
     selectSuites(["apps/site/src/links.ts", "packages/ui/src/button.tsx"]).app,
@@ -56,8 +54,7 @@ await test("stored data and startup changes require upgrade and recovery", () =>
       suites,
       {
         app: true,
-        upgrade: true,
-        recovery: true,
+        safety: true,
       },
       file,
     );
@@ -65,9 +62,9 @@ await test("stored data and startup changes require upgrade and recovery", () =>
 });
 
 await test("a lockfile alone does not turn a tooling update into an upgrade", () => {
-  assert.equal(selectSuites(["pnpm-lock.yaml"]).upgrade, false);
+  assert.equal(selectSuites(["pnpm-lock.yaml"]).safety, false);
   assert.equal(
-    selectSuites(["pnpm-lock.yaml"], { runtimeChanged: true }).upgrade,
+    selectSuites(["pnpm-lock.yaml"], { runtimeChanged: true }).safety,
     true,
   );
 });
@@ -75,8 +72,7 @@ await test("a lockfile alone does not turn a tooling update into an upgrade", ()
 await test("release and manual validation run everything, even on a version-only change", () => {
   assert.deepEqual(selectSuites(["package.json"], { full: true }), {
     app: true,
-    upgrade: true,
-    recovery: true,
+    safety: true,
     desktop: true,
   });
 });

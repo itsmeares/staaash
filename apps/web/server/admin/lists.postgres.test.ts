@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import {
   getAdminStorageUsageSummary,
-  listAdminBackgroundJobItems,
   listAdminBackgroundJobs,
 } from "@staaash/db/admin";
 import { expect, it } from "vite-plus/test";
@@ -56,7 +55,7 @@ it("adds up what each person stores", async () => {
   );
 });
 
-it("lists jobs by status, page and cursor", async () => {
+it("lists the newest runs of one kind", async () => {
   await sql(`DELETE FROM "BackgroundJob"`);
   const kind = `test.${randomUUID()}`;
   const updatedAt = (minute: number) =>
@@ -89,50 +88,15 @@ it("lists jobs by status, page and cursor", async () => {
   const [failed, queued, running, oldest] = jobs.map((job) => job.id);
   const tied = [queued!, running!].sort().reverse();
 
-  const first = await listAdminBackgroundJobs({ kind, limit: 2 });
-  expect(first).toMatchObject({
-    items: [{ id: failed }, { id: tied[0] }],
-    nextCursor: tied[0],
-    page: 1,
-    pageCount: 2,
-    totalCount: 4,
-    hasNextPage: true,
-    hasPreviousPage: false,
-    availableKinds: ["test.another", kind].sort(),
-    statusCounts: {
-      queued: 2,
-      running: 1,
-      failed: 1,
-      succeeded: 1,
-      dead: 0,
-      cancelled: 0,
-      total: 5,
-    },
-  });
-  expect(
-    await listAdminBackgroundJobs({ kind, limit: 2, cursor: first.nextCursor }),
-  ).toMatchObject({
-    items: [{ id: tied[1] }, { id: oldest }],
-    nextCursor: null,
-    hasNextPage: false,
-  });
-  expect(
-    await listAdminBackgroundJobs({ kind, limit: 2, cursor: "deleted" }),
-  ).toMatchObject({ items: [], hasNextPage: false });
-  expect(
-    await listAdminBackgroundJobs({
-      kind,
-      status: ["queued", "running"],
-      limit: 2,
-      page: 2,
-    }),
-  ).toMatchObject({
-    items: [{ id: oldest }],
-    totalCount: 3,
-    hasNextPage: false,
-    hasPreviousPage: true,
-  });
-  expect(
-    await listAdminBackgroundJobItems({ kind, status: "failed" }),
-  ).toMatchObject([{ id: failed }]);
+  const list = async (options: {
+    limit: number;
+    statuses?: ("failed" | "queued" | "running")[];
+  }) =>
+    (await listAdminBackgroundJobs({ kind, ...options })).map((job) => job.id);
+  expect(await list({ limit: 3 })).toEqual([failed, ...tied]);
+  expect(await list({ limit: 10 })).toEqual([failed, ...tied, oldest]);
+  expect(await list({ limit: 10, statuses: ["queued", "running"] })).toEqual([
+    ...tied,
+    oldest,
+  ]);
 });

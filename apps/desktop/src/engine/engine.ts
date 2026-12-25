@@ -1297,7 +1297,6 @@ export class SyncEngine {
       conflicts,
       issues: this.issues.filter((issue) => issue.kind !== "link"),
       links: this.issues.filter((issue) => issue.kind === "link"),
-      lastSyncAt: this.lastSyncAt,
       folderSizes: this.sizes,
     };
   }

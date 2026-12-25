@@ -77,7 +77,7 @@ export function HomeSections({
 }) {
   const { now, timeZone } = useTime();
   const coarse = useCoarsePointer();
-  const actions = useWorkspaceItemActions("/home");
+  const actions = useWorkspaceItemActions();
   const visibleRecent = recent.filter(
     (item) => !actions.trashedIds.has(item.id),
   );

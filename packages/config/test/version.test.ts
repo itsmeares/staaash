@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   compareSemanticVersions,
-  findReleaseVersionMismatches,
   formatVersionLabel,
   isPrereleaseVersion,
   normalizeSemanticVersion,
@@ -46,17 +45,5 @@ describe("version helpers", () => {
         appVersion: "latest",
       }),
     ).toBe("1.0.0-rc.4");
-  });
-
-  it("reports release tag and package version drift", () => {
-    expect(
-      findReleaseVersionMismatches({
-        tag: "v1.0.0-rc.4",
-        packageVersions: {
-          root: "1.0.0-rc.4",
-          web: "1.0.0-rc.3",
-        },
-      }),
-    ).toEqual(["web has 1.0.0-rc.3; expected 1.0.0-rc.4"]);
   });
 });

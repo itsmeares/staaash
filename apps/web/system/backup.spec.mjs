@@ -158,7 +158,7 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
       return now.state === "sign-in";
     }, "the restored drive");
 
-    const back = await signedIn("owner", clone.origin);
+    const back = await signedIn(clone.origin);
     await downloaded(back, kept.id, bytes);
     expect(
       (await back.get(`/api/files/files/${later.id}/download`)).status(),

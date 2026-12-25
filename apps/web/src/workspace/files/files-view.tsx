@@ -232,7 +232,6 @@ type FilesListItem = FileListItem & {
 
 type FilesViewProps = {
   listing: FilesListing;
-  currentPath: string;
   shareLookup: ShareFilesLookup;
   /** Photos peek out of folder cards in grid view (Settings → Appearance). */
   showFolderPreviews: boolean;
@@ -275,7 +274,6 @@ const nameInListing = (
 // fallow-ignore-next-line complexity
 export function FilesView({
   listing: initialListing,
-  currentPath,
   shareLookup: initialShares,
   showFolderPreviews,
   favoriteFileIds: initialFavoriteFiles,
@@ -1591,7 +1589,6 @@ export function FilesView({
       event.preventDefault();
       void beginUpload(
         listing.currentFolder.id,
-        currentPath,
         createFolderUploadSelection(nameClipboardFiles(files)),
         listing.currentFolder.name,
       );
@@ -1695,7 +1692,7 @@ export function FilesView({
     setIsDragOver(false);
     setDropTargetId(null);
     const upload = (selection: FolderUploadSelection) =>
-      void beginUpload(folder.id, currentPath, selection, folder.name);
+      void beginUpload(folder.id, selection, folder.name);
     const entries = getDirectoryDropEntries(Array.from(dataTransfer.items));
     const flatFileFallback = createFolderUploadSelection(
       Array.from(dataTransfer.files),
@@ -1852,7 +1849,6 @@ export function FilesView({
     if (selection.files.length > 0) {
       void beginUpload(
         listing.currentFolder.id,
-        currentPath,
         selection,
         listing.currentFolder.name,
       );

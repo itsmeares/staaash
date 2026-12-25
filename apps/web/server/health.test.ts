@@ -10,7 +10,6 @@ import {
   resolveStorageReadiness,
   resolveVersionHealth,
   toStorageWarningSummary,
-  toJsonInstanceHealthSummary,
 } from "@/server/health";
 
 const baseVersionInfo = {
@@ -139,42 +138,5 @@ describe("health summaries", () => {
       updateStatus: "update-available",
       latestVersion: "99.0.0",
     });
-  });
-
-  it("serializes bigint storage warnings for JSON routes", () => {
-    const summary = buildInstanceHealthSummary({
-      databaseStatus: "healthy",
-      storageStatus: "healthy",
-      worker: {
-        status: "healthy",
-        lastSeenAt: "2026-03-01T00:00:00.000Z",
-        message: "Worker heartbeat is current.",
-      },
-      queue: {
-        probeStatus: "healthy",
-        queued: 0,
-        running: 0,
-        failed: 0,
-        dead: 0,
-        cancelled: 0,
-        oldestQueuedAgeSeconds: null,
-        staleRunning: 0,
-        status: "healthy",
-      },
-      reconciliation: baseReconciliation,
-      storageWarnings: {
-        status: "healthy",
-        freeBytes: 10n,
-        totalBytes: 20n,
-        message: "Disk capacity is healthy.",
-      },
-      versionInfo: baseVersionInfo,
-    });
-
-    const jsonSummary = toJsonInstanceHealthSummary(summary);
-
-    expect(jsonSummary.storageWarnings.freeBytes).toBe("10");
-    expect(jsonSummary.storageWarnings.totalBytes).toBe("20");
-    expect(() => JSON.stringify(jsonSummary)).not.toThrow();
   });
 });

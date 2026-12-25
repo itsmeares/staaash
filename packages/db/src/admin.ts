@@ -23,37 +23,6 @@ export type AdminStorageUsageSummary = {
   rows: AdminUserStorageRow[];
 };
 
-export type AdminBackgroundJobListFilters = {
-  status?:
-    | BackgroundJobRecord["status"]
-    | BackgroundJobRecord["status"][]
-    | null;
-  kind?: string | null;
-  limit?: number;
-  cursor?: string | null;
-  page?: number | null;
-};
-
-export type AdminBackgroundJobStatusCounts = Record<
-  BackgroundJobRecord["status"],
-  number
-> & {
-  total: number;
-};
-
-export type AdminBackgroundJobListResult = {
-  items: BackgroundJobRecord[];
-  nextCursor: string | null;
-  page: number;
-  pageCount: number;
-  pageSize: number;
-  totalCount: number;
-  hasNextPage: boolean;
-  hasPreviousPage: boolean;
-  availableKinds: string[];
-  statusCounts: AdminBackgroundJobStatusCounts;
-};
-
 const buildStorageActivityTimestamp = (
   fileUpdatedAt: Date | null,
   folderUpdatedAt: Date | null,
@@ -161,122 +130,21 @@ export const getAdminStorageUsageSummary =
     };
   };
 
-const normalizeJobListLimit = (value: number | undefined) => {
-  if (!value) {
-    return 25;
-  }
-
-  return Math.min(Math.max(value, 1), 100);
-};
-
-const normalizeJobListPage = (value: number | null | undefined) => {
-  if (!value) {
-    return 1;
-  }
-
-  return Math.max(value, 1);
-};
-
-const selectJobs = ({
-  status,
+/** One kind's newest runs, newest first. */
+export const listAdminBackgroundJobs = async ({
   kind,
-}: Pick<AdminBackgroundJobListFilters, "status" | "kind">) => {
-  const statuses = [status ?? []].flat();
-  let jobs = getDb().selectFrom("BackgroundJob");
-  if (statuses.length > 0) jobs = jobs.where("status", "in", statuses);
-  if (kind) jobs = jobs.where("kind", "=", kind);
-  return jobs;
-};
-
-export const listAdminBackgroundJobs = async (
-  filters: AdminBackgroundJobListFilters = {},
-): Promise<AdminBackgroundJobListResult> => {
-  const db = getDb();
-  const limit = normalizeJobListLimit(filters.limit);
-  const requestedPage = normalizeJobListPage(filters.page);
-
-  const [kindRows, statusGroups, counted] = await Promise.all([
-    db
-      .selectFrom("BackgroundJob")
-      .select("kind")
-      .distinct()
-      .orderBy("kind")
-      .execute(),
-    db
-      .selectFrom("BackgroundJob")
-      .select((eb) => ["status", eb.fn.countAll().as("jobs")])
-      .groupBy("status")
-      .execute(),
-    selectJobs(filters)
-      .select((eb) => eb.fn.countAll().as("jobs"))
-      .executeTakeFirstOrThrow(),
-  ]);
-
-  const totalCount = Number(counted.jobs);
-  const pageCount = Math.ceil(totalCount / limit);
-  const page = filters.cursor
-    ? requestedPage
-    : Math.min(requestedPage, Math.max(pageCount, 1));
-  const newest = selectJobs(filters)
-    .selectAll()
-    .orderBy("updatedAt", "desc")
-    .orderBy("id", "desc");
-  const items = await (
-    filters.cursor
-      ? newest
-          .where(
-            sql<boolean>`("updatedAt", id) < (SELECT "updatedAt", id FROM "BackgroundJob" WHERE id = ${filters.cursor})`,
-          )
-          .limit(limit + 1)
-      : newest.limit(limit).offset((page - 1) * limit)
-  ).execute();
-
-  const pageItems = filters.cursor ? items.slice(0, limit) : items;
-  const hasPreviousPage = filters.cursor ? false : page > 1;
-  const hasNextPage = filters.cursor ? items.length > limit : page < pageCount;
-  const nextCursor =
-    hasNextPage && pageItems.length > 0
-      ? pageItems[pageItems.length - 1]!.id
-      : null;
-
-  const statusCounts: AdminBackgroundJobStatusCounts = {
-    queued: 0,
-    running: 0,
-    succeeded: 0,
-    failed: 0,
-    dead: 0,
-    cancelled: 0,
-    total: 0,
-  };
-
-  for (const { status, jobs } of statusGroups) {
-    statusCounts[status] = Number(jobs);
-    statusCounts.total += Number(jobs);
-  }
-
-  return {
-    items: pageItems,
-    nextCursor,
-    page,
-    pageCount,
-    pageSize: limit,
-    totalCount,
-    hasNextPage,
-    hasPreviousPage,
-    availableKinds: kindRows.map((row) => row.kind),
-    statusCounts,
-  };
-};
-
-export const listAdminBackgroundJobItems = async (
-  filters: Pick<
-    AdminBackgroundJobListFilters,
-    "kind" | "status" | "limit"
-  > = {},
-): Promise<BackgroundJobRecord[]> =>
-  selectJobs(filters)
+  statuses,
+  limit,
+}: {
+  kind: string;
+  statuses?: BackgroundJobRecord["status"][];
+  limit: number;
+}): Promise<BackgroundJobRecord[]> => {
+  const jobs = getDb().selectFrom("BackgroundJob").where("kind", "=", kind);
+  return (statuses ? jobs.where("status", "in", statuses) : jobs)
     .selectAll()
     .orderBy("updatedAt", "desc")
     .orderBy("id", "desc")
-    .limit(normalizeJobListLimit(filters.limit))
+    .limit(limit)
     .execute();
+};

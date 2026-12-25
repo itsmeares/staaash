@@ -192,18 +192,9 @@ catalogs:
 
 overrides:
   '@electron/rebuild>node-gyp': 13.2.0
-  '@hono/node-server': 2.1.11
   css-what: 8.1.0
-  brace-expansion: 5.1.2
-  minimatch@3>brace-expansion: 1.1.22
-  minimatch@5>brace-expansion: 2.1.8
   minimatch@>=7.0.0 <11.0.1: 11.0.10
-  esbuild@>=0.17.0 <0.28.1: ^0.28.2
-  esbuild@>=0.27.3 <0.28.1: ^0.28.2
   fast-uri: 4.2.4
-  hono: 5.0.5
-  ip-address: 10.7.7
-  postcss: 8.5.34
   tar: 8.1.5
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.0
 
@@ -264,7 +255,7 @@ importers:
         specifier: ^6.8.11
         version: 6.8.11(supports-color@7.2.0)
       hono:
-        specifier: 5.0.5
+        specifier: ^5.0.5
         version: 5.0.5
       lucide-react:
         specifier: ^1.90.0
@@ -365,7 +356,7 @@ importers:
         specifier: ^3.2.7
         version: 3.2.7
       '@hono/node-server':
-        specifier: 2.1.11
+        specifier: ^2.1.11
         version: 2.1.11(hono@5.0.5)
       '@hono/zod-openapi':
         specifier: ^1.6.4
@@ -431,7 +422,7 @@ importers:
         specifier: ^4.13.0
         version: 4.13.0
       hono:
-        specifier: 5.0.5
+        specifier: ^5.0.5
         version: 5.0.5
       lean-qr:
         specifier: 2.7.4
