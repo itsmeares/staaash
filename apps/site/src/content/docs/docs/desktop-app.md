@@ -1,95 +1,63 @@
 ---
-title: Desktop App
-description: Keep folders on Windows, macOS or Linux in sync with your drive.
+title: Desktop app
+description: Keep folders on Windows, macOS or Linux in sync with your drive, and open drive files in your own programs.
 ---
 
-The desktop app keeps folders on your computer in step with folders in your drive. It lives in the tray, near the clock. A file you save in a synced folder goes to your drive. A file that changes in your drive comes to your computer.
-
-It needs a Staaash server version 2.0 or newer.
+The desktop app keeps folders on your computer and in your drive the same. It sits in the tray, next to the clock.
 
 ![The desktop app sending files to the drive](../../../../../../design/Screenshots/desktop-light.jpg)
 ![The desktop app sending files to the drive](../../../../../../design/Screenshots/desktop-dark.jpg)
 
 ## Download
 
-- [Download for Windows](/download/windows) (x64)
-- [Download for macOS](/download/macos) (Intel and Apple chips)
-- [Download for Linux](/download/linux) (x86_64 AppImage)
+- [Windows](/download/windows)
+- [macOS](/download/macos), for Intel and Apple chips
+- [Linux](/download/linux), as an AppImage
 
-The [latest release](https://github.com/itsmeares/staaash/releases/latest) also has the ARM64 installers and the `.deb` and `.rpm` packages.
+ARM64, `.deb` and `.rpm` versions are on the [releases page](https://github.com/itsmeares/staaash/releases/latest).
 
-The installers are not code signed yet, so your computer may stop the first launch:
+The app isn't code signed yet, so your computer may warn you the first time. On Windows, press **More info**, then **Run anyway**. On a Mac, open **System Settings**, **Privacy & Security** and press **Open Anyway**.
 
-- **Windows:** if you see "Windows protected your PC", press **More info**, then **Run anyway**.
-- **macOS:** open **System Settings**, then **Privacy & Security**, and press **Open Anyway**.
+## Connect it
 
-## Connect to your drive
+Type your drive's address, press **Sign in with browser** and approve the computer there. Then pick the folders to sync, and how:
 
-1. Open the app and type your **Server address**, for example `drive.example.com`.
-2. Press **Sign in with browser**, and approve this computer in the browser that opens. If your drive uses [single sign-on](/docs/single-sign-on/), sign in there with its button first.
-3. Pick the folders to sync.
+- **Two-way** sends changes in both directions. A file you delete on one side goes to the trash on the other.
+- **Download only** brings files to your computer and sends nothing back.
+- **Upload only** sends files to your drive and brings nothing down.
 
-## Pick a sync mode
+If a file changed in both places, you keep both. Your copy gets the computer's name added to it.
 
-- **Two-way.** Changes go both ways.
-- **Download only.** Your computer gets what is in the drive. Nothing goes back.
-- **Upload only.** Your computer sends files up. Nothing comes down.
+You can pause syncing from the tray, and set speed limits in the app's settings. To leave out some files, add names like `*.tmp` under **Files to skip**.
 
-When something you sync goes into [Locked](/docs/locked/) on the drive, two-way and download-only folders treat it as deleted and move the computer's copy to your computer's trash. An upload-only folder keeps its copy and never uploads it again.
+## Files that don't sync
 
-A v2.2.0 server needs desktop app v2.2.0 or newer, because an older app would upload a file you moved into Locked back into **Files**. An older app stops syncing right away and asks you to update the next time it opens. If its update button does nothing, download the app from the [releases page](https://github.com/itsmeares/staaash/releases).
+**Activity** says how many files can't sync. Press **Review** to see each one and why.
 
-Under **Files to skip** you can leave out names you do not want to sync, one per line. `*` matches any text and `?` one character. System files such as `.DS_Store` and `Thumbs.db` are always skipped.
-
-To stop syncing one file, such as a big video that is uploading, press the **X** next to it in **Activity**. Both copies stay as they are. To drop a file before it starts, open **N more files waiting**. It lists the next files to sync, and **Biggest** puts the largest first. To stop without the question, tick **Don't ask again**, or turn off **Ask before you stop syncing a file** in Settings.
-
-### What doesn't sync
-
-When files stay out of sync, **Activity** shows one line, such as "3 files can't sync · 160 links skipped". **Review** opens the list. **N not syncing** next to a folder in **Folders** opens the same list for that folder. It has three parts:
-
-- **Can't sync** shows each file with the reason and its folder, such as a name the server refuses or a file this computer can't read. The **⋯** menu has **Show in folder**, or **Rename on the server** for a file only the server has, and **Stop syncing**.
-- **Stopped by you** lists the files and folders you stopped. **Sync again** brings back a file you stopped.
-- **Links**, also called symlinks, are counted per folder. The app never copies them, so they stay on this computer only.
-
-When only links are skipped, the line in **Activity** has an **×** that hides it. It comes back when more links appear. The links stay listed under **N not syncing** in **Folders**.
-
-A server on Linux keeps names that Windows can't use, such as `notes: day 1.txt`, `aux.js` or a name that ends in a dot. The server checks its disk when it starts. When the disk can't hold these names, as on the Windows server installer or an exFAT drive, the server refuses them, and they show under **Can't sync**. A Windows computer can't hold these names either, so it lists them under **Can't sync** with **Rename on the server**.
-
-Use the tray menu to pause for 1 hour, 1 day, 1 week, or until you resume. The settings also have limits for upload and download speed and for free space on your computer.
-
-The app starts in the tray when you log in. On Hyprland, add `exec-once = staaash --hidden` to your config for the same.
-
-**Theme**, under **General**, picks **System**, **Light** or **Dark** for the app. The drive window follows the theme set in your account instead. **Files at once**, under **Speed**, sets how many files upload and download at the same time, from 1 to 20. The default is 4. Files up to 10 MB upload four times as many at once, up to 32. More helps with many small files and uses more memory.
+- **The name doesn't work on Windows.** Linux allows names like `notes: day 1.txt` and Windows doesn't. **Rename on the server** fixes it.
+- **You stopped it.** The **X** next to a file in **Activity** does that. Press **Sync again** to bring it back.
+- **It's a link.** Links to other files (symlinks) are never synced.
 
 ## Open files from the drive
 
-In the drive, choose **Open on this computer** from a file's **⋯** menu, or click it at the top of an open file. The file opens in the program your computer uses for that type, and every save syncs back to the drive. The first time, the browser asks to open Staaash Desktop. The desktop app must be signed in to the same account.
+You don't have to sync a file to work on it. Right-click it in the browser and choose **Open on this computer**. It opens in your usual program, and each time you save, the drive gets the new version.
 
-- If a two-way synced folder holds the file, that copy opens. The app syncs it first if the drive has a newer version.
-- If an upload-only folder holds the file and its copy matches the drive, that copy opens.
-- Otherwise the app syncs the file into its **open files** folder, inside the same folders it has in the drive, such as `Work/Q4/report.docx`. Only files you opened sync there.
-- Each save goes up as the file's new content, and the drive keeps the one before as an [older version](/docs/trash-and-versions/#older-versions).
-- If the file changed in the drive and on this computer, both are kept, as in synced folders. Your copy gets a name with this computer's name in it, and the drive's version keeps the real name.
-- A rename or move in the drive moves the copy too. If the file is deleted in the drive, the copy goes to your computer's trash, unless you changed it. Then your version goes back up as a new file.
-- Deleting a copy from the open files folder only closes it. The file stays in the drive.
-- Renaming or moving a copy inside the open files folder takes it out of sync. The file in the drive doesn't change. Rename files in the drive instead.
-- Big files take a while to download. The app says so, and the file opens when it's here.
+The app has to be signed in to the same account, and sync can't be paused.
 
-Files in Locked, and programs and scripts such as `.exe` and `.sh` files, don't open this way. Phones don't have the button. While sync is paused, files don't open.
+The file sits in the app's **open files** folder while you work. Don't rename it there, because it would stop syncing. If you delete it there, the one in your drive stays. A week after you last used it, the app removes the copy by itself, but never one with changes the drive doesn't have yet.
 
-Under **Opened from the drive** in Settings, **Show** opens the folder, and **Change…** moves it, with the copies in it, into a new `Staaash open files` folder inside the folder you pick. **Clear now** moves copies whose changes are all in the drive to your computer's trash. The app does the same by itself a week after a copy was last opened or saved. It never removes a copy with changes the drive doesn't have yet. On Windows, a copy another program has open may stay until that program closes it. Signing out also moves copies whose changes are all in the drive to the trash. The rest stay, and their changes go up when you sign in to the same account again.
+Programs, scripts and files in Locked can't be opened this way.
 
 ## Updates
 
-On Windows and Linux, the app downloads new versions by itself. **Restart to update** installs one right away. On Linux, and on Windows before v2.3.0, quitting the app installs it too.
+On Windows and with the AppImage, the app updates itself when it starts, or when it has nothing to do. The `.deb` and `.rpm` versions wait until you quit or press **Restart to update**, because they need your password. On a Mac you get a message and install it yourself.
 
-On Windows and with the AppImage, the app also installs a downloaded version by itself. It does this when it starts, or after 5 minutes with no Staaash window open and no files syncing. If your server needs a newer app, it installs as soon as the download is done. DEB and RPM ask for your password to install, so they wait for you to quit or press the button. <mark>Coming in v2.3.0</mark>
+If the app is too old for your server, it stops syncing and asks for an update. When its button does nothing, get the new version from the [releases page](https://github.com/itsmeares/staaash/releases/latest).
 
-On macOS, the app tells you a new version exists, and **Download** opens its release page.
+## Start with your computer
 
-In the app's settings, under **Updates**:
+The app starts by itself when you log in. On Hyprland, add this to your config:
 
-- **Check now** looks for a new version right away.
-- **Channel** picks which releases to follow. **Automatic** follows release candidates while you run one or your server does, so a test version moves back to stable releases once the stable one is out. **Stable** never offers release candidates. **Release candidates** always offers them.
-
-If the app will not connect, check the address and read [Troubleshooting](/docs/troubleshooting/).
+```ini
+exec-once = staaash --hidden
+```

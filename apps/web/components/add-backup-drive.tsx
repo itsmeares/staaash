@@ -36,9 +36,10 @@ export function AddBackupDrive({
               </>
             ) : (
               <>
-                Add the last line to{" "}
-                <code className="text-label">docker-compose.yml</code> with your
-                own folder before the colon, then run{" "}
+                Put this in a file called{" "}
+                <code className="text-label">compose.override.yml</code>, next
+                to <code className="text-label">docker-compose.yml</code>, with
+                your own folder before the colon. Then run{" "}
                 <code className="text-label">docker compose up -d</code>. Use
                 one line per drive.
               </>

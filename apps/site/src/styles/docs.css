@@ -831,3 +831,9 @@ site-search dialog::backdrop {
 .pagination-links a[rel="prev"]:hover svg {
   translate: -3px 0;
 }
+
+/* Two-word tabs stay on one line, narrow enough for the six AI apps to fit. */
+starlight-tabs [role="tab"] {
+  padding-inline: 0.5rem;
+  white-space: nowrap;
+}

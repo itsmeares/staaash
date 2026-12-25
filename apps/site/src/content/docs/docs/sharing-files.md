@@ -1,78 +1,46 @@
 ---
-title: Sharing Files
-description: Share a file or folder by link, with a password, an end date or downloads turned off.
+title: Share files
+description: Send a file or folder by link, let people add files, and turn a link off again.
 ---
 
-A share link lets someone open a file or folder without an account. You choose how long it works, and you can turn it off at any time.
+Right-click a file or folder, choose **Share**, and press **Create link**. Anyone with that link can open it without an account, so set a password if it's private.
 
-## Share something
+A new link works for 30 days. You can change that with **Open until**.
 
-1. Find the file or folder in your drive.
-2. Open its menu and choose **Share**.
-3. Press **Create link**. For a folder, pick what people can do instead.
-4. Press **Copy link** and send it to the person.
-
-Anyone with the link can open it, unless you set a password. Treat the link like a key.
-
-To open the link on a phone, press the QR code button next to **Copy link** and scan the code. **Save picture** saves the code for printing, and the button next to it copies the code as a picture. Browsers only allow that copy over HTTPS. <mark>Coming in v2.3.0</mark>
-
-## Choose what people can do
-
-A file link shows the file. A folder link does one of three things:
-
-- **View.** People see what is in the folder and the folders inside it. They cannot see anything outside it.
-- **View and upload.** People see the folder and add files to the folder they have open. <mark>Coming in v2.3.0</mark>
-- **Upload only.** People send files and never see what is in the folder.
-
-Nobody needs an account. Visitors can never rename, replace or delete anything.
-
-You can change this later in the share window, and the address stays the same. Only a link that stops being **Upload only** gets a new address, and the old one stops working. That way, people who could only send files never see the folder. The window tells you before it does this.
-
-## Make more than one link
-
-A file or folder can have as many links as you want, each with its own settings. Give your family a link to look, and the builder one to add files. Open the share window and press **Add link**. Turning one off leaves the others working. <mark>Coming in v2.3.0</mark>
+## Folders
 
 ![The share window of a folder with two links](./images/share-window-light.png)
 ![The share window of a folder with two links](./images/share-window-dark.png)
 
-Give each link a **Name** to tell them apart. Visitors never see it.
+For a folder, you choose what people can do:
 
-## Choose how it works
+- **View** lets them look and download.
+- **View and upload** lets them add files too.
+- **Upload only** lets them send files without seeing what's in there.
 
-Open a link in the share window to set:
+They can never rename, replace or delete anything.
 
-- **Open until.** When the link stops working. A new link lasts 30 days. Pick a preset or choose a date and time.
-- **Password.** Turn it on and type a password. People must type it to open the link.
-- **Allow downloads.** Turn it off to hide the download buttons. Photos, videos, music, PDFs and text still open in the browser, so people can save them from there. It is not copy protection. 3D models and G-code then show only their picture, since the 3D view needs the whole file.
+Press **Add link** if different people need different things, like one link for family to look at and one for the builder to add files. Each has its own password and end date. The name you give a link is only for you.
 
 ## Collect files
 
-Links with **View and upload** and **Upload only** have a few more settings:
+Both upload links have a few extra settings. **Ask for their name** puts each person's files in their own folder. **Size limit** caps how much the link takes in total, which is a good idea if you post it somewhere, because those files use up your own storage.
 
-- **Ask for their name.** Each sender's files go into a folder with the name they type. **Upload only** starts with **Optional**, and **View and upload** with **No**, which puts every file straight into the folder.
-- **Size limit.** The most the link takes in total. Leave it empty for no limit. Files sent through the link also count toward your own storage limit.
-- **Note on the page.** Use it to say what to send. The page never shows your name.
-- **Title on the page.** For **Upload only**. It replaces the folder name on the visitor's page and in link previews.
+If someone sends a file with a name that's taken, the new one gets a number. Yours stays as it was.
 
-Visitors can send files and whole folders. A file never replaces one already there: if the name is taken, the new file gets a free name, and a sent folder never merges into an existing one. Visitors can stop a file while it is sending, but cannot delete it afterwards.
+## Turn downloads off
 
-The share window and **Shared** show how many files arrived.
-
-## See and manage your links
-
-Open **Shared** in the sidebar. It lists your links, what people can do with each and when the last file came in, with turned-off and expired links folded below. Open a link's menu and choose **Manage link** to change it or turn it off. A turned-off or expired link offers **Share again** or **Delete**. The **Manage** button next to **Share links** in **Settings → Storage** opens the same list.
+Turning off **Allow downloads** hides the button, but it doesn't protect anything. If somebody can see a photo in their browser, they can save it.
 
 ## Turn a link off
 
-Open the link in the share window and press **Turn off**. Staaash asks "Turn off this link?". After you confirm, anyone who has the link can no longer open it. Your files stay where they are.
+Open **Shared** in the sidebar to see all your links. Pick one, choose **Manage link** and press **Turn off**. It stops working right away, and your files stay where they are. You can turn it on again later with **Share again**.
+
+If you change an **Upload only** link so people can see the folder, it gets a new address. The people who had the old one can't look inside.
 
 ## What visitors see
 
 ![A shared folder as a visitor sees it](../../../../../../design/Screenshots/share-light.jpg)
 ![A shared folder as a visitor sees it](../../../../../../design/Screenshots/share-dark.jpg)
 
-A shared folder looks like the drive, as a grid or a list. Files open on top of it, and Back closes them. Word, Excel, PowerPoint and OpenDocument files open read-only in the office editor, unless downloads are turned off. <mark>Coming in v2.3.0</mark> If a link expired or was turned off, the visitor sees a message saying so.
-
-## Links that use your domain name
-
-Share links use the address you open Staaash from. If you run Staaash behind a domain, set `STAAASH_PUBLIC_URL` so links always use it. See [Reverse Proxy](/docs/reverse-proxy/).
+If your links start with a home address like `192.168.1.20`, nobody outside can open them. Set up [a way in from outside](/docs/remote-access/) and `STAAASH_PUBLIC_URL`, then make a new link.

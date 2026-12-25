@@ -18,7 +18,7 @@ export const GET: APIRoute = async () => {
   );
   const text = [
     "# Staaash",
-    "> A free, open-source drive you run on your own computer, for one person or a small group. Docker, PostgreSQL and a disk.",
+    "> A free, open-source file drive you run on your own server, for one person or a small group. Docker, PostgreSQL and a disk.",
     `Every guide below is plain Markdown. All of them in one file: ${site}/llms-full.txt`,
     `Source code: ${links.repo}. Releases: ${links.releases}. Live demo: ${links.demo}`,
     ...sections,

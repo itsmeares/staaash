@@ -32,6 +32,9 @@ export function toMarkdown(entry: CollectionEntry<"docs">) {
       "- [$1]($3): $2",
     )
     .replace(/^<\/?div[^>]*>\n/gm, "\n")
+    // Tabs become one part after another, each under its name.
+    .replace(/^<TabItem label="([^"]*)">$/gm, "**$1**")
+    .replace(/^<\/?(?:Tabs|TabItem)[^>]*>\n/gm, "")
     // Screenshots say nothing in plain text.
     .replace(/^!\[.*\]\(.*\)\n/gm, "")
     // Keys and "Coming in" labels are HTML, which plain text writes out.

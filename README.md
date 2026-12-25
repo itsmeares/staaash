@@ -113,7 +113,7 @@ Want to reach your drive from outside the house? [Add HTTPS with your own domain
 - 💾 **[Backup and restore](https://staaash.org/docs/backup-and-restore/)**. Protect your files and practice getting them back.
 - 📁 **[Using the drive](https://staaash.org/docs/using-the-drive/)**. Upload, find, preview and get things back.
 - 👪 **[Family and friends](https://staaash.org/docs/user-management/)**. Invite people and give each one a storage limit.
-- ❓ **[FAQ](https://staaash.org/docs/faq/)**. Quick answers to the questions people ask first.
+- 🔧 **[Troubleshooting](https://staaash.org/docs/troubleshooting/)**. What to do when something doesn't work.
 
 [All guides →](https://staaash.org/docs/)
 

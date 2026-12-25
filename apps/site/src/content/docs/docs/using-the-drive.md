@@ -1,92 +1,57 @@
 ---
-title: Using the Drive
-description: Add files, sort them into folders, and find them again.
+title: Using the drive
+description: Add and sort files, get deleted ones back, free up space and keep private things behind a PIN.
 ---
 
-This page covers the everyday things: adding files, sorting them and finding them.
+Drag files or whole folders onto the page to upload them, or press **New**. You can also copy files on your computer and paste them into a folder with <kbd>Ctrl</kbd> <kbd>V</kbd>.
 
 ![The Files page in grid view](./images/drive-files-light.png)
 ![The Files page in grid view](./images/drive-files-dark.png)
 
-The sidebar has **Home**, **Files**, **Recent**, **Favorites**, **Shared**, **Locked** and **Trash**. The bar at the bottom shows how much space you use.
+Right-click anything to rename, move, copy, share or download it. On a phone, use the **⋯** button. A copy starts fresh, without the share links and older versions of the original.
 
-## Add files
+Press <kbd>?</kbd> to see all the keyboard shortcuts.
 
-- Click **New**, then **Upload files** or **Upload folder**.
-- Or drag files and folders from your computer onto the page.
-- Or copy files on your computer and press <kbd>Ctrl</kbd> <kbd>V</kbd> (<kbd>⌘</kbd> <kbd>V</kbd> on a Mac) in a folder.
+## Deleted files
 
-Uploads show their progress while they run. Staaash checks every file after it arrives, so a broken upload never shows up as a file.
+Deleted files wait in **Trash** for 30 days, unless the owner changed that. Press **Restore** to put one back where it was.
 
-To make a folder, click **New**, then **New folder**. **New text file** and **New Markdown file** make an empty file and open it for editing. **New document**, **New spreadsheet** and **New presentation** make a blank Word, Excel or PowerPoint file and open it in the [office editor](/docs/open-and-edit/#edit-office-files). <mark>Coming in v2.3.0</mark>
+They count toward your storage until they're gone. **Empty trash** deletes them all right away.
 
-## On your phone
+## Older versions
 
-<mark>Coming in v2.3.0</mark>
+![The Versions list in a file's details](./images/versions-light.png)
+![The Versions list in a file's details](./images/versions-dark.png)
 
-Put Staaash on your home screen, and it opens full screen like an app. You need a drive address that starts with `https://`. See [Remote Access](/docs/remote-access/).
+When you replace or edit a file, the old one stays for 30 days. To get it back, right-click the file, choose **Details** and look under **Versions**. The one you have now becomes a version too, so you can always switch back.
 
-- **Android:** open your drive in Chrome, tap **⋮**, then **Add to Home screen**, then **Install**.
-- **iPhone and iPad:** open your drive in Safari, tap **Share**, then **Add to Home Screen**.
-
-On Android you can then upload from any app. Select photos or files, tap **Share**, pick **Staaash** and choose a folder. Keep Staaash open until the upload is done. If it closes early, it asks again the next time you open it.
-
-iPhones and iPads don't let web apps into their Share menu. There, open Staaash and tap **+**, then **Upload files**.
-
-## Work with files and folders
-
-Click the **⋯** button on an item, or right-click it, to see what you can do:
-
-- **Open**, **Download**, **Rename**, **Move…** and **Move to trash**.
-- **Copy** and **Copy to…**. A copy keeps the name, and a copied file keeps its content and modified date. It does not keep older versions, share links, favorites or folder colors. If the name is taken, the copy gets a number, like `notes (1).txt`. <mark>Coming in v2.3.0</mark>
-- **Edit** for a text file. See [Edit text files](/docs/open-and-edit/#edit-text-files).
-- **Download as zip** for a folder.
-- **Color** to give a folder a color.
-- **Add to favorites**.
-- **Share** to make a link. See [Sharing Files](/docs/sharing-files/).
-- **Details** to see the size, dates and where it lives.
-
-You can also drag items onto a folder to move them, or press <kbd>Ctrl</kbd> <kbd>X</kbd> or <kbd>Ctrl</kbd> <kbd>C</kbd>, open another folder, and press <kbd>Ctrl</kbd> <kbd>V</kbd> to move or copy them there. Select several items with <kbd>Ctrl</kbd> or <kbd>Shift</kbd> and a click, or drag across empty space. Press <kbd>?</kbd> to see every keyboard shortcut.
-
-## Find things
-
-![Search results for the word paint](./images/search-light.png)
-![Search results for the word paint](./images/search-dark.png)
-
-- Press <kbd>/</kbd> or click the search box at the top. Search ignores capitals and accents, so `cafe` finds `Café`.
-- **Recent** shows your latest files and activity.
-- **Favorites** lists what you marked. Click **Pin** on a favorite to keep it in the sidebar.
-- The list and grid buttons at the top of a page switch the view. **Type** shows only one kind of file, like photos or PDFs.
-
-### Words inside files
-
-Search also finds words inside your files: text files, PDFs, Word, Excel and PowerPoint files, OpenDocument files, EPUB books and saved web pages. It reads the first 1 MB of each file's text, which is about a million letters in English and fewer in Greek, Russian or Chinese. Words after that aren't found. Name matches come first. A match inside a file shows the words around it when it is in the first 100,000 characters; further in, the file is still found, with the start of its text.
-
-Every word you type must be in the file, at the start of a word. `inv 2024` finds a PDF that says "Invoice no. 2024-17". One-letter words outside quotes are left out. Put words in quotes, like `"due friday"`, to find them in that order. Quoted words must match whole words, and in a long file they are only found in about the first 16,000 words.
-
-New uploads are usually searchable within a minute. When the server is busy reading other files, it takes longer. Scanned PDFs and photos of paper take longer, because each page is read one by one. Your drive's owner decides whether scans are read at all. Servers installed on Windows don't read scans.
-
-## Get things back
-
-A file you move to the trash waits there for 30 days, unless your owner changed that. See [Trash and Older Versions](/docs/trash-and-versions/).
-
-### Older versions
-
-When you replace or edit a file, Staaash keeps the old content. See [Older versions](/docs/trash-and-versions/#older-versions).
+A file keeps its 100 newest versions. They count toward your storage as well, and **Settings**, **Storage** can delete them all at once.
 
 ## Clean up space
 
-<mark>Coming in v2.3.0</mark>
+Go to **Settings**, **Storage** and press **Open** next to **Clean up space**. It shows your biggest files and the ones you have more than once.
 
-Open **Settings**, then **Storage**, and click **Open** next to **Clean up space**. It shows what takes space: extra copies of the same file, your biggest files, the trash and older versions.
-
-**Duplicates** lists files that are in your drive more than once. Only exact copies count, also when their names differ. Files in [Locked](/docs/locked/) are never listed.
-
-- **Trash extra copies** keeps one copy of each file. The copy you use stays: one that is shared, a favorite, pinned or has older versions. If you use more than one, the file is left for you to choose. If you use none, a copy named like `photo (1).jpg` goes first, then the newer ones.
-- **Go one by one** opens each file, so you can look at its copies. **Keep** keeps that copy and trashes the others. **Keep all** trashes nothing, and the file leaves the list until a new copy appears.
-
-Files you remove from **Duplicates** and **Biggest files** go to the trash first. Older versions are deleted for good.
+**Trash extra copies** keeps one of each. It picks the one you use, meaning one that's shared, a favorite, or has older versions. If it can't tell, it leaves those for you. **Go one by one** lets you look at each file first.
 
 ## Locked
 
-Keep private files behind a PIN. See [Locked](/docs/locked/).
+Things in **Locked** are behind a PIN and don't show up in search, Recent, share links or the desktop app. You choose the PIN the first time you open it. To put something in, drag it onto **Locked** in the sidebar.
+
+:::caution[Locked doesn't encrypt anything]
+Whoever runs the server can still open these files on its disk. If another app reads your `library` folder, such as a media server, tell it to skip `.staaash-locked`, or it will show them too.
+:::
+
+It closes after 15 minutes without a click or a key press. If you forgot the PIN, press **Forgot PIN?** and use your account password.
+
+Moving something in deletes its share links. If a desktop app syncs it, the copy on that computer goes to the computer's trash.
+
+You can hide **Locked** from the sidebar in **Settings**, **Appearance**, and open it from **Settings**, **Locked** instead.
+
+## On your phone
+
+Put Staaash on your home screen and it opens full screen, like an app. Your drive needs an `https://` address for this.
+
+- **Android:** open it in Chrome, tap **⋮**, **Add to Home screen**, **Install**.
+- **iPhone and iPad:** open it in Safari, tap **Share**, **Add to Home Screen**.
+
+On Android you can then share photos from any app straight to Staaash. Keep it open until the upload is done. Apple doesn't let web apps do that, so on an iPhone, open Staaash and tap **+**.

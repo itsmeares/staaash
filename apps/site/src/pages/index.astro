@@ -17,14 +17,17 @@ import photo from "../../../../design/Screenshots/photo-dark.jpg";
 
 const title = "Staaash, the drive for your homelab";
 const description =
-  "A free, open-source file drive you run on your own computer. Open any file in the browser, share it with a link, and keep folders in sync.";
+  "A free, open-source file drive you run on your own server. Open your files in the browser, share them with a link, and sync folders with your computer.";
 
 const extras = [
-  { title: "Search inside files", text: "Find a document by the words in it, scanned papers too.", href: "/docs/using-the-drive/#words-inside-files" },
-  { title: "Locked folder", text: "Keep private files behind a PIN.", href: "/docs/locked/" },
-  { title: "Upload links", text: "Let anyone send you files, without an account.", href: "/docs/sharing-files/#collect-files" },
-  { title: "Older versions", text: "Go back to an earlier save for 30 days.", href: "/docs/trash-and-versions/#older-versions" },
-  { title: "Single sign-on", text: "Sign in with Pocket ID, Authentik or Keycloak.", href: "/docs/single-sign-on/" },
+  { title: "Backups", text: "Copy everything to another drive every night.", href: "/docs/backup-and-restore/" },
+  { title: "Passkeys", text: "Sign in with your fingerprint or face.", href: "/docs/signing-in/#passkeys" },
+  { title: "Search inside files", text: "Find a file by the words in it, even on scanned paper.", href: "/docs/search/#words-inside-files" },
+  { title: "Locked folder", text: "Keep private files behind a PIN.", href: "/docs/using-the-drive/#locked" },
+  { title: "Upload links", text: "Let people send you files without an account.", href: "/docs/sharing-files/#collect-files" },
+  { title: "Older versions", text: "Saved over a file by mistake? Get the old one back.", href: "/docs/using-the-drive/#older-versions" },
+  { title: "Clean up space", text: "Find duplicates and your biggest files.", href: "/docs/using-the-drive/#clean-up-space" },
+  { title: "Single sign-on", text: "Use Pocket ID, Authentik or another provider you already run.", href: "/docs/single-sign-on/" },
   { title: "API keys and MCP", text: "Let scripts and AI apps use your drive.", href: "/docs/api-keys/" },
 ];
 
@@ -113,18 +116,15 @@ const download =
             <PixelField />
             <div class="panel-copy">
               <h3 class={h3}>Share a link</h3>
-              <p>Add a password or an end date. Visitors need no account.</p>
+              <p>People can open it without an account. Add a password or an end date if you want.</p>
             </div>
             <Image src={sharePhone} alt="A shared Home renovation folder open on a phone as a photo gallery." widths={[320, 640, 960]} sizes={`${grows(320)}, 320px`} class="panel-phone mx-auto w-[min(19rem,76%)]" />
           </div>
           <div class="panel md:col-span-7 md:h-[min(52vw,38.75rem)]">
             <PixelField />
             <div class="panel-copy">
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <h3 class={h3}>Edit office files</h3>
-                <span class="rounded-md bg-primary/14 px-2 text-[0.8125rem]/6 font-medium text-primary-ink">Coming in v2.3</span>
-              </div>
-              <p>Change Word, Excel and PowerPoint files in the browser.</p>
+              <h3 class={h3}>Edit office files</h3>
+              <p>Open, change and start Word, Excel and PowerPoint files in the browser.</p>
             </div>
             <Image src={office} alt="A household budget spreadsheet with a chart, open for editing in the browser." widths={[720, 1100, 1600]} quality={90} sizes={`${grows(780)}, 130vw`} class="panel-shot ml-5 w-[150%] max-w-none md:ml-9 md:w-[122%]" />
           </div>
@@ -140,7 +140,7 @@ const download =
             <PixelField />
             <div class="panel-copy">
               <h3 class={h3}>Room for everyone</h3>
-              <p>Each person gets a private space and a storage limit.</p>
+              <p>Everyone gets a private space. You can set a storage limit for each person.</p>
             </div>
             <Image src={members} alt="The people on a drive, each with the space they use." widths={[400, 800, 1200]} quality={90} sizes={`${grows(400)}, 400px`} class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[calc(100%-4.5rem)]" />
           </div>
@@ -165,22 +165,22 @@ const download =
           <li>
             <PixelIcon name="folder" class="mx-auto" />
             <h3 class:list={[heading, "mt-6 text-2xl"]}>Normal folders</h3>
-            <p class="mt-2 text-balance text-muted-foreground">Every file keeps its name and its folder on your disk. Copy the folder and you have everything.</p>
+            <p class="mt-2 text-balance text-muted-foreground">Every file keeps its name and its folder on your disk. You can open them without Staaash.</p>
           </li>
           <li>
             <PixelIcon name="shield" class="mx-auto" />
             <h3 class:list={[heading, "mt-6 text-2xl"]}>Safe through a crash</h3>
-            <p class="mt-2 text-balance text-muted-foreground">A move or upload never ends half done. If Staaash can't tell what happened, it keeps every file and stops.</p>
+            <p class="mt-2 text-balance text-muted-foreground">If the power goes out during a move, Staaash finishes it later. If it can't tell what happened, it keeps every file and asks you.</p>
           </li>
           <li>
             <PixelIcon name="checked" class="mx-auto" />
             <h3 class:list={[heading, "mt-6 text-2xl"]}>Checked on arrival</h3>
-            <p class="mt-2 text-balance text-muted-foreground">Every upload is checked before it becomes a file, so a broken one never shows up.</p>
+            <p class="mt-2 text-balance text-muted-foreground">Staaash checks every upload before it shows up in your drive, so you never find a broken one later.</p>
           </li>
         </ul>
         <p class:list={[note, "mt-12 text-center md:mt-16"]}>
-          <strong class="font-medium text-foreground">Still keep a backup.</strong> A dead disk takes its files with it.{" "}
-          <a href={links.backup} class={noteLink}>Read the backup guide</a>
+          <strong class="font-medium text-foreground">You still need a backup.</strong> Staaash can copy everything to a second drive every night.{" "}
+          <a href={links.backup} class={noteLink}>Set it up</a>
         </p>
       </section>
 
@@ -189,7 +189,7 @@ const download =
         <div class="mt-12 grid border-t border-border md:mt-16 md:grid-cols-2">
           <div class="pt-8 md:pr-10">
             <h3 class:list={[heading, "text-[1.625rem]"]}>Run the server</h3>
-            <p class="mt-2.5 mb-5.5 max-w-[28em] text-muted-foreground">Set it up with Docker on Linux, macOS or Windows. On Windows, the installer works without Docker.</p>
+            <p class="mt-2.5 mb-5.5 max-w-[28em] text-muted-foreground">Use Docker on Linux, macOS or Windows. Windows also has an installer that doesn't need Docker.</p>
             <div class="flex flex-wrap gap-2.5">
               <a href={links.install} class:list={[download, "flex-col items-start gap-0.5 bg-foreground text-background hover:bg-foreground/88"]} data-umami-event="get-started">
                 <b class="text-[0.9375rem] font-semibold">Installation guide</b><small class="text-xs text-background">Docker Compose</small>

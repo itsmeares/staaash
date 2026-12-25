@@ -101,16 +101,11 @@ for (const theme of ["dark", "light"] as const) {
       await page.keyboard.press("i");
       await shoot(page, "versions");
       await page.setViewportSize({ width: 1120, height: 720 });
-
-      await open(page, "/locked");
-      await shoot(page, "locked", { x: 0, y: 0, width: 1120, height: 560 });
     });
 
     test("settings and admin", async ({ page }) => {
       await openDemo(page, true);
       await open(page, "/settings");
-      await section(page, "Appearance");
-      await shoot(page, "account-settings");
       await section(page, "Signed in");
       await page.getByRole("button", { name: "New key" }).click();
       await page
@@ -118,25 +113,13 @@ for (const theme of ["dark", "light"] as const) {
         .fill("Claude on my laptop");
       await shootWindow(page, "new-key");
 
-      await open(page, "/admin");
-      await shoot(page, "admin-overview");
-      await open(page, "/admin/jobs");
-      await shoot(page, "admin-jobs");
-      await open(page, "/admin/settings");
-      await section(page, "Uploads");
-      await shoot(page, "admin-settings");
       await open(page, "/admin/users");
-      await shoot(page, "admin-users");
       await page.getByRole("button", { name: "Invite" }).click();
       await shootWindow(page, "invite");
 
       await switchSample(page, "review");
       await open(page, "/admin/maintenance/changes");
       await shoot(page, "storage-changes");
-
-      await switchSample(page, "update");
-      await open(page, "/admin");
-      await shootWindow(page, "update");
     });
   });
 }
