@@ -114,3 +114,28 @@ export function saveWebp(png: Buffer, path: string) {
     { input: png },
   );
 }
+
+export const fontFaces = [
+  ["Cabinet Grotesk", 800, "cabinet-grotesk-800"],
+  ["Switzer", 400, "switzer-400"],
+  ["Switzer", 500, "switzer-500"],
+  ["Switzer", 600, "switzer-600"],
+]
+  .map(
+    ([family, weight, file]) =>
+      `@font-face { font-family: "${family}"; font-weight: ${weight}; src: url(/__brand/fonts/${file}.woff2); }`,
+  )
+  .join("\n");
+
+/** Opens this HTML on the app's own address, so its frames share the session. */
+export async function servePage(page: Page, html: string) {
+  await page.route("**/__brand/fonts/*", (route) =>
+    route.fulfill({
+      path: `../../packages/ui/fonts/${new URL(route.request().url()).pathname.split("/").pop()}`,
+    }),
+  );
+  await page.route("**/__brand", (route) =>
+    route.fulfill({ contentType: "text/html", body: html }),
+  );
+  await page.goto("/__brand");
+}

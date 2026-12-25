@@ -4,7 +4,6 @@ import { assertIsolatedPostgresTestTarget } from "../../vitest.postgres.global";
 
 import { getDb } from "@staaash/db/client";
 
-// Other test files share this database, so only remove what this file made.
 const emails = [
   "repo-test-pat@one.example",
   "repo-test-a@example.com",

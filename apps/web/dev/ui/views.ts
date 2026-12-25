@@ -117,21 +117,19 @@ const groupShares = (
   }
   return byId;
 };
+const sharedItem = (state: State, share: Share) =>
+  [...state.files, ...state.folders].find((i) => i.id === share.targetId);
 export function shareStatus(state: State, share: Share) {
   if (share.revokedAt) return "revoked" as const;
   if (Date.parse(share.expiresAt) <= Date.now()) return "expired" as const;
-  const item = [...state.files, ...state.folders].find(
-    (i) => i.id === share.targetId,
-  );
+  const item = sharedItem(state, share);
   // Like the server, a share never reaches Locked.
   return !item || item.locked || isDeleted(state, item)
     ? ("target-unavailable" as const)
     : ("active" as const);
 }
 export function shareView(state: State, share: Share, origin: string) {
-  const item = [...state.files, ...state.folders].find(
-    (i) => i.id === share.targetId,
-  );
+  const item = sharedItem(state, share);
   if (!item) throw new PreviewError(404, "Shared item not found.");
   const base = {
     id: item.id,

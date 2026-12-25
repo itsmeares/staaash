@@ -67,10 +67,7 @@ function availableName(
   except?: string,
 ) {
   if (
-    [
-      ...state.files.filter((f) => f.folderId === parentId),
-      ...state.folders.filter((f) => f.parentId === parentId),
-    ].some((i) => i.id !== except && !isDeleted(state, i) && i.name === name)
+    siblingsOf(state, parentId).some((i) => i.id !== except && i.name === name)
   )
     throw new PreviewError(
       409,
@@ -136,11 +133,8 @@ function moveItem(
     // Like the server, a taken name in Locked gets " (1)" instead of a refusal.
     item.name = buildSafeRenamedFileName(
       item.name,
-      [
-        ...state.files.filter((f) => f.folderId === target.id),
-        ...state.folders.filter((f) => f.parentId === target.id),
-      ]
-        .filter((i) => i.id !== item.id && !isDeleted(state, i))
+      siblingsOf(state, target.id)
+        .filter((i) => i.id !== item.id)
         .map((i) => i.name),
       { keepExtension: "mimeType" in item },
     );

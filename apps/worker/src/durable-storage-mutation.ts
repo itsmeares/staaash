@@ -14,7 +14,6 @@ import {
   type StorageMutationKind,
   type StorageMutationStepInput,
   findStorageMutation,
-  findStorageMutationByIdempotencyKey,
   StorageMutationConflictError,
 } from "@staaash/db/storage-mutations";
 import {
@@ -148,34 +147,22 @@ type WorkerStorageMutationArgs = {
   signal?: AbortSignal;
 };
 
-// Preparation resolution deliberately handles every durable ownership outcome.
-// fallow-ignore-next-line complexity
 const resolvePrepareFailure = async ({
   error,
   mutationId,
-  idempotencyKey,
   kind,
   ownerUserId,
   requestHash,
-}: Pick<
-  WorkerStorageMutationArgs,
-  "mutationId" | "idempotencyKey" | "kind" | "ownerUserId"
-> & {
+}: Pick<WorkerStorageMutationArgs, "kind" | "ownerUserId"> & {
   error: unknown;
+  mutationId: string;
   requestHash: string;
 }): Promise<never> => {
   let existing;
   try {
-    existing = mutationId
-      ? await findStorageMutation(mutationId)
-      : idempotencyKey
-        ? await findStorageMutationByIdempotencyKey(idempotencyKey)
-        : null;
+    existing = await findStorageMutation(mutationId);
   } catch {
-    throw new StorageMutationOwnedError(
-      mutationId ?? idempotencyKey ?? "unknown-storage-mutation",
-      error,
-    );
+    throw new StorageMutationOwnedError(mutationId, error);
   }
   if (
     existing?.kind === kind &&
@@ -278,7 +265,6 @@ export const runWorkerStorageMutation = async ({
     return resolvePrepareFailure({
       error,
       mutationId,
-      idempotencyKey,
       kind,
       ownerUserId,
       requestHash,

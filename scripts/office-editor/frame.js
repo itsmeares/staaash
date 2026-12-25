@@ -577,7 +577,26 @@ const isCompact = () =>
       Math.min(innerWidth, innerHeight) <= COMPACT_MAX));
 const isSlide = location.pathname.includes("/presentationeditor/");
 let compactApplied = null;
-const folded = { thumbnails: false, notes: false, rulers: false };
+// What a phone has no room for: folded there, back once the window is wide.
+const foldable = [
+  {
+    only: isSlide,
+    show: "ShowThumbnails",
+    shown: () =>
+      document.querySelector("#id_thumbnails")?.getBoundingClientRect().width >
+      0,
+  },
+  {
+    only: isSlide,
+    show: "asc_ShowNotes",
+    shown: (api) => api.getIsNotesShow?.() !== false,
+  },
+  {
+    only: true,
+    show: "asc_SetViewRulers",
+    shown: (api) => api.asc_GetViewRulers?.() !== false,
+  },
+];
 function syncCompactLayout() {
   const api = w.Asc?.editor;
   if (!api) return;
@@ -585,37 +604,11 @@ function syncCompactLayout() {
   if (compact === compactApplied) return;
   compactApplied = compact;
   try {
-    if (isSlide && typeof api.ShowThumbnails === "function") {
-      const thumbs = document.querySelector("#id_thumbnails");
-      if (
-        compact &&
-        !folded.thumbnails &&
-        thumbs &&
-        thumbs.getBoundingClientRect().width > 0
-      ) {
-        api.ShowThumbnails(false);
-        folded.thumbnails = true;
-      } else if (!compact && folded.thumbnails) {
-        api.ShowThumbnails(true);
-        folded.thumbnails = false;
-      }
-    }
-    if (isSlide && typeof api.asc_ShowNotes === "function") {
-      if (compact && !folded.notes && api.getIsNotesShow?.() !== false) {
-        api.asc_ShowNotes(false);
-        folded.notes = true;
-      } else if (!compact && folded.notes) {
-        api.asc_ShowNotes(true);
-        folded.notes = false;
-      }
-    }
-    if (typeof api.asc_SetViewRulers === "function") {
-      if (compact && !folded.rulers && api.asc_GetViewRulers?.() !== false) {
-        api.asc_SetViewRulers(false);
-        folded.rulers = true;
-      } else if (!compact && folded.rulers) {
-        api.asc_SetViewRulers(true);
-        folded.rulers = false;
+    for (const part of foldable) {
+      if (!part.only || typeof api[part.show] !== "function") continue;
+      if (compact ? !part.folded && part.shown(api) : part.folded) {
+        api[part.show](!compact);
+        part.folded = compact;
       }
     }
     setTimeout(() => {

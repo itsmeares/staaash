@@ -461,11 +461,9 @@ it("rechecks a row changed by a newer attempt while recovery waits for its lock"
     unlock = resolve;
   });
   const writer = db.transaction().execute(async (tx) => {
-    (
-      await sql`SELECT id FROM "MediaDerivative" WHERE id = ${derivative.id} FOR UPDATE`.execute(
-        tx,
-      )
-    ).rows;
+    await sql`SELECT id FROM "MediaDerivative" WHERE id = ${derivative.id} FOR UPDATE`.execute(
+      tx,
+    );
     locked();
     await released;
     await tx

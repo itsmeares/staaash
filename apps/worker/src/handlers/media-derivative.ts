@@ -259,12 +259,6 @@ export const handleMediaDerivativeGenerate = async (
   context?.signal.addEventListener("abort", abortFromContext, { once: true });
 
   const cancelPollId = setInterval(() => {
-    if (context?.signal.aborted) {
-      cancelledByAdmin = true;
-      controller.abort();
-      return;
-    }
-
     void readStatus()
       .then((status) => {
         if (status === DERIVATIVE_STATUS_STALE) {

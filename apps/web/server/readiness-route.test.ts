@@ -21,7 +21,11 @@ vi.mock("@staaash/db/client", async (importOriginal) => {
     fakePool({
       SystemSettings: () => {
         if (state.settingsFail) throw state.error;
-        return { workerHeartbeatMaxAgeSeconds: 120 };
+        return {
+          updateCheckEnabled: true,
+          updateCheckRepository: "",
+          workerHeartbeatMaxAgeSeconds: 120,
+        };
       },
       Instance: () => {
         if (state.protocolFail) throw state.error;

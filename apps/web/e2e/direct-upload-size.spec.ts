@@ -2,9 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { getMemberCredentials, signIn } from "./helpers";
 
-test("uploads a multipart file above Next's default proxy body limit", async ({
-  page,
-}) => {
+test("uploads a file larger than one request in parts", async ({ page }) => {
   await signIn(page, getMemberCredentials());
 
   const origin = new URL(page.url()).origin;

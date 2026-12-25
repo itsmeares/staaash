@@ -1760,11 +1760,9 @@ const reconcileDraftRelease = async ({
   });
 };
 
-const verifyCompleteProvenance = ({ provenance, complete, published }) => {
+const verifyCompleteProvenance = ({ provenance, complete }) => {
   if (JSON.stringify(provenance) === JSON.stringify(complete)) return;
-  throw new Error(
-    `${published ? "Published" : "Draft"} release provenance conflicts with generated assets.`,
-  );
+  throw new Error("Release provenance does not match the generated assets.");
 };
 
 const reconcileReleaseAssets = async ({
@@ -1787,7 +1785,7 @@ const reconcileReleaseAssets = async ({
       uploadOptions,
     });
   } else {
-    verifyCompleteProvenance({ provenance, complete, published: true });
+    verifyCompleteProvenance({ provenance, complete });
   }
   await verifyAssets({ context, release: reconciled, localAssets });
   return reconciled;
@@ -1830,9 +1828,7 @@ const commandPublish = async () => {
     imageDigest,
     assets: localAssets,
   });
-  if (JSON.stringify(provenance) !== JSON.stringify(complete)) {
-    throw new Error("Release provenance is incomplete before publication.");
-  }
+  verifyCompleteProvenance({ provenance, complete });
   await verifyRemoteAssets({ context, release, localAssets });
   verifyRecordedTagIdentity(context);
 
@@ -1840,19 +1836,6 @@ const commandPublish = async () => {
   await verifyRemoteAssets({ context, release: published, localAssets });
   verifyImage({ context, digest: imageDigest });
   verifyRecordedTagIdentity(context);
-};
-
-const handlePrereleaseLatest = async ({ context, imageDigest }) => {
-  const plan = planLatestPromotion({
-    candidateVersion: context.release.version,
-    candidateDigest: imageDigest,
-    candidateRevision: context.releaseSha,
-    latest: null,
-  });
-  if (plan.action !== "skip-prerelease") {
-    throw new Error("Prerelease unexpectedly reached latest promotion.");
-  }
-  await writeSummary("## Docker `latest`\n\nPrerelease: promotion prohibited.");
 };
 
 const toLatestImage = (inspected) =>
@@ -1966,7 +1949,7 @@ const commandPromoteLatest = async () => {
   const imageDigest = requiredEnv("IMAGE_DIGEST");
   const releaseId = requiredReleaseId();
   return context.release.prerelease
-    ? handlePrereleaseLatest({ context, imageDigest })
+    ? writeSummary("## Docker `latest`\n\nPrerelease: promotion prohibited.")
     : promoteStableLatest({ context, imageDigest, releaseId });
 };
 

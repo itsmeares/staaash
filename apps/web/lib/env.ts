@@ -153,9 +153,7 @@ export const parseWebEnv = (rawEnv: NodeJS.ProcessEnv) => {
   return {
     ...parsed,
     oidc: parseOidc(parsed),
-    UPLOAD_LOCATION: resolveWorkspacePath(
-      /* turbopackIgnore: true */ parsed.UPLOAD_LOCATION,
-    ),
+    UPLOAD_LOCATION: resolveWorkspacePath(parsed.UPLOAD_LOCATION),
   };
 };
 

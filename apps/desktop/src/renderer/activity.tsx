@@ -20,6 +20,7 @@ import {
 import { useState, type ReactNode } from "react";
 
 import { formatBytes } from "@/lib/format-bytes";
+import { plural } from "@/lib/plural";
 import { Alert, AlertDescription } from "@staaash/ui/components/alert";
 import { Button } from "@staaash/ui/components/button";
 import {
@@ -610,9 +611,7 @@ function WaitingDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="sm:max-w-120">
         <DialogHeader>
-          <DialogTitle>
-            {count.toLocaleString()} file{count === 1 ? "" : "s"} waiting
-          </DialogTitle>
+          <DialogTitle>{plural(count, "file")} waiting</DialogTitle>
           <Tabs
             className="mt-2"
             value={order}
@@ -683,7 +682,7 @@ const stopCount = (pair: SyncPair) =>
   (pair.skipFolders?.length ?? 0) + (pair.skipPaths?.length ?? 0);
 
 /** How many items the Not syncing list shows for one folder. */
-export const notSyncingCount = (state: AppState, pairId: string) => {
+export const notSyncingCount = (state: AppState, pairId: string | null) => {
   const { cantSync, stopped, links } = notSyncing(state, pairId);
   return (
     cantSync.length +
@@ -691,9 +690,6 @@ export const notSyncingCount = (state: AppState, pairId: string) => {
     links.length
   );
 };
-
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
 function SectionTitle({ title, count }: { title: string; count: number }) {
   return (
@@ -993,11 +989,7 @@ export function NotSyncingDialog({
     onStop: (issue) => stopSync.request(issue),
     onSyncAgain: (id, rel) => void syncAgain(id, rel),
   };
-  const empty =
-    cantSync.length +
-      stopped.reduce((sum, pair) => sum + stopCount(pair), 0) +
-      links.length ===
-    0;
+  const empty = notSyncingCount(state, pairId) === 0;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="sm:max-w-120">
@@ -1354,8 +1346,7 @@ export function ActivityPage({
                       <Clock aria-hidden className="size-4.25" />
                     </span>
                     <span className="flex-1">
-                      {waiting.toLocaleString()} more file
-                      {waiting === 1 ? "" : "s"} waiting
+                      {plural(waiting, "more file")} waiting
                     </span>
                     <ChevronRight aria-hidden className="size-4 shrink-0" />
                   </button>

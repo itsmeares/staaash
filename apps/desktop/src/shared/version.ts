@@ -1,3 +1,8 @@
+import {
+  compareSemanticVersions,
+  parseSemanticVersion,
+} from "@staaash/config/version";
+
 import type { UpdateChannel } from "./types";
 
 /** Whether version `a` is newer than `b`, comparing x.y.z numerically. */
@@ -21,15 +26,8 @@ export const newer = (a: string, b: string) => {
  * treats them as equal on purpose, so a candidate app still meets a
  * server's minimum version; updates must tell them apart.
  */
-export const newerRelease = (a: string, b: string) => {
-  if (newer(a, b)) return true;
-  if (newer(b, a)) return false;
-  const candidate = (value: string) => {
-    const tag = value.split("-")[1];
-    return tag === undefined ? Infinity : Number(/\d+$/.exec(tag)?.[0] ?? 0);
-  };
-  return candidate(a) > candidate(b);
-};
+export const newerRelease = (a: string, b: string) =>
+  compareSemanticVersions(a, b) > 0;
 
 /**
  * Whether updates include release candidates. Automatic follows the install
@@ -55,6 +53,7 @@ export const newestRelease = (
     .filter((release) => !release.draft)
     .filter((release) => includeCandidates || !release.prerelease)
     .map((release) => release.tag_name.replace(/^v/, ""))
+    .filter((version) => parseSemanticVersion(version))
     .reduce<string | null>(
       (best, version) =>
         best === null || newerRelease(version, best) ? version : best,

@@ -34,37 +34,23 @@ type StorageMutationEntityType =
   | "version";
 
 export class StorageEntityUnavailableError extends Error {
-  readonly code:
-    | "STORAGE_MUTATION_IN_PROGRESS"
-    | "STORAGE_MUTATION_RECOVERING"
-    | "STORAGE_RECOVERY_REQUIRED";
+  readonly code: "STORAGE_MUTATION_RECOVERING" | "STORAGE_RECOVERY_REQUIRED";
   readonly status = 503;
   readonly mutationId: string;
   /** Sent with the error, so a client can tell which change holds the item. */
   readonly details: { mutationKind: string };
 
   constructor(state: StorageMutationState) {
-    const recovering = [
-      "prepared",
-      "running",
-      "retrying",
-      "metadata_committed",
-      "finalizing",
-    ].includes(state.status);
+    const stopped = state.status === "recovery_required";
     super(
-      state.status === "recovery_required"
+      stopped
         ? "Storage recovery is required before this item can be read."
-        : recovering
-          ? "Storage operation is being recovered."
-          : "Storage operation is in progress.",
+        : "Storage operation is being recovered.",
     );
     this.name = "StorageEntityUnavailableError";
-    this.code =
-      state.status === "recovery_required"
-        ? "STORAGE_RECOVERY_REQUIRED"
-        : recovering
-          ? "STORAGE_MUTATION_RECOVERING"
-          : "STORAGE_MUTATION_IN_PROGRESS";
+    this.code = stopped
+      ? "STORAGE_RECOVERY_REQUIRED"
+      : "STORAGE_MUTATION_RECOVERING";
     this.mutationId = state.id;
     this.details = { mutationKind: state.kind };
   }

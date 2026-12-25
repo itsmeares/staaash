@@ -36,13 +36,11 @@ export const verifyCommittedStorageUsage = async () => {
   );
 };
 
-export type RestoreReconciliationMissingOriginal = {
-  fileId: string;
-  storageKey: string;
-};
-
 export type RestoreReconciliationIssueDetails = {
-  missingOriginals: RestoreReconciliationMissingOriginal[];
+  missingOriginals: Array<{
+    fileId: string;
+    storageKey: string;
+  }>;
   orphanedStorageKeys: string[];
   mutationTrackedStorageKeys?: string[];
   recoveryRequiredMutations?: Array<{
@@ -88,96 +86,14 @@ const emptyDetails = (): RestoreReconciliationIssueDetails => ({
   orphanedStorageKeys: [],
 });
 
-const stringsFrom = (value: unknown) =>
-  Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-
-const missingOriginalsFrom = (
-  value: unknown,
-): RestoreReconciliationMissingOriginal[] =>
-  Array.isArray(value)
-    ? value.flatMap((item) => {
-        if (!item || typeof item !== "object") return [];
-        const row = item as Record<string, unknown>;
-        return typeof row.fileId === "string" &&
-          typeof row.storageKey === "string"
-          ? [{ fileId: row.fileId, storageKey: row.storageKey }]
-          : [];
-      })
-    : [];
-
-const recoveryMutationsFrom = (value: unknown) =>
-  Array.isArray(value)
-    ? value.flatMap((item) => {
-        if (!item || typeof item !== "object") return [];
-        const row = item as Record<string, unknown>;
-        return typeof row.id === "string" && typeof row.kind === "string"
-          ? [{ id: row.id, kind: row.kind }]
-          : [];
-      })
-    : [];
-
-const normalizeDetails = (
-  value: unknown,
-): RestoreReconciliationIssueDetails => {
-  if (!value || typeof value !== "object") {
-    return emptyDetails();
-  }
-
-  const candidate = value as {
-    missingOriginals?: unknown;
-    orphanedStorageKeys?: unknown;
-    mutationTrackedStorageKeys?: unknown;
-    recoveryRequiredMutations?: unknown;
-    checksumMismatches?: unknown;
-    damagedVersions?: unknown;
-  };
-
-  const details: RestoreReconciliationIssueDetails = {
-    missingOriginals: missingOriginalsFrom(candidate.missingOriginals),
-    orphanedStorageKeys: stringsFrom(candidate.orphanedStorageKeys),
-  };
-  if (Array.isArray(candidate.mutationTrackedStorageKeys)) {
-    details.mutationTrackedStorageKeys = stringsFrom(
-      candidate.mutationTrackedStorageKeys,
-    );
-  }
-  if (Array.isArray(candidate.recoveryRequiredMutations)) {
-    details.recoveryRequiredMutations = recoveryMutationsFrom(
-      candidate.recoveryRequiredMutations,
-    );
-  }
-  if (Array.isArray(candidate.checksumMismatches)) {
-    details.checksumMismatches = missingOriginalsFrom(
-      candidate.checksumMismatches,
-    );
-  }
-  if (Array.isArray(candidate.damagedVersions)) {
-    details.damagedVersions = candidate.damagedVersions.flatMap((item) => {
-      if (!item || typeof item !== "object") return [];
-      const row = item as Record<string, unknown>;
-      return typeof row.fileId === "string" &&
-        typeof row.versionId === "string" &&
-        typeof row.storageKey === "string"
-        ? [
-            {
-              fileId: row.fileId,
-              versionId: row.versionId,
-              storageKey: row.storageKey,
-            },
-          ]
-        : [];
-    });
-  }
-  return details;
-};
-
 const toRunRecord = (
   record: RestoreReconciliationRunRow,
 ): RestoreReconciliationRunRecord => ({
   ...record,
-  details: normalizeDetails(record.detailsJson),
+  details: {
+    ...emptyDetails(),
+    ...(record.detailsJson as RestoreReconciliationIssueDetails | null),
+  },
 });
 
 export const ensureRestoreReconciliationRun = async ({

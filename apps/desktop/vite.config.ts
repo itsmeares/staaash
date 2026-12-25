@@ -5,7 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
-  // The windows: one page, the view picked by the URL hash.
+  // Every window loads this one page; `?top-row` draws only the title row.
   root: "src/renderer",
   base: "./",
   plugins: [react(), tailwindcss()],

@@ -78,12 +78,6 @@ export const writeHeartbeat = async (
   );
 };
 
-const shouldCleanupStagedUpload = (
-  createdAt: Date,
-  ttlMs: number,
-  now = new Date(),
-) => now.getTime() - createdAt.getTime() >= ttlMs;
-
 const canonicalStoragePath = (candidatePath: string) => {
   const resolvedPath = path.resolve(candidatePath);
   return process.platform === "win32"
@@ -93,34 +87,6 @@ const canonicalStoragePath = (candidatePath: string) => {
 
 export const toStorageKey = (filesRoot: string, absolutePath: string) =>
   path.relative(filesRoot, absolutePath).split(path.sep).join("/");
-
-const isPathInsideRoot = (rootPath: string, candidatePath: string) => {
-  const relativePath = path.relative(rootPath, candidatePath);
-  return (
-    relativePath !== "" &&
-    !relativePath.startsWith("..") &&
-    !path.isAbsolute(relativePath)
-  );
-};
-
-const getStagingCleanupCandidate = ({
-  tmpRoot,
-  entryName,
-  protectedPaths,
-}: {
-  tmpRoot: string;
-  entryName: string;
-  protectedPaths: Set<string>;
-}) => {
-  const absolutePath = path.resolve(tmpRoot, entryName);
-  if (!isPathInsideRoot(tmpRoot, absolutePath)) {
-    return null;
-  }
-  if (protectedPaths.has(canonicalStoragePath(absolutePath))) {
-    return null;
-  }
-  return absolutePath;
-};
 
 export const cleanupExpiredStagingFiles = async ({
   tmpRoot,
@@ -146,12 +112,8 @@ export const cleanupExpiredStagingFiles = async ({
       continue;
     }
 
-    const absolutePath = getStagingCleanupCandidate({
-      tmpRoot: resolvedTmpRoot,
-      entryName: entry.name,
-      protectedPaths: canonicalProtectedPaths,
-    });
-    if (!absolutePath) {
+    const absolutePath = path.join(resolvedTmpRoot, entry.name);
+    if (canonicalProtectedPaths.has(canonicalStoragePath(absolutePath))) {
       continue;
     }
 
@@ -160,7 +122,7 @@ export const cleanupExpiredStagingFiles = async ({
       continue;
     }
 
-    if (!shouldCleanupStagedUpload(stats.mtime, ttlMs, now)) {
+    if (now.getTime() - stats.mtime.getTime() < ttlMs) {
       continue;
     }
 

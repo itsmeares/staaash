@@ -7,32 +7,28 @@ import { pipeline, Transform } from "node:stream";
 import { nodeBodyStream } from "@/server/downloads/body-stream";
 import type { FileHandle } from "node:fs/promises";
 
-// One check per malformed Range header shape, in RFC order.
-// fallow-ignore-next-line complexity
 export const parseSingleByteRange = (
   rangeHeader: string,
   size: number,
   /** How much a range without an end gets. The browser asks for more later. */
   openEndedBytes = size,
 ): { start: number; end: number } | null => {
-  if (!rangeHeader.startsWith("bytes=")) return null;
-  const part = rangeHeader.slice("bytes=".length).trim();
   // Whole byte numbers only: one range, no fractions or signs.
-  if (!/^\d*-\d*$/.test(part)) return null;
-  const [s, e] = part.split("-", 2);
-  if (s === undefined || e === undefined) return null;
-  if (s === "") {
-    const suffix = Number(e);
-    if (!Number.isFinite(suffix) || suffix <= 0 || size === 0) return null;
+  const match = /^bytes=\s*(\d*)-(\d*)\s*$/.exec(rangeHeader);
+  if (!match) return null;
+  const [, from, to] = match;
+  if (from === "") {
+    const suffix = Number(to);
+    if (suffix === 0 || size === 0) return null;
     return { start: Math.max(size - suffix, 0), end: size - 1 };
   }
-  const start = Number(s);
-  if (!Number.isFinite(start) || start < 0 || start >= size) return null;
+  const start = Number(from);
+  if (start >= size) return null;
   const end = Math.min(
-    e === "" ? start + openEndedBytes - 1 : Number(e),
+    to === "" ? start + openEndedBytes - 1 : Number(to),
     size - 1,
   );
-  if (!Number.isFinite(end) || end < start) return null;
+  if (end < start) return null;
   return { start, end };
 };
 

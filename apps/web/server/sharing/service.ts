@@ -20,7 +20,6 @@ import {
   type DerivativeProfile,
 } from "@staaash/db/media-derivatives";
 
-import { canAccessPrivateNamespace } from "@/server/access";
 import { authCrypto } from "@/server/auth/crypto";
 import { claimTry, clearTries } from "@/server/auth/wrong-tries";
 import { shouldGenerateMediaPreview } from "@/server/media/preview-generation-policy";
@@ -318,25 +317,6 @@ export const createSharingService = ({
       ).listFolderAncestors(ownerUserId, folderId ? [folderId] : []),
     );
 
-  const assertCanManageTarget = (
-    actor: FilesActor,
-    target: { ownerUserId: string } | null,
-  ) => {
-    if (!target) {
-      throw new ShareError("SHARE_TARGET_UNAVAILABLE");
-    }
-
-    if (
-      !canAccessPrivateNamespace({
-        actorUserId: actor.actorUserId,
-        namespaceOwnerUserId: target.ownerUserId,
-      }) ||
-      actor.actorUserId !== target.ownerUserId
-    ) {
-      throw new ShareError("SHARE_TARGET_UNAVAILABLE");
-    }
-  };
-
   const assertActiveTarget = ({
     targetType,
     file,
@@ -536,23 +516,10 @@ export const createSharingService = ({
     };
   };
 
-  const getManagedShare = async ({
-    actor,
-    shareId,
-  }: {
-    actor: FilesActor;
-    shareId: string;
-  }) => {
+  const getManagedShare = async (actorUserId: string, shareId: string) => {
     const share = await (await resolveRepo()).findShareById(shareId);
-
-    if (!share) {
+    if (share?.createdByUserId !== actorUserId)
       throw new ShareError("SHARE_NOT_FOUND");
-    }
-
-    if (share.createdByUserId !== actor.actorUserId) {
-      throw new ShareError("SHARE_NOT_FOUND");
-    }
-
     return share;
   };
 
@@ -980,7 +947,6 @@ export const createSharingService = ({
       }) {
       assertUploadTarget(access, targetType);
       const filesRepo = await resolveFilesRepo();
-      const actor = { actorUserId };
       const effectiveExpiresAt =
         expiresAt ?? new Date(now().getTime() + SHARE_DEFAULT_LIFETIME_MS);
 
@@ -1000,7 +966,8 @@ export const createSharingService = ({
           ? await filesRepo.findFolderById(folderId)
           : null;
 
-      assertCanManageTarget(actor, file ?? folder);
+      if ((file ?? folder)?.ownerUserId !== actorUserId)
+        throw new ShareError("SHARE_TARGET_UNAVAILABLE");
       assertActiveTarget({
         targetType,
         file,
@@ -1043,7 +1010,7 @@ export const createSharingService = ({
         targetType,
         file,
         ownerUserId: actorUserId,
-        folderId: folder?.id ?? null,
+        folderId: savedShare.folderId,
       }).catch((err: unknown) => {
         console.error("[sharing] Failed to schedule preview generation.", err);
       });
@@ -1126,12 +1093,7 @@ export const createSharingService = ({
         );
       }
 
-      const share = await getManagedShare({
-        actor: {
-          actorUserId,
-        },
-        shareId,
-      });
+      const share = await getManagedShare(actorUserId, shareId);
 
       const columns = toUploadColumns(uploadSettings);
       const repository = await resolveRepo();
@@ -1192,12 +1154,7 @@ export const createSharingService = ({
       shareId: string;
       password: string | null;
     }) {
-      const share = await getManagedShare({
-        actor: {
-          actorUserId,
-        },
-        shareId,
-      });
+      const share = await getManagedShare(actorUserId, shareId);
 
       const updated = await (
         await resolveRepo()
@@ -1217,12 +1174,7 @@ export const createSharingService = ({
       shareId: string;
       baseUrl?: string;
     }) {
-      const share = await getManagedShare({
-        actor: {
-          actorUserId,
-        },
-        shareId,
-      });
+      const share = await getManagedShare(actorUserId, shareId);
       const filesRepo = await resolveFilesRepo();
       const file =
         share.targetType === "file" && share.fileId
@@ -1273,12 +1225,7 @@ export const createSharingService = ({
     }: FilesActor & {
       shareId: string;
     }) {
-      const share = await getManagedShare({
-        actor: {
-          actorUserId,
-        },
-        shareId,
-      });
+      const share = await getManagedShare(actorUserId, shareId);
 
       return (await resolveRepo()).updateShare({
         id: share.id,
@@ -1292,12 +1239,7 @@ export const createSharingService = ({
     }: FilesActor & {
       shareId: string;
     }) {
-      await getManagedShare({
-        actor: {
-          actorUserId,
-        },
-        shareId,
-      });
+      await getManagedShare(actorUserId, shareId);
       await (await resolveRepo()).deleteShare(shareId);
     },
 

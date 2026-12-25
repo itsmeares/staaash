@@ -99,10 +99,6 @@ export async function withTransferSlot<T>(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Retry-with-backoff fetch
-// ---------------------------------------------------------------------------
-
 type RetryOptions = {
   retries?: number;
   backoffMs?: number;
@@ -157,15 +153,11 @@ export async function readResponseError(
   response: Response,
   fallback: string,
 ): Promise<string> {
-  const data = (await response.json().catch(() => ({}))) as {
+  const data = (await response.json().catch(() => null)) as {
     error?: string;
-  };
-  return data.error ?? fallback;
+  } | null;
+  return data?.error ?? fallback;
 }
-
-// ---------------------------------------------------------------------------
-// Queued + retried fetch convenience
-// ---------------------------------------------------------------------------
 
 export function queuedFetch(
   lane: TransferLane,
@@ -224,11 +216,6 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// XHR adapter — keeps progress events for single-file uploads while still
-// participating in the upload concurrency budget.
-// ---------------------------------------------------------------------------
-
 let wireBytes = 0;
 
 /** Bytes every upload together has put on the wire; only ever grows. */
@@ -248,6 +235,7 @@ export type XhrUploadResult = {
   responseText: string;
 };
 
+/** Uses XHR, since fetch cannot tell how much of an upload was sent. */
 export function queuedXhrUpload(
   opts: XhrUploadOptions,
 ): Promise<XhrUploadResult> {
@@ -301,10 +289,6 @@ function runXhrUpload(opts: XhrUploadOptions): Promise<XhrUploadResult> {
     xhr.send(typeof opts.body === "function" ? opts.body() : opts.body);
   });
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function abortError(): DOMException {
   return new DOMException("Aborted", "AbortError");

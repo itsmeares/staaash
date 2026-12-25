@@ -47,7 +47,7 @@ it("concurrent API and worker creation keeps one restore check without resetting
   ).toMatchObject({ id: runs[0].id, status: "running" });
 });
 
-it("keeps what a check found and still reads an older version's notes", async () => {
+it("keeps what a check found", async () => {
   await sql(`DELETE FROM "RestoreReconciliationRun"`);
   const job = await insert("BackgroundJob", {
     kind: "restore.reconcile",
@@ -56,7 +56,6 @@ it("keeps what a check found and still reads an older version's notes", async ()
   });
   const older = await insert("RestoreReconciliationRun", {
     status: "succeeded",
-    detailsJson: { missingOriginals: ["not a file"], checksumMismatches: 3 },
     createdAt: new Date("2026-04-09T08:00:00.000Z"),
   });
   const { id } = await ensureRestoreReconciliationRun({

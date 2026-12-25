@@ -261,7 +261,6 @@ const linkColumns = (
   },
 ];
 
-/** Live links on top; turned off and expired ones folded below. */
 /** Deletes links, says how it went, and offers Retry on a failure. */
 const removeLinks = async (targets: ShareLinkSummary[], done: () => void) => {
   let deleted = 0;
@@ -342,6 +341,7 @@ function LinkList({
   );
 }
 
+/** Live links on top; turned off and expired ones folded below. */
 export function SharedLinks({
   livePage,
   offPage,

@@ -281,9 +281,7 @@ const userViews = user
       plain({
         hasFavorites: favorites.length > 0,
         pinned: pinnedFavorites(favorites).map(toRecentClientItem),
-        recent: recents.recent
-          .filter((item) => !item.deletedAt)
-          .map(toActivityClientItem),
+        recent: recents.recent.map(toActivityClientItem),
         pickUp: recents.files.map(toActivityClientItem),
         shares: shares.items.slice(0, 5).map((share) => ({
           id: share.id,

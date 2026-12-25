@@ -330,9 +330,7 @@ const routes = router()
     }
     const safePrefix = `/s/${encodeURIComponent(link.token)}`;
     return c.redirect(
-      returnTo?.startsWith(safePrefix) && !returnTo.startsWith("//")
-        ? returnTo
-        : safePrefix,
+      returnTo?.startsWith(safePrefix) ? returnTo : safePrefix,
       307,
     );
   });

@@ -1,3 +1,4 @@
+import { getDb } from "@staaash/db/client";
 import { z } from "zod";
 
 import {
@@ -101,18 +102,12 @@ const parseWith =
 const HOUR_MS = 60 * 60 * 1000;
 const UPDATE_CHECK_RECENT_MS = 60 * 1000;
 
-const readInstanceTimes = async () => {
-  try {
-    const { getDb } = await import("@staaash/db/client");
-    return await getDb()
-      .selectFrom("Instance")
-      .select(["createdAt", "lastUpdateCheckAt"])
-      .where("id", "=", "singleton")
-      .executeTakeFirst();
-  } catch {
-    return null;
-  }
-};
+const readInstanceTimes = () =>
+  getDb()
+    .selectFrom("Instance")
+    .select(["createdAt", "lastUpdateCheckAt"])
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
 
 /**
  * Hourly, at a point in the hour fixed per install, so many drives do not
@@ -135,25 +130,16 @@ const shouldCheckOnStart = async (now: Date) => {
 };
 
 const getSchedulingSettings = async () => {
-  try {
-    const { getDb } = await import("@staaash/db/client");
-    const db = getDb();
-    const settings = await db
-      .selectFrom("SystemSettings")
-      .selectAll()
-      .where("id", "=", "singleton")
-      .executeTakeFirst();
-    return {
-      timeZone: settings?.timeZone ?? DEFAULT_TIME_ZONE,
-      maintenanceRunTime:
-        settings?.maintenanceRunTime ?? DEFAULT_MAINTENANCE_RUN_TIME,
-    };
-  } catch {
-    return {
-      timeZone: DEFAULT_TIME_ZONE,
-      maintenanceRunTime: DEFAULT_MAINTENANCE_RUN_TIME,
-    };
-  }
+  const settings = await getDb()
+    .selectFrom("SystemSettings")
+    .select(["timeZone", "maintenanceRunTime"])
+    .where("id", "=", "singleton")
+    .executeTakeFirst();
+  return {
+    timeZone: settings?.timeZone ?? DEFAULT_TIME_ZONE,
+    maintenanceRunTime:
+      settings?.maintenanceRunTime ?? DEFAULT_MAINTENANCE_RUN_TIME,
+  };
 };
 
 const JOB_REGISTRY: Record<SupportedBackgroundJobKind, JobRegistryEntry> = {

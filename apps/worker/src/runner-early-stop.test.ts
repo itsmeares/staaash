@@ -70,6 +70,19 @@ describe("worker runner", () => {
     });
   });
 
+  it("keeps a finished job finished when its next run cannot be scheduled", async () => {
+    db.findBackgroundJobById.mockResolvedValue({ ...job, status: "running" });
+    registry.scheduleNextPeriodicRun.mockRejectedValueOnce(new Error("busy"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await runner().processNextJob();
+
+    expect(db.markBackgroundJobSucceeded).toHaveBeenCalled();
+    expect(db.markBackgroundJobFailed).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
   it("leaves a cancelled job cancelled", async () => {
     db.findBackgroundJobById.mockResolvedValue({ ...job, status: "cancelled" });
 

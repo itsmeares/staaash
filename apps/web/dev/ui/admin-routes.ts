@@ -13,6 +13,7 @@ import {
   timestamp,
 } from "./state";
 import { devices } from "./views";
+import { DAY_MS } from "./backup-samples";
 import { backupsView } from "./backups";
 import { backupSettingsSchema } from "../../server/admin/backup-settings";
 import {
@@ -39,11 +40,7 @@ import {
   temporaryPasswordInputSchema,
 } from "../../server/auth/schema";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 function editableUser(state: State, id: string) {
-  if (requireUser(state).role !== "owner")
-    throw new PreviewError(403, "Owner access required.");
   const user = state.users.find((u) => u.id === id);
   if (!user) throw new PreviewError(404, "User not found.");
   return user;
@@ -310,8 +307,6 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
     }),
   );
   app.put("/api/admin/settings", async (c) => {
-    if (requireUser(c.var.state).role !== "owner")
-      throw new PreviewError(403, "Owner access required.");
     const body = await jsonBody(c.req.raw);
     const parsed = settingsSchema.safeParse(body);
     if (!parsed.success)
@@ -345,8 +340,6 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
     });
   });
   app.post("/api/admin/users", async (c) => {
-    if (requireUser(c.var.state).role !== "owner")
-      throw new PreviewError(403, "Owner access required.");
     const body = adminCreateUserInputSchema.parse(await jsonBody(c.req.raw));
     const temporaryPassword = sampleTemporaryPassword(body);
     const email = body.email;
@@ -480,8 +473,6 @@ export function mountAdmin(app: Hono<PreviewEnv>) {
   // Without a session id, every session but this browser signs out. The
   // sample keeps one list of sessions for every account.
   app.delete("/api/admin/users/:id/sessions/:sessionId?", (c) => {
-    if (requireUser(c.var.state).role !== "owner")
-      throw new PreviewError(403, "Owner access required.");
     const sessionId = c.req.param("sessionId");
     c.var.state.sessions = c.var.state.sessions.filter((id) =>
       sessionId ? id !== sessionId : id === "current",

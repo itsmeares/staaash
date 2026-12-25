@@ -809,7 +809,6 @@ const showOpenFiles = async () => {
   }
 };
 
-/** A rename, or on another disk a copy and the old one to the trash. */
 /** Each file's size and change time, to tell whether a folder changed. */
 const fingerprint = async (folder: string) => {
   const files = (
@@ -825,6 +824,7 @@ const fingerprint = async (folder: string) => {
   return lines.sort().join("\n");
 };
 
+/** A rename, or on another disk a copy and the old one to the trash. */
 const moveFolder = async (from: string, to: string) => {
   try {
     await rename(from, to);

@@ -152,7 +152,7 @@ function ShareFilePage({
   share,
 }: {
   contentHref: string;
-  downloadHref?: string;
+  downloadHref: string;
   file: PublicFile;
   /** Whether the browser may show the file itself; the server decides. */
   nativeInline: boolean;
@@ -227,12 +227,12 @@ function ShareFilePage({
             <span className="text-label text-muted-foreground">
               Downloads are off
             </span>
-          ) : downloadHref ? (
+          ) : (
             <Button render={<a href={appPath(downloadHref)} />}>
               <Download aria-hidden />
               Download
             </Button>
-          ) : null}
+          )}
         </>
       }
       expiresAt={share.expiresAt}
@@ -407,7 +407,7 @@ function ShareFilePage({
             </EmptyTitle>
             {previewComing ? (
               <EmptyDescription>Reload the page in a moment.</EmptyDescription>
-            ) : !share.downloadDisabled && downloadHref ? (
+            ) : !share.downloadDisabled ? (
               <EmptyDescription>Download it to open it.</EmptyDescription>
             ) : null}
           </EmptyHeader>
@@ -415,9 +415,7 @@ function ShareFilePage({
       )}
       {full ? (
         <MediaViewer
-          downloadHref={
-            share.downloadDisabled || !downloadHref ? null : () => downloadHref
-          }
+          downloadHref={share.downloadDisabled ? null : () => downloadHref}
           files={[
             // A video goes on from where it was on the page.
             full.seconds

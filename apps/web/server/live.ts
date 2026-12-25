@@ -50,7 +50,7 @@ function ownerFeed(send: Send) {
     activeTimer = null;
   };
 
-  // Sends only the parts that changed, and stops quietly once jobs are off.
+  // Skips a state equal to the last one, and stops once jobs are off.
   // fallow-ignore-next-line complexity
   const sendState = async () => {
     if (!wantsJobs) return;

@@ -328,8 +328,7 @@ export function MediaViewer({
   const imageStatus =
     needsPreview && firstTryFailed && isPreviewComing(status) ? (
       <PreparingPhoto thumbnailUrl={file.thumbnailUrl} />
-    ) : loadFailed ||
-      (needsPreview && firstTryFailed && attempt === "first") ? (
+    ) : loadFailed ? (
       <ViewerNotice
         downloadHref={download}
         title={

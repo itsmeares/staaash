@@ -98,13 +98,13 @@ const EMPTIED_HOLD_FILES = 10;
 
 const depth = (rel: string) => rel.split("/").length;
 
-/** Whether `key` or one of its folders is in one of the sets. */
 /** Some server files have no checksum; only their revision can show a change. */
 const sameOnServer = (previous: BaseEntry, item: RemoteItem) =>
   item.checksum === null
     ? previous.rev === item.rev
     : item.checksum === previous.checksum;
 
+/** Whether `key` or one of its folders is in one of the sets. */
 export const covered = (key: string, ...sets: Set<string>[]) => {
   for (let each = key; each; each = parentRel(each)) {
     if (sets.some((set) => set.has(each))) return true;
@@ -361,10 +361,13 @@ type Decision = { action: Action | null; gone?: boolean };
 const idToSave = (previous: BaseEntry | undefined, here: LocalFile) =>
   previous?.ino === UNKNOWN_INO && here.ino !== UNKNOWN_INO;
 
-const folderOnBothSides = ({ rel, here, there, previous }: Cell): Decision =>
-  here &&
-  there &&
-  (previous?.remoteId !== there.item.id || idToSave(previous, here))
+const folderOnBothSides = ({
+  rel,
+  here,
+  there,
+  previous,
+}: Cell & { here: LocalFile; there: ScopedItem }): Decision =>
+  previous?.remoteId !== there.item.id || idToSave(previous, here)
     ? { action: { kind: "link", rel, local: here, remote: there.item } }
     : { action: null };
 
@@ -373,10 +376,9 @@ const folderOnBothSides = ({ rel, here, there, previous }: Cell): Decision =>
 // fallow-ignore-next-line complexity
 const folderOnlyThere = (
   v: View,
-  { key, rel, there, previous }: Cell,
+  { key, rel, there, previous }: Cell & { there: ScopedItem },
   dirty: Set<string>,
 ): Decision => {
-  if (!there) return { action: null };
   // Deleting opened copies closes them; the files inside close one by one.
   if (v.opened && previous && !stillHere(v, previous)) {
     return { action: { kind: "forget", rel } };
@@ -404,10 +406,9 @@ const folderOnlyThere = (
 // fallow-ignore-next-line complexity
 const folderOnlyHere = (
   v: View,
-  { key, rel, here, previous }: Cell,
+  { key, rel, here, previous }: Cell & { here: LocalFile },
   dirty: Set<string>,
 ): Decision => {
-  if (!here) return { action: null };
   if (
     previous &&
     v.mode !== "upload" &&
@@ -427,9 +428,10 @@ const planFolder = (
   cell: Cell,
   dirty: ReturnType<typeof dirtySides>,
 ): Decision => {
-  if (cell.here && cell.there) return folderOnBothSides(cell);
-  if (cell.there) return folderOnlyThere(v, cell, dirty.remote);
-  if (cell.here) return folderOnlyHere(v, cell, dirty.local);
+  const { here, there } = cell;
+  if (here && there) return folderOnBothSides({ ...cell, here, there });
+  if (there) return folderOnlyThere(v, { ...cell, there }, dirty.remote);
+  if (here) return folderOnlyHere(v, { ...cell, here }, dirty.local);
   return { action: cell.previous ? { kind: "forget", rel: cell.rel } : null };
 };
 

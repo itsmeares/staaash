@@ -2,9 +2,7 @@ import { test } from "@playwright/test";
 import { Box, FolderOpen, Unplug } from "lucide-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { saveWebp } from "./demo";
-
-const fonts = "../../packages/ui/fonts";
+import { saveWebp, fontFaces, servePage } from "./demo";
 
 const themes = {
   dark: {
@@ -50,8 +48,7 @@ const page = (t: keyof typeof themes, phone: boolean) => {
     )
     .join("");
   return `<!doctype html><meta charset="utf-8"><style>
-  @font-face { font-family: "Cabinet Grotesk"; font-weight: 800; src: url(/__brand/fonts/cabinet-grotesk-800.woff2); }
-  @font-face { font-family: "Switzer"; font-weight: 400; src: url(/__brand/fonts/switzer-400.woff2); }
+  ${fontFaces}
   * { margin: 0; box-sizing: border-box; }
   html, body { background: transparent; }
   body { color: ${c.text}; font-family: Switzer; }
@@ -81,15 +78,7 @@ for (const t of ["dark", "light"] as const) {
         width: phone ? 640 : 1120,
         height: phone ? 900 : 220,
       });
-      await tab.route("**/__brand/fonts/*", (route) =>
-        route.fulfill({
-          path: `${fonts}/${new URL(route.request().url()).pathname.split("/").pop()}`,
-        }),
-      );
-      await tab.route("**/__brand", (route) =>
-        route.fulfill({ contentType: "text/html", body: page(t, phone) }),
-      );
-      await tab.goto("/__brand");
+      await servePage(tab, page(t, phone));
       await tab.evaluate(() => document.fonts.ready);
       const box = await tab.evaluate(() =>
         document.body.getBoundingClientRect(),

@@ -4,7 +4,10 @@ import { StorageMutationRejectedError } from "@staaash/db/storage-mutations";
 
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
 import { createRangeResponseFromHandle } from "@/server/downloads/range-response";
-import { markContentMissing } from "@/server/files/content-missing";
+import {
+  isMissingStorageObject,
+  markContentMissing,
+} from "@/server/files/content-missing";
 import { FilesError } from "@/server/files/errors";
 import { filesRepository } from "@/server/files/repository";
 import { keepLockedOutOfCache } from "@/server/files/viewer";
@@ -12,16 +15,6 @@ import { actorOf, type Session } from "@/server/http/core";
 import { recordFileAccessBestEffort } from "@/server/retrieval/recent-tracking";
 import { getStoragePath } from "@/server/storage";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
-
-const isFileUnreadable = (error: unknown) => {
-  const code = (error as NodeJS.ErrnoException | null)?.code;
-  return code === "ENOENT" || code === "EACCES" || code === "EISDIR";
-};
-
-const isMissingStorageObject = (error: unknown) => {
-  const code = (error as NodeJS.ErrnoException | null)?.code;
-  return code === "ENOENT" || code === "EISDIR";
-};
 
 /** Streams one of the signed-in user's files as an attachment, with Range support. */
 // Missing, ranged, and full downloads each answer differently.
@@ -72,7 +65,7 @@ export const downloadPrivateFile = async ({
       throw new FilesError("FILE_CONTENT_MISSING");
     }
 
-    if (isFileUnreadable(openError)) {
+    if ((openError as NodeJS.ErrnoException).code === "EACCES") {
       throw new FilesError("FILE_NOT_FOUND");
     }
     throw openError;

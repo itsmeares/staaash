@@ -33,7 +33,7 @@ export function demoBuild(): Plugin {
     config(_, { command }) {
       if (command !== "build")
         throw new Error(
-          "Demo mode is build-only. Use `pnpm ui` while developing.",
+          "Demo mode is build-only. Use `pnpm web:ui` while developing.",
         );
       return {
         base: new URL(siteUrl).pathname,

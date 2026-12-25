@@ -8,7 +8,7 @@ export function AdminUsersPage({ page }: { page: number }) {
   const { canInvite, signInUrl, sso, users } =
     useSuspenseQuery(adminUsersQuery).data;
   return (
-    <main className="m-0 grid w-full gap-4 p-0">
+    <div className="grid w-full gap-4">
       <UsersAdminConsole
         canInvite={canInvite}
         page={page}
@@ -16,6 +16,6 @@ export function AdminUsersPage({ page }: { page: number }) {
         sso={sso}
         users={users}
       />
-    </main>
+    </div>
   );
 }

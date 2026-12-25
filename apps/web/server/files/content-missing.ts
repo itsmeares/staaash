@@ -7,6 +7,12 @@ import { assertStorageEntityReadable } from "@/server/storage-read-guard";
 import { filesRepository } from "./repository";
 import type { StoredFile } from "./types";
 
+/** Nothing at the path, or a folder where the file should be. */
+export const isMissingStorageObject = (error: unknown) => {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === "ENOENT" || code === "EISDIR";
+};
+
 /**
  * Marks a file whose path has nothing on it. Returns false when the file
  * changed since it was read: a running change moves the bytes before it raises

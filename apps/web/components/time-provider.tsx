@@ -47,7 +47,6 @@ export function useTime(): TimeContextValue {
   return value;
 }
 
-/** "17 Oct" in the viewer's zone. */
 /** "11 Oct", with the year when it is another one. */
 export function ShortDate({ value }: { value: Date | string }) {
   const { now, timeZone } = useTime();
