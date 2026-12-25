@@ -30,11 +30,6 @@ type DirectoryDropItem = DataTransferItem & {
   webkitGetAsEntry?: () => DirectoryDropEntry | null;
 };
 
-const getDirectoryPath = (relativePath: string) => {
-  const separator = relativePath.lastIndexOf("/");
-  return separator === -1 ? "" : relativePath.slice(0, separator);
-};
-
 const buildSelection = (
   files: FolderUploadFile[],
   directoryPaths: string[] = [],
@@ -89,62 +84,35 @@ const readDirectoryEntries = (reader: DirectoryDropReader) =>
     reader.readEntries(resolve, reject);
   });
 
-const visitFileEntry = async (
-  entry: DirectoryDropEntry,
-  relativePath: string,
-  files: FolderUploadFile[],
-) => {
-  files.push({
-    file: await readFileEntry(entry),
-    relativePath,
-  });
-};
-
-const visitDirectoryEntry = async (
-  entry: DirectoryDropEntry,
-  relativePath: string,
-  files: FolderUploadFile[],
-  directoryPaths: Set<string>,
-  visit: (entry: DirectoryDropEntry, parentPath: string) => Promise<void>,
-) => {
-  directoryPaths.add(relativePath);
-  if (!entry.createReader) {
-    throw new Error("The dropped folder could not be read.");
-  }
-  const reader = entry.createReader();
-
-  while (true) {
-    const children = await readDirectoryEntries(reader);
-    if (children.length === 0) return;
-    for (const child of children) await visit(child, relativePath);
-  }
-};
-
 export const collectDirectoryDropSelection = async (
   entries: DirectoryDropEntry[],
 ): Promise<FolderUploadSelection> => {
   const files: FolderUploadFile[] = [];
-  const directoryPaths = new Set<string>();
+  const directoryPaths: string[] = [];
   const visit = async (entry: DirectoryDropEntry, parentPath: string) => {
     const relativePath = parentPath
       ? `${parentPath}/${entry.name}`
       : entry.name;
 
-    if (entry.isFile) return visitFileEntry(entry, relativePath, files);
-    if (entry.isDirectory) {
-      return visitDirectoryEntry(
-        entry,
-        relativePath,
-        files,
-        directoryPaths,
-        visit,
-      );
+    if (entry.isFile) {
+      files.push({ file: await readFileEntry(entry), relativePath });
+    } else if (entry.isDirectory) {
+      directoryPaths.push(relativePath);
+      if (!entry.createReader)
+        throw new Error("The dropped folder could not be read.");
+      const reader = entry.createReader();
+      // A reader hands out its entries in batches, then an empty one.
+      let children = await readDirectoryEntries(reader);
+      while (children.length > 0) {
+        for (const child of children) await visit(child, relativePath);
+        children = await readDirectoryEntries(reader);
+      }
     }
   };
 
   for (const entry of entries) await visit(entry, "");
-  return buildSelection(files, [...directoryPaths]);
+  return buildSelection(files, directoryPaths);
 };
 
 export const getUploadDirectoryPath = (relativePath: string) =>
-  getDirectoryPath(relativePath);
+  relativePath.slice(0, Math.max(0, relativePath.lastIndexOf("/")));

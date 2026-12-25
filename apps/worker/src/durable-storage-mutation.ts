@@ -67,9 +67,6 @@ export const assertWorkerMutationMayStart = async (mutationId: string) => {
   throw new StorageMutationOwnedError(mutationId);
 };
 
-export const hashWorkerStorageRequest = (value: unknown) =>
-  hashStorageMutationRequest(value);
-
 export const buildArtifactPublishSteps = ({
   mutationId,
   tmpKey,
@@ -243,7 +240,7 @@ export const runWorkerStorageMutation = async ({
     metadataOperations,
     ...details,
   };
-  const requestHash = hashWorkerStorageRequest(
+  const requestHash = hashStorageMutationRequest(
     requestHashPayload ?? { kind, ownerUserId, intent, steps, entities },
   );
   let prepared: Awaited<ReturnType<typeof prepareStorageMutation>>;

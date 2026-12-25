@@ -5,7 +5,6 @@ import type { MediaDerivativeRecord } from "@staaash/db/media-derivatives";
 import type { FileSummary } from "@/server/files/types";
 
 const mocks = vi.hoisted(() => ({
-  findReadyDerivative: vi.fn(),
   findDerivative: vi.fn(),
   scheduleDerivativeGenerate: vi.fn(),
   getStoragePath: vi.fn(),
@@ -20,7 +19,6 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
 
 vi.mock("@staaash/db/media-derivatives", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@staaash/db/media-derivatives")>()),
-  findReadyDerivative: mocks.findReadyDerivative,
   findDerivative: mocks.findDerivative,
   scheduleDerivativeGenerate: mocks.scheduleDerivativeGenerate,
 }));
@@ -85,7 +83,7 @@ describe("public share file preview metadata", () => {
   });
 
   it("exposes only a safe emitted MIME for a ready readable derivative", async () => {
-    mocks.findReadyDerivative.mockResolvedValue(
+    mocks.findDerivative.mockResolvedValue(
       makeDerivative({ mimeType: "ViDeO/Mp4; codecs=avc1" }),
     );
     const { getPublicShareFilePreview } = await import("./public-file-preview");
@@ -100,7 +98,7 @@ describe("public share file preview metadata", () => {
   it.each(["failed", "queued", "processing", "stale"])(
     "ignores a %s derivative record",
     async (status) => {
-      mocks.findReadyDerivative.mockResolvedValue(makeDerivative({ status }));
+      mocks.findDerivative.mockResolvedValue(makeDerivative({ status }));
       const { getPublicShareFilePreview } =
         await import("./public-file-preview");
 
@@ -113,14 +111,21 @@ describe("public share file preview metadata", () => {
     ["missing storage key", makeDerivative({ storageKey: null })],
     ["missing size", makeDerivative({ sizeBytes: null })],
   ])("ignores a %s", async (_label, derivative) => {
-    mocks.findReadyDerivative.mockResolvedValue(derivative);
+    mocks.findDerivative.mockResolvedValue(derivative);
+    const { getPublicShareFilePreview } = await import("./public-file-preview");
+
+    await expect(getPublicShareFilePreview(videoFile)).resolves.toBeNull();
+  });
+
+  it("opens without a preview when the lookup fails", async () => {
+    mocks.findDerivative.mockRejectedValue(new Error("busy"));
     const { getPublicShareFilePreview } = await import("./public-file-preview");
 
     await expect(getPublicShareFilePreview(videoFile)).resolves.toBeNull();
   });
 
   it("ignores a derivative whose storage object is missing", async () => {
-    mocks.findReadyDerivative.mockResolvedValue(makeDerivative());
+    mocks.findDerivative.mockResolvedValue(makeDerivative());
     mocks.stat.mockRejectedValue(new Error("missing"));
     const { getPublicShareFilePreview } = await import("./public-file-preview");
 
@@ -130,7 +135,7 @@ describe("public share file preview metadata", () => {
   it.each(["video/quicktime", "video/mp4; charset", ""])(
     "marks ready MIME %j as not native-inline without exposing it",
     async (mimeType) => {
-      mocks.findReadyDerivative.mockResolvedValue(makeDerivative({ mimeType }));
+      mocks.findDerivative.mockResolvedValue(makeDerivative({ mimeType }));
       const { getPublicShareFilePreview } =
         await import("./public-file-preview");
 
@@ -151,11 +156,11 @@ describe("public share file preview metadata", () => {
         viewerKind: "image",
       }),
     ).resolves.toBeNull();
-    expect(mocks.findReadyDerivative).not.toHaveBeenCalled();
+    expect(mocks.findDerivative).not.toHaveBeenCalled();
   });
 
   it("offers a RAW photo's saved JPEG", async () => {
-    mocks.findReadyDerivative.mockResolvedValue(
+    mocks.findDerivative.mockResolvedValue(
       makeDerivative({
         kind: "photo",
         profile: "photo-jpeg",
@@ -172,7 +177,7 @@ describe("public share file preview metadata", () => {
         viewerKind: "image",
       }),
     ).resolves.toEqual({ safeInlineMimeType: "image/jpeg" });
-    expect(mocks.findReadyDerivative).toHaveBeenCalledWith(
+    expect(mocks.findDerivative).toHaveBeenCalledWith(
       videoFile.id,
       "photo",
       "photo-jpeg",
@@ -191,7 +196,6 @@ describe("public share file preview metadata", () => {
       ["never made", null],
       ["made before its file went missing", "ready"],
     ])("starts making it when it was %s", async (_label, status) => {
-      mocks.findReadyDerivative.mockResolvedValue(null);
       mocks.findDerivative.mockResolvedValue(status ? { status } : null);
       const { getPublicShareFilePreview } =
         await import("./public-file-preview");
@@ -206,7 +210,6 @@ describe("public share file preview metadata", () => {
     });
 
     it("waits for one already being made", async () => {
-      mocks.findReadyDerivative.mockResolvedValue(null);
       mocks.findDerivative.mockResolvedValue({ status: "processing" });
       const { getPublicShareFilePreview } =
         await import("./public-file-preview");
@@ -219,7 +222,6 @@ describe("public share file preview metadata", () => {
     });
 
     it("says none is coming when making it failed", async () => {
-      mocks.findReadyDerivative.mockResolvedValue(null);
       mocks.findDerivative.mockResolvedValue({ status: "failed" });
       const { getPublicShareFilePreview } =
         await import("./public-file-preview");

@@ -198,21 +198,6 @@ function zonedParts(date: Date, timeZone: string) {
   };
 }
 
-const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
 /**
  * Calendar buckets in the viewer's zone: Today, Yesterday, the weekday names
  * of this week (weeks start on Monday), then months, with the year when it
@@ -237,15 +222,12 @@ export function getDateGroup(
   const then = zonedParts(date, timeZone);
   if (days <= daysSinceMonday) return { label: then.weekday, rank: days };
 
-  const current = zonedParts(now, timeZone);
-  const monthsAgo =
-    current.year * 12 +
-    MONTHS.indexOf(current.month) -
-    (then.year * 12 + MONTHS.indexOf(then.month));
   return {
     label:
-      then.year === current.year ? then.month : `${then.month} ${then.year}`,
-    rank: 7 + monthsAgo,
+      then.year === zonedParts(now, timeZone).year
+        ? then.month
+        : `${then.month} ${then.year}`,
+    rank: 7 + days,
   };
 }
 

@@ -5,7 +5,7 @@ import type { ShareAccess } from "@staaash/db/client";
 import { confirmAction } from "@/components/confirm-dialog";
 import { api, read } from "@/lib/api";
 import type { Plain } from "@/lib/plain";
-import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing";
+import type { ShareLinkSummary as ServerShareLinkSummary } from "@/server/sharing/types";
 import type { ManagedShareView } from "@/server/sharing/mutation-response";
 import { toast } from "@staaash/ui/components/toast";
 

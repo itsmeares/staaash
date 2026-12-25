@@ -27,6 +27,14 @@ type Sample = {
 
 const copy = "Photos (recovered, 2026-11-25 14-09)";
 
+/** What a check says about a place with no item to measure. */
+const nothing = {
+  sizeBytes: null,
+  fileCount: null,
+  expectedSizeBytes: null,
+  modifiedAt: null,
+};
+
 const samples: Sample[] = [
   {
     id: "sample-move",
@@ -91,10 +99,8 @@ const samples: Sample[] = [
           label: "Files / report.pdf",
           state: "empty",
           isFolder: false,
-          sizeBytes: null,
-          fileCount: null,
+          ...nothing,
           expectedSizeBytes: "2516582",
-          modifiedAt: null,
         },
       ],
       choices: [{ id: "keep" }, { id: "undo" }, { id: "retry" }],
@@ -115,20 +121,16 @@ const samples: Sample[] = [
           label: "Files / … / budget.xlsx",
           state: "missing",
           isFolder: false,
-          sizeBytes: null,
-          fileCount: null,
+          ...nothing,
           expectedSizeBytes: "48230",
-          modifiedAt: null,
         },
         {
           role: "old",
           label: "Files / budget.xlsx",
           state: "missing",
           isFolder: false,
-          sizeBytes: null,
-          fileCount: null,
+          ...nothing,
           expectedSizeBytes: "48230",
-          modifiedAt: null,
         },
       ],
       choices: [{ id: "remove" }, { id: "retry" }],
@@ -150,20 +152,14 @@ const samples: Sample[] = [
           label: "Trash / … / Camera",
           state: "empty",
           isFolder: true,
-          sizeBytes: null,
-          fileCount: null,
-          expectedSizeBytes: null,
-          modifiedAt: null,
+          ...nothing,
         },
         {
           role: "old",
           label: "Files / … / Camera",
           state: "unsafe",
           isFolder: true,
-          sizeBytes: null,
-          fileCount: null,
-          expectedSizeBytes: null,
-          modifiedAt: null,
+          ...nothing,
         },
       ],
       choices: [{ id: "retry" }],

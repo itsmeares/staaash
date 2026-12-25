@@ -69,9 +69,6 @@ const assertStorageMutationMayStart = async () => {
   await assertStorageFilesystemSupported(getStorageRoot());
 };
 
-export const hashDurableStorageRequest = (value: unknown) =>
-  hashStorageMutationRequest(value);
-
 type DurableStorageMutationInput = {
   signal?: AbortSignal;
   kind: StorageMutationKind;
@@ -125,7 +122,7 @@ const buildDurableMutationPlan = (input: DurableStorageMutationInput) => {
     metadataOperations: input.metadataOperations,
     ...(input.details ?? {}),
   };
-  const requestHash = hashDurableStorageRequest(
+  const requestHash = hashStorageMutationRequest(
     input.requestHashPayload ?? {
       kind: input.kind,
       ownerUserId: input.ownerUserId,

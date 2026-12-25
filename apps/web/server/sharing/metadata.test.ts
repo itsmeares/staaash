@@ -45,33 +45,9 @@ vi.mock("@/server/sharing/service", () => ({
   },
 }));
 
-import { buildShareMetadata, getSharePageMetadata } from "./metadata";
+import { getSharePageMetadata, toMetaTags } from "./metadata";
 
 const fixedNow = new Date("2026-05-31T12:00:00.000Z");
-
-type OpenGraphImageForTest = {
-  url: string;
-  alt?: string;
-  type?: string;
-  width?: number;
-  height?: number;
-};
-
-type OpenGraphForTest = {
-  images?: OpenGraphImageForTest[];
-  videos?: Array<{
-    url: string;
-    type?: string;
-    width?: number;
-    height?: number;
-  }>;
-  type?: string;
-};
-
-type TwitterForTest = {
-  card?: string;
-  images?: string[];
-};
 
 const makeFile = (overrides: Partial<FileSummary> = {}): FileSummary => ({
   id: "file-1",
@@ -215,100 +191,6 @@ describe("share metadata", () => {
     });
   });
 
-  it("emits absolute Open Graph and Twitter image URLs for image shares", () => {
-    const metadata = buildShareMetadata({
-      baseUrl: "https://files.example",
-      instanceName: "Ares Cloud",
-      target: {
-        kind: "file",
-        pagePath: "/s/token",
-        contentPath: "/s/token/content",
-        imagePath: "/s/token/thumbnail",
-        imageMetadata: { type: "image/jpeg", width: 480, height: 270 },
-        file: makeFile(),
-        videoEmbedMetadata: null,
-      },
-    });
-
-    const openGraph = metadata.openGraph as OpenGraphForTest;
-    const twitter = metadata.twitter as TwitterForTest;
-
-    expect(openGraph.images).toEqual([
-      {
-        url: "https://files.example/s/token/thumbnail",
-        alt: "photo.png",
-        type: "image/jpeg",
-        width: 480,
-        height: 270,
-      },
-    ]);
-    expect(twitter).toMatchObject({
-      card: "summary_large_image",
-      images: ["https://files.example/s/token/thumbnail"],
-    });
-  });
-
-  it("emits Open Graph video when a ready MP4 derivative exists", () => {
-    const metadata = buildShareMetadata({
-      baseUrl: "https://files.example",
-      instanceName: "Ares Cloud",
-      target: {
-        kind: "file",
-        pagePath: "/s/token",
-        contentPath: "/s/token/content",
-        imagePath: "/s/token/thumbnail",
-        imageMetadata: { type: "image/jpeg", width: 480, height: 270 },
-        file: makeFile({
-          name: "clip.mkv",
-          mimeType: "video/x-matroska",
-          viewerKind: "video",
-        }),
-        videoEmbedMetadata: {
-          type: "video/mp4",
-          width: 1920,
-          height: 1080,
-        },
-      },
-    });
-
-    const openGraph = metadata.openGraph as OpenGraphForTest;
-
-    expect(openGraph.type).toBe("video.other");
-    expect(openGraph.videos).toEqual([
-      {
-        url: "https://files.example/s/token/content",
-        type: "video/mp4",
-        width: 1920,
-        height: 1080,
-      },
-    ]);
-  });
-
-  it("does not invent a player or dimensions when no video was selected", () => {
-    const metadata = buildShareMetadata({
-      baseUrl: "https://files.example",
-      instanceName: "Ares Cloud",
-      target: {
-        kind: "file",
-        pagePath: "/s/token",
-        contentPath: "/s/token/content",
-        imagePath: "/s/token/thumbnail",
-        imageMetadata: { type: "image/jpeg", width: 480, height: 270 },
-        file: makeFile({
-          name: "clip.mp4",
-          mimeType: "video/mp4",
-          viewerKind: "video",
-        }),
-        videoEmbedMetadata: null,
-      },
-    });
-
-    const openGraph = metadata.openGraph as OpenGraphForTest;
-
-    expect(openGraph.videos).toBeUndefined();
-    expect(openGraph.type).toBe("website");
-  });
-
   it("uses ready derivative dimensions for resolved video shares", async () => {
     mocks.resolvePublicShareContext.mockResolvedValue(
       makeFileResolution({
@@ -334,16 +216,12 @@ describe("share metadata", () => {
       token: "token",
     });
 
-    const openGraph = metadata.openGraph as OpenGraphForTest;
-
-    expect(openGraph.videos).toEqual([
-      {
-        url: "https://files.example/s/token/content",
-        type: "video/mp4",
-        width: 1440,
-        height: 810,
-      },
-    ]);
+    expect(metadata.video).toEqual({
+      url: "https://files.example/s/token/content",
+      type: "video/mp4",
+      width: 1440,
+      height: 810,
+    });
   });
 
   it("reuses the uploaded JPEG thumbnail for resolved video shares", async () => {
@@ -371,47 +249,13 @@ describe("share metadata", () => {
       token: "token",
     });
 
-    const openGraph = metadata.openGraph as OpenGraphForTest;
-    const twitter = metadata.twitter as TwitterForTest;
-
-    expect(openGraph.images).toEqual([
-      {
-        url: "https://files.example/s/token/thumbnail",
-        alt: "clip.mp4",
-        type: "image/jpeg",
-        width: 1280,
-        height: 720,
-      },
-    ]);
-    expect(twitter).toMatchObject({
-      card: "summary_large_image",
-      images: ["https://files.example/s/token/thumbnail"],
+    expect(metadata.image).toEqual({
+      url: "https://files.example/s/token/thumbnail",
+      alt: "clip.mp4",
+      type: "image/jpeg",
+      width: 1280,
+      height: 720,
     });
-  });
-
-  it("does not emit Open Graph video for non-playable video without derivative", () => {
-    const metadata = buildShareMetadata({
-      baseUrl: "https://files.example",
-      instanceName: "Ares Cloud",
-      target: {
-        kind: "file",
-        pagePath: "/s/token",
-        contentPath: "/s/token/content",
-        imagePath: "/s/token/thumbnail",
-        imageMetadata: { type: "image/jpeg", width: 480, height: 270 },
-        file: makeFile({
-          name: "clip.mkv",
-          mimeType: "video/x-matroska",
-          viewerKind: "video",
-        }),
-        videoEmbedMetadata: null,
-      },
-    });
-
-    const openGraph = metadata.openGraph as OpenGraphForTest;
-
-    expect(openGraph.type).toBe("website");
-    expect(openGraph.videos).toBeUndefined();
   });
 
   it("hides passworded share details from metadata", async () => {
@@ -432,7 +276,7 @@ describe("share metadata", () => {
 
     expect(metadata.title).toBe("Ares Cloud share");
     expect(JSON.stringify(metadata)).not.toContain("photo.png");
-    expect(metadata.robots).toEqual({ index: false, follow: false });
+    expect(metadata.noindex).toBe(true);
   });
 
   it("returns generic noindex metadata for invalid shares", async () => {
@@ -444,25 +288,7 @@ describe("share metadata", () => {
     });
 
     expect(metadata.title).toBe("Ares Cloud share");
-    expect(metadata.robots).toEqual({ index: false, follow: false });
-  });
-
-  it("emits folder card metadata without child media previews", () => {
-    const metadata = buildShareMetadata({
-      baseUrl: "https://files.example",
-      instanceName: "Ares Cloud",
-      target: {
-        kind: "folder",
-        pagePath: "/s/token",
-        folderName: "Photos",
-      },
-    });
-
-    const openGraph = metadata.openGraph as OpenGraphForTest;
-
-    expect(metadata.title).toBe("Photos - Ares Cloud");
-    expect(openGraph.images).toBeUndefined();
-    expect(openGraph.videos).toBeUndefined();
+    expect(metadata.noindex).toBe(true);
   });
 
   it("emits nested shared file metadata from folder shares", async () => {
@@ -481,10 +307,8 @@ describe("share metadata", () => {
       fileId: "nested-file",
     });
 
-    const openGraph = metadata.openGraph as OpenGraphForTest;
-
     expect(metadata.title).toBe("nested-photo.jpg - Ares Cloud");
-    expect(openGraph.images?.[0]?.url).toBe(
+    expect(metadata.image?.url).toBe(
       "https://files.example/s/folder-token/files/nested-file/thumbnail",
     );
   });
@@ -503,8 +327,8 @@ describe("share metadata", () => {
       baseUrl: "https://files.example",
       token: "token",
     });
-    expect(metadata.openGraph.images?.[0]?.url).toContain("/thumbnail");
-    expect(metadata.openGraph.videos).toBeUndefined();
+    expect(metadata.image?.url).toContain("/thumbnail");
+    expect(metadata.video).toBeUndefined();
   });
 
   it("omits unknown dimensions when a small original is selected", async () => {
@@ -521,12 +345,10 @@ describe("share metadata", () => {
       baseUrl: "https://files.example",
       token: "token",
     });
-    expect(metadata.openGraph.videos).toEqual([
-      {
-        url: "https://files.example/s/token/content",
-        type: "video/mp4",
-      },
-    ]);
+    expect(metadata.video).toEqual({
+      url: "https://files.example/s/token/content",
+      type: "video/mp4",
+    });
   });
 
   it("does not advertise a video player without a ready picture", async () => {
@@ -544,8 +366,8 @@ describe("share metadata", () => {
       baseUrl: "https://files.example",
       token: "token",
     });
-    expect(metadata.openGraph.videos).toBeUndefined();
-    expect(metadata.openGraph.images).toBeUndefined();
+    expect(metadata.video).toBeUndefined();
+    expect(metadata.image).toBeUndefined();
   });
 
   it.each([
@@ -572,7 +394,7 @@ describe("share metadata", () => {
       });
 
       expect(metadata.title).toBe("Ares Cloud share");
-      expect((metadata.openGraph as OpenGraphForTest).images).toBeUndefined();
+      expect(metadata.image).toBeUndefined();
     },
   );
 
@@ -589,5 +411,34 @@ describe("share metadata", () => {
     });
 
     expect(metadata.title).toBe("Ares Cloud share");
+  });
+
+  it("prints the tags chat apps read, with the name escaped", () => {
+    expect(
+      toMetaTags({
+        title: 'A "clip" & <more>',
+        description: "A video.",
+        siteName: "Ares Cloud",
+        url: "https://files.example/s/token",
+        image: { url: "https://files.example/thumb", width: 480 },
+        video: { url: "https://files.example/content", type: "video/mp4" },
+      }).split("\n    "),
+    ).toEqual([
+      "<title>A &quot;clip&quot; &amp; &lt;more&gt;</title>",
+      '<meta name="description" content="A video." />',
+      '<meta property="og:title" content="A &quot;clip&quot; &amp; &lt;more&gt;" />',
+      '<meta property="og:description" content="A video." />',
+      '<meta property="og:site_name" content="Ares Cloud" />',
+      '<meta property="og:type" content="video.other" />',
+      '<meta property="og:url" content="https://files.example/s/token" />',
+      '<meta property="og:image" content="https://files.example/thumb" />',
+      '<meta property="og:image:width" content="480" />',
+      '<meta property="og:video" content="https://files.example/content" />',
+      '<meta property="og:video:type" content="video/mp4" />',
+      '<meta name="twitter:card" content="summary_large_image" />',
+      '<meta name="twitter:title" content="A &quot;clip&quot; &amp; &lt;more&gt;" />',
+      '<meta name="twitter:description" content="A video." />',
+      '<meta name="twitter:image" content="https://files.example/thumb" />',
+    ]);
   });
 });

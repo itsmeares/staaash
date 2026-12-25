@@ -9,7 +9,7 @@ vi.mock("@/server/auth/service", () => ({
   authService: { listUsers: mocks.listUsers },
 }));
 vi.mock("@/server/health", () => ({
-  getAdminHealthSummary: async () => ({
+  getReadiness: async () => ({
     queue: { queued: 0, running: 0, failed: 0, dead: 0, cancelled: 0 },
   }),
 }));

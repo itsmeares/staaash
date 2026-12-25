@@ -173,42 +173,15 @@ const main = async () => {
     void runMaintenanceSafely();
   }, maintenanceMs);
 
-  const generalRunner = new WorkerRunner({
-    workerId: workers[0].id,
-    storagePaths,
-  });
-  const smallArchiveRunner = new WorkerRunner({
-    workerId: workers[1].id,
-    storagePaths,
-    lane: "small-archive",
-  });
-  const smallMediaRunner = new WorkerRunner({
-    workerId: workers[2].id,
-    storagePaths,
-    lane: "small-media",
-  });
-  const textRunner = new WorkerRunner({
-    workerId: workers[3].id,
-    storagePaths,
-    lane: "text",
-  });
-  const backupRunner = new WorkerRunner({
-    workerId: workers[4].id,
-    storagePaths,
-    lane: "backup",
-  });
+  const runners = workers.map(
+    ({ id, lane }) => new WorkerRunner({ workerId: id, storagePaths, lane }),
+  );
 
   const stop = async (signal: NodeJS.Signals) => {
     console.info("[worker] Shutdown requested.", { signal });
     clearInterval(heartbeatTimer);
     clearInterval(maintenanceTimer);
-    await Promise.all([
-      generalRunner.stop(),
-      smallArchiveRunner.stop(),
-      smallMediaRunner.stop(),
-      textRunner.stop(),
-      backupRunner.stop(),
-    ]);
+    await Promise.all(runners.map((runner) => runner.stop()));
     await Promise.all(
       workers.map(({ id }) =>
         markWorkerInstanceStopped({ id }).catch(() => undefined),
@@ -220,13 +193,7 @@ const main = async () => {
   process.once("SIGINT", (signal) => void stop(signal));
   process.once("SIGTERM", (signal) => void stop(signal));
 
-  await Promise.all([
-    generalRunner.start(),
-    smallArchiveRunner.start(),
-    smallMediaRunner.start(),
-    textRunner.start(),
-    backupRunner.start(),
-  ]);
+  await Promise.all(runners.map((runner) => runner.start()));
 };
 
 void main().catch((error) => {

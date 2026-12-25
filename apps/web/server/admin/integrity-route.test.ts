@@ -2,14 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const getRequestSession = vi.fn();
 const getAdminIntegritySummary = vi.fn();
-const toJsonAdminIntegritySummary = vi.fn();
 const enqueueAdminRestoreReconciliation = vi.fn();
 
 vi.mock("@/server/auth/guards", () => ({ getRequestSession }));
 
 vi.mock("@/server/admin/integrity", () => ({
   getAdminIntegritySummary,
-  toJsonAdminIntegritySummary,
   enqueueAdminRestoreReconciliation,
 }));
 
@@ -28,9 +26,6 @@ describe("admin integrity route", () => {
   it("returns serialized integrity data for owners", async () => {
     getRequestSession.mockResolvedValueOnce(owner);
     getAdminIntegritySummary.mockResolvedValueOnce({
-      health: { status: "healthy" },
-    });
-    toJsonAdminIntegritySummary.mockReturnValueOnce({
       health: { status: "healthy" },
     });
 

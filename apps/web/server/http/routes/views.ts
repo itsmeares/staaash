@@ -15,12 +15,8 @@ import { env } from "@/lib/env";
 import { accountNote, getInitials, roleLabel } from "@/lib/user";
 import type { FirstRunKind } from "@/components/public/first-run";
 import { toDevice } from "@/lib/user-agent";
-import {
-  ADMIN_JOB_KINDS,
-  getAdminJobStateSnapshot,
-  toJsonAdminJobStateSnapshot,
-} from "@/server/admin/jobs";
-import { getAdminHealthSummary } from "@/server/health";
+import { ADMIN_JOB_KINDS, getAdminJobStateSnapshot } from "@/server/admin/jobs";
+import { getReadiness } from "@/server/health";
 import { getBackupsView } from "@/server/admin/backups";
 import { getAdminOverviewSummary } from "@/server/admin/overview";
 import {
@@ -393,7 +389,7 @@ const userViews = user
     });
     const folder = file.folderId
       ? await filesRepository.findFolderById(file.folderId)
-      : await filesRepository.findFilesRoot!(session.user.id);
+      : await filesRepository.findFilesRoot(session.user.id);
     const folderId = folder!.id;
     const window = await getViewerWindow(actor, folderId, {}, file.id);
     if (!window.files.some((entry) => entry.id === file.id)) {
@@ -691,7 +687,7 @@ const adminViews = admin
   )
   .get("/maintenance", async (c) => {
     const [health, fixed] = await Promise.all([
-      getAdminHealthSummary(),
+      getReadiness(),
       listReviewedStorageMutations(),
     ]);
     const { counts } = health.storageMutations;
@@ -814,7 +810,7 @@ const adminViews = admin
     );
   })
   .get("/jobs", async (c) => {
-    const state = toJsonAdminJobStateSnapshot(await getAdminJobStateSnapshot());
+    const state = await getAdminJobStateSnapshot();
     return c.json(
       plain({
         initialLastRuns: state.lastRuns,

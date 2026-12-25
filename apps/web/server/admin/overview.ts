@@ -1,25 +1,22 @@
 import { getDb } from "@staaash/db/client";
 
 import { authService } from "@/server/auth/service";
-import { getAdminHealthSummary } from "@/server/health";
+import { getReadiness } from "@/server/health";
 import { UploadAdmissionError } from "@/server/uploads/admission";
 import { getUserStorageUsed } from "@/server/user-storage";
 
 import { getBackupsStatus } from "./backups";
 import { getAdminStorageSummary } from "./storage";
 import { getUpdateState } from "./updates";
-import type { AdminOverviewSummary } from "./types";
 
 // Uploads stop at the limit, so warn a little before it.
 const NEAR_LIMIT_PERCENT = 90n;
 
-export const getAdminOverviewSummary = async (
-  actorUserId: string,
-): Promise<AdminOverviewSummary> => {
+export const getAdminOverviewSummary = async (actorUserId: string) => {
   const now = new Date();
   const [health, storage, updates, users, backups, shareLinks] =
     await Promise.all([
-      getAdminHealthSummary(),
+      getReadiness(),
       getAdminStorageSummary(),
       getUpdateState(),
       authService.listUsers(actorUserId),

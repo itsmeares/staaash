@@ -24,13 +24,6 @@ export type ItemVisual = {
   background: string;
 };
 
-const defaultFileVisual: ItemVisual = {
-  kind: "file",
-  label: "File",
-  color: "var(--file-doc)",
-  background: "color-mix(in oklab, var(--file-doc) 12%, transparent)",
-};
-
 const tinted = (kind: ItemVisualKind, label: string, token: string) => ({
   kind,
   label,
@@ -39,52 +32,17 @@ const tinted = (kind: ItemVisualKind, label: string, token: string) => ({
 });
 
 const fileVisuals: Record<Exclude<ItemVisualKind, "folder">, ItemVisual> = {
+  archive: tinted("archive", "Archive", "--file-doc"),
+  audio: tinted("audio", "Audio", "--file-audio"),
   document: tinted("document", "Document", "--info"),
-  spreadsheet: tinted("spreadsheet", "Spreadsheet", "--success"),
+  file: tinted("file", "File", "--file-doc"),
+  image: tinted("image", "Image", "--file-image"),
+  model: tinted("model", "3D model", "--file-model"),
+  pdf: tinted("pdf", "PDF", "--file-pdf"),
   presentation: tinted("presentation", "Presentation", "--warning"),
-  archive: {
-    kind: "archive",
-    label: "Archive",
-    color: "var(--file-doc)",
-    background: "color-mix(in oklab, var(--file-doc) 12%, transparent)",
-  },
-  audio: {
-    kind: "audio",
-    label: "Audio",
-    color: "var(--file-audio)",
-    background: "color-mix(in oklab, var(--file-audio) 12%, transparent)",
-  },
-  file: defaultFileVisual,
-  image: {
-    kind: "image",
-    label: "Image",
-    color: "var(--file-image)",
-    background: "color-mix(in oklab, var(--file-image) 12%, transparent)",
-  },
-  model: {
-    kind: "model",
-    label: "3D model",
-    color: "var(--file-model)",
-    background: "color-mix(in oklab, var(--file-model) 12%, transparent)",
-  },
-  pdf: {
-    kind: "pdf",
-    label: "PDF",
-    color: "var(--file-pdf)",
-    background: "color-mix(in oklab, var(--file-pdf) 12%, transparent)",
-  },
-  text: {
-    kind: "text",
-    label: "Text",
-    color: "var(--file-doc)",
-    background: "color-mix(in oklab, var(--file-doc) 12%, transparent)",
-  },
-  video: {
-    kind: "video",
-    label: "Video",
-    color: "var(--file-video)",
-    background: "color-mix(in oklab, var(--file-video) 12%, transparent)",
-  },
+  spreadsheet: tinted("spreadsheet", "Spreadsheet", "--success"),
+  text: tinted("text", "Text", "--file-doc"),
+  video: tinted("video", "Video", "--file-video"),
 };
 
 // One branch per file type.
@@ -132,13 +90,8 @@ export function getItemVisual(
     mime.includes("document")
   )
     return fileVisuals.text;
-  if (
-    mime.includes("zip") ||
-    mime.includes("archive") ||
-    mime.includes("tar") ||
-    mime.includes("gzip")
-  )
+  if (mime.includes("zip") || mime.includes("archive") || mime.includes("tar"))
     return fileVisuals.archive;
 
-  return defaultFileVisual;
+  return fileVisuals.file;
 }

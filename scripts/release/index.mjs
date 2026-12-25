@@ -1855,11 +1855,6 @@ const handlePrereleaseLatest = async ({ context, imageDigest }) => {
   await writeSummary("## Docker `latest`\n\nPrerelease: promotion prohibited.");
 };
 
-const requirePublishedRelease = (context, releaseId) => {
-  const { release } = resolvePublishedReleaseById({ context, releaseId });
-  return release;
-};
-
 const toLatestImage = (inspected) =>
   inspected
     ? {
@@ -1936,7 +1931,7 @@ const markGitHubReleaseLatest = ({
 
 const promoteStableLatest = async ({ context, imageDigest, releaseId }) => {
   verifyRecordedTagIdentity(context);
-  const release = requirePublishedRelease(context, releaseId);
+  const { release } = resolvePublishedReleaseById({ context, releaseId });
   verifyImage({ context, digest: imageDigest });
 
   const latestReference = `${context.imageRepository}:latest`;

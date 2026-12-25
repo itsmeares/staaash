@@ -105,33 +105,24 @@ export function TrashView({
   const selectable = visibleItems.filter((item) => !item.storageMutationStatus);
 
   // Trash changes reload the page so the list, the counts and the storage meter agree.
-  const run = async (
-    targets: TrashClientItem[],
-    action: "restore" | "delete",
-  ) => {
-    if (action === "restore") {
-      await moveWithUndo(targets, "restore", () => void refresh());
-      return;
-    }
-    try {
-      for (const item of targets) {
-        await submitStorageMutationPost({
-          action: `/api/files/${kindPath(item)}/${item.id}/delete`,
-          logicalAction: `trash-delete:${item.kind}:${item.id}`,
-        });
-      }
-      void refresh();
-    } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : "Delete failed.");
-    }
-  };
+  const restore = (targets: TrashClientItem[]) =>
+    moveWithUndo(targets, "restore", () => void refresh());
   const deleteForever = async (item: TrashClientItem) => {
     const ok = await confirmAction({
       title: `Delete ${item.name} for good?`,
       confirmLabel: "Delete",
       destructive: true,
     });
-    if (ok) void run([item], "delete");
+    if (!ok) return;
+    try {
+      await submitStorageMutationPost({
+        action: `/api/files/${kindPath(item)}/${item.id}/delete`,
+        logicalAction: `trash-delete:${item.kind}:${item.id}`,
+      });
+      void refresh();
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "Delete failed.");
+    }
   };
 
   const { selection, selectedItems, targetsFor } = useItemSelection({
@@ -248,7 +239,7 @@ export function TrashView({
             name: item.name,
             kind: item.kind,
             count: targets.length,
-            restore: () => void run(targets, "restore"),
+            restore: () => void restore(targets),
             // Folders leave trash with Empty trash, which removes the whole tree.
             deleteForever:
               item.kind === "file" && targets.length === 1
@@ -267,7 +258,7 @@ export function TrashView({
             variant="ghost-muted"
             onClick={(event) => {
               event.stopPropagation();
-              void run([item], "restore");
+              void restore([item]);
             }}
           >
             <RotateCcw aria-hidden />
@@ -282,7 +273,7 @@ export function TrashView({
           {
             label: "Restore",
             icon: RotateCcw,
-            onClick: () => void run(selectedItems, "restore"),
+            onClick: () => void restore(selectedItems),
           },
         ]}
         count={selectedItems.length}

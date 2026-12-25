@@ -22,6 +22,7 @@ import {
   toJson,
 } from "@staaash/db/client";
 import {
+  hashStorageMutationRequest,
   applyStorageMutationIntentMetadata,
   buildStorageMutationChildRequestHashPayload,
   claimStorageMutation,
@@ -63,7 +64,6 @@ import {
 } from "vite-plus/test";
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
-import { hashWorkerStorageRequest } from "../../worker/src/durable-storage-mutation.js";
 import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
 import { countRows } from "./count-rows.test-helper";
 
@@ -1068,9 +1068,7 @@ beforeEach(async () => {
   assertTestIsolation();
   await db.deleteFrom("StorageMutation").execute();
   await db.deleteFrom("User").execute();
-  for (const entry of await (
-    await import("node:fs/promises")
-  ).readdir(storageRoot())) {
+  for (const entry of await readdir(storageRoot())) {
     await rm(path.join(storageRoot(), entry), { recursive: true, force: true });
   }
 });
@@ -1858,10 +1856,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ),
     ).toBe(1);
     await expect(
-      (await import("node:fs/promises")).readFile(
-        path.join(target, "orphan.bin"),
-        "utf8",
-      ),
+      readFile(path.join(target, "orphan.bin"), "utf8"),
     ).resolves.toBe("private");
   });
 
@@ -2622,10 +2617,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       StorageMutationAmbiguityError,
     );
     await expect(
-      (await import("node:fs/promises")).readFile(
-        path.join(trashPath, "added-later.bin"),
-        "utf8",
-      ),
+      readFile(path.join(trashPath, "added-later.bin"), "utf8"),
     ).resolves.toBe("private");
   });
 
@@ -3313,9 +3305,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         .where("id", "=", prepared.mutation.steps[0]!.id)
         .executeTakeFirstOrThrow(),
     ).resolves.toEqual({ status: "pending" });
-    await expect(
-      (await import("node:fs/promises")).access(target),
-    ).resolves.toBe(undefined);
+    await expect(access(target)).resolves.toBe(undefined);
     await db
       .updateTable("StorageMutation")
       .set({ leaseExpiresAt: new Date(0) })
@@ -3641,9 +3631,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     await expect(execute(prepared.mutation)).rejects.toBeInstanceOf(
       StorageMutationAmbiguityError,
     );
-    await expect(
-      (await import("node:fs/promises")).readFile(target, "utf8"),
-    ).resolves.toBe("unrelated-private-bytes");
+    await expect(readFile(target, "utf8")).resolves.toBe(
+      "unrelated-private-bytes",
+    );
     await expect(
       db
         .selectFrom("StorageMutation")
@@ -3733,9 +3723,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       await chmod(sourcePath, 0);
       try {
         await expect(execute(prepared.mutation)).rejects.toThrow();
-        await expect(
-          (await import("node:fs/promises")).access(targetPath),
-        ).rejects.toThrow();
+        await expect(access(targetPath)).rejects.toThrow();
         await expect(
           db
             .selectFrom("StorageMutation")
@@ -3852,7 +3840,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       kind: "file_move",
       ownerUserId: user.id,
       idempotencyKey: `${parent.mutation.idempotencyKey}:0`,
-      requestHash: hashWorkerStorageRequest(
+      requestHash: hashStorageMutationRequest(
         buildStorageMutationChildRequestHashPayload({
           operation: "batch_move",
           ...childPayload,
@@ -3920,7 +3908,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       kind: "file_move",
       ownerUserId: user.id,
       idempotencyKey: `${parent.mutation.idempotencyKey}:0`,
-      requestHash: hashWorkerStorageRequest(
+      requestHash: hashStorageMutationRequest(
         buildStorageMutationChildRequestHashPayload({
           operation: "batch_move",
           item,
@@ -4006,7 +3994,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         kind: "file_move",
         ownerUserId: user.id,
         idempotencyKey: `${parent.mutation.idempotencyKey}:${ordinal}`,
-        requestHash: hashWorkerStorageRequest(
+        requestHash: hashStorageMutationRequest(
           buildStorageMutationChildRequestHashPayload({
             operation: "batch_move",
             item,
@@ -4335,7 +4323,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       kind: "folder_purge",
       ownerUserId: user.id,
       idempotencyKey: `${parent.mutation.idempotencyKey}:0`,
-      requestHash: hashWorkerStorageRequest(
+      requestHash: hashStorageMutationRequest(
         buildStorageMutationChildRequestHashPayload({
           operation: "clear_trash",
           item,

@@ -10,15 +10,10 @@ export const resolveUploadStagingRetentionHours = ({
   environmentHours?: number;
   databaseHours?: number | null;
 }) => {
-  const retentionHours = environmentHours ?? databaseHours;
-  if (retentionHours === undefined || retentionHours === null) {
-    return DEFAULT_UPLOAD_STAGING_RETENTION_HOURS;
-  }
-  if (!Number.isInteger(retentionHours)) {
+  const hours =
+    environmentHours ?? databaseHours ?? DEFAULT_UPLOAD_STAGING_RETENTION_HOURS;
+  if (!Number.isInteger(hours) || hours <= 0) {
     throw new Error("Upload staging retention must be a positive integer.");
   }
-  if (retentionHours <= 0) {
-    throw new Error("Upload staging retention must be a positive integer.");
-  }
-  return retentionHours;
+  return hours;
 };

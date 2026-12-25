@@ -1,8 +1,4 @@
-import {
-  ensureBackgroundJobScheduled,
-  findBackgroundJobById,
-  UPDATE_CHECK_JOB_KIND,
-} from "@staaash/db/jobs";
+import { findBackgroundJobById, UPDATE_CHECK_JOB_KIND } from "@staaash/db/jobs";
 import {
   readInstanceUpdateState,
   type InstanceUpdateState,
@@ -125,15 +121,6 @@ export const getUpdateState = async (): Promise<UpdateState> => {
     settings,
   });
 };
-
-export const enqueueAdminUpdateCheck = async (now = new Date()) =>
-  ensureBackgroundJobScheduled({
-    kind: UPDATE_CHECK_JOB_KIND,
-    runAt: now,
-    payloadJson: { source: "admin-manual-check" },
-    windowEnd: now,
-    now,
-  });
 
 export const getAdminUpdateCheckJob = async (jobId: string) => {
   const job = await findBackgroundJobById({ jobId });

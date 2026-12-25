@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   ArchiveX,
@@ -232,14 +225,8 @@ function getJobDisplayStatus(
   return job.status;
 }
 
-function getJobTone(status: Job["status"] | null): JobTone {
-  if (status === "failed" || status === "dead") return "failed";
-  if (status === "running") return "running";
-  if (status === "queued") return "queued";
-  if (status === "succeeded") return "succeeded";
-  if (status === "cancelled") return "cancelled";
-  return "idle";
-}
+const getJobTone = (status: Job["status"] | null): JobTone =>
+  status === "dead" ? "failed" : (status ?? "idle");
 
 const isRetrying = (job: Job | null) =>
   job?.status === "queued" && job.attemptCount > 0 && Boolean(job.lastError);
@@ -1163,8 +1150,6 @@ function JobTaskCard({
   const canRunNow =
     MANUAL_RUN_JOB_KINDS.has(kind) && displayStatus !== "running";
 
-  const refreshJobs = loadHistory;
-
   const openDetails = (next: DetailsTab) => {
     setActionError(null);
     setTab(next);
@@ -1180,7 +1165,7 @@ function JobTaskCard({
           json: { kind: kind as SupportedBackgroundJobKind },
         }),
       );
-      await refreshJobs();
+      await loadHistory();
     } catch (caught) {
       setRunError(
         caught instanceof Error ? caught.message : "The job could not start.",
@@ -1196,7 +1181,7 @@ function JobTaskCard({
       await read(
         api.api.admin.jobs[":jobId"][action].$post({ param: { jobId } }),
       );
-      await Promise.all([refreshJobs(), onRefreshProblems()]);
+      await Promise.all([loadHistory(), onRefreshProblems()]);
     } catch (caught) {
       setActionError(
         caught instanceof Error
@@ -1260,7 +1245,7 @@ function JobTaskCard({
         nowMs={nowMs}
         onJobAction={(jobId, action) => void postJobAction(jobId, action)}
         onRefreshFailed={async () => {
-          await Promise.all([onRefreshProblems(), refreshJobs()]);
+          await Promise.all([onRefreshProblems(), loadHistory()]);
         }}
         runs={runs}
         problems={problems}
@@ -1294,12 +1279,6 @@ const runningJobIds = (workers: JobWorker[]) =>
         : [],
     ),
   );
-
-/** Swaps one job kind's latest run, for rows that refreshed themselves. */
-const updateLastRun =
-  (setLastRuns: Dispatch<SetStateAction<Record<string, Job | null>>>) =>
-  (kind: string, job: Job | null) =>
-    setLastRuns((current) => ({ ...current, [kind]: job }));
 
 /** Job state from the page load, kept current by what the server pushes. */
 function useJobState(
@@ -1446,7 +1425,9 @@ export function JobOperations({
         problems={problems}
         timeZone={timeZone}
         workerRunningJobIds={workerRunningJobIds}
-        onLastRunChange={updateLastRun(setLastRuns)}
+        onLastRunChange={(kind, job) =>
+          setLastRuns((current) => ({ ...current, [kind]: job }))
+        }
         onRefreshProblems={refreshState}
       />
     </AdminPage>

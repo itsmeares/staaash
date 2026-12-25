@@ -44,8 +44,8 @@ vi.mock("@staaash/db/file-text", () => ({
 vi.mock("@staaash/db/backups", () => ({
   forgetPlannedBackup: async () => {},
 }));
-vi.mock("@/server/admin/updates", () => ({
-  enqueueAdminUpdateCheck: mocks.enqueueCheck,
+vi.mock("@/server/admin/jobs", () => ({
+  enqueueAdminJob: mocks.enqueueCheck,
 }));
 
 import { saveSystemSettings } from "@/server/admin/settings";

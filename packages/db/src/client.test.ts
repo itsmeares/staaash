@@ -82,25 +82,19 @@ describe("getDb", () => {
     expect(getUploadPostgresPool()).not.toBe(getPostgresPool());
     expect(getDb()).toBe(getDb());
     expect(getStorageDb()).not.toBe(getDb());
-
-    await getUploadPostgresPool().end();
-    await getDb().destroy();
   });
 
   it("keeps running when an idle connection dies, as on a PostgreSQL restart", async () => {
     process.env.DATABASE_URL = dummyDatabaseUrl;
     process.env.NODE_ENV = "production";
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { getDb, getPostgresPool, getUploadPostgresPool } =
-      await loadClientModule();
+    const { getPostgresPool, getUploadPostgresPool } = await loadClientModule();
     const closed = new Error(
       "terminating connection due to administrator command",
     );
     expect(() => getUploadPostgresPool().emit("error", closed)).not.toThrow();
     expect(() => getPostgresPool().emit("error", closed)).not.toThrow();
     warn.mockRestore();
-    await getUploadPostgresPool().end();
-    await getDb().destroy();
   });
 
   it("reuses the global cached instance in non-production across module reloads", async () => {
@@ -118,7 +112,5 @@ describe("getDb", () => {
     expect(secondModule.getPostgresPool()).toBe(firstPool);
     expect(secondModule.getUploadPostgresPool()).toBe(firstUploadPool);
     expect(secondModule.getStorageDb()).toBe(firstModule.getStorageDb());
-
-    await first.destroy();
   });
 });

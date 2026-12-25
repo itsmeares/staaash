@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { getDb } from "@staaash/db/client";
 import {
+  hashStorageMutationRequest,
   assertStorageKeysUnused,
   claimStorageMutation,
   completeStorageMutationParent,
@@ -9,7 +10,6 @@ import {
 
 import {
   findDurableStorageMutationReplay,
-  hashDurableStorageRequest,
   prepareDurableStorageMutationParent,
 } from "@/server/durable-storage-mutation";
 import { isLockedClosed } from "@/server/access";
@@ -30,7 +30,7 @@ type PreparedClearTrash = Awaited<
 
 // Locked's trash empties on its own, so a replay never mixes the two.
 const clearTrashRequestHash = (locked: boolean) =>
-  hashDurableStorageRequest(
+  hashStorageMutationRequest(
     locked ? { action: "clear_trash", locked } : { action: "clear_trash" },
   );
 

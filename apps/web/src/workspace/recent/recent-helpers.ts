@@ -7,9 +7,7 @@ import type {
 
 import {
   compareListItems,
-  filterWorkspaceItems,
   sortWorkspaceItems,
-  type WorkspaceItemFilterType,
   type WorkspaceSortDirection,
   toWorkspaceListFields,
   type WorkspaceListFields,
@@ -25,10 +23,7 @@ export type RecentClientItem = WorkspaceListFields & {
   snippet?: string;
 };
 
-export type RecentFilterType = WorkspaceItemFilterType;
-
 export type RecentSortKey = "name" | "path" | "size" | "at";
-export type RecentSortDirection = WorkspaceSortDirection;
 
 export function toRecentClientItem(item: RetrievalItem): RecentClientItem {
   return {
@@ -88,17 +83,10 @@ export function batchLabel(row: ActivityRow) {
   return `${verb} ${row.batchSize ?? items.length} ${row.batchNoun ?? nounFor(items)} to ${folder}`;
 }
 
-export function filterRecentItems(
-  items: RecentClientItem[],
-  filterType: RecentFilterType,
-): RecentClientItem[] {
-  return filterWorkspaceItems(items, filterType);
-}
-
 export function sortRecentItems(
   items: RecentClientItem[],
   sortKey: RecentSortKey,
-  sortDirection: RecentSortDirection,
+  sortDirection: WorkspaceSortDirection,
 ): RecentClientItem[] {
   return sortWorkspaceItems(
     items,

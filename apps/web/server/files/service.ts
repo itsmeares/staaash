@@ -1,3 +1,4 @@
+import { hashStorageMutationRequest } from "@staaash/db/storage-mutations";
 import { hasTrashAncestor, isTrashFolderRoot } from "./trash-roots";
 import { getListWindow, type ListQuery } from "@/server/list-window";
 // Storage mutations deliberately mirror phase ordering across entity kinds.
@@ -92,11 +93,10 @@ import type {
   UploadRequestItem,
 } from "@/server/uploads";
 
-import type { FilesRepository } from "./repository";
+import { filesRepository } from "./repository";
 import { assertClearTrashChildReplayIdentity } from "./clear-trash-child";
 import {
   assertStorageProtocolReady,
-  hashDurableStorageRequest,
   runDurableStorageMutation,
 } from "@/server/durable-storage-mutation";
 import type {
@@ -438,11 +438,10 @@ const uploadCreateFileId = (ownerUserId: string, idempotencyKey: string) =>
 
 /** A save of a file that moved, was renamed or went away since it was read. */
 const throwReplaceTargetGone = async (
-  repo: FilesRepository,
   actor: FilesActor,
   fileId: string | undefined,
 ): Promise<never> => {
-  const current = fileId ? await repo.findFileById(fileId) : null;
+  const current = fileId ? await filesRepository.findFileById(fileId) : null;
   if (!current || current.deletedAt) throw new FilesError("FILE_NOT_FOUND");
   // Moved into a closed Locked meanwhile: its new name and place stay hidden.
   assertFileAccess(actor, current);
@@ -763,9 +762,6 @@ const storageKeyForAbsolutePath = (absolutePath: string) => {
 // Test-only dependency-injection seam.
 // fallow-ignore-next-line unused-export
 export const createFilesService = () => {
-  const resolveRepo = async (): Promise<FilesRepository> =>
-    (await import("./repository")).filesRepository;
-
   const assertDirectMutationReplayIdentity = ({
     prior,
     kind,
@@ -795,7 +791,7 @@ export const createFilesService = () => {
     });
     if (
       prior.kind !== kind ||
-      prior.requestHash !== hashDurableStorageRequest(requestHashPayload) ||
+      prior.requestHash !== hashStorageMutationRequest(requestHashPayload) ||
       !matchingEntity ||
       !accessible
     ) {
@@ -1102,9 +1098,9 @@ export const createFilesService = () => {
     replay: { resultJson: JsonValue | null; actor: FilesActor },
     fileId: string,
   ): Promise<FileMutationResult> => {
-    const current = await (
-      await resolveRepo()
-    ).findFileById(fileId, { includeMissing: true });
+    const current = await filesRepository.findFileById(fileId, {
+      includeMissing: true,
+    });
     if (!current) return { deletedFileId: fileId };
     assertFileAccess(replay.actor, current);
     return {
@@ -1117,7 +1113,7 @@ export const createFilesService = () => {
     replay: { resultJson: JsonValue | null; actor: FilesActor },
     folderId: string,
   ): Promise<FolderMutationResult> => {
-    const folder = await (await resolveRepo()).findFolderById(folderId);
+    const folder = await filesRepository.findFolderById(folderId);
     // Deleted for good since, so there is nothing to recover.
     if (!folder) throw new FilesError("FOLDER_NOT_FOUND");
     assertFolderAccess(replay.actor, folder);
@@ -1447,12 +1443,11 @@ export const createFilesService = () => {
 
   /** Every name a new file or folder in this folder has to avoid. */
   const namesIn = async (ownerUserId: string, folderId: string) => {
-    const activeRepo = await resolveRepo();
     const [folders, files] = await Promise.all([
-      activeRepo.listChildFolders(ownerUserId, folderId, {
+      filesRepository.listChildFolders(ownerUserId, folderId, {
         includeDeleted: false,
       }),
-      activeRepo.listChildFiles(ownerUserId, folderId, {
+      filesRepository.listChildFiles(ownerUserId, folderId, {
         includeDeleted: false,
         includeMissing: true,
       }),
@@ -1576,7 +1571,7 @@ export const createFilesService = () => {
   const requireStoredContent = async (file: StoredFile) => {
     const content = await readStoredContent(file);
     if (content || file.storageStatus === "missing") return content;
-    if (!(await markContentMissing(file, await resolveRepo())))
+    if (!(await markContentMissing(file)))
       throw new StorageMutationRejectedError("STORAGE_ITEM_CHANGED");
     throw new FilesError("FILE_CONTENT_MISSING");
   };
@@ -1661,9 +1656,9 @@ export const createFilesService = () => {
       ],
       details: { entityType: "file", entityId: file.id },
     });
-    const updated = await (
-      await resolveRepo()
-    ).findFileById(file.id, { includeMissing: true });
+    const updated = await filesRepository.findFileById(file.id, {
+      includeMissing: true,
+    });
     // Another request can delete it for good right after the change.
     if (!updated) throw new FilesError("FILE_NOT_FOUND");
     return updated;
@@ -1899,16 +1894,14 @@ export const createFilesService = () => {
         bulkOperationsEnd,
       },
     });
-    const updated = await (await resolveRepo()).findFolderById(rootFolder.id);
+    const updated = await filesRepository.findFolderById(rootFolder.id);
     if (!updated) throw new FilesError("FOLDER_NOT_FOUND");
     return updated;
   };
 
   const requireFilesRoot = async (ownerUserId: string) => {
-    const activeRepo = await resolveRepo();
-
     await assertStorageProtocolReady();
-    const filesRoot = await activeRepo.findFilesRoot(ownerUserId);
+    const filesRoot = await filesRepository.findFilesRoot(ownerUserId);
     if (!filesRoot) {
       throw new StorageMutationConflictError("STORAGE_RECOVERY_REQUIRED");
     }
@@ -1922,7 +1915,7 @@ export const createFilesService = () => {
   }: FolderLookupInput) => {
     const folder = assertFolderAccess(
       { actorUserId, lockedOpen },
-      await (await resolveRepo()).findFolderById(folderId),
+      await filesRepository.findFolderById(folderId),
     );
     await assertStorageEntityReadable("folder", folder.id);
     return folder;
@@ -1936,9 +1929,7 @@ export const createFilesService = () => {
   }: FileLookupInput & { includeMissing?: boolean }) => {
     const file = assertFileAccess(
       { actorUserId, lockedOpen },
-      await (
-        await resolveRepo()
-      ).findFileById(fileId, {
+      await filesRepository.findFileById(fileId, {
         includeMissing: true,
       }),
     );
@@ -1965,10 +1956,13 @@ export const createFilesService = () => {
     folderId: string;
     includeDeleted?: boolean;
   }) => {
-    const activeRepo = await resolveRepo();
-    const folders = await activeRepo.listFolderSubtree(ownerUserId, folderId, {
-      includeDeleted,
-    });
+    const folders = await filesRepository.listFolderSubtree(
+      ownerUserId,
+      folderId,
+      {
+        includeDeleted,
+      },
+    );
     const childrenByParent = new Map<string | null, FolderSummary[]>();
     for (const folder of folders) {
       const children = childrenByParent.get(folder.parentId) ?? [];
@@ -2000,11 +1994,9 @@ export const createFilesService = () => {
     folderIds: Set<string>;
     includeDeleted?: boolean;
   }) => {
-    return (await resolveRepo()).listFilesInFolders(
-      ownerUserId,
-      [...folderIds],
-      { includeDeleted },
-    );
+    return filesRepository.listFilesInFolders(ownerUserId, [...folderIds], {
+      includeDeleted,
+    });
   };
 
   const readFolderMap = async (
@@ -2013,9 +2005,7 @@ export const createFilesService = () => {
     descendants: FolderSummary[] = [],
   ) =>
     buildFolderMap([
-      ...(await (
-        await resolveRepo()
-      ).listFolderAncestors(
+      ...(await filesRepository.listFolderAncestors(
         ownerUserId,
         folderIds.filter((id) => id !== null),
       )),
@@ -2239,9 +2229,7 @@ export const createFilesService = () => {
   /** The Files tree, or with `locked` the Locked tree; never both. */
   const buildMoveTargets = async (filesRoot: FolderSummary, locked = false) => {
     const folders = (
-      await (
-        await resolveRepo()
-      ).listFoldersByOwner(filesRoot.ownerUserId, {
+      await filesRepository.listFoldersByOwner(filesRoot.ownerUserId, {
         includeDeleted: false,
       })
     ).filter((folder) => folder.locked === locked);
@@ -2305,7 +2293,7 @@ export const createFilesService = () => {
   ) => {
     if (!parentId) return null;
     if (known) return known.get(parentId) ?? null;
-    return (await resolveRepo()).findFolderById(parentId);
+    return filesRepository.findFolderById(parentId);
   };
 
   const getRestoreLocation = async (
@@ -2321,7 +2309,7 @@ export const createFilesService = () => {
     ) {
       // Something trashed from Locked goes back to Locked, never into Files.
       const lockedRoot = item.locked
-        ? await (await resolveRepo()).findLockedRoot(item.ownerUserId)
+        ? await filesRepository.findLockedRoot(item.ownerUserId)
         : null;
       if (lockedRoot) {
         return {
@@ -2343,9 +2331,9 @@ export const createFilesService = () => {
       knownFolders ??
       new Map(
         (
-          await (
-            await resolveRepo()
-          ).listFolderAncestors(item.ownerUserId, [parent.id])
+          await filesRepository.listFolderAncestors(item.ownerUserId, [
+            parent.id,
+          ])
         ).map((folder) => [folder.id, folder]),
       );
     return {
@@ -2362,7 +2350,6 @@ export const createFilesService = () => {
     selected: Awaited<ReturnType<typeof getListWindow>> | undefined,
     locked: boolean,
   ) => {
-    const activeRepo = await resolveRepo();
     const window =
       selected ??
       (await getListWindow({
@@ -2373,11 +2360,11 @@ export const createFilesService = () => {
         locked,
       }));
     const ids = window.items.map((item) => item.id);
-    const files = await activeRepo.listFilesByIds(actorUserId, ids, {
+    const files = await filesRepository.listFilesByIds(actorUserId, ids, {
       includeDeleted: true,
       includeMissing: true,
     });
-    const folders = await activeRepo.listFolderAncestors(actorUserId, [
+    const folders = await filesRepository.listFolderAncestors(actorUserId, [
       ...ids,
       ...files.flatMap((file) => (file.folderId ? [file.folderId] : [])),
     ]);
@@ -2395,8 +2382,7 @@ export const createFilesService = () => {
     name: string;
     excludeFolderId?: string;
   }) => {
-    const activeRepo = await resolveRepo();
-    const conflict = await activeRepo.findActiveNameConflict({
+    const conflict = await filesRepository.findActiveNameConflict({
       ownerUserId,
       parentId,
       name,
@@ -2419,8 +2405,7 @@ export const createFilesService = () => {
     name: string;
     excludeFileId?: string;
   }) => {
-    const activeRepo = await resolveRepo();
-    const conflict = await activeRepo.findActiveNameConflict({
+    const conflict = await filesRepository.findActiveNameConflict({
       ownerUserId,
       parentId,
       name,
@@ -2516,17 +2501,15 @@ export const createFilesService = () => {
 
   const purgeDurableFolderTree = async ({
     folder,
-    activeRepo,
     idempotencyKey,
     parentId,
   }: {
     folder: FolderSummary;
-    activeRepo: FilesRepository;
     idempotencyKey?: string | null;
     parentId?: string | null;
   }) => {
     await assertStorageProtocolReady();
-    const currentFolder = await activeRepo.findFolderById(folder.id);
+    const currentFolder = await filesRepository.findFolderById(folder.id);
     if (!currentFolder || !currentFolder.deletedAt) {
       return { deletedFolderCount: 0, deletedFileCount: 0 };
     }
@@ -2712,7 +2695,7 @@ export const createFilesService = () => {
     if (!child) return null;
     const expectedKind =
       planned.kind === "file" ? "file_purge" : "folder_purge";
-    const requestHash = hashDurableStorageRequest(
+    const requestHash = hashStorageMutationRequest(
       buildStorageMutationChildRequestHashPayload({
         operation: "clear_trash",
         item: { id: planned.id, kind: planned.kind },
@@ -2790,7 +2773,6 @@ export const createFilesService = () => {
     }
     const counts = await purgeDurableFolderTree({
       folder: item.folder,
-      activeRepo: await resolveRepo(),
       idempotencyKey: childKey,
       parentId,
     });
@@ -2896,7 +2878,7 @@ export const createFilesService = () => {
       const folder = assertActiveFolder(
         await getOwnedFolder({ actorUserId, lockedOpen, folderId }),
       );
-      return (await resolveRepo()).updateFolder({
+      return filesRepository.updateFolder({
         id: folder.id,
         ...(color === undefined ? {} : { color }),
         ...(icon === undefined ? {} : { icon }),
@@ -2908,12 +2890,11 @@ export const createFilesService = () => {
      * through the journal the first time a PIN is set.
      */
     async ensureLockedRoot(ownerUserId: string) {
-      const activeRepo = await resolveRepo();
-      const existing = await activeRepo.findLockedRoot(ownerUserId);
+      const existing = await filesRepository.findLockedRoot(ownerUserId);
       if (existing) return existing;
       const filesRoot = await requireFilesRoot(ownerUserId);
       if (
-        await activeRepo.findActiveNameConflict({
+        await filesRepository.findActiveNameConflict({
           ownerUserId,
           parentId: filesRoot.id,
           name: LOCKED_FOLDER_NAME,
@@ -2983,7 +2964,7 @@ export const createFilesService = () => {
         ],
         folderGuards: [folderGuard(filesRoot)],
       });
-      const created = await activeRepo.findLockedRoot(ownerUserId);
+      const created = await filesRepository.findLockedRoot(ownerUserId);
       if (!created) throw new Error("Locked was created without metadata.");
       return created;
     },
@@ -3007,7 +2988,6 @@ export const createFilesService = () => {
             folderId,
           })
         : filesRoot;
-      const activeRepo = await resolveRepo();
       const window =
         selected ??
         (await getListWindow({
@@ -3020,7 +3000,7 @@ export const createFilesService = () => {
       const ids = window.items.map((item) => item.id);
       const order = new Map(ids.map((id, index) => [id, index]));
       const [childFolders, files, counts] = await Promise.all([
-        activeRepo.listChildFolders(
+        filesRepository.listChildFolders(
           currentFolder.ownerUserId,
           currentFolder.id,
           {
@@ -3028,12 +3008,19 @@ export const createFilesService = () => {
             ids,
           },
         ),
-        activeRepo.listChildFiles(currentFolder.ownerUserId, currentFolder.id, {
-          includeDeleted: false,
-          includeMissing: true,
-          ids,
-        }),
-        activeRepo.countChildren(currentFolder.ownerUserId, currentFolder.id),
+        filesRepository.listChildFiles(
+          currentFolder.ownerUserId,
+          currentFolder.id,
+          {
+            includeDeleted: false,
+            includeMissing: true,
+            ids,
+          },
+        ),
+        filesRepository.countChildren(
+          currentFolder.ownerUserId,
+          currentFolder.id,
+        ),
       ]);
       const folderPreviews = await listFolderPreviewFiles(
         childFolders.map((folder) => folder.id),
@@ -3265,7 +3252,6 @@ export const createFilesService = () => {
         parentId: parentFolder.id,
         name: normalizedName,
       });
-      const activeRepo = await resolveRepo();
       const folderMap = await readFolderMap(parentFolder.ownerUserId, [
         parentFolder.id,
       ]);
@@ -3334,7 +3320,7 @@ export const createFilesService = () => {
         ],
         folderGuards: [folderGuard(parentFolder)],
       });
-      const folder = await activeRepo.findFolderById(virtualFolder.id);
+      const folder = await filesRepository.findFolderById(virtualFolder.id);
       if (!folder) {
         throw new Error("Durable folder create committed without metadata.");
       }
@@ -3358,7 +3344,6 @@ export const createFilesService = () => {
         lockedOpen,
         folderId: parentId,
       });
-      const activeRepo = await resolveRepo();
       const namesByParentPath = new Map<string, Set<string>>();
       for (const parsed of requestedPaths) {
         for (const [index, segment] of parsed.segments.entries()) {
@@ -3375,10 +3360,10 @@ export const createFilesService = () => {
         if (loadedParents.has(parentId)) return;
         const names = [...namesByParentPath.get(parentPath)!];
         const [folders, files] = await Promise.all([
-          activeRepo.listChildFolders(targetFolder.ownerUserId, parentId, {
+          filesRepository.listChildFolders(targetFolder.ownerUserId, parentId, {
             names,
           }),
-          activeRepo.listChildFiles(targetFolder.ownerUserId, parentId, {
+          filesRepository.listChildFiles(targetFolder.ownerUserId, parentId, {
             names,
             includeMissing: true,
           }),
@@ -4417,7 +4402,7 @@ export const createFilesService = () => {
         ],
         details: { entityType: "file", entityId: original.id },
       });
-      const updated = await (await resolveRepo()).findFileById(original.id);
+      const updated = await filesRepository.findFileById(original.id);
       if (!updated) throw new Error("Keep mine lost the original file.");
       return { file: toFileSummary(updated) };
     },
@@ -4650,7 +4635,7 @@ export const createFilesService = () => {
         ],
         details: { entityType: "file", entityId: file.id },
       });
-      const updated = await (await resolveRepo()).findFileById(file.id);
+      const updated = await filesRepository.findFileById(file.id);
       if (!updated) throw new Error("Version restore lost the file.");
       const result = { file: toFileSummary(updated) };
       scheduleUploadWork([result.file]);
@@ -4714,7 +4699,6 @@ export const createFilesService = () => {
         lockedOpen,
         folderId,
       });
-      const activeRepo = await resolveRepo();
       const taken: Array<{
         name: string;
         kind: "file" | "folder";
@@ -4730,7 +4714,7 @@ export const createFilesService = () => {
           // The upload itself says what is wrong with the name.
         }
       }
-      const conflicts = await activeRepo.findActiveNameConflicts({
+      const conflicts = await filesRepository.findActiveNameConflicts({
         ownerUserId: folder.ownerUserId,
         parentId: folder.id,
         names: [...new Set(normalizedByName.values())],
@@ -5190,7 +5174,7 @@ export const createFilesService = () => {
               replayUpload(
                 prior,
                 key,
-                hashDurableStorageRequest(
+                hashStorageMutationRequest(
                   uploadRequestHash(
                     folderId,
                     normalizedNames[itemOrdinal]!,
@@ -5218,7 +5202,6 @@ export const createFilesService = () => {
         }
       }
       let targetFolder: FolderSummary;
-      let activeRepo: Awaited<ReturnType<typeof resolveRepo>>;
       let filesRoot: Awaited<ReturnType<typeof requireFilesRoot>>;
       let folderMap: Awaited<ReturnType<typeof readFolderMap>>;
       try {
@@ -5229,7 +5212,6 @@ export const createFilesService = () => {
               folderId,
             })
           : await requireFilesRoot(actorUserId);
-        activeRepo = await resolveRepo();
         filesRoot = await requireFilesRoot(targetFolder.ownerUserId);
         folderMap = await readFolderMap(targetFolder.ownerUserId, [
           targetFolder.id,
@@ -5380,7 +5362,7 @@ export const createFilesService = () => {
         );
         const createdFiles = new Map(
           (
-            await activeRepo.listFilesByIds(
+            await filesRepository.listFilesByIds(
               ownerUserId,
               group.map((entry) => entry.fileId),
             )
@@ -5445,7 +5427,7 @@ export const createFilesService = () => {
           ) {
             await flushPendingCreates();
           }
-          const activeConflict = await activeRepo.findActiveNameConflict({
+          const activeConflict = await filesRepository.findActiveNameConflict({
             ownerUserId: targetFolder.ownerUserId,
             parentId: targetFolder.id,
             name: normalizedName,
@@ -5457,7 +5439,6 @@ export const createFilesService = () => {
               activeConflict.item.id !== item.ifFileId)
           ) {
             await throwReplaceTargetGone(
-              activeRepo,
               { actorUserId, lockedOpen },
               item.ifFileId,
             );
@@ -5540,7 +5521,7 @@ export const createFilesService = () => {
                 }),
               });
               await cleanupStagedUpload(stagedFile.tmpPath);
-              const updated = await activeRepo.findFileById(existing.id);
+              const updated = await filesRepository.findFileById(existing.id);
               if (!updated) {
                 throw new Error(
                   "Durable replacement committed without metadata.",
@@ -5589,7 +5570,7 @@ export const createFilesService = () => {
           pendingCreates.push({
             ordinal: itemOrdinal,
             idempotencyKey: itemIdempotencyKey ?? null,
-            requestHash: hashDurableStorageRequest(
+            requestHash: hashStorageMutationRequest(
               uploadRequestHash(folderId, normalizedName, stagedFile, item),
             ),
             stagedFile,
@@ -5695,9 +5676,7 @@ export const createFilesService = () => {
         if (typeof committedFileId !== "string") {
           throw new Error("Completed resumable mutation lost retained result.");
         }
-        const committed = await (
-          await resolveRepo()
-        ).findFileById(committedFileId);
+        const committed = await filesRepository.findFileById(committedFileId);
         if (!committed) {
           throw new Error("Completed resumable file metadata is missing.");
         }
@@ -5729,7 +5708,6 @@ export const createFilesService = () => {
             folderId,
           })
         : await requireFilesRoot(actorUserId);
-      const activeRepo = await resolveRepo();
       const filesRoot = await requireFilesRoot(targetFolder.ownerUserId);
       const folderMap = await readFolderMap(targetFolder.ownerUserId, [
         targetFolder.id,
@@ -5745,7 +5723,7 @@ export const createFilesService = () => {
       // The plan reads the name's owner first and hands both cases to the journal.
       // fallow-ignore-next-line complexity
       const commitFile = async () => {
-        const activeConflict = await activeRepo.findActiveNameConflict({
+        const activeConflict = await filesRepository.findActiveNameConflict({
           ownerUserId: targetFolder.ownerUserId,
           parentId: targetFolder.id,
           name: normalizedName,
@@ -5820,7 +5798,7 @@ export const createFilesService = () => {
               },
               resultJson: { committedFileId: existing.id },
             });
-            const updated = await activeRepo.findFileById(existing.id);
+            const updated = await filesRepository.findFileById(existing.id);
             if (!updated) {
               throw new Error("Durable resumable replacement lost metadata.");
             }
@@ -5929,7 +5907,7 @@ export const createFilesService = () => {
           },
           resultJson: { committedFileId: fileId },
         });
-        const createdFile = await activeRepo.findFileById(fileId);
+        const createdFile = await filesRepository.findFileById(fileId);
         if (!createdFile) {
           throw new Error(
             "Durable resumable upload committed without metadata.",

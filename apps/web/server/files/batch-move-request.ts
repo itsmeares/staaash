@@ -1,13 +1,11 @@
+import { hashStorageMutationRequest } from "@staaash/db/storage-mutations";
 import { z } from "zod";
 
 import { getDb } from "@staaash/db/client";
 import { readFolderSubtreeIds } from "@staaash/db/folder-tree";
 import type { StorageMutationEntityInput } from "@staaash/db/storage-mutations";
 
-import {
-  hashDurableStorageRequest,
-  prepareDurableStorageMutationParent,
-} from "@/server/durable-storage-mutation";
+import { prepareDurableStorageMutationParent } from "@/server/durable-storage-mutation";
 import { FilesError } from "@/server/files/errors";
 import { toBatchMoveOperationResponse } from "@/server/files/move-operation";
 
@@ -148,7 +146,7 @@ export const startBatchMove = async ({
       kind: "batch_move",
       ownerUserId,
       idempotencyKey,
-      requestHash: hashDurableStorageRequest(request),
+      requestHash: hashStorageMutationRequest(request),
       intentJson: {
         version: 1,
         destinationFolderId: request.destinationFolderId,

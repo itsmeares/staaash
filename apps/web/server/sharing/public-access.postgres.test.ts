@@ -70,9 +70,6 @@ it("serves complete scoped shares and archives, and fails closed across access c
   vi.spyOn(repository, "listFoldersByOwner").mockRejectedValue(
     new Error("Unrelated folders"),
   );
-  vi.spyOn(repository, "listFilesByOwner").mockRejectedValue(
-    new Error("Unrelated files"),
-  );
   const input = { token: created.token, fileId: file.id };
   const listing = await service.resolvePublicShare({
     token: created.token,

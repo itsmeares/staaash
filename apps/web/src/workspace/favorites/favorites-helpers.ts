@@ -3,9 +3,7 @@ import type { FavoriteRetrievalItem } from "@/server/retrieval/types";
 import {
   compareListItems,
   compareWorkspaceStrings,
-  filterWorkspaceItems,
   sortWorkspaceItems,
-  type WorkspaceItemFilterType,
   type WorkspaceSortDirection,
   toWorkspaceListFields,
   type WorkspaceListFields,
@@ -16,10 +14,7 @@ export type FavoriteClientItem = WorkspaceListFields & {
   quickAccessPinnedAt: string | null;
 };
 
-export type FavoriteFilterType = WorkspaceItemFilterType;
-
 export type FavoriteSortKey = "favoritedAt" | "name" | "path" | "size";
-export type FavoriteSortDirection = WorkspaceSortDirection;
 
 export function toFavoriteClientItem(
   item: FavoriteRetrievalItem,
@@ -31,17 +26,10 @@ export function toFavoriteClientItem(
   };
 }
 
-export function filterFavoriteItems(
-  items: FavoriteClientItem[],
-  filterType: FavoriteFilterType,
-): FavoriteClientItem[] {
-  return filterWorkspaceItems(items, filterType);
-}
-
 export function sortFavoriteItems(
   items: FavoriteClientItem[],
   sortKey: FavoriteSortKey,
-  sortDirection: FavoriteSortDirection,
+  sortDirection: WorkspaceSortDirection,
 ): FavoriteClientItem[] {
   return sortWorkspaceItems(
     items,

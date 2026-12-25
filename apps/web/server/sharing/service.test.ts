@@ -415,11 +415,6 @@ const fakeFilesRepo = {
       (file) => file.ownerUserId === ownerUserId && fileIds.includes(file.id),
     );
   },
-  async listFilesByOwner() {
-    return [sharedFile, childFile].filter(
-      (file) => file.storageStatus === "available",
-    );
-  },
 } as unknown as FilesRepository;
 
 const waitForAssertion = async (assertion: () => void) => {
@@ -544,7 +539,7 @@ describe("sharing service", () => {
     ).resolves.toMatchObject({ kind: "file" });
   });
 
-  it("resolves a single-file share without reading unrelated files", async () => {
+  it("resolves a single-file share", async () => {
     const sharingRepo = createFakeSharingRepository();
     const filesRepo = { ...fakeFilesRepo };
     const service = createSharingService({
@@ -557,9 +552,6 @@ describe("sharing service", () => {
       targetType: "file",
       fileId: childFile.id,
     });
-    filesRepo.listFilesByOwner = async () => {
-      throw new Error("Public file reads must not load the owner's library");
-    };
 
     const resolved = await service.resolvePublicShare({ token: created.token });
     expect(resolved.kind).toBe("file");
@@ -655,8 +647,6 @@ describe("sharing service", () => {
     });
     const cookie = buildShareAccessCookie(
       {
-        shareId: unlocked.share.id,
-        tokenLookupKey: unlocked.share.tokenLookupKey,
         accessFingerprint: unlocked.accessFingerprint,
         token: created.token,
       },
@@ -757,8 +747,6 @@ describe("sharing service", () => {
       });
       const oldCookie = buildShareAccessCookie(
         {
-          shareId: created.share.id,
-          tokenLookupKey: created.share.tokenLookupKey,
           accessFingerprint: unlocked.accessFingerprint,
           token: created.token,
         },
@@ -799,8 +787,6 @@ describe("sharing service", () => {
       });
       const newCookie = buildShareAccessCookie(
         {
-          shareId: reissued.share.id,
-          tokenLookupKey: reissued.share.tokenLookupKey,
           accessFingerprint: newUnlock.accessFingerprint,
           token: reissued.token,
         },
@@ -1171,9 +1157,6 @@ describe("sharing service", () => {
     filesRepo.listFoldersByOwner = async () => {
       throw new Error("Unrelated folders must not be loaded");
     };
-    filesRepo.listFilesByOwner = async () => {
-      throw new Error("Unrelated files must not be loaded");
-    };
     const listing = await service.resolvePublicShare({ token: created.token });
     expect(listing).toMatchObject({
       kind: "folder",
@@ -1229,9 +1212,6 @@ describe("sharing service", () => {
     });
     filesRepo.listFoldersByOwner = async () => {
       throw new Error("Unrelated folders");
-    };
-    filesRepo.listFilesByOwner = async () => {
-      throw new Error("Unrelated files");
     };
     filesRepo.listChildFolders = async () => {
       throw new Error("Children not needed");
@@ -1380,9 +1360,6 @@ describe("sharing service", () => {
       async findFileById(fileId: string) {
         if (fileId === sharedFile.id && !targetAvailable) return null;
         return fakeFilesRepo.findFileById(fileId);
-      },
-      async listFilesByOwner() {
-        return targetAvailable ? [sharedFile, childFile] : [childFile];
       },
     } as unknown as FilesRepository;
     const service = createSharingService({
@@ -1602,7 +1579,7 @@ describe("sharing service", () => {
       repo: createFakeSharingRepository().repo,
       filesRepo: {
         ...fakeFilesRepo,
-        async listFilesByOwner() {
+        async listFilesInFolders() {
           return [smallVideoFile];
         },
       } as unknown as FilesRepository,

@@ -56,23 +56,22 @@ const safeStorageLabel = (storageKey: string, locked = false) => {
   return parts.length <= 2 ? storageKey : `${parts[0]}/…/${parts.at(-1)}`;
 };
 
+/** Adds every key to one list: a big drive has too many to spread into a call. */
 const walkCommittedStorageTree = async (
   absoluteRoot: string,
   filesRoot: string,
-): Promise<string[]> => {
+  storageKeys: string[],
+): Promise<void> => {
   try {
     const entries = await readdir(absoluteRoot, {
       withFileTypes: true,
     });
-    const storageKeys: string[] = [];
 
     for (const entry of entries) {
       const absolutePath = path.join(absoluteRoot, entry.name);
 
       if (entry.isDirectory()) {
-        storageKeys.push(
-          ...(await walkCommittedStorageTree(absolutePath, filesRoot)),
-        );
+        await walkCommittedStorageTree(absolutePath, filesRoot, storageKeys);
         continue;
       }
 
@@ -80,14 +79,8 @@ const walkCommittedStorageTree = async (
       // visible to orphan/unsafe reporting instead of disappearing.
       storageKeys.push(toStorageKey(filesRoot, absolutePath));
     }
-
-    return storageKeys;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return [];
-    }
-
-    throw error;
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 };
 
@@ -182,32 +175,22 @@ const findUntrackedStorageKeys = async ({
   knownStorageKeys: Set<string>;
   knownStoragePrefixes?: Set<string>;
 }) => {
-  const committedStorageKeys = [
-    ...(await walkCommittedStorageTree(
-      path.resolve(filesRoot, "files"),
-      filesRoot,
-    )),
-    ...(await walkCommittedStorageTree(
-      path.resolve(filesRoot, ".trash"),
-      filesRoot,
-    )),
-    ...(await walkCommittedStorageTree(
-      path.resolve(filesRoot, "derivatives"),
-      filesRoot,
-    )),
-    ...(await walkCommittedStorageTree(
-      path.resolve(filesRoot, "archives"),
-      filesRoot,
-    )),
-    ...(await walkCommittedStorageTree(
-      path.resolve(filesRoot, "versions"),
-      filesRoot,
-    )),
-    ...(await walkCommittedStorageTree(
-      path.resolve(filesRoot, "tmp"),
-      filesRoot,
-    )),
+  const areas = [
+    "files",
+    ".trash",
+    "derivatives",
+    "archives",
+    "versions",
+    "tmp",
   ];
+  const committedStorageKeys: string[] = [];
+  for (const area of areas) {
+    await walkCommittedStorageTree(
+      path.resolve(filesRoot, area),
+      filesRoot,
+      committedStorageKeys,
+    );
+  }
 
   return committedStorageKeys.filter(
     (storageKey) =>

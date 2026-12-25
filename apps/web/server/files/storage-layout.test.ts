@@ -29,52 +29,21 @@ const filesRoot: FolderSummary = {
   modifiedAt: new Date("2026-03-31T12:00:00.000Z"),
 };
 
-const photosFolder: FolderSummary = {
-  id: "photos",
-  ownerUserId: "user-1",
-  ownerStorageId: "johnsmith",
-  parentId: "root",
-  name: "Photos",
+const folderIn = (parentId: string, id: string, name: string) => ({
+  ...filesRoot,
+  id,
+  parentId,
+  name,
   isFilesRoot: false,
-  isLockedRoot: false,
-  locked: false,
-  deletedAt: null,
-  createdAt: new Date("2026-03-31T12:00:00.000Z"),
-  updatedAt: new Date("2026-03-31T12:00:00.000Z"),
-  modifiedAt: new Date("2026-03-31T12:00:00.000Z"),
-};
-
-const tripsFolder: FolderSummary = {
-  id: "trips",
-  ownerUserId: "user-1",
-  ownerStorageId: "johnsmith",
-  parentId: "photos",
-  name: "Trips",
-  isFilesRoot: false,
-  isLockedRoot: false,
-  locked: false,
-  deletedAt: null,
-  createdAt: new Date("2026-03-31T12:00:00.000Z"),
-  updatedAt: new Date("2026-03-31T12:00:00.000Z"),
-  modifiedAt: new Date("2026-03-31T12:00:00.000Z"),
-};
+});
+const photosFolder = folderIn("root", "photos", "Photos");
+const tripsFolder = folderIn("photos", "trips", "Trips");
 
 const folderMap = new Map([
   [filesRoot.id, filesRoot],
   [photosFolder.id, photosFolder],
   [tripsFolder.id, tripsFolder],
 ]);
-
-const expectFilesError = (callback: () => unknown, code: string) => {
-  try {
-    callback();
-  } catch (error) {
-    expect(error).toMatchObject({ code });
-    return;
-  }
-
-  throw new Error(`Expected FilesError ${code} to be thrown.`);
-};
 
 describe("files storage layout", () => {
   it("preserves exact valid file and folder names", () => {
@@ -83,47 +52,42 @@ describe("files storage layout", () => {
   });
 
   it("rejects invalid Windows path characters", () => {
-    expectFilesError(
-      () => normalizeFolderName("Trips:Paris"),
-      "FOLDER_NAME_INVALID_CHARACTER",
+    expect(() => normalizeFolderName("Trips:Paris")).toThrow(
+      expect.objectContaining({ code: "FOLDER_NAME_INVALID_CHARACTER" }),
     );
-    expectFilesError(
-      () => normalizeFileName("my?photo.jpg"),
-      "FILE_NAME_INVALID_CHARACTER",
+    expect(() => normalizeFileName("my?photo.jpg")).toThrow(
+      expect.objectContaining({ code: "FILE_NAME_INVALID_CHARACTER" }),
     );
   });
 
   it.each(["\u0000name", "bad\u0000name", "name\u0000"])(
     "rejects NUL in %j before a path is built",
     (name) => {
-      expectFilesError(
-        () => normalizeFileName(name),
-        "FILE_NAME_INVALID_CHARACTER",
+      expect(() => normalizeFileName(name)).toThrow(
+        expect.objectContaining({ code: "FILE_NAME_INVALID_CHARACTER" }),
       );
-      expectFilesError(
-        () => normalizeFolderName(name),
-        "FOLDER_NAME_INVALID_CHARACTER",
+      expect(() => normalizeFolderName(name)).toThrow(
+        expect.objectContaining({ code: "FOLDER_NAME_INVALID_CHARACTER" }),
       );
     },
   );
 
   it("returns required-name errors at untyped request boundaries", () => {
-    expectFilesError(
-      () => normalizeFileName(undefined as unknown as string),
-      "FILE_NAME_REQUIRED",
+    expect(() => normalizeFileName(undefined as unknown as string)).toThrow(
+      expect.objectContaining({ code: "FILE_NAME_REQUIRED" }),
     );
-    expectFilesError(
-      () => normalizeFolderName(undefined as unknown as string),
-      "FOLDER_NAME_REQUIRED",
+    expect(() => normalizeFolderName(undefined as unknown as string)).toThrow(
+      expect.objectContaining({ code: "FOLDER_NAME_REQUIRED" }),
     );
     expect(normalizeFileName("résumé-日本語.txt")).toBe("résumé-日本語.txt");
   });
 
   it("rejects reserved Windows device names and trailing dots", () => {
-    expectFilesError(() => normalizeFolderName("CON"), "FOLDER_NAME_RESERVED");
-    expectFilesError(
-      () => normalizeFileName("photo.jpg."),
-      "FILE_NAME_TRAILING_SPACE_OR_DOT",
+    expect(() => normalizeFolderName("CON")).toThrow(
+      expect.objectContaining({ code: "FOLDER_NAME_RESERVED" }),
+    );
+    expect(() => normalizeFileName("photo.jpg.")).toThrow(
+      expect.objectContaining({ code: "FILE_NAME_TRAILING_SPACE_OR_DOT" }),
     );
   });
 
@@ -133,13 +97,11 @@ describe("files storage layout", () => {
       expect(normalizeFileName("a:b.txt")).toBe("a:b.txt");
       expect(normalizeFolderName("aux")).toBe("aux");
       expect(normalizeFileName("notes.")).toBe("notes.");
-      expectFilesError(
-        () => normalizeFileName("a/b"),
-        "FILE_NAME_INVALID_CHARACTER",
+      expect(() => normalizeFileName("a/b")).toThrow(
+        expect.objectContaining({ code: "FILE_NAME_INVALID_CHARACTER" }),
       );
-      expectFilesError(
-        () => normalizeFolderName(".staaash-locked"),
-        "FOLDER_NAME_RESERVED",
+      expect(() => normalizeFolderName(".staaash-locked")).toThrow(
+        expect.objectContaining({ code: "FOLDER_NAME_RESERVED" }),
       );
     } finally {
       keepWindowsUnsafeNames(false);

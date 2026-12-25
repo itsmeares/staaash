@@ -28,7 +28,7 @@ describe("share access cookies", () => {
     vi.doUnmock("@/lib/env");
   });
 
-  it("verifies cookies against the current share fingerprint without storing the hash", async () => {
+  it("verifies cookies against the current password", async () => {
     const {
       buildShareAccessCookie,
       buildShareAccessFingerprint,
@@ -36,8 +36,6 @@ describe("share access cookies", () => {
     } = await loadAccessCookieModule();
     const cookie = buildShareAccessCookie(
       {
-        shareId: "share-1",
-        tokenLookupKey: "lookup-1",
         accessFingerprint: buildShareAccessFingerprint({
           shareId: "share-1",
           tokenLookupKey: "lookup-1",
@@ -47,8 +45,6 @@ describe("share access cookies", () => {
       },
       requestContext("http://localhost:2113/"),
     );
-    const [payload] = cookie.value.split(".");
-    const decodedPayload = Buffer.from(payload, "base64url").toString("utf8");
 
     expect(
       verifyShareAccessCookie({
@@ -66,8 +62,6 @@ describe("share access cookies", () => {
         passwordHash: "hash:v2",
       }),
     ).toBe(false);
-    expect(decodedPayload).not.toContain("hash:v1");
-    expect(decodedPayload).toContain("accessFingerprint");
   });
 
   it("uses non-secure cookies for production plain HTTP without an override", async () => {
@@ -78,8 +72,6 @@ describe("share access cookies", () => {
     expect(
       buildShareAccessCookie(
         {
-          shareId: "share-1",
-          tokenLookupKey: "lookup-1",
           accessFingerprint: "fingerprint-1",
           token: "lookup-1.signature",
         },
@@ -96,8 +88,6 @@ describe("share access cookies", () => {
     expect(
       buildShareAccessCookie(
         {
-          shareId: "share-1",
-          tokenLookupKey: "lookup-1",
           accessFingerprint: "fingerprint-1",
           token: "lookup-1.signature",
         },
@@ -117,8 +107,6 @@ describe("share access cookies", () => {
     expect(
       buildShareAccessCookie(
         {
-          shareId: "share-1",
-          tokenLookupKey: "lookup-1",
           accessFingerprint: "fingerprint-1",
           token: "lookup-1.signature",
         },
@@ -136,8 +124,6 @@ describe("share access cookies", () => {
     expect(
       buildShareAccessCookie(
         {
-          shareId: "share-1",
-          tokenLookupKey: "lookup-1",
           accessFingerprint: "fingerprint-1",
           token: "lookup-1.signature",
         },

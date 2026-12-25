@@ -1,4 +1,14 @@
-import { ALL_SUPPORTED_JOB_KINDS } from "@staaash/db/jobs";
+import {
+  ALL_SUPPORTED_JOB_KINDS,
+  FILE_VERSION_RETENTION_JOB_KIND,
+  RESTORE_RECONCILE_JOB_KIND,
+  STAGING_CLEANUP_JOB_KIND,
+  TRASH_RETENTION_JOB_KIND,
+  UPDATE_CHECK_JOB_KIND,
+  cancelBackgroundJob,
+  dismissBackgroundJob,
+  retryBackgroundJob,
+} from "@staaash/db/jobs";
 import {
   notifyStorageMutationReady,
   retryStorageMutationNow,
@@ -9,26 +19,16 @@ import { z } from "zod";
 import {
   enqueueAdminRestoreReconciliation,
   getAdminIntegritySummary,
-  toJsonAdminIntegritySummary,
 } from "@/server/admin/integrity";
 import {
-  cancelAdminJob,
-  dismissAdminJob,
-  enqueueAdminStagingCleanup,
-  enqueueAdminTrashRetention,
-  enqueueAdminFileVersionRetention,
+  enqueueAdminJob,
   getAdminJobEvents,
   getAdminProblemJobIds,
   getAdminJobRuns,
-  retryAdminJob,
 } from "@/server/admin/jobs";
 import { saveSystemSettings } from "@/server/admin/settings";
 import { startStorageReviewChoice } from "@/server/admin/storage-review";
-import {
-  enqueueAdminUpdateCheck,
-  getAdminUpdateCheckJob,
-  getUpdateState,
-} from "@/server/admin/updates";
+import { getAdminUpdateCheckJob, getUpdateState } from "@/server/admin/updates";
 import { backupSettingsSchema } from "@/server/admin/backup-settings";
 import { saveBackupSettings, setBackupDrive } from "@/server/admin/backups";
 import { requestBackupCheck, requestBackupRun } from "@staaash/db/backups";
@@ -111,6 +111,13 @@ const BackupDriveBody = z.object({
   enabled: z.boolean(),
 });
 
+/** Jobs an admin can start by hand, besides the restore check. */
+const RUNNABLE_KINDS = new Set<string>([
+  STAGING_CLEANUP_JOB_KIND,
+  TRASH_RETENTION_JOB_KIND,
+  FILE_VERSION_RETENTION_JOB_KIND,
+  UPDATE_CHECK_JOB_KIND,
+]);
 const RunJobBody = z.object({ kind: z.enum(ALL_SUPPORTED_JOB_KINDS) });
 
 const userView = <User extends { storageLimitBytes: bigint | null }>(
@@ -127,9 +134,7 @@ const admin = router().basePath("/api/admin");
 admin.use("*", requireUser, requireOwner);
 
 export const adminRoutes = admin
-  .get("/integrity", async (c) =>
-    c.json(toJsonAdminIntegritySummary(await getAdminIntegritySummary())),
-  )
+  .get("/integrity", async (c) => c.json(await getAdminIntegritySummary()))
   .post("/integrity", async (c) => {
     const result = await enqueueAdminRestoreReconciliation(
       c.var.session.user.id,
@@ -177,17 +182,12 @@ export const adminRoutes = admin
   })
   .post("/jobs/run", jsonInput(RunJobBody), async (c) => {
     const { kind } = c.req.valid("json");
-    const enqueue = {
-      "staging.cleanup": () => enqueueAdminStagingCleanup(),
-      "trash.retention": () => enqueueAdminTrashRetention(),
-      "file.version.retention": () => enqueueAdminFileVersionRetention(),
-      "update.check": () => enqueueAdminUpdateCheck(),
-      "restore.reconcile": () =>
-        enqueueAdminRestoreReconciliation(c.var.session.user.id),
-    }[kind as string];
-    if (!enqueue)
+    if (kind !== RESTORE_RECONCILE_JOB_KIND && !RUNNABLE_KINDS.has(kind))
       throw httpError(400, "INVALID_JOB_KIND", "Unhandled job kind.");
-    const result = await enqueue();
+    const result =
+      kind === RESTORE_RECONCILE_JOB_KIND
+        ? await enqueueAdminRestoreReconciliation(c.var.session.user.id)
+        : await enqueueAdminJob(kind);
     return c.json({
       message: queued(
         result.created,
@@ -198,17 +198,17 @@ export const adminRoutes = admin
     });
   })
   .post("/jobs/:jobId/cancel", async (c) => {
-    const job = await cancelAdminJob(
-      c.req.param("jobId"),
-      c.var.session.user.id,
-    ).catch(jobFailure("Failed to cancel job."));
+    const job = await cancelBackgroundJob({
+      jobId: c.req.param("jobId"),
+      actorUserId: c.var.session.user.id,
+    }).catch(jobFailure("Failed to cancel job."));
     return c.json({ message: "Job cancelled.", jobId: job.id });
   })
   .post("/jobs/:jobId/dismiss", async (c) => {
-    const job = await dismissAdminJob(
-      c.req.param("jobId"),
-      c.var.session.user.id,
-    ).catch(jobFailure("Failed to dismiss job."));
+    const job = await dismissBackgroundJob({
+      jobId: c.req.param("jobId"),
+      actorUserId: c.var.session.user.id,
+    }).catch(jobFailure("Failed to dismiss job."));
     return c.json({
       message: job.actionApplied
         ? "Job dismissed."
@@ -219,11 +219,11 @@ export const adminRoutes = admin
     });
   })
   .post("/jobs/:jobId/retry", async (c) => {
-    const job = await retryAdminJob(
-      c.req.param("jobId"),
-      c.var.session.user.id,
-      c.req.query("failedOnly") === "1",
-    ).catch(jobFailure("Failed to retry job."));
+    const job = await retryBackgroundJob({
+      jobId: c.req.param("jobId"),
+      actorUserId: c.var.session.user.id,
+      failedOnly: c.req.query("failedOnly") === "1",
+    }).catch(jobFailure("Failed to retry job."));
     return c.json({
       message: job.actionApplied
         ? "Job queued for retry."
@@ -257,7 +257,7 @@ export const adminRoutes = admin
     },
   )
   .post("/updates/check", async (c) => {
-    const result = await enqueueAdminUpdateCheck();
+    const result = await enqueueAdminJob(UPDATE_CHECK_JOB_KIND);
     return c.json({
       message: queued(
         result.created,

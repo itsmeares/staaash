@@ -42,25 +42,17 @@ export const consumeCode = async (
   kind: "device" | "web" | "invite",
 ) => {
   await getAuthSecret();
-  const codeHash = authCrypto.hashOpaqueToken(code);
   const now = new Date();
   const row = await getDb()
-    .selectFrom("DeviceAuthCode")
-    .selectAll()
-    .where("codeHash", "=", codeHash)
+    .updateTable("DeviceAuthCode")
+    .set({ usedAt: now })
+    .where("codeHash", "=", authCrypto.hashOpaqueToken(code))
+    .where("kind", "=", kind)
+    .where("usedAt", "is", null)
+    .where("expiresAt", ">", now)
+    .returningAll()
     .executeTakeFirst();
-  const claimed =
-    row?.kind === kind &&
-    (
-      await getDb()
-        .updateTable("DeviceAuthCode")
-        .set({ usedAt: now })
-        .where("id", "=", row.id)
-        .where("usedAt", "is", null)
-        .where("expiresAt", ">", now)
-        .executeTakeFirst()
-    ).numUpdatedRows === 1n;
-  if (!row || !claimed) throw new AuthError("DEVICE_CODE_INVALID");
+  if (!row) throw new AuthError("DEVICE_CODE_INVALID");
   return row;
 };
 

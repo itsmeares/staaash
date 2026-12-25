@@ -11,10 +11,7 @@ import {
   STORAGE_CHANGES_CHANNEL,
 } from "@staaash/db/storage-changes";
 
-import {
-  getAdminJobStateSnapshot,
-  toJsonAdminJobStateSnapshot,
-} from "@/server/admin/jobs";
+import { getAdminJobStateSnapshot } from "@/server/admin/jobs";
 import { getUpdateState } from "@/server/admin/updates";
 import { getRequestSession } from "@/server/auth/guards";
 
@@ -64,9 +61,7 @@ function ownerFeed(send: Send) {
     stateInFlight = true;
     stateQueued = false;
     try {
-      const state = toJsonAdminJobStateSnapshot(
-        await getAdminJobStateSnapshot(),
-      );
+      const state = await getAdminJobStateSnapshot();
       // While work is due or running, progress changes without a notify.
       const busy =
         state.summary.statusCounts.running > 0 ||

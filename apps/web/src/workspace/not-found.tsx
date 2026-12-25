@@ -1,4 +1,6 @@
-import { NotFoundActions } from "./not-found-actions";
+import { Button } from "@staaash/ui/components/button";
+
+import { AppLink } from "@/components/app-link";
 
 export function WorkspaceNotFound() {
   return (
@@ -6,7 +8,12 @@ export function WorkspaceNotFound() {
       <h1 className="m-0 font-heading text-headline font-semibold">
         This page doesn&apos;t exist
       </h1>
-      <NotFoundActions />
+      <div className="flex gap-2">
+        <Button variant="ghost" onClick={() => history.back()}>
+          Back
+        </Button>
+        <Button render={<AppLink href="/files" />}>Go to Files</Button>
+      </div>
     </div>
   );
 }

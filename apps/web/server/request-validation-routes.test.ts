@@ -98,7 +98,6 @@ vi.mock("@/server/durable-storage-mutation", async (importOriginal) => ({
     typeof import("@/server/durable-storage-mutation")
   >()),
   assertStorageProtocolReady: mocks.storageReady,
-  hashDurableStorageRequest: () => "fixture-hash",
   prepareDurableStorageMutationParent: mocks.prepareMutation,
   findDurableStorageMutationReplay: vi.fn(),
   StorageProtocolNotReadyError: class extends Error {},
@@ -147,12 +146,7 @@ vi.mock("@staaash/db/zip-archives", async (importOriginal) => ({
 }));
 vi.mock("@/server/admin/jobs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/admin/jobs")>()),
-  enqueueAdminStagingCleanup: mocks.scheduleJob,
-  enqueueAdminTrashRetention: mocks.scheduleJob,
-}));
-vi.mock("@/server/admin/updates", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/admin/updates")>()),
-  enqueueAdminUpdateCheck: mocks.scheduleJob,
+  enqueueAdminJob: mocks.scheduleJob,
 }));
 vi.mock("@/server/admin/integrity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/admin/integrity")>()),
