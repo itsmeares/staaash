@@ -29,13 +29,13 @@ const fixture = async () => {
     .values({ ownerUserId: id, name: "Documents" })
     .returningAll()
     .executeTakeFirstOrThrow();
-  const request = async () => {
+  const request = async (retentionDays = 1) => {
     const selection = await readArchiveSelection(id, [], [folder.id]);
     return findOrCreateZipArchive({
       userId: id,
       contentKey: selection.contentKey,
       idsJson: { fileIds: [], folderIds: [folder.id] },
-      expiresAt: new Date(Date.now() + 86400000),
+      retentionDays,
       sourceSizeBytes: 0n,
     });
   };
@@ -106,6 +106,17 @@ describe("archive cache with PostgreSQL", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
     await expect(request()).rejects.toThrow("is missing from storage");
+  });
+  it("reuses a finished zip for good when zips are kept forever", async () => {
+    const { request } = await fixture();
+    const first = await request(0);
+    await db
+      .updateTable("ZipArchive")
+      .set({ status: "ready" })
+      .where("id", "=", first.archive.id)
+      .execute();
+    expect((await request(0)).archive.id).toBe(first.archive.id);
+    expect((await request(1)).archive.id).not.toBe(first.archive.id);
   });
   it("zips a picked file only while its Locked side still matches", async () => {
     const { id, folder } = await fixture();

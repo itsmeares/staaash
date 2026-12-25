@@ -88,20 +88,15 @@ const reviewItem = (summary: Summary): Item[] => {
 };
 
 const jobsItem = ({ jobs: { failed, dead } }: Summary): Item[] => {
-  if (failed + dead === 0) return [];
-  // Failed jobs are retried by the worker; dead ones have given up.
-  const detail = !dead
-    ? "They try again on their own."
-    : !failed
-      ? "They won't try again on their own."
-      : `${dead} gave up and won't try again. ${failed} will try again on ${failed === 1 ? "its" : "their"} own.`;
+  const count = failed + dead;
+  if (count === 0) return [];
   return [
     {
       key: "jobs",
       icon: ListChecks,
-      tone: dead ? "error" : "warning",
-      title: `${plural(failed + dead, "job")} ${failed ? "failed" : "gave up"}`,
-      detail,
+      tone: "error",
+      title: `${plural(count, "job")} failed`,
+      detail: `${count === 1 ? "It won't try again on its" : "They won't try again on their"} own.`,
       action: linkButton("/admin/jobs", "See jobs"),
     },
   ];

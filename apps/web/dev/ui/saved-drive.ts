@@ -78,11 +78,11 @@ export async function openSavedDrive(
   const { state, kept } = restoreDrive(saved, version, seed);
   state.blobs = kept ? blobs : new Map();
   state.uploads = new Map();
-  let stored = new Set(blobs.keys());
+  let stored = new Map(blobs);
   let queue = Promise.resolve();
 
   function write() {
-    const ids = new Set(state.blobs.keys());
+    const now = new Map(state.blobs);
     const tx = db.transaction(["drive", "blobs"], "readwrite");
     // Unfinished uploads stay in memory; the browser resumes or retries them.
     tx.objectStore("drive").put(
@@ -94,11 +94,11 @@ export async function openSavedDrive(
       "current",
     );
     const blobStore = tx.objectStore("blobs");
-    for (const id of stored) if (!ids.has(id)) blobStore.delete(id);
-    for (const [id, bytes] of state.blobs)
-      if (!stored.has(id)) blobStore.put(bytes, id);
+    for (const id of stored.keys()) if (!now.has(id)) blobStore.delete(id);
+    for (const [id, bytes] of now)
+      if (stored.get(id) !== bytes) blobStore.put(bytes, id);
     return done(tx).then(() => {
-      stored = ids;
+      stored = now;
     });
   }
   /** Saves are queued so two quick changes never write out of order. */

@@ -1,13 +1,8 @@
 import { env } from "@/lib/env";
+import { getForwardedProtocol } from "@/server/cookie-security";
 
 type HeaderGetter = {
   get(name: string): string | null;
-};
-
-const getForwardedProtocol = (headers: HeaderGetter): "http" | "https" => {
-  const protocol = headers.get("x-forwarded-proto")?.trim().toLowerCase();
-
-  return protocol === "https" ? "https" : "http";
 };
 
 const getRequestHost = (headers: HeaderGetter) => {
@@ -32,7 +27,8 @@ const getRequestHost = (headers: HeaderGetter) => {
 export function getBaseUrl(headers: {
   get(name: string): string | null;
 }): string {
-  return `${getForwardedProtocol(headers)}://${getRequestHost(headers)}`;
+  const protocol = getForwardedProtocol(headers) === "https" ? "https" : "http";
+  return `${protocol}://${getRequestHost(headers)}`;
 }
 
 export function getShareBaseUrl(headers: {

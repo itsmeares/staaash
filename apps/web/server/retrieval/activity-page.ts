@@ -1,4 +1,5 @@
 import { getDb, sql } from "@staaash/db/client";
+import { httpError } from "@/server/http/core";
 import {
   buildListSource,
   recentListOrder,
@@ -134,7 +135,11 @@ export async function resolveActivitySelection(
     ORDER BY members.position`.execute(getDb());
   const found = new Set(refs.map((ref) => ref.selection_id));
   if (ids.some((id) => !found.has(id)))
-    throw new Error("Activity changed. Refresh the list and try again.");
+    throw httpError(
+      409,
+      "ACTIVITY_CHANGED",
+      "Activity changed. Refresh the list and try again.",
+    );
   const items: Awaited<ReturnType<typeof hydrateRetrievalPage>>["items"] = [];
   for (let offset = 0; offset < refs.length; offset += 1000) {
     items.push(

@@ -133,7 +133,7 @@ export function DriveFolderDialog({
           </p>
         );
       }
-      return matches.map(({ folder, path }) => (
+      return matches.map(({ folder, path }, index) => (
         <FolderTreeRow
           depth={0}
           disabled={false}
@@ -141,6 +141,7 @@ export function DriveFolderDialog({
           key={folder.id}
           label={path}
           picked={picked === folder.id}
+          tabStop={index === 0}
           onPick={() => setPicked(folder.id)}
         />
       ));
@@ -153,6 +154,7 @@ export function DriveFolderDialog({
           icon={<DriveGlyph className="w-4.5" />}
           label={<span className="font-medium">Your drive</span>}
           picked={picked === tree.root.id}
+          tabStop
           onPick={() => tree.root && setPicked(tree.root.id)}
         />
         {branch(tree.root.id, 1)}

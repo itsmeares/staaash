@@ -167,7 +167,10 @@ export const handleFileVersionRetention = async (
     }
     for (const [ownerUserId, versions] of byOwner) {
       signal.throwIfAborted();
-      const purge = buildFileVersionPurge(versions);
+      const purge = await buildFileVersionPurge(
+        storagePaths.filesRoot,
+        versions,
+      );
       await runWorkerStorageMutation({
         kind: "version_purge",
         ownerUserId,

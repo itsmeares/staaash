@@ -945,6 +945,18 @@ export const uploadLimits = (state: State) =>
   state.scenario === "demo"
     ? { file: 100 * MiB, total: 500 * MiB }
     : { file: 16 * MiB, total: 16 * MiB };
+/** Drops items for good. Like the server, versions and links go with them. */
+export function removeItems(state: State, ids: Set<string>) {
+  state.files = state.files.filter((file) => !ids.has(file.id));
+  state.folders = state.folders.filter((folder) => !ids.has(folder.id));
+  state.shares = state.shares.filter((share) => !ids.has(share.targetId));
+  for (const id of ids) {
+    for (const version of state.versions.get(id) ?? [])
+      state.blobs.delete(version.id);
+    state.blobs.delete(id);
+    state.versions.delete(id);
+  }
+}
 const usedBytes = (state: State) =>
   [...state.blobs.values()].reduce((sum, b) => sum + b.byteLength, 0) +
   [...state.uploads.values()].reduce(

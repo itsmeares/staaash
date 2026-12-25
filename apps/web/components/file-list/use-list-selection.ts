@@ -93,6 +93,8 @@ export function useListSelection({
   const idsRef = useRef(ids);
   idsRef.current = ids;
   const bandStart = useRef<{ x: number; y: number } | null>(null);
+  /** What a drag with Ctrl or Shift held adds to. */
+  const bandKept = useRef<string[]>([]);
   const didBand = useRef(false);
   const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClick = useRef(false);
@@ -189,9 +191,9 @@ export function useListSelection({
         x: event.clientX - rect.left,
         y: event.clientY - rect.top,
       };
-      if (!event.shiftKey && !event.ctrlKey && !event.metaKey) {
-        select(emptySelection);
-      }
+      const adding = event.shiftKey || event.ctrlKey || event.metaKey;
+      if (!adding) select(emptySelection);
+      bandKept.current = adding ? [...stateRef.current.selected] : [];
     },
     [select],
   );
@@ -258,7 +260,10 @@ export function useListSelection({
             hits.push(id);
           }
         });
-      select({ selected: new Set(hits), last: hits.at(-1) ?? null });
+      select({
+        selected: new Set([...bandKept.current, ...hits]),
+        last: hits.at(-1) ?? null,
+      });
     };
     const onUp = () => {
       if (!bandStart.current) return;

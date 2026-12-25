@@ -62,7 +62,7 @@ export function FolderTreeRow({
   trailing?: ReactNode;
   open?: boolean;
   picked: boolean;
-  /** The row Tab reaches while no row is picked. */
+  /** A row Tab reaches even when it is not picked. */
   tabStop?: boolean;
   disabled: boolean;
   onPick: () => void;

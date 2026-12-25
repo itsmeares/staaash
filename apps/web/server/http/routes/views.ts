@@ -81,7 +81,11 @@ import { getSearchPage } from "@/server/retrieval/search-page";
 import { getTextReadingStatus } from "@/server/file-text";
 import { getSystemSettings } from "@/server/settings";
 import { SHARE_ACCESS_COOKIE_NAME } from "@/server/sharing/access-cookie";
-import { isShareError, ShareError } from "@/server/sharing/errors";
+import {
+  isServerFault,
+  isShareError,
+  ShareError,
+} from "@/server/sharing/errors";
 import { getSharesPage } from "@/server/sharing/page";
 import { getPublicShareFilePreview } from "@/server/sharing/public-file-preview";
 import { isPublicShareFileNativeViewSafe } from "@/server/media/public-share-content-policy";
@@ -196,7 +200,7 @@ const shareCookie = (c: Context) =>
 
 /** A share page that cannot show its item says why, without the details. */
 const shareFailure = (error: unknown) => {
-  if (error instanceof StorageEntityUnavailableError) throw error;
+  if (isServerFault(error)) throw error;
   const shareError = isShareError(error)
     ? error
     : new ShareError("SHARE_INVALID");

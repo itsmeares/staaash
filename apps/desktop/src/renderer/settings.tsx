@@ -1,5 +1,11 @@
 import { Cloud, Folder, FolderOpen, Monitor, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { formatBytes } from "@/lib/format-bytes";
 import { Alert, AlertDescription } from "@staaash/ui/components/alert";
@@ -66,11 +72,14 @@ export function Connect({ state }: { state: AppState }) {
   const [address, setAddress] = useState(state.settings.serverUrl ?? "");
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const attempt = useRef(0);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    const mine = ++attempt.current;
     setWaiting(true);
     setError(null);
     const result = await desktop.connect(address);
+    if (mine !== attempt.current) return;
     setWaiting(false);
     setError(result.error);
   };
@@ -99,12 +108,12 @@ export function Connect({ state }: { state: AppState }) {
           </Alert>
         ) : null}
         <div className="flex items-center gap-3">
-          <Button disabled={waiting || !address.trim()} type="submit">
-            {waiting ? "Waiting for your browser…" : "Sign in with browser"}
+          <Button disabled={!address.trim()} type="submit">
+            {waiting ? "Open the browser again" : "Sign in with browser"}
           </Button>
           {waiting ? (
             <p className="m-0 text-meta text-muted-foreground">
-              Approve “{state.settings.deviceName}” there.
+              Approve “{state.settings.deviceName}” in your browser.
             </p>
           ) : null}
         </div>

@@ -39,6 +39,18 @@ const newRequirements = (before, after, at) => {
     .map((name) => `${at} now requires ${name}`);
 };
 
+// The same for a parameter or body that did not exist before.
+const newRequiredInputs = (before, after, at, inRequest) =>
+  Object.entries(after)
+    .filter(([key]) => !(key in before) && (inRequest || opensRequest(key)))
+    .flatMap(([key, value]) =>
+      key === "parameters"
+        ? newRequiredInputs({}, byName(value), `${at}/${key}`, true)
+        : value?.required === true
+          ? [`${at}/${key} is new and required`]
+          : [],
+    );
+
 // A client that read a field before must still always get it.
 const droppedGuarantees = (before, after, at) =>
   (Array.isArray(before.required) ? before.required : [])
@@ -58,6 +70,7 @@ const walk = (before, after, at, inRequest) => {
     ...(inRequest
       ? newRequirements(before, after, at)
       : droppedGuarantees(before, after, at)),
+    ...newRequiredInputs(before, after, at, inRequest),
     ...Object.entries(before)
       .filter(([key]) => !CHECKED_HERE.has(key))
       .flatMap(([key, value]) =>

@@ -24,7 +24,10 @@ import {
   listRecentRestoreReconciliationRuns,
   readLatestRestoreReconciliationRun,
 } from "@staaash/db/reconciliation";
-import { findOrCreateZipArchive } from "@staaash/db/zip-archives";
+import {
+  findExpiredZipArchives,
+  findOrCreateZipArchive,
+} from "@staaash/db/zip-archives";
 import { beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { handleMediaDerivativeGenerate } from "../../worker/src/handlers/media-derivative.js";
@@ -132,7 +135,7 @@ it("makes a zip, keeps its history, and deletes it when it expires", async () =>
     userId: owner.id,
     contentKey: selection.contentKey,
     idsJson: { fileIds: [], folderIds: [folder.id] },
-    expiresAt: new Date(Date.now() + DAY_MS),
+    retentionDays: 1,
     sourceSizeBytes: 26n,
   });
 
@@ -188,7 +191,7 @@ it("says why a zip failed and tries again", async () => {
     userId: owner.id,
     contentKey: selection.contentKey,
     idsJson: { fileIds: [file.id], folderIds: [] },
-    expiresAt: new Date(Date.now() + DAY_MS),
+    retentionDays: 1,
     sourceSizeBytes: 17n,
   });
   await rm(getStoragePath(file.storageKey as string));
@@ -203,6 +206,9 @@ it("says why a zip failed and tries again", async () => {
     attemptCount: 1,
     lastError: expect.stringContaining("ENOENT"),
   });
+  expect(
+    await findExpiredZipArchives(new Date(Date.now() + 2 * DAY_MS)),
+  ).toEqual([expect.objectContaining({ id: archive.id })]);
 
   await writeFile(getStoragePath(file.storageKey as string), "back again");
   await runJobs();

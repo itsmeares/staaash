@@ -44,6 +44,8 @@ import { cn } from "@staaash/ui/utils";
 import { PageHeader } from "@/components/page-header";
 import { useTime } from "@/components/time-provider";
 import { formatClock, formatNearTime } from "@/lib/time";
+import type { SupportedBackgroundJobKind } from "@staaash/db/jobs";
+import { api, read } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { subscribeLive } from "@/lib/live-events";
 
@@ -1060,21 +1062,6 @@ function JobDetailsDialog({
   );
 }
 
-/** Retry, cancel or dismiss one run; the server's message when it refuses. */
-async function sendJobAction(
-  jobId: string,
-  action: "retry" | "cancel" | "dismiss",
-) {
-  const res = await fetch(`/api/admin/jobs/${jobId}/${action}`, {
-    method: "POST",
-  });
-  if (res.ok) return null;
-  const body = (await res.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-  return body?.error ?? `Request failed (${res.status}).`;
-}
-
 function JobIcon({ kind, failed }: { kind: string; failed: boolean }) {
   const Icon = JOB_META[kind]?.icon ?? Archive;
   return (
@@ -1257,17 +1244,16 @@ function JobTaskCard({
     setRunning(true);
     setRunError(null);
     try {
-      const runRes = await fetch("/api/admin/jobs/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind }),
-      });
-      if (!runRes.ok) {
-        const body = await runRes.json().catch(() => null);
-        setRunError(body?.error ?? `Request failed (${runRes.status}).`);
-        return;
-      }
+      await read(
+        api.api.admin.jobs.run.$post({
+          json: { kind: kind as SupportedBackgroundJobKind },
+        }),
+      );
       await refreshJobs();
+    } catch (caught) {
+      setRunError(
+        caught instanceof Error ? caught.message : "The job could not start.",
+      );
     } finally {
       setRunning(false);
     }
@@ -1275,12 +1261,18 @@ function JobTaskCard({
 
   const postJobAction = async (jobId: string, action: "retry" | "cancel") => {
     setActionError(null);
-    const message = await sendJobAction(jobId, action);
-    if (message) {
-      setActionError(message);
-      return;
+    try {
+      await read(
+        api.api.admin.jobs[":jobId"][action].$post({ param: { jobId } }),
+      );
+      await Promise.all([refreshJobs(), onRefreshProblems()]);
+    } catch (caught) {
+      setActionError(
+        caught instanceof Error
+          ? caught.message
+          : "The job could not be changed.",
+      );
     }
-    await Promise.all([refreshJobs(), onRefreshProblems()]);
   };
 
   return (

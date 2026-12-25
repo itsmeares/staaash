@@ -8,6 +8,7 @@ import { confirmAction } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
 import { SettingsCard, SettingsRow } from "@/components/settings-layout";
 import { api, read } from "@/lib/api";
+import { plural } from "@/lib/plural";
 import { formatBytes } from "@/lib/format-bytes";
 import { formatDateTime } from "@/lib/time";
 import { useTime } from "@/components/time-provider";
@@ -29,9 +30,6 @@ type ChoiceId = Inspection["choices"][number]["id"];
 
 const words = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
-
-const plural = (count: number, word: string) =>
-  `${count} ${word}${count === 1 ? "" : "s"}`;
 
 const sizeOf = (place: Place) =>
   place.sizeBytes === null
@@ -254,7 +252,7 @@ const doneText = (change: Change, dateOf: (value: string) => string) => {
     ? "Staaash fixed this by itself"
     : `${fix.byName ?? "The owner"} fixed this`;
   const kept = fix.kept.length
-    ? ` ${plural(fix.kept.length, "copy")} kept in ${change.ownerName}'s drive.`
+    ? ` ${plural(fix.kept.length, "copy", "copies")} kept in ${change.ownerName}'s drive.`
     : "";
   return `${who} on ${dateOf(fix.at)}.${kept}`;
 };

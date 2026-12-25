@@ -62,7 +62,7 @@ describe("request base URLs", () => {
     ).toBe("https://drive.example.com");
   });
 
-  it("ignores forwarded hosts and malformed forwarded protocols", async () => {
+  it("ignores forwarded hosts and reads the first of several proxies", async () => {
     delete process.env.STAAASH_PUBLIC_URL;
     vi.resetModules();
     const { getBaseUrl } = await import("./request");
@@ -75,7 +75,7 @@ describe("request base URLs", () => {
           "x-forwarded-proto": "https, http",
         }),
       ),
-    ).toBe("http://drive.example.com");
+    ).toBe("https://drive.example.com");
   });
 
   it("falls back to localhost for malformed host headers", async () => {

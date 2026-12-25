@@ -247,9 +247,7 @@ it("recovers an upload that stopped while it was being saved", async () => {
     });
   await stopped("present");
   await stopped("missing", {}, path.join(storagePaths.tmpRoot, "missing"));
-  const replacement = await stopped("replacement", {
-    conflictStrategy: "replace",
-  });
+  await stopped("replacement", { conflictStrategy: "replace" });
   await stopped("live", { updatedAt: ago(30 * 1000) });
 
   const warnings = await cleanupUploadSessionLifecycle({ storagePaths });
@@ -257,12 +255,10 @@ it("recovers an upload that stopped while it was being saved", async () => {
   const present =
     "Recovered stale committing session: original staging file is present.";
   const missing = "Commit outcome ambiguous: original staging path is missing.";
-  const replaced =
-    "Commit outcome ambiguous: replacement storage state requires reconciliation.";
   expect(warnings.sort()).toEqual([
     `missing: ${missing}`,
     `present: ${present}`,
-    `replacement: ${replaced}`,
+    `replacement: ${present}`,
   ]);
   const state = async (id: string) => {
     const saved = (await row("UploadSession", id))!;
@@ -270,9 +266,8 @@ it("recovers an upload that stopped while it was being saved", async () => {
   };
   expect(await state("present")).toEqual(["receiving", 1, present]);
   expect(await state("missing")).toEqual(["committing", 1, missing]);
-  expect(await state("replacement")).toEqual(["committing", 1, replaced]);
+  expect(await state("replacement")).toEqual(["receiving", 1, present]);
   expect(await state("live")).toEqual(["committing", 0, null]);
-  expect(await isThere(replacement.tmpPath as string)).toBe(true);
 });
 
 it("keeps the temporary files an unfinished storage change names", async () => {

@@ -284,7 +284,10 @@ function ProfileEditor({
           type="file"
           onChange={(event) => {
             const file = event.target.files?.[0];
-            if (file) void readAvatar(file).then(setAvatar);
+            if (file)
+              readAvatar(file).then(setAvatar, (caught: unknown) =>
+                failed(caught, "That image could not be read."),
+              );
             event.target.value = "";
           }}
         />

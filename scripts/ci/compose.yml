@@ -19,7 +19,6 @@ services:
     user: ${STAAASH_TEST_USER}
     environment: &app-env
       NODE_ENV: production
-      HOSTNAME: 0.0.0.0
       PORT: "2113"
       DATABASE_URL: postgresql://test:test-only-password@db:5432/${STAAASH_TEST_DATABASE}
       UPLOAD_LOCATION: /data/files

@@ -19,7 +19,18 @@ it("adds up what each person stores", async () => {
   const empty = await createOwner();
   const person = await createOwner();
   const folder = await createFolder(person, person.rootId, "Photos");
-  await createStoredFile(person, folder.id, "a.txt", { sizeBytes: 12n });
+  const replaced = await createStoredFile(person, folder.id, "a.txt", {
+    sizeBytes: 12n,
+  });
+  await insert("FileVersion", {
+    fileId: replaced.id,
+    ownerUserId: person.id,
+    storageKey: `versions/${person.id}/old.txt`,
+    savedAt: new Date(),
+    mimeType: "text/plain",
+    sizeBytes: 100n,
+    contentChecksum: "a".repeat(64),
+  });
   await createStoredFile(person, person.rootId, "b.txt", {
     // More than a 32-bit number holds.
     sizeBytes: 5_000_000_000n,
@@ -36,7 +47,7 @@ it("adds up what each person stores", async () => {
   expect(rowOf(person.id)).toMatchObject({
     retainedFileCount: 2,
     retainedFolderCount: 1,
-    retainedBytes: 5_000_000_012n,
+    retainedBytes: 5_000_000_112n,
     lastContentActivityAt: expect.any(Date),
   });
   expect(summary.totalUsers).toBe(summary.rows.length);

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ItemIcon } from "@/components/file-list/file-list";
 import { api, read } from "@/lib/api";
 import { CopyBlock } from "@/components/copy-block";
+import { FoldersFailed } from "@/components/folders-failed";
 import { useRefresh } from "@/lib/use-refresh";
 import type { KeyView } from "@/server/auth/keys";
 import type { MoveTarget } from "@/server/files/types";
@@ -178,18 +179,21 @@ function FolderPick({
   onChange: (id: string) => void;
 }) {
   const [folders, setFolders] = useState<MoveTarget[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
 
   useEffect(() => {
     let cancelled = false;
+    setFailed(false);
     void read(api.api.files.folders.tree.$get()).then(
       (tree) => !cancelled && setFolders(tree.folders),
-      () => !cancelled && setFolders([]),
+      () => !cancelled && setFailed(true),
     );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   // The drive's own name comes first in every path; the key never sees it.
   const paths = useMemo(
@@ -209,6 +213,8 @@ function FolderPick({
     : paths;
 
   const body = () => {
+    if (failed)
+      return <FoldersFailed onRetry={() => setAttempt((n) => n + 1)} />;
     if (!folders) {
       return <p className="m-0 px-2 py-3 text-meta text-muted-foreground">…</p>;
     }

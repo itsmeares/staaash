@@ -301,6 +301,25 @@ describe("public derivative content responses", () => {
     expect(await response.text()).toBe("<h1>fallback</h1>");
   });
 
+  it.each([
+    ["a copy that was cleaned up", new Date(), 1],
+    ["not a cancelled one", null, 0],
+  ])("makes %s again on first view", async (_name, generatedAt, times) => {
+    mocks.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ status: "stale", generatedAt });
+    const { createInlineContentResponse } =
+      await import("./derivative-content-response");
+
+    await createInlineContentResponse({
+      request: new Request("http://localhost/content"),
+      file: makeVideoFile(),
+    });
+
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(mocks.scheduleDerivativeGenerate).toHaveBeenCalledTimes(times);
+  });
+
   it("does not queue first-view generation when that trigger is disabled", async () => {
     mocks.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
     mocks.getSystemSettings.mockResolvedValueOnce({

@@ -32,7 +32,7 @@ await test("CI detects locked runtime updates without treating tooling peer chan
     );
     await writeFile(
       path.join(root, "pnpm-lock.yaml"),
-      "packages:\n  'next@16.0.0(typescript@5.0.0)': {}\n",
+      "packages:\n  'hono@16.0.0(typescript@5.0.0)': {}\n",
     );
     git("add", "package.json", "pnpm-lock.yaml");
     commit();
@@ -56,14 +56,14 @@ await test("CI detects locked runtime updates without treating tooling peer chan
       );
     await writeFile(
       path.join(root, "pnpm-lock.yaml"),
-      "packages:\n  'next@16.0.0(typescript@6.0.0)': {}\n",
+      "packages:\n  'hono@16.0.0(typescript@6.0.0)': {}\n",
     );
     git("add", "pnpm-lock.yaml");
     commit();
     assert.equal(select().upgrade, false);
     await writeFile(
       path.join(root, "pnpm-lock.yaml"),
-      "packages:\n  'next@16.1.0(typescript@6.0.0)': {}\n",
+      "packages:\n  'hono@16.1.0(typescript@6.0.0)': {}\n",
     );
     git("add", "pnpm-lock.yaml");
     commit();

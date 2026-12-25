@@ -24,7 +24,8 @@ import {
 
 import type { DashboardContextMenuGroup } from "@/src/dashboard-context-menu";
 import { FOLDER_SWATCHES, folderColorStyle } from "@/lib/folder-color";
-import { copyText } from "@/lib/clipboard";
+import { COPY_FAILED, copyText } from "@/lib/clipboard";
+import { toast } from "@staaash/ui/components/toast";
 
 type ItemActionHandlers = {
   open?: () => void;
@@ -247,7 +248,8 @@ export function buildItemActions({
           hidden: bulk,
           icon: <ClipboardCopy className={icon} />,
           label: "Copy name",
-          onSelect: () => void copyText(name),
+          onSelect: () =>
+            void copyText(name).catch(() => toast.error(COPY_FAILED)),
         },
       ],
     },

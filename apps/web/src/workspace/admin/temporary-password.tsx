@@ -191,6 +191,7 @@ export function AdminFormDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   return (
     <Dialog
       open={open}
@@ -205,6 +206,8 @@ export function AdminFormDialog({
           className="flex min-h-0 flex-col"
           onSubmit={async (event) => {
             event.preventDefault();
+            if (busy) return;
+            setBusy(true);
             setError(null);
             try {
               await onSubmit(new FormData(event.currentTarget));
@@ -213,6 +216,8 @@ export function AdminFormDialog({
               setError(
                 caught instanceof Error ? caught.message : "Request failed.",
               );
+            } finally {
+              setBusy(false);
             }
           }}
         >
@@ -227,7 +232,9 @@ export function AdminFormDialog({
             <Button variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">{submitLabel}</Button>
+            <Button loading={busy} type="submit">
+              {submitLabel}
+            </Button>
           </DialogFooter>
         </form>
       </DialogPopup>

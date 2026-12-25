@@ -17,7 +17,7 @@ import { OCR_LANGUAGES, automaticOcrMode } from "@staaash/config/ocr";
 import type { Database, Selectable } from "@staaash/db/client";
 
 import { confirmAction } from "@/components/confirm-dialog";
-import { formatAdminDateTime } from "@/src/workspace/admin/admin-format";
+import { formatDateTime } from "@/lib/time";
 import {
   SettingsCard,
   SettingsLayout,
@@ -193,7 +193,7 @@ export function SettingsForm({
   textReading: TextReading;
   section?: string | null;
 }) {
-  const { timeZone } = useTime();
+  const { timeZone, clock } = useTime();
   const refresh = useRefresh();
   const [saved, setSaved] = useState(() => toSettingsValues(settings));
   const [draft, setDraft] = useState(saved);
@@ -636,7 +636,7 @@ export function SettingsForm({
           <SettingsRow
             hint={
               updateState.lastCheckedAt
-                ? `Checked ${formatAdminDateTime(updateState.lastCheckedAt, timeZone)}`
+                ? `Checked ${formatDateTime(updateState.lastCheckedAt, timeZone, clock)}`
                 : undefined
             }
             label={getUpdateStatusLabel(updateState)}

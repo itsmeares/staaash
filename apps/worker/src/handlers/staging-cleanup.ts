@@ -332,7 +332,7 @@ const recoverStaleCommittingSessions = async ({
     ]);
   const sessions = await client
     .selectFrom("UploadSession")
-    .select(["id", "tmpPath", "conflictStrategy"])
+    .select(["id", "tmpPath"])
     .where(inScope(scope))
     .where(stale)
     .limit(CLEANUP_BATCH_SIZE)
@@ -342,11 +342,6 @@ const recoverStaleCommittingSessions = async ({
   for (const session of sessions) {
     let message: string;
     try {
-      if (session.conflictStrategy === "replace") {
-        throw new Error(
-          "Commit outcome ambiguous: replacement storage state requires reconciliation.",
-        );
-      }
       if (!pathIsInside(tmpRoot, session.tmpPath)) {
         throw new Error("Session staging path is outside the temporary root.");
       }

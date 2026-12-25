@@ -99,7 +99,7 @@ function ReleaseNotesDialog({
   const [version, setVersion] = useState(releases[0]?.version);
   const release =
     releases.find((entry) => entry.version === version) ?? releases[0];
-  const { timeZone } = useTime();
+  const { timeZone, clock } = useTime();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -139,7 +139,7 @@ function ReleaseNotesDialog({
                 </h2>
                 {release.publishedAt ? (
                   <span className="text-meta text-muted-foreground">
-                    {formatDateTime(release.publishedAt, timeZone)}
+                    {formatDateTime(release.publishedAt, timeZone, clock)}
                   </span>
                 ) : null}
               </div>

@@ -1,3 +1,6 @@
+export const COPY_FAILED =
+  "Could not copy. Select the text and copy it yourself.";
+
 /**
  * Copies text. Plain-HTTP installs have no navigator.clipboard (it needs a
  * secure origin), so fall back to the older copy command there.

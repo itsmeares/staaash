@@ -6,6 +6,7 @@ import { z } from "zod";
 import { filesService } from "@/server/files/service";
 import { FilesError, RevisionConflictError } from "@/server/files/errors";
 import { jsonError } from "@/server/http/core";
+import { sha256Schema } from "@/server/http/schemas";
 import type { FilesActor } from "@/server/files/types";
 import { attachStorageMutationHeader } from "@/server/storage-idempotency";
 import { hasCompleteUploadChunkSet } from "@/server/uploads/chunk-protocol";
@@ -37,12 +38,7 @@ const attachResumableMutationHeader = async (
     ownerUserId,
   );
 
-const completeSchema = z.object({
-  expectedChecksum: z
-    .string()
-    .trim()
-    .regex(/^[a-f0-9]{64}$/i),
-});
+const completeSchema = z.object({ expectedChecksum: sha256Schema });
 
 const expectSchema = z.object({
   ifRevision: z.number().int().min(0).optional(),
@@ -89,7 +85,7 @@ const resolveExpectedChecksum = async (
     };
   }
 
-  const expectedChecksum = parsed.data.expectedChecksum.toLowerCase();
+  const expectedChecksum = parsed.data.expectedChecksum;
   return { expectedChecksum };
 };
 

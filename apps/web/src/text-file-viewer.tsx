@@ -24,7 +24,7 @@ import { Button } from "@staaash/ui/components/button";
 import { Tabs, TabsList, TabsTab } from "@staaash/ui/components/tabs";
 import { toast } from "@staaash/ui/components/toast";
 import { FileChangedNotice } from "@/components/file-list/file-changed-notice";
-import { copyText } from "@/lib/clipboard";
+import { COPY_FAILED, copyText } from "@/lib/clipboard";
 import { formatBytes } from "@/lib/format-bytes";
 import { useFileChanged } from "@/lib/use-file-changed";
 import type { CodeViewHandle } from "./code-view";
@@ -166,7 +166,12 @@ function CopyButton({ text }: { text: () => string }) {
       size="sm"
       variant="ghost-muted"
       onClick={async () => {
-        await copyText(text()).catch(() => undefined);
+        try {
+          await copyText(text());
+        } catch {
+          toast.error(COPY_FAILED);
+          return;
+        }
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}

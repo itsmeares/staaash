@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 
-import { byteResponse, sampleBytes } from "./media";
+import { byteResponse } from "./media";
 import { owned } from "./mutations";
 import {
   PreviewError,
@@ -66,6 +66,13 @@ export function mountVersions(app: Hono<PreviewEnv>) {
         (item) => item.id !== version.id,
       ),
     ]);
+    const current = state.blobs.get(file.id);
+    if (current && !file.contentMissing) state.blobs.set(replaced.id, current);
+    const restored = state.blobs.get(version.id);
+    // Without bytes of its own, the version is the sample the file came with.
+    if (restored) state.blobs.set(file.id, restored);
+    else state.blobs.delete(file.id);
+    state.blobs.delete(version.id);
     file.contentMissing = false;
     file.sizeBytes = version.sizeBytes;
     file.updatedAt = now;
@@ -84,6 +91,7 @@ export function mountVersions(app: Hono<PreviewEnv>) {
         (item) => item.id !== version.id,
       ),
     );
+    state.blobs.delete(version.id);
     return c.json({ deletedVersionId: version.id });
   });
   app.post("/api/files/versions/delete-all", (c) => {
@@ -92,6 +100,7 @@ export function mountVersions(app: Hono<PreviewEnv>) {
     for (const [fileId, versions] of state.versions) {
       if (fileOf(state, fileId).ownerUserId !== requireUser(state).id) continue;
       deletedCount += versions.length;
+      for (const version of versions) state.blobs.delete(version.id);
       state.versions.delete(fileId);
     }
     return c.json({ deletedCount });
@@ -99,9 +108,9 @@ export function mountVersions(app: Hono<PreviewEnv>) {
   app.get("/api/files/files/:id/versions/:versionId/download", async (c) => {
     const state = c.var.state;
     const file = owned(state, fileOf(state, c.req.param("id")));
-    versionOf(state, file.id, c.req.param("versionId"));
+    const version = versionOf(state, file.id, c.req.param("versionId"));
     return byteResponse(
-      await sampleBytes(state, c.var.assets, file.id, false),
+      state.blobs.get(version.id) ?? (await c.var.assets.bytes(file.asset)),
       file.mimeType,
       c.req.raw,
       file.name,

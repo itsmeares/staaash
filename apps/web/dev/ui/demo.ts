@@ -457,7 +457,7 @@ export const demoFiles: DemoFile[] = [
     // Stored under another name so dependency bots do not read it as a real stack.
     "homelab-stack.yml",
     "application/yaml",
-    null,
+    "text",
   ),
   file(
     "backup-log",

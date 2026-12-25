@@ -94,6 +94,19 @@ describe("file downloads", () => {
     }
   });
 
+  it("refuses the last bytes of an empty file", async () => {
+    const empty = path.join(dir, "empty.bin");
+    await writeFile(empty, "");
+    const response = await createRangeResponseFromPath(
+      new Request("http://localhost/x", { headers: { range: "bytes=-500" } }),
+      empty,
+      0,
+      "application/octet-stream",
+      "empty.bin",
+    );
+    expect(response!.status).toBe(416);
+  });
+
   it("refuses a file whose size on disk is not the recorded size", async () => {
     for (const sizeBytes of [4 * 1024 * 1024 - 1, 4 * 1024 * 1024 + 1]) {
       await expect(

@@ -152,6 +152,11 @@ export type PairResult = {
 const MAX_ROUNDS = 20;
 /** A file written this recently may still be open in the app saving it. */
 const SETTLE_MS = 2000;
+/** Still being saved. A date ahead of the clock says nothing about that. */
+const settling = (local: { mtimeMs: number }) => {
+  const age = Date.now() - local.mtimeMs;
+  return age >= 0 && age < SETTLE_MS;
+};
 
 const hashes = new Map<string, { entry: LocalEntry; checksum: string }>();
 /** Files whose group was refused as a whole; each goes alone until it lands. */
@@ -741,7 +746,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
     },
     upload: async (action, rel, full, sent) => {
       const { local } = action;
-      if (Date.now() - local.mtimeMs < SETTLE_MS) return;
+      if (settling(local)) return;
       const parentId = remoteIdAt(parentRel(rel));
       if (!parentId) return;
       const now = await statLocal(pair.localPath, rel);
@@ -794,7 +799,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
     },
     "keep-mine": async (action, rel, full, sent) => {
       const { local, remote } = action;
-      if (Date.now() - local.mtimeMs < SETTLE_MS) return;
+      if (settling(local)) return;
       const parentId = remote.parentId ?? remoteIdAt(parentRel(rel));
       if (!parentId) return;
       const copyName = baseName(

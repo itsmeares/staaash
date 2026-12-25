@@ -68,7 +68,7 @@ function dayFirst(value: DateInput, timeZone: string, withYear: boolean) {
 export function formatDateTime(
   value: DateInput,
   timeZone: string,
-  clock: string = "24h",
+  clock: string,
 ) {
   return `${formatDate(value, timeZone)}, ${formatClock(value, timeZone, clock)}`;
 }
@@ -272,20 +272,23 @@ export function groupByDate<T>(
 
 const MINUTES_UNTIL: [unit: string, size: number, below: number][] = [
   ["minute", 1, 60],
-  ["hour", 60, 24 * 60],
-  ["day", 24 * 60, 7 * 24 * 60],
+  ["hour", 60, 48 * 60],
+  ["day", 24 * 60, 4 * 7 * 24 * 60],
   ["week", 7 * 24 * 60, 9 * 7 * 24 * 60],
   ["month", 30 * 24 * 60, 365 * 24 * 60],
   ["year", 365 * 24 * 60, Infinity],
 ];
 
-/** "5 minutes", "2 weeks": how long until a share link stops working. */
+/**
+ * "5 minutes", "2 weeks": how long until a share link stops working. Rounded
+ * down, so it never promises more time than is left.
+ */
 export function formatTimeUntil(value: Date | string, now: Date): string {
   const minutes = Math.ceil(
     (new Date(value).getTime() - now.getTime()) / 60_000,
   );
   if (minutes <= 0) return "expired";
   const [unit, size] = MINUTES_UNTIL.find(([, , below]) => minutes < below)!;
-  const count = Math.ceil(minutes / size);
+  const count = Math.floor(minutes / size);
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }

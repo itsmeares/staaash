@@ -16,6 +16,9 @@ body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 1
 </style>
 <body>Connected. You can close this tab.</body>`;
 
+/** The browser never says that its page was closed, so a new try ends this. */
+let endPreviousSignIn = () => {};
+
 /**
  * Browser sign-in (RFC 8252): the app listens on a loopback port, the person
  * approves this device on the server's page, and the browser brings back a
@@ -33,6 +36,8 @@ export const signInWithBrowser = async (
     finish = resolve;
     fail = reject;
   });
+  endPreviousSignIn();
+  endPreviousSignIn = () => fail(new Error("A newer sign-in replaced this."));
   const listener = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const code = url.searchParams.get("code");

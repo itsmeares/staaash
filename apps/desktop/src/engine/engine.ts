@@ -1216,11 +1216,14 @@ export class SyncEngine {
   }
 
   private notifyIssues() {
+    const before = this.notified;
+    // Only what is wrong now, so a problem that comes back is told again.
+    this.notified = new Set();
     for (const issue of this.issues) {
       if (issue.kind === "error" || issue.kind === "link") continue;
       const key = `${issue.pairId}\0${issue.rel}\0${issue.kind}`;
-      if (this.notified.has(key)) continue;
       this.notified.add(key);
+      if (before.has(key)) continue;
       this.deps.emit({
         type: "notify",
         title:

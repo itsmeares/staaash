@@ -71,11 +71,13 @@ const recordBatchMoveAccess = async (
           userId: ownerUserId,
           folderId: item.id,
           lastInteractedAt: interactedAt,
+          lastAction: "moved",
         })
         .onConflict((conflict) =>
-          conflict
-            .columns(["userId", "folderId"])
-            .doUpdateSet({ lastInteractedAt: interactedAt }),
+          conflict.columns(["userId", "folderId"]).doUpdateSet({
+            lastInteractedAt: interactedAt,
+            lastAction: "moved",
+          }),
         )
         .execute();
       return;
@@ -93,11 +95,13 @@ const recordBatchMoveAccess = async (
         userId: ownerUserId,
         fileId: item.id,
         lastInteractedAt: interactedAt,
+        lastAction: "moved",
       })
       .onConflict((conflict) =>
-        conflict
-          .columns(["userId", "fileId"])
-          .doUpdateSet({ lastInteractedAt: interactedAt }),
+        conflict.columns(["userId", "fileId"]).doUpdateSet({
+          lastInteractedAt: interactedAt,
+          lastAction: "moved",
+        }),
       )
       .execute();
   } catch (error) {
@@ -1174,7 +1178,9 @@ const buildClearTrashFilePlan = async ({
       .where("fileId", "=", file.id)
       .where("storageKey", "is not", null)
       .execute(),
-    findFileVersions([file.id]).then(buildFileVersionPurge),
+    findFileVersions([file.id]).then((stored) =>
+      buildFileVersionPurge(storagePaths.filesRoot, stored),
+    ),
   ]);
   const derivativeChecksums = new Map(
     await Promise.all(
@@ -1513,7 +1519,9 @@ const buildClearTrashFolderPlan = async ({
   ]);
   const [derivatives, versions] = await Promise.all([
     findStoredMediaDerivatives(files.map((file) => file.id)),
-    findFileVersions(files.map((file) => file.id)).then(buildFileVersionPurge),
+    findFileVersions(files.map((file) => file.id)).then((stored) =>
+      buildFileVersionPurge(storagePaths.filesRoot, stored),
+    ),
   ]);
   const steps: StorageMutationStepInput[] =
     root.layoutVersion === "isolated"

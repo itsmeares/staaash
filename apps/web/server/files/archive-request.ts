@@ -12,8 +12,6 @@ import { findArchiveSelectionItems } from "@/server/files/repository";
 import type { FilesActor } from "@/server/files/types";
 import { getSystemSettings } from "@/server/settings";
 
-const ZIP_ARCHIVE_RETENTION_DEFAULT_DAYS = 7;
-
 /** Nothing in the zip is mid-move, so a move into Locked can't slip past. */
 const assertSelectionSettled = async (
   files: { id: string }[],
@@ -101,9 +99,6 @@ export const requestArchive = async (actor: FilesActor, ids: string[]) => {
   }
 
   const settings = await getSystemSettings();
-  const retentionDays =
-    settings.zipArchiveRetentionDays ?? ZIP_ARCHIVE_RETENTION_DEFAULT_DAYS;
-  const expiresAt = new Date(Date.now() + retentionDays * 24 * 60 * 60 * 1000);
 
   const { contentKey, filesToZip, allFolders } = await readArchiveSelection(
     actor.actorUserId,
@@ -116,7 +111,7 @@ export const requestArchive = async (actor: FilesActor, ids: string[]) => {
     userId: actor.actorUserId,
     contentKey,
     idsJson: { fileIds, folderIds, ...(locked ? { locked } : {}) },
-    expiresAt,
+    retentionDays: settings.zipArchiveRetentionDays,
     sourceSizeBytes,
   });
 

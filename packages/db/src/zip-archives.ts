@@ -27,13 +27,14 @@ export const findOrCreateZipArchive = async ({
   userId,
   contentKey,
   idsJson,
-  expiresAt,
+  retentionDays,
   sourceSizeBytes,
 }: {
   userId: string;
   contentKey: string;
   idsJson: { fileIds: string[]; folderIds: string[]; locked?: boolean };
-  expiresAt: Date;
+  /** 0 keeps finished zips forever. */
+  retentionDays: number;
   sourceSizeBytes: bigint;
 }): Promise<{ archive: ZipArchiveRecord; created: boolean }> => {
   return getDb()
@@ -52,7 +53,7 @@ export const findOrCreateZipArchive = async ({
           existing.status === ZIP_ARCHIVE_STATUS_QUEUED ||
           existing.status === ZIP_ARCHIVE_STATUS_PROCESSING ||
           (existing.status === ZIP_ARCHIVE_STATUS_READY &&
-            existing.expiresAt > new Date())
+            (retentionDays === 0 || existing.expiresAt > new Date()))
         ) {
           if (existing.status === ZIP_ARCHIVE_STATUS_QUEUED) {
             await scheduleZipArchiveGenerate({
@@ -79,7 +80,7 @@ export const findOrCreateZipArchive = async ({
           userId,
           contentKey,
           idsJson: toJson(idsJson),
-          expiresAt,
+          expiresAt: new Date(Date.now() + retentionDays * 86_400_000),
           status: ZIP_ARCHIVE_STATUS_QUEUED,
         })
         .returningAll()
@@ -130,10 +131,18 @@ export const findZipArchiveById = async (
 export const findExpiredZipArchives = async (
   now = new Date(),
 ): Promise<ZipArchiveRecord[]> => {
-  return getDb()
-    .selectFrom("ZipArchive")
-    .selectAll()
-    .where("expiresAt", "<=", now)
-    .where("storageKey", "is not", null)
-    .execute();
+  return (
+    getDb()
+      .selectFrom("ZipArchive")
+      .selectAll()
+      .where("expiresAt", "<=", now)
+      // A failed zip has no file, only its record.
+      .where((eb) =>
+        eb.or([
+          eb("storageKey", "is not", null),
+          eb("status", "=", ZIP_ARCHIVE_STATUS_FAILED),
+        ]),
+      )
+      .execute()
+  );
 };

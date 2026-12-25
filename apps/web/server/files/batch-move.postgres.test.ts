@@ -516,6 +516,13 @@ it("moves a folder that holds a lost file, and says why the file alone stays", a
       ],
     },
   });
+  expect(
+    await db
+      .selectFrom("RecentFolder")
+      .select("lastAction")
+      .where("folderId", "=", trip.id)
+      .executeTakeFirst(),
+  ).toEqual({ lastAction: "moved" });
   const keys = await db
     .selectFrom("File")
     .select(["id", "storageKey", "storageStatus"])

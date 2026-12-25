@@ -14,6 +14,7 @@ import {
   syncFile,
 } from "@staaash/db/storage-mutation-executor";
 
+import { sha256Schema } from "@/server/http/schemas";
 import { getSystemSettings } from "@/server/settings";
 import { uploadSizeLimitError } from "@/server/uploads/admission";
 import { normalizeFileName } from "@/server/files/storage-layout";
@@ -117,11 +118,7 @@ const uploadManifestSchema = z
     z.object({
       clientKey: z.string().trim().min(1),
       originalName: z.string().trim().min(1),
-      expectedChecksum: z
-        .string()
-        .trim()
-        .regex(/^[a-f0-9]{64}$/i)
-        .optional(),
+      expectedChecksum: sha256Schema.optional(),
       conflictStrategy: z
         .enum(["fail", "safeRename", "replace"])
         .default("fail"),
@@ -210,10 +207,14 @@ const writeStagedUpload = async (
     flags: "wx",
   });
   const timeoutError = new UploadError("UPLOAD_TIMEOUT_EXCEEDED");
-  const timeoutHandle = setTimeout(() => {
-    input.destroy(timeoutError);
-    output.destroy(timeoutError);
-  }, remainingBudgetMs);
+  const timeoutHandle = setTimeout(
+    () => {
+      input.destroy(timeoutError);
+      output.destroy(timeoutError);
+    },
+    // Node fires a longer timer at once.
+    Math.min(remainingBudgetMs, 2 ** 31 - 1),
+  );
 
   input.on("data", (chunk) => {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);

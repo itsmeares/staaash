@@ -13,17 +13,17 @@ export type CookieRequestContext = {
 const normalizeProtocol = (protocol: string) =>
   protocol.replace(/:$/, "").trim().toLowerCase();
 
-const getForwardedProtocol = (context?: CookieRequestContext) => {
-  const proto = context?.headers
-    ?.get("x-forwarded-proto")
-    ?.split(",")[0]
-    ?.trim();
+/** Each proxy adds its own value; the first is what the visitor used. */
+export const getForwardedProtocol = (
+  headers: CookieRequestContext["headers"],
+) => {
+  const proto = headers?.get("x-forwarded-proto")?.split(",")[0]?.trim();
 
   return proto ? normalizeProtocol(proto) : null;
 };
 
 const getRequestProtocol = (context?: CookieRequestContext) => {
-  const forwardedProtocol = getForwardedProtocol(context);
+  const forwardedProtocol = getForwardedProtocol(context?.headers);
   if (forwardedProtocol) return forwardedProtocol;
 
   const nextUrlProtocol = context?.nextUrl?.protocol;

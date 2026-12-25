@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { submitStorageMutationPost } from "@/src/storage-mutation-submit";
 import { DriveGlyph } from "@staaash/ui/drive-glyph";
 import { ItemIcon } from "@/components/file-list/file-list";
+import { FoldersFailed } from "@/components/folders-failed";
+import { api, read } from "@/lib/api";
 import { Button } from "@staaash/ui/components/button";
 import {
   Dialog,
@@ -112,25 +114,27 @@ function NewFolderRow({
 function useFolderTree(here: string | null, locked: boolean) {
   const [tree, setTree] = useState<Tree | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    void fetch(locked ? "/api/locked/tree" : "/api/files/folders/tree", {
-      headers: { Accept: "application/json" },
-    })
-      .then((response) =>
-        response.ok ? (response.json() as Promise<Tree>) : null,
-      )
-      .then((value) => {
-        if (cancelled || !value) return;
+    setFailed(false);
+    void read(
+      locked ? api.api.locked.tree.$get() : api.api.files.folders.tree.$get(),
+    ).then(
+      (value) => {
+        if (cancelled) return;
         setTree(value);
         const { byId } = buildMoveTree(value.folders);
         setExpanded(new Set(lineage(byId, here).slice(1)));
-      });
+      },
+      () => !cancelled && setFailed(true),
+    );
     return () => {
       cancelled = true;
     };
-  }, [here, locked]);
+  }, [here, locked, attempt]);
 
   const toggle = (id: string, open?: boolean) =>
     setExpanded((current) => {
@@ -159,7 +163,9 @@ function useFolderTree(here: string | null, locked: boolean) {
         },
     );
 
-  return { tree, expanded, toggle, addFolder };
+  const retry = () => setAttempt((count) => count + 1);
+
+  return { tree, failed, retry, expanded, toggle, addFolder };
 }
 
 /** The outline of every folder: one click opens and picks, a second folds. */
@@ -182,7 +188,10 @@ function MovePicker({
   const movingIds = new Set(
     items.filter((item) => item.kind === "folder").map((item) => item.id),
   );
-  const { tree, expanded, toggle, addFolder } = useFolderTree(here, locked);
+  const { tree, failed, retry, expanded, toggle, addFolder } = useFolderTree(
+    here,
+    locked,
+  );
   const [picked, setPicked] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [naming, setNaming] = useState<string | null>(null);
@@ -273,6 +282,7 @@ function MovePicker({
   };
 
   const body = () => {
+    if (failed) return <FoldersFailed onRetry={retry} />;
     if (!tree || !root) {
       return <p className="m-0 px-2 py-3 text-meta text-muted-foreground">…</p>;
     }

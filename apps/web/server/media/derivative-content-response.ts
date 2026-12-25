@@ -233,9 +233,8 @@ export const createInlineContentResponse = async ({
     }
   }
 
-  const status = derivative
-    ? derivative.status
-    : (await findDerivative(file.id))?.status;
+  const copy = derivative ?? (await findDerivative(file.id));
+  const status = copy?.status;
 
   const isActiveJob =
     status === DERIVATIVE_STATUS_QUEUED ||
@@ -244,7 +243,9 @@ export const createInlineContentResponse = async ({
   if (
     !isActiveJob &&
     status !== DERIVATIVE_STATUS_FAILED &&
-    status !== DERIVATIVE_STATUS_STALE
+    // A copy that was cleaned up or replaced may be made again. One without a
+    // date was cancelled before it was done, and stays cancelled.
+    (status !== DERIVATIVE_STATUS_STALE || copy?.generatedAt)
   ) {
     void (async () => {
       try {

@@ -424,6 +424,7 @@ export function FolderChooser({
           note={taken ? "Syncing" : undefined}
           open={isOpen}
           picked={found === folder.id}
+          tabStop={isRoot}
           trailing={
             <span className="text-meta text-muted-foreground">
               {formatBytes(folder.size)}
@@ -501,6 +502,7 @@ export function FolderChooser({
           note={tick === "off" ? "Left out" : undefined}
           open={isOpen}
           picked={false}
+          tabStop={!rel}
           onPick={fold}
           onToggle={children?.length === 0 ? undefined : fold}
         />
