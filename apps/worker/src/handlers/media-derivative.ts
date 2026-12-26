@@ -136,9 +136,9 @@ export const handleMediaDerivativeGenerate = async (
     .where("id", "=", payload.fileId)
     .executeTakeFirst();
 
-  if (!file || file.deletedAt !== null) {
-    throw new Error(`File ${payload.fileId} not found or deleted.`);
-  }
+  // Nothing to do for a file that is gone. One back from the trash gets its
+  // preview when somebody looks at it.
+  if (!file || file.deletedAt !== null) return;
 
   const isVideo = file.mimeType.startsWith("video/");
   // The storage key ends in the file's name, which is all the type rules read.

@@ -343,3 +343,29 @@ test("asks before the last copy of a big file goes", async ({ page }) => {
   await dialog.getByRole("button", { name: "Cancel" }).click();
   expect(await copiesOf(page, "Kitchen")).toHaveLength(2);
 });
+
+test("starts on every size when nothing is bigger than 1 MB", async ({
+  page,
+}) => {
+  await page.route("**/api/views/clean-up/duplicates", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      groups: { sizeBytes: number; items: unknown[] }[];
+    };
+    const small = ({ sizeBytes, items: { length } }: (typeof body.groups)[0]) =>
+      sizeBytes * (length - 1) < 1024 ** 2;
+    await route.fulfill({
+      response,
+      json: { ...body, groups: body.groups.filter(small) },
+    });
+  });
+  const size = (name: string) => page.getByRole("tab", { name, exact: true });
+  await open(page, "/clean-up?in=duplicates");
+  await expect(size("Any size")).toHaveAttribute("aria-selected", "true");
+  await expect(items(page, "Desk")).toBeVisible();
+  // The biggest files are a list of their own.
+  await page.getByRole("link", { name: "Clean up space" }).click();
+  await page.getByRole("link", { name: /Biggest files/ }).click();
+  await expect(size("1 MB and up")).toHaveAttribute("aria-selected", "true");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

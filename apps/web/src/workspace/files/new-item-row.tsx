@@ -13,6 +13,7 @@ import {
 } from "@staaash/ui/components/drawer";
 import { Input } from "@staaash/ui/components/input";
 import { appPath } from "@/lib/app-path";
+import { reachServer } from "@/lib/reach-server";
 import { NameField } from "@/components/file-list/name-field";
 
 export type NewItemKind =
@@ -68,8 +69,8 @@ const KINDS = {
 const newFileContent = async (kind: NewItemKind, name: string) => {
   const entry: { title: string; office?: string } = KINDS[kind];
   if (!entry.office) return { name, text: "" };
-  const response = await fetch(
-    appPath(`/office-templates/new.${entry.office}`),
+  const response = await reachServer(
+    fetch(appPath(`/office-templates/new.${entry.office}`)),
   );
   // A missing template comes back as the app page with a 200.
   if (!response.ok || response.headers.get("content-type")?.includes("html"))

@@ -2,7 +2,13 @@ import { useState } from "react";
 
 import { useTime } from "@/components/time-provider";
 import { formatBytes } from "@/lib/format-bytes";
-import { formatDateTime, formatShortDate, groupByDate } from "@/lib/time";
+import {
+  formatClock,
+  formatDate,
+  formatDateTime,
+  formatShortDate,
+  groupByDate,
+} from "@/lib/time";
 import { plural } from "@/lib/plural";
 import { cn } from "@staaash/ui/utils";
 
@@ -52,14 +58,16 @@ function BackupFacts({ backup, drive }: { backup: Backup; drive: string }) {
 }
 
 const TILE =
-  "relative grid min-w-14 cursor-pointer justify-items-center rounded-lg border border-border bg-background/40 px-2 py-2 leading-none outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring";
+  "relative grid min-w-14 cursor-pointer content-start justify-items-center rounded-lg border border-border bg-background/40 px-2 py-2 leading-none outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring";
 
 function DayTile({
   backup,
+  showsTime,
   isPicked,
   onPick,
 }: {
   backup: Backup;
+  showsTime: boolean;
   isPicked: boolean;
   onPick: () => void;
 }) {
@@ -86,6 +94,11 @@ function DayTile({
       <span className="mt-1 text-label text-muted-foreground">
         {year ? `${month} \u2019${year.slice(2)}` : month}
       </span>
+      {showsTime ? (
+        <span className="mt-1.5 text-label tabular-nums">
+          {formatClock(backup.finishedAt, timeZone, clock)}
+        </span>
+      ) : null}
       {backup.problems.length ? (
         <span className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-warning" />
       ) : null}
@@ -101,6 +114,10 @@ export function BackupDays({ drive }: { drive: Drive }) {
   const { now, timeZone } = useTime();
   const [picked, setPicked] = useState<string | null>(null);
   const [showsAll, setShowsAll] = useState(false);
+  const dayOf = (backup: Backup) => formatDate(backup.finishedAt, timeZone);
+  const days = drive.backups.map(dayOf);
+  const sharesDay = (backup: Backup) =>
+    days.indexOf(dayOf(backup)) !== days.lastIndexOf(dayOf(backup));
   const newest = drive.backups.slice(0, NEWEST);
   const older = drive.backups.slice(NEWEST);
   const groups = [
@@ -126,6 +143,7 @@ export function BackupDays({ drive }: { drive: Drive }) {
                   backup={each}
                   isPicked={each === backup}
                   key={each.name}
+                  showsTime={sharesDay(each)}
                   onPick={() => setPicked(each === backup ? null : each.name)}
                 />
               ))}

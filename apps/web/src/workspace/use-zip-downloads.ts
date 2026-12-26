@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "@staaash/ui/components/toast";
 
 import { randomClientId } from "@/lib/client-id";
+import { reachServer } from "@/lib/reach-server";
 import {
   pollArchiveStatus,
   type ArchiveProgress,
@@ -132,14 +133,16 @@ export function useZipDownloads() {
   const handleDownload = async (ids: string[]) => {
     const { key, signal } = add();
     try {
-      const response = await fetchWithRetry(
-        "/api/files/archives",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids }),
-        },
-        { retries: 2, backoffMs: 500, signal },
+      const response = await reachServer(
+        fetchWithRetry(
+          "/api/files/archives",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids }),
+          },
+          { retries: 2, backoffMs: 500, signal },
+        ),
       );
       if (!response.ok) {
         return fail(

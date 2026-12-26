@@ -836,7 +836,15 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
         return true;
       }
       if (now.type === "file" && !sameStat(now, action.local)) return;
-      await ctx.trash(full);
+      try {
+        await ctx.trash(full);
+      } catch (error) {
+        // A disk without a trash, or a file in use: the others still sync.
+        ctx.log(`moving ${rel} to the trash`, error);
+        const reason = "Couldn't move it to the trash.";
+        issue(rel, "error", reason);
+        return { state: "failed", reason };
+      }
       store.deleteBaseTree(pair.id, rel);
       return true;
     },

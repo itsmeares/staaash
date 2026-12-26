@@ -56,10 +56,44 @@ test("a finished backup shows up on a new drive", async ({ page }) => {
   });
   const today = days.getByRole("button");
   await expect(today).toHaveCount(1, { timeout: 20_000 });
+  await expect(today).not.toContainText(":");
   await today.click();
   await expect(days.getByText(/^To get a file back/)).toContainText(
     "on garage",
   );
+});
+
+test("two backups on one day show their times", async ({ page }) => {
+  await page.route("**/api/views/admin/backups", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      drives: {
+        name: string;
+        backups: { name: string; finishedAt: string }[];
+      }[];
+    };
+    const { backups } = body.drives.find(({ name }) => name === "blue-drive")!;
+    const day = backups[1]!.finishedAt.slice(0, 11);
+    backups.unshift({
+      ...backups[1]!,
+      name: "again",
+      finishedAt: `${day}12:40:00.000Z`,
+    });
+    backups[1]!.finishedAt = `${day}11:05:00.000Z`;
+    backups.splice(2, 1);
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/admin/backups");
+  const days = page
+    .locator("section", {
+      has: page.getByRole("heading", {
+        name: "Days you can go back to",
+      }),
+    })
+    .getByRole("button");
+  await expect(days.nth(0)).toContainText(/\d:40/);
+  await expect(days.nth(1)).toContainText(/\d:05/);
+  await expect(days.nth(2)).not.toContainText(":");
 });
 
 test("the page says so when the newest backup has files with a problem", async ({
