@@ -303,11 +303,17 @@ describe("read3mf", () => {
   });
 
   it("refuses an archive that claims more than it can unpack", () => {
-    const bytes = pack({
-      "3D/3dmodel.model": model(
-        `<resources><object id="1">${mesh}</object></resources><build><item objectid="1"/></build>`,
-      ),
-    });
+    // Stored, because fflate refuses a compressed entry that claims this much.
+    const bytes = zipSync(
+      {
+        "3D/3dmodel.model": strToU8(
+          model(
+            `<resources><object id="1">${mesh}</object></resources><build><item objectid="1"/></build>`,
+          ),
+        ),
+      },
+      { level: 0 },
+    );
     // The central directory's uncompressed size, which the uploader controls.
     const view = new DataView(bytes.buffer);
     const entry = bytes.findIndex(
@@ -330,28 +336,24 @@ describe("read3mf", () => {
     expect(read3mfPicture(bytes)).toEqual({ bytes: png, type: "image/png" });
     expect(read3mfPicture(pack({ "3D/3dmodel.model": model("") }))).toBeNull();
 
-    // A stored entry is copied by its stored size (offset 20), so a huge
-    // one counts even while its claimed unpacked size stays small.
-    const stored = zipSync(
-      { "_rels/.rels": strToU8(rels), "Metadata/plate_1.png": png },
-      { level: 0 },
-    );
-    const storedView = new DataView(stored.buffer);
-    for (let i = 0; i + 4 <= stored.length; i++) {
-      if (storedView.getUint32(i, true) === 0x02014b50) {
-        storedView.setUint32(i + 20, 0x7fffffff, true);
+    // Sizes the file claims for itself: a picture that says it unpacks past
+    // the limit (offset 24) is skipped, and one stored past the end of the
+    // file (offset 20) makes the file invalid.
+    const claiming = (offset: number) => {
+      const stored = zipSync(
+        { "_rels/.rels": strToU8(rels), "Metadata/plate_1.png": png },
+        { level: 0 },
+      );
+      const view = new DataView(stored.buffer);
+      for (let i = 0; i + 4 <= stored.length; i++) {
+        if (view.getUint32(i, true) === 0x02014b50) {
+          view.setUint32(i + offset, 0x7fffffff, true);
+        }
       }
-    }
-    expect(read3mfPicture(stored)).toBeNull();
-
-    // A size the file claims past the limit is never unpacked.
-    const view = new DataView(bytes.buffer);
-    for (let i = 0; i + 4 <= bytes.length; i++) {
-      if (view.getUint32(i, true) === 0x02014b50) {
-        view.setUint32(i + 24, 0x7fffffff, true);
-      }
-    }
-    expect(read3mfPicture(bytes)).toBeNull();
+      return stored;
+    };
+    expect(read3mfPicture(claiming(24))).toBeNull();
+    expect(() => read3mfPicture(claiming(20))).toThrow("invalid zip data");
   });
 });
 
