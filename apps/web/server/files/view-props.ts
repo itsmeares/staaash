@@ -39,11 +39,10 @@ export async function loadFilesViewProps({
           .selectFrom("FavoriteFolder")
           .select("folderId")
           .where("userId", "=", actorUserId)
-          .where(
-            "folderId",
-            "in",
-            listing.childFolders.map((folder) => folder.id),
-          )
+          .where("folderId", "in", [
+            listing.currentFolder.id,
+            ...listing.childFolders.map((folder) => folder.id),
+          ])
           .execute(),
       ]),
       getFolderSizeBytes(listing.currentFolder.id),

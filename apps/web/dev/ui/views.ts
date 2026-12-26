@@ -266,7 +266,9 @@ export function filesView(
     },
     showFolderPreviews: user.prefs.showFolderPreviews,
     favoriteFileIds: files.filter((f) => f.favorite).map((f) => f.id),
-    favoriteFolderIds: folders.filter((f) => f.favorite).map((f) => f.id),
+    favoriteFolderIds: [folder, ...folders]
+      .filter((f) => f.favorite)
+      .map((f) => f.id),
     folderSizeBytes: sizeOf(state, folder.id),
   } satisfies InferResponseType<typeof api.api.views.files.$get, 200>;
 }

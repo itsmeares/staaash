@@ -1709,36 +1709,61 @@ export function FilesView({
       false,
     );
 
+  // Top folders keep no menu of their own: one click must not share a whole drive.
+  const openFolderActions = () => {
+    const { id, name, isFilesRoot, isLockedRoot } = listing.currentFolder;
+    if (isFilesRoot || isLockedRoot || selectedIds.size > 0) return [];
+    const isFavorite = initialFavoriteFolders.includes(id);
+    return buildItemActions({
+      name,
+      kind: "folder",
+      share: locked
+        ? undefined
+        : {
+            manage: shareLookup.currentFolderShares.length > 0,
+            run: () => handleShare("folder", id),
+          },
+      favorite: locked
+        ? undefined
+        : {
+            isFavorite,
+            run: () => void toggleFavorite(id, "folder", isFavorite),
+          },
+      download: () => handleDownload([id]),
+      details: () => details.setOpen(true),
+    });
+  };
+
   const backgroundMenuGroups = [
     {
       actions: [
         {
-          icon: <FolderPlus size={13} />,
+          icon: <FolderPlus className="size-4" />,
           label: "New folder",
           onSelect: () => setNewItem("folder"),
         },
         {
-          icon: <FileText size={13} />,
+          icon: <FileText className="size-4" />,
           label: "New text file",
           onSelect: () => setNewItem("text"),
         },
         {
-          icon: <FileText size={13} />,
+          icon: <FileText className="size-4" />,
           label: "New Markdown file",
           onSelect: () => setNewItem("markdown"),
         },
         {
-          icon: <Upload size={13} />,
+          icon: <Upload className="size-4" />,
           label: "Upload files",
           onSelect: () => fileInputRef.current?.click(),
         },
         {
-          icon: <FolderPlus size={13} />,
+          icon: <FolderPlus className="size-4" />,
           label: "Upload folder",
           onSelect: () => folderInputRef.current?.click(),
         },
         {
-          icon: <RefreshCw size={13} />,
+          icon: <RefreshCw className="size-4" />,
           label: "Refresh",
           onSelect: () => startTransition(() => void refresh()),
         },
@@ -1762,7 +1787,7 @@ export function FilesView({
       actions: [
         {
           hidden: selectedIds.size === 0,
-          icon: <Download size={13} />,
+          icon: <Download className="size-4" />,
           label: `Download ${selectedIds.size} item${selectedIds.size !== 1 ? "s" : ""} as zip`,
           onSelect: () => handleDownload(getSelectedItemIds()),
         },
@@ -1789,12 +1814,15 @@ export function FilesView({
         },
       ],
     },
+    ...openFolderActions(),
   ];
   const cutIds = new Set(copyMode ? [] : cutItems.map((item) => item.id));
   const sharesOf = (kind: "folder" | "file", id: string) =>
-    (kind === "folder"
-      ? shareLookup.sharesByFolderId[id]
-      : shareLookup.sharesByFileId[id]) ?? [];
+    (id === listing.currentFolder.id
+      ? shareLookup.currentFolderShares
+      : kind === "folder"
+        ? shareLookup.sharesByFolderId[id]
+        : shareLookup.sharesByFileId[id]) ?? [];
   const isShared = (shares: ShareLinkSummary[]) =>
     shares.some((share) => share.status === "active");
   const mutationLabel = (data: FolderSummary | FileSummary) =>

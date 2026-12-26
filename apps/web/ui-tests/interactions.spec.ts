@@ -1124,3 +1124,46 @@ test("says in plain words that the server can't be reached", async ({
   await status.getByRole("button", { name: "Try again" }).click();
   await expect(status).toBeHidden();
 });
+
+test("right-clicking free space acts on the open folder", async ({ page }) => {
+  const menu = page.getByRole("menu");
+  const item = (name: string) =>
+    menu.getByRole("menuitem", { name, exact: true });
+  const openMenu = async () => {
+    await expect(page.getByRole("button", { name: "Details" })).toBeVisible();
+    const space = page.locator("[data-workspace-content]");
+    const box = (await space.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, 1300, { button: "right" });
+    await expect(item("Refresh")).toBeVisible();
+  };
+
+  // Tall enough to leave free space under every row.
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await page.goto("/files");
+  await openMenu();
+  await expect(item("Share")).toBeHidden();
+  await expect(item("Download as zip")).toBeHidden();
+
+  await page.goto("/files/f/owner-empty");
+  await openMenu();
+  const zip = page.waitForRequest("**/api/files/archives");
+  await item("Download as zip").click();
+  expect((await zip).postDataJSON()).toEqual({ ids: ["owner-empty"] });
+  await openMenu();
+  await item("Add to favorites").click();
+  await openMenu();
+  await expect(item("Remove from favorites")).toBeVisible();
+  await item("Share").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Empty folder");
+  await dialog.getByRole("button", { name: /^View See/ }).click();
+  await expect
+    .poll(async () => {
+      const response = await page.request.get("/api/views/files/owner-empty");
+      return (await response.json()).shareLookup.currentFolderShares.length;
+    })
+    .toBe(1);
+  await page.reload();
+  await openMenu();
+  await expect(item("Manage links")).toBeVisible();
+});

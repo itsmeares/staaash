@@ -22,6 +22,8 @@ import {
   rows,
   sql,
 } from "./plain-sql.test-helper";
+import { filesService } from "./files/service";
+import { loadFilesViewProps } from "./files/view-props";
 import { retrievalService } from "./retrieval/service";
 import { sharingService } from "./sharing/service";
 
@@ -100,6 +102,28 @@ it("adds, pins, unpins and removes favorites", async () => {
       isFavorite: true,
     }),
   ).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
+});
+
+it("shows the open folder and the folders in it as favorites", async () => {
+  const trip = await createFolder(owner, owner.rootId, "Trip");
+  const inside = await createFolder(owner, trip.id, "Photos");
+  await createFolder(owner, trip.id, "Plain");
+  for (const { id } of [trip, inside])
+    await retrievalService.setFolderFavorite({
+      ...owner.actor,
+      folderId: id,
+      isFavorite: true,
+    });
+  const props = await loadFilesViewProps({
+    ...owner.actor,
+    listing: await filesService.getFilesListing({
+      ...owner.actor,
+      folderId: trip.id,
+    }),
+    baseUrl: "http://localhost",
+    showFolderPreviews: false,
+  });
+  expect(props.favoriteFolderIds.sort()).toEqual([trip.id, inside.id].sort());
 });
 
 it("changes only the account fields it was given", async () => {
