@@ -6,6 +6,7 @@ import { buildItemActions } from "@/components/file-list/item-actions";
 import { toast, toastManager } from "@staaash/ui/components/toast";
 import { startValidatedDownload } from "@/lib/transfers/download";
 import { plural } from "@/lib/plural";
+import { reachServer } from "@/lib/reach-server";
 
 import { submitMove } from "./files/files-move";
 import { reportMoved, showMoveFailure } from "./files/move-notifications";
@@ -156,16 +157,15 @@ export function useWorkspaceItemActions() {
     change: { isFavorite: boolean } | { quickAccessPinned: boolean },
   ) => {
     try {
-      const response = await fetch(
-        `/api/files/${kindPath(item)}/${item.id}/favorite`,
-        {
+      const response = await reachServer(
+        fetch(`/api/files/${kindPath(item)}/${item.id}/favorite`, {
           method: "POST",
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
           },
           body: JSON.stringify(change),
-        },
+        }),
       );
       if (!response.ok) {
         const data = (await response.json().catch(() => ({}))) as {

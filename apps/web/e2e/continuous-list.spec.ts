@@ -255,7 +255,7 @@ test("failed bulk link loading shows an error while the list is collapsed", asyn
   await expect(
     page
       .locator('[data-slot="toast-title"]')
-      .filter({ hasText: /Failed to fetch|could not load|Load failed/ }),
+      .filter({ hasText: /Couldn't reach the server|could not load/ }),
   ).toBeVisible();
 });
 

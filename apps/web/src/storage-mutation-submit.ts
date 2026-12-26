@@ -1,5 +1,6 @@
 import { randomClientId } from "@/lib/client-id";
 import { plural } from "@/lib/plural";
+import { reachServer } from "@/lib/reach-server";
 
 const storageMutationKeys = new Map<
   string,
@@ -40,16 +41,18 @@ export const submitStorageMutationPost = async ({
     key: randomClientId(),
   };
   storageMutationKeys.set(logicalAction, request);
-  const response = await fetch(action, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "Idempotency-Key": request.key,
-      ...headers,
-    },
-    body: JSON.stringify(json ?? {}),
-  });
+  const response = await reachServer(
+    fetch(action, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Idempotency-Key": request.key,
+        ...headers,
+      },
+      body: JSON.stringify(json ?? {}),
+    }),
+  );
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as {
       error?: string;

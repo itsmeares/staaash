@@ -1,4 +1,5 @@
 import { appPath } from "@/lib/app-path";
+import { reachServer } from "@/lib/reach-server";
 
 import { readResponseError } from "./request-queue";
 
@@ -7,13 +8,15 @@ export async function startValidatedDownload(
   fallbackMessage = "Download failed",
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(url, {
-    headers: {
-      Accept: "application/octet-stream, application/json",
-      Range: "bytes=0-0",
-    },
-    signal,
-  });
+  const res = await reachServer(
+    fetch(url, {
+      headers: {
+        Accept: "application/octet-stream, application/json",
+        Range: "bytes=0-0",
+      },
+      signal,
+    }),
+  );
 
   if (!res.ok) {
     throw new Error(

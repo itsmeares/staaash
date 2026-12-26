@@ -395,6 +395,38 @@ it("leaves a synced file alone once its path is skipped", async () => {
   );
 });
 
+it("names a file the trash would not take, and syncs the others", async () => {
+  const r = await rig(["a.txt", "b.txt"]);
+  await syncPair(r.ctx);
+  r.tree.removeSubtree("remote-a.txt");
+  await writeOld(path.join(r.directory, "c.txt"), "new");
+
+  const { issues } = await syncPair(r.ctx);
+  expect(issues).toEqual([
+    expect.objectContaining({
+      rel: "a.txt",
+      kind: "error",
+      message: expect.stringContaining("to the trash"),
+    }),
+  ]);
+  expect(await readFile(path.join(r.directory, "a.txt"), "utf8")).toBe("a.txt");
+  expect(sentNames(r)).toContain("c.txt");
+
+  // Gone by hand, or there is a trash now.
+  const trashed: string[] = [];
+  const ctx = {
+    ...r.ctx,
+    trash: async (file: string) => {
+      trashed.push(file);
+      await rm(file);
+    },
+  };
+  expect((await syncPair(ctx)).issues).toEqual([]);
+  await syncPair(ctx);
+  expect(trashed).toEqual([path.join(r.directory, "a.txt")]);
+  expect(sentNames(r).filter((name) => name === "a.txt")).toHaveLength(1);
+});
+
 it("lists the next and the biggest waiting files, up to 100 each", async () => {
   const names = Array.from({ length: 150 }, (_, i) => `f${i + 100}.txt`);
   const r = await rig(names);

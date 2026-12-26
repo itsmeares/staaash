@@ -136,8 +136,12 @@ export const handleMediaDerivativeGenerate = async (
     .where("id", "=", payload.fileId)
     .executeTakeFirst();
 
-  if (!file || file.deletedAt !== null) {
-    throw new Error(`File ${payload.fileId} not found or deleted.`);
+  if (!file) return;
+  if (file.deletedAt !== null) {
+    // Tried again while it may still come back from the trash. A file that
+    // stays there is not a failed job.
+    if (job.attemptCount >= job.maxAttempts) return;
+    throw new Error(`File ${payload.fileId} is in the trash.`);
   }
 
   const isVideo = file.mimeType.startsWith("video/");

@@ -576,6 +576,24 @@ describe("media derivative handler", () => {
     expect(mocks.upsertDerivativeQueued).not.toHaveBeenCalled();
   });
 
+  it("tries again while a file is in the trash, and ends without a failure", async () => {
+    const found = file("video/mp4", "clip.mp4", 367_001_600n);
+    mocks.tables = {
+      SystemSettings: settings(),
+      File: vi.fn(async () => ({ ...(await found()), deletedAt: new Date() })),
+    };
+    const run = (change = {}) =>
+      handleMediaDerivativeGenerate(
+        { ...createJob(), ...change },
+        pathsIn("/unused"),
+      );
+    await expect(run()).rejects.toThrow("is in the trash");
+    await expect(run({ attemptCount: 5 })).resolves.toBeUndefined();
+    mocks.tables.File = vi.fn(async () => undefined);
+    await expect(run()).resolves.toBeUndefined();
+    expect(mocks.upsertDerivativeQueued).not.toHaveBeenCalled();
+  });
+
   it("makes photo previews with thumbnails off, and only for those photos", async () => {
     const off = { mediaThumbnailsEnabled: false, mediaPreviewEnabled: false };
     const tiff = await photoSetup("image/tiff", "scan.tif", off);

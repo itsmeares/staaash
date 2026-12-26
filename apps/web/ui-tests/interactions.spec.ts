@@ -1105,3 +1105,22 @@ test("search narrows both Settings pages to the matching rows", async ({
     page.getByText('No setting matches "no such setting".'),
   ).toBeVisible();
 });
+
+test("says in plain words that the server can't be reached", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/files");
+  await expect(page.getByRole("row").nth(1)).toBeVisible();
+  await context.setOffline(true);
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("staaash:list-refresh")),
+  );
+  const status = page
+    .getByRole("status")
+    .filter({ hasText: "Couldn't reach the server." });
+  await expect(status).toBeVisible();
+  await context.setOffline(false);
+  await status.getByRole("button", { name: "Try again" }).click();
+  await expect(status).toBeHidden();
+});

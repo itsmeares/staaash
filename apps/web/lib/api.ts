@@ -3,6 +3,8 @@ import type { SuccessStatusCode } from "hono/utils/http-status";
 
 import type { AppType } from "@/server/http/app";
 
+import { reachServer } from "./reach-server";
+
 export const api = hc<AppType>("/");
 
 export class ApiError extends Error {
@@ -49,7 +51,7 @@ const EVENTS: Record<string, string> = {
 export const read = async <R extends ClientResponse<unknown>>(
   call: Promise<R>,
 ): Promise<Success<R>> => {
-  const response = await call;
+  const response = await reachServer(call);
   const body = (await response.json().catch((error: Error) => {
     if (!response.ok || response.status === 204) return null;
     if (error.name === "AbortError") throw error;

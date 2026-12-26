@@ -4,7 +4,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { confirmAction } from "@/components/confirm-dialog";
 import { toast, toastManager } from "@staaash/ui/components/toast";
@@ -37,17 +37,30 @@ export const SIZES = [
 ];
 const SIZE_KEY = "staaash:clean-up:size";
 
-/** The smallest size to list, remembered on this device. */
-function useMinSize() {
-  const [size, setSize] = useState(() => {
+const isAtLeast = (size: number, minSize: string) =>
+  size >= Number(minSize) * 1024 ** 2;
+
+/**
+ * The smallest size to list, remembered on this device. Until one is chosen,
+ * a page with nothing of 1 MB starts on everything. That is settled when the
+ * page opens, so cleaning up the big files doesn't bring the small ones in.
+ */
+function useMinSize(show: Show | undefined, sizes: () => number[]) {
+  const [chosen, setChosen] = useState(() => {
     const stored = window.localStorage.getItem(SIZE_KEY);
-    return SIZES.find((option) => option.id === stored)?.id ?? "1";
+    return SIZES.find((option) => option.id === stored)?.id;
   });
+  const starts = useRef(new Map<Show | undefined, string>());
+  if (!starts.current.has(show))
+    starts.current.set(
+      show,
+      sizes().some((size) => isAtLeast(size, "1")) ? "1" : "0",
+    );
   return [
-    size,
+    chosen ?? starts.current.get(show)!,
     (next: string) => {
       window.localStorage.setItem(SIZE_KEY, next);
-      setSize(next);
+      setChosen(next);
     },
   ] as const;
 }
@@ -59,7 +72,6 @@ const without = (all: ReadonlySet<string>, gone: ReadonlySet<string>) =>
 export function useCleanUp(show?: Show) {
   const actions = useWorkspaceItemActions();
   const queryClient = useQueryClient();
-  const [minSize, setMinSize] = useMinSize();
   const [type, setType] = useState<WorkspaceItemFilterType>("all");
   const [cleaned, setCleaned] = useState(false);
   /** Files whose copies are being checked before they go. */
@@ -69,31 +81,33 @@ export function useCleanUp(show?: Show) {
     ...bigFilesQuery(show === "big" ? type : "all"),
     placeholderData: keepPreviousData,
   });
-
-  // By the size the list shows, so what says 1.2 MB is in "1 MB+".
-  const matches = (items: Row[], size: number) =>
-    !show ||
-    (size >= Number(minSize) * 1024 ** 2 &&
-      filterWorkspaceItems(items, type).length > 0);
   const all = toSets(duplicates.groups, actions.trashedIds);
   const kept = all.filter((set) => set.kept);
   const toReview = all.filter(
     (set) => !set.kept && !checking.has(set.checksum),
   );
+  const setById = new Map(
+    all.flatMap((set) => set.items.map((item) => [item.id, set] as const)),
+  );
+  // Copies are on their own page, until all of them stay.
+  const single = (big ?? []).filter(
+    ({ id }) => !actions.trashedIds.has(id) && (setById.get(id)?.kept ?? true),
+  );
+  const [minSize, setMinSize] = useMinSize(show, () =>
+    show === "big"
+      ? single.map((file) => file.sizeBytes ?? 0)
+      : toReview.map((set) => set.frees),
+  );
+
+  // By the size the list shows, so what says 1.2 MB is in "1 MB+".
+  const matches = (items: Row[], size: number) =>
+    !show ||
+    (isAtLeast(size, minSize) && filterWorkspaceItems(items, type).length > 0);
   const sets =
     show === "kept"
       ? kept
       : toReview.filter((set) => matches(set.items, set.frees));
-  const setById = new Map(
-    all.flatMap((set) => set.items.map((item) => [item.id, set] as const)),
-  );
-  const files = (big ?? []).filter(
-    (file) =>
-      !actions.trashedIds.has(file.id) &&
-      // Copies are on their own page, until all of them stay.
-      (setById.get(file.id)?.kept ?? true) &&
-      matches([file], file.sizeBytes ?? 0),
-  );
+  const files = single.filter((file) => matches([file], file.sizeBytes ?? 0));
 
   /**
    * Files can change somewhere else while this page is open. So what goes is
