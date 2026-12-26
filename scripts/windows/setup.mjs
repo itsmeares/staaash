@@ -121,14 +121,62 @@ const quoteEnvValue = (value) => {
   throw new SetupError(`A setting cannot hold both ' and \`: ${value}`);
 };
 
-export const renderEnvFile = (values) =>
-  [
+const OPTIONAL_SETTINGS = [
+  {
+    notes: [
+      "The web address people use, for share links. Leave it out for home use.",
+    ],
+    examples: { STAAASH_PUBLIC_URL: "https://drive.example.com" },
+  },
+  {
+    notes: [
+      "Folders on other drives for backups, with a semicolon between them. Follow",
+      "the guide first: https://staaash.org/docs/windows-server/#back-up-to-another-drive",
+    ],
+    examples: { BACKUP_FOLDERS: "E:\\Staaash backups;F:\\Staaash backups" },
+  },
+  {
+    notes: [
+      "Single sign-on with an OIDC provider, such as Pocket ID. Needs",
+      "STAAASH_PUBLIC_URL. Guide: https://staaash.org/docs/single-sign-on/",
+    ],
+    examples: {
+      OIDC_ISSUER_URL: "https://id.example.com",
+      OIDC_CLIENT_ID: "",
+      OIDC_CLIENT_SECRET: "",
+      OIDC_PROVIDER_NAME: "Pocket ID",
+      OIDC_AUTO_REGISTER: "false",
+      OIDC_DEFAULT_STORAGE_LIMIT_GB: "",
+      OIDC_ADMIN_GROUP: "",
+      OIDC_PASSWORD_LOGIN: "true",
+    },
+  },
+];
+
+const renderSetting = ([key, value]) =>
+  `${key}=${quoteEnvValue(String(value))}`;
+
+/** Every setting in `values`, plus the optional ones as commented examples. */
+export const renderEnvFile = (values) => {
+  const rest = { ...values };
+  const optional = OPTIONAL_SETTINGS.flatMap(({ notes, examples }) => [
+    "",
+    ...notes.map((note) => `# ${note}`),
+    ...Object.entries(examples).map(([key, example]) => {
+      if (!(key in values)) return `# ${renderSetting([key, example])}`;
+      delete rest[key];
+      return renderSetting([key, values[key]]);
+    }),
+  ]);
+  return [
     "# Staaash server settings. Restart the Staaash services after a change.",
-    ...Object.entries(values).map(
-      ([key, value]) => `${key}=${quoteEnvValue(String(value))}`,
-    ),
+    "# To turn on a setting below, remove the # in front of it. Updates keep your",
+    "# settings, but not notes you add to this file.",
+    ...Object.entries(rest).map(renderSetting),
+    ...optional,
     "",
   ].join("\r\n");
+};
 
 const escapeXml = (value) =>
   String(value)

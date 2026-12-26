@@ -126,6 +126,27 @@ test("settings survive a write and read", () => {
   assert.deepEqual(parseEnvFile("# note\r\n\r\nA = b=c\n"), { A: "b=c" });
 });
 
+test("an update lists optional settings and keeps the ones turned on", () => {
+  const old = {
+    DATABASE_URL: "postgresql://staaash:secret@127.0.0.1:5433/staaash",
+    SECURE_COOKIES: "true",
+  };
+  const first = renderEnvFile(old);
+  assert.match(first, /^# BACKUP_FOLDERS='E:\\Staaash backups;/m);
+  assert.deepEqual(parseEnvFile(first), old);
+
+  const edited = first
+    .replace("# STAAASH_PUBLIC_URL=", "STAAASH_PUBLIC_URL=")
+    .replace("# OIDC_CLIENT_ID=''", "OIDC_CLIENT_ID='mine'");
+  const settings = {
+    ...old,
+    STAAASH_PUBLIC_URL: "https://drive.example.com",
+    OIDC_CLIENT_ID: "mine",
+  };
+  assert.deepEqual(parseEnvFile(edited), settings);
+  assert.equal(renderEnvFile(parseEnvFile(edited)), edited);
+});
+
 test("service config runs Node with the settings file as the chosen account", () => {
   const options = {
     id: "StaaashWorker",
