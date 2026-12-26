@@ -424,6 +424,7 @@ describe("release trust roots", () => {
         "example.env": "UPLOAD_LOCATION=./library\nSTAAASH_PORT=2113\n",
         "packages/db/prisma/migrations/2_add/migration.sql": "",
         "packages/db/prisma/migrations/3_add/migration.sql": "",
+        "apps/site/src/content/releases/1.1/images/banner.webp": "",
       });
 
       const history = readReleaseHistory({
@@ -444,6 +445,7 @@ describe("release trust roots", () => {
           settingsHaveDefaults: true,
         },
         candidates: ["v1.1.0-rc.1"],
+        hasBanner: true,
       });
     } finally {
       await rm(sourceRoot, { recursive: true, force: true });
