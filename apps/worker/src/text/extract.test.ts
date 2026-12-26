@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -112,9 +114,8 @@ describe("officeText", () => {
   });
 
   it("marks a zip cut short when its parts unpack too large", () => {
-    const file = zipSync({
-      "word/document.xml": strToU8("<w:p><w:t>lighthouse</w:t></w:p>"),
-    });
+    // Random, so it stays large enough packed for fflate to accept the claim.
+    const file = zipSync({ "word/document.xml": randomBytes(400 * 1024) });
     const view = new DataView(file.buffer);
     const entry = view.getUint32(file.length - 6, true);
     view.setUint32(entry + 24, 300 * 1024 * 1024, true);
