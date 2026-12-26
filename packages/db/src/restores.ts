@@ -8,9 +8,8 @@ import {
   ensureBackgroundJobScheduled,
 } from "./jobs";
 import {
-  UPLOAD_SESSION_STATUS_ALLOCATING,
-  UPLOAD_SESSION_STATUS_CREATED,
-  UPLOAD_SESSION_STATUS_RECEIVING,
+  ACTIVE_UPLOAD_SESSION_STATUSES,
+  UPLOAD_SESSION_STATUS_COMMITTING,
 } from "./upload-sessions";
 
 /**
@@ -177,11 +176,16 @@ export const finishRestore = async (now = new Date()) => {
       await tx.deleteFrom("ZipArchive").execute();
       await tx
         .deleteFrom("UploadSession")
-        .where("status", "in", [
-          UPLOAD_SESSION_STATUS_ALLOCATING,
-          UPLOAD_SESSION_STATUS_CREATED,
-          UPLOAD_SESSION_STATUS_RECEIVING,
-        ])
+        .where((eb) =>
+          eb.or([
+            eb("status", "in", [...ACTIVE_UPLOAD_SESSION_STATUSES]),
+            // Its bytes are gone too. One the journal owns is settled there.
+            eb.and([
+              eb("status", "=", UPLOAD_SESSION_STATUS_COMMITTING),
+              eb("storageMutationId", "is", null),
+            ]),
+          ]),
+        )
         .execute();
       await tx
         .deleteFrom("BackgroundJob")
