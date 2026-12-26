@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { Client } from "pg";
 import { getDb, type JsonValue, sql, toJson } from "@staaash/db/client";
 import { findStoredMediaDerivatives } from "@staaash/db/media-derivatives";
@@ -35,6 +34,8 @@ import { authService } from "../auth/service";
 import { SESSION_COOKIE_NAME } from "../auth/session";
 import { app } from "../http/app";
 import { countRows } from "../count-rows.test-helper";
+import { createInstance, createOnboardedOwner } from "../plain-sql.test-helper";
+import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const faults = vi.hoisted(() => ({
   boundary: undefined as undefined | ((boundary: string) => Promise<void>),
@@ -59,55 +60,7 @@ vi.mock("@staaash/db/storage-mutation-executor", async (importOriginal) => {
 const db = getDb();
 const service = createFilesService();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
-
-const storagePaths = () => {
-  const root = getStorageRoot();
-  return {
-    filesRoot: root,
-    tmpRoot: path.join(root, "tmp"),
-    heartbeatPath: path.join(root, "tmp", "worker-heartbeat.json"),
-    uploadStagingTtlMs: 1,
-  };
-};
-
-const createOwner = async () => {
-  const id = randomUUID();
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@large-folder.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .execute();
-
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  return { id, root, actor: { actorUserId: id } };
-};
+beforeAll(() => createInstance());
 
 const SUBFOLDERS = 30;
 const FILES_PER_SUBFOLDER = 50;
@@ -183,8 +136,8 @@ const latestMutation = (ownerUserId: string, kind: string) =>
     .executeTakeFirstOrThrow();
 
 it("trashes, restores, renames and deletes a folder of 1,531 items a chunk at a time", async () => {
-  const { id, root, actor } = await createOwner();
-  const { folder, files } = await seedLargeFolder(id, root.id);
+  const { id, rootId, actor } = await createOnboardedOwner();
+  const { folder, files } = await seedLargeFolder(id, rootId);
   const sample = files[files.length - 1]!;
 
   await service.trashFolder({ ...actor, folderId: folder.id });
@@ -279,14 +232,14 @@ it("trashes, restores, renames and deletes a folder of 1,531 items a chunk at a 
 }, 120_000);
 
 it("empties a trashed folder of 1,531 items in the worker", async () => {
-  const { id, root, actor } = await createOwner();
-  const { folder } = await seedLargeFolder(id, root.id);
+  const { id, rootId, actor } = await createOnboardedOwner();
+  const { folder } = await seedLargeFolder(id, rootId);
   await service.trashFolder({ ...actor, folderId: folder.id });
 
   await startClearTrash(actor, randomUUID());
   await recoverStorageMutations({
     kinds: ["clear_trash"],
-    storagePaths: storagePaths(),
+    storagePaths: getWorkerStoragePaths(),
   });
 
   const purge = await latestMutation(id, "folder_purge");
@@ -374,10 +327,10 @@ const prepareLargeRename = async (
 };
 
 it("only finishes forward once a chunk has landed, and recovery completes it", async () => {
-  const { id, root } = await createOwner();
+  const { id, rootId } = await createOnboardedOwner();
   const { mutation, folder, files, targetKey } = await prepareLargeRename(
     id,
-    root.id,
+    rootId,
   );
   const sample = files[0]!;
   const movedKey = sample.storageKey.replace("/Big/", "/Renamed/");
@@ -438,7 +391,7 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
 
   const { sessionToken } = await authService.createSession(id, {});
   const headers = { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` };
-  for (const folderId of [folder.id, root.id]) {
+  for (const folderId of [folder.id, rootId]) {
     const response = await app.request(
       `/api/sync/snapshot?folderId=${folderId}&limit=1&cursor=file:a`,
       { headers },
@@ -448,7 +401,7 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
   }
   const unrelated = await db
     .insertInto("Folder")
-    .values({ ownerUserId: id, parentId: root.id, name: "Quiet" })
+    .values({ ownerUserId: id, parentId: rootId, name: "Quiet" })
     .returningAll()
     .executeTakeFirstOrThrow();
   expect(
@@ -458,11 +411,11 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
       })
     ).status,
   ).toBe(200);
-  const other = await createOwner();
+  const other = await createOnboardedOwner();
   const otherSession = await authService.createSession(other.id, {});
   expect(
     (
-      await app.request(`/api/sync/snapshot?folderId=${other.root.id}`, {
+      await app.request(`/api/sync/snapshot?folderId=${other.rootId}`, {
         headers: {
           cookie: `${SESSION_COOKIE_NAME}=${otherSession.sessionToken}`,
         },
@@ -511,7 +464,7 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
     .where("id", "=", mutation.id)
     .returning("id")
     .executeTakeFirstOrThrow();
-  await recoverStorageMutations({ storagePaths: storagePaths() });
+  await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
   expect(
     await db
       .selectFrom("StorageMutation")
@@ -553,8 +506,8 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
 }, 120_000);
 
 it("leaves nothing behind when a chunked preparation is refused", async () => {
-  const { id, root } = await createOwner();
-  const { folder, files } = await seedLargeFolder(id, root.id);
+  const { id, rootId } = await createOnboardedOwner();
+  const { folder, files } = await seedLargeFolder(id, rootId);
   const mutationId = randomUUID();
   const entities = files.map((file, index) => ({
     entityType: "file" as const,
@@ -595,7 +548,7 @@ it("leaves nothing behind when a chunked preparation is refused", async () => {
 }, 120_000);
 
 it("discards a preparation whose request stopped, and frees its locks", async () => {
-  const { id } = await createOwner();
+  const { id } = await createOnboardedOwner();
   const prepare = async (
     mutationId: string,
     idempotencyKey: string,
@@ -683,8 +636,8 @@ const settled = async (operationId: string, actorUserId: string) => {
 };
 
 it("runs a large folder change in the background and reports how far it got", async () => {
-  const { id, root, actor } = await createOwner();
-  const { folder } = await seedLargeFolder(id, root.id);
+  const { id, rootId, actor } = await createOnboardedOwner();
+  const { folder } = await seedLargeFolder(id, rootId);
   const totalCount = await countFolderTreeItems(id, folder.id);
   expect(totalCount).toBe(1 + SUBFOLDERS + SUBFOLDERS * FILES_PER_SUBFOLDER);
   const idempotencyKey = randomUUID();
@@ -753,11 +706,11 @@ it("runs a large folder change in the background and reports how far it got", as
 }, 120_000);
 
 it("refuses an invalid change before accepting it in the background", async () => {
-  const { id, root, actor } = await createOwner();
-  const { folder } = await seedLargeFolder(id, root.id);
+  const { id, rootId, actor } = await createOnboardedOwner();
+  const { folder } = await seedLargeFolder(id, rootId);
   await db
     .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Taken", parentId: root.id })
+    .values({ ownerUserId: id, name: "Taken", parentId: rootId })
     .execute();
   await expect(
     startFolderOperation({
@@ -788,7 +741,7 @@ it("refuses an invalid change before accepting it in the background", async () =
 }, 120_000);
 
 it("keeps an accepted operation after the web request stops before execution", async () => {
-  const { id, root, actor } = await createOwner();
+  const { id, rootId, actor } = await createOnboardedOwner();
   let finishPlanning!: () => void;
   const planning = new Promise<void>((resolve) => {
     finishPlanning = resolve;
@@ -798,7 +751,7 @@ it("keeps an accepted operation after the web request stops before execution", a
     actor,
     run: async (onPrepared) => {
       await planning;
-      const { mutation } = await prepareLargeRename(id, root.id);
+      const { mutation } = await prepareLargeRename(id, rootId);
       onPrepared(mutation.id);
       throw new StorageMutationAbruptInterruptionError("forward_steps_applied");
     },
@@ -832,7 +785,7 @@ it("keeps an accepted operation after the web request stops before execution", a
     .where("id", "=", operation.operationId)
     .returning("id")
     .executeTakeFirstOrThrow();
-  await recoverStorageMutations({ storagePaths: storagePaths() });
+  await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
   expect(
     await fresh.readFolderOperation(operation.operationId, actor),
   ).toMatchObject({ status: "succeeded" });
@@ -845,8 +798,8 @@ it("keeps an accepted operation after the web request stops before execution", a
 }, 120_000);
 
 it("checks the full request when a background rename or move is retried", async () => {
-  const { id, root, actor } = await createOwner();
-  const { folder, files } = await seedLargeFolder(id, root.id, 70);
+  const { id, rootId, actor } = await createOnboardedOwner();
+  const { folder, files } = await seedLargeFolder(id, rootId, 70);
   const { sessionToken } = await authService.createSession(id, {});
   const request = (action: string, key: string, body: object) =>
     app.request(`/api/files/folders/${folder.id}/${action}`, {
@@ -880,7 +833,7 @@ it("checks the full request when a background rename or move is retried", async 
   const destinations = await Promise.all(
     ["Left", "Right"].map(
       async (name) =>
-        (await service.createFolder({ ...actor, parentId: root.id, name }))
+        (await service.createFolder({ ...actor, parentId: rootId, name }))
           .folder,
     ),
   );
@@ -914,8 +867,8 @@ it("checks the full request when a background rename or move is retried", async 
 }, 120_000);
 
 it("refuses sync snapshots of subfolders already deleted by a commit chunk", async () => {
-  const { id, root, actor } = await createOwner();
-  const { folder, subfolders } = await seedLargeFolder(id, root.id);
+  const { id, rootId, actor } = await createOnboardedOwner();
+  const { folder, subfolders } = await seedLargeFolder(id, rootId);
   const { sessionToken } = await authService.createSession(id, {});
   const headers = { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` };
   let checked = false;
@@ -937,7 +890,7 @@ it("refuses sync snapshots of subfolders already deleted by a commit chunk", asy
           .executeTakeFirstOrThrow()
       ).deletedAt,
     ).toBeNull();
-    for (const folderId of [root.id, folder.id, child.id]) {
+    for (const folderId of [rootId, folder.id, child.id]) {
       const response = await app.request(
         `/api/sync/snapshot?folderId=${folderId}`,
         { headers },
@@ -964,7 +917,7 @@ it("refuses sync snapshots of subfolders already deleted by a commit chunk", asy
     .where("id", "=", mutation.id)
     .returning("id")
     .executeTakeFirstOrThrow();
-  await recoverStorageMutations({ storagePaths: storagePaths() });
+  await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
   expect((await latestMutation(id, "folder_trash")).status).toBe("succeeded");
   expect(
     (
@@ -976,10 +929,10 @@ it("refuses sync snapshots of subfolders already deleted by a commit chunk", asy
 }, 120_000);
 
 it("counts active members and restore membership without separate trash entries", async () => {
-  const { id, root, actor } = await createOwner();
-  const { folder } = await seedLargeFolder(id, root.id, 70);
+  const { id, rootId, actor } = await createOnboardedOwner();
+  const { folder } = await seedLargeFolder(id, rootId, 70);
   const parent = (
-    await service.createFolder({ ...actor, parentId: root.id, name: "Parent" })
+    await service.createFolder({ ...actor, parentId: rootId, name: "Parent" })
   ).folder;
   await service.moveFolder({
     ...actor,
@@ -1024,7 +977,7 @@ it("counts active members and restore membership without separate trash entries"
   const target = (
     await service.createFolder({
       ...actor,
-      parentId: root.id,
+      parentId: rootId,
       name: "Destination",
     })
   ).folder;
@@ -1055,8 +1008,8 @@ it("counts active members and restore membership without separate trash entries"
 }, 120_000);
 
 it("keeps a partial restore asynchronous when the accepted request is retried", async () => {
-  const { id, root, actor } = await createOwner();
-  const { folder } = await seedLargeFolder(id, root.id, 70);
+  const { id, rootId, actor } = await createOnboardedOwner();
+  const { folder } = await seedLargeFolder(id, rootId, 70);
   await service.trashFolder({ ...actor, folderId: folder.id });
   const { sessionToken } = await authService.createSession(id, {});
   const key = randomUUID();
@@ -1098,7 +1051,7 @@ it("keeps a partial restore asynchronous when the accepted request is retried", 
     .where("id", "=", operationId!)
     .returning("id")
     .executeTakeFirstOrThrow();
-  await recoverStorageMutations({ storagePaths: storagePaths() });
+  await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
   expect(await readFolderOperation(operationId!, actor)).toMatchObject({
     status: "succeeded",
     totalCount: 2131,
@@ -1118,8 +1071,8 @@ const runSql = async (sql: string) => {
 };
 
 it("finishes a large change while another connection holds its row for a moment", async () => {
-  const { id, root } = await createOwner();
-  const { mutation, files, targetKey } = await prepareLargeRename(id, root.id);
+  const { id, rootId } = await createOnboardedOwner();
+  const { mutation, files, targetKey } = await prepareLargeRename(id, rootId);
   // A commit on a slow disk keeps the change's row locked for seconds.
   const holder = new Client({
     connectionString: process.env.DATABASE_URL!,
@@ -1173,10 +1126,10 @@ const operationRowsMigration = new URL(
 );
 
 it("moves a change stopped by v2.0.0 into operation rows, and it resumes at the next chunk", async () => {
-  const { id, root } = await createOwner();
+  const { id, rootId } = await createOnboardedOwner();
   const { mutation, files, targetKey } = await prepareLargeRename(
     id,
-    root.id,
+    rootId,
     70,
   );
   let chunks = 0;
@@ -1348,7 +1301,7 @@ it("moves a change stopped by v2.0.0 into operation rows, and it resumes at the 
     .where("id", "=", mutation.id)
     .returning("id")
     .executeTakeFirstOrThrow();
-  await recoverStorageMutations({ storagePaths: storagePaths() });
+  await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
   expect(
     await db
       .selectFrom("StorageMutation")
@@ -1374,12 +1327,12 @@ it("moves a change stopped by v2.0.0 into operation rows, and it resumes at the 
 }, 120_000);
 
 it("finds stored previews among more files than PostgreSQL takes as separate values", async () => {
-  const { id, root } = await createOwner();
+  const { id, rootId } = await createOnboardedOwner();
   const file = await db
     .insertInto("File")
     .values({
       ownerUserId: id,
-      folderId: root.id,
+      folderId: rootId,
       originalName: "photo.jpg",
       storageKey: `files/${id}/photo.jpg`,
       mimeType: "image/jpeg",

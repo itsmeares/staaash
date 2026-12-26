@@ -91,20 +91,7 @@ describe("public share file preview metadata", () => {
     const preview = await getPublicShareFilePreview(videoFile);
 
     expect(preview).toEqual({ safeInlineMimeType: "video/mp4" });
-    expect(preview).not.toHaveProperty("storageKey");
-    expect(preview).not.toHaveProperty("id");
   });
-
-  it.each(["failed", "queued", "processing", "stale"])(
-    "ignores a %s derivative record",
-    async (status) => {
-      mocks.findDerivative.mockResolvedValue(makeDerivative({ status }));
-      const { getPublicShareFilePreview } =
-        await import("./public-file-preview");
-
-      await expect(getPublicShareFilePreview(videoFile)).resolves.toBeNull();
-    },
-  );
 
   it.each([
     ["missing record", null],

@@ -49,29 +49,18 @@ import { filesService } from "@/server/files/service";
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
 import { getStorageChangeView } from "./admin/storage-review";
-import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
 import { countRows } from "./count-rows.test-helper";
+import { createInstance } from "./plain-sql.test-helper";
+import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
 
 const db = getDb();
 const storageRoot = () => process.env.UPLOAD_LOCATION!;
-const storagePaths = () => ({
-  filesRoot: storageRoot(),
-  tmpRoot: path.join(storageRoot(), "tmp"),
-  heartbeatPath: path.join(storageRoot(), "tmp", "worker-heartbeat.json"),
-  uploadStagingTtlMs: 1,
-});
 const storagePath = (key: string) =>
   path.join(storageRoot(), ...key.split("/"));
 const checksumOf = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 const stop = { code: "STORAGE_RECOVERY_REQUIRED" };
 const COPY_STAMP = String.raw`\(recovered, \d{4}-\d{2}-\d{2} \d{2}-\d{2}\)`;
-
-const assertTestIsolation = () =>
-  assertIsolatedPostgresTestTarget({
-    databaseUrl: process.env.DATABASE_URL!,
-    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
-  });
 
 const expectMissing = (key: string) =>
   expect(access(storagePath(key))).rejects.toMatchObject({ code: "ENOENT" });
@@ -349,23 +338,41 @@ const recoveredCopiesIn = (folderId: string) =>
       .execute(),
   ]).then(([folders, files]) => ({ folders, files }));
 
-/** The owner opens the review page, then picks a choice. */
-const choose = async (
+const fileRow = (id: string) =>
+  db
+    .selectFrom("File")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+const folderRow = (id: string) =>
+  db
+    .selectFrom("Folder")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+const look = (mutationId: string) =>
+  refreshStorageReviewInspection({ mutationId, filesRoot: storageRoot() });
+
+type Choice = Parameters<typeof applyStorageReviewChoice>[0]["choice"];
+/** Picks a choice from what the review page showed. */
+const pick = (
   mutationId: string,
-  choice: Parameters<typeof applyStorageReviewChoice>[0]["choice"],
+  choice: Choice,
+  looked: Awaited<ReturnType<typeof look>>,
   byUserId: string,
-) => {
-  const inspection = await refreshStorageReviewInspection({
-    mutationId,
-    filesRoot: storageRoot(),
-  });
-  const result = await applyStorageReviewChoice({
+) =>
+  applyStorageReviewChoice({
     mutationId,
     choice,
-    seen: inspection?.seen ?? null,
+    seen: looked?.seen ?? null,
     filesRoot: storageRoot(),
     byUserId,
   });
+
+/** The owner opens the review page, then picks a choice. */
+const choose = async (mutationId: string, choice: Choice, byUserId: string) => {
+  const inspection = await look(mutationId);
+  const result = await pick(mutationId, choice, inspection, byUserId);
   if (result.outcome !== "resumed") return result;
   await executeReviewedStorageMutation({
     mutationId,
@@ -377,28 +384,15 @@ const choose = async (
 
 const autoFix = async () => {
   await reviewStoppedStorageMutations({ filesRoot: storageRoot() });
-  await recoverStorageMutations({ storagePaths: storagePaths() });
+  await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
 };
 
 beforeAll(async () => {
-  assertTestIsolation();
   await mkdir(storageRoot(), { recursive: true });
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
+  await createInstance();
 });
 
 beforeEach(async () => {
-  assertTestIsolation();
   await db.deleteFrom("StorageMutation").execute();
   await db.deleteFrom("User").execute();
   for (const entry of await readdir(storageRoot())) {
@@ -423,13 +417,9 @@ describe("storage review", () => {
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
     await expectMissing(stopped.source);
     await expectBytes(`${stopped.target}/child.bin`, stopped.bytes);
-    await expect(
-      db
-        .selectFrom("Folder")
-        .selectAll()
-        .where("id", "=", stopped.tree.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({ parentId: drive.destination.id });
+    await expect(folderRow(stopped.tree.id)).resolves.toMatchObject({
+      parentId: drive.destination.id,
+    });
     const review = await readStorageReview(stopped.mutationId);
     expect(review?.review.fixes).toEqual([
       expect.objectContaining({
@@ -503,10 +493,7 @@ describe("storage review", () => {
     const stopped = await stopFileMove(drive, async ({ target }) => {
       await writeAt(target, unknown);
     });
-    const looked = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(stopped.mutationId);
     expect(looked?.choices.map((choice) => choice.id)).toEqual(["finish"]);
 
     await autoFix();
@@ -514,13 +501,9 @@ describe("storage review", () => {
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
     await expectMissing(stopped.source);
     await expectBytes(stopped.target, stopped.bytes);
-    await expect(
-      db
-        .selectFrom("File")
-        .selectAll()
-        .where("id", "=", stopped.file.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({ storageKey: stopped.target });
+    await expect(fileRow(stopped.file.id)).resolves.toMatchObject({
+      storageKey: stopped.target,
+    });
     const { files } = await recoveredCopiesIn(drive.destination.id);
     expect(files).toHaveLength(1);
     expect(files[0]!.originalName).toMatch(
@@ -536,10 +519,7 @@ describe("storage review", () => {
       await writeFile(storagePath(`${target}/child.bin`), "new place");
       await writeAt(`${source}/child.bin`, Buffer.from("old place"));
     });
-    await refreshStorageReviewInspection({
-      mutationId: waiting.mutationId,
-      filesRoot: storageRoot(),
-    });
+    await look(waiting.mutationId);
     // Another person's drive, so the waiting change holds none of its folders.
     const fixable = await stopFileMove(
       await createDrive(),
@@ -563,10 +543,7 @@ describe("storage review", () => {
       }
     });
 
-    const inspection = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const inspection = await look(stopped.mutationId);
 
     expect(inspection).toMatchObject({ group: "in_the_way", tooBig: true });
     expect(inspection?.choices).toEqual([]);
@@ -610,10 +587,7 @@ describe("storage review", () => {
     const blocked = await stopFileMove(drive, async ({ target }) => {
       await writeAt(target, Buffer.from("in the way"));
     });
-    const looked = await refreshStorageReviewInspection({
-      mutationId: blocked.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(blocked.mutationId);
     // Another change holds the name the copy would get, so the keep waits.
     await prepareStorageMutation({
       kind: "file_rename",
@@ -700,11 +674,7 @@ describe("storage review", () => {
       .where("id", "=", mutation.id)
       .returning("id")
       .executeTakeFirstOrThrow();
-    const check = () =>
-      refreshStorageReviewInspection({
-        mutationId: mutation.id,
-        filesRoot: storageRoot(),
-      });
+    const check = () => look(mutation.id);
 
     const first = await check();
     expect(first?.places).toHaveLength(10);
@@ -761,13 +731,7 @@ describe("storage review", () => {
     ).resolves.toMatchObject({ outcome: "resumed" });
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
-    await expect(
-      db
-        .selectFrom("File")
-        .selectAll()
-        .where("id", "=", stopped.file.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({
+    await expect(fileRow(stopped.file.id)).resolves.toMatchObject({
       storageKey: `${stopped.target}/child.bin`,
       sizeBytes: BigInt(newer.length),
       contentChecksum: checksumOf(newer),
@@ -827,20 +791,10 @@ describe("storage review", () => {
     ).resolves.toMatchObject({ outcome: "resumed" });
 
     expect(await statusOf(stopped.mutationId)).toBe("aborted");
-    await expect(
-      db
-        .selectFrom("Folder")
-        .selectAll()
-        .where("id", "=", stopped.tree.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({ parentId: drive.source.id });
-    await expect(
-      db
-        .selectFrom("File")
-        .selectAll()
-        .where("id", "=", stopped.file.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({
+    await expect(folderRow(stopped.tree.id)).resolves.toMatchObject({
+      parentId: drive.source.id,
+    });
+    await expect(fileRow(stopped.file.id)).resolves.toMatchObject({
       storageKey: `${stopped.source}/child.bin`,
       contentChecksum: checksumOf(older),
     });
@@ -864,13 +818,7 @@ describe("storage review", () => {
     await choose(stopped.mutationId, "keep", drive.user.id);
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
-    await expect(
-      db
-        .selectFrom("File")
-        .selectAll()
-        .where("id", "=", stopped.file.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({
+    await expect(fileRow(stopped.file.id)).resolves.toMatchObject({
       folderId: drive.destination.id,
       storageKey: stopped.target,
       sizeBytes: BigInt(changed.length),
@@ -886,18 +834,9 @@ describe("storage review", () => {
       await rename(storagePath(source), storagePath(target));
       await writeAt(`${target}/Inner/first.txt`, first);
     });
-    const looked = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(stopped.mutationId);
     await expect(
-      applyStorageReviewChoice({
-        mutationId: stopped.mutationId,
-        choice: "keep",
-        seen: looked?.seen ?? null,
-        filesRoot: storageRoot(),
-        byUserId: drive.user.id,
-      }),
+      pick(stopped.mutationId, "keep", looked, drive.user.id),
     ).resolves.toMatchObject({ outcome: "resumed" });
     await writeAt(`${stopped.target}/Inner/second.txt`, second);
     await executeReviewedStorageMutation({
@@ -1097,13 +1036,7 @@ describe("storage review", () => {
     await choose(stopped.mutationId, "keep", drive.user.id);
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
-    await expect(
-      db
-        .selectFrom("File")
-        .selectAll()
-        .where("id", "=", stopped.file.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({
+    await expect(fileRow(stopped.file.id)).resolves.toMatchObject({
       storageKey: `${stopped.target}/child.bin`,
       sizeBytes: BigInt(changed.length),
       contentChecksum: checksumOf(changed),
@@ -1204,13 +1137,10 @@ describe("storage review", () => {
         .where("id", "=", stopped.file.id)
         .executeTakeFirst(),
     ).resolves.toBeUndefined();
-    await expect(
-      db
-        .selectFrom("Folder")
-        .selectAll()
-        .where("id", "=", drive.destination.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({ parentId: drive.root.id, deletedAt: null });
+    await expect(folderRow(drive.destination.id)).resolves.toMatchObject({
+      parentId: drive.root.id,
+      deletedAt: null,
+    });
   });
 
   it("refuses a choice when the disk changed after the owner looked", async () => {
@@ -1221,20 +1151,11 @@ describe("storage review", () => {
       await writeFile(storagePath(`${target}/child.bin`), newer);
       await writeAt(`${source}/child.bin`, Buffer.from("old place"));
     });
-    const looked = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(stopped.mutationId);
     await rm(storagePath(stopped.source), { recursive: true });
 
     await expect(
-      applyStorageReviewChoice({
-        mutationId: stopped.mutationId,
-        choice: "finish",
-        seen: looked?.seen ?? null,
-        filesRoot: storageRoot(),
-        byUserId: drive.user.id,
-      }),
+      pick(stopped.mutationId, "finish", looked, drive.user.id),
     ).resolves.toMatchObject({
       outcome: "changed",
       inspection: { group: "changed" },
@@ -1250,23 +1171,14 @@ describe("storage review", () => {
       await writeFile(storagePath(`${target}/child.bin`), "new place");
       await writeAt(`${source}/child.bin`, Buffer.from("old place"));
     });
-    const looked = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(stopped.mutationId);
     await writeFile(
       storagePath(`${stopped.source}/child.bin`),
       "old place, edited again",
     );
 
     await expect(
-      applyStorageReviewChoice({
-        mutationId: stopped.mutationId,
-        choice: "finish",
-        seen: looked?.seen ?? null,
-        filesRoot: storageRoot(),
-        byUserId: drive.user.id,
-      }),
+      pick(stopped.mutationId, "finish", looked, drive.user.id),
     ).resolves.toMatchObject({
       outcome: "changed",
       inspection: { group: "two_copies" },
@@ -1301,22 +1213,13 @@ describe("storage review", () => {
       await rename(storagePath(source), storagePath(target));
       await writeAt(`${source}/notes.txt`, extra);
     });
-    const looked = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(stopped.mutationId);
     await expect(
-      applyStorageReviewChoice({
-        mutationId: stopped.mutationId,
-        choice: "finish",
-        seen: looked?.seen ?? null,
-        filesRoot: storageRoot(),
-        byUserId: drive.user.id,
-      }),
+      pick(stopped.mutationId, "finish", looked, drive.user.id),
     ).resolves.toMatchObject({ outcome: "resumed" });
     expect(await statusOf(stopped.mutationId)).toBe("retrying");
 
-    await recoverStorageMutations({ storagePaths: storagePaths() });
+    await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
 
     expect(await statusOf(stopped.mutationId)).toBe("succeeded");
     await expectBytes(`${stopped.target}/child.bin`, stopped.bytes);
@@ -1387,10 +1290,7 @@ describe("storage review", () => {
       }),
     ).rejects.toMatchObject(stop);
 
-    await refreshStorageReviewInspection({
-      mutationId,
-      filesRoot: storageRoot(),
-    });
+    await look(mutationId);
     const review = await readStorageReview(mutationId);
     expect(review?.review.inspection?.choices.map((c) => c.id)).not.toContain(
       "undo",
@@ -1416,28 +1316,16 @@ describe("storage review", () => {
       await writeFile(storagePath(`${target}/child.bin`), "new place");
       await writeAt(`${source}/child.bin`, Buffer.from("old place"));
     });
-    const looked = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(stopped.mutationId);
     await writeFile(
       storagePath(`${stopped.source}/child.bin`),
       "old place, edited again",
     );
     // Someone else's page, or the worker, saves a newer check meanwhile.
-    await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    await look(stopped.mutationId);
 
     await expect(
-      applyStorageReviewChoice({
-        mutationId: stopped.mutationId,
-        choice: "finish",
-        seen: looked?.seen ?? null,
-        filesRoot: storageRoot(),
-        byUserId: drive.user.id,
-      }),
+      pick(stopped.mutationId, "finish", looked, drive.user.id),
     ).resolves.toMatchObject({ outcome: "changed" });
     expect(await statusOf(stopped.mutationId)).toBe("recovery_required");
   });
@@ -1448,10 +1336,7 @@ describe("storage review", () => {
       await link(storagePath(source), storagePath(target));
     });
 
-    const inspection = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const inspection = await look(stopped.mutationId);
 
     expect(inspection?.group).not.toBe("clear");
     expect(inspection?.auto).not.toBe("retry");
@@ -1480,10 +1365,7 @@ describe("storage review", () => {
       await mkdir(storagePath(target));
     });
 
-    const inspection = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const inspection = await look(stopped.mutationId);
 
     expect(inspection?.group).toBe("changed");
     expect(inspection?.choices.map((choice) => choice.id)).toEqual(["retry"]);
@@ -1496,10 +1378,7 @@ describe("storage review", () => {
       await mkdir(storagePath(target));
     });
 
-    const inspection = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const inspection = await look(stopped.mutationId);
 
     expect(inspection?.group).toBe("two_copies");
     expect(inspection?.choices.map((choice) => choice.id)).toEqual([
@@ -1514,20 +1393,11 @@ describe("storage review", () => {
       await rename(storagePath(source), storagePath(target));
       await mkdir(storagePath(`${target}/Inner`));
     });
-    const looked = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(stopped.mutationId);
     await mkdir(storagePath(`${stopped.target}/Inner/Empty`));
 
     await expect(
-      applyStorageReviewChoice({
-        mutationId: stopped.mutationId,
-        choice: "keep",
-        seen: looked?.seen ?? null,
-        filesRoot: storageRoot(),
-        byUserId: drive.user.id,
-      }),
+      pick(stopped.mutationId, "keep", looked, drive.user.id),
     ).resolves.toMatchObject({ outcome: "changed" });
     expect(await statusOf(stopped.mutationId)).toBe("recovery_required");
   });
@@ -1539,18 +1409,9 @@ describe("storage review", () => {
       await rename(storagePath(source), storagePath(target));
       await writeFile(storagePath(target), edited);
     });
-    const looked = await refreshStorageReviewInspection({
-      mutationId: stopped.mutationId,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(stopped.mutationId);
     await expect(
-      applyStorageReviewChoice({
-        mutationId: stopped.mutationId,
-        choice: "undo",
-        seen: looked?.seen ?? null,
-        filesRoot: storageRoot(),
-        byUserId: drive.user.id,
-      }),
+      pick(stopped.mutationId, "undo", looked, drive.user.id),
     ).resolves.toMatchObject({ outcome: "resumed" });
     await writeAt(stopped.source, Buffer.from("in the way of the undo"));
     await executeReviewedStorageMutation({
@@ -1640,18 +1501,9 @@ describe("storage review", () => {
     }
     await writeFile(storagePath(c.target), edited);
     await expect(run(mutation.id, intentJson)).rejects.toMatchObject(stop);
-    const looked = await refreshStorageReviewInspection({
-      mutationId: mutation.id,
-      filesRoot: storageRoot(),
-    });
+    const looked = await look(mutation.id);
     await expect(
-      applyStorageReviewChoice({
-        mutationId: mutation.id,
-        choice: "undo",
-        seen: looked?.seen ?? null,
-        filesRoot: storageRoot(),
-        byUserId: drive.user.id,
-      }),
+      pick(mutation.id, "undo", looked, drive.user.id),
     ).resolves.toMatchObject({ outcome: "resumed" });
     // c and b go back, then something in a's old place stops the Undo.
     await writeAt(a.source, Buffer.from("in the way of the undo"));
@@ -1704,10 +1556,7 @@ describe("storage review", () => {
     await rm(storagePath(tmpKey));
     await expect(run(mutationId, intentJson)).rejects.toMatchObject(stop);
 
-    await refreshStorageReviewInspection({
-      mutationId,
-      filesRoot: storageRoot(),
-    });
+    await look(mutationId);
     const review = await readStorageReview(mutationId);
     expect(review?.review.inspection?.group).toBe("no_copy");
     expect(review?.review.inspection?.choices.map((c) => c.id)).toEqual([
@@ -1890,12 +1739,10 @@ describe("review steps", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
 
-    expect(
-      await refreshStorageReviewInspection({
-        mutationId: parent.id,
-        filesRoot: storageRoot(),
-      }),
-    ).toMatchObject({ group: "waiting", waitingFor: child.mutationId });
+    expect(await look(parent.id)).toMatchObject({
+      group: "waiting",
+      waitingFor: child.mutationId,
+    });
 
     await choose(child.mutationId, "finish", drive.user.id);
 

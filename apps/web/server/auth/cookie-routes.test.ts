@@ -74,60 +74,24 @@ const completedSession = (theme = "dark") =>
     }),
   );
 
-const jsonRequest = (
-  url: string,
-  body: Record<string, string>,
-  headers?: HeadersInit,
-) =>
-  new Request(url, {
+const plain = (path: string, body?: object, headers?: HeadersInit) =>
+  new Request(`http://46.1.113.7:2113${path}`, {
     method: "POST",
     headers: {
       accept: "application/json",
       "content-type": "application/json",
-      host: new URL(url).host,
+      host: "46.1.113.7:2113",
       ...headers,
     },
     body: JSON.stringify(body),
   });
 
-const httpJsonRequest = (path: string, body: Record<string, string>) =>
-  jsonRequest(`http://46.1.113.7:2113${path}`, body);
-
-const forwardedHttpsJsonRequest = (
-  path: string,
-  body: Record<string, string>,
-) =>
-  jsonRequest(`http://staaash:2113${path}`, body, {
+const behindHttps = (path: string, body?: object, headers?: HeadersInit) =>
+  plain(path, body, {
     host: "staaash.example.com",
     "x-forwarded-proto": "https",
+    ...headers,
   });
-
-const request = (url: string, init?: RequestInit) =>
-  new Request(url, {
-    ...init,
-    headers: {
-      host: new URL(url).host,
-      ...init?.headers,
-    },
-  });
-
-const forwardedHttpsRequest = (path: string, init?: RequestInit) =>
-  request(`http://staaash:2113${path}`, {
-    ...init,
-    headers: {
-      host: "staaash.example.com",
-      "x-forwarded-proto": "https",
-      ...init?.headers,
-    },
-  });
-
-const expectCookieSecure = (setCookie: string, expected: boolean) => {
-  if (expected) {
-    expect(setCookie).toContain("Secure");
-  } else {
-    expect(setCookie).not.toContain("Secure");
-  }
-};
 
 describe("auth cookie routes", () => {
   afterEach(() => {
@@ -135,149 +99,71 @@ describe("auth cookie routes", () => {
     vi.resetModules();
   });
 
-  it("sets non-secure setup cookies over plain HTTP", async () => {
-    bootstrap.mockResolvedValueOnce(makeAuthResult("setup-token"));
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      httpJsonRequest("/api/auth/setup", {
+  it.each([
+    {
+      path: "/api/auth/setup",
+      body: {
         instanceName: "Home Drive",
         email: "owner@example.com",
         password: "super-secure-password",
-      }),
-    );
+      },
+      status: 201,
+      cookies: ["staaash_session=setup-token"],
+    },
+    {
+      path: "/api/auth/sign-in",
+      body: { email: "owner@example.com", password: "super-secure-password" },
+      status: 200,
+      cookies: ["staaash_session=sign-in-token", "staaash_theme=dark"],
+    },
+    {
+      path: "/api/user/preferences",
+      body: { theme: "light", timeZone: "UTC" },
+      status: 200,
+      cookies: ["staaash_theme=light"],
+    },
+  ])(
+    "$path sets secure cookies only over HTTPS",
+    async ({ path, body, status, cookies }) => {
+      bootstrap.mockResolvedValue(makeAuthResult("setup-token"));
+      signIn.mockResolvedValue(
+        makeAuthResult("sign-in-token", completedPreferences),
+      );
+      getSession.mockResolvedValue(completedSession("system"));
+      savePreferences.mockImplementation(async (_userId, saved) => ({
+        ...completedPreferences,
+        ...saved,
+      }));
+      const { app } = await import("@/server/http/app");
 
-    expect(response.status).toBe(201);
-    const setCookie = response.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain("staaash_session=setup-token");
-    expectCookieSecure(setCookie, false);
-  });
+      const overHttp = await app.request(plain(path, body));
+      const overHttps = await app.request(behindHttps(path, body));
 
-  it("sets secure setup cookies behind forwarded HTTPS", async () => {
-    bootstrap.mockResolvedValueOnce(makeAuthResult("setup-token"));
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      forwardedHttpsJsonRequest("/api/auth/setup", {
-        instanceName: "Home Drive",
-        email: "owner@example.com",
-        password: "super-secure-password",
-      }),
-    );
-
-    expect(response.status).toBe(201);
-    const setCookie = response.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain("staaash_session=setup-token");
-    expectCookieSecure(setCookie, true);
-  });
-
-  it("sets non-secure sign-in cookies over plain HTTP", async () => {
-    signIn.mockResolvedValueOnce(
-      makeAuthResult("sign-in-token", completedPreferences),
-    );
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      httpJsonRequest("/api/auth/sign-in", {
-        email: "owner@example.com",
-        password: "super-secure-password",
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    const setCookie = response.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain("staaash_session=sign-in-token");
-    expect(setCookie).toContain("staaash_theme=dark");
-    expectCookieSecure(setCookie, false);
-  });
-
-  it("sets secure sign-in cookies behind forwarded HTTPS", async () => {
-    signIn.mockResolvedValueOnce(
-      makeAuthResult("sign-in-token", completedPreferences),
-    );
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      forwardedHttpsJsonRequest("/api/auth/sign-in", {
-        email: "owner@example.com",
-        password: "super-secure-password",
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    const setCookie = response.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain("staaash_session=sign-in-token");
-    expect(setCookie).toContain("staaash_theme=dark");
-    expectCookieSecure(setCookie, true);
-  });
-
-  it("sets non-secure preference cookies over plain HTTP", async () => {
-    getSession.mockResolvedValueOnce(completedSession("system"));
-    savePreferences.mockImplementationOnce(async (_userId, saved) => ({
-      ...completedPreferences,
-      ...saved,
-    }));
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      httpJsonRequest("/api/user/preferences", {
-        theme: "light",
-        timeZone: "UTC",
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    expect(savePreferences).toHaveBeenCalledWith(
-      "user-1",
-      expect.objectContaining({
-        theme: "light",
-        timeZone: "UTC",
-      }),
-    );
-    const setCookie = response.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain("staaash_theme=light");
-    expectCookieSecure(setCookie, false);
-  });
-
-  it("sets secure preference cookies behind forwarded HTTPS", async () => {
-    getSession.mockResolvedValueOnce(completedSession("system"));
-    savePreferences.mockImplementationOnce(async (_userId, saved) => ({
-      ...completedPreferences,
-      ...saved,
-    }));
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      forwardedHttpsJsonRequest("/api/user/preferences", {
-        theme: "light",
-        timeZone: "UTC",
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    const setCookie = response.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain("staaash_theme=light");
-    expectCookieSecure(setCookie, true);
-  });
+      for (const response of [overHttp, overHttps]) {
+        expect(response.status).toBe(status);
+        for (const cookie of cookies)
+          expect(response.headers.get("set-cookie")).toContain(cookie);
+      }
+      expect(overHttp.headers.get("set-cookie")).not.toContain("Secure");
+      expect(overHttps.headers.get("set-cookie")).toContain("Secure");
+    },
+  );
 
   it("sets secure cleared session cookies behind forwarded HTTPS", async () => {
     revokeSession.mockResolvedValueOnce(undefined);
     const { app } = await import("@/server/http/app");
 
     const response = await app.request(
-      forwardedHttpsRequest("/api/auth/sign-out", {
-        method: "POST",
-        headers: {
-          cookie: "staaash_session=session-token",
-        },
+      behindHttps("/api/auth/sign-out", undefined, {
+        cookie: "staaash_session=session-token",
       }),
     );
 
     expect(response.status).toBe(200);
     expect(revokeSession).toHaveBeenCalledWith("session-token");
-    const setCookie = response.headers.get("set-cookie") ?? "";
+    const setCookie = response.headers.get("set-cookie");
     expect(setCookie).toContain("staaash_session=");
     expect(setCookie).toContain("Max-Age=0");
-    expectCookieSecure(setCookie, true);
+    expect(setCookie).toContain("Secure");
   });
 });

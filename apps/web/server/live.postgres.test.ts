@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 
 import { serve } from "@hono/node-server";
@@ -12,7 +10,7 @@ import { SESSION_COOKIE_NAME } from "./auth/session";
 import { authService } from "./auth/service";
 import { createFilesService } from "./files/service";
 import { app } from "./http/app";
-import { getStoragePath } from "./storage";
+import { createInstance, createOnboardedOwner } from "./plain-sql.test-helper";
 
 const db = getDb();
 const service = createFilesService();
@@ -20,18 +18,7 @@ let server: ReturnType<typeof serve>;
 let base = "";
 
 beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
+  await createInstance();
   server = serve({
     fetch: app.fetch,
     port: 0,
@@ -47,33 +34,11 @@ afterAll(() => {
 });
 
 const createUser = async (owner = false) => {
-  const id = randomUUID();
-  const user = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@live.test`,
-      storageId: id,
-      passwordHash: "test-only",
-      isOwner: owner,
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
+  const { id, rootId } = await createOnboardedOwner({ isOwner: owner });
   const { sessionToken } = await authService.createSession(id, {});
   return {
-    user,
-    root,
+    id,
+    rootId,
     token: sessionToken,
     actor: { actorUserId: id },
   };
@@ -127,7 +92,7 @@ it("tells a member about their own file changes, with no names", async () => {
   const mine = page.next("changes");
   await service.createFolder({
     ...member.actor,
-    parentId: member.root.id,
+    parentId: member.rootId,
     name: "Taxes",
   });
   const message = await mine;
@@ -139,7 +104,7 @@ it("tells a member about their own file changes, with no names", async () => {
   const count = page.messages.length;
   await service.createFolder({
     ...other.actor,
-    parentId: other.root.id,
+    parentId: other.rootId,
     name: "Not yours",
   });
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -173,7 +138,7 @@ it("sends the owner update news, and job state once the Jobs page asks", async (
 
 it("refuses a socket that is signed out, a device, or from another site", async () => {
   const member = await createUser();
-  const device = await authService.createSession(member.user.id, {
+  const device = await authService.createSession(member.id, {
     deviceName: "Laptop",
   });
   for (const page of [
@@ -194,7 +159,7 @@ it("closes a socket once its session is signed out", async () => {
   await authService.revokeSession(member.token);
   await service.createFolder({
     ...member.actor,
-    parentId: member.root.id,
+    parentId: member.rootId,
     name: "After sign-out",
   });
   expect(await page.closed).toBe(4401);

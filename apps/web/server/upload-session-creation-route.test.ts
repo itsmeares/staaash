@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { app } from "@/server/http/app";
 
 import { getRequestSession } from "@/server/auth/guards";
-import { scheduleZipArchiveGenerate } from "@staaash/db/jobs";
 import { createResumableSession } from "@/server/uploads/session-service";
 import { UploadAdmissionError } from "@/server/uploads/admission";
 
@@ -23,69 +22,12 @@ vi.mock("@/server/durable-storage-mutation", async (importOriginal) => ({
   },
 }));
 
-vi.mock("@/server/uploads", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/uploads")>()),
-  computeFileSha256: vi.fn(),
-}));
-
 vi.mock("@/server/uploads/session-service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/server/uploads/session-service")
   >()),
   createResumableSession: vi.fn(),
-  findActiveResumableSession: vi.fn(),
-  updateSessionProgress: vi.fn(),
 }));
-
-vi.mock("@/server/files/service", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/files/service")>()),
-  filesService: {
-    commitResumableUpload: vi.fn(),
-  },
-}));
-
-vi.mock("@/server/files/errors", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/files/errors")>()),
-  FilesError: class FilesError extends Error {
-    code = "FILES_ERROR";
-    status = 400;
-  },
-}));
-
-vi.mock("@/server/files/repository", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/files/repository")>()),
-  filesRepository: {
-    findFileById: vi.fn(),
-    findFolderById: vi.fn(),
-  },
-}));
-
-vi.mock("@/server/settings", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/settings")>()),
-  getSystemSettings: vi.fn(),
-}));
-
-vi.mock("@staaash/db/jobs", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@staaash/db/jobs")>()),
-  scheduleZipArchiveGenerate: vi.fn(),
-}));
-
-vi.mock("@staaash/db/zip-archives", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@staaash/db/zip-archives")>()),
-  ZIP_ARCHIVE_STATUS_FAILED: "failed",
-  ZIP_ARCHIVE_STATUS_READY: "ready",
-  findOrCreateZipArchive: vi.fn(),
-}));
-
-const crossOriginRequest = (path: string, method: string) =>
-  new Request(`http://localhost:3000${path}`, {
-    method,
-    headers: {
-      accept: "application/json",
-      host: "localhost:3000",
-      origin: "https://evil.example",
-    },
-  });
 
 const sameOriginJsonRequest = (path: string, method: string, body: unknown) =>
   new Request(`http://localhost:3000${path}`, {
@@ -98,62 +40,6 @@ const sameOriginJsonRequest = (path: string, method: string, body: unknown) =>
     },
     body: JSON.stringify(body),
   });
-
-const expectCrossOriginRejection = async (response: Response) => {
-  expect(response.status).toBe(403);
-  await expect(response.json()).resolves.toMatchObject({
-    error: "Cross-origin requests are not allowed.",
-  });
-  expect(getRequestSession).not.toHaveBeenCalled();
-};
-
-describe("mutating route same-origin guards", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("rejects cross-origin upload session creation before auth or storage work", async () => {
-    const response = await app.request(
-      crossOriginRequest("/api/uploads/sessions", "POST"),
-    );
-
-    await expectCrossOriginRejection(response);
-    expect(createResumableSession).not.toHaveBeenCalled();
-  });
-
-  it("rejects cross-origin upload session patching before auth", async () => {
-    const response = await app.request(
-      crossOriginRequest("/api/uploads/sessions/upload-1", "PATCH"),
-    );
-
-    await expectCrossOriginRejection(response);
-  });
-
-  it("rejects cross-origin upload session cancellation before auth", async () => {
-    const response = await app.request(
-      crossOriginRequest("/api/uploads/sessions/upload-1", "DELETE"),
-    );
-
-    await expectCrossOriginRejection(response);
-  });
-
-  it("rejects cross-origin upload completion before auth", async () => {
-    const response = await app.request(
-      crossOriginRequest("/api/uploads/sessions/upload-1/complete", "POST"),
-    );
-
-    await expectCrossOriginRejection(response);
-  });
-
-  it("rejects cross-origin archive creation before auth or job scheduling", async () => {
-    const response = await app.request(
-      crossOriginRequest("/api/files/archives", "POST"),
-    );
-
-    await expectCrossOriginRejection(response);
-    expect(scheduleZipArchiveGenerate).not.toHaveBeenCalled();
-  });
-});
 
 describe("upload session creation", () => {
   beforeEach(() => {

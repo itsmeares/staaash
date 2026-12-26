@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 
 import { getDb, sql, toJson } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
@@ -9,9 +9,9 @@ import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance";
 import { getSearchPage } from "../retrieval/search-page";
 import { toPublicShareView } from "../sharing/public-view";
 import { createSharingService } from "../sharing/service";
-import { getStoragePath } from "../storage";
 import { createFilesRepository } from "./repository";
 import { createFilesService } from "./service";
+import { createInstance, createOwner } from "../plain-sql.test-helper";
 
 const db = getDb();
 const service = createFilesService();
@@ -19,43 +19,14 @@ const OWN = new Date("2019-05-05T10:00:00Z");
 const SAVED = new Date("2023-03-03T10:00:00Z");
 const UPLOADED = new Date("2023-01-01T10:00:00Z");
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 // "photo" came with its own date, "note" without one. Both were saved in 2023.
 const drive = async () => {
-  const id = randomUUID();
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@modified-dates.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  const actor = { actorUserId: id };
+  const { id, rootId, actor } = await createOwner();
   const { folder } = await service.createFolder({
     ...actor,
-    parentId: root.id,
+    parentId: rootId,
     name: "Trip",
   });
   const upload = async (name: string, text: string, clientModifiedAt?: Date) =>

@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
 
 import { getDb, sql } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
@@ -7,58 +6,23 @@ import { beforeAll, expect, it } from "vite-plus/test";
 import { authService } from "../auth/service";
 import { SESSION_COOKIE_NAME } from "../auth/session";
 import { app } from "../http/app";
-import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
+import { createInstance, createOnboardedOwner } from "../plain-sql.test-helper";
 
 const db = getDb();
 const service = createFilesService();
 const OLD = new Date("2020-01-01T00:00:00Z");
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 // Files / A / B, and Files / C beside A.
 const drive = async () => {
-  const id = randomUUID();
-  const user = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@folder-dates.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  const actor = { actorUserId: id };
+  const { id, rootId, actor } = await createOnboardedOwner();
   const make = async (parentId: string, name: string) =>
     (await service.createFolder({ ...actor, parentId, name })).folder;
-  const a = await make(root.id, "A");
+  const a = await make(rootId, "A");
   const b = await make(a.id, "B");
-  const c = await make(root.id, "C");
+  const c = await make(rootId, "C");
   const upload = async (folderId: string, name: string, text: string) =>
     (
       await service.uploadFiles({
@@ -75,7 +39,7 @@ const drive = async () => {
         ],
       })
     ).uploadedFiles[0]!;
-  const ids = { root: root.id, a: a.id, b: b.id, c: c.id };
+  const ids = { root: rootId, a: a.id, b: b.id, c: c.id };
   // Moves every date back, then reports which folders moved forward.
   const age = () =>
     sql`UPDATE "Folder" SET "modifiedAt" = ${OLD} WHERE "ownerUserId" = ${id}`.execute(
@@ -94,7 +58,7 @@ const drive = async () => {
       .map(([name]) => name)
       .sort();
   };
-  return { user, actor, ids, upload, age, fresh, make };
+  return { id, actor, ids, upload, age, fresh, make };
 };
 
 it("moves every folder above an uploaded or replaced file, and only those", async () => {
@@ -127,8 +91,8 @@ it("moves every folder above an uploaded or replaced file, and only those", asyn
 });
 
 it("moves folder dates for a desktop resumable upload", async () => {
-  const { user, ids, age, fresh } = await drive();
-  const { sessionToken } = await authService.createSession(user.id, {});
+  const { id: userId, ids, age, fresh } = await drive();
+  const { sessionToken } = await authService.createSession(userId, {});
   const call = (path: string, method: string, body: BodyInit, extra = {}) =>
     app.request(`http://localhost:3000${path}`, {
       method,
@@ -251,7 +215,7 @@ it("does not move dates on trashed folders", async () => {
 });
 
 it("writes UTC dates when the database session uses another time zone", async () => {
-  const { user, ids, age } = await drive();
+  const { id: userId, ids, age } = await drive();
   await age();
   const before = Date.now();
   await db.transaction().execute(async (tx) => {
@@ -259,7 +223,7 @@ it("writes UTC dates when the database session uses another time zone", async ()
     await tx
       .insertInto("File")
       .values({
-        ownerUserId: user.id,
+        ownerUserId: userId,
         folderId: ids.b,
         originalName: "hawaii.txt",
         storageKey: randomUUID(),

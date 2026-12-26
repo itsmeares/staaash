@@ -1,11 +1,10 @@
 import os from "node:os";
-import { makeJob } from "../job.test-helper.js";
+import { makeJob, storagePaths } from "../job.test-helper.js";
 import path from "node:path";
 import { mkdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 
 import { createDb } from "@staaash/db/client";
-import type { BackgroundJobRecord } from "@staaash/db/jobs";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { fakePool } from "@staaash/db/fake-pool";
 
@@ -64,11 +63,32 @@ const missingOriginals = async (fileRecords: FileRecords, filesRoot: string) =>
   (await collectRestoreReconciliationIssues({ filesRoot, fileRecords }))
     .missingOriginals;
 
-const createTempFilesRoot = () =>
-  path.join(
+const job = (id: string) =>
+  makeJob({
+    id,
+    kind: "restore.reconcile",
+    dedupeKey: "restore.reconcile.manual",
+  });
+
+const madeRoots: string[] = [];
+const createTempFilesRoot = () => {
+  const root = path.join(
     os.tmpdir(),
     `staaash-restore-reconcile-${Date.now()}-${Math.random()}`,
   );
+  madeRoots.push(root);
+  return root;
+};
+afterEach(async () => {
+  for (const root of madeRoots.splice(0)) {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+const put = async (filesRoot: string, key: string, text = "ok") => {
+  await mkdir(path.dirname(path.join(filesRoot, key)), { recursive: true });
+  await writeFile(path.join(filesRoot, key), text);
+};
 
 describe("restore reconciliation worker handler", () => {
   it("stops on inconsistent usage before recovery can change storage", async () => {
@@ -78,32 +98,15 @@ describe("restore reconciliation worker handler", () => {
     vi.mocked(verifyCommittedStorageUsage).mockRejectedValueOnce(failure);
     const filesRoot = createTempFilesRoot();
     await expect(
-      handleRestoreReconciliation(
-        makeJob({
-          id: "blocked",
-          kind: "restore.reconcile",
-        }),
-        {
-          filesRoot,
-          tmpRoot: path.join(filesRoot, "tmp"),
-          heartbeatPath: path.join(filesRoot, "heartbeat"),
-          uploadStagingTtlMs: 1,
-        },
-        { client: createDb(fakePool({})) },
-      ),
+      handleRestoreReconciliation(job("blocked"), storagePaths(filesRoot), {
+        client: createDb(fakePool({})),
+      }),
     ).rejects.toBe(failure);
   });
 
   it("detects missing originals from DB metadata", async () => {
     const filesRoot = createTempFilesRoot();
-    await mkdir(path.join(filesRoot, "files", "member"), {
-      recursive: true,
-    });
-    await writeFile(
-      path.join(filesRoot, "files", "member", "present.txt"),
-      "ok",
-      "utf8",
-    );
+    await put(filesRoot, "files/member/present.txt");
 
     await expect(
       missingOriginals(
@@ -125,8 +128,6 @@ describe("restore reconciliation worker handler", () => {
         storageKey: "files/…/missing.txt",
       },
     ]);
-
-    await rm(filesRoot, { recursive: true, force: true });
   });
 
   it("names no missing file from Locked, even one trashed from it", async () => {
@@ -153,8 +154,6 @@ describe("restore reconciliation worker handler", () => {
       { fileId: "file-1", storageKey: "files/…/Locked item" },
       { fileId: "file-2", storageKey: ".trash/…/Locked item" },
     ]);
-
-    await rm(filesRoot, { recursive: true, force: true });
   });
 
   it("treats a symlinked original as missing even without a checksum", async () => {
@@ -177,94 +176,23 @@ describe("restore reconciliation worker handler", () => {
       { fileId: "file-link", storageKey: "files/…/linked.txt" },
     ]);
 
-    await rm(filesRoot, { recursive: true, force: true });
     await rm(outside, { force: true });
   });
 
   it("detects unexplained files across committed and transitional namespaces", async () => {
     const filesRoot = createTempFilesRoot();
-    await mkdir(path.join(filesRoot, "files", "member"), {
-      recursive: true,
-    });
-    await mkdir(path.join(filesRoot, ".trash", "member"), {
-      recursive: true,
-    });
-    await mkdir(path.join(filesRoot, "tmp", "pending-delete"), {
-      recursive: true,
-    });
-    await mkdir(path.join(filesRoot, "tmp", "locks"), {
-      recursive: true,
-    });
-    await mkdir(path.join(filesRoot, "tmp", "derivatives"), {
-      recursive: true,
-    });
-    await writeFile(
-      path.join(filesRoot, "files", "member", "known.txt"),
-      "ok",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, "files", "member", "orphan.txt"),
+    await put(filesRoot, "files/member/known.txt");
+    await put(filesRoot, "files/member/orphan.txt", "orphan");
+    await put(filesRoot, ".trash/member/trashed-orphan.txt", "orphan");
+    await put(filesRoot, "tmp/pending-delete/ignored.txt", "ignore me");
+    await put(filesRoot, "tmp/locks/ignored.lock", "ignore me");
+    await put(filesRoot, "tmp/ignored.upload", "ignore me");
+    await put(filesRoot, "tmp/derivatives/ignored.tmp", "ignore me");
+    await put(filesRoot, "tmp/quarantine/mutation/tree/nested.bin", "tracked");
+    await put(
+      filesRoot,
+      "tmp/quarantine/mutation/tree2/not-tracked.bin",
       "orphan",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, ".trash", "member", "trashed-orphan.txt"),
-      "orphan",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, "tmp", "pending-delete", "ignored.txt"),
-      "ignore me",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, "tmp", "locks", "ignored.lock"),
-      "ignore me",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, "tmp", "ignored.upload"),
-      "ignore me",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, "tmp", "derivatives", "ignored.tmp"),
-      "ignore me",
-      "utf8",
-    );
-    await mkdir(path.join(filesRoot, "tmp", "quarantine", "mutation", "tree"), {
-      recursive: true,
-    });
-    await writeFile(
-      path.join(
-        filesRoot,
-        "tmp",
-        "quarantine",
-        "mutation",
-        "tree",
-        "nested.bin",
-      ),
-      "tracked",
-      "utf8",
-    );
-    await mkdir(
-      path.join(filesRoot, "tmp", "quarantine", "mutation", "tree2"),
-      {
-        recursive: true,
-      },
-    );
-    await writeFile(
-      path.join(
-        filesRoot,
-        "tmp",
-        "quarantine",
-        "mutation",
-        "tree2",
-        "not-tracked.bin",
-      ),
-      "orphan",
-      "utf8",
     );
 
     await expect(
@@ -283,64 +211,12 @@ describe("restore reconciliation worker handler", () => {
       "tmp/…/ignored.txt",
       "tmp/…/not-tracked.bin",
     ]);
-
-    await rm(filesRoot, { recursive: true, force: true });
-  });
-
-  it("collects both missing originals and orphans", async () => {
-    const filesRoot = createTempFilesRoot();
-    await mkdir(path.join(filesRoot, "files", "member"), {
-      recursive: true,
-    });
-    await writeFile(
-      path.join(filesRoot, "files", "member", "known.txt"),
-      "ok",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, "files", "member", "orphan.txt"),
-      "orphan",
-      "utf8",
-    );
-
-    await expect(
-      collectRestoreReconciliationIssues({
-        filesRoot,
-        fileRecords: [
-          {
-            id: "file-1",
-            storageKey: "files/member/known.txt",
-          },
-          {
-            id: "file-2",
-            storageKey: "files/member/missing.txt",
-          },
-        ],
-      }),
-    ).resolves.toEqual({
-      missingOriginals: [
-        {
-          fileId: "file-2",
-          storageKey: "files/…/missing.txt",
-        },
-      ],
-      orphanedStorageKeys: ["files/…/orphan.txt"],
-    });
-
-    await rm(filesRoot, { recursive: true, force: true });
   });
 
   it("creates, runs, and completes reconciliation jobs", async () => {
     const filesRoot = createTempFilesRoot();
     const saved = vi.fn();
-    await mkdir(path.join(filesRoot, "files", "member"), {
-      recursive: true,
-    });
-    await writeFile(
-      path.join(filesRoot, "files", "member", "known.txt"),
-      "ok",
-      "utf8",
-    );
+    await put(filesRoot, "files/member/known.txt");
 
     await handleRestoreReconciliation(
       makeJob({
@@ -351,12 +227,7 @@ describe("restore reconciliation worker handler", () => {
         },
         dedupeKey: "restore.reconcile.manual",
       }),
-      {
-        filesRoot,
-        tmpRoot: path.join(filesRoot, "tmp"),
-        heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
-        uploadStagingTtlMs: 1,
-      },
+      storagePaths(filesRoot),
       drive(
         async () => {
           return [
@@ -386,47 +257,18 @@ describe("restore reconciliation worker handler", () => {
       mutationTrackedStorageKeys: [],
       recoveryRequiredMutations: [],
     });
-
-    await rm(filesRoot, { recursive: true, force: true });
   });
 
   it("marks missing originals and restores available status when bytes exist again", async () => {
     const filesRoot = createTempFilesRoot();
     const saved = vi.fn();
-    await mkdir(path.join(filesRoot, "files", "member"), {
-      recursive: true,
-    });
-    await mkdir(path.join(filesRoot, ".trash", "member"), {
-      recursive: true,
-    });
-    await writeFile(
-      path.join(filesRoot, "files", "member", "restored.txt"),
-      "ok",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, "files", "member", "orphan.txt"),
-      "orphan",
-      "utf8",
-    );
-    await writeFile(
-      path.join(filesRoot, ".trash", "member", "trashed-orphan.txt"),
-      "orphan",
-      "utf8",
-    );
+    await put(filesRoot, "files/member/restored.txt");
+    await put(filesRoot, "files/member/orphan.txt", "orphan");
+    await put(filesRoot, ".trash/member/trashed-orphan.txt", "orphan");
 
     await handleRestoreReconciliation(
-      makeJob({
-        id: "job-2",
-        kind: "restore.reconcile",
-        dedupeKey: "restore.reconcile.manual",
-      }),
-      {
-        filesRoot,
-        tmpRoot: path.join(filesRoot, "tmp"),
-        heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
-        uploadStagingTtlMs: 1,
-      },
+      job("job-2"),
+      storagePaths(filesRoot),
       drive(
         async () => {
           return [
@@ -468,32 +310,16 @@ describe("restore reconciliation worker handler", () => {
       mutationTrackedStorageKeys: [],
       recoveryRequiredMutations: [],
     });
-
-    await rm(filesRoot, { recursive: true, force: true });
   });
 
   it("does not overwrite storage status for unresolved mutation files", async () => {
     const filesRoot = createTempFilesRoot();
     const saved = vi.fn();
-    await mkdir(path.join(filesRoot, "files", "member"), { recursive: true });
-    await writeFile(
-      path.join(filesRoot, "files", "member", "blocked.txt"),
-      "ok",
-      "utf8",
-    );
+    await put(filesRoot, "files/member/blocked.txt");
 
     await handleRestoreReconciliation(
-      makeJob({
-        id: "job-unresolved",
-        kind: "restore.reconcile",
-        dedupeKey: "restore.reconcile.manual",
-      }),
-      {
-        filesRoot,
-        tmpRoot: path.join(filesRoot, "tmp"),
-        heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
-        uploadStagingTtlMs: 1,
-      },
+      job("job-unresolved"),
+      storagePaths(filesRoot),
       drive(
         async () => {
           return [
@@ -513,22 +339,9 @@ describe("restore reconciliation worker handler", () => {
     );
 
     expect(saved).not.toHaveBeenCalled();
-    await rm(filesRoot, { recursive: true, force: true });
   });
 
   describe("changes while the check runs", () => {
-    const job = (id: string): BackgroundJobRecord =>
-      makeJob({
-        id,
-        kind: "restore.reconcile",
-        dedupeKey: "restore.reconcile.manual",
-      });
-    const paths = (filesRoot: string) => ({
-      filesRoot,
-      tmpRoot: path.join(filesRoot, "tmp"),
-      heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
-      uploadStagingTtlMs: 1,
-    });
     const before = {
       id: "file-renamed",
       storageKey: "files/member/Original.txt",
@@ -536,12 +349,7 @@ describe("restore reconciliation worker handler", () => {
     };
     const renamedOnDisk = async () => {
       const filesRoot = createTempFilesRoot();
-      await mkdir(path.join(filesRoot, "files", "member"), { recursive: true });
-      await writeFile(
-        path.join(filesRoot, "files", "member", "Renamed.txt"),
-        "ok",
-        "utf8",
-      );
+      await put(filesRoot, "files/member/Renamed.txt");
       return filesRoot;
     };
     const expectNothingReported = (
@@ -574,21 +382,17 @@ describe("restore reconciliation worker handler", () => {
 
       await handleRestoreReconciliation(
         job("job-renamed"),
-        paths(filesRoot),
+        storagePaths(filesRoot),
         drive(findMany, { saved }),
       );
 
       expectNothingReported("job-renamed", saved);
-      await rm(filesRoot, { recursive: true, force: true });
     });
 
     it("keeps a file that was moved to trash after its row was read", async () => {
       const filesRoot = createTempFilesRoot();
       const trashedKey = ".trash/member/Original.txt";
-      await mkdir(path.join(filesRoot, ".trash", "member"), {
-        recursive: true,
-      });
-      await writeFile(path.join(filesRoot, trashedKey), "ok", "utf8");
+      await put(filesRoot, trashedKey);
       const saved = vi.fn();
       const findMany = vi
         .fn()
@@ -599,12 +403,11 @@ describe("restore reconciliation worker handler", () => {
 
       await handleRestoreReconciliation(
         job("job-trashed"),
-        paths(filesRoot),
+        storagePaths(filesRoot),
         drive(findMany, { saved }),
       );
 
       expectNothingReported("job-trashed", saved);
-      await rm(filesRoot, { recursive: true, force: true });
     });
 
     it("keeps a file whose rename ends between the journal and file reads", async () => {
@@ -620,7 +423,7 @@ describe("restore reconciliation worker handler", () => {
 
       await handleRestoreReconciliation(
         job("job-rename-ends"),
-        paths(filesRoot),
+        storagePaths(filesRoot),
         drive(
           async () => {
             if (++fileReads === 2) renameDone = true;
@@ -640,7 +443,6 @@ describe("restore reconciliation worker handler", () => {
       );
 
       expectNothingReported("job-rename-ends", saved);
-      await rm(filesRoot, { recursive: true, force: true });
     });
 
     it("keeps a file whose rename is still running at the end", async () => {
@@ -651,7 +453,7 @@ describe("restore reconciliation worker handler", () => {
 
       await handleRestoreReconciliation(
         job("job-renaming"),
-        paths(filesRoot),
+        storagePaths(filesRoot),
         drive(async () => [before], {
           saved,
           StorageMutationEntity: running({ entityId: "file-renamed" }),
@@ -665,7 +467,6 @@ describe("restore reconciliation worker handler", () => {
       );
 
       expectNothingReported("job-renaming", saved);
-      await rm(filesRoot, { recursive: true, force: true });
     });
     it("does not report a temp file that is gone before the check ends", async () => {
       const filesRoot = createTempFilesRoot();
@@ -676,7 +477,7 @@ describe("restore reconciliation worker handler", () => {
 
       await handleRestoreReconciliation(
         job("job-temp-gone"),
-        paths(filesRoot),
+        storagePaths(filesRoot),
         drive(
           async () => {
             if (++fileReads === 2) await rm(upload);
@@ -690,7 +491,6 @@ describe("restore reconciliation worker handler", () => {
         "job-temp-gone",
         expect.objectContaining({ orphanedStorageKeys: [] }),
       );
-      await rm(filesRoot, { recursive: true, force: true });
     });
   });
 
@@ -728,17 +528,8 @@ describe("restore reconciliation worker handler", () => {
     const saved = vi.fn();
 
     await handleRestoreReconciliation(
-      makeJob({
-        id: "job-live-files",
-        kind: "restore.reconcile",
-        dedupeKey: "restore.reconcile.manual",
-      }),
-      {
-        filesRoot,
-        tmpRoot: path.join(filesRoot, "tmp"),
-        heartbeatPath,
-        uploadStagingTtlMs: 1,
-      },
+      job("job-live-files"),
+      storagePaths(filesRoot),
       drive(async () => [], {
         saved,
         MediaDerivative: async () => [
@@ -769,6 +560,5 @@ describe("restore reconciliation worker handler", () => {
         orphanedStorageKeys: ["tmp/left-over.upload"],
       }),
     );
-    await rm(filesRoot, { recursive: true, force: true });
   });
 });

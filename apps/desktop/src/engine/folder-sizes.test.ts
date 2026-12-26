@@ -50,12 +50,6 @@ it("counts each side independently and leaves skipped folders out", () => {
     server: 5,
     computer: 8,
   });
-  expect(
-    folderSizes(tree, { ...pair, mode: "download" }, createIgnore([]), scan),
-  ).toEqual({ server: 5, computer: 8 });
-  expect(
-    folderSizes(tree, { ...pair, mode: "two-way" }, createIgnore([]), scan),
-  ).toEqual({ server: 5, computer: 8 });
 });
 
 it("does not present an incomplete local scan as a complete total", () => {

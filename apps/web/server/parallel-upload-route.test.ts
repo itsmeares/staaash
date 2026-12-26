@@ -124,6 +124,27 @@ const patchRequest = (
     body: body.slice().buffer as ArrayBuffer,
   });
 
+const finishedSession = (tmpPath: string) => ({
+  ...uploadSession(tmpPath, 10),
+  completedChunks: [
+    { chunkIndex: 0, startByte: 0, endByte: 3, sizeBytes: 4 },
+    { chunkIndex: 1, startByte: 4, endByte: 7, sizeBytes: 4 },
+    { chunkIndex: 2, startByte: 8, endByte: 9, sizeBytes: 2 },
+  ],
+});
+
+const expectedChecksum = "a".repeat(64);
+const complete = () =>
+  app.request("http://localhost:3000/api/uploads/sessions/session-1/complete", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      host: "localhost:3000",
+      origin: "http://localhost:3000",
+    },
+    body: JSON.stringify({ expectedChecksum }),
+  });
+
 /** The commit attempt `beginSessionCommit` answers with. */
 const ATTEMPT = new Date("2026-01-02T00:00:00.000Z");
 
@@ -271,20 +292,7 @@ describe("parallel upload route", () => {
       ],
     });
 
-    const response = await app.request(
-      new Request(
-        "http://localhost:3000/api/uploads/sessions/session-1/complete",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            host: "localhost:3000",
-            origin: "http://localhost:3000",
-          },
-          body: JSON.stringify({ expectedChecksum: "a".repeat(64) }),
-        },
-      ),
-    );
+    const response = await complete();
 
     expect(response.status).toBe(400);
     expect(filesService.commitResumableUpload).not.toHaveBeenCalled();
@@ -296,20 +304,7 @@ describe("parallel upload route", () => {
       status: "committing",
     });
 
-    const response = await app.request(
-      new Request(
-        "http://localhost:3000/api/uploads/sessions/session-1/complete",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            host: "localhost:3000",
-            origin: "http://localhost:3000",
-          },
-          body: JSON.stringify({ expectedChecksum: "a".repeat(64) }),
-        },
-      ),
-    );
+    const response = await complete();
 
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("1");
@@ -323,7 +318,6 @@ describe("parallel upload route", () => {
   });
 
   it("answers a commit that finished between its two lookups", async () => {
-    const expectedChecksum = "a".repeat(64);
     vi.mocked(findActiveResumableSession).mockResolvedValueOnce(null);
     vi.mocked(findCompletedResumableSession)
       .mockResolvedValueOnce(null)
@@ -339,20 +333,7 @@ describe("parallel upload route", () => {
       id: "file-1",
     } as Awaited<ReturnType<typeof filesService.commitResumableUpload>>);
 
-    const response = await app.request(
-      new Request(
-        "http://localhost:3000/api/uploads/sessions/session-1/complete",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            host: "localhost:3000",
-            origin: "http://localhost:3000",
-          },
-          body: JSON.stringify({ expectedChecksum }),
-        },
-      ),
-    );
+    const response = await complete();
 
     expect(response.status).toBe(201);
   });
@@ -364,20 +345,7 @@ describe("parallel upload route", () => {
       status: "completed",
     });
 
-    const response = await app.request(
-      new Request(
-        "http://localhost:3000/api/uploads/sessions/session-1/complete",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            host: "localhost:3000",
-            origin: "http://localhost:3000",
-          },
-          body: JSON.stringify({ expectedChecksum: "a".repeat(64) }),
-        },
-      ),
-    );
+    const response = await complete();
 
     expect(response.status).toBe(404);
     expect(findCompletedResumableSession).toHaveBeenCalledTimes(2);
@@ -386,15 +354,9 @@ describe("parallel upload route", () => {
 
   it("verifies the final file checksum before committing it", async () => {
     const tmpPath = await createTempUpload(10);
-    const expectedChecksum = "a".repeat(64);
-    vi.mocked(findActiveResumableSession).mockResolvedValue({
-      ...uploadSession(tmpPath, 10),
-      completedChunks: [
-        { chunkIndex: 0, startByte: 0, endByte: 3, sizeBytes: 4 },
-        { chunkIndex: 1, startByte: 4, endByte: 7, sizeBytes: 4 },
-        { chunkIndex: 2, startByte: 8, endByte: 9, sizeBytes: 2 },
-      ],
-    });
+    vi.mocked(findActiveResumableSession).mockResolvedValue(
+      finishedSession(tmpPath),
+    );
     vi.mocked(hashFileWithStat).mockResolvedValue({
       checksum: expectedChecksum,
       fileStat: null,
@@ -403,20 +365,7 @@ describe("parallel upload route", () => {
       id: "file-1",
     } as never);
 
-    const response = await app.request(
-      new Request(
-        "http://localhost:3000/api/uploads/sessions/session-1/complete",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            host: "localhost:3000",
-            origin: "http://localhost:3000",
-          },
-          body: JSON.stringify({ expectedChecksum }),
-        },
-      ),
-    );
+    const response = await complete();
 
     expect(response.status).toBe(201);
     expect(beginSessionCommit).toHaveBeenCalledWith({
@@ -435,34 +384,15 @@ describe("parallel upload route", () => {
 
   it("terminalizes and cleans staging after a checksum mismatch", async () => {
     const tmpPath = await createTempUpload(10);
-    const expectedChecksum = "a".repeat(64);
-    vi.mocked(findActiveResumableSession).mockResolvedValue({
-      ...uploadSession(tmpPath, 10),
-      completedChunks: [
-        { chunkIndex: 0, startByte: 0, endByte: 3, sizeBytes: 4 },
-        { chunkIndex: 1, startByte: 4, endByte: 7, sizeBytes: 4 },
-        { chunkIndex: 2, startByte: 8, endByte: 9, sizeBytes: 2 },
-      ],
-    });
+    vi.mocked(findActiveResumableSession).mockResolvedValue(
+      finishedSession(tmpPath),
+    );
     vi.mocked(hashFileWithStat).mockResolvedValue({
       checksum: "b".repeat(64),
       fileStat: null,
     });
 
-    const response = await app.request(
-      new Request(
-        "http://localhost:3000/api/uploads/sessions/session-1/complete",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            host: "localhost:3000",
-            origin: "http://localhost:3000",
-          },
-          body: JSON.stringify({ expectedChecksum }),
-        },
-      ),
-    );
+    const response = await complete();
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
@@ -479,31 +409,12 @@ describe("parallel upload route", () => {
 
   it("restores a retryable session when checksum reading fails", async () => {
     const tmpPath = await createTempUpload(10);
-    const expectedChecksum = "a".repeat(64);
-    vi.mocked(findActiveResumableSession).mockResolvedValue({
-      ...uploadSession(tmpPath, 10),
-      completedChunks: [
-        { chunkIndex: 0, startByte: 0, endByte: 3, sizeBytes: 4 },
-        { chunkIndex: 1, startByte: 4, endByte: 7, sizeBytes: 4 },
-        { chunkIndex: 2, startByte: 8, endByte: 9, sizeBytes: 2 },
-      ],
-    });
+    vi.mocked(findActiveResumableSession).mockResolvedValue(
+      finishedSession(tmpPath),
+    );
     vi.mocked(hashFileWithStat).mockRejectedValue(new Error("read failed"));
 
-    const response = await app.request(
-      new Request(
-        "http://localhost:3000/api/uploads/sessions/session-1/complete",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            host: "localhost:3000",
-            origin: "http://localhost:3000",
-          },
-          body: JSON.stringify({ expectedChecksum }),
-        },
-      ),
-    );
+    const response = await complete();
 
     expect(response.status).toBe(503);
     expect(beginSessionCommit).toHaveBeenCalledOnce();
@@ -529,15 +440,9 @@ describe("parallel upload route", () => {
     "restores the session when nothing was committed and returns a retryable response",
     async (refusal) => {
       const tmpPath = await createTempUpload(10);
-      const expectedChecksum = "a".repeat(64);
-      vi.mocked(findActiveResumableSession).mockResolvedValue({
-        ...uploadSession(tmpPath, 10),
-        completedChunks: [
-          { chunkIndex: 0, startByte: 0, endByte: 3, sizeBytes: 4 },
-          { chunkIndex: 1, startByte: 4, endByte: 7, sizeBytes: 4 },
-          { chunkIndex: 2, startByte: 8, endByte: 9, sizeBytes: 2 },
-        ],
-      });
+      vi.mocked(findActiveResumableSession).mockResolvedValue(
+        finishedSession(tmpPath),
+      );
       vi.mocked(hashFileWithStat).mockResolvedValue({
         checksum: expectedChecksum,
         fileStat: null,
@@ -545,20 +450,7 @@ describe("parallel upload route", () => {
       const error = refusal();
       vi.mocked(filesService.commitResumableUpload).mockRejectedValue(error);
 
-      const response = await app.request(
-        new Request(
-          "http://localhost:3000/api/uploads/sessions/session-1/complete",
-          {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              host: "localhost:3000",
-              origin: "http://localhost:3000",
-            },
-            body: JSON.stringify({ expectedChecksum }),
-          },
-        ),
-      );
+      const response = await complete();
 
       expect(response.status).toBe(503);
       expect(response.headers.get("retry-after")).toBe("1");
@@ -577,15 +469,9 @@ describe("parallel upload route", () => {
 
   it("keeps recovery-required contention visible without restoring the session", async () => {
     const tmpPath = await createTempUpload(10);
-    const expectedChecksum = "a".repeat(64);
-    vi.mocked(findActiveResumableSession).mockResolvedValue({
-      ...uploadSession(tmpPath, 10),
-      completedChunks: [
-        { chunkIndex: 0, startByte: 0, endByte: 3, sizeBytes: 4 },
-        { chunkIndex: 1, startByte: 4, endByte: 7, sizeBytes: 4 },
-        { chunkIndex: 2, startByte: 8, endByte: 9, sizeBytes: 2 },
-      ],
-    });
+    vi.mocked(findActiveResumableSession).mockResolvedValue(
+      finishedSession(tmpPath),
+    );
     vi.mocked(hashFileWithStat).mockResolvedValue({
       checksum: expectedChecksum,
       fileStat: null,
@@ -597,20 +483,7 @@ describe("parallel upload route", () => {
       ),
     );
 
-    const response = await app.request(
-      new Request(
-        "http://localhost:3000/api/uploads/sessions/session-1/complete",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            host: "localhost:3000",
-            origin: "http://localhost:3000",
-          },
-          body: JSON.stringify({ expectedChecksum }),
-        },
-      ),
-    );
+    const response = await complete();
 
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBeNull();

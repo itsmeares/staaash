@@ -16,43 +16,17 @@ import {
 } from "@/server/auth/wrong-tries";
 import { app } from "@/server/http/app";
 import { sharingService } from "@/server/sharing/service";
+import { createInstance, createOnboardedOwner } from "../plain-sql.test-helper";
 
 const db = getDb();
 const PASSWORD = "correct horse battery";
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Wrong tries test",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
-const person = async () => {
-  const id = randomUUID();
-  const user = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@wrong-tries.test`,
-      storageId: id,
-      passwordHash: await authCrypto.hashPassword(PASSWORD),
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
-  return user;
-};
+const person = async () =>
+  createOnboardedOwner({
+    passwordHash: await authCrypto.hashPassword(PASSWORD),
+  });
 
 const post = (pathname: string, body: unknown, cookie?: string) =>
   app.request(`http://localhost:3000${pathname}`, {

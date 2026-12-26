@@ -14,6 +14,7 @@ import {
 
 import type { StoredFile } from "@/server/files/types";
 import { FilesDiskMissingError } from "@/server/startup";
+import { app } from "@/server/http/app";
 import { ShareError, type ShareErrorCode } from "@/server/sharing/errors";
 
 const PUBLIC_SHARE_CONTENT_SECURITY_POLICY =
@@ -97,14 +98,20 @@ const expectPublicSecurityHeaders = (
   );
 };
 
-const expectDownloadDisabledResponse = async (response: Response) => {
-  expect(response.status).toBe(403);
-  expect(response.headers.get("content-type")).toBe(
-    "text/plain; charset=utf-8",
-  );
-  expect(await response.text()).toBe(
-    "Downloads are disabled for this shared link.",
-  );
+/** Asks for a path of a link that shares this file. */
+const serve = (
+  pathname: string,
+  file: Parameters<typeof makeFile>[0],
+  {
+    downloadDisabled = false,
+    headers,
+  }: { downloadDisabled?: boolean; headers?: HeadersInit } = {},
+) => {
+  mocks.getSharedFileContent.mockResolvedValue({
+    file: makeFile(file),
+    downloadDisabled,
+  });
+  return app.request(`http://localhost/s/token/${pathname}`, { headers });
 };
 
 describe("public share content routes", () => {
@@ -140,21 +147,12 @@ describe("public share content routes", () => {
   });
 
   it("forces top-level shared HTML to attachment while preserving bytes", async () => {
-    const file = makeFile({
+    const response = await serve("content", {
       mimeType: "text/html",
       name: "payload.html",
       storageKey: "html",
       viewerKind: "text",
     });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: false,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/content"),
-    );
 
     expect(response.status).toBe(200);
     expectPublicSecurityHeaders(response, {
@@ -169,22 +167,13 @@ describe("public share content routes", () => {
   });
 
   it("applies the same policy to nested shared SVG", async () => {
-    const file = makeFile({
+    const response = await serve("files/svg-1/content", {
       id: "svg-1",
       mimeType: "image/svg+xml",
       name: "payload.svg",
       storageKey: "svg",
       viewerKind: "image",
     });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: false,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/files/svg-1/content"),
-    );
 
     expect(response.status).toBe(200);
     expectPublicSecurityHeaders(response, {
@@ -197,22 +186,15 @@ describe("public share content routes", () => {
   });
 
   it("keeps public security headers on partial active content", async () => {
-    const file = makeFile({
-      mimeType: "TeXt/HtMl; charset=UTF-8",
-      name: "payload.html",
-      storageKey: "html",
-      viewerKind: "text",
-    });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: false,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/content", {
-        headers: { range: "bytes=0-8" },
-      }),
+    const response = await serve(
+      "content",
+      {
+        mimeType: "TeXt/HtMl; charset=UTF-8",
+        name: "payload.html",
+        storageKey: "html",
+        viewerKind: "text",
+      },
+      { headers: { range: "bytes=0-8" } },
     );
 
     expect(response.status).toBe(206);
@@ -226,21 +208,11 @@ describe("public share content routes", () => {
   });
 
   it("fails an unknown non-viewable MIME closed to attachment", async () => {
-    const file = makeFile({
+    const response = await serve("content", {
       mimeType: "application/x-unknown",
       name: "unknown.bin",
       storageKey: "unknown",
-      viewerKind: null,
     });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: false,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/content"),
-    );
 
     expect(response.status).toBe(200);
     expectPublicSecurityHeaders(response, {
@@ -250,86 +222,38 @@ describe("public share content routes", () => {
     expect(await response.text()).toBe("unknown-bytes");
   });
 
-  it("blocks top-level unknown attachment bytes when downloads are disabled", async () => {
-    const file = makeFile({
-      mimeType: "application/x-unknown",
-      name: "unknown.bin",
-      storageKey: "unknown",
-      viewerKind: null,
-    });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: true,
-    });
-    const { app } = await import("@/server/http/app");
+  it.each([
+    ["an unknown file", "content", "application/x-unknown", "unknown"],
+    ["active HTML", "content", "text/html", "html"],
+    ["nested active SVG", "files/svg-1/content", "image/svg+xml", "svg"],
+  ])(
+    "blocks the bytes of %s when downloads are disabled",
+    async (name, pathname, mimeType, storageKey) => {
+      const response = await serve(
+        pathname,
+        { mimeType, name, storageKey },
+        { downloadDisabled: true },
+      );
 
-    const response = await app.request(
-      new Request("http://localhost/s/token/content"),
-    );
-
-    await expectDownloadDisabledResponse(response);
-    expect(mocks.resolvePublicShare).not.toHaveBeenCalled();
-  });
-
-  it("blocks top-level active HTML bytes when downloads are disabled", async () => {
-    const file = makeFile({
-      mimeType: "text/html",
-      name: "payload.html",
-      storageKey: "html",
-      viewerKind: "text",
-    });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: true,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/content"),
-    );
-
-    await expectDownloadDisabledResponse(response);
-  });
-
-  it("blocks nested active SVG bytes when downloads are disabled", async () => {
-    const file = makeFile({
-      id: "svg-1",
-      mimeType: "image/svg+xml",
-      name: "payload.svg",
-      storageKey: "svg",
-      viewerKind: "image",
-    });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: true,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/files/svg-1/content"),
-    );
-
-    await expectDownloadDisabledResponse(response);
-  });
+      expect(response.status).toBe(403);
+      expect(response.headers.get("content-type")).toBe(
+        "text/plain; charset=utf-8",
+      );
+      expect(await response.text()).toBe(
+        "Downloads are disabled for this shared link.",
+      );
+      expect(mocks.resolvePublicShare).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["", "image/png; charset", "image/png\r\ntext/html"])(
     "fails empty or malformed route MIME %j closed without emitting it",
     async (mimeType) => {
-      const file = makeFile({
+      const response = await serve("content", {
         mimeType,
         name: "malformed.bin",
         storageKey: "unknown",
-        viewerKind: null,
       });
-      mocks.getSharedFileContent.mockResolvedValue({
-        file,
-        downloadDisabled: false,
-      });
-      const { app } = await import("@/server/http/app");
-
-      const response = await app.request(
-        new Request("http://localhost/s/token/content"),
-      );
 
       expect(response.status).toBe(200);
       expectPublicSecurityHeaders(response, {
@@ -341,20 +265,15 @@ describe("public share content routes", () => {
   );
 
   it("keeps an allowlisted raster image inline", async () => {
-    const file = makeFile({
-      mimeType: "image/png; charset=binary",
-      name: "safe.png",
-      storageKey: "png",
-      viewerKind: "image",
-    });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: true,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/content"),
+    const response = await serve(
+      "content",
+      {
+        mimeType: "image/png; charset=binary",
+        name: "safe.png",
+        storageKey: "png",
+        viewerKind: "image",
+      },
+      { downloadDisabled: true },
     );
 
     expect(response.status).toBe(200);
@@ -366,23 +285,16 @@ describe("public share content routes", () => {
   });
 
   it("keeps allowlisted audio inline with byte-range behavior", async () => {
-    const file = makeFile({
-      id: "audio-1",
-      mimeType: "audio/mpeg",
-      name: "safe.mp3",
-      storageKey: "audio",
-      viewerKind: "audio",
-    });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: true,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/files/audio-1/content", {
-        headers: { range: "bytes=2-5" },
-      }),
+    const response = await serve(
+      "files/audio-1/content",
+      {
+        id: "audio-1",
+        mimeType: "audio/mpeg",
+        name: "safe.mp3",
+        storageKey: "audio",
+        viewerKind: "audio",
+      },
+      { downloadDisabled: true, headers: { range: "bytes=2-5" } },
     );
 
     expect(response.status).toBe(206);
@@ -397,21 +309,12 @@ describe("public share content routes", () => {
   });
 
   it("redirects active public previews only to the fail-closed content route", async () => {
-    const file = makeFile({
+    const response = await serve("preview", {
       mimeType: "text/html",
       name: "payload.html",
       storageKey: "html",
       viewerKind: "text",
     });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: false,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/preview"),
-    );
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("/s/token/content");
@@ -419,22 +322,13 @@ describe("public share content routes", () => {
   });
 
   it("redirects nested active previews only to the nested fail-closed route", async () => {
-    const file = makeFile({
+    const response = await serve("files/svg-1/preview", {
       id: "svg-1",
       mimeType: "image/svg+xml",
       name: "payload.svg",
       storageKey: "svg",
       viewerKind: "image",
     });
-    mocks.getSharedFileContent.mockResolvedValue({
-      file,
-      downloadDisabled: false,
-    });
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/files/svg-1/preview"),
-    );
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(
@@ -451,11 +345,7 @@ describe("public share content routes", () => {
     "preserves top-level %s resolution errors",
     async (code, status) => {
       mocks.getSharedFileContent.mockRejectedValue(new ShareError(code));
-      const { app } = await import("@/server/http/app");
-
-      const response = await app.request(
-        new Request("http://localhost/s/token/content"),
-      );
+      const response = await app.request("http://localhost/s/token/content");
 
       expect(response.status).toBe(status);
       // A browser must not keep a refusal once the share comes back.
@@ -469,8 +359,6 @@ describe("public share content routes", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const failure = new Error("database down");
     mocks.getSharedFileContent.mockRejectedValue(failure);
-    const { app } = await import("@/server/http/app");
-
     const response = await app.request("http://localhost/s/token/content");
 
     expect(response.status).toBe(500);
@@ -488,11 +376,7 @@ describe("public share content routes", () => {
     mocks.markFileStorageMissing.mockRejectedValueOnce(
       new FilesDiskMissingError(),
     );
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost/s/token/content"),
-    );
+    const response = await app.request("http://localhost/s/token/content");
 
     expect(response.status).toBe(503);
     expect(await response.text()).toContain("can't find its files");
@@ -502,10 +386,8 @@ describe("public share content routes", () => {
     mocks.getSharedFileContent.mockRejectedValue(
       new ShareError("SHARE_ACCESS_DENIED"),
     );
-    const { app } = await import("@/server/http/app");
-
     const response = await app.request(
-      new Request("http://localhost/s/token/files/outside/content"),
+      "http://localhost/s/token/files/outside/content",
     );
 
     expect(response.status).toBe(403);

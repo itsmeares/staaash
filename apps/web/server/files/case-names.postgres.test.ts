@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 
 import { getDb } from "@staaash/db/client";
 import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
@@ -9,6 +9,7 @@ import { beforeAll, expect, it, vi } from "vite-plus/test";
 import { getStoragePath, getStorageRoot } from "../storage";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
+import { createInstance, createOwner } from "../plain-sql.test-helper";
 
 // `gate.size` folder creations wait for each other after their name checks,
 // so each request has checked before any of them creates its folder.
@@ -55,39 +56,11 @@ vi.mock("@staaash/db/storage-mutation-executor", async (importOriginal) => {
 const db = getDb();
 const service = createFilesService();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 const drive = async () => {
-  const id = randomUUID();
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@case-names.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  return { id, rootId: root.id };
+  const { id, rootId } = await createOwner();
+  return { id, rootId };
 };
 
 const createAtOnce = async (

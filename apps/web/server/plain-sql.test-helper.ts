@@ -66,21 +66,25 @@ export const rows = async (table: string, where = "true", values?: unknown[]) =>
 export const row = async (table: string, id: string) =>
   (await rows(table, "id = $1", [id]))[0] ?? null;
 
-export const createInstance = () =>
+export const createInstance = (values: Row = {}) =>
   insert("Instance", {
     id: "singleton",
     name: "Test drive",
     authSecret: "test-only",
     storageProtocolVersion: 2,
+    ...values,
   });
 
-export const createOwner = async () => {
+/** A person with an empty Files folder. */
+export const createOwner = async (values: Row = {}) => {
   const id = randomUUID();
+  const email = `${id}@plain-sql.test`;
   await insert("User", {
     id,
-    email: `${id}@plain-sql.test`,
+    email,
     storageId: id,
     passwordHash: "test-only",
+    ...values,
   });
   const root = await insert("Folder", {
     ownerUserId: id,
@@ -90,9 +94,20 @@ export const createOwner = async () => {
   await mkdir(getStoragePath(`files/${id}`), { recursive: true });
   return {
     id,
+    email,
     rootId: root.id,
     actor: { actorUserId: id },
   };
+};
+
+/** A person who finished the first-run steps, so the app lets them in. */
+export const createOnboardedOwner = async (values?: Row) => {
+  const owner = await createOwner(values);
+  await insert("UserPreference", {
+    userId: owner.id,
+    onboardingCompletedAt: new Date(),
+  });
+  return owner;
 };
 
 export const createFolder = (

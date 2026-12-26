@@ -10,6 +10,7 @@ import {
 } from "./retrieval/activity-page";
 import { createFilesService } from "./files/service";
 import { getViewerWindow } from "./files/viewer-window";
+import { createInstance } from "./plain-sql.test-helper";
 
 const db = getDb();
 async function fixture() {
@@ -470,58 +471,24 @@ it("keeps complete folder Details counts across batches and filters", async () =
     .where("id", "=", files[1]!.id)
     .returning("id")
     .executeTakeFirstOrThrow();
-  const previousInstance = await db
-    .selectFrom("Instance")
-    .selectAll()
-    .where("id", "=", "singleton")
-    .executeTakeFirst();
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "List regression",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-  try {
-    const service = createFilesService();
-    for (const query of [
-      {},
-      { offset: 100 },
-      { filter: "pdf" as const },
-      { find: "nothing matches" },
-    ]) {
-      const listing = await service.getFilesListing({
-        actorUserId: user.id,
-        folderId: folder.id,
-        query,
-      });
-      // One file is in the trash. The one that lost its content still counts.
-      expect(listing.counts).toEqual({ folders: 1, files: 232 });
-      expect(
-        listing.childFolders.length + listing.files.length,
-      ).toBeLessThanOrEqual(100);
-    }
-  } finally {
-    if (previousInstance) {
-      await db
-        .updateTable("Instance")
-        .set({
-          storageProtocolVersion: previousInstance.storageProtocolVersion,
-        })
-        .where("id", "=", "singleton")
-        .returning("id")
-        .executeTakeFirstOrThrow();
-    } else {
-      await db
-        .deleteFrom("Instance")
-        .where("id", "=", "singleton")
-        .returning("id")
-        .executeTakeFirstOrThrow();
-    }
+  await createInstance();
+  const service = createFilesService();
+  for (const query of [
+    {},
+    { offset: 100 },
+    { filter: "pdf" as const },
+    { find: "nothing matches" },
+  ]) {
+    const listing = await service.getFilesListing({
+      actorUserId: user.id,
+      folderId: folder.id,
+      query,
+    });
+    // One file is in the trash. The one that lost its content still counts.
+    expect(listing.counts).toEqual({ folders: 1, files: 232 });
+    expect(
+      listing.childFolders.length + listing.files.length,
+    ).toBeLessThanOrEqual(100);
   }
 });
 

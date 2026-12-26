@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { access, readFile, rm, writeFile } from "node:fs/promises";
 
 import { getDb } from "@staaash/db/client";
 import { MAX_FILE_VERSIONS_PER_FILE } from "@staaash/db/file-versions";
@@ -13,59 +12,17 @@ import { beforeAll, expect, it } from "vite-plus/test";
 
 import { handleFileVersionRetention } from "../../../worker/src/handlers/file-version-retention.js";
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
-import { getStoragePath, getStorageRoot } from "../storage";
+import { getStoragePath } from "../storage";
 import { startClearTrash } from "./clear-trash";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
+import { createInstance, createOwner } from "../plain-sql.test-helper";
+import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const db = getDb();
 const service = createFilesService();
 
-const storagePaths = () => {
-  const root = getStorageRoot();
-  return {
-    filesRoot: root,
-    tmpRoot: path.join(root, "tmp"),
-    heartbeatPath: path.join(root, "tmp", "worker-heartbeat.json"),
-    uploadStagingTtlMs: 1,
-  };
-};
-
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
-
-const createOwner = async (storageLimitBytes: bigint | null = null) => {
-  const id = randomUUID();
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@versions.test`,
-      storageId: id,
-      passwordHash: "test-only",
-      storageLimitBytes,
-    })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  return { id, root, actor: { actorUserId: id } };
-};
+beforeAll(() => createInstance());
 
 const placeFile = async (
   ownerUserId: string,
@@ -98,7 +55,7 @@ const replace = (
 ) =>
   service.uploadFiles({
     ...owner.actor,
-    folderId: owner.root.id,
+    folderId: owner.rootId,
     idempotencyKey: `upload-${randomUUID()}`,
     items: [
       {
@@ -127,7 +84,7 @@ const exists = (storageKey: string) =>
 
 it("keeps the replaced bytes as a version that counts toward storage", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "notes.txt", "one");
+  const file = await placeFile(owner.id, owner.rootId, "notes.txt", "one");
 
   await replace(owner, "notes.txt", "second");
 
@@ -166,8 +123,8 @@ it("keeps the replaced bytes as a version that counts toward storage", async () 
 });
 
 it("refuses a replace when the new bytes do not fit beside the old version", async () => {
-  const owner = await createOwner(10n);
-  const file = await placeFile(owner.id, owner.root.id, "full.txt", "123456");
+  const owner = await createOwner({ storageLimitBytes: 10n });
+  const file = await placeFile(owner.id, owner.rootId, "full.txt", "123456");
 
   await expect(replace(owner, "full.txt", "abcdef")).rejects.toMatchObject({
     code: "USER_STORAGE_QUOTA_EXCEEDED",
@@ -182,7 +139,7 @@ it("refuses a replace when the new bytes do not fit beside the old version", asy
 
 it("restores a version and keeps the current content as a version", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "plan.txt", "draft");
+  const file = await placeFile(owner.id, owner.rootId, "plan.txt", "draft");
   await replace(owner, "plan.txt", "final!");
   const [old] = await db
     .selectFrom("FileVersion")
@@ -247,7 +204,7 @@ it("restores a version and keeps the current content as a version", async () => 
 
 it("deletes one version for good and frees its storage", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "a.txt", "older");
+  const file = await placeFile(owner.id, owner.rootId, "a.txt", "older");
   await replace(owner, "a.txt", "new");
   const [version] = await db
     .selectFrom("FileVersion")
@@ -277,7 +234,7 @@ it("deletes one version for good and frees its storage", async () => {
 
 it("still lists and serves versions when the current content is missing", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "lost.txt", "kept");
+  const file = await placeFile(owner.id, owner.rootId, "lost.txt", "kept");
   await replace(owner, "lost.txt", "gone");
   await db
     .updateTable("File")
@@ -303,7 +260,7 @@ it("still lists and serves versions when the current content is missing", async 
 
 it("puts an older version in place of content that is missing", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "lost.txt", "kept");
+  const file = await placeFile(owner.id, owner.rootId, "lost.txt", "kept");
   await replace(owner, "lost.txt", "gone");
   await rm(getStoragePath(file.storageKey));
   await db
@@ -323,8 +280,8 @@ it("puts an older version in place of content that is missing", async () => {
 });
 
 it("refuses a restore when the damaged bytes it keeps do not fit the limit", async () => {
-  const owner = await createOwner(10n);
-  const file = await placeFile(owner.id, owner.root.id, "a.txt", "sixsix");
+  const owner = await createOwner({ storageLimitBytes: 10n });
+  const file = await placeFile(owner.id, owner.rootId, "a.txt", "sixsix");
   await replace(owner, "a.txt", "four");
   // Damaged bytes are larger than the four the record counts.
   await writeFile(getStoragePath(file.storageKey), "eighteig");
@@ -349,7 +306,7 @@ it("refuses a restore when the damaged bytes it keeps do not fit the limit", asy
 it("hides versions from another member", async () => {
   const owner = await createOwner();
   const other = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "mine.txt", "one");
+  const file = await placeFile(owner.id, owner.rootId, "mine.txt", "one");
   await replace(owner, "mine.txt", "two");
 
   await expect(
@@ -359,8 +316,8 @@ it("hides versions from another member", async () => {
 
 it("deletes versions with their file, from the web and from the worker", async () => {
   const owner = await createOwner();
-  const direct = await placeFile(owner.id, owner.root.id, "d.txt", "d1");
-  const emptied = await placeFile(owner.id, owner.root.id, "e.txt", "e1");
+  const direct = await placeFile(owner.id, owner.rootId, "d.txt", "d1");
+  const emptied = await placeFile(owner.id, owner.rootId, "e.txt", "e1");
   await replace(owner, "d.txt", "d2");
   await replace(owner, "e.txt", "e2");
   const versions = await db
@@ -376,7 +333,7 @@ it("deletes versions with their file, from the web and from the worker", async (
   await startClearTrash(owner.actor, randomUUID());
   await recoverStorageMutations({
     kinds: ["clear_trash"],
-    storagePaths: storagePaths(),
+    storagePaths: getWorkerStoragePaths(),
   });
 
   expect(
@@ -392,7 +349,7 @@ it("deletes versions with their file, from the web and from the worker", async (
 
 it("removes versions past the retention days and keeps newer ones", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "log.txt", "v1");
+  const file = await placeFile(owner.id, owner.rootId, "log.txt", "v1");
   await replace(owner, "log.txt", "v2");
   await replace(owner, "log.txt", "v3");
   const [older, newer] = await db
@@ -411,7 +368,7 @@ it("removes versions past the retention days and keeps newer ones", async () => 
   const job = { id: randomUUID(), createdAt: new Date() };
   await handleFileVersionRetention(
     job as Parameters<typeof handleFileVersionRetention>[0],
-    storagePaths(),
+    getWorkerStoragePaths(),
     { signal: new AbortController().signal },
   );
 
@@ -431,13 +388,13 @@ const runRetention = () =>
     { id: randomUUID(), createdAt: new Date() } as Parameters<
       typeof handleFileVersionRetention
     >[0],
-    storagePaths(),
+    getWorkerStoragePaths(),
     { signal: new AbortController().signal },
   );
 
 it("keeps no version when the new content is the same", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "same.txt", "same");
+  const file = await placeFile(owner.id, owner.rootId, "same.txt", "same");
 
   await replace(owner, "same.txt", "same");
 
@@ -449,7 +406,7 @@ it("keeps no version when the new content is the same", async () => {
 
 it("refuses to restore a version whose bytes are gone and leaves the file alone", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "gone.txt", "old");
+  const file = await placeFile(owner.id, owner.rootId, "gone.txt", "old");
   await replace(owner, "gone.txt", "current");
   const [version] = await db
     .selectFrom("FileVersion")
@@ -487,7 +444,7 @@ it("refuses to restore a version whose bytes are gone and leaves the file alone"
 
 it("keeps only the newest versions of a file past the cap", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "busy.txt", "v0");
+  const file = await placeFile(owner.id, owner.rootId, "busy.txt", "v0");
   await replace(owner, "busy.txt", "v1");
   const [first] = await db
     .selectFrom("FileVersion")
@@ -533,10 +490,10 @@ it("keeps only the newest versions of a file past the cap", async () => {
 
 it("never lets the cleanup take the content from before the first editor save", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "plan.txt", "v0");
+  const file = await placeFile(owner.id, owner.rootId, "plan.txt", "v0");
   await service.uploadFiles({
     ...owner.actor,
-    folderId: owner.root.id,
+    folderId: owner.rootId,
     idempotencyKey: `edit-${randomUUID()}`,
     items: [
       {
@@ -603,9 +560,9 @@ it("never lets the cleanup take the content from before the first editor save", 
 it("deletes every older version the person keeps at once", async () => {
   const owner = await createOwner();
   const other = await createOwner();
-  await placeFile(owner.id, owner.root.id, "x.txt", "x1");
-  await placeFile(owner.id, owner.root.id, "y.txt", "y1");
-  await placeFile(other.id, other.root.id, "z.txt", "z1");
+  await placeFile(owner.id, owner.rootId, "x.txt", "x1");
+  await placeFile(owner.id, owner.rootId, "y.txt", "y1");
+  await placeFile(other.id, other.rootId, "z.txt", "z1");
   await replace(owner, "x.txt", "x2");
   await replace(owner, "y.txt", "y2");
   await replace(other, "z.txt", "z2");
@@ -629,16 +586,16 @@ it("deletes every older version the person keeps at once", async () => {
 
 it("names the items an upload would clash with", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "taken.txt", "t");
+  const file = await placeFile(owner.id, owner.rootId, "taken.txt", "t");
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, parentId: owner.root.id, name: "Photos" })
+    .values({ ownerUserId: owner.id, parentId: owner.rootId, name: "Photos" })
     .returningAll()
     .executeTakeFirstOrThrow();
 
   const { taken } = await service.findUploadNameConflicts({
     ...owner.actor,
-    folderId: owner.root.id,
+    folderId: owner.rootId,
     names: ["taken.txt", "Photos", "free.txt"],
   });
 
@@ -662,7 +619,7 @@ it("names the items an upload would clash with", async () => {
 
 it("dates each version by when its content was saved", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "dated.txt", "d1");
+  const file = await placeFile(owner.id, owner.rootId, "dated.txt", "d1");
   await replace(owner, "dated.txt", "d2");
   await replace(owner, "dated.txt", "d3");
 
@@ -683,7 +640,7 @@ it("dates each version by when its content was saved", async () => {
 
 it("deletes a damaged version as it is now on disk", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "bent.txt", "old");
+  const file = await placeFile(owner.id, owner.rootId, "bent.txt", "old");
   await replace(owner, "bent.txt", "current");
   const [version] = await db
     .selectFrom("FileVersion")
@@ -715,7 +672,7 @@ it("deletes a damaged version as it is now on disk", async () => {
 
 it("restores nothing when the file already holds that content", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "ab.txt", "A");
+  const file = await placeFile(owner.id, owner.rootId, "ab.txt", "A");
   await replace(owner, "ab.txt", "B");
   await replace(owner, "ab.txt", "A");
   const versions = await db
@@ -745,7 +702,7 @@ it("restores nothing when the file already holds that content", async () => {
 
 it("does not call a restore done when the file's bytes drifted on disk", async () => {
   const owner = await createOwner();
-  const file = await placeFile(owner.id, owner.root.id, "drift.txt", "A");
+  const file = await placeFile(owner.id, owner.rootId, "drift.txt", "A");
   await replace(owner, "drift.txt", "B");
   await replace(owner, "drift.txt", "A");
   const [older] = await db

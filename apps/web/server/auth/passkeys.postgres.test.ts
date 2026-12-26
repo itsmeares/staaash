@@ -2,7 +2,6 @@ import {
   createHash,
   generateKeyPairSync,
   randomBytes,
-  randomUUID,
   sign,
 } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -16,46 +15,23 @@ import { authService } from "@/server/auth/service";
 import { SESSION_COOKIE_NAME } from "@/server/auth/session";
 import { confirmTwoStep, codeAt, startTwoStep } from "@/server/auth/two-step";
 import { app } from "@/server/http/app";
+import { createInstance, createOnboardedOwner } from "../plain-sql.test-helper";
 
 const db = getDb();
 const PASSWORD = "correct horse battery";
 const HOST = "drive.example.com";
 
-beforeAll(() =>
-  db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Home",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute(),
-);
+beforeAll(() => createInstance({ name: "Home" }));
 afterEach(() => vi.useRealTimers());
 
 const person = async (isOwner = false) => {
-  const id = randomUUID();
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@passkey.test`,
-      storageId: id,
-      isOwner,
-      isAdmin: isOwner,
-      passwordHash: await authCrypto.hashPassword(PASSWORD),
-    })
-    .execute();
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
+  const { id, email } = await createOnboardedOwner({
+    isOwner,
+    isAdmin: isOwner,
+    passwordHash: await authCrypto.hashPassword(PASSWORD),
+  });
   const { session } = await call("/api/auth/sign-in", {
-    body: { email: `${id}@passkey.test`, password: PASSWORD },
+    body: { email, password: PASSWORD },
   });
   return { id, cookie: session! };
 };

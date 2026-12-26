@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 
 import { getDb } from "@staaash/db/client";
 import { beforeAll, expect, it } from "vite-plus/test";
@@ -7,44 +7,16 @@ import { beforeAll, expect, it } from "vite-plus/test";
 import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
+import { createInstance, createOwner } from "../plain-sql.test-helper";
 
 const db = getDb();
 const service = createFilesService();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 const drive = async (storageLimitBytes: bigint | null = null) => {
-  const id = randomUUID();
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@upload-groups.test`,
-      storageId: id,
-      passwordHash: "test-only",
-      storageLimitBytes,
-    })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  return { id, rootId: root.id };
+  const { id, rootId } = await createOwner({ storageLimitBytes });
+  return { id, rootId };
 };
 
 type Item = {

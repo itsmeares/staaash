@@ -42,6 +42,13 @@ const sentNames = (r: {
   start: { mock: { calls: [string, SmallFile[]][] } };
 }) => r.start.mock.calls.flatMap(([, files]) => files.map((file) => file.name));
 
+/** Written a while ago, so the engine treats the file as finished. */
+const longAgo = () => new Date(Date.now() - 60_000);
+const writeOld = async (file: string, content: string | Buffer) => {
+  await writeFile(file, content);
+  await utimes(file, longAgo(), longAgo());
+};
+
 const rig = async (names = ["a.txt", "b.txt"]) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "staaash-pair-"));
   const directory = path.join(root, "files");
@@ -52,9 +59,7 @@ const rig = async (names = ["a.txt", "b.txt"]) => {
     await rm(root, { recursive: true, force: true });
   });
   for (const name of names) {
-    await writeFile(path.join(directory, name), name);
-    const old = new Date(Date.now() - 60_000);
-    await utimes(path.join(directory, name), old, old);
+    await writeOld(path.join(directory, name), name);
   }
   const api = createApi("http://unused.invalid", "fake-token");
   const failures = new Map<string, ApiError[]>();
@@ -227,20 +232,29 @@ it.each([1, 20])(
   },
 );
 
-it("reports every planned transfer until it starts, not just the running ones", async () => {
-  const names = Array.from({ length: 20 }, (_, i) => `f${i + 10}.txt`);
-  const r = await rig(names);
-  const bytes = Buffer.from("from the server");
+const serverFile = (
+  r: Awaited<ReturnType<typeof rig>>,
+  name: string,
+  bytes = Buffer.from(`server ${name}`),
+) => {
   r.tree.set({
-    id: "down",
+    id: name,
     type: "file",
     parentId: "root",
-    name: "down.txt",
+    name,
     size: bytes.length,
     checksum: createHash("sha256").update(bytes).digest("hex"),
     rev: 1,
     modifiedAt: null,
   });
+  return bytes;
+};
+
+it("reports every planned transfer until it starts, not just the running ones", async () => {
+  const names = Array.from({ length: 20 }, (_, i) => `f${i + 10}.txt`);
+  const r = await rig(names);
+  const bytes = Buffer.from("from the server");
+  serverFile(r, "down.txt", bytes);
   vi.spyOn(r.ctx.api, "download").mockImplementation(async () =>
     new Blob([bytes]).stream(),
   );
@@ -268,24 +282,6 @@ const diskFoldsCase = async (directory: string, skip: () => never) => {
   // The engine folds case on every macOS disk, even a case-sensitive one.
   if (folds !== (pathKey(probe) === pathKey(probe.toLowerCase()))) skip();
   return folds;
-};
-
-const serverFile = (
-  r: Awaited<ReturnType<typeof rig>>,
-  name: string,
-  bytes = Buffer.from(`server ${name}`),
-) => {
-  r.tree.set({
-    id: name,
-    type: "file",
-    parentId: "root",
-    name,
-    size: bytes.length,
-    checksum: createHash("sha256").update(bytes).digest("hex"),
-    rev: 1,
-    modifiedAt: null,
-  });
-  return bytes;
 };
 
 it("downloads server files that differ only in letter case only where the disk keeps them apart", async ({
@@ -521,25 +517,14 @@ it("shows one server-full issue per folder when both limits refuse", async () =>
 it("keeps uploading smaller files and downloading while the server is full", async () => {
   const r = await rig(["small.txt"]);
   const big = path.join(r.directory, "big.bin");
-  await writeFile(big, Buffer.alloc(10_000));
-  const old = new Date(Date.now() - 60_000);
-  await utimes(big, old, old);
+  await writeOld(big, Buffer.alloc(10_000));
   const fake = r.start.getMockImplementation();
   r.start.mockImplementation(async (folderId, files) => {
     if (files.some((file) => file.body.length > 100)) throw quota();
     return fake!(folderId, files);
   });
   const bytes = Buffer.from("from the server");
-  r.tree.set({
-    id: "down",
-    type: "file",
-    parentId: "root",
-    name: "down.txt",
-    size: bytes.length,
-    checksum: createHash("sha256").update(bytes).digest("hex"),
-    rev: 1,
-    modifiedAt: null,
-  });
+  serverFile(r, "down.txt", bytes);
   vi.spyOn(r.ctx.api, "download").mockImplementation(async () =>
     new Blob([bytes]).stream(),
   );
@@ -714,18 +699,7 @@ it("does not resolve an upload when saving sync history fails", async () => {
 it("clears a download error only after writing and saving the checked copy", async () => {
   const r = await rig([]);
   const bytes = Buffer.from("fake download");
-  const checksum = createHash("sha256").update(bytes).digest("hex");
-  for (const name of ["a.txt", "b.txt"])
-    r.tree.set({
-      id: name,
-      type: "file",
-      parentId: "root",
-      name,
-      size: bytes.length,
-      checksum,
-      rev: 1,
-      modifiedAt: null,
-    });
+  for (const name of ["a.txt", "b.txt"]) serverFile(r, name, bytes);
   const download = vi
     .spyOn(r.ctx.api, "download")
     .mockImplementation(async () => new Blob([bytes]).stream());
@@ -771,16 +745,7 @@ it("keeps downloads paused when the local free-space limit is reached", async ()
 it("preserves a local edit made while a download was running", async () => {
   const r = await rig([]);
   const bytes = Buffer.from("remote copy");
-  r.tree.set({
-    id: "a",
-    type: "file",
-    parentId: "root",
-    name: "a.txt",
-    size: bytes.length,
-    checksum: createHash("sha256").update(bytes).digest("hex"),
-    rev: 1,
-    modifiedAt: null,
-  });
+  serverFile(r, "a.txt", bytes);
   vi.spyOn(r.ctx.api, "download").mockImplementation(async () => {
     await writeFile(path.join(r.directory, "a.txt"), "local edit");
     return new Blob([bytes]).stream();
@@ -838,9 +803,7 @@ it("stops promptly when paused with a large queue", async () => {
 it("says the server is checking only once the app has read the whole file", async () => {
   const r = await rig([]);
   const size = SMALL_UPLOAD_BYTES + 1;
-  await writeFile(path.join(r.directory, "big.bin"), Buffer.alloc(size));
-  const old = new Date(Date.now() - 60_000);
-  await utimes(path.join(r.directory, "big.bin"), old, old);
+  await writeOld(path.join(r.directory, "big.bin"), Buffer.alloc(size));
   // A resumed session the server already has in full: progress is 100% at
   // once, but the app still reads the file for its checksum.
   vi.spyOn(r.ctx.api, "startUpload").mockResolvedValue({
@@ -858,7 +821,7 @@ it("says the server is checking only once the app has read the whole file", asyn
       name: "big.bin",
       sizeBytes: size,
       storageRevision: 1,
-      clientModifiedAt: old.toISOString(),
+      clientModifiedAt: longAgo().toISOString(),
     } as never;
   });
 
@@ -924,9 +887,7 @@ it("keeps a backed-up file that went into Locked, and backs up a new one at its 
   expect(await readFile(path.join(r.directory, "a.txt"), "utf8")).toBe("a.txt");
 
   // Written in place, so the inode stays, as when a disk reuses a freed one.
-  await writeFile(path.join(r.directory, "a.txt"), "new");
-  const old = new Date(Date.now() - 60_000);
-  await utimes(path.join(r.directory, "a.txt"), old, old);
+  await writeOld(path.join(r.directory, "a.txt"), "new");
   await syncPair(ctx);
   expect(sentNames(r)).toHaveLength(3);
   expect(r.store.lockedAway(ctx.pair.id)).toEqual([]);
@@ -941,14 +902,11 @@ it("backs up a new file put inside a kept folder that went into Locked", async (
         ReturnType<typeof r.ctx.api.createFolder>
       >,
   );
-  const old = new Date(Date.now() - 60_000);
-  const put = async (rel: string, text: string) => {
-    await writeFile(path.join(r.directory, rel), text);
-    await utimes(path.join(r.directory, rel), old, old);
-  };
+  const put = (rel: string, text: string) =>
+    writeOld(path.join(r.directory, rel), text);
   await mkdir(path.join(r.directory, "box"));
   await put("box/a.txt", "a");
-  await utimes(path.join(r.directory, "box"), old, old);
+  await utimes(path.join(r.directory, "box"), longAgo(), longAgo());
   await syncPair(ctx);
   expect(sentNames(r)).toHaveLength(1);
 
@@ -972,24 +930,13 @@ it("keeps an opened copy open when the restored drive has the same file", async 
   const r = await rig(["a.txt"]);
   const { pair } = r.ctx;
   r.store.setLeftOpen(pair.id, ["a.txt"]);
-  r.tree.set({
-    id: "restored",
-    type: "file",
-    parentId: "root",
-    name: "a.txt",
-    size: 5,
-    checksum: createHash("sha256").update("a.txt").digest("hex"),
-    rev: 1,
-    modifiedAt: null,
-  });
+  serverFile(r, "a.txt", Buffer.from("a.txt"));
 
   await syncPair({ ...r.ctx, pair: { ...pair, opened: true } });
 
   expect(sentNames(r)).toEqual([]);
   expect(r.store.leftOpen(pair.id)).toEqual([]);
-  expect(r.store.openedFiles().map(({ fileId }) => fileId)).toEqual([
-    "restored",
-  ]);
+  expect(r.store.openedFiles().map(({ fileId }) => fileId)).toEqual(["a.txt"]);
 });
 
 it("syncs a file again once it is back from Locked after a restore", async () => {

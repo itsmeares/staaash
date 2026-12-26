@@ -11,53 +11,21 @@ import { app } from "../http/app";
 import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
 import { countRows } from "../count-rows.test-helper";
+import { createInstance, createOnboardedOwner } from "../plain-sql.test-helper";
 
 const db = getDb();
 const service = createFilesService();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
+beforeAll(() => createInstance());
 
 /** A person with a browser session and one text file. */
 const drive = async () => {
-  const id = randomUUID();
-  await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@save.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .execute();
-
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
+  const { id, rootId } = await createOnboardedOwner();
   const { sessionToken } = await authService.createSession(id, {});
   const place = async (
     name: string,
     content: string,
-    folderId = root.id,
+    folderId = rootId,
     dir = `files/${id}`,
   ) => {
     await mkdir(getStoragePath(dir), { recursive: true });
@@ -122,7 +90,7 @@ const drive = async () => {
     call(pathname, JSON.stringify(json), "application/json");
   return {
     id,
-    root,
+    rootId,
     place,
     save,
     edit,
@@ -289,7 +257,7 @@ it("refuses a save over a revision that is no longer current", async () => {
   expect(stale.status).toBe(409);
   expect(await stale.json()).toMatchObject({
     code: "REVISION_MISMATCH",
-    details: { parentId: owner.root.id },
+    details: { parentId: owner.rootId },
   });
   expect(await onDisk(file.id)).toBe("mine\n");
 });
@@ -302,7 +270,7 @@ it("makes no new file when the file left its name before the save landed", async
   await expect(
     service.uploadFiles({
       ...owner.actor,
-      folderId: owner.root.id,
+      folderId: owner.rootId,
       idempotencyKey: randomUUID(),
       items: [
         {
@@ -332,7 +300,7 @@ it("points a stale save at where the file went when another file took its name",
   const owner = await drive();
   const moved = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, parentId: owner.root.id, name: "Moved" })
+    .values({ ownerUserId: owner.id, parentId: owner.rootId, name: "Moved" })
     .returningAll()
     .executeTakeFirstOrThrow();
   // Read as Files/notes.txt; then it moved and another file took the name.
@@ -346,7 +314,7 @@ it("points a stale save at where the file went when another file took its name",
   const save = () =>
     service.uploadFiles({
       ...owner.actor,
-      folderId: owner.root.id,
+      folderId: owner.rootId,
       idempotencyKey: randomUUID(),
       items: [
         {
@@ -398,7 +366,7 @@ it("hides where the file went when it moved into a closed Locked", async () => {
   await expect(
     service.uploadFiles({
       ...owner.actor,
-      folderId: owner.root.id,
+      folderId: owner.rootId,
       idempotencyKey: randomUUID(),
       items: [
         {

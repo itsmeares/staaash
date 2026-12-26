@@ -1,5 +1,5 @@
 import os from "node:os";
-import { makeJob } from "../job.test-helper.js";
+import { makeJob, storagePaths as pathsIn } from "../job.test-helper.js";
 import path from "node:path";
 import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 
@@ -127,6 +127,32 @@ const createJob = (): BackgroundJobRecord =>
     dedupeKey: "media.derivative.generate:file-1:preview:preview-1080p",
   });
 
+const settings = (values = {}) =>
+  vi.fn(async () => ({
+    mediaThumbnailsEnabled: true,
+    mediaPreviewEnabled: true,
+    mediaPreviewThresholdBytes: 367_001_600n,
+    mediaPreviewMaxHeight: 720,
+    mediaPreviewCrf: 22,
+    ...values,
+  }));
+
+const file = (mimeType: string, name: string, sizeBytes: bigint) =>
+  vi.fn(async () => ({
+    id: "file-1",
+    ownerUserId: "owner-1",
+    mimeType,
+    sizeBytes,
+    storageKey: `files/owner-1/${name}`,
+    deletedAt: null,
+  }));
+
+const writesOutput =
+  (text: string) => async (_input: unknown, outputPath: string) => {
+    await mkdir(path.dirname(outputPath), { recursive: true });
+    await writeFile(outputPath, text);
+  };
+
 describe("media derivative handler", () => {
   let tempRoot: string | null = null;
 
@@ -186,28 +212,14 @@ describe("media derivative handler", () => {
     await mkdir(path.dirname(existingDerivativePath), { recursive: true });
     await writeFile(existingDerivativePath, "old-output", "utf8");
 
-    const client = {
-      SystemSettings: vi.fn(async () => ({
-        mediaThumbnailsEnabled: true,
-        mediaPreviewEnabled: true,
-        mediaPreviewThresholdBytes: 1n,
-        mediaPreviewMaxHeight: 720,
-        mediaPreviewCrf: 22,
-      })),
-      File: vi.fn(async () => ({
-        id: "file-1",
-        ownerUserId: "owner-1",
-        mimeType: "video/quicktime",
-        sizeBytes: 10_000n,
-        storageKey: "files/owner-1/clip.mov",
-        deletedAt: null,
-      })),
+    mocks.tables = {
+      SystemSettings: settings({ mediaPreviewThresholdBytes: 1n }),
+      File: file("video/quicktime", "clip.mov", 10_000n),
       MediaDerivative: vi.fn(async () => ({
         id: "derivative-1",
         status: "processing",
       })),
     };
-    mocks.tables = client;
 
     mocks.runFfprobe.mockImplementation(async (inputPath: string) => {
       if (inputPath.endsWith("derivative-1.mp4.tmp")) {
@@ -238,20 +250,10 @@ describe("media derivative handler", () => {
       };
     });
 
-    mocks.runFfmpegTranscode.mockImplementation(
-      async (_inputPath: string, outputPath: string) => {
-        await mkdir(path.dirname(outputPath), { recursive: true });
-        await writeFile(outputPath, "output", "utf8");
-      },
-    );
+    mocks.runFfmpegTranscode.mockImplementation(writesOutput("output"));
 
     await expect(
-      handleMediaDerivativeGenerate(createJob(), {
-        filesRoot,
-        tmpRoot,
-        heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-        uploadStagingTtlMs: 1,
-      }),
+      handleMediaDerivativeGenerate(createJob(), pathsIn(filesRoot)),
     ).resolves.toBeUndefined();
 
     expect(mocks.runFfprobe).toHaveBeenCalledWith(
@@ -303,12 +305,7 @@ describe("media derivative handler", () => {
     };
 
     await expect(
-      handleMediaDerivativeGenerate(posterJob, {
-        filesRoot: "/unused",
-        tmpRoot: "/unused/tmp",
-        heartbeatPath: "/unused/tmp/worker-heartbeat.json",
-        uploadStagingTtlMs: 1,
-      }),
+      handleMediaDerivativeGenerate(posterJob, pathsIn("/unused")),
     ).resolves.toBeUndefined();
 
     expect(mocks.upsertDerivativeQueued).not.toHaveBeenCalled();
@@ -337,22 +334,8 @@ describe("media derivative handler", () => {
       status: "queued",
     });
     mocks.tables = {
-      SystemSettings: vi.fn(async () => ({
-        mediaThumbnailsEnabled: true,
-        mediaPreviewEnabled: true,
-        mediaPreviewThresholdBytes: 367_001_600n,
-        mediaPreviewMaxHeight: 720,
-        mediaPreviewCrf: 22,
-        ...switches,
-      })),
-      File: vi.fn(async () => ({
-        id: "file-1",
-        ownerUserId: "owner-1",
-        mimeType,
-        sizeBytes: 2_000n,
-        storageKey: `files/owner-1/${name}`,
-        deletedAt: null,
-      })),
+      SystemSettings: settings(switches),
+      File: file(mimeType, name, 2_000n),
       MediaDerivative: vi.fn(async () => ({
         id: "thumb-derivative-1",
         status: "processing",
@@ -364,18 +347,8 @@ describe("media derivative handler", () => {
       ],
       format: {},
     });
-    mocks.runFfmpegThumbnail.mockImplementation(
-      async (_inputPath: string, outputPath: string) => {
-        await mkdir(path.dirname(outputPath), { recursive: true });
-        await writeFile(outputPath, "thumb", "utf8");
-      },
-    );
-    mocks.runFfmpegCardPicture.mockImplementation(
-      async (_picture: Uint8Array, outputPath: string) => {
-        await mkdir(path.dirname(outputPath), { recursive: true });
-        await writeFile(outputPath, "thumb", "utf8");
-      },
-    );
+    mocks.runFfmpegThumbnail.mockImplementation(writesOutput("thumb"));
+    mocks.runFfmpegCardPicture.mockImplementation(writesOutput("thumb"));
     const job = createJob();
     job.payloadJson = {
       fileId: "file-1",
@@ -383,12 +356,7 @@ describe("media derivative handler", () => {
       profile: "thumb-480",
       reason: "upload",
     };
-    const storagePaths = {
-      filesRoot,
-      tmpRoot,
-      heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-      uploadStagingTtlMs: 1,
-    };
+    const storagePaths = pathsIn(filesRoot);
     return { job, storagePaths, sourcePath, tmpRoot };
   };
 
@@ -464,12 +432,7 @@ describe("media derivative handler", () => {
       profile: "photo-jpeg",
       reason: "upload",
     };
-    mocks.runFfmpegPhoto.mockImplementation(
-      async (_inputPath: string, outputPath: string) => {
-        await mkdir(path.dirname(outputPath), { recursive: true });
-        await writeFile(outputPath, "photo", "utf8");
-      },
-    );
+    mocks.runFfmpegPhoto.mockImplementation(writesOutput("photo"));
     mocks.runFfprobe.mockResolvedValue({
       streams: [
         { codec_type: "video", codec_name: "mjpeg", width: 4032, height: 3024 },
@@ -651,23 +614,15 @@ describe("media derivative handler", () => {
   it("skips a queued video copy once video copies are turned off", async () => {
     const fileLookup = vi.fn();
     mocks.tables = {
-      SystemSettings: vi.fn(async () => ({
-        mediaThumbnailsEnabled: true,
+      SystemSettings: settings({
         mediaPreviewEnabled: false,
         mediaPreviewThresholdBytes: 0n,
-        mediaPreviewMaxHeight: 720,
-        mediaPreviewCrf: 22,
-      })),
+      }),
       File: fileLookup,
     };
 
     await expect(
-      handleMediaDerivativeGenerate(createJob(), {
-        filesRoot: "/unused",
-        tmpRoot: "/unused/tmp",
-        heartbeatPath: "/unused/tmp/worker-heartbeat.json",
-        uploadStagingTtlMs: 1,
-      }),
+      handleMediaDerivativeGenerate(createJob(), pathsIn("/unused")),
     ).resolves.toBeUndefined();
 
     expect(fileLookup).not.toHaveBeenCalled();
@@ -687,21 +642,8 @@ describe("media derivative handler", () => {
         MediaDerivative: vi.fn(async () =>
           existing === "none" ? null : { status: existing },
         ),
-        SystemSettings: vi.fn(async () => ({
-          mediaThumbnailsEnabled: true,
-          mediaPreviewEnabled: true,
-          mediaPreviewThresholdBytes: 367_001_600n,
-          mediaPreviewMaxHeight: 1080,
-          mediaPreviewCrf: 22,
-        })),
-        File: vi.fn(async () => ({
-          id: "file-1",
-          ownerUserId: "owner-1",
-          mimeType: "video/quicktime",
-          sizeBytes: 9_000_000n,
-          storageKey: "files/owner-1/clip.mov",
-          deletedAt: null,
-        })),
+        SystemSettings: settings({ mediaPreviewMaxHeight: 1080 }),
+        File: file("video/quicktime", "clip.mov", 9_000_000n),
       };
       // An earlier run already published, so a run that gets past the size
       // rule stops there.
@@ -712,12 +654,7 @@ describe("media derivative handler", () => {
       const job = createJob();
       job.payloadJson = { ...(job.payloadJson as object), reason };
 
-      await handleMediaDerivativeGenerate(job, {
-        filesRoot: "/unused",
-        tmpRoot: "/unused/tmp",
-        heartbeatPath: "/unused/tmp/worker-heartbeat.json",
-        uploadStagingTtlMs: 1,
-      });
+      await handleMediaDerivativeGenerate(job, pathsIn("/unused"));
 
       expect(mocks.findStorageMutationByIdempotencyKey.mock.calls.length).toBe(
         copies ? 1 : 0,
@@ -974,21 +911,13 @@ describe("media derivative handler", () => {
   it("settles the derivative as stale when the job is cancelled mid-encode", async () => {
     tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-media-cancel-"));
     const filesRoot = path.join(tempRoot, "files");
-    const tmpRoot = path.join(filesRoot, "tmp");
     const sourcePath = path.join(filesRoot, "files", "owner-1", "clip.mov");
     await mkdir(path.dirname(sourcePath), { recursive: true });
     await writeFile(sourcePath, "source", "utf8");
 
     mocks.tables = {
       SystemSettings: vi.fn(async () => null),
-      File: vi.fn(async () => ({
-        id: "file-1",
-        ownerUserId: "owner-1",
-        mimeType: "video/quicktime",
-        sizeBytes: 500_000_000n,
-        storageKey: "files/owner-1/clip.mov",
-        deletedAt: null,
-      })),
+      File: file("video/quicktime", "clip.mov", 500_000_000n),
       MediaDerivative: vi.fn(async () => ({
         id: "derivative-1",
         status: "processing",
@@ -1005,12 +934,7 @@ describe("media derivative handler", () => {
       throw new Error("ffmpeg aborted");
     });
 
-    const storagePaths = {
-      filesRoot,
-      tmpRoot,
-      heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-      uploadStagingTtlMs: 1,
-    };
+    const storagePaths = pathsIn(filesRoot);
     await expect(
       handleMediaDerivativeGenerate(createJob(), storagePaths, {
         signal: cancel.signal,

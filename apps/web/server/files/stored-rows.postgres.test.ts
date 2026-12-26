@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
-import path from "node:path";
 
 import { getDb, getPostgresPool } from "@staaash/db/client";
 import { scheduleFileTextRead } from "@staaash/db/file-text";
@@ -11,10 +10,12 @@ import {
 import { beforeAll, expect, it } from "vite-plus/test";
 
 import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
-import { getStoragePath, getStorageRoot } from "../storage";
+import { getStoragePath } from "../storage";
 import { startBatchMove } from "./batch-move-request";
 import { startClearTrash } from "./clear-trash";
 import { createFilesService } from "./service";
+import { createInstance } from "../plain-sql.test-helper";
+import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 // The database after each thing a person does to their drive: every row that
 // was added, changed, or removed, in every table. Ids and times are replaced by
@@ -168,30 +169,12 @@ const record = async <T>(title: string, action: () => Promise<T>) => {
   return result;
 };
 
-const storagePaths = () => {
-  const root = getStorageRoot();
-  return {
-    filesRoot: root,
-    tmpRoot: path.join(root, "tmp"),
-    heartbeatPath: path.join(root, "tmp", "worker-heartbeat.json"),
-    uploadStagingTtlMs: 1,
-  };
-};
-
 const ownerId = randomUUID();
 const actor = { actorUserId: ownerId };
 let rootId: string;
 
 beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .execute();
+  await createInstance();
   await db
     .insertInto("User")
     .values({
@@ -351,7 +334,7 @@ it("stores the same rows for each thing a person does", async () => {
     });
     await recoverStorageMutations({
       kinds: ["batch_move"],
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
     });
   });
   await record("Copy a file and a folder", () =>
@@ -409,7 +392,7 @@ it("stores the same rows for each thing a person does", async () => {
     await startClearTrash(actor, "empty trash");
     await recoverStorageMutations({
       kinds: ["clear_trash"],
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
     });
   });
 

@@ -1,5 +1,5 @@
 import os from "node:os";
-import { makeJob } from "../job.test-helper.js";
+import { makeJob, storagePaths } from "../job.test-helper.js";
 import { randomBytes } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
 import path from "node:path";
@@ -102,6 +102,23 @@ const createJob = (): BackgroundJobRecord =>
     dedupeKey: "zip.archive.generate:archive-1",
   });
 
+/** A files folder with source.txt, the archive's only file. */
+const oneFile = async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-one-"));
+  await writeFile(path.join(root, "source.txt"), "source bytes");
+  mocks.tables = {
+    File: async () => [
+      {
+        id: "file-1",
+        originalName: "source.txt",
+        storageKey: "source.txt",
+        storageRevision: 0,
+      },
+    ],
+  };
+  return root;
+};
+
 describe("zip archive handler", () => {
   let tempRoot: string | null = null;
 
@@ -142,7 +159,6 @@ describe("zip archive handler", () => {
     ]);
     tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-archive-"));
     const filesRoot = path.join(tempRoot, "storage");
-    const tmpRoot = path.join(filesRoot, "tmp");
     const sourcePath = path.join(filesRoot, "files", "owner-1", "source.txt");
     const existingArchivePath = path.join(
       filesRoot,
@@ -173,17 +189,12 @@ describe("zip archive handler", () => {
       ]),
     };
 
-    const storagePaths = {
-      filesRoot,
-      tmpRoot,
-      heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
-      uploadStagingTtlMs: 1,
-    };
+    const paths = storagePaths(filesRoot);
     let progressWrites = 0;
-    await handleZipArchiveGenerate(createJob(), storagePaths, {
+    await handleZipArchiveGenerate(createJob(), paths, {
       signal: new AbortController().signal,
       workerId: "worker-1",
-      storagePaths,
+      storagePaths: paths,
       emitEvent: async () => {},
       // Once packing has started, a lost progress number must not fail the zip.
       updateProgress: async () => {
@@ -258,21 +269,11 @@ describe("zip archive handler", () => {
       const controller = new AbortController();
       const running = handleZipArchiveGenerate(
         createJob(),
-        {
-          filesRoot: tempRoot,
-          tmpRoot: path.join(tempRoot, "tmp"),
-          heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-          uploadStagingTtlMs: 1,
-        },
+        storagePaths(tempRoot),
         {
           signal: controller.signal,
           workerId: "worker-1",
-          storagePaths: {
-            filesRoot: tempRoot,
-            tmpRoot: tempRoot,
-            heartbeatPath: tempRoot,
-            uploadStagingTtlMs: 1,
-          },
+          storagePaths: storagePaths(tempRoot),
           updateProgress: async () => {},
           emitEvent: async () => {},
         },
@@ -296,66 +297,34 @@ describe("zip archive handler", () => {
   );
 
   it("preserves completed output when publication admission is cancelled", async () => {
-    tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-cancel-"));
-    await writeFile(path.join(tempRoot, "source.txt"), "source bytes");
-    mocks.tables = {
-      File: async () => [
-        {
-          id: "file-1",
-          originalName: "source.txt",
-          storageKey: "source.txt",
-          storageRevision: 0,
-        },
-      ],
-    };
+    tempRoot = await oneFile();
     const cancelled = new StorageAdmissionCancelledError();
     mocks.runWorkerStorageMutation.mockRejectedValueOnce(cancelled);
-    const storagePaths = {
-      filesRoot: tempRoot,
-      tmpRoot: path.join(tempRoot, "tmp"),
-      heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-      uploadStagingTtlMs: 1,
-    };
+    const paths = storagePaths(tempRoot);
 
-    await expect(
-      handleZipArchiveGenerate(createJob(), storagePaths),
-    ).rejects.toBe(cancelled);
+    await expect(handleZipArchiveGenerate(createJob(), paths)).rejects.toBe(
+      cancelled,
+    );
 
     expect(mocks.updateZipArchiveFailed).not.toHaveBeenCalled();
     const output = await readFile(
       path.join(tempRoot, "tmp/archives/archive-1.zip.tmp"),
     );
     expect(output.readUInt32LE(0)).toBe(0x04034b50);
-    await handleZipArchiveGenerate(createJob(), storagePaths);
+    await handleZipArchiveGenerate(createJob(), paths);
     expect(mocks.runWorkerStorageMutation).toHaveBeenCalledTimes(2);
     expect(mocks.updateZipArchiveFailed).not.toHaveBeenCalled();
   });
 
   it("packs nothing when another worker has the job", async () => {
-    tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-lost-"));
-    await writeFile(path.join(tempRoot, "source.txt"), "source bytes");
-    mocks.tables = {
-      File: async () => [
-        {
-          id: "file-1",
-          originalName: "source.txt",
-          storageKey: "source.txt",
-          storageRevision: 0,
-        },
-      ],
-    };
-    const storagePaths = {
-      filesRoot: tempRoot,
-      tmpRoot: path.join(tempRoot, "tmp"),
-      heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-      uploadStagingTtlMs: 1,
-    };
+    tempRoot = await oneFile();
+    const paths = storagePaths(tempRoot);
     const lost = new Error("Background job job-1 lease could not be renewed.");
     await expect(
-      handleZipArchiveGenerate(createJob(), storagePaths, {
+      handleZipArchiveGenerate(createJob(), paths, {
         signal: new AbortController().signal,
         workerId: "worker-1",
-        storagePaths,
+        storagePaths: paths,
         emitEvent: async () => {},
         updateProgress: async ({ stage }) => {
           if (stage === "writing_archive") throw lost;
@@ -369,18 +338,7 @@ describe("zip archive handler", () => {
   });
 
   it("tells the person the disk is full instead of the raw error", async () => {
-    tempRoot = await mkdtemp(path.join(os.tmpdir(), "staaash-zip-full-"));
-    await writeFile(path.join(tempRoot, "source.txt"), "source bytes");
-    mocks.tables = {
-      File: async () => [
-        {
-          id: "file-1",
-          originalName: "source.txt",
-          storageKey: "source.txt",
-          storageRevision: 0,
-        },
-      ],
-    };
+    tempRoot = await oneFile();
     const full = Object.assign(
       new Error("ENOSPC: no space left on device, write"),
       { code: "ENOSPC" },
@@ -388,12 +346,7 @@ describe("zip archive handler", () => {
     mocks.runWorkerStorageMutation.mockRejectedValueOnce(full);
 
     await expect(
-      handleZipArchiveGenerate(createJob(), {
-        filesRoot: tempRoot,
-        tmpRoot: path.join(tempRoot, "tmp"),
-        heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-        uploadStagingTtlMs: 1,
-      }),
+      handleZipArchiveGenerate(createJob(), storagePaths(tempRoot)),
     ).rejects.toBe(full);
 
     expect(mocks.updateZipArchiveFailed).toHaveBeenCalledWith(
@@ -451,12 +404,7 @@ describe("zip archive handler", () => {
         await writeFile(path.join(tempRoot, file.storageKey), file.id);
       }
       mocks.tables = { Folder: async () => folders, File: async () => files };
-      await handleZipArchiveGenerate(createJob(), {
-        filesRoot: tempRoot,
-        tmpRoot: path.join(tempRoot, "tmp"),
-        heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-        uploadStagingTtlMs: 1,
-      });
+      await handleZipArchiveGenerate(createJob(), storagePaths(tempRoot));
       // Read the ZIP's central directory to check the actual published entry names.
       const bytes = await readFile(
         path.join(tempRoot, "tmp/archives/archive-1.zip.tmp"),
@@ -512,12 +460,7 @@ describe("zip archive handler", () => {
           },
         ],
       };
-      await handleZipArchiveGenerate(createJob(), {
-        filesRoot: tempRoot,
-        tmpRoot: path.join(tempRoot, "tmp"),
-        heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-        uploadStagingTtlMs: 1,
-      });
+      await handleZipArchiveGenerate(createJob(), storagePaths(tempRoot));
       const bytes = await readFile(
         path.join(tempRoot, "tmp/archives/archive-1.zip.tmp"),
       );
@@ -551,12 +494,7 @@ describe("zip archive handler", () => {
         ],
       };
       await expect(
-        handleZipArchiveGenerate(createJob(), {
-          filesRoot: tempRoot,
-          tmpRoot: path.join(tempRoot, "tmp"),
-          heartbeatPath: path.join(tempRoot, "heartbeat.json"),
-          uploadStagingTtlMs: 1,
-        }),
+        handleZipArchiveGenerate(createJob(), storagePaths(tempRoot)),
       ).rejects.toThrow(source === "missing" ? "ENOENT" : "not a file");
       expect(mocks.updateZipArchiveFailed).toHaveBeenCalledWith(
         "archive-1",
@@ -610,12 +548,7 @@ describe("zip archive handler", () => {
         },
       };
       await expect(
-        handleZipArchiveGenerate(createJob(), {
-          filesRoot: tempRoot,
-          tmpRoot: path.join(tempRoot, "tmp"),
-          heartbeatPath: path.join(tempRoot, "heartbeat"),
-          uploadStagingTtlMs: 1,
-        }),
+        handleZipArchiveGenerate(createJob(), storagePaths(tempRoot)),
       ).rejects.toThrow("The selected files changed");
       expect(mocks.runWorkerStorageMutation).not.toHaveBeenCalled();
       expect(mocks.updateZipArchiveFailed).toHaveBeenCalledWith(
@@ -667,12 +600,7 @@ describe("zip archive handler", () => {
             ],
     };
     await expect(
-      handleZipArchiveGenerate(createJob(), {
-        filesRoot: tempRoot,
-        tmpRoot: path.join(tempRoot, "tmp"),
-        heartbeatPath: path.join(tempRoot, "heartbeat"),
-        uploadStagingTtlMs: 1,
-      }),
+      handleZipArchiveGenerate(createJob(), storagePaths(tempRoot)),
     ).rejects.toThrow("The selected files changed");
     expect(mocks.runWorkerStorageMutation).not.toHaveBeenCalled();
   });

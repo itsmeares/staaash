@@ -25,54 +25,12 @@ import { app } from "./http/app";
 import * as plain from "./plain-sql.test-helper";
 import { getStoragePath } from "./storage";
 import { countRows } from "./count-rows.test-helper";
+import { createInstance, createOnboardedOwner } from "./plain-sql.test-helper";
 
 const db = getDb();
 const service = createFilesService();
 
-beforeAll(async () => {
-  await db
-    .insertInto("Instance")
-    .values({
-      id: "singleton",
-      name: "Test drive",
-      authSecret: "test-only",
-      storageProtocolVersion: 2,
-    })
-    .onConflict((conflict) =>
-      conflict.column("id").doUpdateSet({ storageProtocolVersion: 2 }),
-    )
-    .execute();
-});
-
-const createOwner = async () => {
-  const id = randomUUID();
-  const user = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@sync.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  await db
-    .insertInto("UserPreference")
-    .values({ userId: id, onboardingCompletedAt: new Date() })
-    .execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${id}`), { recursive: true });
-  return {
-    user,
-    root,
-    actor: { actorUserId: id },
-  };
-};
+beforeAll(() => createInstance());
 
 const placeFile = async (
   ownerUserId: string,
@@ -102,25 +60,25 @@ const changesFor = async (ownerUserId: string, after = 0n) =>
     .changes;
 
 it("logs one change per top-level item, with paths, and pages by cursor", async () => {
-  const { user, root, actor } = await createOwner();
-  const other = await createOwner();
+  const { id: userId, rootId, actor } = await createOnboardedOwner();
+  const other = await createOnboardedOwner();
   const start = await currentStorageChangeCursor(getDb());
 
   const docs = (
-    await service.createFolder({ ...actor, parentId: root.id, name: "Docs" })
+    await service.createFolder({ ...actor, parentId: rootId, name: "Docs" })
   ).folder;
   const inner = (
     await service.createFolder({ ...actor, parentId: docs.id, name: "Inner" })
   ).folder;
   await service.createFolder({
     ...other.actor,
-    parentId: other.root.id,
+    parentId: other.rootId,
     name: "Not mine",
   });
   const file = await placeFile(
-    user.id,
+    userId,
     inner.id,
-    `files/${user.id}/Docs/Inner/a.txt`,
+    `files/${userId}/Docs/Inner/a.txt`,
     "hello",
   );
 
@@ -128,12 +86,12 @@ it("logs one change per top-level item, with paths, and pages by cursor", async 
   await service.moveFile({
     ...actor,
     fileId: file.id,
-    destinationFolderId: root.id,
+    destinationFolderId: rootId,
   });
   await service.trashFolder({ ...actor, folderId: docs.id });
   await service.restoreFolder({ ...actor, folderId: docs.id });
 
-  const changes = await changesFor(user.id, start);
+  const changes = await changesFor(userId, start);
   expect(
     changes.map(({ kind, itemType, path, previousPath }) => ({
       kind,
@@ -166,7 +124,7 @@ it("logs one change per top-level item, with paths, and pages by cursor", async 
     },
   ]);
   expect(changes[3]).toMatchObject({
-    parentId: root.id,
+    parentId: rootId,
     previousParentId: inner.id,
     contentChecksum: file.contentChecksum,
     // One bump from the folder rename above it, one from the move.
@@ -174,13 +132,13 @@ it("logs one change per top-level item, with paths, and pages by cursor", async 
   });
 
   const first = await readStorageChanges(getDb(), {
-    ownerUserId: user.id,
+    ownerUserId: userId,
     after: start,
     limit: 4,
   });
   expect(first.hasMore).toBe(true);
   const rest = await readStorageChanges(getDb(), {
-    ownerUserId: user.id,
+    ownerUserId: userId,
     after: first.cursor,
     limit: 4,
   });
@@ -190,7 +148,7 @@ it("logs one change per top-level item, with paths, and pages by cursor", async 
   );
 
   const snapshot = await readStorageSnapshotPage(getDb(), {
-    ownerUserId: user.id,
+    ownerUserId: userId,
     folderId: null,
     after: null,
     limit: 100,
@@ -201,11 +159,11 @@ it("logs one change per top-level item, with paths, and pages by cursor", async 
 });
 
 it("refuses a stale revision with the current item and bumps by one", async () => {
-  const { user, root, actor } = await createOwner();
+  const { id: userId, rootId, actor } = await createOnboardedOwner();
   const file = await placeFile(
-    user.id,
-    root.id,
-    `files/${user.id}/notes.txt`,
+    userId,
+    rootId,
+    `files/${userId}/notes.txt`,
     "v1",
   );
 
@@ -223,7 +181,7 @@ it("refuses a stale revision with the current item and bumps by one", async () =
       id: file.id,
       storageRevision: 0,
       name: "notes.txt",
-      parentId: root.id,
+      parentId: rootId,
       contentChecksum: file.contentChecksum,
       size: 2,
     },
@@ -242,11 +200,11 @@ it("refuses a stale revision with the current item and bumps by one", async () =
 });
 
 it("replaces a small upload only for the file and revision the client saw", async () => {
-  const { user, root, actor } = await createOwner();
+  const { id: userId, rootId, actor } = await createOnboardedOwner();
   const original = await placeFile(
-    user.id,
-    root.id,
-    `files/${user.id}/notes.txt`,
+    userId,
+    rootId,
+    `files/${userId}/notes.txt`,
     "v1",
   );
   const replace = (
@@ -256,7 +214,7 @@ it("replaces a small upload only for the file and revision the client saw", asyn
   ) =>
     service.uploadFiles({
       ...actor,
-      folderId: root.id,
+      folderId: rootId,
       idempotencyKey,
       items: [
         {
@@ -276,7 +234,7 @@ it("replaces a small upload only for the file and revision the client saw", asyn
     details: { id: original.id, storageRevision: 0 },
   });
   expect(
-    await readFile(getStoragePath(`files/${user.id}/notes.txt`), "utf8"),
+    await readFile(getStoragePath(`files/${userId}/notes.txt`), "utf8"),
   ).toBe("v1");
 
   const key = `upload-${randomUUID()}`;
@@ -286,7 +244,7 @@ it("replaces a small upload only for the file and revision the client saw", asyn
     storageRevision: 1,
   });
   expect(
-    await readFile(getStoragePath(`files/${user.id}/notes.txt`), "utf8"),
+    await readFile(getStoragePath(`files/${userId}/notes.txt`), "utf8"),
   ).toBe("v2");
 
   // A retry replays; the same key with another target is refused.
@@ -299,17 +257,17 @@ it("replaces a small upload only for the file and revision the client saw", asyn
 });
 
 it("keeps mine: the file keeps its id and the old bytes become a version", async () => {
-  const { user, root, actor } = await createOwner();
+  const { id: userId, rootId, actor } = await createOnboardedOwner();
   const original = await placeFile(
-    user.id,
-    root.id,
-    `files/${user.id}/plan.txt`,
+    userId,
+    rootId,
+    `files/${userId}/plan.txt`,
     "server version",
   );
   const copy = await placeFile(
-    user.id,
-    root.id,
-    `files/${user.id}/plan (conflict, Laptop, 2026-12-04 10-30).txt`,
+    userId,
+    rootId,
+    `files/${userId}/plan (conflict, Laptop, 2026-12-04 10-30).txt`,
     "my version",
   );
   const before = await currentStorageChangeCursor(getDb());
@@ -364,7 +322,7 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
     "server version",
   );
 
-  const changes = await changesFor(user.id, before);
+  const changes = await changesFor(userId, before);
   expect(changes.map((c) => [c.kind, c.itemId])).toEqual(
     expect.arrayContaining([
       ["updated", original.id],
@@ -375,31 +333,31 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
 });
 
 it("keeps mine only with a conflict copy beside the original", async () => {
-  const { user, root, actor } = await createOwner();
+  const { id: userId, rootId, actor } = await createOnboardedOwner();
   const original = await placeFile(
-    user.id,
-    root.id,
-    `files/${user.id}/report.txt`,
+    userId,
+    rootId,
+    `files/${userId}/report.txt`,
     "server version",
   );
   const elsewhere = await db
     .insertInto("Folder")
-    .values({ ownerUserId: user.id, parentId: root.id, name: "Elsewhere" })
+    .values({ ownerUserId: userId, parentId: rootId, name: "Elsewhere" })
     .returningAll()
     .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${user.id}/Elsewhere`));
+  await mkdir(getStoragePath(`files/${userId}/Elsewhere`));
   const unrelated = await placeFile(
-    user.id,
+    userId,
     elsewhere.id,
-    `files/${user.id}/Elsewhere/other.txt`,
+    `files/${userId}/Elsewhere/other.txt`,
     "another file",
   );
 
   // Beside the original, but not named as its conflict copy.
   const neighbour = await placeFile(
-    user.id,
-    root.id,
-    `files/${user.id}/budget.xlsx`,
+    userId,
+    rootId,
+    `files/${userId}/budget.xlsx`,
     "another file",
   );
 
@@ -424,17 +382,17 @@ it("keeps mine only with a conflict copy beside the original", async () => {
 });
 
 it("answers a retry of a finished change with the item as it is now", async () => {
-  const { user, root, actor } = await createOwner();
+  const { id: userId, rootId, actor } = await createOnboardedOwner();
   const original = await placeFile(
-    user.id,
-    root.id,
-    `files/${user.id}/draft.txt`,
+    userId,
+    rootId,
+    `files/${userId}/draft.txt`,
     "server",
   );
   const copy = await placeFile(
-    user.id,
-    root.id,
-    `files/${user.id}/Draft (conflict, Laptop, 2026-12-04 10-30 2).TXT`,
+    userId,
+    rootId,
+    `files/${userId}/Draft (conflict, Laptop, 2026-12-04 10-30 2).TXT`,
     "mine",
   );
   const keepKey = `keep-${randomUUID()}`;
@@ -458,7 +416,7 @@ it("answers a retry of a finished change with the item as it is now", async () =
     id: original.id,
     storageRevision: 1,
   });
-  expect(await changesFor(user.id, cursor)).toEqual([]);
+  expect(await changesFor(userId, cursor)).toEqual([]);
 
   const renameKey = `rename-${randomUUID()}`;
   const rename = {
@@ -475,11 +433,11 @@ it("answers a retry of a finished change with the item as it is now", async () =
 });
 
 it("logs an update when a file is replaced by the same bytes", async () => {
-  const { user, root, actor } = await createOwner();
+  const { id: userId, rootId, actor } = await createOnboardedOwner();
   const upload = (clientModifiedAt: Date) =>
     service.uploadFiles({
       ...actor,
-      folderId: root.id,
+      folderId: rootId,
       idempotencyKey: randomUUID(),
       items: [
         {
@@ -497,7 +455,7 @@ it("logs an update when a file is replaced by the same bytes", async () => {
   const [replaced] = (await upload(new Date("2024-08-09T10:11:12Z")))
     .uploadedFiles;
   expect(replaced).toMatchObject({ id: created!.id, storageRevision: 1 });
-  expect(await changesFor(user.id, cursor)).toMatchObject([
+  expect(await changesFor(userId, cursor)).toMatchObject([
     {
       kind: "updated",
       itemId: created!.id,
@@ -523,18 +481,18 @@ const recordChange = (ownerUserId: string) =>
     .executeTakeFirstOrThrow();
 
 it("answers 410 once the cursor is older than the kept log", async () => {
-  const { user } = await createOwner();
+  const { id: userId } = await createOnboardedOwner();
   await db
     .updateTable("StorageChange")
     .set({ createdAt: new Date(Date.now() - 100 * 86_400_000) })
     .execute();
-  const kept = await recordChange(user.id);
+  const kept = await recordChange(userId);
   await pruneStorageChanges(getDb());
   await expect(
-    readStorageChanges(getDb(), { ownerUserId: user.id, after: 0n, limit: 10 }),
+    readStorageChanges(getDb(), { ownerUserId: userId, after: 0n, limit: 10 }),
   ).rejects.toBeInstanceOf(StorageChangesExpiredError);
   const fromEdge = await readStorageChanges(getDb(), {
-    ownerUserId: user.id,
+    ownerUserId: userId,
     after: kept.seq - 1n,
     limit: 10,
   });
@@ -542,9 +500,9 @@ it("answers 410 once the cursor is older than the kept log", async () => {
 });
 
 it("answers 410 when the client cursor is ahead of the current log", async () => {
-  const { user } = await createOwner();
-  await recordChange(user.id);
-  const { sessionToken } = await authService.createSession(user.id, {});
+  const { id: userId } = await createOnboardedOwner();
+  await recordChange(userId);
+  const { sessionToken } = await authService.createSession(userId, {});
   const after = (await currentStorageChangeCursor(getDb())) + 1n;
   const response = await app.request(
     `http://localhost:3000/api/sync/changes?after=${after}`,
@@ -565,10 +523,10 @@ it("answers 410 when the client cursor is ahead of the current log", async () =>
 });
 
 it("tells a cursor from before a restore from one that is only old", async () => {
-  const { user } = await createOwner();
-  await recordChange(user.id);
+  const { id: userId } = await createOnboardedOwner();
+  await recordChange(userId);
   const read = (after: bigint) =>
-    readStorageChanges(getDb(), { ownerUserId: user.id, after, limit: 10 });
+    readStorageChanges(getDb(), { ownerUserId: userId, after, limit: 10 });
   const before = await currentStorageChangeCursor(getDb());
   await db.deleteFrom("StorageChange").execute();
   // Quiet for so long that the whole log was pruned.
@@ -588,8 +546,8 @@ it("tells a cursor from before a restore from one that is only old", async () =>
 });
 
 it("answers a repeated upload completion with the finished file", async () => {
-  const { user, root } = await createOwner();
-  const { sessionToken } = await authService.createSession(user.id, {});
+  const { id: userId, rootId } = await createOnboardedOwner();
+  const { sessionToken } = await authService.createSession(userId, {});
   const call = (
     path: string,
     method: string,
@@ -614,7 +572,7 @@ it("answers a repeated upload completion with the finished file", async () => {
     "/api/uploads/sessions",
     "POST",
     JSON.stringify({
-      folderId: root.id,
+      folderId: rootId,
       originalName: "once.txt",
       mimeType: "text/plain",
       totalSizeBytes: bytes.length,
@@ -648,7 +606,7 @@ it("answers a repeated upload completion with the finished file", async () => {
     await countRows(
       db
         .selectFrom("File")
-        .where("ownerUserId", "=", user.id)
+        .where("ownerUserId", "=", userId)
         .where("deletedAt", "is", null),
     ),
   ).toBe(1);
@@ -663,13 +621,13 @@ const pkce = () => {
 };
 
 it("signs a device in with PKCE, tags its changes, and revokes its window with it", async () => {
-  const { user, root } = await createOwner();
+  const { id: userId, rootId } = await createOnboardedOwner();
   const { verifier, challenge } = pkce();
   const redirectUri = "http://127.0.0.1:53682/callback";
 
   await expect(
     approveDevice({
-      userId: user.id,
+      userId: userId,
       redirectUri: "https://evil.example/cb",
       codeChallenge: challenge,
       deviceName: "Laptop",
@@ -677,7 +635,7 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
   ).rejects.toMatchObject({ code: "DEVICE_REQUEST_INVALID" });
 
   const { redirectUrl } = await approveDevice({
-    userId: user.id,
+    userId: userId,
     redirectUri,
     codeChallenge: challenge,
     deviceName: "Laptop",
@@ -696,7 +654,7 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
 
   const again = pkce();
   const second = await approveDevice({
-    userId: user.id,
+    userId: userId,
     redirectUri,
     codeChallenge: again.challenge,
     deviceName: "Laptop",
@@ -725,7 +683,7 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
       "content-type": "application/json",
       "idempotency-key": randomUUID(),
     },
-    body: JSON.stringify({ parentId: root.id, name: "From laptop" }),
+    body: JSON.stringify({ parentId: rootId, name: "From laptop" }),
   });
   expect(created.status, await created.clone().text()).toBe(201);
   const feed = await app.request(`/api/sync/changes?after=${cursor}`, {
@@ -769,7 +727,7 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
 
   const { code: webCode } = await issueWebSessionCode({
     id: device.session.id,
-    userId: user.id,
+    userId: userId,
   });
   const window = await redeemWebSessionCode(webCode, {});
   await expect(redeemWebSessionCode(webCode, {})).rejects.toMatchObject({
@@ -782,14 +740,14 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
   expect((await stream.read()).done).toBe(false);
 
   await authService.revokeOwnSessions(
-    user.id,
+    userId,
     { id: "another-browser", deviceSessionId: null },
     device.session.id,
   );
   // The next change closes the open stream instead of reaching the device.
   await service.createFolder({
-    actorUserId: user.id,
-    parentId: root.id,
+    actorUserId: userId,
+    parentId: rootId,
     name: "After sign-out",
   });
   expect(await stream.read()).toMatchObject({ done: true });
@@ -802,7 +760,7 @@ it("signs a device in with PKCE, tags its changes, and revokes its window with i
 });
 
 it("logs more changes at once than one statement can hold", async () => {
-  const owner = await plain.createOwner();
+  const owner = await plain.createOnboardedOwner();
   const mutation = await plain.insert("StorageMutation", {
     ownerUserId: owner.id,
     kind: "test",

@@ -146,9 +146,9 @@ const server = {
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** Written a while ago, so the engine treats the file as finished. */
-const writeOld = async (file: string, text: string) => {
+const writeOld = async (file: string, content: string | Buffer) => {
   await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, text);
+  await writeFile(file, content);
   const past = new Date(Date.now() - 60_000);
   await utimes(file, past, past);
 };
@@ -174,19 +174,20 @@ const rig = async (
   made.add(folderId);
   const notes: string[] = [];
   const events: EngineEvent[] = [];
+  /** This rig's folder pair. */
+  const pair = (patch: Partial<SyncPair> = {}): SyncPair => ({
+    id: "pair",
+    localPath: local,
+    remoteFolderId: folderId,
+    remoteLabel: "test",
+    mode: "two-way",
+    ...patch,
+  });
   let config: EngineConfig = {
     serverUrl: origin ?? "",
     token,
     deviceName: "Test PC",
-    pairs: [
-      {
-        id: "pair",
-        localPath: local,
-        remoteFolderId: folderId,
-        remoteLabel: "test",
-        mode,
-      },
-    ],
+    pairs: [pair({ mode })],
     ignore: [],
     minFreeBytes: 0,
     uploadLimitKBps: null,
@@ -223,6 +224,7 @@ const rig = async (
     trash,
     folderId,
     engine: await start(),
+    pair,
     notes,
     events,
     at: (rel: string) => path.join(local, ...rel.split("/")),
@@ -302,6 +304,14 @@ const pendingSessions = (root: string) => {
   return rows.map((row) => row.sessionId);
 };
 
+const sessionGone = async (session: string | undefined) => {
+  const status = await fetch(
+    new URL(`/api/uploads/sessions/${session}`, origin),
+    { headers: { cookie, origin: origin ?? "" } },
+  );
+  return status.status === 404;
+};
+
 /** The engine's saved sync history: what both sides last agreed on. */
 const history = (data: string) => {
   const db = new DatabaseSync(path.join(data, "sync.db"));
@@ -370,14 +380,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
   describe("files opened from the web drive", () => {
     const setUp = async (extraPairs: SyncPair[] = []) => {
       const r = await rig();
-      const pair: SyncPair = {
-        id: OPEN_FILES_PAIR,
-        localPath: r.local,
-        remoteFolderId: r.folderId,
-        remoteLabel: "Open files",
-        mode: "two-way",
-        opened: true,
-      };
+      const pair = r.pair({ id: OPEN_FILES_PAIR, opened: true });
       await r.configure({
         pairs: [pair, ...extraPairs],
       });
@@ -613,14 +616,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       const report = (await r.remote()).get("A/report.txt")!.id;
       await r.configure({
         pairs: [
-          {
-            id: "pair",
-            localPath: r.local,
-            remoteFolderId: r.folderId,
-            remoteLabel: "Open files",
-            mode: "two-way",
-            opened: true,
-          },
+          r.pair({ opened: true }),
           {
             id: "synced",
             localPath: synced,
@@ -641,14 +637,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       const r = await rig();
       const a = await server.createFolder("A", r.folderId);
       const pairs: SyncPair[] = [
-        {
-          id: "pair",
-          localPath: r.local,
-          remoteFolderId: r.folderId,
-          remoteLabel: "Open files",
-          mode: "two-way",
-          opened: true,
-        },
+        r.pair({ opened: true }),
         {
           id: "backup",
           localPath: backup,
@@ -842,9 +831,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
     expect(await server.read(after?.id ?? "")).toBe("computer wins");
     expect((await r.remote()).size).toBe(1);
     const versions = (await (
-      await fetch(new URL(`/api/files/files/${after?.id}/versions`, origin), {
-        headers: { cookie, origin: origin ?? "" },
-      })
+      await web(`/api/files/files/${after?.id}/versions`)
     ).json()) as { versions: { sizeBytes: number }[] };
     expect(versions.versions.map((version) => version.sizeBytes)).toContain(
       "server edit".length,
@@ -854,10 +841,8 @@ describe.skipIf(!origin)("sync against a real server", () => {
   it("sends a big file in chunks and brings it back intact", async () => {
     const r = await rig();
     const big = randomBytes(40 * 1024 * 1024);
-    await mkdir(r.at("video"));
-    await writeFile(r.at("video/big.bin"), big);
-    const past = new Date(Date.now() - 60_000);
-    await utimes(r.at("video/big.bin"), past, past);
+    await writeOld(r.at("video/big.bin"), big);
+    const { mtimeMs } = await stat(r.at("video/big.bin"));
     await r.sync();
     const hash = createHash("sha256").update(big).digest("hex");
     expect((await r.remote()).get("video/big.bin")?.contentChecksum).toBe(hash);
@@ -866,9 +851,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
     await other.sync();
     const copy = await readFile(other.at("video/big.bin"));
     expect(createHash("sha256").update(copy).digest("hex")).toBe(hash);
-    expect((await stat(other.at("video/big.bin"))).mtimeMs).toBe(
-      past.getTime(),
-    );
+    expect((await stat(other.at("video/big.bin"))).mtimeMs).toBe(mtimeMs);
   });
 
   it("waits while the account is full, then uploads once there is space", async () => {
@@ -1048,22 +1031,16 @@ describe.skipIf(!origin)("sync against a real server", () => {
   });
 
   describe("skipped folders", () => {
-    const skipping = (r: Awaited<ReturnType<typeof rig>>, id: string) => ({
-      id: "pair",
-      localPath: r.local,
-      remoteFolderId: r.folderId,
-      remoteLabel: "test",
-      mode: "two-way" as const,
-      skipFolders: [{ id, label: "lexend" }],
-    });
-
     it("syncs the rest of a folder and leaves a skipped folder alone", async () => {
       // Paused, so no pass sees the new folder before the skip is set.
       const r = await rig("two-way", undefined, { paused: true });
       const left = await server.createFolder("lexend", r.folderId);
       await server.upload(left, "server.txt", "server");
       await server.upload(r.folderId, "top.txt", "top");
-      await r.configure({ pairs: [skipping(r, left)], paused: false });
+      await r.configure({
+        pairs: [r.pair({ skipFolders: [{ id: left, label: "lexend" }] })],
+        paused: false,
+      });
       await writeOld(r.at("mine.txt"), "mine");
       await writeOld(r.at("lexend/local.txt"), "local");
       await r.sync();
@@ -1096,7 +1073,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       await r.configure({
         paused: false,
         pairs: [
-          skipping(r, left),
+          r.pair({ skipFolders: [{ id: left, label: "lexend" }] }),
           {
             id: "own",
             localPath: elsewhere,
@@ -1119,13 +1096,17 @@ describe.skipIf(!origin)("sync against a real server", () => {
       await writeOld(r.at("docs/a.txt"), "a");
       await r.sync();
       const docs = (await r.remote()).get("docs");
-      await r.configure({ pairs: [skipping(r, docs?.id ?? "")] });
+      await r.configure({
+        pairs: [
+          r.pair({ skipFolders: [{ id: docs?.id ?? "", label: "lexend" }] }),
+        ],
+      });
       await writeOld(r.at("docs/b.txt"), "b");
       await r.sync();
       expect(await readdir(r.trash)).toEqual([]);
       expect((await r.remote()).has("docs/b.txt")).toBe(false);
       await r.configure({
-        pairs: [{ ...skipping(r, ""), skipFolders: [] }],
+        pairs: [r.pair({ skipFolders: [] })],
       });
       await r.sync();
       expect((await r.remote()).get("docs/a.txt")?.contentChecksum).toBe(
@@ -1138,18 +1119,6 @@ describe.skipIf(!origin)("sync against a real server", () => {
   });
 
   describe("skipped computer folders", () => {
-    const skipping = (
-      r: Awaited<ReturnType<typeof rig>>,
-      skipPaths: string[],
-    ) => ({
-      id: "pair",
-      localPath: r.local,
-      remoteFolderId: r.folderId,
-      remoteLabel: "test",
-      mode: "two-way" as const,
-      skipPaths,
-    });
-
     it("leaves a skipped path alone on both sides and syncs the rest", async () => {
       const r = await rig("two-way", undefined, { paused: true });
       const raw = await server.createFolder("raw", r.folderId);
@@ -1158,7 +1127,10 @@ describe.skipIf(!origin)("sync against a real server", () => {
       await writeOld(r.at("mine.txt"), "mine");
       await writeOld(r.at("raw/local.txt"), "local");
       await writeOld(r.at("raw/deep/more.txt"), "more");
-      await r.configure({ pairs: [skipping(r, ["raw"])], paused: false });
+      await r.configure({
+        pairs: [r.pair({ skipPaths: ["raw"] })],
+        paused: false,
+      });
       await r.sync();
       expect(await tree(r.local)).toEqual({
         "mine.txt": "mine",
@@ -1182,14 +1154,14 @@ describe.skipIf(!origin)("sync against a real server", () => {
       const r = await rig();
       await writeOld(r.at("docs/a.txt"), "a");
       await r.sync();
-      await r.configure({ pairs: [skipping(r, ["docs"])] });
+      await r.configure({ pairs: [r.pair({ skipPaths: ["docs"] })] });
       await writeOld(r.at("docs/b.txt"), "b");
       await r.sync();
       expect(await readdir(r.trash)).toEqual([]);
       const skipped = await r.remote();
       expect(skipped.get("docs/a.txt")?.contentChecksum).toBe(sha("a"));
       expect(skipped.has("docs/b.txt")).toBe(false);
-      await r.configure({ pairs: [skipping(r, [])] });
+      await r.configure({ pairs: [r.pair({ skipPaths: [] })] });
       await r.sync();
       expect((await r.remote()).get("docs/b.txt")?.contentChecksum).toBe(
         sha("b"),
@@ -1444,9 +1416,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
         uploadLimitKBps: 8 * 1024,
       });
       const big = randomBytes(40 * 1024 * 1024);
-      await writeFile(r.at("big.bin"), big);
-      const past = new Date(Date.now() - 60_000);
-      await utimes(r.at("big.bin"), past, past);
+      await writeOld(r.at("big.bin"), big);
       const syncing = r.engine.syncNow();
       // Sign out once some bytes are on their way.
       await transferStarted(r.engine);
@@ -1477,9 +1447,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
       // More than one 32 MB piece: the speed limit sends the first at once and
       // holds the next, so the restart lands mid-upload.
       const edit = randomBytes(40 * 1024 * 1024);
-      await writeFile(r.at("report.txt"), edit);
-      const past = new Date(Date.now() - 60_000);
-      await utimes(r.at("report.txt"), past, past);
+      await writeOld(r.at("report.txt"), edit);
       const syncing = r.engine.syncNow();
       await transferStarted(r.engine);
       let replacement: string | undefined;
@@ -1498,18 +1466,12 @@ describe.skipIf(!origin)("sync against a real server", () => {
       );
       // The server's edit stays as an older version, not under the old session.
       const versions = (await (
-        await fetch(new URL(`/api/files/files/${after?.id}/versions`, origin), {
-          headers: { cookie, origin: origin ?? "" },
-        })
+        await web(`/api/files/files/${after?.id}/versions`)
       ).json()) as { versions: { sizeBytes: number }[] };
       expect(versions.versions.map((version) => version.sizeBytes)).toContain(
         "server edit".length,
       );
-      const old = await fetch(
-        new URL(`/api/uploads/sessions/${replacement}`, origin),
-        { headers: { cookie, origin: origin ?? "" } },
-      );
-      expect(old.status).toBe(404);
+      expect(await sessionGone(replacement)).toBe(true);
     });
 
     it("stops a pass before its next upload when an ignore rule is added", async () => {
@@ -1536,43 +1498,28 @@ describe.skipIf(!origin)("sync against a real server", () => {
       expect((await r.remote()).size).toBe(sent);
     });
 
-    it("cancels unfinished uploads when stopping for a sign-out", async () => {
+    /** A pass whose upload waits after its first chunk. */
+    const uploadStuck = async () => {
       // Slow enough that the second chunk waits far longer than a stop may.
       const r = await rig("two-way", undefined, { uploadLimitKBps: 100 });
-      await writeFile(r.at("big.bin"), randomBytes(40 * 1024 * 1024));
-      const past = new Date(Date.now() - 60_000);
-      await utimes(r.at("big.bin"), past, past);
+      await writeOld(r.at("big.bin"), randomBytes(40 * 1024 * 1024));
       const syncing = r.engine.syncNow();
       await transferStarted(r.engine);
       const [session] = pendingSessions(r.root);
       expect(session).toBeDefined();
+      return { r, syncing, session };
+    };
+
+    it("cancels unfinished uploads when stopping for a sign-out", async () => {
+      const { r, syncing, session } = await uploadStuck();
       await r.engine.stop({ cancelUploads: true });
       await syncing;
-      const status = await fetch(
-        new URL(`/api/uploads/sessions/${session}`, origin),
-        { headers: { cookie, origin: origin ?? "" } },
-      );
-      expect(status.status).toBe(404);
+      expect(await sessionGone(session)).toBe(true);
       expect((await r.remote()).has("big.bin")).toBe(false);
     });
 
-    const sessionGone = async (session: string | undefined) => {
-      const status = await fetch(
-        new URL(`/api/uploads/sessions/${session}`, origin),
-        { headers: { cookie, origin: origin ?? "" } },
-      );
-      return status.status === 404;
-    };
-
     it("cancels an unfinished upload once its file is deleted", async () => {
-      const r = await rig("two-way", undefined, { uploadLimitKBps: 100 });
-      await writeFile(r.at("big.bin"), randomBytes(40 * 1024 * 1024));
-      const past = new Date(Date.now() - 60_000);
-      await utimes(r.at("big.bin"), past, past);
-      const syncing = r.engine.syncNow();
-      await transferStarted(r.engine);
-      const [session] = pendingSessions(r.root);
-      expect(session).toBeDefined();
+      const { r, syncing, session } = await uploadStuck();
       await r.restart(async () => {
         await syncing;
         await rm(r.at("big.bin"));
@@ -1583,14 +1530,7 @@ describe.skipIf(!origin)("sync against a real server", () => {
     });
 
     it("cancels the unfinished uploads of a folder that stops syncing", async () => {
-      const r = await rig("two-way", undefined, { uploadLimitKBps: 100 });
-      await writeFile(r.at("big.bin"), randomBytes(40 * 1024 * 1024));
-      const past = new Date(Date.now() - 60_000);
-      await utimes(r.at("big.bin"), past, past);
-      const syncing = r.engine.syncNow();
-      await transferStarted(r.engine);
-      const [session] = pendingSessions(r.root);
-      expect(session).toBeDefined();
+      const { r, syncing, session } = await uploadStuck();
       await r.restart(() => syncing);
       await r.configure({ pairs: [] });
       await r.engine.syncNow();

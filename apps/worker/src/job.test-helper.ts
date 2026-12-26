@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import type { BackgroundJobRecord } from "@staaash/db/jobs";
 
 /** A job a worker has just started. */
@@ -32,3 +34,11 @@ export const makeJob = (
     ...values,
   };
 };
+
+/** Where a worker with this files folder keeps its things. */
+export const storagePaths = (filesRoot: string) => ({
+  filesRoot,
+  tmpRoot: path.join(filesRoot, "tmp"),
+  heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
+  uploadStagingTtlMs: 1,
+});

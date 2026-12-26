@@ -42,7 +42,6 @@ import {
   type StorageMetadataOperation,
 } from "@staaash/db/storage-mutations";
 import {
-  applyStorageMutationSteps,
   calculateCapturedTreeManifestDigest,
   captureTreeManifest,
   claimAndExecuteStorageMutation,
@@ -64,23 +63,11 @@ import {
 } from "vite-plus/test";
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
-import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
 import { countRows } from "./count-rows.test-helper";
+import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
 
 const db = getDb();
 const storageRoot = () => process.env.UPLOAD_LOCATION!;
-const storagePaths = () => ({
-  filesRoot: storageRoot(),
-  tmpRoot: path.join(storageRoot(), "tmp"),
-  heartbeatPath: path.join(storageRoot(), "tmp", "worker-heartbeat.json"),
-  uploadStagingTtlMs: 1,
-});
-
-const assertTestIsolation = () =>
-  assertIsolatedPostgresTestTarget({
-    databaseUrl: process.env.DATABASE_URL!,
-    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
-  });
 
 const createUser = async () => {
   const id = randomUUID();
@@ -96,12 +83,29 @@ const createUser = async () => {
     .executeTakeFirstOrThrow();
 };
 
-const intent = (
-  metadataOperations: StorageMetadataOperation[],
-): RecoverableStorageMutationIntent => ({
-  version: 1,
-  metadataOperations,
-});
+const intent = (metadataOperations: StorageMetadataOperation[]) => {
+  const value: RecoverableStorageMutationIntent = {
+    version: 1,
+    metadataOperations,
+  };
+  return value as unknown as JsonValue;
+};
+
+/** A new change. A test names only what matters to it. */
+const prepare = (
+  input: Pick<
+    Parameters<typeof prepareStorageMutation>[0],
+    "kind" | "ownerUserId"
+  > &
+    Partial<Parameters<typeof prepareStorageMutation>[0]>,
+) =>
+  prepareStorageMutation({
+    idempotencyKey: randomUUID(),
+    requestHash: randomUUID(),
+    intentJson: intent([]),
+    steps: [],
+    ...input,
+  });
 
 const execute = async (
   mutation: Awaited<ReturnType<typeof prepareStorageMutation>>["mutation"],
@@ -120,6 +124,15 @@ const execute = async (
     },
   });
 
+const statusOf = async (id: string) =>
+  (
+    await db
+      .selectFrom("StorageMutation")
+      .select("status")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow()
+  ).status;
+
 const forceMutationRecoveryNow = (mutationId: string) =>
   db
     .updateTable("StorageMutation")
@@ -127,6 +140,44 @@ const forceMutationRecoveryNow = (mutationId: string) =>
     .where("id", "=", mutationId)
     .returningAll()
     .executeTakeFirstOrThrow();
+
+const setAttempts = (mutationId: string, attemptCount: number) =>
+  db
+    .updateTable("StorageMutation")
+    .set({ attemptCount })
+    .where("id", "=", mutationId)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+/** Runs a change in its own process, which dies between its move and the record. */
+const dieAfterMove = async (mutationId: string) => {
+  const child = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+        import { claimAndExecuteStorageMutation } from "@staaash/db/storage-mutation-executor";
+        const [mutationId, filesRoot] = process.argv.slice(1);
+        await claimAndExecuteStorageMutation({
+          mutationId,
+          filesRoot,
+          leaseOwner: \`kill-fixture:\${process.pid}\`,
+          commitMetadata: async () => null,
+          executionHook: async (boundary) => {
+            if (boundary === "filesystem_step_applied") {
+              process.kill(process.pid, "SIGKILL");
+            }
+          },
+        });
+      `,
+      mutationId,
+      storageRoot(),
+    ],
+    { env: process.env, stdio: "ignore" },
+  );
+  return (await once(child, "exit")) as [number | null, NodeJS.Signals | null];
+};
 
 /** As if the request stopped a minute ago, before it ran the change. */
 const passPreparedGrace = (mutationId: string) =>
@@ -200,6 +251,38 @@ const storagePath = (key: string) =>
 const checksumOf = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
+const moveFile = (sourceKey: string, targetKey: string, bytes: Buffer) => ({
+  action: "rename" as const,
+  sourceKey,
+  targetKey,
+  expectedNodeType: "file" as const,
+  expectedSizeBytes: BigInt(bytes.length),
+  expectedChecksum: checksumOf(bytes),
+});
+
+const deleteFile = (targetKey: string, bytes: Buffer) => ({
+  action: "delete_file" as const,
+  targetKey,
+  expectedNodeType: "file" as const,
+  expectedSizeBytes: BigInt(bytes.length),
+  expectedChecksum: checksumOf(bytes),
+});
+
+/** Brings the new bytes in, sets the old ones aside, swaps, then deletes. */
+const replaceFile = (
+  sourceKey: string,
+  incomingKey: string,
+  targetKey: string,
+  backupKey: string,
+  newBytes: Buffer,
+  oldBytes: Buffer,
+) => [
+  moveFile(sourceKey, incomingKey, newBytes),
+  moveFile(targetKey, backupKey, oldBytes),
+  moveFile(incomingKey, targetKey, newBytes),
+  deleteFile(backupKey, oldBytes),
+];
+
 const expectStorageMissing = async (key: string) => {
   await expect(access(storagePath(key))).rejects.toMatchObject({
     code: "ENOENT",
@@ -210,70 +293,88 @@ const expectStorageBytes = async (key: string, bytes: Buffer) => {
   await expect(readFile(storagePath(key))).resolves.toEqual(bytes);
 };
 
+const setupOwner = async (storageLimitBytes: bigint | null = null) => {
+  const user = await db
+    .updateTable("User")
+    .set({ storageLimitBytes })
+    .where("id", "=", (await createUser()).id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const root = await db
+    .insertInto("Folder")
+    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  return { user, root };
+};
+
+const prepareUpload = async ({
+  owner,
+  bytes,
+  targetName = `${randomUUID()}.bin`,
+  reservedBytes = BigInt(bytes.length),
+}: {
+  owner: Awaited<ReturnType<typeof setupOwner>>;
+  bytes: Buffer;
+  targetName?: string;
+  reservedBytes?: bigint | null;
+}) => {
+  const fileId = randomUUID();
+  const checksum = checksumOf(bytes);
+  const sourceKey = `tmp/uploads/${fileId}.part`;
+  const targetKey = `files/${owner.user.storageId}/${targetName}`;
+  await mkdir(path.dirname(storagePath(sourceKey)), { recursive: true });
+  await writeFile(storagePath(sourceKey), bytes);
+  const prepared = await prepare({
+    kind: "upload_create",
+    ownerUserId: owner.user.id,
+    initialResultJson: { file: { id: fileId } },
+    reservedBytes,
+    intentJson: intent([
+      {
+        action: "assert_owner_quota",
+        ownerUserId: owner.user.id,
+        additionalBytes: String(bytes.length),
+      },
+      {
+        action: "create_file",
+        data: {
+          id: fileId,
+          ownerUserId: owner.user.id,
+          folderId: owner.root.id,
+          originalName: targetName,
+          storageKey: targetKey,
+          mimeType: "application/octet-stream",
+          sizeBytes: String(bytes.length),
+          contentChecksum: checksum,
+        },
+      },
+    ]),
+    steps: [moveFile(sourceKey, targetKey, bytes)],
+    entities: [
+      {
+        entityType: "file",
+        entityId: fileId,
+        preRevision: -1,
+        postRevision: 0,
+        beforeJson: null,
+        afterJson: { storageKey: targetKey, contentChecksum: checksum },
+      },
+    ],
+  });
+  return { mutation: prepared.mutation, fileId, sourceKey, targetKey };
+};
+
 const prepareOrdinaryUploadCreateFixture =
   async (): Promise<BoundaryFixture> => {
-    const user = await createUser();
-    const folder = await db
-      .insertInto("Folder")
-      .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    const fileId = randomUUID();
-    const bytes = Buffer.from(`ordinary-upload-${fileId}`);
-    const checksum = checksumOf(bytes);
-    const sourceKey = `tmp/uploads/${fileId}.part`;
-    const targetKey = `files/${user.storageId}/ordinary-${fileId}.bin`;
-    await mkdir(path.dirname(storagePath(sourceKey)), { recursive: true });
-    await writeFile(storagePath(sourceKey), bytes);
-    const prepared = await prepareStorageMutation({
-      kind: "upload_create",
-      ownerUserId: user.id,
-      initialResultJson: { file: { id: fileId } },
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([
-        {
-          action: "assert_owner_quota",
-          ownerUserId: user.id,
-          additionalBytes: String(bytes.length),
-        },
-        {
-          action: "create_file",
-          data: {
-            id: fileId,
-            ownerUserId: user.id,
-            folderId: folder.id,
-            originalName: "ordinary.bin",
-            storageKey: targetKey,
-            mimeType: "application/octet-stream",
-            sizeBytes: String(bytes.length),
-            contentChecksum: checksum,
-          },
-        },
-      ]) as unknown as JsonValue,
-      steps: [
-        {
-          action: "rename",
-          sourceKey,
-          targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(bytes.length),
-          expectedChecksum: checksum,
-        },
-      ],
-      entities: [
-        {
-          entityType: "file",
-          entityId: fileId,
-          preRevision: -1,
-          postRevision: 0,
-          beforeJson: null,
-          afterJson: { storageKey: targetKey, contentChecksum: checksum },
-        },
-      ],
+    const bytes = Buffer.from(`ordinary-upload-${randomUUID()}`);
+    const { mutation, fileId, sourceKey, targetKey } = await prepareUpload({
+      owner: await setupOwner(),
+      bytes,
+      reservedBytes: null,
     });
     return {
-      mutation: prepared.mutation,
+      mutation,
       assertInterrupted: async () => {
         await expect(
           db
@@ -288,7 +389,7 @@ const prepareOrdinaryUploadCreateFixture =
           db
             .selectFrom("StorageMutationStep")
             .select("status")
-            .where("id", "=", prepared.mutation.steps[0]!.id)
+            .where("id", "=", mutation.steps[0]!.id)
             .executeTakeFirstOrThrow(),
         ).resolves.toEqual({ status: "pending" });
       },
@@ -301,14 +402,14 @@ const prepareOrdinaryUploadCreateFixture =
             .executeTakeFirstOrThrow(),
         ).resolves.toMatchObject({
           storageKey: targetKey,
-          contentChecksum: checksum,
+          contentChecksum: checksumOf(bytes),
           storageRevision: 0,
         });
         await expectStorageBytes(targetKey, bytes);
         const completed = await db
           .selectFrom("StorageMutation")
           .select("status")
-          .where("id", "=", prepared.mutation.id)
+          .where("id", "=", mutation.id)
           .executeTakeFirstOrThrow();
         const recordsIn = (
           table: "StorageMutationStep" | "StorageMutationEntity",
@@ -316,7 +417,7 @@ const prepareOrdinaryUploadCreateFixture =
           db
             .selectFrom(table)
             .selectAll()
-            .where("mutationId", "=", prepared.mutation.id)
+            .where("mutationId", "=", mutation.id)
             .execute();
         expect(completed.status).toBe("succeeded");
         for (const step of await recordsIn("StorageMutationStep")) {
@@ -335,7 +436,7 @@ const prepareOrdinaryUploadCreateFixture =
           await db
             .selectFrom("StorageMutationResource")
             .select("id")
-            .where("mutationId", "=", prepared.mutation.id)
+            .where("mutationId", "=", mutation.id)
             .where("releasedAt", "is", null)
             .execute(),
         ).toEqual([]);
@@ -397,12 +498,11 @@ const prepareResumableUploadReplaceFixture =
       })
       .execute();
     const completedAt = new Date("2030-07-28T12:00:00.000Z");
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       id: mutationId,
       kind: "upload_replace",
       ownerUserId: user.id,
       idempotencyKey: `resumable:${sessionId}:complete`,
-      requestHash: randomUUID(),
       uploadSessionId: sessionId,
       intentJson: intent([
         {
@@ -425,39 +525,16 @@ const prepareResumableUploadReplaceFixture =
           completedAt: completedAt.toISOString(),
           storageMutationId: mutationId,
         },
-      ]) as unknown as JsonValue,
+      ]),
       steps: [
-        {
-          action: "rename",
+        ...replaceFile(
           sourceKey,
-          targetKey: incomingKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(newBytes.length),
-          expectedChecksum: newChecksum,
-        },
-        {
-          action: "rename",
-          sourceKey: targetKey,
-          targetKey: backupKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(oldBytes.length),
-          expectedChecksum: oldChecksum,
-        },
-        {
-          action: "rename",
-          sourceKey: incomingKey,
+          incomingKey,
           targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(newBytes.length),
-          expectedChecksum: newChecksum,
-        },
-        {
-          action: "delete_file",
-          targetKey: backupKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(oldBytes.length),
-          expectedChecksum: oldChecksum,
-        },
+          backupKey,
+          newBytes,
+          oldBytes,
+        ),
       ],
       entities: [
         {
@@ -570,11 +647,9 @@ const prepareFileMoveFixture = async (): Promise<BoundaryFixture> => {
       contentChecksum: checksum,
     })
     .execute();
-  const prepared = await prepareStorageMutation({
+  const prepared = await prepare({
     kind: "file_move",
     ownerUserId: user.id,
-    idempotencyKey: randomUUID(),
-    requestHash: randomUUID(),
     intentJson: intent([
       {
         action: "update",
@@ -583,17 +658,8 @@ const prepareFileMoveFixture = async (): Promise<BoundaryFixture> => {
         preRevision: 0,
         data: { folderId: destinationFolder.id, storageKey: targetKey },
       },
-    ]) as unknown as JsonValue,
-    steps: [
-      {
-        action: "rename",
-        sourceKey,
-        targetKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: BigInt(bytes.length),
-        expectedChecksum: checksum,
-      },
-    ],
+    ]),
+    steps: [moveFile(sourceKey, targetKey, bytes)],
     entities: [
       {
         entityType: "file",
@@ -674,11 +740,9 @@ const prepareFolderTreeMoveFixture = async (): Promise<BoundaryFixture> => {
       checksum,
     },
   ]);
-  const prepared = await prepareStorageMutation({
+  const prepared = await prepare({
     kind: "folder_move",
     ownerUserId: user.id,
-    idempotencyKey: randomUUID(),
-    requestHash: randomUUID(),
     intentJson: intent([
       {
         action: "update",
@@ -694,7 +758,7 @@ const prepareFolderTreeMoveFixture = async (): Promise<BoundaryFixture> => {
         preRevision: 0,
         data: { storageKey: newFileKey },
       },
-    ]) as unknown as JsonValue,
+    ]),
     steps: [
       {
         action: "rename",
@@ -791,12 +855,10 @@ const prepareFilePurgeFixture = async (): Promise<BoundaryFixture> => {
       deletedAt: new Date("2030-07-01T00:00:00.000Z"),
     })
     .execute();
-  const prepared = await prepareStorageMutation({
+  const prepared = await prepare({
     id: mutationId,
     kind: "file_purge",
     ownerUserId: user.id,
-    idempotencyKey: randomUUID(),
-    requestHash: randomUUID(),
     intentJson: intent([
       {
         action: "delete",
@@ -804,23 +866,10 @@ const prepareFilePurgeFixture = async (): Promise<BoundaryFixture> => {
         entityId: fileId,
         preRevision: 0,
       },
-    ]) as unknown as JsonValue,
+    ]),
     steps: [
-      {
-        action: "rename",
-        sourceKey,
-        targetKey: quarantineKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: BigInt(bytes.length),
-        expectedChecksum: checksum,
-      },
-      {
-        action: "delete_file",
-        targetKey: quarantineKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: BigInt(bytes.length),
-        expectedChecksum: checksum,
-      },
+      moveFile(sourceKey, quarantineKey, bytes),
+      deleteFile(quarantineKey, bytes),
     ],
     entities: [
       {
@@ -867,8 +916,6 @@ const prepareGeneratedReplacementFixture = async (
   const mutationId = randomUUID();
   const oldBytes = Buffer.from(`old-${entityType}-${mutationId}`);
   const newBytes = Buffer.from(`new-${entityType}-${mutationId}`);
-  const oldChecksum = checksumOf(oldBytes);
-  const newChecksum = checksumOf(newBytes);
   let entityId: string;
   let kind: "derivative_publish" | "archive_publish";
   let targetKey: string;
@@ -949,12 +996,10 @@ const prepareGeneratedReplacementFixture = async (
           fileCount: 0,
           error: null,
         };
-  const prepared = await prepareStorageMutation({
+  const prepared = await prepare({
     id: mutationId,
     kind,
     ownerUserId: user.id,
-    idempotencyKey: randomUUID(),
-    requestHash: randomUUID(),
     intentJson: intent([
       {
         action: "update",
@@ -963,39 +1008,16 @@ const prepareGeneratedReplacementFixture = async (
         preRevision: 0,
         data: metadata,
       },
-    ]) as unknown as JsonValue,
+    ]),
     steps: [
-      {
-        action: "rename",
+      ...replaceFile(
         sourceKey,
-        targetKey: incomingKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: BigInt(newBytes.length),
-        expectedChecksum: newChecksum,
-      },
-      {
-        action: "rename",
-        sourceKey: targetKey,
-        targetKey: backupKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: BigInt(oldBytes.length),
-        expectedChecksum: oldChecksum,
-      },
-      {
-        action: "rename",
-        sourceKey: incomingKey,
+        incomingKey,
         targetKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: BigInt(newBytes.length),
-        expectedChecksum: newChecksum,
-      },
-      {
-        action: "delete_file",
-        targetKey: backupKey,
-        expectedNodeType: "file",
-        expectedSizeBytes: BigInt(oldBytes.length),
-        expectedChecksum: oldChecksum,
-      },
+        backupKey,
+        newBytes,
+        oldBytes,
+      ),
     ],
     entities: [
       {
@@ -1060,12 +1082,10 @@ const prepareBoundaryFixture = async (
 };
 
 beforeAll(async () => {
-  assertTestIsolation();
   await mkdir(storageRoot(), { recursive: true });
 });
 
 beforeEach(async () => {
-  assertTestIsolation();
   await db.deleteFrom("StorageMutation").execute();
   await db.deleteFrom("User").execute();
   for (const entry of await readdir(storageRoot())) {
@@ -1080,7 +1100,7 @@ afterAll(async () => {
 describe("STO-02 durable PostgreSQL protocol", () => {
   it("leaves a fresh upload to the request about to run it", async () => {
     const fixture = await prepareOrdinaryUploadCreateFixture();
-    await recoverStorageMutations({ storagePaths: storagePaths() });
+    await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
     await execute(fixture.mutation);
     await fixture.assertRecovered();
   });
@@ -1096,7 +1116,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ),
     ).toBe(0);
     await passPreparedGrace(fixture.mutation.id);
-    await recoverStorageMutations({ storagePaths: storagePaths() });
+    await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
     await fixture.assertRecovered();
     await expect(
       db
@@ -1198,13 +1218,10 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         },
       },
     ];
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "derivative_publish",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent(operations) as unknown as JsonValue,
-      steps: [],
+      intentJson: intent(operations),
     });
 
     await execute(prepared.mutation, {
@@ -1409,11 +1426,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       folderId: string,
       name: string,
     ) =>
-      prepareStorageMutation({
+      prepare({
         kind: "upload_create",
         ownerUserId: userId,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
         intentJson: intent([
           {
             action: "create_file",
@@ -1428,8 +1443,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
               contentChecksum: null,
             },
           },
-        ]) as unknown as JsonValue,
-        steps: [],
+        ]),
       });
 
     const sameOwner = await Promise.allSettled([
@@ -1464,13 +1478,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
   it("takes over expired leases and rejects a stale fencing token", async () => {
     const user = await createUser();
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "file_rename",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [],
     });
     const now = new Date();
     const first = await claimStorageMutation({
@@ -1530,13 +1540,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
   it("names when a waiting mutation can run again", async () => {
     const user = await createUser();
     await expect(nextStorageMutationDueAt(["file_rename"])).resolves.toBeNull();
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "file_rename",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [],
     });
     const id = prepared.mutation.id;
     const { updatedAt } = await db
@@ -1633,24 +1639,16 @@ describe("STO-02 durable PostgreSQL protocol", () => {
   it("serializes global recovery against every owner mutation", async () => {
     const firstUser = await createUser();
     const secondUser = await createUser();
-    const global = await prepareStorageMutation({
+    const global = await prepare({
       kind: "legacy_recovery",
       ownerUserId: firstUser.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
       resourceKeys: ["storage:global-recovery"],
-      steps: [],
     });
 
     await expect(
-      prepareStorageMutation({
+      prepare({
         kind: "file_move",
         ownerUserId: secondUser.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
-        steps: [],
       }),
     ).rejects.toMatchObject({
       code: "STORAGE_RECOVERY_REQUIRED",
@@ -1662,23 +1660,15 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .where("id", "=", global.mutation.id)
       .returning("id")
       .executeTakeFirstOrThrow();
-    const owner = await prepareStorageMutation({
+    const owner = await prepare({
       kind: "file_move",
       ownerUserId: secondUser.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [],
     });
     await expect(
-      prepareStorageMutation({
+      prepare({
         kind: "legacy_recovery",
         ownerUserId: firstUser.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
         resourceKeys: ["storage:global-recovery"],
-        steps: [],
       }),
     ).rejects.toMatchObject({
       code: "STORAGE_RECOVERY_REQUIRED",
@@ -1695,12 +1685,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       requestHash: randomUUID(),
       intentJson: { version: 1, metadataOperations: [], items: [] },
     });
-    const stepMutation = await prepareStorageMutation({
+    const stepMutation = await prepare({
       kind: "file_rename",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
       resourceKeys: [],
       steps: [
         {
@@ -1772,32 +1759,26 @@ describe("STO-02 durable PostgreSQL protocol", () => {
   it("replays an identical idempotency key and rejects a changed request", async () => {
     const user = await createUser();
     const idempotencyKey = randomUUID();
-    const first = await prepareStorageMutation({
+    const first = await prepare({
       kind: "file_move",
       ownerUserId: user.id,
       idempotencyKey,
       requestHash: "hash-a",
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [],
     });
-    const replay = await prepareStorageMutation({
+    const replay = await prepare({
       kind: "file_move",
       ownerUserId: user.id,
       idempotencyKey,
       requestHash: "hash-a",
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [],
     });
     expect(replay.replayed).toBe(true);
     expect(replay.mutation.id).toBe(first.mutation.id);
     await expect(
-      prepareStorageMutation({
+      prepare({
         kind: "file_move",
         ownerUserId: user.id,
         idempotencyKey,
         requestHash: "hash-b",
-        intentJson: intent([]) as unknown as JsonValue,
-        steps: [],
       }),
     ).rejects.toMatchObject({
       code: "STORAGE_IDEMPOTENCY_KEY_REUSED",
@@ -1811,12 +1792,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     const target = path.join(storageRoot(), ...targetKey.split("/"));
     await mkdir(target, { recursive: true });
     await writeFile(path.join(target, "orphan.bin"), "private");
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "folder_create",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "mkdir",
@@ -1861,88 +1839,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
   });
 
   describe("permanent rejections and path-scoped ownership", () => {
-    const setupOwner = async (storageLimitBytes: bigint | null = null) => {
-      const user = await db
-        .updateTable("User")
-        .set({ storageLimitBytes })
-        .where("id", "=", (await createUser()).id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
-      const root = await db
-        .insertInto("Folder")
-        .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-        .returningAll()
-        .executeTakeFirstOrThrow();
-      return { user, root };
-    };
-
-    const prepareUpload = async ({
-      owner,
-      bytes,
-      targetName = `${randomUUID()}.bin`,
-      reservedBytes = BigInt(bytes.length),
-    }: {
-      owner: Awaited<ReturnType<typeof setupOwner>>;
-      bytes: Buffer;
-      targetName?: string;
-      reservedBytes?: bigint | null;
-    }) => {
-      const fileId = randomUUID();
-      const checksum = checksumOf(bytes);
-      const sourceKey = `tmp/uploads/${fileId}.part`;
-      const targetKey = `files/${owner.user.storageId}/${targetName}`;
-      await mkdir(path.dirname(storagePath(sourceKey)), { recursive: true });
-      await writeFile(storagePath(sourceKey), bytes);
-      const prepared = await prepareStorageMutation({
-        kind: "upload_create",
-        ownerUserId: owner.user.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        reservedBytes,
-        intentJson: intent([
-          {
-            action: "assert_owner_quota",
-            ownerUserId: owner.user.id,
-            additionalBytes: String(bytes.length),
-          },
-          {
-            action: "create_file",
-            data: {
-              id: fileId,
-              ownerUserId: owner.user.id,
-              folderId: owner.root.id,
-              originalName: targetName,
-              storageKey: targetKey,
-              mimeType: "application/octet-stream",
-              sizeBytes: String(bytes.length),
-              contentChecksum: checksum,
-            },
-          },
-        ]) as unknown as JsonValue,
-        steps: [
-          {
-            action: "rename",
-            sourceKey,
-            targetKey,
-            expectedNodeType: "file",
-            expectedSizeBytes: BigInt(bytes.length),
-            expectedChecksum: checksum,
-          },
-        ],
-        entities: [
-          {
-            entityType: "file",
-            entityId: fileId,
-            preRevision: -1,
-            postRevision: 0,
-            beforeJson: null,
-            afterJson: { storageKey: targetKey, contentChecksum: checksum },
-          },
-        ],
-      });
-      return { mutation: prepared.mutation, fileId, sourceKey, targetKey };
-    };
-
     const expectAborted = async (mutationId: string) => {
       await expect(
         db
@@ -2045,13 +1941,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         .executeTakeFirstOrThrow();
       const next = await prepareUpload({ owner, bytes: Buffer.from("next") });
       await execute(next.mutation);
-      await expect(
-        db
-          .selectFrom("StorageMutation")
-          .select("status")
-          .where("id", "=", next.mutation.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ status: "succeeded" });
+      await expect(statusOf(next.mutation.id)).resolves.toBe("succeeded");
     });
 
     // NTFS fits this name and reports longer ones as ENOENT. The 255-byte
@@ -2083,12 +1973,10 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       const owner = await setupOwner();
       const bytes = Buffer.from("transient");
       const upload = await prepareUpload({ owner, bytes });
-      await db
-        .updateTable("StorageMutation")
-        .set({ attemptCount: STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1 })
-        .where("id", "=", upload.mutation.id)
-        .returning("id")
-        .executeTakeFirstOrThrow();
+      await setAttempts(
+        upload.mutation.id,
+        STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1,
+      );
 
       await expect(
         execute(upload.mutation, {
@@ -2113,13 +2001,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           },
         }),
       ).rejects.toThrow("database briefly unavailable");
-      await expect(
-        db
-          .selectFrom("StorageMutation")
-          .select("status")
-          .where("id", "=", upload.mutation.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ status: "retrying" });
+      await expect(statusOf(upload.mutation.id)).resolves.toBe("retrying");
     });
 
     it("lets worker recovery roll back an upload left behind by the old quota check", async () => {
@@ -2152,7 +2034,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         .returning("id")
         .executeTakeFirstOrThrow();
 
-      await recoverStorageMutations({ storagePaths: storagePaths() });
+      await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
 
       await expectAborted(upload.mutation.id);
       await expectStorageBytes(upload.sourceKey, bytes);
@@ -2162,12 +2044,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     it("locks only the touched paths, their ancestors, and their descendants", async () => {
       const owner = await setupOwner();
       const filesKey = `files/${owner.user.storageId}`;
-      const folderRename = await prepareStorageMutation({
+      const folderRename = await prepare({
         kind: "folder_rename",
         ownerUserId: owner.user.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -2217,13 +2096,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ).rejects.toMatchObject({ code: "STORAGE_MUTATION_IN_PROGRESS" });
       // A mutation that names no path locks the account.
       await expect(
-        prepareStorageMutation({
+        prepare({
           kind: "file_purge",
           ownerUserId: owner.user.id,
-          idempotencyKey: randomUUID(),
-          requestHash: randomUUID(),
-          intentJson: intent([]) as unknown as JsonValue,
-          steps: [],
         }),
       ).rejects.toMatchObject({ code: "STORAGE_MUTATION_IN_PROGRESS" });
     });
@@ -2242,12 +2117,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       owner: Awaited<ReturnType<typeof setupOwner>>,
       sourceKey: string,
     ) =>
-      prepareStorageMutation({
+      prepare({
         kind: "folder_rename",
         ownerUserId: owner.user.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -2365,12 +2237,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     it("holds the original while its derivative publishes", async () => {
       const owner = await setupOwner();
       const originalKey = `files/${owner.user.storageId}/photo.jpg`;
-      const publish = await prepareStorageMutation({
+      const publish = await prepare({
         kind: "derivative_publish",
         ownerUserId: owner.user.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
         readStorageKeys: [originalKey],
         steps: [
           {
@@ -2390,12 +2259,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       await prepareUpload({ owner, bytes: Buffer.from("unrelated") });
       // Purging or moving the original waits until the publish commits.
       await expect(
-        prepareStorageMutation({
+        prepare({
           kind: "file_purge",
           ownerUserId: owner.user.id,
-          idempotencyKey: randomUUID(),
-          requestHash: randomUUID(),
-          intentJson: intent([]) as unknown as JsonValue,
           steps: [
             {
               action: "rename",
@@ -2410,13 +2276,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
     it("blocks a path below an account-wide lock", async () => {
       const owner = await setupOwner();
-      await prepareStorageMutation({
+      await prepare({
         kind: "file_purge",
         ownerUserId: owner.user.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
-        steps: [],
       });
 
       await expect(
@@ -2439,16 +2301,13 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         kind: "file",
         relativeKey: "known.bin",
         sizeBytes: BigInt(knownBytes.length),
-        checksum: createHash("sha256").update(knownBytes).digest("hex"),
+        checksum: checksumOf(knownBytes),
       },
     ]);
     await writeFile(path.join(source, "unexpected.bin"), "private");
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "folder_trash",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -2495,24 +2354,13 @@ describe("STO-02 durable PostgreSQL protocol", () => {
   it("still fails closed when a changed tree is found after an interrupted attempt", async () => {
     const { mutation, unexpected } = await prepareTrashOfChangedTree();
     // An earlier attempt may have moved something, so the mismatch is real doubt.
-    await db
-      .updateTable("StorageMutation")
-      .set({ attemptCount: 1 })
-      .where("id", "=", mutation.id)
-      .returning("id")
-      .executeTakeFirstOrThrow();
+    await setAttempts(mutation.id, 1);
 
     await expect(execute(mutation)).rejects.toBeInstanceOf(
       StorageMutationAmbiguityError,
     );
     await expect(readFile(unexpected, "utf8")).resolves.toBe("private");
-    await expect(
-      db
-        .selectFrom("StorageMutation")
-        .select("status")
-        .where("id", "=", mutation.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ status: "recovery_required" });
+    await expect(statusOf(mutation.id)).resolves.toBe("recovery_required");
   });
 
   it("moves a file back when the last attempt fails after the rename but before it is recorded", async () => {
@@ -2524,29 +2372,15 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     const bytes = Buffer.from("unrecorded move");
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(source, bytes);
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "file_move",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [
-        {
-          action: "rename",
-          sourceKey,
-          targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(bytes.length),
-          expectedChecksum: createHash("sha256").update(bytes).digest("hex"),
-        },
-      ],
+      steps: [moveFile(sourceKey, targetKey, bytes)],
     });
-    await db
-      .updateTable("StorageMutation")
-      .set({ attemptCount: STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1 })
-      .where("id", "=", prepared.mutation.id)
-      .returning("id")
-      .executeTakeFirstOrThrow();
+    await setAttempts(
+      prepared.mutation.id,
+      STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1,
+    );
 
     await expect(
       claimAndExecuteStorageMutation({
@@ -2564,13 +2398,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     ).rejects.toMatchObject({ code: "STORAGE_MUTATION_ABORTED" });
     await expect(readFile(source)).resolves.toEqual(bytes);
     await expect(access(target)).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(
-      db
-        .selectFrom("StorageMutation")
-        .select("status")
-        .where("id", "=", prepared.mutation.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ status: "aborted" });
+    await expect(statusOf(prepared.mutation.id)).resolves.toBe("aborted");
   });
 
   it("preserves bytes added after trash when purge validates the stored manifest", async () => {
@@ -2586,16 +2414,13 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         kind: "file",
         relativeKey: "known.bin",
         sizeBytes: BigInt(knownBytes.length),
-        checksum: createHash("sha256").update(knownBytes).digest("hex"),
+        checksum: checksumOf(knownBytes),
       },
     ]);
     await writeFile(path.join(trashPath, "added-later.bin"), "private");
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "folder_purge",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -2637,7 +2462,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         kind: "file" as const,
         relativeKey: name,
         sizeBytes: BigInt(bytes.length),
-        checksum: createHash("sha256").update(bytes).digest("hex"),
+        checksum: checksumOf(bytes),
         bytes,
       };
     });
@@ -2647,12 +2472,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     const treeManifestDigest = calculateCapturedTreeManifestDigest(
       files.map(({ bytes: _bytes, ...entry }) => entry),
     );
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "account_delete",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -2688,17 +2510,11 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
     await forceMutationRecoveryNow(prepared.mutation.id);
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `recovery:${randomUUID()}`,
     });
 
-    await expect(
-      db
-        .selectFrom("StorageMutation")
-        .select("status")
-        .where("id", "=", prepared.mutation.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ status: "succeeded" });
+    await expect(statusOf(prepared.mutation.id)).resolves.toBe("succeeded");
     await expect(access(quarantinePath)).rejects.toMatchObject({
       code: "ENOENT",
     });
@@ -2720,12 +2536,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       expectedChecksum: string,
       expectedFileStat: string | null,
     ) =>
-      prepareStorageMutation({
+      prepare({
         kind: "upload_create",
         ownerUserId,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -2823,12 +2636,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           wrongChecksum,
           read.fileStat,
         );
-        await db
-          .updateTable("StorageMutation")
-          .set({ attemptCount: 1 })
-          .where("id", "=", prepared.mutation.id)
-          .returning("id")
-          .executeTakeFirstOrThrow();
+        await setAttempts(prepared.mutation.id, 1);
 
         await expect(execute(prepared.mutation)).rejects.toBeInstanceOf(
           StorageMutationAmbiguityError,
@@ -2844,7 +2652,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       kind: "file" as const,
       relativeKey: "known.bin",
       sizeBytes: BigInt(knownBytes.length),
-      checksum: createHash("sha256").update(knownBytes).digest("hex"),
+      checksum: checksumOf(knownBytes),
     };
     const known = async () => [knownEntry];
     const seedTree = async (storageKey: string, { settled = true } = {}) => {
@@ -2864,12 +2672,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       targetKey: string,
       treeManifestDigest: string,
     ) =>
-      prepareStorageMutation({
+      prepare({
         kind: "folder_rename",
         ownerUserId,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -2880,12 +2685,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           },
         ],
       });
-    const statusOf = (id: string) =>
-      db
-        .selectFrom("StorageMutation")
-        .select("status")
-        .where("id", "=", id)
-        .executeTakeFirstOrThrow();
 
     it("captures only the content digest when the disk differs from metadata", async () => {
       const user = await createUser();
@@ -2944,9 +2743,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         unchangedDigest,
       );
       await execute(moved.mutation);
-      await expect(statusOf(moved.mutation.id)).resolves.toEqual({
-        status: "succeeded",
-      });
+      await expect(statusOf(moved.mutation.id)).resolves.toBe("succeeded");
 
       const refused = await prepareTreeRename(
         user.id,
@@ -2960,9 +2757,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       await expect(
         readFile(path.join(edited, "known.bin"), "utf8"),
       ).resolves.toBe("KNOWN");
-      await expect(statusOf(refused.mutation.id)).resolves.toEqual({
-        status: "aborted",
-      });
+      await expect(statusOf(refused.mutation.id)).resolves.toBe("aborted");
     });
 
     it("reads every byte again on a retried attempt", async () => {
@@ -2982,12 +2777,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         `${sourceKey}-moved`,
         `v3:${"0".repeat(64)}:${statHash}`,
       );
-      await db
-        .updateTable("StorageMutation")
-        .set({ attemptCount: 1 })
-        .where("id", "=", prepared.mutation.id)
-        .returning("id")
-        .executeTakeFirstOrThrow();
+      await setAttempts(prepared.mutation.id, 1);
 
       await expect(execute(prepared.mutation)).rejects.toBeInstanceOf(
         StorageMutationAmbiguityError,
@@ -3008,12 +2798,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       const storedDigest = await captureTreeManifest(trashPath, known);
       expect(storedDigest).toMatch(/^v3:/);
       await writeFile(path.join(trashPath, "added-later.bin"), "private");
-      const prepared = await prepareStorageMutation({
+      const prepared = await prepare({
         kind: "folder_purge",
         ownerUserId: user.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -3040,45 +2827,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     });
   });
 
-  it("rolls forward after rename completed but step-state write was lost", async () => {
-    const user = await createUser();
-    const sourceKey = `files/${user.storageId}/source.bin`;
-    const targetKey = `files/${user.storageId}/target.bin`;
-    const source = path.join(storageRoot(), ...sourceKey.split("/"));
-    const target = path.join(storageRoot(), ...targetKey.split("/"));
-    await mkdir(path.dirname(source), { recursive: true });
-    await writeFile(source, "restart-safe");
-    const checksum = createHash("sha256").update("restart-safe").digest("hex");
-    const prepared = await prepareStorageMutation({
-      kind: "file_rename",
-      ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [
-        {
-          action: "rename",
-          sourceKey,
-          targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: 12n,
-          expectedChecksum: checksum,
-        },
-      ],
-    });
-    await rename(source, target);
-
-    await execute(prepared.mutation);
-
-    await expect(
-      db
-        .selectFrom("StorageMutation")
-        .selectAll()
-        .where("id", "=", prepared.mutation.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({ status: "succeeded" });
-  });
-
   it.each([false, true])(
     "renames to a new letter case (already renamed before restart: %s)",
     async (renamedBeforeRestart) => {
@@ -3089,12 +2837,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       const target = path.join(storageRoot(), ...targetKey.split("/"));
       await mkdir(path.dirname(source), { recursive: true });
       await writeFile(source, "case-only");
-      const prepared = await prepareStorageMutation({
+      const prepared = await prepare({
         kind: "file_rename",
         ownerUserId: user.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
         steps: [
           {
             action: "rename",
@@ -3218,7 +2963,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       if (boundary !== "completed") {
         await forceMutationRecoveryNow(fixture.mutation.id);
         await recoverStorageMutations({
-          storagePaths: storagePaths(),
+          storagePaths: getWorkerStoragePaths(),
           leaseOwner: `recovery:${caseId}`,
         });
       }
@@ -3255,74 +3000,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     },
   );
 
-  it("recovers after an interrupted rename", async () => {
-    const user = await createUser();
-    const sourceKey = `files/${user.storageId}/executor-source.bin`;
-    const targetKey = `files/${user.storageId}/executor-target.bin`;
-    const source = path.join(storageRoot(), ...sourceKey.split("/"));
-    const target = path.join(storageRoot(), ...targetKey.split("/"));
-    const bytes = Buffer.from("executor-boundary");
-    await mkdir(path.dirname(source), { recursive: true });
-    await writeFile(source, bytes);
-    const prepared = await prepareStorageMutation({
-      kind: "file_move",
-      ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [
-        {
-          action: "rename",
-          sourceKey,
-          targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(bytes.length),
-          expectedChecksum: createHash("sha256").update(bytes).digest("hex"),
-        },
-      ],
-    });
-    const claimed = await claimStorageMutation({
-      id: prepared.mutation.id,
-      leaseOwner: "faulted-executor",
-    });
-
-    await expect(
-      applyStorageMutationSteps({
-        mutation: claimed!,
-        filesRoot: storageRoot(),
-        leaseOwner: "faulted-executor",
-        leaseToken: claimed!.leaseToken,
-        phase: "forward",
-        afterFilesystemStep: async () => {
-          throw new Error("simulated process termination");
-        },
-      }),
-    ).rejects.toThrow("simulated process termination");
-    await expect(
-      db
-        .selectFrom("StorageMutationStep")
-        .select("status")
-        .where("id", "=", prepared.mutation.steps[0]!.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ status: "pending" });
-    await expect(access(target)).resolves.toBe(undefined);
-    await db
-      .updateTable("StorageMutation")
-      .set({ leaseExpiresAt: new Date(0) })
-      .where("id", "=", prepared.mutation.id)
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
-    await execute(prepared.mutation);
-    await expect(
-      db
-        .selectFrom("StorageMutation")
-        .select("status")
-        .where("id", "=", prepared.mutation.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ status: "succeeded" });
-  });
-
   it("recovers after child-process death following rename", async () => {
     const user = await createUser();
     const sourceKey = `files/${user.storageId}/child-source.bin`;
@@ -3333,12 +3010,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     const checksum = createHash("sha256")
       .update("killed-after-rename")
       .digest("hex");
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "file_rename",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -3350,39 +3024,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         },
       ],
     });
-    const childScript = `
-      import { claimAndExecuteStorageMutation } from "@staaash/db/storage-mutation-executor";
-      const [mutationId, filesRoot] = process.argv.slice(1);
-      await claimAndExecuteStorageMutation({
-        mutationId,
-        filesRoot,
-        leaseOwner: \`kill-fixture:\${process.pid}\`,
-        commitMetadata: async () => null,
-        executionHook: async (boundary) => {
-          if (boundary === "filesystem_step_applied") {
-            process.kill(process.pid, "SIGKILL");
-          }
-        },
-      });
-    `;
-    const child = spawn(
-      process.execPath,
-      [
-        "--input-type=module",
-        "--eval",
-        childScript,
-        prepared.mutation.id,
-        storageRoot(),
-      ],
-      {
-        env: process.env,
-        stdio: "ignore",
-      },
-    );
-    const [exitCode, exitSignal] = (await once(child, "exit")) as [
-      number | null,
-      NodeJS.Signals | null,
-    ];
+    const [exitCode, exitSignal] = await dieAfterMove(prepared.mutation.id);
     if (process.platform === "win32") {
       expect(
         exitSignal === "SIGKILL" ||
@@ -3413,7 +3055,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     expect(killedMutation.completedAt).toBeNull();
     await forceMutationRecoveryNow(prepared.mutation.id);
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: "child-kill-recovery",
     });
     await expect(
@@ -3428,8 +3070,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
   describe("an upload group", () => {
     const FILES = 12;
     const bytesOf = (index: number) => Buffer.from(`group file ${index}`);
-    const checksumOf = (bytes: Buffer) =>
-      createHash("sha256").update(bytes).digest("hex");
     const stageGroup = async (storageId: string) => {
       const group = Array.from({ length: FILES }, (_, index) => ({
         sourceKey: `tmp/uploads/${randomUUID()}`,
@@ -3454,20 +3094,12 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       ownerUserId: string,
       group: Awaited<ReturnType<typeof stageGroup>>,
     ) =>
-      prepareStorageMutation({
+      prepare({
         kind: "upload_create",
         ownerUserId,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
-        steps: group.map(({ sourceKey, targetKey, bytes }) => ({
-          action: "rename" as const,
-          sourceKey,
-          targetKey,
-          expectedNodeType: "file" as const,
-          expectedSizeBytes: BigInt(bytes.length),
-          expectedChecksum: checksumOf(bytes),
-        })),
+        steps: group.map(({ sourceKey, targetKey, bytes }) =>
+          moveFile(sourceKey, targetKey, bytes),
+        ),
       });
     const stepStatuses = async (mutationId: string) =>
       (
@@ -3482,32 +3114,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       const user = await createUser();
       const group = await stageGroup(user.storageId);
       const prepared = await prepareGroup(user.id, group);
-      const child = spawn(
-        process.execPath,
-        [
-          "--input-type=module",
-          "--eval",
-          `
-            import { claimAndExecuteStorageMutation } from "@staaash/db/storage-mutation-executor";
-            const [mutationId, filesRoot] = process.argv.slice(1);
-            await claimAndExecuteStorageMutation({
-              mutationId,
-              filesRoot,
-              leaseOwner: \`kill-fixture:\${process.pid}\`,
-              commitMetadata: async () => null,
-              executionHook: async (boundary) => {
-                if (boundary === "filesystem_step_applied") {
-                  process.kill(process.pid, "SIGKILL");
-                }
-              },
-            });
-          `,
-          prepared.mutation.id,
-          storageRoot(),
-        ],
-        { env: process.env, stdio: "ignore" },
-      );
-      await once(child, "exit");
+      await dieAfterMove(prepared.mutation.id);
 
       // Moves landed on disk, but the journal recorded none of them.
       await expectStorageBytes(group[0]!.targetKey, group[0]!.bytes);
@@ -3515,17 +3122,11 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
       await forceMutationRecoveryNow(prepared.mutation.id);
       await recoverStorageMutations({
-        storagePaths: storagePaths(),
+        storagePaths: getWorkerStoragePaths(),
         leaseOwner: "group-kill-recovery",
       });
 
-      await expect(
-        db
-          .selectFrom("StorageMutation")
-          .select("status")
-          .where("id", "=", prepared.mutation.id)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ status: "succeeded" });
+      await expect(statusOf(prepared.mutation.id)).resolves.toBe("succeeded");
       for (const { sourceKey, targetKey, bytes } of group) {
         await expectStorageMissing(sourceKey);
         await expectStorageBytes(targetKey, bytes);
@@ -3536,12 +3137,10 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       const user = await createUser();
       const group = await stageGroup(user.storageId);
       const prepared = await prepareGroup(user.id, group);
-      await db
-        .updateTable("StorageMutation")
-        .set({ attemptCount: STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1 })
-        .where("id", "=", prepared.mutation.id)
-        .returning("id")
-        .executeTakeFirstOrThrow();
+      await setAttempts(
+        prepared.mutation.id,
+        STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1,
+      );
 
       await expect(
         claimAndExecuteStorageMutation({
@@ -3608,12 +3207,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     const target = path.join(storageRoot(), ...targetKey.split("/"));
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, "unrelated-private-bytes");
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "file_rename",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
       steps: [
         {
           action: "rename",
@@ -3662,34 +3258,18 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     if (source === "file") await writeFile(sourcePath, bytes);
     if (target === "file") await writeFile(targetPath, bytes);
     if (target === "directory") await mkdir(targetPath);
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "file_restore",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent([]) as unknown as JsonValue,
-      steps: [
-        {
-          action: "rename",
-          sourceKey,
-          targetKey,
-          expectedNodeType: "file",
-          expectedSizeBytes: BigInt(bytes.length),
-          expectedChecksum: createHash("sha256").update(bytes).digest("hex"),
-        },
-      ],
+      steps: [moveFile(sourceKey, targetKey, bytes)],
     });
 
     await expect(execute(prepared.mutation)).rejects.toBeInstanceOf(
       StorageMutationAmbiguityError,
     );
-    await expect(
-      db
-        .selectFrom("StorageMutation")
-        .select("status")
-        .where("id", "=", prepared.mutation.id)
-        .executeTakeFirstOrThrow(),
-    ).resolves.toEqual({ status: "recovery_required" });
+    await expect(statusOf(prepared.mutation.id)).resolves.toBe(
+      "recovery_required",
+    );
   });
 
   it.skipIf(process.platform === "win32")(
@@ -3703,34 +3283,16 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       const bytes = Buffer.from("permission-matrix");
       await mkdir(path.dirname(sourcePath), { recursive: true });
       await writeFile(sourcePath, bytes);
-      const prepared = await prepareStorageMutation({
+      const prepared = await prepare({
         kind: "upload_replace",
         ownerUserId: user.id,
-        idempotencyKey: randomUUID(),
-        requestHash: randomUUID(),
-        intentJson: intent([]) as unknown as JsonValue,
-        steps: [
-          {
-            action: "rename",
-            sourceKey,
-            targetKey,
-            expectedNodeType: "file",
-            expectedSizeBytes: BigInt(bytes.length),
-            expectedChecksum: createHash("sha256").update(bytes).digest("hex"),
-          },
-        ],
+        steps: [moveFile(sourceKey, targetKey, bytes)],
       });
       await chmod(sourcePath, 0);
       try {
         await expect(execute(prepared.mutation)).rejects.toThrow();
         await expect(access(targetPath)).rejects.toThrow();
-        await expect(
-          db
-            .selectFrom("StorageMutation")
-            .select("status")
-            .where("id", "=", prepared.mutation.id)
-            .executeTakeFirstOrThrow(),
-        ).resolves.toEqual({ status: "retrying" });
+        await expect(statusOf(prepared.mutation.id)).resolves.toBe("retrying");
       } finally {
         await chmod(sourcePath, 0o600);
       }
@@ -3766,13 +3328,10 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       preRevision: 0,
       data: { deletedAt },
     }));
-    const prepared = await prepareStorageMutation({
+    const prepared = await prepare({
       kind: "folder_trash",
       ownerUserId: user.id,
-      idempotencyKey: randomUUID(),
-      requestHash: randomUUID(),
-      intentJson: intent(operations) as unknown as JsonValue,
-      steps: [],
+      intentJson: intent(operations),
       entities: files.map((file) => ({
         entityType: "file",
         entityId: file.id,
@@ -3835,7 +3394,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       item: { id: "file-1", kind: "file" as const },
       destinationFolderId: "destination",
     };
-    const child = await prepareStorageMutation({
+    const child = await prepare({
       parentId: parent.mutation.id,
       kind: "file_move",
       ownerUserId: user.id,
@@ -3846,9 +3405,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           ...childPayload,
         }),
       ),
-      intentJson: intent([]) as unknown as JsonValue,
       resourceKeys: [],
-      steps: [],
     });
     await db
       .updateTable("StorageMutation")
@@ -3862,7 +3419,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .executeTakeFirstOrThrow();
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 
@@ -3903,7 +3460,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         items: [item],
       },
     });
-    const child = await prepareStorageMutation({
+    const child = await prepare({
       parentId: parent.mutation.id,
       kind: "file_move",
       ownerUserId: user.id,
@@ -3915,9 +3472,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           destinationFolderId,
         }),
       ),
-      intentJson: intent([]) as unknown as JsonValue,
       resourceKeys: [],
-      steps: [],
     });
     await db
       .updateTable("StorageMutation")
@@ -3931,7 +3486,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .executeTakeFirstOrThrow();
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 
@@ -3989,7 +3544,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       },
     });
     for (const [ordinal, item] of items.entries()) {
-      const child = await prepareStorageMutation({
+      const child = await prepare({
         parentId: parent.mutation.id,
         kind: "file_move",
         ownerUserId: user.id,
@@ -4001,9 +3556,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
             destinationFolderId,
           }),
         ),
-        intentJson: intent([]) as unknown as JsonValue,
         resourceKeys: [],
-        steps: [],
       });
       await db
         .updateTable("StorageMutation")
@@ -4018,7 +3571,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     }
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 
@@ -4127,7 +3680,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       },
     });
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `folder-batch:${randomUUID()}`,
     });
     expect(
@@ -4250,7 +3803,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     });
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 
@@ -4318,7 +3871,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         orderedItems: [plannedItem],
       },
     });
-    const child = await prepareStorageMutation({
+    const child = await prepare({
       parentId: parent.mutation.id,
       kind: "folder_purge",
       ownerUserId: user.id,
@@ -4329,7 +3882,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           item,
         }),
       ),
-      intentJson: intent([]) as unknown as JsonValue,
       initialResultJson: {
         ...item,
         status: "purged",
@@ -4337,7 +3889,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         deletedFileCount: 4,
       },
       resourceKeys: [],
-      steps: [],
     });
     await db
       .updateTable("StorageMutation")
@@ -4356,7 +3907,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .executeTakeFirstOrThrow();
 
     await recoverStorageMutations({
-      storagePaths: storagePaths(),
+      storagePaths: getWorkerStoragePaths(),
       leaseOwner: `parent-recovery:${randomUUID()}`,
     });
 

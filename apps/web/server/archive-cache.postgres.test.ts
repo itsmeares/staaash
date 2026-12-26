@@ -2,17 +2,10 @@ import { randomUUID } from "node:crypto";
 import { getDb, sql } from "@staaash/db/client";
 import { readArchiveSelection } from "@staaash/db/archive-selection";
 import { findOrCreateZipArchive } from "@staaash/db/zip-archives";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
-import { assertIsolatedPostgresTestTarget } from "../vitest.postgres.global";
+import { describe, expect, it } from "vite-plus/test";
 import { countRows } from "./count-rows.test-helper";
 
 const db = getDb();
-beforeAll(() =>
-  assertIsolatedPostgresTestTarget({
-    databaseUrl: process.env.DATABASE_URL!,
-    databaseName: process.env.POSTGRES_TEST_DATABASE_NAME!,
-  }),
-);
 const fixture = async () => {
   const id = randomUUID();
   await db

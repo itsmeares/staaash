@@ -98,34 +98,17 @@ const sharedFolder: FolderSummary = {
   modifiedAt: fixedNow,
 };
 
-const childFolder: FolderSummary = {
+const childFolder = {
+  ...sharedFolder,
   id: "folder-child",
-  ownerUserId: "user-1",
-  ownerStorageId: "alice",
   parentId: "folder-shared",
   name: "2026",
-  isFilesRoot: false,
-  isLockedRoot: false,
-  locked: false,
-  deletedAt: null,
-  createdAt: fixedNow,
-  updatedAt: fixedNow,
-  modifiedAt: fixedNow,
 };
 
-const siblingFolder: FolderSummary = {
+const siblingFolder = {
+  ...sharedFolder,
   id: "folder-sibling",
-  ownerUserId: "user-1",
-  ownerStorageId: "alice",
-  parentId: "root",
   name: "Private",
-  isFilesRoot: false,
-  isLockedRoot: false,
-  locked: false,
-  deletedAt: null,
-  createdAt: fixedNow,
-  updatedAt: fixedNow,
-  modifiedAt: fixedNow,
 };
 
 const sharedFile: StoredFile = {
@@ -149,46 +132,25 @@ const sharedFile: StoredFile = {
   modifiedAt: fixedNow,
 };
 
-const childFile: StoredFile = {
+const childFile = {
+  ...sharedFile,
   id: "file-child",
-  ownerUserId: "user-1",
-  ownerStorageId: "alice",
   folderId: "folder-child",
   name: "notes.txt",
   storageKey: "files/alice/Projects/2026/notes.txt",
-  storageStatus: "available",
-  storageCheckedAt: null,
-  storageMissingAt: null,
-  mimeType: "text/plain",
-  locked: false,
   sizeBytes: 220,
   contentChecksum: "def",
-  viewerKind: null,
-  deletedAt: null,
-  createdAt: fixedNow,
-  updatedAt: fixedNow,
-  modifiedAt: fixedNow,
 };
 
 const smallVideoFile: StoredFile = {
+  ...sharedFile,
   id: "file-small-video",
-  ownerUserId: "user-1",
-  ownerStorageId: "alice",
-  folderId: "folder-shared",
   name: "clip.mp4",
   storageKey: "files/alice/Projects/clip.mp4",
-  storageStatus: "available",
-  storageCheckedAt: null,
-  storageMissingAt: null,
   mimeType: "video/mp4",
-  locked: false,
   sizeBytes: 13 * 1024 * 1024,
   contentChecksum: "video",
   viewerKind: "video",
-  deletedAt: null,
-  createdAt: fixedNow,
-  updatedAt: fixedNow,
-  modifiedAt: fixedNow,
 };
 
 const createFakeSharingRepository = () => {
@@ -417,20 +379,40 @@ const fakeFilesRepo = {
   },
 } as unknown as FilesRepository;
 
-const waitForAssertion = async (assertion: () => void) => {
-  let lastError: unknown;
+/** Lets the drive find one more file than the shared ones. */
+const withFile = (file: StoredFile) =>
+  ({
+    ...fakeFilesRepo,
+    findFileById: async (fileId: string) =>
+      fileId === file.id ? file : fakeFilesRepo.findFileById(fileId),
+  }) as unknown as FilesRepository;
 
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    try {
-      assertion();
-      return;
-    } catch (error) {
-      lastError = error;
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-  }
-
-  throw lastError;
+const setup = ({
+  filesRepo = fakeFilesRepo,
+  now = () => fixedNow,
+}: { filesRepo?: FilesRepository; now?: () => Date } = {}) => {
+  const { repo, state } = createFakeSharingRepository();
+  const service = createSharingService({ repo, filesRepo, now });
+  type Options = Partial<Parameters<typeof service.createOrReissueShare>[0]>;
+  return {
+    repo,
+    state,
+    service,
+    shareFile: (options?: Options) =>
+      service.createOrReissueShare({
+        actorUserId: "user-1",
+        targetType: "file",
+        fileId: sharedFile.id,
+        ...options,
+      }),
+    shareFolder: (options?: Options) =>
+      service.createOrReissueShare({
+        actorUserId: "user-1",
+        targetType: "folder",
+        folderId: sharedFolder.id,
+        ...options,
+      }),
+  };
 };
 
 describe("sharing service", () => {
@@ -454,60 +436,28 @@ describe("sharing service", () => {
   });
 
   it("creates and reissues singleton links for the same target", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
+    const { state, shareFile } = setup();
 
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-      expiresAt: addDays(7),
-    });
+    const created = await shareFile();
     const originalTokenLookupKey = created.share.tokenLookupKey;
     const originalShareUrl = created.shareUrl;
-    const reissued = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-      expiresAt: addDays(8),
-    });
+    const reissued = await shareFile();
 
-    expect(sharingRepo.state).toHaveLength(1);
+    expect(state).toHaveLength(1);
     expect(reissued.share.id).toBe(created.share.id);
     expect(reissued.share.tokenLookupKey).not.toBe(originalTokenLookupKey);
     expect(reissued.shareUrl).not.toBe(originalShareUrl);
   });
 
   it("ends a new link in 30 days when no end date is picked", async () => {
-    const created = await createSharingService({
-      repo: createFakeSharingRepository().repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    }).createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-    });
+    const created = await setup().shareFile();
 
     expect(created.share.expiresAt).toEqual(addDays(30));
   });
 
   it("makes 16-letter links and still opens links made before them", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: childFile.id,
-    });
+    const { state, service, shareFile } = setup();
+    const created = await shareFile({ fileId: childFile.id });
 
     expect(created.token).toMatch(/^[0-9A-Za-z]{16}$/);
     expect(created.shareUrl.endsWith(`/s/${created.token}`)).toBe(true);
@@ -527,8 +477,8 @@ describe("sharing service", () => {
       .update(":share-token:")
       .update(legacyKey)
       .digest("base64url")}`;
-    sharingRepo.state[0].tokenLookupKey = legacyKey;
-    sharingRepo.state[0].tokenHash = authCrypto.hashOpaqueToken(legacyToken);
+    state[0].tokenLookupKey = legacyKey;
+    state[0].tokenHash = authCrypto.hashOpaqueToken(legacyToken);
 
     const listed = await service.listOwnedShares({
       actorUserId: "user-1",
@@ -540,18 +490,9 @@ describe("sharing service", () => {
   });
 
   it("resolves a single-file share", async () => {
-    const sharingRepo = createFakeSharingRepository();
     const filesRepo = { ...fakeFilesRepo };
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: childFile.id,
-    });
+    const { service, shareFile } = setup({ filesRepo });
+    const created = await shareFile({ fileId: childFile.id });
 
     const resolved = await service.resolvePublicShare({ token: created.token });
     expect(resolved.kind).toBe("file");
@@ -583,18 +524,9 @@ describe("sharing service", () => {
     "missing file",
     "foreign owner",
   ])("rejects a single-file share with a %s", async (reason) => {
-    const sharingRepo = createFakeSharingRepository();
     const filesRepo = { ...fakeFilesRepo };
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: childFile.id,
-    });
+    const { service, shareFile } = setup({ filesRepo });
+    const created = await shareFile({ fileId: childFile.id });
     filesRepo.findFileById = async () =>
       reason === "missing file"
         ? null
@@ -620,20 +552,9 @@ describe("sharing service", () => {
   });
 
   it("requires password unlock and invalidates access after password rotation", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
+    const { service, shareFolder } = setup();
 
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
-      expiresAt: addDays(5),
-      password: "secret-pass",
-    });
+    const created = await shareFolder({ password: "secret-pass" });
     const resolvedBeforeUnlock = await service.resolvePublicShare({
       token: created.token,
     });
@@ -676,16 +597,8 @@ describe("sharing service", () => {
   it.each([false, true])(
     "keeps a future expiry when reissuing a link with revoked=%s",
     async (revoked) => {
-      const sharingRepo = createFakeSharingRepository();
-      const service = createSharingService({
-        repo: sharingRepo.repo,
-        filesRepo: fakeFilesRepo,
-        now: () => fixedNow,
-      });
-      const created = await service.createOrReissueShare({
-        actorUserId: "user-1",
-        targetType: "folder",
-        folderId: sharedFolder.id,
+      const { service, shareFolder } = setup();
+      const created = await shareFolder({
         expiresAt: addDays(5),
         downloadDisabled: true,
         password: "secret-pass",
@@ -723,13 +636,8 @@ describe("sharing service", () => {
   ] as const)(
     "renews expired $targetType links with revoked=$revoked on day $renewalDay",
     async ({ targetType, revoked, renewalDay }) => {
-      const sharingRepo = createFakeSharingRepository();
       let currentTime = fixedNow;
-      const service = createSharingService({
-        repo: sharingRepo.repo,
-        filesRepo: fakeFilesRepo,
-        now: () => currentTime,
-      });
+      const { service } = setup({ now: () => currentTime });
       const created = await service.createOrReissueShare({
         actorUserId: "user-1",
         targetType,
@@ -829,18 +737,8 @@ describe("sharing service", () => {
   );
 
   it("blocks browsing outside the shared subtree", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
-      expiresAt: addDays(5),
-    });
+    const { service, shareFolder } = setup();
+    const created = await shareFolder();
     storageMutationMocks.getStorageMutationStateMap.mockImplementation(
       async (type: string, ids: string[]) =>
         type === "folder" && ids.includes(siblingFolder.id)
@@ -868,24 +766,11 @@ describe("sharing service", () => {
   });
 
   it("keeps an upload link's folder unreadable and new counts at zero", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
+    const { service, shareFile, shareFolder } = setup();
+    await expect(shareFile({ access: "upload" })).rejects.toMatchObject({
+      code: "SHARE_INVALID",
     });
-    await expect(
-      service.createOrReissueShare({
-        actorUserId: "user-1",
-        targetType: "file",
-        fileId: sharedFile.id,
-        access: "upload",
-      }),
-    ).rejects.toMatchObject({ code: "SHARE_INVALID" });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
+    const created = await shareFolder({
       access: "upload",
       uploadTitle: "  ",
       uploadNote: " Receipts only ",
@@ -917,21 +802,13 @@ describe("sharing service", () => {
   });
 
   it("gives a link that stops being upload only a new address and keeps the rest", async () => {
-    const service = createSharingService({
-      repo: createFakeSharingRepository().repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
+    const { service, shareFolder } = setup();
     const owner = { actorUserId: "user-1" } as const;
-    const created = await service.createOrReissueShare({
-      ...owner,
-      targetType: "folder",
-      folderId: sharedFolder.id,
+    const created = await shareFolder({
       access: "upload",
       label: " Fitters ",
       password: "secret-pass",
       senderName: "required",
-      expiresAt: addDays(5),
     });
     const change = (access: "view" | "view_upload" | "upload") =>
       service.updateShare({
@@ -973,17 +850,9 @@ describe("sharing service", () => {
   });
 
   it("does not ask for a name when a link starts showing the folder too", async () => {
-    const service = createSharingService({
-      repo: createFakeSharingRepository().repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
+    const { service, shareFile, shareFolder } = setup();
     const owner = { actorUserId: "user-1" } as const;
-    const { share } = await service.createOrReissueShare({
-      ...owner,
-      targetType: "folder",
-      folderId: sharedFolder.id,
-    });
+    const { share } = await shareFolder();
     const settings = {
       ...owner,
       shareId: share.id,
@@ -994,11 +863,7 @@ describe("sharing service", () => {
       (await service.updateShare({ ...settings, access: "view_upload" })).share
         .senderName,
     ).toBe("off");
-    const { share: fileShare } = await service.createOrReissueShare({
-      ...owner,
-      targetType: "file",
-      fileId: sharedFile.id,
-    });
+    const { share: fileShare } = await shareFile();
     await expect(
       service.updateShare({
         ...settings,
@@ -1009,18 +874,8 @@ describe("sharing service", () => {
   });
 
   it("lists a shared folder while one of its files is still being saved", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
-      expiresAt: addDays(5),
-    });
+    const { service, shareFolder } = setup();
+    const created = await shareFolder();
     storageMutationMocks.getStorageMutationStateMap.mockImplementation(
       async (entityType: string) =>
         entityType === "file"
@@ -1066,74 +921,30 @@ describe("sharing service", () => {
   });
 
   it("preserves content password, expiry, revocation, and containment checks", async () => {
-    const passwordRepo = createFakeSharingRepository();
-    const passwordService = createSharingService({
-      repo: passwordRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const passwordShare = await passwordService.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-      expiresAt: addDays(5),
-      password: "secret-pass",
-    });
+    const { state, service, shareFile, shareFolder } = setup();
+    const passwordShare = await shareFile({ password: "secret-pass" });
     await expect(
-      passwordService.getSharedFileContent({ token: passwordShare.token }),
+      service.getSharedFileContent({ token: passwordShare.token }),
     ).rejects.toMatchObject({ code: "SHARE_PASSWORD_REQUIRED" });
 
-    const expiredRepo = createFakeSharingRepository();
-    const expiredService = createSharingService({
-      repo: expiredRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const expiredShare = await expiredService.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-      expiresAt: addDays(1),
-    });
-    expiredRepo.state[0]!.expiresAt = fixedNow;
+    const expiredShare = await shareFile();
+    state[0]!.expiresAt = fixedNow;
     await expect(
-      expiredService.getSharedFileContent({ token: expiredShare.token }),
+      service.getSharedFileContent({ token: expiredShare.token }),
     ).rejects.toMatchObject({ code: "SHARE_EXPIRED" });
 
-    const revokedRepo = createFakeSharingRepository();
-    const revokedService = createSharingService({
-      repo: revokedRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const revokedShare = await revokedService.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-      expiresAt: addDays(5),
-    });
-    await revokedService.revokeShare({
+    const revokedShare = await shareFile();
+    await service.revokeShare({
       actorUserId: "user-1",
       shareId: revokedShare.share.id,
     });
     await expect(
-      revokedService.getSharedFileContent({ token: revokedShare.token }),
+      service.getSharedFileContent({ token: revokedShare.token }),
     ).rejects.toMatchObject({ code: "SHARE_INVALID" });
 
-    const containmentRepo = createFakeSharingRepository();
-    const containmentService = createSharingService({
-      repo: containmentRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const containmentShare = await containmentService.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
-      expiresAt: addDays(5),
-    });
+    const containmentShare = await shareFolder();
     await expect(
-      containmentService.getSharedFileContent({
+      service.getSharedFileContent({
         token: containmentShare.token,
         fileId: "outside-file",
       }),
@@ -1141,19 +952,9 @@ describe("sharing service", () => {
   });
 
   it("browses and serves nested files without reading the owner's library", async () => {
-    const sharingRepo = createFakeSharingRepository();
     const filesRepo = { ...fakeFilesRepo };
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
-      expiresAt: addDays(5),
-    });
+    const { service, shareFolder } = setup({ filesRepo });
+    const created = await shareFolder();
     filesRepo.listFoldersByOwner = async () => {
       throw new Error("Unrelated folders must not be loaded");
     };
@@ -1197,19 +998,9 @@ describe("sharing service", () => {
   });
 
   it("resolves page context without loading folder children", async () => {
-    const sharingRepo = createFakeSharingRepository();
     const filesRepo = { ...fakeFilesRepo };
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
-      expiresAt: addDays(5),
-    });
+    const { service, shareFolder } = setup({ filesRepo });
+    const created = await shareFolder();
     filesRepo.listFoldersByOwner = async () => {
       throw new Error("Unrelated folders");
     };
@@ -1231,36 +1022,16 @@ describe("sharing service", () => {
   });
 
   it("rejects empty nested file IDs instead of treating them as a top-level file share", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-      expiresAt: addDays(5),
-    });
+    const { service, shareFile } = setup();
+    const created = await shareFile();
     await expect(
       service.getSharedFileContent({ token: created.token, fileId: "" }),
     ).rejects.toMatchObject({ code: "SHARE_ACCESS_DENIED" });
   });
 
   it("blocks nested downloads when the requested file or an ancestor is recovering", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
-      expiresAt: addDays(5),
-    });
+    const { service, shareFolder } = setup();
+    const created = await shareFolder();
     const blocked = {
       id: "mutation-child",
       kind: "move",
@@ -1296,20 +1067,9 @@ describe("sharing service", () => {
   });
 
   it("returns top-level content policy from its single share resolution", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-      expiresAt: addDays(5),
-      downloadDisabled: true,
-    });
-    const resolveSpy = vi.spyOn(sharingRepo.repo, "findShareByTokenHash");
+    const { repo, service, shareFile } = setup();
+    const created = await shareFile({ downloadDisabled: true });
+    const resolveSpy = vi.spyOn(repo, "findShareByTokenHash");
 
     const result = await service.getSharedFileContent({
       token: created.token,
@@ -1324,20 +1084,9 @@ describe("sharing service", () => {
   });
 
   it("returns nested content policy from its single share resolution", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
-      expiresAt: addDays(5),
-      downloadDisabled: true,
-    });
-    const resolveSpy = vi.spyOn(sharingRepo.repo, "findShareByTokenHash");
+    const { repo, service, shareFolder } = setup();
+    const created = await shareFolder({ downloadDisabled: true });
+    const resolveSpy = vi.spyOn(repo, "findShareByTokenHash");
 
     const result = await service.getSharedFileContent({
       token: created.token,
@@ -1353,28 +1102,11 @@ describe("sharing service", () => {
   });
 
   it("preserves unavailable-target rejection for public content", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    let targetAvailable = true;
-    const filesRepo = {
-      ...fakeFilesRepo,
-      async findFileById(fileId: string) {
-        if (fileId === sharedFile.id && !targetAvailable) return null;
-        return fakeFilesRepo.findFileById(fileId);
-      },
-    } as unknown as FilesRepository;
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-      expiresAt: addDays(5),
-    });
+    const filesRepo = { ...fakeFilesRepo };
+    const { service, shareFile } = setup({ filesRepo });
+    const created = await shareFile();
 
-    targetAvailable = false;
+    filesRepo.findFileById = async () => null;
 
     await expect(
       service.getSharedFileContent({ token: created.token }),
@@ -1382,17 +1114,8 @@ describe("sharing service", () => {
   });
 
   it("answers another member's item and share the same as missing ones", async () => {
-    const service = createSharingService({
-      repo: createFakeSharingRepository().repo,
-      filesRepo: fakeFilesRepo,
-      now: () => fixedNow,
-    });
-    const created = await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: sharedFile.id,
-      expiresAt: addDays(5),
-    });
+    const { service, shareFile } = setup();
+    const created = await shareFile();
     const stranger = { actorUserId: "user-2" } as const;
 
     await expect(
@@ -1414,28 +1137,11 @@ describe("sharing service", () => {
   });
 
   it("queues the existing JPEG thumbnail when a small video is shared", async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const videoFilesRepo = {
-      ...fakeFilesRepo,
-      async findFileById(fileId: string) {
-        if (fileId === smallVideoFile.id) return smallVideoFile;
-        return fakeFilesRepo.findFileById(fileId);
-      },
-    } as unknown as FilesRepository;
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: videoFilesRepo,
-      now: () => fixedNow,
-    });
+    const { shareFile } = setup({ filesRepo: withFile(smallVideoFile) });
 
-    await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: smallVideoFile.id,
-      expiresAt: addDays(7),
-    });
+    await shareFile({ fileId: smallVideoFile.id });
 
-    await waitForAssertion(() => {
+    await vi.waitFor(() => {
       expect(derivativeMocks.scheduleDerivativeGenerate).toHaveBeenCalledWith({
         fileId: smallVideoFile.id,
         kind: "thumbnail",
@@ -1459,24 +1165,8 @@ describe("sharing service", () => {
   });
 
   const shareSmallVideo = async () => {
-    const sharingRepo = createFakeSharingRepository();
-    const service = createSharingService({
-      repo: sharingRepo.repo,
-      filesRepo: {
-        ...fakeFilesRepo,
-        async findFileById(fileId: string) {
-          if (fileId === smallVideoFile.id) return smallVideoFile;
-          return fakeFilesRepo.findFileById(fileId);
-        },
-      } as unknown as FilesRepository,
-      now: () => fixedNow,
-    });
-    await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: smallVideoFile.id,
-      expiresAt: addDays(7),
-    });
+    const { shareFile } = setup({ filesRepo: withFile(smallVideoFile) });
+    await shareFile({ fileId: smallVideoFile.id });
   };
 
   it("keeps the link picture when shared video copies are off", async () => {
@@ -1489,7 +1179,7 @@ describe("sharing service", () => {
 
     await shareSmallVideo();
 
-    await waitForAssertion(() => {
+    await vi.waitFor(() => {
       expect(derivativeMocks.scheduleDerivativeGenerate).toHaveBeenCalledWith(
         expect.objectContaining({
           fileId: smallVideoFile.id,
@@ -1512,7 +1202,7 @@ describe("sharing service", () => {
 
     await shareSmallVideo();
 
-    await waitForAssertion(() => {
+    await vi.waitFor(() => {
       expect(derivativeMocks.scheduleDerivativeGenerate).toHaveBeenCalledWith(
         expect.objectContaining({ fileId: smallVideoFile.id, kind: "preview" }),
       );
@@ -1537,26 +1227,11 @@ describe("sharing service", () => {
       mimeType: "application/octet-stream",
       viewerKind: "image",
     };
-    const service = createSharingService({
-      repo: createFakeSharingRepository().repo,
-      filesRepo: {
-        ...fakeFilesRepo,
-        async findFileById(fileId: string) {
-          if (fileId === rawPhoto.id) return rawPhoto;
-          return fakeFilesRepo.findFileById(fileId);
-        },
-      } as unknown as FilesRepository,
-      now: () => fixedNow,
-    });
+    const { shareFile } = setup({ filesRepo: withFile(rawPhoto) });
 
-    await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "file",
-      fileId: rawPhoto.id,
-      expiresAt: addDays(7),
-    });
+    await shareFile({ fileId: rawPhoto.id });
 
-    await waitForAssertion(() => {
+    await vi.waitFor(() => {
       expect(derivativeMocks.scheduleDerivativeGenerate).toHaveBeenCalledWith({
         fileId: rawPhoto.id,
         kind: "photo",
@@ -1575,25 +1250,16 @@ describe("sharing service", () => {
       mediaPreviewGenerateOnShare: true,
       mediaPreviewThresholdBytes: 1n,
     });
-    const service = createSharingService({
-      repo: createFakeSharingRepository().repo,
+    const { shareFolder } = setup({
       filesRepo: {
         ...fakeFilesRepo,
-        async listFilesInFolders() {
-          return [smallVideoFile];
-        },
+        listFilesInFolders: async () => [smallVideoFile],
       } as unknown as FilesRepository,
-      now: () => fixedNow,
     });
 
-    await service.createOrReissueShare({
-      actorUserId: "user-1",
-      targetType: "folder",
-      folderId: sharedFolder.id,
-      expiresAt: addDays(7),
-    });
+    await shareFolder();
 
-    await waitForAssertion(() => {
+    await vi.waitFor(() => {
       expect(derivativeMocks.scheduleDerivativeGenerate).toHaveBeenCalledWith(
         expect.objectContaining({ fileId: smallVideoFile.id, kind: "preview" }),
       );
