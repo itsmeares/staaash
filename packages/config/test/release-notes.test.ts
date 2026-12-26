@@ -4,6 +4,7 @@ import {
   findNewSettings,
   insertChangelogEntry,
   previousReleaseTag,
+  releaseBannerPath,
   releaseCandidateTags,
   renderChangelogEntry,
   renderReleaseNotes,
@@ -129,6 +130,34 @@ describe("release notes", () => {
 
     expect(body).toContain("<details><summary><b>🐛 Bug fixes (16)</b>");
     expect(body).toContain("## ✨ New features");
+  });
+
+  it("puts the banner of a feature release under its summary, linked to its post", () => {
+    const render = (hasBanner: boolean) =>
+      renderReleaseNotes({
+        repository: REPOSITORY,
+        tag: "v2.3.0",
+        previousTag: "v2.2.3",
+        changes: [],
+        facts: { ...quiet, migrations: 1 },
+        hasBanner,
+      });
+    const body = render(true);
+
+    expect(body).toContain(
+      '<a href="https://staaash.org/releases/2.3/"><img src="https://raw.githubusercontent.com/itsmeares/staaash/v2.3.0/apps/site/src/content/releases/2.3/images/banner.webp"',
+    );
+    expect(body.indexOf("<!-- Write")).toBeLessThan(body.indexOf("<img"));
+    expect(body.indexOf("<img")).toBeLessThan(body.indexOf("Upgrade notes"));
+    expect(render(false)).not.toContain("<img");
+  });
+
+  it("has banners only for feature releases", () => {
+    expect(releaseBannerPath("v2.3.0")).toBe(
+      "apps/site/src/content/releases/2.3/images/banner.webp",
+    );
+    expect(releaseBannerPath("v2.3.1")).toBeNull();
+    expect(releaseBannerPath("v2.3.0-rc.1")).toBeNull();
   });
 
   it("writes upgrade notes from what changed since the last release", () => {

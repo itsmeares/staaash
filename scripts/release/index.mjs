@@ -42,6 +42,7 @@ import {
   findNewSettings,
   insertChangelogEntry,
   previousReleaseTag,
+  releaseBannerPath,
   releaseCandidateTags,
   renderChangelogEntry,
   renderReleaseNotes,
@@ -754,9 +755,14 @@ const readUpgradeFacts = ({ cwd, from, to, prerelease }) => {
   };
 };
 
+const hasFileAt = (cwd, ref, file) =>
+  run("git", ["cat-file", "-e", `${ref}:${file}`], { cwd, allowFailure: true })
+    .status === 0;
+
 const readReleaseHistory = ({ cwd, repository, release, to }) => {
   const tags = gitAt(cwd, "tag", "--list", "v*").split("\n").filter(Boolean);
   const previousTag = previousReleaseTag(tags, release.tag);
+  const bannerPath = releaseBannerPath(release.tag);
   return {
     previousTag,
     changes: readReleaseChanges({ cwd, repository, from: previousTag, to }),
@@ -769,6 +775,7 @@ const readReleaseHistory = ({ cwd, repository, release, to }) => {
     candidates: release.prerelease
       ? []
       : releaseCandidateTags(tags, release.tag),
+    hasBanner: bannerPath !== null && hasFileAt(cwd, to, bannerPath),
   };
 };
 
