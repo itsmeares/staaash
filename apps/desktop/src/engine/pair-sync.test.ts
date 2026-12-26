@@ -416,10 +416,15 @@ it("names a file the trash would not take, and syncs the others", async () => {
   const trashed: string[] = [];
   const ctx = {
     ...r.ctx,
-    trash: async (file: string) => void trashed.push(file),
+    trash: async (file: string) => {
+      trashed.push(file);
+      await rm(file);
+    },
   };
   expect((await syncPair(ctx)).issues).toEqual([]);
+  await syncPair(ctx);
   expect(trashed).toEqual([path.join(r.directory, "a.txt")]);
+  expect(sentNames(r).filter((name) => name === "a.txt")).toHaveLength(1);
 });
 
 it("lists the next and the biggest waiting files, up to 100 each", async () => {

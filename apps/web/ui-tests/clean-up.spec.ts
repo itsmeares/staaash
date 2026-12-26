@@ -344,6 +344,29 @@ test("asks before the last copy of a big file goes", async ({ page }) => {
   expect(await copiesOf(page, "Kitchen")).toHaveLength(2);
 });
 
+test("biggest files start on every size when only copies are big", async ({
+  page,
+}) => {
+  await page.route("**/api/views/recent/added", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      items: { name: string; sizeBytes: number }[];
+    };
+    const isCopy = ({ name }: { name: string }) =>
+      /^(Kitchen|VID_|IMG_4183|Floor|Cat)/.test(name);
+    const items = body.items.map((item) =>
+      isCopy(item) ? item : { ...item, sizeBytes: 200_000 },
+    );
+    await route.fulfill({ response, json: { ...body, items } });
+  });
+  await open(page, "/clean-up?in=big");
+  await expect(
+    page.getByRole("tab", { name: "Any size", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(items(page).first()).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("starts on every size when nothing is bigger than 1 MB", async ({
   page,
 }) => {
