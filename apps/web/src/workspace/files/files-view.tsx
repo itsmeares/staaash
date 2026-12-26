@@ -1709,6 +1709,31 @@ export function FilesView({
       false,
     );
 
+  // Top folders keep no menu of their own: one click must not share a whole drive.
+  const openFolderActions = () => {
+    const { id, name, isFilesRoot, isLockedRoot } = listing.currentFolder;
+    if (isFilesRoot || isLockedRoot || selectedIds.size > 0) return [];
+    const isFavorite = initialFavoriteFolders.includes(id);
+    return buildItemActions({
+      name,
+      kind: "folder",
+      share: locked
+        ? undefined
+        : {
+            manage: shareLookup.currentFolderShares.length > 0,
+            run: () => handleShare("folder", id),
+          },
+      favorite: locked
+        ? undefined
+        : {
+            isFavorite,
+            run: () => void toggleFavorite(id, "folder", isFavorite),
+          },
+      download: () => handleDownload([id]),
+      details: () => details.setOpen(true),
+    });
+  };
+
   const backgroundMenuGroups = [
     {
       actions: [
@@ -1789,12 +1814,15 @@ export function FilesView({
         },
       ],
     },
+    ...openFolderActions(),
   ];
   const cutIds = new Set(copyMode ? [] : cutItems.map((item) => item.id));
   const sharesOf = (kind: "folder" | "file", id: string) =>
-    (kind === "folder"
-      ? shareLookup.sharesByFolderId[id]
-      : shareLookup.sharesByFileId[id]) ?? [];
+    (id === listing.currentFolder.id
+      ? shareLookup.currentFolderShares
+      : kind === "folder"
+        ? shareLookup.sharesByFolderId[id]
+        : shareLookup.sharesByFileId[id]) ?? [];
   const isShared = (shares: ShareLinkSummary[]) =>
     shares.some((share) => share.status === "active");
   const mutationLabel = (data: FolderSummary | FileSummary) =>
