@@ -27,7 +27,11 @@ By default the data folder is `C:\ProgramData\Staaash`:
 | `logs`         | Logs from Staaash, the database and setup |
 | `staaash.env`  | Settings, including the database password |
 
-`staaash.env` takes the same [settings](/docs/configuration/) as `.env` on Docker. After you change it, restart Staaash in an administrator PowerShell:
+In `staaash.env` you can set `STAAASH_PUBLIC_URL`, `BACKUP_FOLDERS` and the [single sign-on settings](/docs/single-sign-on/#all-settings). Coming in v2.3.0: the file lists them for you, so you only remove the `#` in front of one and fill it in.
+
+The other `DB_*`, `STAAASH_*` and `COMPOSE_*` settings from Docker do nothing here. Updates put `PORT` and `UPLOAD_LOCATION` back to what you chose in the installer, so don't change those in the file. Updates also remove notes you add to it.
+
+After you change a setting, restart Staaash in an administrator PowerShell:
 
 ```powershell
 Restart-Service StaaashWeb, StaaashWorker
