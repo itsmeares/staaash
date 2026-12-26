@@ -16,9 +16,15 @@ import "../styles/site.css";
 interface Props {
   title: string;
   description: string;
+  /** The picture shown when someone pastes a link to the page. */
+  image?: { file: string; alt: string; height?: number };
 }
 
-const { title, description } = Astro.props;
+const {
+  title,
+  description,
+  image = { file: "og.png", alt: "The drive for your homelab, with the pixel drive mark." },
+} = Astro.props;
 const path = Astro.url.pathname;
 const canonical = new URL(path, Astro.site);
 const wrap = "mx-auto w-full max-w-[73.75rem] px-6";
@@ -36,13 +42,14 @@ const wrap = "mx-auto w-full max-w-[73.75rem] px-6";
     {[headingFont, bodyFont].map((href) => <link rel="preload" href={href} as="font" type="font/woff2" crossorigin />)}
     <link rel="icon" href="/favicon-96.png" sizes="96x96" type="image/png" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="alternate" type="application/rss+xml" title="Staaash releases" href={links.releasesFeed} />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Staaash" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta name="twitter:card" content="summary_large_image" />
-    {previewImage("og.png", "The drive for your homelab, with the pixel drive mark.").map(({ attrs }) => <meta {...attrs} />)}
+    {previewImage(image.file, image.alt, image.height).map(({ attrs }) => <meta {...attrs} />)}
     {umamiHead.map(({ attrs }) => <script is:inline {...attrs}></script>)}
   </head>
   <body class="overflow-x-clip text-base/relaxed">
@@ -56,7 +63,7 @@ const wrap = "mx-auto w-full max-w-[73.75rem] px-6";
             siteNav.map((item) => (
               <a
                 href={item.href}
-                aria-current={path === item.href ? "page" : undefined}
+                aria-current={path.startsWith(item.href) ? "page" : undefined}
                 class:list={["rounded-sm transition-colors hover:text-foreground aria-[current=page]:text-foreground", item.href === links.docs ? "max-[22rem]:hidden" : "hidden md:inline"]}
               >
                 {item.label}

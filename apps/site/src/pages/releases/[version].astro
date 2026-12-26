@@ -1,0 +1,71 @@
+---
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import { getImage, Image } from "astro:assets";
+import { render } from "astro:content";
+import { buttonVariants } from "@staaash/ui/components/button";
+
+import PixelField from "../../components/landing/PixelField.astro";
+import ReleaseFixes from "../../components/ReleaseFixes.astro";
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { links } from "../../links";
+import { getReleases, githubRelease, longDate, releaseHref } from "../../releases";
+
+export const getStaticPaths = (async () => {
+  const releases = await getReleases();
+  return releases.map((release, index) => ({
+    params: { version: release.id },
+    props: { release, older: releases[index + 1] },
+  }));
+}) satisfies GetStaticPaths;
+
+const { release, older } = Astro.props as InferGetStaticPropsType<typeof getStaticPaths>;
+const { id, data } = release;
+const { Content } = await render(release);
+const preview = await getImage({ src: data.banner, width: 1200, height: 450, format: "jpg" });
+---
+
+<SiteLayout
+  title={`Staaash ${id}: ${data.title}`}
+  description={data.description}
+  image={{ file: preview.src.slice(1), alt: `Staaash ${id}`, height: 450 }}
+>
+  <main>
+    <article>
+      <header class="page-field relative isolate -mt-16 overflow-hidden pt-24 pb-6 md:pt-28 md:pb-8">
+        <PixelField />
+        <div class="mx-auto w-full max-w-[59rem] px-6">
+          <Image
+            src={data.banner}
+            alt=""
+            widths={[720, 1080, 1800]}
+            sizes="(min-width: 944px) 896px, 100vw"
+            loading="eager"
+            class="release-banner"
+          />
+          <h1 class="mt-9 max-w-[16em] font-heading text-[clamp(2.25rem,5vw,3.75rem)] leading-[1.04] font-bold tracking-[-0.03em] text-balance text-foreground">
+            <span class="sr-only">Staaash {id}: </span>{data.title}
+          </h1>
+          <p class="mt-5 text-sm text-muted-foreground">
+            {data.date ? <time datetime={data.date.toISOString().slice(0, 10)}>{longDate(data.date)}</time> : "Not released yet"}
+          </p>
+        </div>
+      </header>
+
+      <div class="mx-auto w-full max-w-[59rem] px-6">
+        <div class="release-post"><Content /></div>
+
+        {data.fixes.length > 0 && (
+          <section class="mt-20 border-t border-border pt-10">
+            <h2 class="mb-6 font-heading text-[1.625rem] font-bold tracking-[-0.02em] text-foreground">Fixes since then</h2>
+            <ReleaseFixes fixes={data.fixes} />
+          </section>
+        )}
+
+        <div class="mt-20 mb-28 flex flex-col gap-3 sm:flex-row md:mb-36">
+          <a href={data.date ? githubRelease(`${id}.0`) : links.githubReleases} class={buttonVariants({ variant: "inverse", size: "xl" })}>Downloads and full notes</a>
+          {older && <a href={releaseHref(older.id)} class={buttonVariants({ variant: "outline", size: "xl" })}>What was new in {older.id}</a>}
+        </div>
+      </div>
+    </article>
+  </main>
+</SiteLayout>

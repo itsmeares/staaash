@@ -1,0 +1,27 @@
+---
+// The small fix releases that followed a feature release, one line each.
+import type { CollectionEntry } from "astro:content";
+
+import { githubRelease, longDate } from "../releases";
+
+interface Props {
+  fixes: CollectionEntry<"releases">["data"]["fixes"];
+}
+---
+
+<ul class="grid list-none gap-4 p-0">
+  {
+    Astro.props.fixes.map((fix) => (
+      <li class="text-[0.9375rem] text-muted-foreground">
+        <a
+          href={githubRelease(fix.version)}
+          class="font-semibold text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-primary"
+        >
+          {fix.version}
+        </a>
+        <time datetime={fix.date.toISOString().slice(0, 10)} class="ml-2 text-sm">{longDate(fix.date)}</time>
+        <span class="mt-0.5 block max-w-[38rem]">{fix.text}</span>
+      </li>
+    ))
+  }
+</ul>

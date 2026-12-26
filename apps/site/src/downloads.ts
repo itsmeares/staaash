@@ -22,6 +22,6 @@ export async function findDownload(system: System) {
     .map(([, name]) => name)
     .find((name) => name?.endsWith(ending));
   return version && file
-    ? `${links.releases}/download/v${version}/${file}`
+    ? `${links.githubReleases}/download/v${version}/${file}`
     : null;
 }
