@@ -49,6 +49,7 @@ import PixelField from "../components/landing/PixelField.astro";
 import PixelIcon from "../components/landing/PixelIcon.astro";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { links } from "../links";
+import { getReleases, releaseHref } from "../releases";
 
 // Only the big things. Smaller fixes live in GitHub issues. Each release
 // is a checkpoint on the line, with what it brought listed beside it. What
@@ -159,6 +160,10 @@ const checkpoints: Checkpoint[] = [
   },
 ];
 
+const posts = new Set((await getReleases()).map((release) => release.id));
+const notesOf = ({ label, tag }: Checkpoint) =>
+  posts.has(label.slice(1)) ? releaseHref(label.slice(1)) : `${links.githubReleases}/tag/${tag}`;
+
 // An empty box is planned and a ticked box is built. Orange is not released yet, gray is released.
 const markOf = (point: Checkpoint) =>
   point.tag
@@ -211,7 +216,7 @@ const markOf = (point: Checkpoint) =>
                 )}
                 {point.tag && (
                   <a
-                    href={`${links.releases}/tag/${point.tag}`}
+                    href={notesOf(point)}
                     class="ml-auto text-sm font-medium whitespace-nowrap text-muted-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:text-foreground hover:decoration-primary md:mt-3 md:ml-0 md:inline-block"
                   >
                     Release notes

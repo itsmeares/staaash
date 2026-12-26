@@ -1,0 +1,67 @@
+---
+import { Image } from "astro:assets";
+import { Rss } from "lucide-react";
+
+import PixelField from "../../components/landing/PixelField.astro";
+import ReleaseFixes from "../../components/ReleaseFixes.astro";
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { links } from "../../links";
+import { getReleases, longDate, releaseHref } from "../../releases";
+
+const releases = await getReleases();
+const link =
+  "font-medium text-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-primary";
+---
+
+<SiteLayout title="Releases | Staaash" description="What's new in each version of Staaash.">
+  <main>
+    <header class="page-field relative isolate -mt-16 overflow-hidden pt-36 pb-16 text-center md:pt-44 md:pb-20">
+      <PixelField />
+      <div class="mx-auto w-full max-w-[73.75rem] px-6">
+        <h1 class="font-heading text-[clamp(2.75rem,6vw,4.5rem)] leading-[1.02] font-bold tracking-[-0.03em] text-foreground">Releases</h1>
+        <p class="mt-5">
+          <a href={links.releasesFeed} class:list={[link, "inline-flex items-center gap-2"]}><Rss className="size-4 text-primary-ink" />Follow with RSS</a>
+        </p>
+      </div>
+    </header>
+
+    <div class="mx-auto mt-6 grid w-full max-w-[73.75rem] gap-20 px-6 md:mt-10 md:gap-28">
+      {
+        releases.map(({ id, data }, index) => (
+          <article class="grid gap-x-14 gap-y-7 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:items-start">
+            <div>
+              <p class="text-sm text-muted-foreground">
+                {data.date ? <time datetime={data.date.toISOString().slice(0, 10)}>{longDate(data.date)}</time> : "Not released yet"}
+              </p>
+              <h2 class="mt-1.5 font-heading text-[clamp(1.75rem,3vw,2.375rem)] leading-[1.1] font-bold tracking-[-0.025em] text-balance text-foreground">
+                <a href={releaseHref(id)} class="rounded-sm underline decoration-transparent decoration-2 underline-offset-[6px] transition-colors hover:decoration-primary">
+                  <span class="sr-only">Staaash {id}: </span>{data.title}
+                </a>
+              </h2>
+              <p class="mt-3.5 text-muted-foreground">{data.description}</p>
+              {data.fixes.length > 0 && (
+                <div class="mt-7 border-t border-border pt-6">
+                  <ReleaseFixes fixes={data.fixes} />
+                </div>
+              )}
+            </div>
+            <a href={releaseHref(id)} tabindex="-1" aria-hidden="true" class="max-md:-order-1">
+              <Image
+                src={data.banner}
+                alt=""
+                widths={[640, 960, 1300]}
+                sizes="(min-width: 1180px) 650px, (min-width: 768px) 55vw, 100vw"
+                loading={index === 0 ? "eager" : "lazy"}
+                class="release-banner"
+              />
+            </a>
+          </article>
+        ))
+      }
+    </div>
+
+    <p class="mx-auto mt-24 mb-28 w-full max-w-[73.75rem] px-6 text-muted-foreground md:mb-36">
+      Older versions and test versions are <a href={links.githubReleases} class={link}>on GitHub</a>.
+    </p>
+  </main>
+</SiteLayout>

@@ -60,6 +60,8 @@ A feature release also gets `## 🌟 Highlights` where the notes say so, and its
 
 For stable releases, the release commit also adds the same sections to `CHANGELOG.md`, without Documentation, Dependencies and Maintenance. To write an entry by hand, add `## [X.Y.Z]` to `CHANGELOG.md` before releasing, and the workflow keeps it.
 
+A feature release also gets a post on [staaash.org/releases](https://staaash.org/releases/), in `apps/site/src/content/releases/X.Y/`. Write it before the release, with its own banner and pictures. Start with a few friendly sentences about what people can do now. It stays hidden, except in `pnpm --filter site dev`, until you add its `date` after the stable release is out. A patch release is one entry under `fixes` in the post of its feature release, with `security: true` for a security fix.
+
 Preserve this managed block exactly, including its contents:
 
 ```text
