@@ -144,15 +144,8 @@ const invoke = <T = void>(channel: string, ...args: unknown[]) =>
   mocks.handlers.get(channel)!(undefined, ...args) as T;
 const state = () => invoke<AppState>("get-state");
 const refresh = () => invoke<Promise<void>>("refresh-profile");
-const deferredSession = () => {
-  let resolve!: (value: { user: { avatarUrl: string | null } }) => void;
-  const promise = new Promise<{ user: { avatarUrl: string | null } }>(
-    (done) => {
-      resolve = done;
-    },
-  );
-  return { promise, resolve };
-};
+const deferredSession = () =>
+  Promise.withResolvers<{ user: { avatarUrl: string | null } }>();
 
 beforeEach(async () => {
   mocks.answers = {};

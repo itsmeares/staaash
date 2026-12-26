@@ -11,22 +11,7 @@ import {
   resolveVersionHealth,
   toStorageWarningSummary,
 } from "@/server/health";
-
-const baseVersionInfo = {
-  currentVersion: "0.3.0-beta.1",
-  lastUpdateCheckAt: null,
-  updateStatus: "unchecked" as const,
-  latestVersion: null,
-};
-
-const baseReconciliation = {
-  status: "healthy" as const,
-  runStatus: "succeeded" as const,
-  lastCompletedAt: "2026-04-09T10:00:00.000Z",
-  missingOriginalCount: 0,
-  orphanedStorageCount: 0,
-  message: "Latest restore check completed without issues.",
-};
+import { healthyParts } from "./health.test-helper";
 
 describe("health summaries", () => {
   afterEach(() => {
@@ -77,33 +62,7 @@ describe("health summaries", () => {
   });
 
   it("builds a combined instance health summary", () => {
-    const summary = buildInstanceHealthSummary({
-      databaseStatus: "healthy",
-      storageStatus: "healthy",
-      worker: {
-        status: "healthy",
-        lastSeenAt: "2026-03-01T00:00:00.000Z",
-        message: "Worker heartbeat is current.",
-      },
-      queue: {
-        probeStatus: "healthy",
-        queued: 0,
-        running: 0,
-        failed: 0,
-        dead: 0,
-        cancelled: 0,
-        staleRunning: 0,
-        status: "healthy",
-      },
-      reconciliation: baseReconciliation,
-      storageWarnings: {
-        status: "healthy",
-        freeBytes: 10n,
-        totalBytes: 20n,
-        message: "Disk capacity is healthy.",
-      },
-      versionInfo: baseVersionInfo,
-    });
+    const summary = buildInstanceHealthSummary(healthyParts);
 
     expect(summary.ok).toBe(true);
     expect(summary.version.currentVersion).toBe("0.3.0-beta.1");

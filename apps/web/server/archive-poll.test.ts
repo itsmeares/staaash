@@ -104,10 +104,8 @@ describe("pollArchiveStatus", () => {
   });
 
   it("ignores an older success that lands after a newer error", async () => {
-    let releaseFirst = () => {};
-    const first = new Promise<Response>((resolve) => {
-      releaseFirst = () => resolve(json(200, { status: "ready" }));
-    });
+    const { promise: first, resolve: releaseFirst } =
+      Promise.withResolvers<Response>();
     const fetchStatus = vi
       .fn<(archiveId: string, signal: AbortSignal) => Promise<Response>>()
       .mockReturnValueOnce(first)
@@ -120,7 +118,7 @@ describe("pollArchiveStatus", () => {
       message: "denied",
     });
 
-    releaseFirst();
+    releaseFirst(json(200, { status: "ready" }));
     await vi.advanceTimersByTimeAsync(0);
     await expect(result).resolves.toEqual({
       status: "rejected",

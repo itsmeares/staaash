@@ -202,12 +202,10 @@ it("never reveals a missing file or a record cleared while the file check was wa
   expect(await r.invoke("reveal", id)).toMatchObject({
     error: "The downloaded file is no longer there.",
   });
-  let resolve!: (value: { isFile: () => boolean }) => void;
-  mocks.stat.mockReturnValueOnce(
-    new Promise((done) => {
-      resolve = done;
-    }),
-  );
+  const { promise, resolve } = Promise.withResolvers<{
+    isFile: () => boolean;
+  }>();
+  mocks.stat.mockReturnValueOnce(promise);
   const pending = r.invoke<Promise<unknown>>("reveal", id);
   r.downloads.reset();
   resolve({ isFile: () => true });

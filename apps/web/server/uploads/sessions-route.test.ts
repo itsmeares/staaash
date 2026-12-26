@@ -125,21 +125,19 @@ describe("resumable session admission responses", () => {
 
 describe("resumable session chunk size", () => {
   const start = (chunkSizeBytes?: number) =>
-    app.request(
-      new Request("http://localhost:3000/api/uploads/sessions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          accept: "application/json",
-        },
-        body: JSON.stringify({
-          originalName: "file.txt",
-          mimeType: "text/plain",
-          totalSizeBytes: 4,
-          chunkSizeBytes,
-        }),
+    app.request("/api/uploads/sessions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        originalName: "file.txt",
+        mimeType: "text/plain",
+        totalSizeBytes: 4,
+        chunkSizeBytes,
       }),
-    );
+    });
 
   beforeEach(() => {
     vi.resetAllMocks();

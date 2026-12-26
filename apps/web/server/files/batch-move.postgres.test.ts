@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb, type JsonValue, sql } from "@staaash/db/client";
 import {
@@ -16,71 +16,24 @@ import { getStoragePath } from "../storage";
 import { startBatchMove } from "./batch-move-request";
 import { toBatchMoveOperationResponse } from "./move-operation";
 import { countRows } from "../count-rows.test-helper";
-import { createInstance, createOwner } from "../plain-sql.test-helper";
+import { bytes, seedLargeFolder } from "./large-folder.test-helper";
+import {
+  createFolder,
+  createInstance,
+  createOwner,
+} from "../plain-sql.test-helper";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const db = getDb();
 
 beforeAll(() => createInstance());
 
-const SUBFOLDERS = 49;
-const FILES_PER_SUBFOLDER = 50;
-
-const seedLargeFolder = async (ownerUserId: string, rootId: string) => {
-  const bytes = Buffer.from("original bytes stay intact");
-  const checksum = createHash("sha256").update(bytes).digest("hex");
-  const source = await db
-    .insertInto("Folder")
-    .values({ ownerUserId, name: "Source", parentId: rootId })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const target = await db
-    .insertInto("Folder")
-    .values({ ownerUserId, name: "Target", parentId: rootId })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  await mkdir(getStoragePath(`files/${ownerUserId}/Target`));
-  const subfolders = Array.from({ length: SUBFOLDERS }, (_, index) => ({
-    id: randomUUID(),
-    ownerUserId,
-    name: `part-${index}`,
-    parentId: source.id,
-  }));
-  await db.insertInto("Folder").values(subfolders).execute();
-  const files = subfolders.flatMap((folder) =>
-    Array.from({ length: FILES_PER_SUBFOLDER }, (_, index) => ({
-      id: randomUUID(),
-      ownerUserId,
-      folderId: folder.id,
-      originalName: `${index}.txt`,
-      storageKey: `files/${ownerUserId}/Source/${folder.name}/${index}.txt`,
-      mimeType: "text/plain",
-      sizeBytes: bytes.length,
-      contentChecksum: checksum,
-    })),
-  );
-  await db.insertInto("File").values(files).execute();
-  for (const folder of subfolders) {
-    await mkdir(getStoragePath(`files/${ownerUserId}/Source/${folder.name}`), {
-      recursive: true,
-    });
-  }
-  for (let index = 0; index < files.length; index += 200) {
-    await Promise.all(
-      files
-        .slice(index, index + 200)
-        .map((file) => writeFile(getStoragePath(file.storageKey), bytes)),
-    );
-  }
-  return { source, target, files, bytes };
-};
-
 it("moves a folder with 2,500 items after the worker stops right after claiming it", async () => {
-  const { id: userId, rootId } = await createOwner();
-  const { source, target, files, bytes } = await seedLargeFolder(
-    userId,
-    rootId,
-  );
+  const owner = await createOwner();
+  const userId = owner.id;
+  const { folder: source, files } = await seedLargeFolder(owner, "Source", 49);
+  const target = await createFolder(owner, owner.rootId, "Target");
+  await mkdir(getStoragePath(`files/${userId}/Target`));
 
   const { mutationId } = await startBatchMove({
     access: { lockedOpen: false, browser: true },
@@ -168,7 +121,7 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
       files.map((file) => file.id),
     )
     .execute();
-  expect(moved).toHaveLength(SUBFOLDERS * FILES_PER_SUBFOLDER);
+  expect(moved).toHaveLength(files.length);
   for (const file of moved) {
     expect(file.storageKey).toMatch(
       new RegExp(`^files/${userId}/Target/Source/part-\\d+/\\d+\\.txt$`),

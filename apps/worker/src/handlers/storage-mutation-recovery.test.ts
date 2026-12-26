@@ -114,10 +114,8 @@ describe("storage mutation recovery", () => {
       },
     ];
     const started: string[] = [];
-    let releaseFirst!: () => void;
-    const firstFinished = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
+    const { promise: firstFinished, resolve: releaseFirst } =
+      Promise.withResolvers<void>();
     mocks.list.mockResolvedValue(mutations);
     mocks.claim.mockImplementation(async ({ id }) => {
       if (id === "move-b") return null;

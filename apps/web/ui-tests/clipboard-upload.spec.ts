@@ -121,10 +121,8 @@ test.describe("clipboard uploads", () => {
   test("keeps the paste destination when the user changes folders during upload", async ({
     page,
   }) => {
-    let finishUpload = () => {};
-    const release = new Promise<void>((resolve) => {
-      finishUpload = resolve;
-    });
+    const { promise: release, resolve: finishUpload } =
+      Promise.withResolvers<void>();
     await page.route("**/api/files/files", async (route) => {
       await release;
       await route.continue();

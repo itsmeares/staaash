@@ -55,35 +55,10 @@ import {
   toSettingsValues,
 } from "@/server/admin/settings-schema";
 
-const defaults = {
+const defaults = settingsSchema.parse({
+  ...SETTINGS_DEFAULTS,
   instanceName: "Sample Drive",
-  sessionMaxAgeDays: 30,
-  maxUploadBytes: 10737418240n,
-  uploadTimeoutMinutes: 60,
-  uploadStagingRetentionHours: 2,
-  resumableMaxReservedBytesPerUser: 21474836480n,
-  resumableMaxReservedBytesInstance: 107374182400n,
-  workerHeartbeatMaxAgeSeconds: 120,
-  updateCheckEnabled: true,
-  updateChannel: null,
-  updateCheckRepository: "owner/repo",
-  timeZone: "Europe/London",
-  maintenanceRunTime: "02:00",
-  mediaThumbnailsEnabled: true,
-  mediaPreviewEnabled: true,
-  mediaPreviewGenerateOnUpload: false,
-  mediaPreviewGenerateOnFirstView: true,
-  mediaPreviewGenerateOnShare: true,
-  mediaPreviewThresholdBytes: 367001600n,
-  mediaPreviewRetentionDays: 14,
-  mediaPreviewMaxHeight: 1080,
-  zipArchiveRetentionDays: 7,
-  fileVersionRetentionDays: 30,
-  trashRetentionDays: 30,
-  mediaPreviewCrf: 22,
-  ocrMode: null,
-  ocrLanguages: ["eng"],
-};
+});
 const form = () => {
   const data = new FormData();
   for (const [key, value] of Object.entries(toSettingsValues(defaults))) {

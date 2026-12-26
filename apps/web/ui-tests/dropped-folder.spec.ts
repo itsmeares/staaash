@@ -86,8 +86,7 @@ test("the question leaves out files cancelled before it", async ({
 }, testInfo) => {
   const folder = testInfo.outputPath("drop");
   await startWithTrip(page, folder, ["one.txt", "two.txt"]);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route(nameChecks, async (route) => {
     const response = await route.fetch();
     const { taken } = await response.json();

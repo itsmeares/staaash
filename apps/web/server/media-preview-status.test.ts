@@ -143,12 +143,8 @@ describe("Properties preview status tracking", () => {
   );
 
   it("serializes focus checks behind a slow request", async () => {
-    let resolve!: (value: Response) => void;
-    fetchMock.mockReturnValueOnce(
-      new Promise<Response>((done) => {
-        resolve = done;
-      }),
-    );
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(promise);
     watch();
     browser.dispatchEvent(new Event("focus"));
     browser.dispatchEvent(new Event("focus"));
@@ -216,12 +212,8 @@ describe("Properties preview status tracking", () => {
   });
 
   it("discards late responses and clears timers/listeners after selection cleanup", async () => {
-    let resolve!: (value: Response) => void;
-    fetchMock.mockReturnValueOnce(
-      new Promise<Response>((done) => {
-        resolve = done;
-      }),
-    );
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(promise);
     const { onState, onError, stop } = watch();
     const signal = fetchMock.mock.calls[0][1].signal as AbortSignal;
     stop();

@@ -84,8 +84,7 @@ it("replays the complete upload body after a retry, reports bytes sent and notes
 
 it("stops a chunk's retry wait when sync pauses", async () => {
   let requests = 0;
-  let retrying!: () => void;
-  const waiting = new Promise<void>((resolve) => (retrying = resolve));
+  const { promise: waiting, resolve: retrying } = Promise.withResolvers<void>();
 
   const api = await serve(
     async (request, response) => {

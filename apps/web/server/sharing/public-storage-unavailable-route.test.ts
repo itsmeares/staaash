@@ -31,9 +31,7 @@ describe("public storage-unavailable route", () => {
     );
 
     const response = await app.request(
-      new Request(
-        "http://localhost/s/token/storage-unavailable?folderId=folder-1",
-      ),
+      "/s/token/storage-unavailable?folderId=folder-1",
     );
 
     expect(response.status).toBe(503);

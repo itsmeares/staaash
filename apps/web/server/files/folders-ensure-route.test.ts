@@ -29,6 +29,8 @@ vi.mock("@/server/storage-idempotency", async (importOriginal) => ({
   readStorageIdempotencyKey,
 }));
 
+const { app } = await import("@/server/http/app");
+
 const jsonRequest = (
   body: unknown,
   url = "http://localhost:3000/api/files/folders/ensure",
@@ -52,7 +54,6 @@ describe("ensure folder paths route", () => {
   it("rejects unauthenticated requests before reading the body", async () => {
     getRequestSession.mockResolvedValueOnce(null);
     const request = jsonRequest({ folderId: "root", paths: ["Project"] });
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
 
@@ -66,7 +67,6 @@ describe("ensure folder paths route", () => {
       user: { id: "user-1", role: "member" },
     });
     const request = jsonRequest({ folderId: "root", paths: [] });
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
 
@@ -85,7 +85,6 @@ describe("ensure folder paths route", () => {
       folderId: "root",
       paths: ["Project/src"],
     });
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
 

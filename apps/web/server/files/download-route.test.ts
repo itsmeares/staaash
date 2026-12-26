@@ -52,17 +52,9 @@ vi.mock("@/server/storage", async (importOriginal) => ({
   getStoragePath,
 }));
 
-const makeFile = (
-  overrides: Partial<{
-    id: string;
-    ownerUserId: string;
-    deletedAt: Date | null;
-    storageKey: string;
-    storageStatus: "available" | "missing";
-    storageCheckedAt: Date | null;
-    storageMissingAt: Date | null;
-  }> = {},
-) => ({
+const { app } = await import("@/server/http/app");
+
+const makeFile = (overrides: { ownerUserId?: string } = {}) => ({
   id: "file-1",
   ownerUserId: "alice",
   ownerStorageId: "alice",
@@ -82,6 +74,9 @@ const makeFile = (
   ...overrides,
 });
 
+const session = (id: string) => ({ user: { id, role: "member" } });
+const download = () => app.request("/api/files/files/file-1/download");
+
 describe("private file download route", () => {
   let tempDir = "";
   let tempFilePath = "";
@@ -97,23 +92,15 @@ describe("private file download route", () => {
   });
 
   afterAll(async () => {
-    if (tempDir) {
-      await rm(tempDir, {
-        recursive: true,
-        force: true,
-      });
-    }
+    await rm(tempDir, { recursive: true, force: true });
   });
 
   it("requires authentication", async () => {
-    const { app } = await import("@/server/http/app");
     getRequestSession.mockResolvedValueOnce(null);
 
-    const response = await app.request(
-      new Request("http://localhost/api/files/files/file-1/download", {
-        headers: { accept: "text/html" },
-      }),
-    );
+    const response = await app.request("/api/files/files/file-1/download", {
+      headers: { accept: "text/html" },
+    });
 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toContain(
@@ -123,18 +110,10 @@ describe("private file download route", () => {
   });
 
   it("denies unauthorized access without recording recents", async () => {
-    const { app } = await import("@/server/http/app");
-    getRequestSession.mockResolvedValueOnce({
-      user: {
-        id: "bob",
-        role: "member",
-      },
-    });
+    getRequestSession.mockResolvedValueOnce(session("bob"));
     findFileById.mockResolvedValueOnce(makeFile({ ownerUserId: "alice" }));
 
-    const response = await app.request(
-      new Request("http://localhost/api/files/files/file-1/download"),
-    );
+    const response = await download();
 
     // Someone else's file looks the same as a missing one.
     expect(response.status).toBe(404);
@@ -145,20 +124,12 @@ describe("private file download route", () => {
   });
 
   it("returns attachment headers and records access after authorization", async () => {
-    const { app } = await import("@/server/http/app");
-    getRequestSession.mockResolvedValueOnce({
-      user: {
-        id: "alice",
-        role: "member",
-      },
-    });
+    getRequestSession.mockResolvedValueOnce(session("alice"));
     findFileById.mockResolvedValueOnce(makeFile());
     getStoragePath.mockReturnValueOnce(tempFilePath);
     recordFileAccessBestEffort.mockResolvedValueOnce(undefined);
 
-    const response = await app.request(
-      new Request("http://localhost/api/files/files/file-1/download"),
-    );
+    const response = await download();
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-disposition")).toBe(
@@ -175,38 +146,13 @@ describe("private file download route", () => {
     });
   });
 
-  it("returns success even if best-effort recent logging resolves (helper absorbs errors internally)", async () => {
-    const { app } = await import("@/server/http/app");
-    getRequestSession.mockResolvedValueOnce({
-      user: { id: "alice", role: "member" },
-    });
-    findFileById.mockResolvedValueOnce(makeFile());
-    getStoragePath.mockReturnValueOnce(tempFilePath);
-    recordFileAccessBestEffort.mockResolvedValueOnce(undefined);
-
-    const response = await app.request(
-      new Request("http://localhost/api/files/files/file-1/download"),
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe("hello world");
-  });
-
   it("does not record a recent row when the storage object cannot be opened", async () => {
-    const { app } = await import("@/server/http/app");
-    getRequestSession.mockResolvedValueOnce({
-      user: { id: "alice", role: "member" },
-    });
+    getRequestSession.mockResolvedValueOnce(session("alice"));
     findFileById.mockResolvedValueOnce(makeFile());
     markFileStorageMissing.mockResolvedValueOnce(true);
-    // Return a path that definitely does not exist.
-    getStoragePath.mockReturnValueOnce(
-      path.join(os.tmpdir(), "staaash-nonexistent-file-xyz.txt"),
-    );
+    getStoragePath.mockReturnValueOnce(path.join(tempDir, "gone.txt"));
 
-    const response = await app.request(
-      new Request("http://localhost/api/files/files/file-1/download"),
-    );
+    const response = await download();
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
@@ -217,19 +163,12 @@ describe("private file download route", () => {
   });
 
   it("does not call a file missing when it moved while it was opening", async () => {
-    const { app } = await import("@/server/http/app");
-    getRequestSession.mockResolvedValueOnce({
-      user: { id: "alice", role: "member" },
-    });
+    getRequestSession.mockResolvedValueOnce(session("alice"));
     findFileById.mockResolvedValueOnce(makeFile());
     markFileStorageMissing.mockResolvedValueOnce(false);
-    getStoragePath.mockReturnValueOnce(
-      path.join(os.tmpdir(), "staaash-nonexistent-file-xyz.txt"),
-    );
+    getStoragePath.mockReturnValueOnce(path.join(tempDir, "gone.txt"));
 
-    const response = await app.request(
-      new Request("http://localhost/api/files/files/file-1/download"),
-    );
+    const response = await download();
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({

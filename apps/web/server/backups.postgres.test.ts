@@ -245,8 +245,7 @@ it("shows a backup that finished while the drive was being looked at", async () 
   await pick("disk");
   await requestBackupCheck();
   await requestBackupRun();
-  let looked = () => {};
-  const isLooking = new Promise<void>((resolve) => (looked = resolve));
+  const { promise: isLooking, resolve: looked } = Promise.withResolvers<void>();
   listed.then = async () => {
     listed.then = async () => {};
     looked();

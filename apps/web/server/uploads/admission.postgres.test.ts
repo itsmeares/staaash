@@ -67,14 +67,6 @@ const tmpRoot = path.join(storageRoot, "tmp");
 const fixedNow = new Date("2030-07-20T12:00:00.000Z");
 const futureExpiry = new Date(fixedNow.getTime() + 60 * 60 * 1000);
 
-const deferred = () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>((complete) => {
-    resolve = complete;
-  });
-  return { promise, resolve };
-};
-
 const storagePaths = {
   filesRoot: storageRoot,
   tmpRoot,
@@ -1393,8 +1385,8 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       },
       fixedNow,
     );
-    const writerStarted = deferred();
-    const releaseWriter = deferred();
+    const writerStarted = Promise.withResolvers<void>();
+    const releaseWriter = Promise.withResolvers<void>();
     const first = writeAndRecordUploadChunk({
       sessionId: session.id,
       ownerUserId: user.id,
@@ -1453,8 +1445,8 @@ describe("UPL-01 PostgreSQL lifecycle and cleanup", () => {
       },
       fixedNow,
     );
-    const writerStarted = deferred();
-    const releaseWriter = deferred();
+    const writerStarted = Promise.withResolvers<void>();
+    const releaseWriter = Promise.withResolvers<void>();
     const upload = writeAndRecordUploadChunk({
       sessionId: session.id,
       ownerUserId: user.id,

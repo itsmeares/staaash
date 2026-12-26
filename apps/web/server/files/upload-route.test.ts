@@ -41,6 +41,8 @@ vi.mock("@/server/storage-idempotency", async (importOriginal) => ({
   readStorageIdempotencyKey,
 }));
 
+const { app } = await import("@/server/http/app");
+
 const multipartRequest = () => {
   const body = new FormData();
   body.append(
@@ -82,7 +84,6 @@ describe("direct upload route", () => {
   it("rejects unauthenticated multipart requests before reading the body", async () => {
     getRequestSession.mockResolvedValueOnce(null);
     const request = multipartRequest();
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
 
@@ -94,7 +95,6 @@ describe("direct upload route", () => {
   it("rejects cross-origin multipart requests before auth or body parsing", async () => {
     const request = multipartRequest();
     request.headers.set("origin", "https://evil.example");
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
 
@@ -117,7 +117,6 @@ describe("direct upload route", () => {
     pairUploadRequestItems.mockReturnValueOnce(["upload-item"]);
     uploadFiles.mockResolvedValueOnce({ uploadedFiles: [], conflicts: [] });
     const request = multipartRequest();
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
 
@@ -143,7 +142,6 @@ describe("direct upload route", () => {
     });
     const request = multipartRequest();
     request.headers.set("content-length", String(Number.MAX_SAFE_INTEGER));
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
 
@@ -162,7 +160,6 @@ describe("direct upload route", () => {
       ),
     );
     uploadFiles.mockRejectedValueOnce(error);
-    const { app } = await import("@/server/http/app");
     const response = await app.request(multipartRequest());
     expect(response.status).toBe(503);
     expect(response.headers.has("Retry-After")).toBe(false);
@@ -178,7 +175,6 @@ describe("direct upload route", () => {
       user: { id: "user-1", role: "member" },
     });
     const request = malformedMultipartRequest();
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(request);
 
@@ -198,27 +194,24 @@ describe("direct upload route", () => {
       await import("@/lib/upload-limits");
     const chunk = new Uint8Array(1024 * 1024);
     let sent = 0;
-    const { app } = await import("@/server/http/app");
 
-    const response = await app.request(
-      new Request("http://localhost:3000/api/files/files", {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          host: "localhost:3000",
-          origin: "http://localhost:3000",
-          "content-type": "multipart/form-data; boundary=never-sent",
-          "transfer-encoding": "chunked",
+    const response = await app.request("/api/files/files", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        host: "localhost:3000",
+        origin: "http://localhost:3000",
+        "content-type": "multipart/form-data; boundary=never-sent",
+        "transfer-encoding": "chunked",
+      },
+      body: new ReadableStream({
+        pull(controller) {
+          sent += chunk.length;
+          controller.enqueue(chunk);
         },
-        body: new ReadableStream({
-          pull(controller) {
-            sent += chunk.length;
-            controller.enqueue(chunk);
-          },
-        }),
-        duplex: "half",
-      } as RequestInit),
-    );
+      }),
+      duplex: "half",
+    } as RequestInit);
 
     expect(response.status).toBe(413);
     await expect(response.json()).resolves.toMatchObject({
@@ -251,33 +244,30 @@ describe("direct upload route", () => {
       "x".repeat(64 * 1024),
     ];
     let seenWhileArriving = false;
-    const { app } = await import("@/server/http/app");
 
-    await app.request(
-      new Request("http://localhost:3000/api/files/files", {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          host: "localhost:3000",
-          origin: "http://localhost:3000",
-          "content-type": "multipart/form-data; boundary=b",
-          "transfer-encoding": "chunked",
+    await app.request("/api/files/files", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        host: "localhost:3000",
+        origin: "http://localhost:3000",
+        "content-type": "multipart/form-data; boundary=b",
+        "transfer-encoding": "chunked",
+      },
+      body: new ReadableStream({
+        async pull(controller) {
+          const next = parts.shift();
+          if (next) return controller.enqueue(encoder.encode(next));
+          for (let tries = 0; tries < 100 && !seenWhileArriving; tries++) {
+            seenWhileArriving = await onDisk();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          controller.enqueue(encoder.encode("\r\n--b--\r\n"));
+          controller.close();
         },
-        body: new ReadableStream({
-          async pull(controller) {
-            const next = parts.shift();
-            if (next) return controller.enqueue(encoder.encode(next));
-            for (let tries = 0; tries < 100 && !seenWhileArriving; tries++) {
-              seenWhileArriving = await onDisk();
-              await new Promise((resolve) => setTimeout(resolve, 10));
-            }
-            controller.enqueue(encoder.encode("\r\n--b--\r\n"));
-            controller.close();
-          },
-        }),
-        duplex: "half",
-      } as RequestInit),
-    );
+      }),
+      duplex: "half",
+    } as RequestInit);
 
     expect(seenWhileArriving).toBe(true);
   });
@@ -291,7 +281,6 @@ describe("direct upload route", () => {
     const staging = () =>
       readdir(path.join(getStorageRoot(), "tmp")).catch(() => []);
     const before = new Set(await staging());
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(multipartRequest());
 

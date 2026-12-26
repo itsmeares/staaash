@@ -12,6 +12,8 @@ vi.mock("@/server/auth/service", () => ({
   },
 }));
 
+const { app } = await import("@/server/http/app");
+
 const createdAt = new Date("2026-10-28T10:00:00.000Z");
 const session: AuthSession = {
   id: "session-id",
@@ -58,20 +60,16 @@ describe("sign-out route", () => {
   });
 
   it("revokes the current session and clears auth cookies", async () => {
-    const { app } = await import("@/server/http/app");
-
-    const response = await app.request(
-      new Request("http://localhost:3000/api/auth/sign-out", {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          "content-type": "application/json",
-          cookie: "staaash_session=session-token",
-          host: "localhost:3000",
-        },
-        body: JSON.stringify({}),
-      }),
-    );
+    const response = await app.request("/api/auth/sign-out", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        cookie: "staaash_session=session-token",
+        host: "localhost:3000",
+      },
+      body: JSON.stringify({}),
+    });
 
     expect(revokeSession).toHaveBeenCalledWith("session-token");
     expect(response.status).toBe(200);
@@ -84,16 +82,13 @@ describe("sign-out route", () => {
 
   it("omits the internal device session link from the current-session response", async () => {
     getSession.mockResolvedValue(session);
-    const { app } = await import("@/server/http/app");
 
-    const response = await app.request(
-      new Request("http://localhost:3000/api/auth/session", {
-        headers: {
-          cookie: "staaash_session=session-token",
-          host: "localhost:3000",
-        },
-      }),
-    );
+    const response = await app.request("/api/auth/session", {
+      headers: {
+        cookie: "staaash_session=session-token",
+        host: "localhost:3000",
+      },
+    });
 
     expect(getSession).toHaveBeenCalledWith("session-token");
     expect(response.status).toBe(200);

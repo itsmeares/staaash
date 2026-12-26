@@ -1,11 +1,18 @@
 import { Readable } from "node:stream";
 
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const openMock = vi.fn();
-const getStoragePathMock = vi.fn();
-const markFileStorageMissingMock = vi.fn();
-const findFileByIdMock = vi.fn(async () => ({}));
+const {
+  openMock,
+  getStoragePathMock,
+  markFileStorageMissingMock,
+  findFileByIdMock,
+} = vi.hoisted(() => ({
+  openMock: vi.fn(),
+  getStoragePathMock: vi.fn(),
+  markFileStorageMissingMock: vi.fn(),
+  findFileByIdMock: vi.fn(async () => ({})),
+}));
 
 vi.mock("@/server/storage-read-guard", () => ({
   assertStorageEntityReadable: vi.fn(async () => undefined),
@@ -27,71 +34,71 @@ vi.mock("@/server/files/repository", () => ({
   },
 }));
 
-const makeFile = (
-  overrides: Partial<{
-    id: string;
-    ownerUserId: string;
-    ownerStorageId: string;
-    folderId: string | null;
-    name: string;
-    mimeType: string;
-    sizeBytes: number;
-    viewerKind: "audio" | "image" | "pdf" | "text" | "video" | null;
-    deletedAt: Date | null;
-    createdAt: Date;
-    updatedAt: Date;
-    storageKey: string;
-    storageStatus: "available" | "missing";
-    storageCheckedAt: Date | null;
-    storageMissingAt: Date | null;
-    contentChecksum: string | null;
-    storageRevision: number;
-  }> = {},
-) => ({
-  id: "file-1",
-  ownerUserId: "member-1",
-  ownerStorageId: "member-1",
-  folderId: null,
-  name: "clip.mp4",
-  mimeType: "video/mp4",
-  sizeBytes: 100,
-  viewerKind: "video" as const,
-  deletedAt: null,
-  createdAt: new Date("2026-04-06T12:00:00.000Z"),
-  updatedAt: new Date("2026-04-06T12:00:00.000Z"),
-  modifiedAt: new Date("2026-04-06T12:00:00.000Z"),
-  storageKey: "files/member-1/clip.mp4",
-  storageStatus: "available" as const,
-  storageCheckedAt: null,
-  storageMissingAt: null,
-  contentChecksum: null,
-  locked: false,
-  ...overrides,
-});
+import {
+  createInlineOriginalContentResponse,
+  MediaContentError,
+} from "./content-response";
+import { createPublicShareContentResponse } from "./public-share-content-response";
+
+type StoredFile = Parameters<
+  typeof createInlineOriginalContentResponse
+>[0]["file"];
+
+const makeFile = (overrides: Partial<StoredFile> = {}): StoredFile => {
+  const at = new Date("2026-04-06T12:00:00.000Z");
+  return {
+    id: "file-1",
+    ownerUserId: "member-1",
+    ownerStorageId: "member-1",
+    folderId: null,
+    name: "clip.mp4",
+    mimeType: "video/mp4",
+    sizeBytes: 100,
+    viewerKind: "video",
+    deletedAt: null,
+    createdAt: at,
+    updatedAt: at,
+    modifiedAt: at,
+    storageKey: "files/member-1/clip.mp4",
+    storageStatus: "available",
+    storageCheckedAt: null,
+    storageMissingAt: null,
+    contentChecksum: null,
+    locked: false,
+    ...overrides,
+  };
+};
+
+/** Makes the next open give a file holding `content`. */
+const openFile = (content: string | Buffer) => {
+  const bytes = Buffer.from(content);
+  const handle = {
+    stat: vi.fn().mockResolvedValue({ size: bytes.length }),
+    close: vi.fn().mockResolvedValue(undefined),
+    createReadStream: vi.fn(
+      ({ start = 0, end = bytes.length - 1 } = {}): Readable =>
+        Readable.from([bytes.subarray(start, end + 1)]),
+    ),
+  };
+  openMock.mockResolvedValue(handle);
+  return handle;
+};
+
+const request = (headers?: Record<string, string>) =>
+  new Request("http://localhost/content", { headers });
 
 describe("media content response", () => {
-  afterEach(() => {
+  beforeEach(() => {
     vi.clearAllMocks();
-    vi.resetModules();
+    getStoragePathMock.mockReturnValue("/files/any");
   });
 
   it("closes the opened file handle when a range header is invalid", async () => {
-    const fakeHandle = {
-      stat: vi.fn().mockResolvedValue({ size: 100 }),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(),
-    };
-    openMock.mockResolvedValueOnce(fakeHandle);
-    getStoragePathMock.mockReturnValueOnce("C:\\temp\\clip.mp4");
-
-    const { createInlineOriginalContentResponse } =
-      await import("@/server/media/content-response");
+    const fakeHandle = openFile(Buffer.alloc(100));
 
     const response = await createInlineOriginalContentResponse({
-      request: new Request("http://localhost/content", {
-        headers: {
-          range: "bytes=abc-def",
-        },
+      request: request({
+        range: "bytes=abc-def",
       }),
       file: makeFile(),
     });
@@ -104,12 +111,9 @@ describe("media content response", () => {
   });
 
   it("rejects unsupported viewer kinds before opening the file", async () => {
-    const { createInlineOriginalContentResponse, MediaContentError } =
-      await import("@/server/media/content-response");
-
     await expect(
       createInlineOriginalContentResponse({
-        request: new Request("http://localhost/content"),
+        request: request(),
         file: makeFile({
           viewerKind: null,
         }),
@@ -124,21 +128,10 @@ describe("media content response", () => {
   });
 
   it("streams successfully and closes the handed-off file descriptor", async () => {
-    const fakeHandle = {
-      stat: vi.fn().mockResolvedValue({ size: 11 }),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(() =>
-        Readable.from([Buffer.from("hello world")]),
-      ),
-    };
-    openMock.mockResolvedValueOnce(fakeHandle);
-    getStoragePathMock.mockReturnValueOnce("C:\\temp\\clip.mp4");
-
-    const { createInlineOriginalContentResponse } =
-      await import("@/server/media/content-response");
+    const fakeHandle = openFile("hello world");
 
     const response = await createInlineOriginalContentResponse({
-      request: new Request("http://localhost/content"),
+      request: request(),
       file: makeFile({
         sizeBytes: 11,
       }),
@@ -156,23 +149,9 @@ describe("media content response", () => {
 
   it("bounds open-ended video ranges to the inline media chunk size", async () => {
     const size = 2 * 1024 * 1024 + 100;
-    const fakeHandle = {
-      stat: vi.fn().mockResolvedValue({ size }),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(
-        ({ start, end }: { start: number; end: number }) =>
-          Readable.from([Buffer.alloc(end - start + 1)]),
-      ),
-    };
-    openMock.mockResolvedValueOnce(fakeHandle);
-    getStoragePathMock.mockReturnValueOnce("C:\\temp\\clip.mp4");
-
-    const { createInlineOriginalContentResponse } =
-      await import("@/server/media/content-response");
+    const fakeHandle = openFile(Buffer.alloc(size));
     const response = await createInlineOriginalContentResponse({
-      request: new Request("http://localhost/content", {
-        headers: { range: "bytes=0-" },
-      }),
+      request: request({ range: "bytes=0-" }),
       file: makeFile({ sizeBytes: size }),
     });
 
@@ -196,21 +175,7 @@ describe("media content response", () => {
 
   it("labels text with its revision and refuses a range of an older one", async () => {
     const text = "line one\nline two\n";
-    const fakeHandle = {
-      stat: vi.fn().mockResolvedValue({ size: text.length }),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(
-        ({
-          start = 0,
-          end = text.length - 1,
-        }: {
-          start?: number;
-          end?: number;
-        }) => Readable.from([Buffer.from(text.slice(start, end + 1))]),
-      ),
-    };
-    openMock.mockResolvedValue(fakeHandle);
-    getStoragePathMock.mockReturnValue("/data/notes.txt");
+    const fakeHandle = openFile(text);
     const file = makeFile({
       name: "notes.txt",
       mimeType: "text/plain",
@@ -218,12 +183,10 @@ describe("media content response", () => {
       sizeBytes: text.length,
       storageRevision: 3,
     });
-    const { createInlineOriginalContentResponse } =
-      await import("@/server/media/content-response");
     const read = (headers: Record<string, string>, revisionNow = 3) => {
       findFileByIdMock.mockResolvedValueOnce({ storageRevision: revisionNow });
       return createInlineOriginalContentResponse({
-        request: new Request("http://localhost/content", { headers }),
+        request: request(headers),
         file,
       });
     };
@@ -252,20 +215,9 @@ describe("media content response", () => {
   });
 
   it("shows private HTML inline but never lets it run scripts", async () => {
-    const fakeHandle = {
-      stat: vi.fn().mockResolvedValue({ size: 16 }),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(() =>
-        Readable.from([Buffer.from("<h1>private</h1>")]),
-      ),
-    };
-    openMock.mockResolvedValueOnce(fakeHandle);
-    getStoragePathMock.mockReturnValueOnce("C:\\temp\\private.html");
-
-    const { createInlineOriginalContentResponse } =
-      await import("@/server/media/content-response");
+    openFile("<h1>private</h1>");
     const response = await createInlineOriginalContentResponse({
-      request: new Request("http://localhost/content"),
+      request: request(),
       file: makeFile({
         name: "private.html",
         mimeType: "text/html",
@@ -286,18 +238,9 @@ describe("media content response", () => {
   });
 
   it("shows uploaded JavaScript as text, so a page can never run it", async () => {
-    const fakeHandle = {
-      stat: vi.fn().mockResolvedValue({ size: 9 }),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(() => Readable.from([Buffer.from("alert(1);")])),
-    };
-    openMock.mockResolvedValueOnce(fakeHandle);
-    getStoragePathMock.mockReturnValueOnce("C:\\temp\\payload.js");
-
-    const { createInlineOriginalContentResponse } =
-      await import("@/server/media/content-response");
+    openFile("alert(1);");
     const response = await createInlineOriginalContentResponse({
-      request: new Request("http://localhost/content"),
+      request: request(),
       file: makeFile({
         name: "payload.js",
         mimeType: "text/javascript",
@@ -315,16 +258,9 @@ describe("media content response", () => {
 
   it("streams declared JPEG bytes with a HEIC name without conversion", async () => {
     const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
-    openMock.mockResolvedValueOnce({
-      stat: vi.fn().mockResolvedValue({ size: bytes.length }),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(() => Readable.from([bytes])),
-    });
-    getStoragePathMock.mockReturnValueOnce("photo.heic");
-    const { createPublicShareContentResponse } =
-      await import("./public-share-content-response");
+    openFile(bytes);
     const response = await createPublicShareContentResponse({
-      request: new Request("http://localhost/content"),
+      request: request(),
       downloadDisabled: false,
       file: makeFile({
         name: "photo.heic",
@@ -343,20 +279,12 @@ describe("media content response", () => {
       },
     });
     const destroySpy = vi.spyOn(nodeStream, "destroy");
-    const fakeHandle = {
-      stat: vi.fn().mockResolvedValue({ size: 16 }),
-      close: vi.fn().mockResolvedValue(undefined),
-      createReadStream: vi.fn(() => nodeStream),
-    };
-    openMock.mockResolvedValueOnce(fakeHandle);
-    getStoragePathMock.mockReturnValueOnce("C:\\temp\\payload.html");
-
-    const { createPublicShareContentResponse } =
-      await import("@/server/media/public-share-content-response");
+    const fakeHandle = openFile(Buffer.alloc(16));
+    fakeHandle.createReadStream.mockReturnValueOnce(nodeStream);
 
     await expect(
       createPublicShareContentResponse({
-        request: new Request("http://localhost/content"),
+        request: request(),
         downloadDisabled: true,
         file: makeFile({
           name: "payload.html",
@@ -377,15 +305,11 @@ describe("media content response", () => {
   it("marks the file missing when original bytes are gone", async () => {
     const error = Object.assign(new Error("missing"), { code: "ENOENT" });
     openMock.mockRejectedValueOnce(error);
-    getStoragePathMock.mockReturnValueOnce("C:\\temp\\missing.mp4");
     markFileStorageMissingMock.mockResolvedValueOnce(true);
-
-    const { createInlineOriginalContentResponse, MediaContentError } =
-      await import("@/server/media/content-response");
 
     await expect(
       createInlineOriginalContentResponse({
-        request: new Request("http://localhost/content"),
+        request: request(),
         file: makeFile(),
       }),
     ).rejects.toMatchObject({
@@ -399,15 +323,11 @@ describe("media content response", () => {
   it("does not mark a file missing that moved while it was opening", async () => {
     const error = Object.assign(new Error("moved"), { code: "ENOENT" });
     openMock.mockRejectedValueOnce(error);
-    getStoragePathMock.mockReturnValueOnce("/data/old/clip.mp4");
     markFileStorageMissingMock.mockResolvedValueOnce(false);
-
-    const { createInlineOriginalContentResponse } =
-      await import("@/server/media/content-response");
 
     await expect(
       createInlineOriginalContentResponse({
-        request: new Request("http://localhost/content"),
+        request: request(),
         file: makeFile({ storageRevision: 3 }),
       }),
     ).rejects.toMatchObject({ status: 503 });

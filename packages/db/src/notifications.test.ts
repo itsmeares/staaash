@@ -188,13 +188,8 @@ describe("database notifications", () => {
 
   it("closes a connection that opens after everyone left", async () => {
     const listen = await load();
-    let open = () => {};
-    const client = makeClient(
-      () =>
-        new Promise<void>((resolve) => {
-          open = resolve;
-        }),
-    );
+    const { promise, resolve: open } = Promise.withResolvers<void>();
+    const client = makeClient(() => promise);
     const waiting = subscriber();
     const stop = listen(waiting);
     await flush();

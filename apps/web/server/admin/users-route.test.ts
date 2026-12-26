@@ -19,6 +19,8 @@ vi.mock("@/server/auth/service", () => ({
   },
 }));
 
+const { app } = await import("@/server/http/app");
+
 const makeRequest = (path: string, body: unknown, method = "POST") =>
   new Request(`http://localhost:3000${path}`, {
     method,
@@ -68,8 +70,6 @@ describe("admin users routes", () => {
   )(
     "rejects invalid update storage limit %j without mutation",
     async ({ storageLimitBytes }) => {
-      const { app } = await import("@/server/http/app");
-
       const response = await app.request(
         makeRequest(
           "/api/admin/users/member-1",
@@ -101,7 +101,6 @@ describe("admin users routes", () => {
         ...user,
         storageLimitBytes: expectedLimit,
       });
-      const { app } = await import("@/server/http/app");
 
       const response = await app.request(
         makeRequest(
@@ -127,7 +126,6 @@ describe("admin users routes", () => {
       user,
       temporaryPassword: "generated-pass",
     });
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(
       makeRequest("/api/admin/users", {
@@ -159,7 +157,6 @@ describe("admin users routes", () => {
       user,
       temporaryPassword: "generated-pass",
     });
-    const { app } = await import("@/server/http/app");
 
     const response = await app.request(
       makeRequest("/api/admin/users/member-1/password-reset", {

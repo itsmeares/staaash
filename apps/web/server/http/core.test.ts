@@ -106,11 +106,9 @@ describe("http core", () => {
   });
 
   it("answers API callers that are signed out with 401 JSON", async () => {
-    const response = await app.request(
-      new Request("http://localhost:3000/api/private", {
-        headers: { accept: "application/json" },
-      }),
-    );
+    const response = await app.request("/api/private", {
+      headers: { accept: "application/json" },
+    });
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toEqual({
       error: "Not signed in.",
@@ -119,11 +117,9 @@ describe("http core", () => {
   });
 
   it("sends signed-out browsers to sign-in and back", async () => {
-    const response = await app.request(
-      new Request("http://localhost:3000/api/private?x=1", {
-        headers: { accept: "text/html", host: "localhost:3000" },
-      }),
-    );
+    const response = await app.request("/api/private?x=1", {
+      headers: { accept: "text/html", host: "localhost:3000" },
+    });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(
       "http://localhost:3000/?next=%2Fapi%2Fprivate%3Fx%3D1",

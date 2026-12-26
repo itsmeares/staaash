@@ -158,10 +158,8 @@ test("switching videos clears old state and ignores an old Generate response; cl
 }) => {
   const first = await uploadVideo(page, "a");
   const second = await uploadVideo(page, "b");
-  let releasePost!: () => void;
-  const postGate = new Promise<void>((done) => {
-    releasePost = done;
-  });
+  const { promise: postGate, resolve: releasePost } =
+    Promise.withResolvers<void>();
   let postStarted = false;
   await page.route(
     `**/api/files/files/${first.id}/derivative`,
@@ -173,10 +171,8 @@ test("switching videos clears old state and ignores an old Generate response; cl
       } else await fulfill(route, "ready");
     },
   );
-  let releaseRead!: () => void;
-  const readGate = new Promise<void>((done) => {
-    releaseRead = done;
-  });
+  const { promise: readGate, resolve: releaseRead } =
+    Promise.withResolvers<void>();
   let secondReads = 0;
   let secondQueued = false;
   let lateRead!: Route;

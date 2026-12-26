@@ -111,10 +111,7 @@ describe("storage transaction outcomes", () => {
 
 describe("waiting outside storage transactions", () => {
   it("admits one account in order while another account proceeds", async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const entered: string[] = [];
     const first = waitForStorageAdmission(
       async () => {
@@ -146,10 +143,7 @@ describe("waiting outside storage transactions", () => {
   });
 
   it("does not let a cancelled middle ticket skip an active predecessor", async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const first = waitForStorageAdmission(() => held, {
       ownerUserId: "cancel-owner",
     });
@@ -181,10 +175,7 @@ describe("waiting outside storage transactions", () => {
 
   it("bounds the owner queue and starts admission timing after a turn becomes available", async () => {
     vi.useFakeTimers();
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const first = waitForStorageAdmission(() => held, {
       ownerUserId: "timeout-owner",
     });
@@ -252,14 +243,10 @@ describe("waiting outside storage transactions", () => {
   });
 
   it("shares the waiting limit between owner queues and contention retries", async () => {
-    let release!: () => void;
-    const first = waitForStorageAdmission(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-      { ownerUserId: "full-owner" },
-    );
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const first = waitForStorageAdmission(() => held, {
+      ownerUserId: "full-owner",
+    });
     await Promise.resolve();
     const controller = new AbortController();
     const queuedWork = vi.fn();
@@ -300,14 +287,10 @@ describe("waiting outside storage transactions", () => {
   });
 
   it("lets admitted work queue past a full waiting limit", async () => {
-    let release!: () => void;
-    const first = waitForStorageAdmission(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-      { ownerUserId: "busy-owner" },
-    );
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const first = waitForStorageAdmission(() => held, {
+      ownerUserId: "busy-owner",
+    });
     await Promise.resolve();
     const controller = new AbortController();
     const requests = Array.from({ length: 32 }, () =>
