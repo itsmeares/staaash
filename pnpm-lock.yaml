@@ -312,6 +312,9 @@ importers:
       astro:
         specifier: ^7.5.0
         version: 7.5.1(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
+      lucide-react:
+        specifier: ^1.90.0
+        version: 1.91.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1

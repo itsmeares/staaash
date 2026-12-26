@@ -1,65 +1,54 @@
 ---
-title: Installation
+title: Install Staaash
 description: Set up Staaash with Docker Compose and create the owner account.
 ---
 
-This page sets up Staaash with Docker. It takes a few minutes.
+You need a computer with Docker: a Linux server, or a Mac or Windows computer with Docker Desktop. Both Intel/AMD and ARM work. If `docker compose version` prints a number, you're ready.
 
-## What you need
+On Windows there is also [an installer that doesn't need Docker](/docs/windows-server/).
 
-- A Linux computer or server (Intel/AMD or ARM), or a Mac or Windows computer with Docker Desktop. To run it on Windows without Docker, see [Windows Server](/docs/windows-server/).
-- Docker with the Compose plugin. Run `docker compose version`. If you see a version number, you are ready.
-
-## Step 1. Download two files
-
-Download [`docker-compose.yml`](https://github.com/itsmeares/staaash/releases/latest/download/docker-compose.yml) and [`example.env`](https://github.com/itsmeares/staaash/releases/latest/download/example.env), and put both in a new, empty folder.
-
-Or do it in a terminal:
+## 1. Download two files
 
 ```console
 mkdir staaash && cd staaash
 curl -LO https://github.com/itsmeares/staaash/releases/latest/download/docker-compose.yml
-curl -LO https://github.com/itsmeares/staaash/releases/latest/download/example.env
+curl -L -o .env https://github.com/itsmeares/staaash/releases/latest/download/example.env
 ```
 
-## Step 2. Fill in your settings
+Without a terminal, download [`docker-compose.yml`](https://github.com/itsmeares/staaash/releases/latest/download/docker-compose.yml) and [`example.env`](https://github.com/itsmeares/staaash/releases/latest/download/example.env) into a new folder, and rename `example.env` to `.env`.
 
-1. Rename `example.env` to `.env`.
-2. Open `.env` and set `DB_PASSWORD` to a long password. `openssl rand -hex 24` makes a good one. If yours has `$`, `#` or a space, put it in single quotes: `DB_PASSWORD='your password'`.
+## 2. Choose a database password
 
-Leave the rest as it is. Every setting is explained in [Configuration](/docs/configuration/).
+Open `.env` and change `DB_PASSWORD`. You'll never type it, so make it long. `openssl rand -hex 24` prints a good one.
 
-## Step 3. Start it
+Pick it now, because the database keeps the password it was first started with.
+
+If your files should go on another disk, set `UPLOAD_LOCATION` to a folder there too. Everything else can stay as it is.
+
+## 3. Start it
+
+:::caution[Is this server open to the internet?]
+The first person to open Staaash becomes its owner. On a rented server or a shared network, set `STAAASH_PORT=127.0.0.1:2113` in `.env` before you start, so nobody gets there before you.
+
+Then run `ssh -L 2113:localhost:2113 you@your-server` on your own computer, and open `http://localhost:2113` there.
+:::
 
 ```console
 docker compose up -d
-docker compose ps
 ```
 
-:::caution[Create your account right away]
-Until you do step 4, anyone who can reach this port can create the owner account first. Do not forward the port to the internet before that. On a shared network, set `STAAASH_PORT=127.0.0.1:2113` in `.env` until your account exists, then remove it and run `docker compose up -d` again.
-:::
+The first start downloads a lot and can take a few minutes.
 
-On a server the internet can reach, such as a VPS, set `STAAASH_PORT=127.0.0.1:2113` before the first start and keep it. Open the setup page through an SSH tunnel: run `ssh -L 2113:localhost:2113 you@your-server` on your own computer, then open `http://localhost:2113` there. Put a [reverse proxy](/docs/reverse-proxy/) in front for everyday use.
+## 4. Create your account
 
-The first start downloads the images, which can take a few minutes. `docker compose ps` should list `staaash_server`, `staaash_worker` and `staaash_postgres`, all running.
+Open `http://localhost:2113`. From another computer, use the server's address, such as `http://192.168.1.20:2113`.
 
-## Step 4. Create your account
+The account you make here is the **owner**. It can invite people and change the settings, and nobody can delete it.
 
-Open `http://localhost:2113` in a browser. From another computer, use the server's address, for example `http://192.168.1.20:2113`. If you changed `STAAASH_PORT`, use that port.
+Your files go into the `library` folder and the database into `postgres`, both next to `docker-compose.yml`. Don't change anything in them by hand, or Staaash can lose track of a file.
 
-The first account becomes the **owner**. Pick a strong password and keep it somewhere safe.
+## What next
 
-Your files are now in the `library` folder and your database is in the `postgres` folder, next to `docker-compose.yml`.
+Set up [backups](/docs/backup-and-restore/) before you put anything important in. After that, most people want to [reach it from outside](/docs/remote-access/) or [invite someone](/docs/user-management/).
 
-:::caution[Leave these folders to Staaash]
-Do not edit or move anything inside `library` or `postgres` by hand. Staaash keeps track of every change it makes there, and a change it did not make can lose a file.
-:::
-
-## Next
-
-- Back up now: [Backup and Restore](/docs/backup-and-restore/).
-- Learn the everyday things: [Using the Drive](/docs/using-the-drive/).
-- Reach it with a domain name and HTTPS: [Reverse Proxy](/docs/reverse-proxy/).
-- Invite family or friends: [User Management](/docs/user-management/).
-- It does not start: [Troubleshooting](/docs/troubleshooting/).
+If the page doesn't open, start with [Troubleshooting](/docs/troubleshooting/).

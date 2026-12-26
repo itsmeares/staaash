@@ -11,37 +11,36 @@ export const sidebar = [
   {
     label: "Set up",
     items: [
-      "docs/configuration",
       "docs/remote-access",
       "docs/reverse-proxy",
       "docs/windows-server",
+      "docs/configuration",
+      "docs/single-sign-on",
     ],
   },
   {
     label: "Use it",
     items: [
       "docs/using-the-drive",
+      "docs/search",
       "docs/open-and-edit",
-      "docs/trash-and-versions",
-      "docs/locked",
       "docs/sharing-files",
       "docs/desktop-app",
+      "docs/signing-in",
       "docs/api-keys",
-      "docs/your-account",
     ],
   },
   {
     label: "Look after it",
     items: [
+      "docs/user-management",
       "docs/updating",
       "docs/backup-and-restore",
-      "docs/storage-check",
-      "docs/troubleshooting",
+      "docs/copy-by-hand",
     ],
   },
   {
-    label: "Run it for others",
-    items: ["docs/admin-guide", "docs/user-management", "docs/single-sign-on"],
+    label: "Fix it",
+    items: ["docs/troubleshooting", "docs/storage-check"],
   },
-  { label: "Help", items: ["docs/faq"] },
 ];

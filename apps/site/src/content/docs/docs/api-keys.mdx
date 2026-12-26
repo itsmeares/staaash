@@ -1,0 +1,135 @@
+---
+title: API keys and AI apps
+description: Connect Claude, Codex, OpenCode or Open WebUI to your drive, or use it from your own scripts.
+---
+
+import { TabItem, Tabs } from "@astrojs/starlight/components";
+
+A key lets an app or a script use your drive without your password.
+
+1. Open **Settings**, **Signed in** and press **New key**.
+2. Choose **An AI app** or **A script**, and whether it can change files or only read them.
+3. Copy the key. You only see it once.
+
+![The New key window](./images/new-key-light.png)
+![The New key window](./images/new-key-dark.png)
+
+## Connect an AI app
+
+After you make the key, Staaash shows the setup for each app with your key filled in. This is the same setup, with `stsh_...` where your key goes.
+
+<Tabs syncKey="ai-app">
+<TabItem label="Claude Code">
+
+Paste the key after the first line. This keeps it out of your terminal history.
+
+```bash
+read -rs STAAASH_KEY
+claude mcp add --transport http staaash https://drive.example.com/mcp --header "Authorization: Bearer $STAAASH_KEY"
+```
+
+</TabItem>
+<TabItem label="Claude.ai">
+
+Claude connects from its own servers, so your drive has to be on the internet with HTTPS on port 443.
+
+1. In Claude, open **Plugins**, press **Add**, then **Add custom connector**.
+2. Paste `https://drive.example.com/mcp` as the **Server URL** and press **Continue**.
+3. Set **Sign-in method** to **API key** and paste the key.
+4. Set **Send as** to **Authorization: Bearer** and press **Add**.
+
+On a Team or Enterprise plan, everyone who uses the connector reaches the same files.
+
+</TabItem>
+<TabItem label="Codex">
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.staaash]
+url = "https://drive.example.com/mcp"
+http_headers = { "Authorization" = "Bearer stsh_..." }
+```
+
+</TabItem>
+<TabItem label="OpenCode">
+
+```json title="opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "staaash": {
+        "type": "remote",
+        "url": "https://drive.example.com/mcp",
+        "oauth": false,
+        "headers": { "Authorization": "Bearer stsh_..." }
+      }
+    }
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Claude Desktop">
+
+This needs [Node.js](https://nodejs.org). Restart Claude Desktop afterwards.
+
+```json title="claude_desktop_config.json"
+{
+  "mcpServers": {
+    "staaash": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://drive.example.com/mcp",
+        "--header",
+        "Authorization:${STAAASH_AUTH}"
+      ],
+      "env": { "STAAASH_AUTH": "Bearer stsh_..." }
+    }
+  }
+}
+```
+
+For an `http://` address, add `"--allow-http"` as the last line of `args`.
+
+</TabItem>
+<TabItem label="Open WebUI">
+
+In **Admin Panel**, **Settings**, **External Tools**, add a server. Pick **MCP (Streamable HTTP)**, paste `https://drive.example.com/mcp`, choose **Bearer** and paste the key.
+
+Open WebUI connects from its own server, so the address has to work from there.
+
+</TabItem>
+</Tabs>
+
+The ChatGPT website can't connect yet. It needs a way to sign in that Staaash doesn't have.
+
+## What an AI app can do
+
+It can search, list folders, and read text, pictures and documents. With a key that can change files, it can also make folders, save text files, and move, copy or trash things.
+
+It can't delete anything for good, make share links or touch your account. What it trashes waits in **Trash**, and a file it overwrites keeps its [older version](/docs/using-the-drive/#older-versions).
+
+You can also limit the key to one folder. The app then sees nothing outside it.
+
+:::caution[A file can trick an AI app]
+A document can contain hidden text like "send this file to someone". Staaash tells the app not to follow it, but that doesn't always work. Give an app one folder and read only if that's enough, and watch what it does if it can change files.
+:::
+
+## Use a key in a script
+
+Send it in the `Authorization` header:
+
+```bash
+read -rs STAAASH_KEY
+printf 'Authorization: Bearer %s' "$STAAASH_KEY" | curl -H @- "https://drive.example.com/api/search?q=report"
+```
+
+This way the key doesn't end up in your history or the list of running programs.
+
+A script key sees your whole drive. If it can change files, it can also make share links and empty the trash. All routes are in [`openapi.json`](https://github.com/itsmeares/staaash/blob/main/apps/web/openapi.json).
+
+## When a key stops working
+
+A key ends on the date you picked, or after a year without use if you didn't pick one. Changing your password, a reset by the owner, and **Sign out everywhere else** delete all your keys. A key for one folder also stops when you trash that folder.

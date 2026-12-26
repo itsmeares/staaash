@@ -1,0 +1,127 @@
+---
+title: Copy by hand
+description: Stop Staaash, copy its two folders yourself, and put them back or move them to another computer.
+---
+
+import { TabItem, Tabs } from "@astrojs/starlight/components";
+
+[Scheduled backups](/docs/backup-and-restore/) are easier and run by themselves. Copy by hand if you move to another computer, or if your other disk can't be used for those.
+
+Your files are in `library` and the database is in `postgres`. Always copy both at the same time. The files alone lose their share links and older versions, and the database alone is only a list of names. If you changed `UPLOAD_LOCATION` or `DB_DATA_LOCATION`, copy those folders instead.
+
+:::danger[Stop the database before you copy it]
+A copy made while it runs is broken, even if it looks fine.
+:::
+
+## Make the copy
+
+<Tabs syncKey="server">
+<TabItem label="Docker">
+
+1. Stop the web app, so nobody can change anything:
+
+   ```console
+   docker compose stop staaash
+   ```
+
+2. Wait a minute, then check that no file change is half done:
+
+   ```console
+   docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+   SELECT status, count(*) FROM "StorageMutation"
+   WHERE status IN ('prepared', 'running', 'retrying', 'metadata_committed', 'finalizing')
+   GROUP BY status;
+   SQL
+   ```
+
+   Run it again until it says `(0 rows)`. With Docker Desktop on Windows, use WSL or Git Bash.
+
+3. Run `docker compose stop worker`, then the check once more. If it shows rows, run `docker compose start worker` and go back to step 2.
+4. Stop the rest and make sure the list is empty:
+
+   ```console
+   docker compose stop
+   docker compose ps --status running
+   ```
+
+5. Copy `library`, `postgres` and `.env`, with all hidden files.
+6. Start again with `docker compose up -d`.
+
+</TabItem>
+<TabItem label="Windows without Docker">
+
+Use an administrator PowerShell. These are the default folders.
+
+1. Stop the web app, so nobody can change anything:
+
+   ```powershell
+   Stop-Service StaaashWeb
+   ```
+
+2. Check that no file change is half done:
+
+   ```powershell
+   $url = (Select-String '^DATABASE_URL=' C:\ProgramData\Staaash\staaash.env).Line.Substring(13).Trim("'")
+   $psql = 'C:\Program Files\Staaash Server\pgsql\bin\psql.exe'
+   $pending = 'SELECT status, count(*) FROM "StorageMutation" WHERE status IN (''prepared'', ''running'', ''retrying'', ''metadata_committed'', ''finalizing'') GROUP BY status'
+   $pending | & $psql $url
+   ```
+
+   Run the last line again until it says `(0 rows)`.
+
+3. Run `Stop-Service StaaashWorker`, then the last line once more. If it shows rows, run `Start-Service StaaashWorker` and go back to step 2.
+4. Stop the database and check that all three say `Stopped`:
+
+   ```powershell
+   Stop-Service StaaashPostgres
+   Get-Service StaaashWeb, StaaashWorker, StaaashPostgres
+   ```
+
+5. Copy the whole data folder, `C:\ProgramData\Staaash`.
+6. Start again:
+
+   ```powershell
+   Start-Service StaaashPostgres, StaaashWeb, StaaashWorker
+   ```
+
+</TabItem>
+</Tabs>
+
+A change that says **Needs review** in admin **Maintenance** doesn't stop you. Leave it as it is and copy anyway.
+
+## Put the copy back
+
+<Tabs syncKey="server">
+<TabItem label="Docker">
+
+1. Run `docker compose down`.
+2. Rename the `library` and `postgres` folders you have now. Don't delete them yet.
+3. Copy the saved folders into their place, and the saved `.env` too. The database only opens with the password from that time.
+4. Run `docker compose up -d`.
+
+</TabItem>
+<TabItem label="Windows without Docker">
+
+1. Stop the services in the same order as above.
+2. Rename the data folder you have now. Don't delete it yet.
+3. Copy the saved folder into its place.
+4. Start the services again.
+
+</TabItem>
+</Tabs>
+
+Sign in as the owner, open admin **Jobs** and run **Restore check**. It compares the files on the disk with the database. Open a few old files as well before you delete the renamed folders.
+
+The copy works with the version that made it, or a newer one.
+
+## Move to another computer
+
+With Docker, make a copy as above. Put `library`, `postgres`, `.env` and `docker-compose.yml` in a folder on the new computer, plus `compose.https.yml` and `Caddyfile` if you have them. Check that the paths in `.env` are right there, run `docker compose up -d`, and then **Restore check**.
+
+Between Linux and Windows, don't copy the database folder. [Restore a scheduled backup](/docs/backup-and-restore/#restore-everything) instead.
+
+## Practice on another computer
+
+A copy you never tried may not work when you need it. Put it on a spare computer and see if your files open.
+
+Don't do this on the computer that runs your real Staaash. Every install uses the same container names, so the practice one would take over the real one, even from another folder.

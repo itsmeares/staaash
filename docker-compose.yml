@@ -86,9 +86,8 @@ services:
     volumes:
       # Do not edit the next line. To change where files are stored, edit UPLOAD_LOCATION in the .env file
       - ${UPLOAD_LOCATION:-./library}:/data/files
-      # Scheduled backups: one line per backup drive, then turn them on in admin.
+      # Backup drives go in compose.override.yml, so an update keeps them.
       # Guide: https://staaash.org/docs/backup-and-restore/
-      # - /mnt/backup-drive:/backups/backup-drive
 
     depends_on:
       - db

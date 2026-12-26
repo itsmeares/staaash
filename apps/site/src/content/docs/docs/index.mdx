@@ -1,23 +1,23 @@
 ---
 title: Staaash docs
-description: Guides for running Staaash, the self-hosted drive for your homelab.
+description: Install Staaash, reach it from anywhere, back it up and fix it when something breaks.
 ---
 
 import DocsCard from "../../../components/DocsCard.astro";
 
-Staaash is a drive that lives on your own computer. You put files in, and you get them back from any browser or from the desktop app. Nobody else holds your files. It is free and open source.
+Staaash is a free, open-source file drive you run on your own server. Open your files in any browser, share them with a link, and sync folders with your computer.
 
 <div class="docs-cards">
   <DocsCard
     icon="install"
     title="Install it"
-    description="Running with Docker in a few minutes."
+    description="With Docker, in a few minutes."
     href="/docs/installation/"
   />
   <DocsCard
     icon="copies"
-    title="Keep a backup"
-    description="Set this up on day one."
+    title="Back it up"
+    description="Do this on the first day."
     href="/docs/backup-and-restore/"
   />
   <DocsCard
@@ -34,49 +34,8 @@ Staaash is a drive that lives on your own computer. You put files in, and you ge
   />
 </div>
 
-Not sure yet? Read [Is Staaash right for you?](/docs/right-for-you/) or try the [demo](https://demo.staaash.org/).
+If you're still deciding, click around the [demo](https://demo.staaash.org/) or read [when Staaash fits and when it doesn't](/docs/right-for-you/).
 
-## What you can do
+## Get help
 
-- Open photos, videos, music, PDFs and 3D models in the browser.
-- Edit text files.
-- Edit Word, Excel and PowerPoint files. <mark>Coming in v2.3.0</mark>
-- Find a file by its name or by the words inside it.
-- Send a link to a file or folder. Add a password or an end date, and turn it off whenever you like.
-- Get deleted files and older versions back for 30 days by default.
-- Keep private files behind a PIN.
-- Keep a folder on your computer in sync with your drive.
-- Share one drive with family or friends, each with a private space and an optional storage limit.
-
-## Three promises
-
-- **Your files stay safe.** Every change to your storage survives a crash or a restart. When Staaash is not sure what happened, it keeps every file and stops.
-- **One box to run.** Docker, a database and a disk. Nothing else to set up.
-- **Small on purpose.** It is a drive for one person or a small group. It is not a team workspace, and it will not grow into a platform.
-
-## What you need
-
-A computer or server with Docker. That can be Linux, or a Mac or Windows with Docker Desktop. Staaash runs on Intel/AMD and ARM.
-
-On 64-bit Windows you can also skip Docker. See [Windows Server](/docs/windows-server/).
-
-## How it is built
-
-Four parts work together. You only need this if something breaks.
-
-| Part                  | What it does                                                 |
-| --------------------- | ------------------------------------------------------------ |
-| Web app               | The pages you click on.                                      |
-| Worker                | A helper in the background. It makes previews and cleans up. |
-| Database (PostgreSQL) | Remembers names, folders, people and share links.            |
-| Storage folder        | Holds the real files on your disk.                           |
-
-The database and the storage folder go together. Always back up both.
-
-## Help and contact
-
-- Questions and ideas: [GitHub Discussions](https://github.com/itsmeares/staaash/discussions)
-- Bugs: [issue tracker](https://github.com/itsmeares/staaash/issues)
-- Security problems, privately: [security@staaash.org](mailto:security@staaash.org) or the [security policy](https://github.com/itsmeares/staaash/blob/main/.github/SECURITY.md)
-- Anything that is not a question or a bug: [hello@staaash.org](mailto:hello@staaash.org)
-- The code: [github.com/itsmeares/staaash](https://github.com/itsmeares/staaash)
+Ask questions in [GitHub Discussions](https://github.com/itsmeares/staaash/discussions) and report bugs in the [issue tracker](https://github.com/itsmeares/staaash/issues). If you found a security problem, please send it privately to [security@staaash.org](mailto:security@staaash.org). For anything else, there's [hello@staaash.org](mailto:hello@staaash.org).

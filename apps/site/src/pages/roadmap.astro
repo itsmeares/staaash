@@ -1,6 +1,49 @@
 ---
 import { buttonVariants } from "@staaash/ui/components/button";
 import type { ComponentProps } from "astro/types";
+import {
+  AppWindow,
+  Bot,
+  Box,
+  BrushCleaning,
+  Camera,
+  CirclePlay,
+  ClipboardCheck,
+  Copy,
+  Cpu,
+  FilePen,
+  FileText,
+  FolderInput,
+  FolderUp,
+  Globe,
+  HardDrive,
+  History,
+  Images,
+  KeyRound,
+  Laptop,
+  LayoutGrid,
+  Link,
+  Lock,
+  LogIn,
+  MemoryStick,
+  Monitor,
+  MonitorDown,
+  MousePointerClick,
+  Palette,
+  RefreshCw,
+  Search,
+  Server,
+  Share2,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+  UserX,
+  Users,
+  Video,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
 
 import PixelField from "../components/landing/PixelField.astro";
 import PixelIcon from "../components/landing/PixelIcon.astro";
@@ -9,36 +52,41 @@ import { links } from "../links";
 
 // Only the big things. Smaller fixes live in GitHub issues. Each release
 // is a checkpoint on the line, with what it brought listed beside it. What
-// is planned also gets a drawing.
+// is planned gets a drawing, what is built a small icon.
 type Checkpoint = {
   label: string;
   built?: boolean;
   date?: string;
   tag?: string;
-  items: [title: string, text: string, icon?: ComponentProps<typeof PixelIcon>["name"]][];
+  items: [title: string, text: string, icon: ComponentProps<typeof PixelIcon>["name"] | LucideIcon][];
 };
 const checkpoints: Checkpoint[] = [
   {
     label: "Next",
     items: [
-      ["Share with people", "Share with someone on your drive, to view or edit.", "people"],
-      ["Connect to Claude and ChatGPT", "Use your drive from AI chats, with one click.", "chat"],
-      ["Mobile app", "Browse, upload and share from your phone.", "phone"],
+      ["Share with people on your drive", "Give someone a folder to look at or work in, without sending a link.", "people"],
+      ["Claude and ChatGPT", "Connect your drive to an AI chat with one click, with no key to copy.", "chat"],
+      ["Mobile app", "A real app for browsing, uploading and sharing from your phone.", "phone"],
     ],
   },
   {
     label: "v2.3",
     built: true,
     items: [
-      ["Scheduled backups", "Copy your files and database to other drives on the days and time you pick, and restore a new drive from its welcome screen."],
-      ["Two-step sign-in and passkeys", "Add a code from an app when you sign in, or sign in with your fingerprint, face or security key."],
-      ["Edit office files", "Open, edit and create documents, spreadsheets and slides right in the browser."],
-      ["Copy files and folders", "Make a copy of a file or a whole folder, right next to it or somewhere else."],
-      ["More share links", "Give a file or folder more than one link, and let visitors view and upload through the same link."],
-      ["Live pages", "New, renamed and deleted files show up in open pages at once, without a refresh."],
-      ["New video and music player", "Skip, change the speed and keep your volume, with the same controls in every browser. Music goes on while you use the drive."],
-      ["Play MOV and HEVC videos", "Phone videos in .mov and HEVC now play in any browser and from share links."],
-      ["Faster and lighter", "Moves finish at once, uploads of many small files are quicker, and Staaash uses half the memory and less CPU when idle."],
+      ["Edit office files", "Open, change and start Word, Excel and PowerPoint files in the browser.", FilePen],
+      ["Backups to another drive", "Copies everything on a schedule. If your disk dies, you can bring it all back.", HardDrive],
+      ["Passkeys and two-step sign-in", "Use your fingerprint or face, or add a code from your phone.", KeyRound],
+      ["On your phone's home screen", "Opens like an app. On Android, you can share photos straight to it.", LayoutGrid],
+      ["Clean up space", "Find duplicates and your biggest files, and trash what you don't need.", BrushCleaning],
+      ["Links that show and collect", "People can look through a folder and add files. One folder can have several links.", Link],
+      ["New video and music player", "Your music keeps playing while you look around.", CirclePlay],
+      ["iPhone videos play everywhere", "MOV and HEVC videos get a copy your browser can play, on share links too.", Video],
+      ["Copy files and folders", "From the menu, or with Ctrl+C and Ctrl+V.", Copy],
+      ["Pages that keep up", "Files you add on another device show up without a reload.", RefreshCw],
+      ["Uploads that carry on", "If your connection drops, they wait and then continue.", Upload],
+      ["Desktop app that updates itself", "On Windows and with the Linux AppImage.", MonitorDown],
+      ["Safe when a disk goes missing", "Staaash closes instead of saving to the wrong place.", ShieldCheck],
+      ["Half the memory", "When it's idle. Moves start at once, and lots of small files upload faster.", MemoryStick],
     ],
   },
   {
@@ -46,14 +94,14 @@ const checkpoints: Checkpoint[] = [
     date: "December 2026",
     tag: "v2.2.0",
     items: [
-      ["Version history", "See older versions of a file and bring one back."],
-      ["Locked folder", "Keep private files behind a PIN."],
-      ["Edit text files", "Edit text, Markdown and CSV files right in the browser."],
-      ["RAW, HEIC and TIFF photos", "Open camera RAW, HEIC and TIFF photos right in the browser."],
-      ["3D print files", "Turn and zoom 3D models, and see G-code print details."],
-      ["Upload-only links", "Let anyone send files to a folder, without an account and without seeing what is in it."],
-      ["Open files on this computer", "Open a file from the drive in a program on your computer. Every save syncs back."],
-      ["Turn off accounts", "Lock someone out at once, or delete their account and files."],
+      ["Older versions", "Save over a file by mistake and you can still get the old one back.", History],
+      ["Locked folder", "Put private files behind a PIN.", Lock],
+      ["Edit text files", "Change text, Markdown and CSV files in the browser.", FileText],
+      ["Camera photos", "RAW, HEIC and TIFF photos open without another program.", Camera],
+      ["3D print files", "Turn a model around before you print it, or see how long the G-code will take.", Box],
+      ["Upload-only links", "People can send you files without an account, and can't see what others sent.", FolderInput],
+      ["Open on this computer", "Work on a drive file in your own programs. Every save goes back to the drive.", Laptop],
+      ["Turn off accounts", "Lock someone out at once, or delete their account and files.", UserX],
     ],
   },
   {
@@ -61,10 +109,10 @@ const checkpoints: Checkpoint[] = [
     date: "November 2026",
     tag: "v2.1.0",
     items: [
-      ["Search inside files", "Find files by the words inside them, scanned papers too."],
-      ["Single sign-on", "Sign in with your own identity provider."],
-      ["API keys and MCP", "Let AI apps and scripts use your drive, with keys you control."],
-      ["Storage review", "Fix stuck file changes from the admin page."],
+      ["Search inside files", "Find a file by the words in it, even on scanned paper.", Search],
+      ["Single sign-on", "Sign in with Pocket ID, Authentik or another provider you already run.", LogIn],
+      ["API keys and MCP", "Let scripts and AI apps use your drive, and take the key back whenever you want.", Bot],
+      ["Storage check", "If a crash leaves a file change unclear, you choose what to keep.", ClipboardCheck],
     ],
   },
   {
@@ -72,27 +120,29 @@ const checkpoints: Checkpoint[] = [
     date: "November 2026",
     tag: "v2.0.0",
     items: [
-      ["Desktop sync app", "Keep folders on your computer in sync with your drive."],
-      ["New design", "The whole drive rebuilt in light and dark, on desktop and phone."],
-      ["Windows server", "Run Staaash on Windows without Docker."],
-      ["Custom domains", "Open your drive at your own address over HTTPS."],
-      ["Shared folder gallery", "Shared folders show their photos as a gallery."],
-      ["Online demo", "Try Staaash in your browser before you install it."],
+      ["Desktop app", "Keeps folders on your computer in sync with your drive.", Monitor],
+      ["New design", "Every screen redone, in light and dark, on desktop and phone.", Palette],
+      ["Windows server", "Run Staaash on Windows without Docker.", Server],
+      ["Your own domain", "Open your drive at your own address over HTTPS.", Globe],
+      ["Photo galleries", "A shared folder of photos opens as a gallery.", Images],
+      ["Online demo", "Try Staaash in your browser before you install it.", MousePointerClick],
     ],
   },
   {
     label: "v1.2",
     date: "October 2026",
     tag: "v1.2.0",
-    items: [["ARM64 support", "Run Staaash on ARM64 servers as well as AMD64."]],
+    items: [
+      ["ARM64", "Runs on ARM64 servers as well as Intel and AMD.", Cpu],
+    ],
   },
   {
     label: "v1.1",
     date: "September 2026",
     tag: "v1.1.0",
     items: [
-      ["Folder uploads", "Drop in a whole folder, with every folder inside it."],
-      ["Media preview settings", "Choose when previews are made, with faster video."],
+      ["Folder uploads", "Drop in a whole folder and its subfolders come along.", FolderUp],
+      ["Preview settings", "Choose when Staaash makes previews of your photos and videos.", SlidersHorizontal],
     ],
   },
   {
@@ -100,11 +150,11 @@ const checkpoints: Checkpoint[] = [
     date: "August 2026",
     tag: "v1.0.0",
     items: [
-      ["Web file manager", "Upload, preview and download files in any browser."],
-      ["Password-protected share links", "Share files and folders with a password and an end date."],
-      ["Multiple users and storage quotas", "Give each person a private space and a storage limit."],
-      ["Trash and restore", "Deleted files wait in the trash for 30 days by default."],
-      ["Crash-safe storage", "Every file change survives a crash or restart."],
+      ["Your files in a browser", "Upload, look at and download them from anywhere you can sign in.", AppWindow],
+      ["Share links", "Send a file or folder with a password and an end date.", Share2],
+      ["Room for others", "Everyone gets a private space, with a storage limit if you want one.", Users],
+      ["Trash", "Deleted files wait 30 days before they're gone.", Trash2],
+      ["Survives a crash", "Pull the plug in the middle of a move and your files are still there.", Zap],
     ],
   },
 ];
@@ -125,7 +175,7 @@ const markOf = (point: Checkpoint) =>
       <div class="mx-auto w-full max-w-[73.75rem] px-6">
         <h1 class="font-heading text-[clamp(2.75rem,6vw,4.5rem)] leading-[1.02] font-bold tracking-[-0.03em] text-foreground">Roadmap</h1>
         <p class="mx-auto mt-5 max-w-[36em] text-balance text-muted-foreground">
-          Staaash stays small on purpose, so this list stays short. There are no dates. Something ships when it is ready and safe for your files.
+          The next big things, and what's already here. There are no dates, because nothing ships until your files are safe with it.
         </p>
       </div>
     </header>
@@ -170,17 +220,25 @@ const markOf = (point: Checkpoint) =>
               </div>
             </div>
             <ul class="grid list-none content-start gap-x-12 gap-y-8 p-0 pt-1.5 lg:grid-cols-2">
-              {point.items.map(([title, text, icon]) => (
-                <li class="flex gap-5">
-                  {icon && <PixelIcon name={icon} size={4} class="shrink-0" />}
-                  <div>
-                    <h3 class:list={["text-foreground", icon ? "font-heading text-xl font-bold tracking-[-0.015em]" : "font-sans text-[1.0625rem] font-semibold"]}>
+              {point.items.map(([title, text, Icon]) =>
+                typeof Icon === "string" ? (
+                  <li class="flex gap-5">
+                    <PixelIcon name={Icon} size={4} class="shrink-0" />
+                    <div>
+                      <h3 class="font-heading text-xl font-bold tracking-[-0.015em] text-foreground">{title}</h3>
+                      <p class="mt-0.5 text-balance text-muted-foreground">{text}</p>
+                    </div>
+                  </li>
+                ) : (
+                  <li>
+                    <h3 class="flex items-center gap-2.5 font-sans text-[1.0625rem] font-semibold text-foreground">
+                      <Icon className="size-4.5 shrink-0 text-primary-ink" />
                       {title}
                     </h3>
-                    <p class:list={["mt-0.5 text-balance text-muted-foreground", !icon && "text-[0.9375rem]"]}>{text}</p>
-                  </div>
-                </li>
-              ))}
+                    <p class="mt-0.5 text-[0.9375rem] text-balance text-muted-foreground">{text}</p>
+                  </li>
+                ),
+              )}
             </ul>
           </li>
         ))

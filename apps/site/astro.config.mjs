@@ -11,7 +11,15 @@ import { previewImage } from "./src/preview-image.mjs";
 export default defineConfig({
   site: "https://staaash.org",
   trailingSlash: "ignore",
-  redirects: { "/docs/roadmap": "/roadmap/" },
+  redirects: {
+    "/docs/roadmap": "/roadmap/",
+    // Guides that moved into another one. Released versions still link to them.
+    "/docs/admin-guide": "/docs/user-management/",
+    "/docs/faq": "/docs/",
+    "/docs/locked": "/docs/using-the-drive/#locked",
+    "/docs/trash-and-versions": "/docs/using-the-drive/#deleted-files",
+    "/docs/your-account": "/docs/signing-in/",
+  },
   integrations: [
     starlight({
       title: "Staaash",

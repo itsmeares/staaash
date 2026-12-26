@@ -1,0 +1,107 @@
+---
+title: HTTPS and reverse proxies
+description: Put Staaash behind HTTPS with the included Caddy files, or with your own Caddy, Traefik or Nginx Proxy Manager.
+---
+
+import { TabItem, Tabs } from "@astrojs/starlight/components";
+
+A reverse proxy stands in front of Staaash and gives it a name like `https://drive.example.com`. If you already run one, go to [Your own proxy](#your-own-proxy). If you don't, every release comes with a Caddy setup that gets its own certificates.
+
+## HTTPS with the release files
+
+Point `drive.example.com` at your public address and forward ports 80 and 443 to your server first.
+
+1. Download `compose.https.yml` and `Caddyfile` from the [latest release](https://github.com/itsmeares/staaash/releases/latest) and put them next to `docker-compose.yml`.
+2. Set these in `.env`, with your own name:
+
+   ```dotenv
+   STAAASH_PUBLIC_URL=https://drive.example.com
+   STAAASH_PORT=127.0.0.1:2113
+   COMPOSE_PATH_SEPARATOR=,
+   COMPOSE_FILE=docker-compose.yml,compose.https.yml
+   ```
+
+3. Run `docker compose up -d`, then open `https://drive.example.com`.
+
+You don't have to edit the `Caddyfile`. It reads the name from `STAAASH_PUBLIC_URL`.
+
+If you also have a `compose.override.yml`, for backups for example, add it to the end of `COMPOSE_FILE`. Docker stops reading it by itself once that line is set.
+
+## Your own proxy
+
+Set `STAAASH_PUBLIC_URL` to the public address. If the proxy runs on the same computer, also set `STAAASH_PORT=127.0.0.1:2113`, so nobody can go around it.
+
+<Tabs syncKey="proxy">
+<TabItem label="Caddy">
+
+```txt title="Caddyfile"
+drive.example.com {
+    reverse_proxy 127.0.0.1:2113
+}
+```
+
+</TabItem>
+<TabItem label="Traefik">
+
+Put the labels in their own file, so an update doesn't remove them. Traefik and Staaash have to share a Docker network.
+
+```yaml title="compose.override.yml"
+services:
+  staaash:
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.staaash.rule: Host(`drive.example.com`)
+      traefik.http.routers.staaash.entrypoints: websecure
+      traefik.http.routers.staaash.tls.certresolver: letsencrypt
+      traefik.http.services.staaash.loadbalancer.server.port: "2113"
+```
+
+Change `websecure` and `letsencrypt` if yours have other names.
+
+</TabItem>
+<TabItem label="Nginx Proxy Manager">
+
+Add a proxy host with these settings:
+
+- **Domain Names:** `drive.example.com`
+- **Scheme:** `http`
+- **Forward Hostname / IP:** your server's address, or `staaash` when both share a Docker network
+- **Forward Port:** `2113`
+- **Websockets Support:** on
+
+On the **SSL** tab, request a certificate and turn on **Force SSL**.
+
+</TabItem>
+</Tabs>
+
+### Rules for any proxy
+
+With another proxy, or your own Nginx config, make sure it does these things:
+
+- Passes on the original `Host`. Staaash refuses requests when the address in the browser is a different one.
+- Sends `X-Forwarded-Proto: https`, or sign-in fails.
+- Accepts requests of at least 128 MB, or big uploads fail.
+- Passes on WebSockets, or pages only change after a reload. Nginx needs this:
+
+  ```nginx
+  proxy_http_version 1.1;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+  ```
+
+If the proxy has its own login, like Authelia or Cloudflare Access, let `/office-editor/` through without it. Office files won't open otherwise. That folder only holds the editor, none of your files.
+
+## Slow uploads at home
+
+Your files are probably going out to the internet and back in. You can keep the same address and make it point straight at the server while you're home.
+
+1. In your router, Pi-hole or AdGuard Home, add a DNS record that points `drive.example.com` to the server's home address, such as `192.168.1.10`. If the name has an IPv6 record, add one for that too.
+2. Check it on a computer at home with `nslookup drive.example.com`. You should see the home address.
+3. If your router sends port 443 to a different port on the server, the proxy also has to listen on 443 there. In Caddy:
+
+   ```txt title="Caddyfile"
+   https://drive.example.com:443 {
+       bind 192.168.1.10
+       reverse_proxy 127.0.0.1:2113
+   }
+   ```
