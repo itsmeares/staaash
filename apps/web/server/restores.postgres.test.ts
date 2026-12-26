@@ -83,7 +83,12 @@ const DUMP = `
   INSERT INTO "Session" (id, "userId", "tokenHash", "expiresAt") VALUES ('browser', '${OWNER}', 'b', now() + interval '1 day');
   INSERT INTO "Session" (id, "userId", "tokenHash", "expiresAt", "deviceName") VALUES ('laptop', '${OWNER}', 'l', now() + interval '1 day', 'Laptop');
   INSERT INTO "BackgroundJob" (id, kind, status, "runAt", "payloadJson") VALUES ('was-running', 'backup.run', 'running', now(), '{}');
-  INSERT INTO "ZipArchive" ("userId", "contentKey", "idsJson", status, "expiresAt") VALUES ('${OWNER}', 'k', '[]', 'ready', now() + interval '1 day')`;
+  INSERT INTO "ZipArchive" ("userId", "contentKey", "idsJson", status, "expiresAt") VALUES ('${OWNER}', 'k', '[]', 'ready', now() + interval '1 day');
+  INSERT INTO "StorageMutation" (id, kind, status, "ownerUserId", "intentJson") VALUES ('unsettled', 'upload_create', 'recovery_required', '${OWNER}', '{}');
+  INSERT INTO "UploadSession" (id, "ownerUserId", "originalName", "mimeType", "totalSizeBytes", "tmpPath", "conflictStrategy", status, "expiresAt", "storageMutationId") VALUES
+    ('half-sent', '${OWNER}', 'a.bin', 'x', 5, '/tmp/a', 'fail', 'receiving', now() + interval '1 day', NULL),
+    ('sent', '${OWNER}', 'b.bin', 'x', 5, '/tmp/b', 'fail', 'committing', now() + interval '1 day', NULL),
+    ('in-journal', '${OWNER}', 'c.bin', 'x', 5, '/tmp/c', 'fail', 'committing', now() + interval '1 day', 'unsettled')`;
 
 /** The usual second is too short for the worker on a busy computer. */
 const soon = (check: () => unknown) => vi.waitFor(check, { timeout: 20_000 });
@@ -245,6 +250,11 @@ it("fills an empty Staaash with a backup and opens it", async () => {
   });
   expect((await rows("Session")).map(({ id }) => id)).toEqual(["laptop"]);
   expect(await rows("ZipArchive")).toEqual([]);
+  // The bytes of an unfinished upload are not in a backup, so the client must
+  // start again. One the journal owns stays for its recovery.
+  expect((await rows("UploadSession")).map(({ id }) => id)).toEqual([
+    "in-journal",
+  ]);
   expect((await rows("BackgroundJob")).map(({ kind }) => kind)).toEqual([
     "restore.reconcile",
   ]);

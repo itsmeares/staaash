@@ -3942,10 +3942,13 @@ export const createFilesService = () => {
       const trashEntry = folder.trashEntryId
         ? await getDb()
             .selectFrom("TrashEntry")
-            .select(["storageRootKey", "treeManifestDigest"])
+            .select(["storageRootKey", "treeManifestDigest", "layoutVersion"])
             .where("id", "=", folder.trashEntryId)
             .executeTakeFirst()
         : null;
+      if (trashEntry?.layoutVersion === "legacy") {
+        throw new FilesError("FOLDER_TRASH_TOO_OLD");
+      }
       if (!trashEntry?.storageRootKey) {
         throw new Error("Folder trash identity requires recovery.");
       }

@@ -74,6 +74,10 @@ const filesErrors = {
     "Folder names cannot end with a space or a dot.",
   ],
   FOLDER_NOT_FOUND: [404, "That folder does not exist."],
+  FOLDER_TRASH_TOO_OLD: [
+    409,
+    "This folder went into the trash before Staaash 1.0, so it can't be restored. Its files are still kept.",
+  ],
   FOLDER_ROOT_IMMUTABLE: [
     409,
     "The files root cannot be renamed, moved, trashed, or restored.",

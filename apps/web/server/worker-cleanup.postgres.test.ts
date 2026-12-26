@@ -380,7 +380,7 @@ it("leaves folders trashed before 1.0 and still cleans up the rest", async () =>
   const later = await createStoredFile(owner, owner.rootId, "later.txt");
   await service.trashFolder({ ...owner.actor, folderId: old.id });
   await sql(
-    `UPDATE "TrashEntry" SET "layoutVersion" = 'legacy' WHERE "rootEntityId" = $1`,
+    `UPDATE "TrashEntry" SET "layoutVersion" = 'legacy', "treeManifestDigest" = NULL WHERE "rootEntityId" = $1`,
     [old.id],
   );
   await service.trashFile({ ...owner.actor, fileId: loose.id });
@@ -391,6 +391,11 @@ it("leaves folders trashed before 1.0 and still cleans up the rest", async () =>
 
   await service.trashFile({ ...owner.actor, fileId: later.id });
   await clearTrash(owner.actor, randomUUID());
+  expect(await leftOver()).toEqual(["Old", "a.txt"]);
+
+  await expect(
+    service.restoreFolder({ ...owner.actor, folderId: old.id }),
+  ).rejects.toMatchObject({ code: "FOLDER_TRASH_TOO_OLD" });
   expect(await leftOver()).toEqual(["Old", "a.txt"]);
 });
 
