@@ -92,6 +92,9 @@ type FileListProps<T extends FileListItem> = {
   view?: "list" | "grid";
   selection: ListSelection;
   coarse: boolean;
+  /** Off for pages with nothing to do with a selection: no check marks, and
+   * touch cards get a "…" of their own. */
+  selectable?: boolean;
   getActions?: (item: T) => DashboardContextMenuGroup[];
   /** Quick buttons at the end of a row on hover, before "More actions". */
   quickActions?: (item: T) => ReactNode;
@@ -572,6 +575,7 @@ export function FileList<T extends FileListItem>({
   view = "list",
   selection,
   coarse,
+  selectable = true,
   getActions,
   quickActions,
   renderName,
@@ -718,18 +722,20 @@ export function FileList<T extends FileListItem>({
             className={tiles ? "aspect-square" : undefined}
             item={item}
           />
-          {real ? (
+          {real && selectable ? (
             <span className="absolute top-3 left-3">
               <CheckMark selected={selected} />
             </span>
           ) : null}
           {/* Touch cards have no "…": press and hold selects, and the
                 selection offers the actions. */}
-          {moreActions && !coarse ? (
+          {moreActions && !(coarse && selectable) ? (
             <span
               className={cn(
-                "absolute top-2.5 right-2.5 rounded-md bg-card/90 opacity-0 shadow-raised group-hover/item:opacity-100 focus-within:opacity-100",
-                selected && "opacity-100",
+                "absolute top-2.5 right-2.5 rounded-md bg-card/90 shadow-raised",
+                !coarse &&
+                  !selected &&
+                  "opacity-0 group-hover/item:opacity-100 focus-within:opacity-100",
               )}
             >
               {moreActions}
@@ -784,12 +790,16 @@ export function FileList<T extends FileListItem>({
           <span className="relative grid size-7 shrink-0 place-items-center max-sm:size-10">
             <RowLead
               className={cn(
-                real && !coarse && "group-hover/item:opacity-0",
-                selected && !coarse && "opacity-0",
+                selectable &&
+                  !coarse &&
+                  cn(
+                    real && "group-hover/item:opacity-0",
+                    selected && "opacity-0",
+                  ),
               )}
               item={item}
             />
-            {!real ? null : coarse ? (
+            {!real || !selectable ? null : coarse ? (
               selected ? (
                 <span
                   aria-hidden

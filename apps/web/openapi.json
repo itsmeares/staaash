@@ -9097,7 +9097,7 @@
         "tags": [
           "Public links"
         ],
-        "summary": "Download a shared folder as a zip.",
+        "summary": "Download a shared folder, or a folder inside it, as a zip.",
         "parameters": [
           {
             "schema": {
@@ -9106,6 +9106,16 @@
             "required": true,
             "name": "token",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "A folder inside the shared one. Leave it out for the whole shared folder."
+            },
+            "required": false,
+            "description": "A folder inside the shared one. Leave it out for the whole shared folder.",
+            "name": "folderId",
+            "in": "query"
           }
         ],
         "responses": {

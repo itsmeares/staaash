@@ -14,6 +14,7 @@ import {
   MediaViewer,
   type ViewerFile,
 } from "@/components/file-list/media-viewer";
+import { buildItemActions } from "@/components/file-list/item-actions";
 import { useListSelection } from "@/components/file-list/use-list-selection";
 import { useViewMode } from "@/components/file-list/use-view-mode";
 import { useTime } from "@/components/time-provider";
@@ -23,6 +24,7 @@ import { formatBytes } from "@/lib/format-bytes";
 import type { Plain } from "@/lib/plain";
 import { formatRelativeTime } from "@/lib/time";
 import type { PublicShareView } from "@/server/sharing/public-view";
+import { useCoarsePointer } from "@/src/workspace/use-coarse-pointer";
 import { Button } from "@staaash/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@staaash/ui/components/empty";
 
@@ -222,13 +224,16 @@ function useSentFilesShown(token: string, rows: SentFile[]) {
   }, [sent, queryClient, token]);
 }
 
+const archiveOf = (base: string, folderId: string) =>
+  `${base}/archive?folderId=${folderId}`;
+
 function DownloadAll({
-  base,
+  href,
   disabled,
   empty,
   second,
 }: {
-  base: string;
+  href: string;
   disabled: boolean;
   empty: boolean;
   /** Beside Add files, which is what the link is for. */
@@ -243,7 +248,7 @@ function DownloadAll({
   if (empty) return null;
   return (
     <Button
-      render={<a href={appPath(`${base}/archive`)} />}
+      render={<a href={appPath(href)} />}
       variant={second ? "outline" : "default"}
     >
       <Download aria-hidden />
@@ -329,12 +334,17 @@ export function SharedFolderPage({
     startFileId,
   });
 
+  const coarse = useCoarsePointer();
+  const download = ({ id, kind }: Pick<Item, "id" | "kind">) => {
+    window.location.href = appPath(
+      kind === "folder" ? archiveOf(base, id) : `${base}/files/${id}/download`,
+    );
+  };
   const open = (id: string) => {
     if (childFolders.some((folder) => folder.id === id))
       void navigate({ href: `${base}/f/${id}` });
     else if (viewable.some((file) => file.id === id)) viewer.open(id);
-    else if (!downloadDisabled)
-      window.location.href = appPath(`${base}/files/${id}/download`);
+    else if (!downloadDisabled) download({ id, kind: "file" });
   };
   const items = itemsOf(base, listing);
   const selection = useListSelection({
@@ -343,6 +353,17 @@ export function SharedFolderPage({
     coarse: true,
     onOpen: open,
   });
+  const actionsFor = (item: Item) =>
+    buildItemActions({
+      name: item.name,
+      kind: item.kind,
+      // Without a viewer, opening a file is the same as downloading it.
+      open:
+        item.kind === "folder" || viewable.some((file) => file.id === item.id)
+          ? () => open(item.id)
+          : undefined,
+      download: () => download(item),
+    });
   const sending = sendingCells({
     uploads: sender.uploads,
     files: sender.files,
@@ -362,8 +383,8 @@ export function SharedFolderPage({
             onValueChange={setView}
           />
           <DownloadAll
-            base={base}
             disabled={downloadDisabled}
+            href={archiveOf(base, currentFolder.id)}
             empty={items.length === 0}
             second={upload !== null}
           />
@@ -389,13 +410,23 @@ export function SharedFolderPage({
       <div className="max-w-sm empty:hidden">{sender.nameField}</div>
       {items.length || sending.length ? (
         <FileList
-          className="**:data-check:hidden **:data-list-head:bg-transparent [&_[role=row]]:cursor-pointer"
-          coarse
+          className="**:data-list-head:bg-transparent [&_[role=row]]:cursor-pointer"
+          coarse={coarse}
           columns={columnsAt(now, timeZone)}
+          getActions={downloadDisabled ? undefined : actionsFor}
           items={items}
           label="Shared folder contents"
           leading={sending}
-          selection={selection}
+          selectable={false}
+          // Press and hold must not start a selection: the next tap would
+          // add to it instead of opening.
+          selection={{
+            ...selection,
+            itemProps: (id, options) => ({
+              ...selection.itemProps(id, options),
+              onPointerDown: () => {},
+            }),
+          }}
           view={view}
         />
       ) : (
