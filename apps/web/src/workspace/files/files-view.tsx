@@ -1738,32 +1738,32 @@ export function FilesView({
     {
       actions: [
         {
-          icon: <FolderPlus size={13} />,
+          icon: <FolderPlus className="size-4" />,
           label: "New folder",
           onSelect: () => setNewItem("folder"),
         },
         {
-          icon: <FileText size={13} />,
+          icon: <FileText className="size-4" />,
           label: "New text file",
           onSelect: () => setNewItem("text"),
         },
         {
-          icon: <FileText size={13} />,
+          icon: <FileText className="size-4" />,
           label: "New Markdown file",
           onSelect: () => setNewItem("markdown"),
         },
         {
-          icon: <Upload size={13} />,
+          icon: <Upload className="size-4" />,
           label: "Upload files",
           onSelect: () => fileInputRef.current?.click(),
         },
         {
-          icon: <FolderPlus size={13} />,
+          icon: <FolderPlus className="size-4" />,
           label: "Upload folder",
           onSelect: () => folderInputRef.current?.click(),
         },
         {
-          icon: <RefreshCw size={13} />,
+          icon: <RefreshCw className="size-4" />,
           label: "Refresh",
           onSelect: () => startTransition(() => void refresh()),
         },
@@ -1787,7 +1787,7 @@ export function FilesView({
       actions: [
         {
           hidden: selectedIds.size === 0,
-          icon: <Download size={13} />,
+          icon: <Download className="size-4" />,
           label: `Download ${selectedIds.size} item${selectedIds.size !== 1 ? "s" : ""} as zip`,
           onSelect: () => handleDownload(getSelectedItemIds()),
         },
