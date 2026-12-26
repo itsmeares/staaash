@@ -67,7 +67,7 @@
     "vite-plus": "catalog:"
   },
   "dependencies": {
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "yazl": "^3.3.1"
   }
 }
