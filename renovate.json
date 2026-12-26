@@ -5,46 +5,56 @@
     "mergeConfidence:all-badges",
     "security:minimumReleaseAgeNpm"
   ],
-  "dependencyDashboard": {
-    "enabled": true
-  },
   "timezone": "Europe/London",
   "schedule": ["* 2-7 * * 1"],
-  "updateNotScheduled": false,
-  "automerge": false,
-  "prConcurrentLimit": 3,
   "prHourlyLimit": 0,
   "rangeStrategy": "bump",
-  "prCreation": "immediate",
   "lockFileMaintenance": {
-    "enabled": true
+    "enabled": true,
+    "schedule": ["* 2-7 1 * *"]
   },
   "vulnerabilityAlerts": {
-    "enabled": true,
     "addLabels": ["security"],
-    "groupName": null,
-    "schedule": [],
-    "dependencyDashboardApproval": false,
-    "minimumReleaseAge": null,
-    "minimumGroupSize": 1,
-    "prConcurrentLimit": 0,
-    "prCreation": "immediate",
-    "vulnerabilityFixStrategy": "lowest"
+    "minimumGroupSize": 1
   },
   "packageRules": [
     {
+      "description": "The web app is bundled, so most of what people run is a devDependency. Anything not named as a tool below counts as app code.",
       "matchManagers": ["npm", "dockerfile", "docker-compose"],
-      "groupName": "App packages"
+      "groupName": "App packages",
+      "semanticCommitType": "fix"
     },
     {
+      "description": "Checks, types and the website. None of it is in the server or the desktop app.",
       "matchManagers": ["npm"],
-      "matchDepTypes": ["devDependencies", "packageManager"],
-      "groupName": "Development tools"
+      "matchPackageNames": [
+        "@astrojs/**",
+        "@axe-core/playwright",
+        "@playwright/test",
+        "@types/**",
+        "!@types/three",
+        "@vitejs/plugin-react",
+        "astro",
+        "fallow",
+        "pnpm",
+        "starlight-links-validator",
+        "typescript",
+        "wrangler"
+      ],
+      "groupName": "Development tools",
+      "semanticCommitType": "chore"
+    },
+    {
+      "description": "On its own, because it needs a check of the desktop app.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["electron", "electron-builder", "electron-updater"],
+      "groupName": "Electron"
     },
     {
       "matchManagers": ["npm"],
       "matchDepTypes": ["pnpm-workspace.overrides"],
-      "groupName": "Workspace overrides"
+      "groupName": "Workspace overrides",
+      "semanticCommitType": "chore"
     },
     {
       "matchManagers": ["github-actions"],
@@ -85,6 +95,7 @@
         "@vitest/coverage-v8"
       ],
       "groupName": "Vite and tests",
+      "semanticCommitType": "chore",
       "minimumGroupSize": 4
     },
     {
@@ -101,6 +112,11 @@
       "matchPackageNames": ["postgres"],
       "groupName": "PostgreSQL",
       "allowedVersions": "/^18(?:[.-]|$)/"
+    },
+    {
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "groupName": null,
+      "semanticCommitType": "chore"
     }
   ]
 }
