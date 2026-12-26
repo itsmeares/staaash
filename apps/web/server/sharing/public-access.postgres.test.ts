@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it, vi } from "vite-plus/test";
@@ -6,26 +5,14 @@ import { getDb, toJson } from "@staaash/db/client";
 import { createFilesRepository } from "@/server/files/repository";
 import { createSharingService } from "./service";
 import { createSharedFolderArchive } from "./archive";
+import { createOwner } from "../plain-sql.test-helper";
 
 it("serves complete scoped shares and archives, and fails closed across access changes", async () => {
   const db = getDb();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@public.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   const shared = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Shared", parentId: root.id })
+    .values({ ownerUserId: owner.id, name: "Shared", parentId: owner.rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   const deep = await db
@@ -40,11 +27,11 @@ it("serves complete scoped shares and archives, and fails closed across access c
     .executeTakeFirstOrThrow();
   const privateFolder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Private", parentId: root.id })
+    .values({ ownerUserId: owner.id, name: "Private", parentId: owner.rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   const bytes = Buffer.from("public fake bytes");
-  const storageKey = `files/${owner.storageId}/Shared/Deep/target.txt`;
+  const storageKey = `files/${owner.id}/Shared/Deep/target.txt`;
   const file = await db
     .insertInto("File")
     .values({
@@ -87,16 +74,8 @@ it("serves complete scoped shares and archives, and fails closed across access c
     downloadDisabled: false,
     hasPassword: false,
   });
-  const other = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@public.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const foreignKey = `files/${other.storageId}/foreign.txt`;
+  const other = await createOwner();
+  const foreignKey = `files/${other.id}/foreign.txt`;
   const foreign = await db
     .insertInto("File")
     .values({

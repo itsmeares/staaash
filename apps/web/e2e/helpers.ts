@@ -124,6 +124,75 @@ export const makeFolder = async (page: Page, name: string) => {
   await expect(page.getByRole("row").filter({ hasText: name })).toBeVisible();
 };
 
+const apiHeaders = (page: Page) => ({
+  Origin: new URL(page.url()).origin,
+  Accept: "application/json",
+});
+
+/** Sends what the page would send, without clicking. */
+export const callApi = async (page: Page, path: string, data: object = {}) => {
+  const response = await page.request.post(path, {
+    headers: apiHeaders(page),
+    data,
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  return response.json();
+};
+
+/** Returns the new folder's id. */
+export const createFolder = async (
+  page: Page,
+  name: string,
+  parentId?: string,
+): Promise<string> =>
+  (await callApi(page, "/api/files/folders", { name, parentId })).folder.id;
+
+export const uploadFiles = async (
+  page: Page,
+  files: { name: string; content: string | Buffer; type?: string }[],
+  folderId?: string,
+): Promise<{ id: string; name: string }[]> => {
+  const form = new FormData();
+  for (const { name, content, type = "text/plain" } of files)
+    form.append(
+      "files",
+      new File([new Uint8Array(Buffer.from(content))], name, { type }),
+    );
+  form.append(
+    "manifest",
+    JSON.stringify(
+      files.map(({ name }) => ({ clientKey: name, originalName: name })),
+    ),
+  );
+  if (folderId) form.append("folderId", folderId);
+  const response = await page.request.post("/api/files/files", {
+    headers: apiHeaders(page),
+    multipart: form,
+    timeout: 120_000,
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()).uploadedFiles;
+};
+
+/** Picks a file in the open folder and waits for its row. */
+export const addTextFile = async (
+  page: Page,
+  name: string,
+  body: string | Buffer,
+) => {
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from(body),
+    });
+  const row = page.getByRole("row").filter({ hasText: name });
+  await expect(row).toBeVisible();
+  return row;
+};
+
 export const openFolder = async (page: Page, name: string) => {
   await page.getByRole("row").filter({ hasText: name }).dblclick();
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();

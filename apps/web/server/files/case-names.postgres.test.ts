@@ -58,13 +58,8 @@ const service = createFilesService();
 
 beforeAll(() => createInstance());
 
-const drive = async () => {
-  const { id, rootId } = await createOwner();
-  return { id, rootId };
-};
-
 const createAtOnce = async (
-  { id, rootId }: Awaited<ReturnType<typeof drive>>,
+  { id, rootId }: Awaited<ReturnType<typeof createOwner>>,
   names: string[],
 ) => {
   gate.size = names.length;
@@ -104,11 +99,11 @@ it(
     gate.ignoresCase = null;
     const { ignoresCase } =
       await assertStorageFilesystemSupported(getStorageRoot());
-    const owner = await drive();
+    const owner = await createOwner();
 
     const latin = await createAtOnce(owner, ["Foo", "foo"]);
     // Windows folds dotless ı and i to the same capital I.
-    const dotless = await createAtOnce(await drive(), ["Dıary", "Diary"]);
+    const dotless = await createAtOnce(await createOwner(), ["Dıary", "Diary"]);
 
     for (const outcome of [latin, dotless]) {
       expect(outcome.stuck).toBe(0);
@@ -138,7 +133,7 @@ it(
   async () => {
     gate.ignoresCase = true;
     try {
-      const outcome = await createAtOnce(await drive(), ["Foo", "foo"]);
+      const outcome = await createAtOnce(await createOwner(), ["Foo", "foo"]);
 
       expect(outcome).toMatchObject({ created: 1, stuck: 0 });
       expect(outcome.rows).toHaveLength(1);
@@ -149,7 +144,7 @@ it(
 );
 
 it("locks a path and a spelling of it that differs only in case as one path", async () => {
-  const { id } = await drive();
+  const { id } = await createOwner();
   const prepareMkdir = (name: string) =>
     prepareStorageMutation({
       kind: "folder_create",
@@ -183,7 +178,7 @@ it("locks a path and a spelling of it that differs only in case as one path", as
 });
 
 it("refuses a new name that matches an existing one in another case when the disk ignores case", async () => {
-  const { id, rootId } = await drive();
+  const { id, rootId } = await createOwner();
   await db
     .insertInto("Folder")
     .values({ ownerUserId: id, parentId: rootId, name: "Foo" })

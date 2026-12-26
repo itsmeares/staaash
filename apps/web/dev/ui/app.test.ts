@@ -57,8 +57,21 @@ function browser(preview = createNodePreviewApp()) {
       ).status,
     ).toBe(303);
   };
-  return { request, post, read, scenario };
+  const signIn = (email: string) =>
+    post("/api/auth/sign-in", { email, password: "preview-password" });
+  const upload = (name: string, content: string, type: string) => {
+    const form = new FormData();
+    form.set("folderId", "owner-root");
+    form.append("files", new File([content], name, { type }));
+    return request("/api/files/files", { method: "POST", body: form });
+  };
+  return { request, post, read, scenario, signIn, upload };
 }
+
+const coastName = async (client: ReturnType<typeof browser>) =>
+  (await client.read<Files>("/api/views/files")).listing.files.find(
+    (file) => file.id === "owner-coast",
+  )?.name;
 
 describe("preview follow-up regressions", () => {
   it.each([
@@ -243,14 +256,7 @@ describe("preview follow-up regressions", () => {
       200,
     );
     await client.post("/api/auth/sign-out");
-    expect(
-      (
-        await client.post("/api/auth/sign-in", {
-          email: "new-member@staaash.test",
-          password: "preview-password",
-        })
-      ).status,
-    ).toBe(200);
+    expect((await client.signIn("new-member@staaash.test")).status).toBe(200);
     expect(
       (await client.read<Files>("/api/views/files")).listing.ownerUserId,
     ).toBe("member");
@@ -268,10 +274,7 @@ describe("preview follow-up regressions", () => {
       ).status,
     ).toBe(200);
     await client.post("/api/auth/sign-out");
-    await client.post("/api/auth/sign-in", {
-      email: "member@staaash.test",
-      password: "preview-password",
-    });
+    await client.signIn("member@staaash.test");
     expect(await client.read("/api/views/entry")).toMatchObject({
       firstRun: null,
     });
@@ -291,27 +294,18 @@ describe("preview follow-up regressions", () => {
       requirePasswordChange: false,
     });
     await client.post("/api/auth/sign-out");
-    await client.post("/api/auth/sign-in", {
-      email: "waiting@staaash.test",
-      password: "preview-password",
-    });
+    await client.signIn("waiting@staaash.test");
     expect(await client.read("/api/views/entry")).toMatchObject({
       firstRun: "member",
     });
     await client.post("/api/auth/sign-out");
-    await client.post("/api/auth/sign-in", {
-      email: "owner@staaash.test",
-      password: "preview-password",
-    });
+    await client.signIn("owner@staaash.test");
     await client.post(reset, {
       generateTemporaryPassword: true,
       requirePasswordChange: true,
     });
     await client.post("/api/auth/sign-out");
-    await client.post("/api/auth/sign-in", {
-      email: "waiting@staaash.test",
-      password: "preview-password",
-    });
+    await client.signIn("waiting@staaash.test");
     expect(await client.read("/api/views/entry")).toMatchObject({
       firstRun: "member-password",
     });
@@ -566,14 +560,7 @@ describe("preview review regressions", () => {
       temporaryPassword: "preview-password",
     });
     await client.post("/api/auth/sign-out");
-    expect(
-      (
-        await client.post("/api/auth/sign-in", {
-          email: manual.email,
-          password: "preview-password",
-        })
-      ).status,
-    ).toBe(200);
+    expect((await client.signIn(manual.email)).status).toBe(200);
   });
 
   it("requires a session for first-run writes and validates owner onboarding settings", async () => {
@@ -671,18 +658,11 @@ describe("preview review regressions", () => {
 
   it("applies the real content policy to uploaded public shares", async () => {
     const client = browser();
-    const form = new FormData();
-    form.set("folderId", "owner-root");
-    form.append(
-      "files",
-      new File(["<script>document.title='unsafe'</script>"], "sample.html", {
-        type: "text/html",
-      }),
+    const upload = await client.upload(
+      "sample.html",
+      "<script>document.title='unsafe'</script>",
+      "text/html",
     );
-    const upload = await client.request("/api/files/files", {
-      method: "POST",
-      body: form,
-    });
     expect(upload.status).toBe(201);
     const { uploadedFiles } = (await upload.json()) as {
       uploadedFiles: Array<{ id: string }>;
@@ -725,14 +705,7 @@ describe("preview review regressions", () => {
       const client = browser();
       await client.scenario(scenario);
       await client.post("/api/auth/sign-out");
-      expect(
-        (
-          await client.post("/api/auth/sign-in", {
-            email: "member@staaash.test",
-            password: "preview-password",
-          })
-        ).status,
-      ).toBe(200);
+      expect((await client.signIn("member@staaash.test")).status).toBe(200);
       expect(await client.read("/api/views/entry")).toMatchObject({ firstRun });
     });
 
@@ -927,11 +900,7 @@ describe("database-free sample drive", () => {
     expect(
       (await client.post("/api/files/files/owner-coast/restore")).status,
     ).toBe(200);
-    expect(
-      (await client.read<Files>("/api/views/files")).listing.files.find(
-        (f) => f.id === "owner-coast",
-      )?.name,
-    ).toBe("New coast.jpg");
+    expect(await coastName(client)).toBe("New coast.jpg");
   });
   it("keeps each person's keys apart", async () => {
     const client = browser();
@@ -966,17 +935,9 @@ describe("database-free sample drive", () => {
     await a.post("/api/files/files/owner-coast/rename", {
       name: "Only browser A.jpg",
     });
-    expect(
-      (await b.read<Files>("/api/views/files")).listing.files.find(
-        (f) => f.id === "owner-coast",
-      )?.name,
-    ).toBe("Coast.jpg");
+    expect(await coastName(b)).toBe("Coast.jpg");
     await a.scenario("owner");
-    expect(
-      (await a.read<Files>("/api/views/files")).listing.files.find(
-        (f) => f.id === "owner-coast",
-      )?.name,
-    ).toBe("Coast.jpg");
+    expect(await coastName(a)).toBe("Coast.jpg");
   });
   it("tells only the drive that changed", async () => {
     const preview = createNodePreviewApp();
@@ -996,11 +957,7 @@ describe("database-free sample drive", () => {
     });
     for (let i = 0; i < 20; i++) {
       await browser(preview).read("/api/views/files");
-      expect(
-        (await client.read<Files>("/api/views/files")).listing.files.find(
-          (f) => f.id === "owner-coast",
-        )?.name,
-      ).toBe("Still here.jpg");
+      expect(await coastName(client)).toBe("Still here.jpg");
     }
   });
   it("connects an open page to its new drive after the old one was dropped", async () => {
@@ -1260,16 +1217,11 @@ describe("database-free sample drive", () => {
   });
   it("uploads small files into the shared dataset and releases their bytes on deletion", async () => {
     const client = browser();
-    const form = new FormData();
-    form.set("folderId", "owner-root");
-    form.append(
-      "files",
-      new File(["sample upload"], "Uploaded.txt", { type: "text/plain" }),
+    const response = await client.upload(
+      "Uploaded.txt",
+      "sample upload",
+      "text/plain",
     );
-    const response = await client.request("/api/files/files", {
-      method: "POST",
-      body: form,
-    });
     expect(response.status).toBe(201);
     const result = (await response.json()) as {
       uploadedFiles: Array<{ id: string }>;
@@ -1385,14 +1337,7 @@ describe("database-free sample drive", () => {
         })
       ).status,
     ).toBe(401);
-    expect(
-      (
-        await client.post("/api/auth/sign-in", {
-          email: "member@staaash.test",
-          password: "preview-password",
-        })
-      ).status,
-    ).toBe(200);
+    expect((await client.signIn("member@staaash.test")).status).toBe(200);
     expect(
       (
         await client.request("/api/auth/sign-out", {
@@ -1525,14 +1470,7 @@ describe("database-free sample drive", () => {
     expect(await client.read("/api/views/entry")).toMatchObject({
       state: "sign-in",
     });
-    expect(
-      (
-        await client.post("/api/auth/sign-in", {
-          email: "invited@staaash.test",
-          password: "preview-password",
-        })
-      ).status,
-    ).toBe(200);
+    expect((await client.signIn("invited@staaash.test")).status).toBe(200);
     expect(await client.read("/api/views/entry")).toMatchObject({
       firstRun: "member-password",
     });

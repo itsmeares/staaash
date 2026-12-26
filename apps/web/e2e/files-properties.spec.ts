@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { getOwnerCredentials, signIn } from "./helpers";
+import {
+  getOwnerCredentials,
+  signIn,
+  createFolder,
+  uploadFiles,
+} from "./helpers";
 
 const pane = (page: Page) =>
   page.getByRole("complementary", { name: "Details" });
@@ -134,35 +139,11 @@ test("folder details show the total of nested files and update after upload", as
   page,
 }) => {
   await signIn(page, getOwnerCredentials());
-  const headers = {
-    Origin: new URL(page.url()).origin,
-    Accept: "application/json",
-  };
-  const createFolder = async (name: string, parentId?: string) => {
-    const response = await page.request.post("/api/files/folders", {
-      headers,
-      data: { name, parentId },
-    });
-    expect(response.status(), await response.text()).toBe(201);
-    return (await response.json()).folder.id as string;
-  };
-  const parentId = await createFolder(`Size check ${Date.now()}`);
-  const childId = await createFolder("Child", parentId);
-  const nestedId = await createFolder("Nested", childId);
-  const upload = async (contents: string, name: string) => {
-    const form = new FormData();
-    form.append("files", new File([contents], name, { type: "text/plain" }));
-    form.append(
-      "manifest",
-      JSON.stringify([{ clientKey: "1", originalName: name }]),
-    );
-    form.append("folderId", nestedId);
-    const response = await page.request.post("/api/files/files", {
-      headers,
-      multipart: form,
-    });
-    expect(response.status(), await response.text()).toBe(201);
-  };
+  const parentId = await createFolder(page, `Size check ${Date.now()}`);
+  const childId = await createFolder(page, "Child", parentId);
+  const nestedId = await createFolder(page, "Nested", childId);
+  const upload = (content: string, name: string) =>
+    uploadFiles(page, [{ name, content }], nestedId);
   await page.goto(`/files/f/${parentId}`);
   const child = page.locator(`[data-list-item="${childId}"]`);
   await child.click({ button: "right" });

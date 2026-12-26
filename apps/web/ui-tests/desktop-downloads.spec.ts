@@ -3,6 +3,7 @@ import type {
   BrowserDownload,
   DesktopDownloads,
 } from "@staaash/config/desktop-downloads";
+import { actionsButton, pickAction } from "./helpers";
 
 const active: BrowserDownload = {
   id: "active",
@@ -39,20 +40,12 @@ test("starts a ready archive once when the current folder changes", async ({
     }),
   );
   await page.goto("/files");
-  await page
-    .getByRole("button", { name: "Actions for Documents", exact: true })
-    .click();
-  await page
-    .getByRole("menuitem", { name: "Download as zip", exact: true })
-    .click();
+  await pickAction(page, "Documents", "Download as zip");
   await expect.poll(() => downloads).toBe(1);
   await page
     .getByRole("row")
     .filter({
-      has: page.getByRole("button", {
-        name: "Actions for Documents",
-        exact: true,
-      }),
+      has: actionsButton(page, "Documents"),
     })
     .dblclick();
   await expect(page).toHaveURL(/\/files\/f\/owner-documents$/);
@@ -82,12 +75,7 @@ test("two zips that are ready together both download", async ({ page }) => {
   });
   await page.goto("/files");
   for (const folder of ["Documents", "Photos"]) {
-    await page
-      .getByRole("button", { name: `Actions for ${folder}`, exact: true })
-      .click();
-    await page
-      .getByRole("menuitem", { name: "Download as zip", exact: true })
-      .click();
+    await pickAction(page, folder, "Download as zip");
   }
   await expect
     .poll(() => [...saved].sort())
@@ -130,12 +118,7 @@ test("a ready zip asked for twice downloads once, next to a failed upload", asyn
     });
   await spoken("1 file didn't upload");
   for (let clicks = 0; clicks < 2; clicks++) {
-    await page
-      .getByRole("button", { name: "Actions for Documents", exact: true })
-      .click();
-    await page
-      .getByRole("menuitem", { name: "Download as zip", exact: true })
-      .click();
+    await pickAction(page, "Documents", "Download as zip");
   }
   await expect.poll(() => downloads).toBe(1);
   await spoken("Download started");
@@ -169,12 +152,7 @@ test("the same zip asked for twice downloads once and is announced", async ({
   );
   await page.goto("/files");
   const zip = async () => {
-    await page
-      .getByRole("button", { name: "Actions for Documents", exact: true })
-      .click();
-    await page
-      .getByRole("menuitem", { name: "Download as zip", exact: true })
-      .click();
+    await pickAction(page, "Documents", "Download as zip");
   };
   const spoken = (text: string) =>
     expect(page.locator("p[aria-live]", { hasText: text })).toHaveCount(1);

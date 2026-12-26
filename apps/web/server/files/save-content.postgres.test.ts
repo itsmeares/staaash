@@ -5,8 +5,7 @@ import { getDb } from "@staaash/db/client";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import { beforeAll, expect, it } from "vite-plus/test";
 
-import { authService } from "../auth/service";
-import { SESSION_COOKIE_NAME } from "../auth/session";
+import { signInBrowser } from "../auth/browser-session.test-helper";
 import { app } from "../http/app";
 import { getStoragePath } from "../storage";
 import { createFilesService } from "./service";
@@ -21,7 +20,7 @@ beforeAll(() => createInstance());
 /** A person with a browser session and one text file. */
 const drive = async () => {
   const { id, rootId } = await createOnboardedOwner();
-  const { sessionToken } = await authService.createSession(id, {});
+  const { headers: signedIn } = await signInBrowser(id);
   const place = async (
     name: string,
     content: string,
@@ -55,9 +54,7 @@ const drive = async () => {
     app.request(`http://localhost:3000${pathname}`, {
       method: "POST",
       headers: {
-        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
-        host: "localhost:3000",
-        origin: "http://localhost:3000",
+        ...signedIn,
         "content-type": type,
         "idempotency-key": key,
       },

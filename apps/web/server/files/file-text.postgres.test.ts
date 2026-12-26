@@ -11,24 +11,12 @@ import {
   wantFileText,
 } from "@staaash/db/file-text";
 import { getSearchPage } from "@/server/retrieval/search-page";
+import { createOwner } from "../plain-sql.test-helper";
 
 const db = getDb();
 
 const drive = async () => {
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@text.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   const add = async (
     originalName: string,
     text?: string,
@@ -38,7 +26,7 @@ const drive = async () => {
       .insertInto("File")
       .values({
         ownerUserId: owner.id,
-        folderId: root.id,
+        folderId: owner.rootId,
         originalName,
         storageKey: randomUUID(),
         mimeType: "application/pdf",
@@ -58,7 +46,7 @@ const drive = async () => {
     }
     return file;
   };
-  return { owner, root, add };
+  return { owner, add };
 };
 
 it("finds files by the words inside them, after name matches", async () => {

@@ -75,6 +75,27 @@ const input = {
   intentJson: { version: 1, items: [] },
 };
 
+const upload = {
+  kind: "upload_create" as const,
+  ownerUserId: "owner-1",
+  metadataOperations: [],
+  steps: [],
+};
+
+/** An accepted change whose run stops with `error`. */
+const interrupted = (error: unknown) => {
+  const mutation = {
+    id: "upload-1",
+    kind: "upload_create",
+    ownerUserId: "owner-1",
+    status: "prepared",
+    intentJson: { version: 1, metadataOperations: [] },
+  };
+  mocks.prepareStorageMutation.mockResolvedValue({ mutation, replayed: false });
+  mocks.claimAndExecuteStorageMutation.mockRejectedValue(error);
+  return mutation;
+};
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -387,66 +408,34 @@ describe("runDurableStorageMutation", () => {
 
   it("returns a succeeded journal if another executor finished before the error lookup", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const mutation = {
-      id: "upload-finished",
-      kind: "upload_create",
-      ownerUserId: "owner-1",
-      status: "prepared",
-      intentJson: { version: 1, metadataOperations: [] },
-    };
-    mocks.prepareStorageMutation.mockResolvedValue({
-      mutation,
-      replayed: false,
-    });
-    mocks.claimAndExecuteStorageMutation.mockRejectedValue(
+    const mutation = interrupted(
       new StorageMutationConflictError("STORAGE_MUTATION_IN_PROGRESS"),
     );
     mocks.findStorageMutation.mockResolvedValue({
       ...mutation,
       status: "succeeded",
     });
-    await expect(
-      runDurableStorageMutation({
-        kind: "upload_create",
-        ownerUserId: "owner-1",
-        metadataOperations: [],
-        steps: [],
-      }),
-    ).resolves.toMatchObject({ status: "succeeded" });
+    await expect(runDurableStorageMutation(upload)).resolves.toMatchObject({
+      status: "succeeded",
+    });
     expect(mocks.prepareStorageMutation).toHaveBeenCalledOnce();
   });
 
   it("logs the underlying execution error before returning recovery status", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const error = new StorageAdmissionBusyError();
-    const mutation = {
-      id: "upload-1",
-      kind: "upload_create",
-      ownerUserId: "owner-1",
-      status: "prepared",
-      intentJson: { version: 1, metadataOperations: [] },
-    };
-    mocks.prepareStorageMutation.mockResolvedValue({
-      mutation,
-      replayed: false,
-    });
-    mocks.claimAndExecuteStorageMutation.mockRejectedValue(error);
+    const mutation = interrupted(error);
     mocks.findStorageMutation.mockResolvedValue({
       ...mutation,
       status: "retrying",
     });
 
-    await expect(
-      runDurableStorageMutation({
-        kind: "upload_create",
-        ownerUserId: "owner-1",
-        metadataOperations: [],
-        steps: [],
-      }),
-    ).rejects.toMatchObject({ code: "STORAGE_MUTATION_RECOVERING" });
+    await expect(runDurableStorageMutation(upload)).rejects.toMatchObject({
+      code: "STORAGE_MUTATION_RECOVERING",
+    });
     expect(warn).toHaveBeenCalledWith(
       "[storage] Durable mutation execution interrupted.",
-      { mutationId: "upload-1", kind: "upload_create", error },
+      { mutationId: mutation.id, kind: mutation.kind, error },
     );
   });
 
@@ -458,34 +447,14 @@ describe("runDurableStorageMutation", () => {
     "preserves an aborted journal's rejection (%s)",
     async (abortedCode, status) => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const mutation = {
-        id: "upload-aborted",
-        kind: "upload_create",
-        ownerUserId: "owner-1",
-        status: "prepared",
-        intentJson: { version: 1, metadataOperations: [] },
-      };
-      mocks.prepareStorageMutation.mockResolvedValue({
-        mutation,
-        replayed: false,
-      });
-      mocks.claimAndExecuteStorageMutation.mockRejectedValue(
-        new Error("execution interrupted"),
-      );
+      const mutation = interrupted(new Error("execution interrupted"));
       mocks.findStorageMutation.mockResolvedValue({
         ...mutation,
         status: "aborted",
         resultJson: abortedCode ? { abortedCode } : null,
       });
 
-      await expect(
-        runDurableStorageMutation({
-          kind: "upload_create",
-          ownerUserId: "owner-1",
-          metadataOperations: [],
-          steps: [],
-        }),
-      ).rejects.toMatchObject({
+      await expect(runDurableStorageMutation(upload)).rejects.toMatchObject({
         name: "StorageMutationRejectedError",
         code: abortedCode ?? "STORAGE_MUTATION_ABORTED",
         status,
@@ -502,31 +471,13 @@ describe("runDurableStorageMutation", () => {
     "reports recovery when an interrupted execution's journal cannot be read (%s)",
     async (lookupError) => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const mutation = {
-        id: "upload-unknown",
-        kind: "upload_create",
-        ownerUserId: "owner-1",
-        status: "prepared",
-        intentJson: { version: 1, metadataOperations: [] },
-      };
-      mocks.prepareStorageMutation.mockResolvedValue({
-        mutation,
-        replayed: false,
-      });
-      mocks.claimAndExecuteStorageMutation.mockRejectedValue(
-        new Error("execution interrupted"),
-      );
+      interrupted(new Error("execution interrupted"));
       if (lookupError) mocks.findStorageMutation.mockRejectedValue(lookupError);
       else mocks.findStorageMutation.mockResolvedValue(null);
 
-      await expect(
-        runDurableStorageMutation({
-          kind: "upload_create",
-          ownerUserId: "owner-1",
-          metadataOperations: [],
-          steps: [],
-        }),
-      ).rejects.toMatchObject({ code: "STORAGE_MUTATION_RECOVERING" });
+      await expect(runDurableStorageMutation(upload)).rejects.toMatchObject({
+        code: "STORAGE_MUTATION_RECOVERING",
+      });
     },
   );
 

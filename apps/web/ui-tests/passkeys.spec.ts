@@ -1,30 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { openPasskeyPage, useScenario } from "./helpers";
 
 test("a passkey window that was closed stays closed", async ({
   baseURL,
   browser,
 }) => {
-  // Browsers allow passkeys at a name, never at an address.
-  const context = await browser.newContext({
-    baseURL: baseURL!.replace("127.0.0.1", "localhost"),
-  });
-  const page = await context.newPage();
-  const devtools = await context.newCDPSession(page);
-  await devtools.send("WebAuthn.enable");
-  await devtools.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  await page.request.post("/__ui/scenario", {
-    form: { scenario: "owner" },
-    maxRedirects: 0,
-  });
+  const { context, page } = await openPasskeyPage(browser, baseURL!);
+  await useScenario(page, "owner");
   await page.goto("/settings");
 
   const { promise: held, resolve: release } = Promise.withResolvers<void>();
@@ -52,10 +34,7 @@ test("a passkey window that was closed stays closed", async ({
 test("a password reset keeps passkeys unless the owner deletes them too", async ({
   page,
 }) => {
-  await page.request.post("/__ui/scenario", {
-    form: { scenario: "two-step" },
-    maxRedirects: 0,
-  });
+  await useScenario(page, "two-step");
   const signedIn = await page.request.post("/api/auth/sign-in", {
     data: {
       email: "owner@staaash.test",

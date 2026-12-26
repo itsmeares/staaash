@@ -1,4 +1,7 @@
-import { hashStorageMutationRequest } from "@staaash/db/storage-mutations";
+import {
+  hashStorageMutationRequest,
+  StorageMutationConflictError,
+} from "@staaash/db/storage-mutations";
 import {
   afterEach,
   beforeEach,
@@ -52,19 +55,21 @@ const input = {
   requestHashPayload: { artifactId: "derivative-1" },
 };
 
-describe("worker durable mutation prepare ownership", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.assertStorageFilesystemSupported.mockResolvedValue({
-      ignoresCase: false,
-    });
-    mocks.prepareStorageMutation.mockReset();
-    mocks.findStorageMutation.mockReset().mockResolvedValue(null);
-    mocks.claimAndExecuteStorageMutation
-      .mockReset()
-      .mockResolvedValue(undefined);
-  });
+const conflict = (code: StorageMutationConflictError["code"]) =>
+  new StorageMutationConflictError(code, "other");
 
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.assertStorageFilesystemSupported.mockResolvedValue({
+    ignoresCase: false,
+  });
+  mocks.prepareStorageMutation.mockReset();
+  mocks.findStorageMutation.mockReset().mockResolvedValue(null);
+  mocks.claimAndExecuteStorageMutation.mockReset().mockResolvedValue(undefined);
+});
+afterEach(() => vi.useRealTimers());
+
+describe("worker durable mutation prepare ownership", () => {
   it("does not claim a generated source after a definite prepare rejection", async () => {
     const rejection = new Error("namespace conflict");
     mocks.prepareStorageMutation.mockRejectedValue(rejection);
@@ -93,22 +98,17 @@ describe("worker durable mutation prepare ownership", () => {
 
 describe("generated artifact replacement steps", () => {
   it("isolates incoming and backup paths by mutation ID", () => {
-    const first = buildArtifactPublishSteps({
-      mutationId: "publish-1",
-      tmpKey: "tmp/archives/a.tmp",
-      storageKey: "archives/a.zip",
-      sizeBytes: 3n,
-      checksum: "new",
-      oldChecksum: "old",
-    });
-    const second = buildArtifactPublishSteps({
-      mutationId: "publish-2",
-      tmpKey: "tmp/archives/a.tmp",
-      storageKey: "archives/a.zip",
-      sizeBytes: 3n,
-      checksum: "new",
-      oldChecksum: "old",
-    });
+    const stepsOf = (mutationId: string) =>
+      buildArtifactPublishSteps({
+        mutationId,
+        tmpKey: "tmp/archives/a.tmp",
+        storageKey: "archives/a.zip",
+        sizeBytes: 3n,
+        checksum: "new",
+        oldChecksum: "old",
+      });
+    const first = stepsOf("publish-1");
+    const second = stepsOf("publish-2");
 
     expect(first.map((step) => step.targetKey)).toContain(
       "tmp/incoming/publish-1/a.zip",
@@ -124,30 +124,10 @@ describe("generated artifact replacement steps", () => {
 });
 
 describe("artifact publication admission", () => {
-  afterEach(() => vi.useRealTimers());
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.assertStorageFilesystemSupported.mockResolvedValue({
-      ignoresCase: false,
-    });
-    mocks.prepareStorageMutation.mockReset();
-    mocks.findStorageMutation.mockReset().mockResolvedValue(null);
-    mocks.claimAndExecuteStorageMutation
-      .mockReset()
-      .mockResolvedValue(undefined);
-  });
-
   it("waits for a brief competing publication without running the job again", async () => {
     vi.useFakeTimers();
-    const { StorageMutationConflictError } =
-      await import("@staaash/db/storage-mutations");
     mocks.prepareStorageMutation
-      .mockRejectedValueOnce(
-        new StorageMutationConflictError(
-          "STORAGE_MUTATION_IN_PROGRESS",
-          "other",
-        ),
-      )
+      .mockRejectedValueOnce(conflict("STORAGE_MUTATION_IN_PROGRESS"))
       .mockResolvedValueOnce({
         replayed: false,
         mutation: { id: input.mutationId },
@@ -161,12 +141,7 @@ describe("artifact publication admission", () => {
 
   it("keeps the existing bounded wait when a resource never becomes available", async () => {
     vi.useFakeTimers();
-    const { StorageMutationConflictError } =
-      await import("@staaash/db/storage-mutations");
-    const busy = new StorageMutationConflictError(
-      "STORAGE_MUTATION_IN_PROGRESS",
-      "other",
-    );
+    const busy = conflict("STORAGE_MUTATION_IN_PROGRESS");
     mocks.prepareStorageMutation.mockRejectedValue(busy);
     const running = expect(runWorkerStorageMutation(input)).rejects.toBe(busy);
     await vi.advanceTimersByTimeAsync(5000);
@@ -176,10 +151,8 @@ describe("artifact publication admission", () => {
 
   it("stops admission on cancellation without accepting a new mutation", async () => {
     vi.useFakeTimers();
-    const { StorageMutationConflictError } =
-      await import("@staaash/db/storage-mutations");
     mocks.prepareStorageMutation.mockRejectedValue(
-      new StorageMutationConflictError("STORAGE_MUTATION_IN_PROGRESS", "other"),
+      conflict("STORAGE_MUTATION_IN_PROGRESS"),
     );
     const controller = new AbortController();
     const running = expect(
@@ -193,12 +166,7 @@ describe("artifact publication admission", () => {
   });
 
   it("does not retry a recovery block as a short resource conflict", async () => {
-    const { StorageMutationConflictError } =
-      await import("@staaash/db/storage-mutations");
-    const blocked = new StorageMutationConflictError(
-      "STORAGE_RECOVERY_REQUIRED",
-      "other",
-    );
+    const blocked = conflict("STORAGE_RECOVERY_REQUIRED");
     mocks.prepareStorageMutation.mockRejectedValue(blocked);
     await expect(runWorkerStorageMutation(input)).rejects.toBe(blocked);
     expect(mocks.prepareStorageMutation).toHaveBeenCalledOnce();
@@ -206,15 +174,8 @@ describe("artifact publication admission", () => {
 
   it("keeps durable ownership when an accepted journal appears during the wait", async () => {
     vi.useFakeTimers();
-    const { StorageMutationConflictError } =
-      await import("@staaash/db/storage-mutations");
     mocks.prepareStorageMutation
-      .mockRejectedValueOnce(
-        new StorageMutationConflictError(
-          "STORAGE_MUTATION_IN_PROGRESS",
-          "other",
-        ),
-      )
+      .mockRejectedValueOnce(conflict("STORAGE_MUTATION_IN_PROGRESS"))
       .mockResolvedValueOnce({
         replayed: true,
         mutation: { id: input.mutationId, status: "prepared" },

@@ -5,19 +5,9 @@ import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 import { filesService } from "@/server/files/service";
 import { getUserStorageUsed } from "@/server/user-storage";
 import { reserveResumableSession } from "./admission";
-import { createInstance } from "../plain-sql.test-helper";
+import { createOwner, createInstance } from "../plain-sql.test-helper";
 
 const db = getDb();
-const user = () =>
-  db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@usage.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
 const file = (ownerUserId: string, sizeBytes: bigint) => ({
   ownerUserId,
   sizeBytes,
@@ -35,7 +25,7 @@ const stored = async (id: string) =>
   ).committedStorageBytes;
 
 it("counts bulk writes, replacements, and owner changes with exact bigint values", async () => {
-  const [a, b] = await Promise.all([user(), user()]);
+  const [a, b] = await Promise.all([createOwner(), createOwner()]);
   const first = file(a.id, 9_007_199_254_740_993n);
   await db
     .insertInto("File")
@@ -56,7 +46,7 @@ it("counts bulk writes, replacements, and owner changes with exact bigint values
 });
 
 it("keeps trash and missing bytes, without updating the user for name or status changes", async () => {
-  const owner = await user();
+  const owner = await createOwner();
   const created = await db
     .insertInto("File")
     .values(file(owner.id, 20n))
@@ -101,7 +91,7 @@ it("keeps trash and missing bytes, without updating the user for name or status 
 });
 
 it("rolls file metadata and usage back together, and rejects forged totals", async () => {
-  const owner = await user();
+  const owner = await createOwner();
   await expect(
     db.transaction().execute(async (tx) => {
       await tx.insertInto("File").values(file(owner.id, 15n)).execute();
@@ -134,7 +124,7 @@ it("quarantines a mismatched counter and blocks both admission and file growth",
     .values({ id: "singleton" })
     .onConflict((conflict) => conflict.column("id").doNothing())
     .execute();
-  const owner = await user();
+  const owner = await createOwner();
   await db.insertInto("File").values(file(owner.id, 10n)).execute();
   await db.transaction().execute(async (tx) => {
     await sql`ALTER TABLE "User" DISABLE TRIGGER "User_protect_storage_usage"`.execute(
@@ -156,15 +146,10 @@ it("quarantines a mismatched counter and blocks both admission and file growth",
     code: "UPLOAD_STORAGE_CAPACITY_UNAVAILABLE",
   });
   await createInstance();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returning("id")
-    .executeTakeFirstOrThrow();
   await expect(
     filesService.uploadFiles({
       actorUserId: owner.id,
-      folderId: root.id,
+      folderId: owner.rootId,
       items: [
         {
           clientKey: "blocked",

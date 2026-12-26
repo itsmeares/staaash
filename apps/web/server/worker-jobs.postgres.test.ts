@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { readArchiveSelection } from "@staaash/db/archive-selection";
@@ -35,6 +35,7 @@ import { schedulePeriodicJobs } from "../../worker/src/job-registry.js";
 import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
 import { createFilesService } from "./files/service";
 import {
+  exists,
   createFolder,
   createInstance,
   createOwner,
@@ -76,12 +77,6 @@ const workerId = "test-worker";
 const runners = (["general", "small-archive", "small-media"] as const).map(
   (lane) => new WorkerRunner({ workerId, storagePaths, lane }),
 );
-
-const exists = (storageKey: string) =>
-  access(getStoragePath(storageKey)).then(
-    () => true,
-    () => false,
-  );
 
 const queue = async (
   kind: SupportedBackgroundJobKind,

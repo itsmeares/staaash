@@ -1,6 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { getMemberCredentials, signIn } from "./helpers";
+import {
+  getMemberCredentials,
+  makeFolder,
+  openFolder,
+  signIn,
+} from "./helpers";
 
 // Playwright cannot drag files from the desktop, so this fires the same
 // events a browser sends for a file drop.
@@ -32,13 +37,8 @@ test("files dropped on a folder upload into it, elsewhere into the open folder",
   const intoOpen = `into-open-${stamp}.txt`;
 
   await signIn(page, getMemberCredentials());
-  await page.getByRole("button", { name: "New", exact: true }).click();
-  await page.getByRole("menuitem", { name: "New folder" }).click();
-  const field = page.getByLabel("New folder name");
-  await field.fill(folderName);
-  await field.press("Enter");
+  await makeFolder(page, folderName);
   const folder = page.getByRole("row").filter({ hasText: folderName });
-  await expect(folder).toBeVisible();
 
   await dropFile(page, folder, intoFolder);
   await dropFile(page, page.getByRole("heading", { name: "Files" }), intoOpen);
@@ -50,10 +50,7 @@ test("files dropped on a folder upload into it, elsewhere into the open folder",
     page.getByRole("row").filter({ hasText: intoFolder }),
   ).toHaveCount(0);
 
-  await folder.dblclick();
-  await expect(
-    page.getByRole("heading", { name: folderName, exact: true }),
-  ).toBeVisible();
+  await openFolder(page, folderName);
   await expect(
     page.getByRole("row").filter({ hasText: intoFolder }),
   ).toBeVisible();
@@ -68,13 +65,8 @@ test("a file dragged onto a folder moves into it", async ({ page }) => {
   const fileName = `moved-${stamp}.txt`;
 
   await signIn(page, getMemberCredentials());
-  await page.getByRole("button", { name: "New", exact: true }).click();
-  await page.getByRole("menuitem", { name: "New folder" }).click();
-  const field = page.getByLabel("New folder name");
-  await field.fill(folderName);
-  await field.press("Enter");
+  await makeFolder(page, folderName);
   const folder = page.getByRole("row").filter({ hasText: folderName });
-  await expect(folder).toBeVisible();
 
   await dropFile(page, page.getByRole("heading", { name: "Files" }), fileName);
   const file = page.getByRole("row").filter({ hasText: fileName });
@@ -83,10 +75,7 @@ test("a file dragged onto a folder moves into it", async ({ page }) => {
   await file.dragTo(folder);
   await expect(file).toHaveCount(0);
 
-  await folder.dblclick();
-  await expect(
-    page.getByRole("heading", { name: folderName, exact: true }),
-  ).toBeVisible();
+  await openFolder(page, folderName);
   await expect(file).toBeVisible();
 });
 

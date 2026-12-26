@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  addTextFile,
   createShareLink,
   downloadBytes,
   expectNoSeriousA11yViolations,
@@ -21,17 +22,7 @@ test("visitors send files through an upload-only link without seeing the folder"
   await signIn(page, getMemberCredentials());
   await makeFolder(page, folderName);
   await openFolder(page, folderName);
-  await page
-    .locator('input[type="file"]')
-    .first()
-    .setInputFiles({
-      name: "private.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("Visitors must never see this."),
-    });
-  await expect(
-    page.getByRole("row").filter({ hasText: "private.txt" }),
-  ).toBeVisible();
+  await addTextFile(page, "private.txt", "Visitors must never see this.");
   await page.goto("/files");
 
   const { dialog, url } = await createShareLink(
@@ -91,13 +82,7 @@ test("visitors of a view and upload link browse the folder and add files to it",
   await signIn(page, getMemberCredentials());
   await makeFolder(page, folderName);
   await openFolder(page, folderName);
-  await page
-    .locator('input[type="file"]')
-    .first()
-    .setInputFiles(text("welcome.txt", "Hello from the owner."));
-  await expect(
-    page.getByRole("row").filter({ hasText: "welcome.txt" }),
-  ).toBeVisible();
+  await addTextFile(page, "welcome.txt", "Hello from the owner.");
   await makeFolder(page, "Day two");
   await page.goto("/files");
   const { dialog, url } = await createShareLink(

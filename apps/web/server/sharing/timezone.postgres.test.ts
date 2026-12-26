@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, expect, it } from "vite-plus/test";
 
 import { getSharesPage } from "./page";
+import { createOwner } from "../plain-sql.test-helper";
 
 const globalForDatabase = globalThis as typeof globalThis & {
   __staaashDatabase?: {
@@ -41,25 +42,10 @@ afterAll(async () => {
 
 it("lists a share that expires in an hour as active on a non-UTC server", async () => {
   const db = getDb();
-  const id = randomUUID();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      id,
-      email: `${id}@timezone.test`,
-      storageId: id,
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Shared", parentId: root.id })
+    .values({ ownerUserId: owner.id, name: "Shared", parentId: owner.rootId })
     .returningAll()
     .executeTakeFirstOrThrow();
   const share = await db

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { actionsButton, pickAction, useScenario } from "./helpers";
 
 for (const signedIn of [false, true])
   test(`returns to desktop downloads when ${signedIn ? "already signed in" : "signing in"}`, async ({
@@ -10,11 +11,7 @@ for (const signedIn of [false, true])
       (route) =>
         route.fulfill({ contentType: "text/html", body: "Desktop releases" }),
     );
-    if (!signedIn)
-      await page.request.post("/__ui/scenario", {
-        form: { scenario: "signed-out" },
-        maxRedirects: 0,
-      });
+    if (!signedIn) await useScenario(page, "signed-out");
     await page.goto("/?next=%2Fapi%2Fdesktop-app");
     if (!signedIn) {
       await page
@@ -222,10 +219,7 @@ test("opens file details, rename, move, and sharing controls", async ({
   page,
 }) => {
   await page.goto("/files");
-  const menu = page.getByRole("button", {
-    name: "Actions for Coast.jpg",
-    exact: true,
-  });
+  const menu = actionsButton(page, "Coast.jpg");
   await menu.click();
   await page.getByRole("menuitem", { name: "Details", exact: true }).click();
   await expect(
@@ -239,35 +233,16 @@ test("opens file details, rename, move, and sharing controls", async ({
   });
   await input.fill("Harbour holiday.jpg");
   await input.press("Enter");
-  await expect(
-    page.getByRole("button", {
-      name: "Actions for Harbour holiday.jpg",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", {
-      name: "Actions for Harbour holiday.jpg",
-      exact: true,
-    })
-    .click();
-  await page.getByRole("menuitem", { name: "Move…", exact: true }).click();
+  await expect(actionsButton(page, "Harbour holiday.jpg")).toBeVisible();
+  await pickAction(page, "Harbour holiday.jpg", "Move…");
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
-  await page
-    .getByRole("button", {
-      name: "Actions for Harbour holiday.jpg",
-      exact: true,
-    })
-    .click();
-  await page
-    .getByRole("menuitem", { name: "Manage links", exact: true })
-    .click();
+  await pickAction(page, "Harbour holiday.jpg", "Manage links");
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("lists a failed health check under Needs attention", async ({ page }) => {
-  await page.request.post("/__ui/scenario", { form: { scenario: "error" } });
+  await useScenario(page, "error");
   await page.goto("/admin");
   await expect(page.getByText("Files volume has a problem")).toBeVisible();
   await expect(page.getByText("Not writable")).toHaveCount(2);
@@ -281,7 +256,7 @@ test("opens a job's runs and fixes its failed run in Details", async ({
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.request.post("/__ui/scenario", { form: { scenario: "error" } });
+  await useScenario(page, "error");
   // Without live pushes, the failed count must come from the refresh.
   await page.routeWebSocket("**/api/live", (socket) => socket.close());
   await page.goto("/admin/jobs");
@@ -340,7 +315,7 @@ test("offers another try when the first run list fails to load", async ({
 test("keeps the newest runs when an older refresh's body lands late", async ({
   page,
 }) => {
-  await page.request.post("/__ui/scenario", { form: { scenario: "error" } });
+  await useScenario(page, "error");
   // No live pushes, so only the two list reads below can change the card.
   await page.routeWebSocket("**/api/live", (socket) => socket.close());
   // The first run-list reply holds an extra old run, and its body waits for
@@ -560,7 +535,7 @@ test("resolves a stopped storage change from Maintenance", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Reset samples" }),
   ).toBeVisible();
-  await page.request.post("/__ui/scenario", { form: { scenario: "busy" } });
+  await useScenario(page, "busy");
   await page.goto("/admin/maintenance");
   await page.getByRole("link", { name: "Review 1", exact: true }).click();
   await page.getByRole("link", { name: "Review", exact: true }).click();
@@ -571,12 +546,7 @@ test("resolves a stopped storage change from Maintenance", async ({ page }) => {
     page.getByText("Every move, rename and trash finished."),
   ).toBeVisible();
   await page.goto("/files/f/owner-photos");
-  await expect(
-    page.getByRole("button", {
-      name: "Actions for Coast - 01.jpg",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(actionsButton(page, "Coast - 01.jpg")).toBeVisible();
 });
 
 test("accepts an upload through the real file picker", async ({ page }) => {
@@ -589,19 +559,9 @@ test("accepts an upload through the real file picker", async ({ page }) => {
       mimeType: "text/plain",
       buffer: Buffer.from("Uploaded from the frontend preview."),
     });
-  await expect(
-    page.getByRole("button", {
-      name: "Actions for Browser upload.txt",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(actionsButton(page, "Browser upload.txt")).toBeVisible();
   await page.reload();
-  await expect(
-    page.getByRole("button", {
-      name: "Actions for Browser upload.txt",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(actionsButton(page, "Browser upload.txt")).toBeVisible();
 });
 
 /** Makes the preview report that Trip notes changed somewhere else. */
@@ -754,12 +714,7 @@ test("renders varied drive samples in both themes at wide and narrow widths", as
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/files");
-      await expect(
-        page.getByRole("button", {
-          name: "Actions for Coast.jpg",
-          exact: true,
-        }),
-      ).toBeVisible();
+      await expect(actionsButton(page, "Coast.jpg")).toBeVisible();
       await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme));
       expect(
         await page.evaluate(
@@ -781,19 +736,13 @@ test("selects a sample file without selecting the photo archive folder", async (
   await page
     .getByRole("row")
     .filter({
-      has: page.getByRole("button", {
-        name: "Actions for Trip documents WWWWWW.zip",
-        exact: true,
-      }),
+      has: actionsButton(page, "Trip documents WWWWWW.zip"),
     })
     .click();
   await expect(page.getByRole("row", { selected: true })).toHaveCount(1);
   await expect(
     page.getByRole("row").filter({
-      has: page.getByRole("button", {
-        name: "Actions for Photo archive",
-        exact: true,
-      }),
+      has: actionsButton(page, "Photo archive"),
     }),
   ).toHaveAttribute("aria-selected", "false");
 });
@@ -1123,7 +1072,7 @@ test("search narrows both Settings pages to the matching rows", async ({
   page,
 }) => {
   await page.goto("/__ui");
-  await page.request.post("/__ui/scenario", { form: { scenario: "owner" } });
+  await useScenario(page, "owner");
   await page.goto("/settings");
   await page.getByRole("button", { name: "Appearance" }).click();
   const search = page.getByLabel("Search settings");

@@ -1,28 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 import { getOwnerCredentials, signIn } from "./helpers";
+import { openPasskeyPage } from "../ui-tests/helpers";
 
 test("a passkey signs someone in until they delete it", async ({
   baseURL,
   browser,
 }) => {
-  // Browsers allow passkeys at a name, never at an address.
-  const context = await browser.newContext({
-    baseURL: baseURL!.replace("127.0.0.1", "localhost"),
-  });
-  const page = await context.newPage();
-  const devtools = await context.newCDPSession(page);
-  await devtools.send("WebAuthn.enable");
-  await devtools.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
+  const { context, page } = await openPasskeyPage(browser, baseURL!);
 
   await signIn(page, { ...getOwnerCredentials(), next: "/settings" });
   await page.getByRole("button", { name: "Add", exact: true }).click();

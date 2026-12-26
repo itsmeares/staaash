@@ -1,4 +1,5 @@
 import { expect as baseExpect, test } from "@playwright/test";
+import { useScenario } from "./helpers";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 test.setTimeout(90_000);
@@ -8,10 +9,7 @@ for (const role of ["owner", "admin", "member"] as const) {
   test(`explains recovery to the ${role} without enabling file actions`, async ({
     page,
   }) => {
-    await page.request.post("/__ui/scenario", {
-      form: { scenario: "busy" },
-      maxRedirects: 0,
-    });
+    await useScenario(page, "busy");
     if (role !== "owner") {
       await page.request.post("/api/auth/sign-in", {
         data: { email: `${role}@staaash.test`, password: "preview-password" },
@@ -73,10 +71,7 @@ for (const role of ["owner", "admin", "member"] as const) {
 test("shows the same recovery help across workspace lists and search", async ({
   page,
 }) => {
-  await page.request.post("/__ui/scenario", {
-    form: { scenario: "busy" },
-    maxRedirects: 0,
-  });
+  await useScenario(page, "busy");
   for (const path of [
     "/files",
     "/favorites",
@@ -117,10 +112,7 @@ test("shows the same recovery help across workspace lists and search", async ({
 test("marks lost files and brings one back with an upload", async ({
   page,
 }) => {
-  await page.request.post("/__ui/scenario", {
-    form: { scenario: "lost" },
-    maxRedirects: 0,
-  });
+  await useScenario(page, "lost");
   const mark = { name: "Content missing" };
   for (const path of ["/home", "/favorites", "/recent?show=added", "/trash"]) {
     await page.goto(path);
@@ -179,10 +171,7 @@ test.describe("on touch screens", () => {
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.request.post("/__ui/scenario", {
-      form: { scenario: "busy" },
-      maxRedirects: 0,
-    });
+    await useScenario(page, "busy");
     await page.goto("/files");
     await page
       .getByRole("button", { name: "Needs a storage check" })

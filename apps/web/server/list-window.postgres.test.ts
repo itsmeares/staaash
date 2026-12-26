@@ -10,27 +10,18 @@ import {
 } from "./retrieval/activity-page";
 import { createFilesService } from "./files/service";
 import { getViewerWindow } from "./files/viewer-window";
-import { createInstance } from "./plain-sql.test-helper";
+import { createOwner, createInstance } from "./plain-sql.test-helper";
 
 const db = getDb();
 async function fixture() {
-  const user = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@list.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const user = await createOwner();
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: user.id, name: "Café photos", parentId: root.id })
+    .values({
+      ownerUserId: user.id,
+      name: "Café photos",
+      parentId: user.rootId,
+    })
     .returningAll()
     .executeTakeFirstOrThrow();
   const names = [
@@ -63,7 +54,6 @@ async function fixture() {
     .execute();
   return {
     user,
-    root,
     folder,
     files: await db
       .selectFrom("File")
@@ -72,6 +62,23 @@ async function fixture() {
       .execute(),
   };
 }
+
+const markUploaded = (
+  userId: string,
+  files: { id: string; createdAt: Date }[],
+  at?: Date,
+) =>
+  db
+    .insertInto("RecentFile")
+    .values(
+      files.map((file) => ({
+        userId,
+        fileId: file.id,
+        lastInteractedAt: at ?? file.createdAt,
+        lastAction: "uploaded",
+      })),
+    )
+    .execute();
 
 it("pages the complete natural order, applies filters before the limit, and keeps private rows out", async () => {
   const { user, folder, files } = await fixture();
@@ -125,17 +132,7 @@ it("hydrates only the requested favorite and activity window, including trash in
     .insertInto("FavoriteFile")
     .values(files.map((file) => ({ userId: user.id, fileId: file.id })))
     .execute();
-  await db
-    .insertInto("RecentFile")
-    .values(
-      files.map((file) => ({
-        userId: user.id,
-        fileId: file.id,
-        lastInteractedAt: file.createdAt,
-        lastAction: "uploaded",
-      })),
-    )
-    .execute();
+  await markUploaded(user.id, files);
   const newest = [...files].sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
   )[0]!;
@@ -181,14 +178,14 @@ it("hydrates only the requested favorite and activity window, including trash in
 });
 
 it("fills Home's file list even when newer folders fill the mixed list", async () => {
-  const { user, root, files } = await fixture();
+  const { user, files } = await fixture();
   const at = (minute: number) => new Date(2026, 5, 1, 0, minute);
   const locked = await db
     .insertInto("Folder")
     .values({
       ownerUserId: user.id,
       name: "Locked",
-      parentId: root.id,
+      parentId: user.rootId,
       isLockedRoot: true,
     })
     .returningAll()
@@ -250,7 +247,7 @@ it("fills Home's file list even when newer folders fill the mixed list", async (
       Array.from({ length: 10 }, (_, n) => ({
         ownerUserId: user.id,
         name: `Folder ${10 - n}`,
-        parentId: root.id,
+        parentId: user.rootId,
       })),
     )
     .returningAll()
@@ -381,17 +378,7 @@ it("matches words and separators along a folder path", async () => {
 
 it("counts a complete upload burst without sending every member, and resolves all its actions", async () => {
   const { user, files } = await fixture();
-  await db
-    .insertInto("RecentFile")
-    .values(
-      files.map((file) => ({
-        userId: user.id,
-        fileId: file.id,
-        lastInteractedAt: file.createdAt,
-        lastAction: "uploaded",
-      })),
-    )
-    .execute();
+  await markUploaded(user.id, files);
   const page = await getActivityPage(user.id);
   expect(page.total).toBe(1);
   expect(page.items).toHaveLength(1);
@@ -415,17 +402,7 @@ it("counts a complete upload burst without sending every member, and resolves al
 
 it("keeps equal-date activity order and selection across load boundaries", async () => {
   const { user, files } = await fixture();
-  await db
-    .insertInto("RecentFile")
-    .values(
-      files.map((file) => ({
-        userId: user.id,
-        fileId: file.id,
-        lastInteractedAt: new Date("2026-01-01T12:00:00Z"),
-        lastAction: "uploaded",
-      })),
-    )
-    .execute();
+  await markUploaded(user.id, files, new Date("2026-01-01T12:00:00Z"));
   const complete = await getListWindow({
     userId: user.id,
     scope: "recent",

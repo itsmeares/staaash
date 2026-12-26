@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { getDb, type JsonValue, sql, toJson } from "@staaash/db/client";
 import { findStoredMediaDerivatives } from "@staaash/db/media-derivatives";
@@ -30,12 +30,15 @@ import {
   startFolderOperation,
 } from "./folder-operation";
 import { createFilesService } from "./service";
-import { authService } from "../auth/service";
-import { SESSION_COOKIE_NAME } from "../auth/session";
+import { signInBrowser } from "../auth/browser-session.test-helper";
 import { app } from "../http/app";
 import { countRows } from "../count-rows.test-helper";
 import { bytes, seedLargeFolder } from "./large-folder.test-helper";
-import { createInstance, createOnboardedOwner } from "../plain-sql.test-helper";
+import {
+  exists,
+  createInstance,
+  createOnboardedOwner,
+} from "../plain-sql.test-helper";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const faults = vi.hoisted(() => ({
@@ -67,12 +70,6 @@ const SUBFOLDERS = 30;
 // 1,531 items: more than one chunk of journal rows.
 const seed = (owner: { id: string; rootId: string }, filesPerSubfolder = 50) =>
   seedLargeFolder(owner, "Big", SUBFOLDERS, filesPerSubfolder);
-
-const exists = (storageKey: string) =>
-  access(getStoragePath(storageKey)).then(
-    () => true,
-    () => false,
-  );
 
 const changesOf = (mutationId: string) =>
   db
@@ -343,8 +340,7 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
     assertStorageEntityReadable("folder", folder.id),
   ).rejects.toThrow();
 
-  const { sessionToken } = await authService.createSession(id, {});
-  const headers = { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` };
+  const { headers } = await signInBrowser(id);
   for (const folderId of [folder.id, rootId]) {
     const response = await app.request(
       `/api/sync/snapshot?folderId=${folderId}&limit=1&cursor=file:a`,
@@ -366,13 +362,10 @@ it("only finishes forward once a chunk has landed, and recovery completes it", a
     ).status,
   ).toBe(200);
   const other = await createOnboardedOwner();
-  const otherSession = await authService.createSession(other.id, {});
   expect(
     (
       await app.request(`/api/sync/snapshot?folderId=${other.rootId}`, {
-        headers: {
-          cookie: `${SESSION_COOKIE_NAME}=${otherSession.sessionToken}`,
-        },
+        headers: (await signInBrowser(other.id)).headers,
       })
     ).status,
   ).toBe(200);
@@ -752,12 +745,12 @@ it("keeps an accepted operation after the web request stops before execution", a
 it("checks the full request when a background rename or move is retried", async () => {
   const { id, rootId, actor } = await createOnboardedOwner();
   const { folder, files } = await seed({ id, rootId }, 70);
-  const { sessionToken } = await authService.createSession(id, {});
+  const { headers } = await signInBrowser(id);
   const request = (action: string, key: string, body: object) =>
     app.request(`/api/files/folders/${folder.id}/${action}`, {
       method: "POST",
       headers: {
-        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
+        ...headers,
         "Content-Type": "application/json",
         Prefer: "respond-async",
         "Idempotency-Key": key,
@@ -821,8 +814,7 @@ it("checks the full request when a background rename or move is retried", async 
 it("refuses sync snapshots of subfolders already deleted by a commit chunk", async () => {
   const { id, rootId, actor } = await createOnboardedOwner();
   const { folder, subfolders } = await seed({ id, rootId });
-  const { sessionToken } = await authService.createSession(id, {});
-  const headers = { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` };
+  const { headers } = await signInBrowser(id);
   let checked = false;
   faults.boundary = async (boundary) => {
     if (boundary !== "metadata_chunk_applied") return;
@@ -914,12 +906,12 @@ it("counts active members and restore membership without separate trash entries"
   await service.trashFile({ ...actor, fileId: separateId });
   await service.trashFolder({ ...actor, folderId: folder.id });
   expect(await countFolderTreeItems(id, parent.id)).toBe(2);
-  const { sessionToken } = await authService.createSession(id, {});
+  const { headers } = await signInBrowser(id);
   const request = (action: string, body = {}) =>
     app.request(`/api/files/folders/${parent.id}/${action}`, {
       method: "POST",
       headers: {
-        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
+        ...headers,
         "Content-Type": "application/json",
         Prefer: "respond-async",
       },
@@ -963,13 +955,13 @@ it("keeps a partial restore asynchronous when the accepted request is retried", 
   const { id, rootId, actor } = await createOnboardedOwner();
   const { folder } = await seed({ id, rootId }, 70);
   await service.trashFolder({ ...actor, folderId: folder.id });
-  const { sessionToken } = await authService.createSession(id, {});
+  const { headers } = await signInBrowser(id);
   const key = randomUUID();
   const restore = () =>
     app.request(`/api/files/folders/${folder.id}/restore`, {
       method: "POST",
       headers: {
-        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
+        ...headers,
         Prefer: "respond-async",
         "Idempotency-Key": key,
       },

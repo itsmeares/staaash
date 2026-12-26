@@ -1,14 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { useScenario } from "./helpers";
 
 test("announces a minor release until the owner closes it", async ({
   page,
 }) => {
   await page.goto("/__ui");
-  const response = await page.request.post("/__ui/scenario", {
-    form: { scenario: "update" },
-    maxRedirects: 0,
-  });
-  expect(response.status()).toBe(303);
+  await useScenario(page, "update");
 
   await page.goto("/home");
   const announcement = page.getByRole("dialog", { name: "v2.2.0 is out" });

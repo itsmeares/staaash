@@ -1,11 +1,41 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type Request,
+} from "@playwright/test";
+import { actionsButton } from "./helpers";
 
 test.use({ reducedMotion: "reduce" });
 
 const row = (page: Page, name: string) =>
   page.getByRole("row").filter({
-    has: page.getByRole("button", { name: `Actions for ${name}`, exact: true }),
+    has: actionsButton(page, name),
   });
+
+const photosPin = (page: Page) =>
+  page
+    .getByRole("navigation", { name: "Pinned", exact: true })
+    .getByRole("link", { name: "Folder Photos", exact: true });
+
+const openFiles = async (page: Page, view: "grid" | "list") => {
+  await page.goto("/files");
+  await page
+    .getByRole("tab", { name: `${view === "grid" ? "Grid" : "List"} view` })
+    .click();
+};
+
+const isMove = (request: Request) =>
+  request.method() === "POST" && request.url().endsWith("/api/files/move");
+
+const watchMoves = (page: Page) => {
+  const moves: string[] = [];
+  page.on("request", (request) => {
+    if (isMove(request)) moves.push(request.url());
+  });
+  return moves;
+};
 
 async function dragOver(page: Page, source: Locator, target: Locator) {
   const start = await source.boundingBox();
@@ -24,23 +54,11 @@ for (const view of ["grid", "list"] as const) {
     test(`rejects ${mixed ? "a selection containing" : "a folder on"} its own sidebar pin in ${view} view`, async ({
       page,
     }) => {
-      const moves: string[] = [];
-      page.on("request", (request) => {
-        if (
-          request.method() === "POST" &&
-          request.url().endsWith("/api/files/move")
-        )
-          moves.push(request.url());
-      });
-      await page.goto("/files");
-      await page
-        .getByRole("tab", { name: `${view === "grid" ? "Grid" : "List"} view` })
-        .click();
+      const moves = watchMoves(page);
+      await openFiles(page, view);
       const folder = row(page, "Photos");
       const file = row(page, "Coast.jpg");
-      const pin = page
-        .getByRole("navigation", { name: "Pinned", exact: true })
-        .getByRole("link", { name: "Folder Photos", exact: true });
+      const pin = photosPin(page);
       if (mixed) {
         await folder.click();
         await file.click({ modifiers: ["Control"] });
@@ -63,14 +81,9 @@ for (const view of ["grid", "list"] as const) {
   test(`moves through a sidebar pin and undoes it in ${view} view`, async ({
     page,
   }) => {
-    await page.goto("/files");
-    await page
-      .getByRole("tab", { name: `${view === "grid" ? "Grid" : "List"} view` })
-      .click();
+    await openFiles(page, view);
     const file = row(page, "Coast.jpg");
-    const pin = page
-      .getByRole("navigation", { name: "Pinned", exact: true })
-      .getByRole("link", { name: "Folder Photos", exact: true });
+    const pin = photosPin(page);
     await dragOver(page, file, pin);
     await expect(page.locator("[data-drag-tip]")).toHaveText("Move to Photos");
     await page.mouse.up();
@@ -82,13 +95,8 @@ for (const view of ["grid", "list"] as const) {
   test(`accepts a valid drag after cancellation in ${view} view`, async ({
     page,
   }) => {
-    await page.goto("/files");
-    await page
-      .getByRole("tab", { name: `${view === "grid" ? "Grid" : "List"} view` })
-      .click();
-    const pin = page
-      .getByRole("navigation", { name: "Pinned", exact: true })
-      .getByRole("link", { name: "Folder Photos", exact: true });
+    await openFiles(page, view);
+    const pin = photosPin(page);
     await dragOver(page, row(page, "Photos"), pin);
     await page.keyboard.press("Escape");
     await page.mouse.up();
@@ -103,10 +111,7 @@ for (const view of ["grid", "list"] as const) {
   test(`moves through sidebar Trash and undoes it in ${view} view`, async ({
     page,
   }) => {
-    await page.goto("/files");
-    await page
-      .getByRole("tab", { name: `${view === "grid" ? "Grid" : "List"} view` })
-      .click();
+    await openFiles(page, view);
     const file = row(page, "Coast.jpg");
     await dragOver(
       page,
@@ -125,18 +130,8 @@ for (const view of ["grid", "list"] as const) {
   test(`rejects a folder dropped on itself in ${view} view`, async ({
     page,
   }) => {
-    const moves: string[] = [];
-    page.on("request", (request) => {
-      if (
-        request.method() === "POST" &&
-        request.url().endsWith("/api/files/move")
-      )
-        moves.push(request.url());
-    });
-    await page.goto("/files");
-    await page
-      .getByRole("tab", { name: `${view === "grid" ? "Grid" : "List"} view` })
-      .click();
+    const moves = watchMoves(page);
+    await openFiles(page, view);
     const folder = row(page, "Photo archive");
     await dragOver(page, folder, folder);
     await expect(
@@ -151,18 +146,8 @@ for (const view of ["grid", "list"] as const) {
   test(`rejects a selected folder as a drop target in ${view} view`, async ({
     page,
   }) => {
-    const moves: string[] = [];
-    page.on("request", (request) => {
-      if (
-        request.method() === "POST" &&
-        request.url().endsWith("/api/files/move")
-      )
-        moves.push(request.url());
-    });
-    await page.goto("/files");
-    await page
-      .getByRole("tab", { name: `${view === "grid" ? "Grid" : "List"} view` })
-      .click();
+    const moves = watchMoves(page);
+    await openFiles(page, view);
     const folder = row(page, "Photo archive");
     const file = row(page, "Coast.jpg");
     await folder.click();
@@ -181,21 +166,14 @@ for (const view of ["grid", "list"] as const) {
   });
 
   test(`moves a file to another folder in ${view} view`, async ({ page }) => {
-    await page.goto("/files");
-    await page
-      .getByRole("tab", { name: `${view === "grid" ? "Grid" : "List"} view` })
-      .click();
+    await openFiles(page, view);
     const folder = row(page, "Photo archive");
     const file = row(page, "Coast.jpg");
     await dragOver(page, file, folder);
     await expect(
       page.getByText("Move to Photo archive", { exact: true }),
     ).toBeVisible();
-    const request = page.waitForRequest(
-      (request) =>
-        request.method() === "POST" &&
-        request.url().endsWith("/api/files/move"),
-    );
+    const request = page.waitForRequest(isMove);
     await page.mouse.up();
     await request;
     await expect(file).toHaveCount(0);

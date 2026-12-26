@@ -22,6 +22,8 @@ vi.mock("@staaash/db/client", async (importOriginal) => {
   return { ...original, getDb: () => db };
 });
 
+const { handleUpdateCheck } = await import("./update-check.js");
+
 const job = makeJob({
   id: "job-1",
   kind: "update.check",
@@ -87,8 +89,6 @@ describe("update check handler", () => {
 
   it("stores published stable releases, newest first, with their notes", async () => {
     stubGitHub({});
-    const { handleUpdateCheck } = await import("./update-check.js");
-
     await handleUpdateCheck(job);
 
     expect(savedReleases()).toEqual(["1.2.1", "1.2.0"]);
@@ -110,8 +110,6 @@ describe("update check handler", () => {
   it("follows release candidates when a pre-release is running", async () => {
     process.env.APP_VERSION = "1.2.0-rc.3";
     stubGitHub({});
-    const { handleUpdateCheck } = await import("./update-check.js");
-
     await handleUpdateCheck(job);
 
     expect(savedReleases()).toEqual(["1.3.0-rc.1", "1.2.1", "1.2.0"]);
@@ -210,8 +208,6 @@ describe("update check handler", () => {
     },
   ])("cleans $label before storing notes", async ({ body, notes }) => {
     stubGitHub({ json: async () => [{ tag_name: "v1.2.1", body }] });
-    const { handleUpdateCheck } = await import("./update-check.js");
-
     await handleUpdateCheck(job);
 
     expect(writeInstanceUpdateCheck).toHaveBeenCalledWith(
@@ -229,8 +225,6 @@ describe("update check handler", () => {
       updateChannel: "stable",
     });
     stubGitHub({});
-    const { handleUpdateCheck } = await import("./update-check.js");
-
     await handleUpdateCheck(job);
 
     expect(savedReleases()).toEqual(["1.2.1", "1.2.0"]);
@@ -242,8 +236,6 @@ describe("update check handler", () => {
       updateCheckRepository: "itsmeares/staaash",
     });
     const fetchMock = stubGitHub({});
-    const { handleUpdateCheck } = await import("./update-check.js");
-
     await handleUpdateCheck(job);
 
     expect(fetchMock).not.toHaveBeenCalled();
@@ -252,8 +244,6 @@ describe("update check handler", () => {
 
   it("records an error without releases when GitHub fails", async () => {
     stubGitHub({ ok: false, status: 503 });
-    const { handleUpdateCheck } = await import("./update-check.js");
-
     await handleUpdateCheck(job);
 
     expect(writeInstanceUpdateCheck).toHaveBeenCalledWith({
@@ -267,8 +257,6 @@ describe("update check handler", () => {
       updateCheckEnabled: true,
       updateCheckRepository: " ",
     });
-    const { handleUpdateCheck } = await import("./update-check.js");
-
     await handleUpdateCheck(job);
 
     expect(writeInstanceUpdateCheck).toHaveBeenCalledWith({
@@ -280,8 +268,6 @@ describe("update check handler", () => {
   it("sends the optional token to GitHub", async () => {
     process.env.UPDATE_CHECK_TOKEN = "secret-token";
     const fetchMock = stubGitHub({});
-    const { handleUpdateCheck } = await import("./update-check.js");
-
     await handleUpdateCheck(job);
 
     const headers = fetchMock.mock.calls[0]![1].headers as Headers;
@@ -291,8 +277,6 @@ describe("update check handler", () => {
   it("skips outside production", async () => {
     process.env.NODE_ENV = "development";
     const fetchMock = stubGitHub({});
-    const { handleUpdateCheck } = await import("./update-check.js");
-
     await handleUpdateCheck(job);
 
     expect(fetchMock).not.toHaveBeenCalled();

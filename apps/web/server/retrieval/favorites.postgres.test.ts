@@ -1,30 +1,15 @@
 import { getRetrievalPage } from "./page";
-import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
 import { getDb } from "@staaash/db/client";
+import { createOwner } from "../plain-sql.test-helper";
 
 it("returns only the owner's active favorites with paths, order and pins intact", async () => {
   const db = getDb();
-  const createOwner = () =>
-    db
-      .insertInto("User")
-      .values({
-        email: `${randomUUID()}@favorites.test`,
-        storageId: randomUUID(),
-        passwordHash: "test-only",
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
   const owner = await createOwner();
   const other = await createOwner();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, parentId: root.id, name: "Projects" })
+    .values({ ownerUserId: owner.id, parentId: owner.rootId, name: "Projects" })
     .returningAll()
     .executeTakeFirstOrThrow();
   const createFile = (name: string, ownerUserId = owner.id) =>
@@ -73,7 +58,7 @@ it("returns only the owner's active favorites with paths, order and pins intact"
   await db
     .insertInto("FavoriteFolder")
     .values(
-      [root, folder].map((item) => ({
+      [{ id: owner.rootId }, folder].map((item) => ({
         userId: owner.id,
         folderId: item.id,
         createdAt: pinnedAt,

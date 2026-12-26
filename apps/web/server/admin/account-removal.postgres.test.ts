@@ -29,7 +29,7 @@ import { createSharingService } from "../sharing/service";
 import { getAccountRemovalView } from "./account-removal";
 import { getStoragePath, getStorageRoot } from "../storage";
 import { countRows } from "../count-rows.test-helper";
-import { createInstance, createOwner } from "../plain-sql.test-helper";
+import { exists, createInstance, createOwner } from "../plain-sql.test-helper";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 const db = getDb();
@@ -38,11 +38,32 @@ const sharing = createSharingService({
   filesRepo: createFilesRepository(),
 });
 
-const exists = (storageKey: string) =>
-  access(getStoragePath(storageKey)).then(
-    () => true,
-    () => false,
-  );
+const userRow = (id: string) =>
+  db
+    .selectFrom("User")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+
+const addSession = (userId: string) =>
+  db
+    .insertInto("Session")
+    .values({
+      userId,
+      tokenHash: randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+
+const revokedAt = async (id: string) =>
+  (
+    await db
+      .selectFrom("Session")
+      .select("revokedAt")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow()
+  ).revokedAt;
 
 let ownerId: string;
 
@@ -304,33 +325,18 @@ it("stops before deleting anything on a file it has no record of", async () => {
   await turnOffAndDelete(person);
   await runDeleteJob(person.id);
 
-  expect(
-    await db
-      .selectFrom("User")
-      .selectAll()
-      .where("id", "=", person.id)
-      .executeTakeFirstOrThrow(),
-  ).toMatchObject({ deleteStopJson: { reason: "unknown_files", files: 1 } });
+  expect(await userRow(person.id)).toMatchObject({
+    deleteStopJson: { reason: "unknown_files", files: 1 },
+  });
   expect(await exists(known.storageKey)).toBe(true);
   expect(await exists(stray)).toBe(true);
 
   await authService.keepAccount(ownerId, person.id);
-  expect(
-    await db
-      .selectFrom("User")
-      .selectAll()
-      .where("id", "=", person.id)
-      .executeTakeFirstOrThrow(),
-  ).toMatchObject({ deletingAt: null, deleteStopJson: null });
-  expect(
-    (
-      await db
-        .selectFrom("User")
-        .selectAll()
-        .where("id", "=", person.id)
-        .executeTakeFirstOrThrow()
-    ).disabledAt,
-  ).not.toBeNull();
+  expect(await userRow(person.id)).toMatchObject({
+    deletingAt: null,
+    deleteStopJson: null,
+  });
+  expect((await userRow(person.id)).disabledAt).not.toBeNull();
 
   await authService.deleteUser(ownerId, person.id, person.email);
   await runDeleteJob(person.id);
@@ -373,9 +379,7 @@ it("finishes from where it stopped after a crash between bytes and rows", async 
     handleAccountDelete(
       job as unknown as BackgroundJobRecord,
       getWorkerStoragePaths(),
-      {
-        signal: new AbortController().signal,
-      },
+      { signal: new AbortController().signal },
     );
   await expect(run()).rejects.toThrow("Worker stopped.");
   expect(await exists(file.storageKey)).toBe(false);
@@ -405,13 +409,7 @@ it("waits for the owner when one of the person's changes stopped for review", as
   await turnOffAndDelete(person);
   await runDeleteJob(person.id);
 
-  expect(
-    await db
-      .selectFrom("User")
-      .selectAll()
-      .where("id", "=", person.id)
-      .executeTakeFirstOrThrow(),
-  ).toMatchObject({
+  expect(await userRow(person.id)).toMatchObject({
     deleteStopJson: { reason: "review", mutationId: stopped.id },
   });
   expect(await exists(file.storageKey)).toBe(true);
@@ -437,47 +435,15 @@ it("signs out a session that slipped in while the account was turned off", async
   const person = await createPerson();
   await authService.turnOffUser(ownerId, person.id);
   // A sign-in that passed its check just before the turn-off committed.
-  const late = await db
-    .insertInto("Session")
-    .values({
-      userId: person.id,
-      tokenHash: randomUUID(),
-      expiresAt: new Date(Date.now() + 60_000),
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const late = await addSession(person.id);
 
   await authService.turnOnUser(ownerId, person.id);
 
-  expect(
-    (
-      await db
-        .selectFrom("Session")
-        .selectAll()
-        .where("id", "=", late.id)
-        .executeTakeFirstOrThrow()
-    ).revokedAt,
-  ).not.toBeNull();
+  expect(await revokedAt(late.id)).not.toBeNull();
   // Pressing Turn on again leaves a sign-in made since then alone.
-  const fresh = await db
-    .insertInto("Session")
-    .values({
-      userId: person.id,
-      tokenHash: randomUUID(),
-      expiresAt: new Date(Date.now() + 60_000),
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const fresh = await addSession(person.id);
   await authService.turnOnUser(ownerId, person.id);
-  expect(
-    (
-      await db
-        .selectFrom("Session")
-        .selectAll()
-        .where("id", "=", fresh.id)
-        .executeTakeFirstOrThrow()
-    ).revokedAt,
-  ).toBeNull();
+  expect(await revokedAt(fresh.id)).toBeNull();
 });
 
 it("lets a batch move accepted before the delete finish its children", async () => {
@@ -527,13 +493,9 @@ it("asks the owner to wait while an earlier delete attempt is still finishing", 
   await expect(
     authService.resumeDelete(ownerId, person.id, { includeUnknown: true }),
   ).rejects.toMatchObject({ code: "DELETE_RUNNING" });
-  expect(
-    await db
-      .selectFrom("User")
-      .selectAll()
-      .where("id", "=", person.id)
-      .executeTakeFirstOrThrow(),
-  ).toMatchObject({ deleteStopJson: { reason: "unknown_files", files: 1 } });
+  expect(await userRow(person.id)).toMatchObject({
+    deleteStopJson: { reason: "unknown_files", files: 1 },
+  });
 });
 
 it("shows a delete whose job was cancelled as stopped", async () => {

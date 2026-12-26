@@ -1,10 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { useScenario } from "./helpers";
 
 const open = async (page: Page, path: string) => {
-  await page.request.post("/__ui/scenario", {
-    form: { scenario: "duplicates" },
-    maxRedirects: 0,
-  });
+  await useScenario(page, "duplicates");
   await page.goto(path);
 };
 const items = (page: Page, name?: string | RegExp) =>

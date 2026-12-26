@@ -3,31 +3,19 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
 import { getDb } from "@staaash/db/client";
 import { createRetrievalService } from "./service";
+import { createOwner } from "../plain-sql.test-helper";
 
 it("keeps what was last done with each item, trashed items included", async () => {
   const db = getDb();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@recent.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   const preferences = await db
     .insertInto("UserPreference")
     .values({ userId: owner.id })
     .returningAll()
     .executeTakeFirstOrThrow();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
   const folder = await db
     .insertInto("Folder")
-    .values({ ownerUserId: owner.id, parentId: root.id, name: "Photos" })
+    .values({ ownerUserId: owner.id, parentId: owner.rootId, name: "Photos" })
     .returningAll()
     .executeTakeFirstOrThrow();
   const createFile = (name: string) =>
@@ -102,26 +90,13 @@ it("keeps what was last done with each item, trashed items included", async () =
 
 it("records an upload group in one write, without Locked or missing files", async () => {
   const db = getDb();
-  const owner = await db
-    .insertInto("User")
-    .values({
-      email: `${randomUUID()}@recent.test`,
-      storageId: randomUUID(),
-      passwordHash: "test-only",
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
+  const owner = await createOwner();
   await db.insertInto("UserPreference").values({ userId: owner.id }).execute();
-  const root = await db
-    .insertInto("Folder")
-    .values({ ownerUserId: owner.id, name: "Files", isFilesRoot: true })
-    .returningAll()
-    .executeTakeFirstOrThrow();
   const locked = await db
     .insertInto("Folder")
     .values({
       ownerUserId: owner.id,
-      parentId: root.id,
+      parentId: owner.rootId,
       name: "Locked",
       isLockedRoot: true,
       locked: true,
@@ -141,8 +116,8 @@ it("records an upload group in one write, without Locked or missing files", asyn
       })
       .returningAll()
       .executeTakeFirstOrThrow();
-  const fresh = await createFile("fresh.txt", root.id);
-  const replaced = await createFile("replaced.txt", root.id);
+  const fresh = await createFile("fresh.txt", owner.rootId);
+  const replaced = await createFile("replaced.txt", owner.rootId);
   const hidden = await createFile("hidden.txt", locked.id);
   await db
     .insertInto("RecentFile")
