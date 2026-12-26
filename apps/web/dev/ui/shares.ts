@@ -399,7 +399,8 @@ export function mountShares(app: Hono<PreviewEnv>) {
     return c.redirect(`/s/${c.req.param("token")}`, 307);
   });
   app.get("/s/:token/archive", async (c) => {
-    const share = shared(c.var.state, c.req.param("token"));
+    const { state } = c.var;
+    const share = shared(state, c.req.param("token"));
     if (share.targetType !== "folder")
       throw new PreviewError(404, "This sample share is not a folder.");
     if (share.downloadDisabled)
@@ -407,11 +408,14 @@ export function mountShares(app: Hono<PreviewEnv>) {
         403,
         "Downloads are disabled for this sample link.",
       );
+    const folder = folderOf(state, c.req.query("folderId") ?? share.targetId);
+    if (isDeleted(state, folder) || !within(state, folder.id, share.targetId))
+      throw new PreviewError(404, "Folder is outside this sample share.");
     return byteResponse(
       await c.var.assets.bytes("sample.zip"),
       "application/zip",
       c.req.raw,
-      "Sample files.zip",
+      `${folder.name}.zip`,
     );
   });
   for (const path of [

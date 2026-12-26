@@ -114,6 +114,21 @@ it("serves complete scoped shares and archives, and fails closed across access c
     expect(zip.includes(Buffer.from(name))).toBe(true);
   expect(zip.includes(Buffer.from("Private"))).toBe(false);
   expect(zip.includes(Buffer.from("foreign.txt"))).toBe(false);
+  const nested = await service.createFolderArchive({
+    token: created.token,
+    folderId: deep.id,
+  });
+  expect(nested.fileName).toBe("Deep.zip");
+  const nestedZip = Buffer.concat(await nested.stream.toArray());
+  for (const name of ["Deep/", "Deep/Empty/", "Deep/target.txt"])
+    expect(nestedZip.includes(Buffer.from(name))).toBe(true);
+  expect(nestedZip.includes(Buffer.from("Shared"))).toBe(false);
+  await expect(
+    service.createFolderArchive({
+      token: created.token,
+      folderId: privateFolder.id,
+    }),
+  ).rejects.toMatchObject({ code: "SHARE_ACCESS_DENIED" });
   await db
     .updateTable("ShareLink")
     .set({ downloadDisabled: true })

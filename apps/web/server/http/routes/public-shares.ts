@@ -73,11 +73,26 @@ const nestedDownload = bytes(
   FileParams,
   "Download a file in a shared folder. Supports Range.",
 );
-const archive = bytes(
-  "/s/{token}/archive",
-  TokenParams,
-  "Download a shared folder as a zip.",
-);
+const archive = createRoute({
+  method: "get",
+  path: "/s/{token}/archive",
+  tags: ["Public links"],
+  summary: "Download a shared folder, or a folder inside it, as a zip.",
+  request: {
+    params: TokenParams,
+    query: z.object({
+      folderId: z.string().optional().openapi({
+        description:
+          "A folder inside the shared one. Leave it out for the whole shared folder.",
+      }),
+    }),
+  },
+  responses: {
+    200: { description: "The bytes." },
+    307: { description: "Go to the content." },
+    404: { description: "Unavailable." },
+  },
+});
 const poster = bytes(
   "/s/{token}/poster",
   TokenParams,
@@ -259,7 +274,10 @@ const routes = router()
   .openapi(nestedDownload, (c) => save(c, c.req.valid("param").fileId))
   .openapi(archive, async (c) =>
     createArchiveResponse(
-      await sharingService.createFolderArchive(shareLinkOf(c)),
+      await sharingService.createFolderArchive({
+        ...shareLinkOf(c),
+        folderId: c.req.valid("query").folderId,
+      }),
       c.req.raw.signal,
     ),
   )

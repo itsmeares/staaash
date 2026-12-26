@@ -1387,6 +1387,8 @@ export const createSharingService = ({
 
     async createFolderArchive(input: {
       token: string;
+      /** A folder inside the shared one. Left out, the shared folder itself. */
+      folderId?: string;
       shareAccessCookieValue?: string | null;
     }) {
       const resolved = await resolvePublicTarget(input);
@@ -1396,16 +1398,21 @@ export const createSharingService = ({
         throw new ShareError("SHARE_PASSWORD_REQUIRED");
       if (resolved.share.downloadDisabled)
         throw new ShareError("SHARE_DOWNLOAD_DISABLED");
+      const rootFolder = await findPublicFolder(
+        resolved.folder!,
+        resolved.folderMap,
+        input.folderId,
+      );
       const folders = await findSharedFolders(
         resolved.share.createdByUserId,
-        resolved.folder!.id,
+        rootFolder.id,
       );
       const files = await listSharedFiles(
         resolved.share.createdByUserId,
         folders,
       );
       return createSharedFolderArchive({
-        rootFolder: resolved.folder!,
+        rootFolder,
         folders,
         files,
       });
