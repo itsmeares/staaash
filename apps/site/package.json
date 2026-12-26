@@ -11,16 +11,16 @@
     "test": "vp test run"
   },
   "devDependencies": {
-    "@astrojs/react": "^7.1.10",
-    "@astrojs/starlight": "^0.43.3",
+    "@astrojs/react": "^7.1.11",
+    "@astrojs/starlight": "^0.43.4",
     "@staaash/ui": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
-    "astro": "^7.5.0",
-    "lucide-react": "^1.90.0",
+    "astro": "^7.5.3",
+    "lucide-react": "^1.95.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "starlight-links-validator": "^0.27.2",
     "tailwindcss": "^4.3.5",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.177.0"
   }
 }

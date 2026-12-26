@@ -62,7 +62,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "@types/yazl": "^3.3.1",
     "vite-plus": "catalog:"
   },
