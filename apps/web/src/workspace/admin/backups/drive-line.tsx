@@ -80,8 +80,9 @@ const lastBackup = (
   when: (value: string) => string,
 ) => {
   if (newest) return `Last backup ${when(newest.finishedAt)}`;
-  return neededBytes
-    ? `No backup yet. The first one copies ${formatBytes(neededBytes)}.`
+  // "0" is from a look at the drive before there were any files.
+  return Number(neededBytes) > 0
+    ? `No backup yet. The first one copies ${formatBytes(neededBytes!)}.`
     : "No backup yet";
 };
 
@@ -118,7 +119,7 @@ function DriveSwitch({ drive, isOwner }: { drive: Drive; isOwner: boolean }) {
     if (enabled && drive.sameDisk) {
       const ok = await confirmAction({
         title: "Back up to the same disk?",
-        description: `${drive.name} is on the disk that holds your files. The backup takes ${drive.neededBytes ? formatBytes(drive.neededBytes) : "as much space again"} there and is lost too if that disk dies.`,
+        description: `${drive.name} is on the disk that holds your files. The backup takes ${Number(drive.neededBytes) > 0 ? formatBytes(drive.neededBytes!) : "as much space again"} there and is lost too if that disk dies.`,
         confirmLabel: "Turn on",
       });
       if (!ok) return;

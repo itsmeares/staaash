@@ -107,3 +107,19 @@ test("the page says so when the newest backup has files with a problem", async (
     page.getByText(/^2 files had a problem\. Next one/),
   ).toBeVisible();
 });
+
+test("a drive looked at before there were files names no size", async ({
+  page,
+}) => {
+  await page.route("**/api/views/admin/backups", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      drives: { name: string; neededBytes: string }[];
+    };
+    body.drives.find(({ name }) => name === "garage")!.neededBytes = "0";
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/admin/backups");
+  await expect(page.getByText("No backup yet", { exact: true })).toBeVisible();
+  await expect(page.getByText(/copies 0 B/)).toBeHidden();
+});
