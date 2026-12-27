@@ -1,6 +1,7 @@
 // Builds the browser office editor that Staaash serves at /office-editor/:
 // the editor files of one pinned commit of staaash-app/document, an
-// unchanged copy of ranuts/document, plus Staaash's patches and frame script.
+// unchanged copy of ranuts/document, plus ONLYOFFICE's newer PDF engine and
+// Staaash's patches and frame script.
 //
 //   node scripts/office-editor/prepare.mjs [output directory]
 import { execFileSync } from "node:child_process";
@@ -13,13 +14,21 @@ import { build } from "vite-plus";
 
 const REPOSITORY = "https://github.com/staaash-app/document.git";
 const COMMIT = "9cc553603ab26b72f9800b97fc960d2cdedfb9f6";
+// ONLYOFFICE's own v9.3.0.140 PDF engine replaces ranuts's 9.3.0.133. Since
+// that version the converter finds a PDF's embedded fonts by a hash that the
+// older engine doesn't send, and saves the text with the wrong letters.
+const ENGINE_REPOSITORY = "https://github.com/ONLYOFFICE/sdkjs.git";
+const ENGINE_COMMIT = "33521f0ccfbf5f1ceb2a0e3db2b434d7c5bcd6ec";
+const ENGINE_FILES = ["drawingfile.js", "drawingfile.wasm"];
 
 const here = import.meta.dirname;
 const root = path.resolve(here, "../..");
 const out = path.resolve(
   process.argv[2] ?? path.join(root, "apps/web/office-editor"),
 );
-const source = path.join(root, "node_modules/.cache/office-editor", COMMIT);
+const cache = path.join(root, "node_modules/.cache/office-editor");
+const source = path.join(cache, COMMIT);
+const engine = path.join(cache, ENGINE_COMMIT);
 
 // The build id names this exact output, so browsers can cache every file
 // for good: a new commit, patch or bundled ranuts serves under a new path.
@@ -42,32 +51,21 @@ const buildId = createHash("sha256")
   .slice(0, 12);
 const base = `/office-editor/${buildId}/`;
 
-const fetchSource = () => {
-  if (fs.existsSync(path.join(source, ".complete"))) return;
-  const partial = `${source}.partial`;
+const fetchCommit = (repository, commit, target, paths) => {
+  if (fs.existsSync(path.join(target, ".complete"))) return;
+  const partial = `${target}.partial`;
   fs.rmSync(partial, { recursive: true, force: true });
   fs.mkdirSync(partial, { recursive: true });
   const git = (...args) =>
     execFileSync("git", args, { cwd: partial, stdio: "inherit" });
   git("init", "-q");
-  git("remote", "add", "origin", REPOSITORY);
-  git(
-    "sparse-checkout",
-    "set",
-    "--no-cone",
-    "/public/sdkjs/",
-    "/public/web-apps/",
-    "/public/fonts/",
-    "/lib/",
-    "/packages/converter/src/",
-    "/LICENSE",
-    "/NOTICE",
-  );
-  git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", COMMIT);
+  git("remote", "add", "origin", repository);
+  git("sparse-checkout", "set", "--no-cone", ...paths);
+  git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", commit);
   git("checkout", "-q", "FETCH_HEAD");
-  fs.writeFileSync(path.join(partial, ".complete"), COMMIT);
-  fs.rmSync(source, { recursive: true, force: true });
-  fs.renameSync(partial, source);
+  fs.writeFileSync(path.join(partial, ".complete"), commit);
+  fs.rmSync(target, { recursive: true, force: true });
+  fs.renameSync(partial, target);
 };
 
 const APPS = [
@@ -131,6 +129,19 @@ const PATCHES = [
     to: "$1const field=u;$2if(!y.length)return!0;const A=this,own=z[0];if(y.includes(own)){this.fontLoader.LoadFonts({[own]:!0},function(){A.loadedFonts.push(own);w&&w()});return!1}const asked=this.askedFonts??=new Set,fields=this.fontFields??=new Set;fields.add(field);if(y.some(f=>!asked.has(f))){y.forEach(f=>asked.add(f));this.fontLoader.LoadFonts(x,function(){A.loadedFonts=A.loadedFonts.concat(y);fields.forEach(f=>{f.SetNeedRecalc(!0);f.AddToRedraw()})})}return!0}",
   },
   {
+    // ONLYOFFICE 10 rewrote the letter lookup. Try the button again there.
+    why: "Edit Text in a PDF saves wrong letters in fonts that join fi, and turns thin table borders into grey boxes.",
+    files: ["web-apps/apps/pdfeditor/main/app.js"],
+    find: "isEditTextSupport=this.appOptions.isEdit",
+    to: "isEditTextSupport=!1",
+  },
+  {
+    why: "The same button, in the bar over selected text.",
+    files: ["sdkjs/word/sdk-all.js"],
+    find: "w.asc_putEditLock(u.IsEditPageLock()||u.IsRecognized())",
+    to: "w.asc_putEditLock(!0)",
+  },
+  {
     // A failed or dropped download already rejects at once.
     why: "ranuts gives the 10 MB converter a minute to load, which runs out below about 170 KB/s.",
     files: ["sdkjs/common/wasm/x2t/x2t_helper.js"],
@@ -182,6 +193,15 @@ const copyEditorFiles = (files) => {
     });
   for (const name of ["LICENSE", "NOTICE"])
     fs.copyFileSync(path.join(source, name), path.join(files, name));
+  for (const name of ENGINE_FILES)
+    fs.copyFileSync(
+      path.join(engine, "pdf/src/engine", name),
+      path.join(files, "sdkjs/pdf/src/engine", name),
+    );
+  fs.appendFileSync(
+    path.join(files, "NOTICE"),
+    `\nStaaash ships ${ENGINE_FILES.join(" and ")} under sdkjs/pdf/src/engine/\nfrom version 9.3.0.140: ${ENGINE_REPOSITORY}\ncommit ${ENGINE_COMMIT}\n`,
+  );
 };
 
 const applyPatches = (files) => {
@@ -274,7 +294,21 @@ const compress = (files) => {
 
 const stamp = path.join(out, "BUILD");
 if (!fs.existsSync(stamp) || fs.readFileSync(stamp, "utf8") !== buildId) {
-  fetchSource();
+  fetchCommit(REPOSITORY, COMMIT, source, [
+    "/public/sdkjs/",
+    "/public/web-apps/",
+    "/public/fonts/",
+    "/lib/",
+    "/packages/converter/src/",
+    "/LICENSE",
+    "/NOTICE",
+  ]);
+  fetchCommit(
+    ENGINE_REPOSITORY,
+    ENGINE_COMMIT,
+    engine,
+    ENGINE_FILES.map((name) => `/pdf/src/engine/${name}`),
+  );
   const files = `${out}.partial`;
   fs.rmSync(files, { recursive: true, force: true });
   copyEditorFiles(files);
