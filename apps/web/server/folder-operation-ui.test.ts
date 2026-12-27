@@ -24,6 +24,7 @@ it("shows progress while the server prepares a change, then follows its journal"
       status: "succeeded",
       totalCount: 2001,
       doneCount: 2001,
+      response: { restoredTo: { kind: "files-root" } },
     }),
   );
   vi.stubGlobal("fetch", fetch);
@@ -42,7 +43,9 @@ it("shows progress while the server prepares a change, then follows its journal"
     totalCount: 2001,
     doneCount: 0,
   });
-  await expect(result).resolves.toMatchObject({ status: "succeeded" });
+  await expect(result).resolves.toEqual({
+    restoredTo: { kind: "files-root" },
+  });
   expect(fetch).toHaveBeenCalledWith(
     "/api/files/folders/operations/saved",
     expect.anything(),

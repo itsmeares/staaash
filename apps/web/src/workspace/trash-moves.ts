@@ -10,7 +10,11 @@ import {
   submitStorageMutationPost,
 } from "@/src/storage-mutation-submit";
 import { followFolderOperation } from "@/src/workspace/folder-operation";
-import type { ClearTrashOperationResponse } from "@/server/files/types";
+import type {
+  ClearTrashOperationResponse,
+  FileMutationResult,
+  FolderRestoreLocation,
+} from "@/server/files/types";
 import { plural } from "@/lib/plural";
 import { toast, toastManager } from "@staaash/ui/components/toast";
 
@@ -63,7 +67,10 @@ const reasonOf = (error: unknown, kind: string): FailureReason => {
 const keyOf = (item: Item, of: TrashAction) => `${of}:${item.kind}:${item.id}`;
 
 // A large folder answers 202 and moves in the background.
-async function moveOne(item: Item, action: TrashAction) {
+async function moveOne(
+  item: Item,
+  action: TrashAction,
+): Promise<FolderRestoreLocation | undefined> {
   const only =
     action === "trash" && item.ifRevision !== undefined
       ? `?ifRevision=${item.ifRevision}`
@@ -75,27 +82,26 @@ async function moveOne(item: Item, action: TrashAction) {
       headers: item.kind === "folder" ? { Prefer: "respond-async" } : undefined,
     });
   if (item.kind === "file") {
-    await submit();
-    return;
+    return ((await submit()) as FileMutationResult | null)?.restoredTo;
   }
   const name = item.name ?? "folder";
-  await followFolderOperation(
+  const result = await followFolderOperation(
     submit,
     action === "trash" ? `Moving ${name} to trash` : `Restoring ${name}`,
   );
+  return result?.restoredTo;
 }
 
 /** Moves items into or out of trash, and says which did not and why. */
 async function moveTrash(items: Item[], action: TrashAction) {
-  const moved = new Set<Item>();
+  const moved = new Map<Item, FolderRestoreLocation | undefined>();
   const failed: Failure[] = [];
   let next = 0;
   const work = async () => {
     while (next < items.length) {
       const item = items[next++]!;
       try {
-        await moveOne(item, action);
-        moved.add(item);
+        moved.set(item, await moveOne(item, action));
         // The item changed state, so an older attempt to move it the other
         // way must not replay as done.
         forgetStorageMutationKey(
@@ -114,7 +120,14 @@ async function moveTrash(items: Item[], action: TrashAction) {
     }
   };
   await Promise.all(Array.from({ length: TRASH_CONCURRENCY }, work));
-  return { moved: items.filter((item) => moved.has(item)), failed };
+  return {
+    moved: items.filter((item) => moved.has(item)),
+    /** Where items went whose own folder is gone. */
+    elsewhere: [...moved.values()].flatMap((place) =>
+      place && place.kind !== "original-parent" ? [place.pathLabel] : [],
+    ),
+    failed,
+  };
 }
 
 const NAMED = 3;
@@ -208,17 +221,28 @@ function reportFailures(
 function showUndo({
   items,
   done,
+  elsewhere = [],
   onUndone,
 }: {
   items: Item[];
   done: TrashAction;
+  elsewhere?: string[];
   onUndone: () => void;
 }) {
   if (items.length === 0) return;
   const what = plural(items.length, "item");
   const undo = done === "trash" ? "restore" : "trash";
+  const [place] = elsewhere;
+  const allElsewhere = elsewhere.length === items.length;
   toastManager.add({
-    title: done === "trash" ? `Moved ${what} to trash` : `Restored ${what}`,
+    title:
+      done === "trash"
+        ? `Moved ${what} to trash`
+        : `Restored ${what}${allElsewhere ? ` to ${place}` : ""}`,
+    description:
+      place && !allElsewhere
+        ? `${elsewhere.length} of them went to ${place}, because ${elsewhere.length === 1 ? "its" : "their"} folder is gone.`
+        : undefined,
     actionProps: {
       children: "Undo",
       onClick: () => {
@@ -240,14 +264,14 @@ export async function moveWithUndo(
   action: TrashAction,
   refresh: () => void,
 ): Promise<Item[]> {
-  const { moved, failed } = await moveTrash(items, action);
+  const { moved, elsewhere, failed } = await moveTrash(items, action);
   reportFailures(
     failed,
     action,
     (left) => void moveWithUndo(left, action, refresh),
   );
   refresh();
-  showUndo({ items: moved, done: action, onUndone: refresh });
+  showUndo({ items: moved, done: action, elsewhere, onUndone: refresh });
   return moved;
 }
 

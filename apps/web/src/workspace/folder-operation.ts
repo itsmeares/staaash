@@ -4,13 +4,16 @@ import {
   StorageRequestError,
   storageOperationProgress,
 } from "@/src/storage-mutation-submit";
-import type { FolderOperationResponse } from "@/server/files/types";
+import type {
+  FolderMutationResult,
+  FolderOperationResponse,
+} from "@/server/files/types";
 import { toastManager } from "@staaash/ui/components/toast";
 
 export async function followFolderOperation(
   start: () => Promise<unknown>,
   title: string,
-) {
+): Promise<FolderMutationResult | undefined> {
   const toastId = toastManager.add({
     title,
     description: "Getting items ready",
@@ -19,7 +22,7 @@ export async function followFolderOperation(
   });
   try {
     const answer = await start();
-    if (!isStorageOperation(answer)) return;
+    if (!isStorageOperation(answer)) return answer as FolderMutationResult;
     const started = answer as FolderOperationResponse;
     const operation = await followStorageOperation(
       started,
@@ -42,7 +45,7 @@ export async function followFolderOperation(
         error?.mutationKind,
       );
     }
-    return operation;
+    return operation.response;
   } finally {
     toastManager.close(toastId);
   }

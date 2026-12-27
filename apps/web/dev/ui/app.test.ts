@@ -897,9 +897,11 @@ describe("database-free sample drive", () => {
     expect(after.storage.byKind.trash).toBeGreaterThan(
       initial.storage.byKind.trash,
     );
-    expect(
-      (await client.post("/api/files/files/owner-coast/restore")).status,
-    ).toBe(200);
+    const restored = await client.post("/api/files/files/owner-coast/restore");
+    expect(await restored.json()).toMatchObject({
+      file: { id: "owner-coast" },
+      restoredTo: { kind: "original-parent", pathLabel: "Files" },
+    });
     expect(await coastName(client)).toBe("New coast.jpg");
   });
   it("keeps each person's keys apart", async () => {
