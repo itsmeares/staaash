@@ -40,16 +40,16 @@ RUN node scripts/office-editor/prepare.mjs /office-editor
 # pinned to one commit and checked against scripts/tessdata.sha256.
 FROM node:24.24.0-alpine AS tessdata
 ARG TESSDATA_COMMIT=87416418657359cb625c412a48b6e1d6d41c29bd
+RUN apk add --no-cache git
 WORKDIR /tessdata
 COPY scripts/tessdata.sha256 /tmp/tessdata.sha256
-# GitHub sometimes answers 503 for a moment.
-RUN for model in $(awk '{print $2}' /tmp/tessdata.sha256); do \
-      for attempt in 1 2 3 4 5; do \
-        wget -q -O "$model" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/$TESSDATA_COMMIT/$model" && break; \
-        [ "$attempt" = 5 ] && exit 1; \
-        sleep $((attempt * 3)); \
-      done; \
-    done && sha256sum -c /tmp/tessdata.sha256
+# One git fetch, because raw.githubusercontent.com often answers 503.
+RUN git init -q && \
+    git sparse-checkout set --no-cone $(awk '{print "/" $2}' /tmp/tessdata.sha256) && \
+    git fetch -q --depth 1 --filter=blob:none https://github.com/tesseract-ocr/tessdata_fast.git "$TESSDATA_COMMIT" && \
+    git checkout -q FETCH_HEAD && \
+    rm -rf .git && \
+    sha256sum -c /tmp/tessdata.sha256
 
 # ── Runner ────────────────────────────────────────────────────────────────────
 FROM node:24.24.0-alpine AS runner
