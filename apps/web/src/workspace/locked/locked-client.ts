@@ -121,12 +121,19 @@ const ping = (queryClient: QueryClient) =>
 export const isLockedError = (error: unknown) =>
   error instanceof ApiError && error.code === "LOCKED";
 
+// Only Safari on iPhone and iPad knows this. It offers to make up a password in
+// any password field, and in text hidden with CSS, whatever autocomplete says.
+const OFFERS_PASSWORDS =
+  typeof CSS !== "undefined" && CSS.supports("-webkit-touch-callout", "none");
+
 /** What every PIN field takes: digits, shown as dots. */
 export const pinInputProps = {
   autoComplete: "off",
   inputMode: "numeric",
   maxLength: 32,
-  type: "password",
+  ...(OFFERS_PASSWORDS
+    ? { className: "font-[Dots]", type: "text" }
+    : { type: "password" }),
 } as const;
 
 /** Why a PIN can't be used, or null when it can. */

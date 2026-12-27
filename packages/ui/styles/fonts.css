@@ -83,3 +83,10 @@
   font-style: normal;
   font-display: swap;
 }
+
+/* Every character is a dot. Hides a PIN in a field that is not a password. */
+@font-face {
+  font-family: "Dots";
+  src: url("../fonts/dots.woff2") format("woff2");
+  font-display: block;
+}
