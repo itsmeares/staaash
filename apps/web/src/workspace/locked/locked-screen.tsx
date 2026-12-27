@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { LockKeyhole } from "lucide-react";
 import {
@@ -15,6 +15,7 @@ import { api, ApiError, read } from "@/lib/api";
 import { appPath } from "@/lib/app-path";
 import { clock as countdown } from "@/components/file-list/media-controls";
 import { formatDateTime } from "@/lib/time";
+import { shellQuery } from "@/src/queries";
 import { Alert, AlertDescription } from "@staaash/ui/components/alert";
 import { Button } from "@staaash/ui/components/button";
 import {
@@ -332,6 +333,7 @@ function ResetPin({
   state: LockedState;
   onBack: () => void;
 }) {
+  const { person } = useSuspenseQuery(shellQuery).data;
   const password = useRef<HTMLInputElement>(null);
   const attempt = useCountedTry(state, password);
 
@@ -354,6 +356,8 @@ function ResetPin({
           void attempt.submit(() => read(locked.pin.reset.$post({ json })));
         }}
       >
+        {/* Tells iPhones the password below is an existing one, not one to make up. */}
+        <input autoComplete="username" hidden readOnly value={person.email} />
         {/* Checked on submit only, so leaving it empty to go Back shows no error. */}
         <Field
           name="password"

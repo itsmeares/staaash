@@ -30,6 +30,34 @@ for (const signedIn of [false, true])
     );
   });
 
+test("iPhones get a PIN box that is not a password but still shows dots", async ({
+  page,
+}) => {
+  // Only Safari on iPhone and iPad supports this property.
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...rule: string[]) =>
+      rule[0] === "-webkit-touch-callout" ||
+      supports(...(rule as [string, string]));
+  });
+  await page.goto("/locked");
+  const pin = page.getByLabel("New PIN", { exact: true });
+  await expect(pin).toHaveAttribute("type", "text");
+  // Different digits must look the same.
+  const looksOfDigits = () =>
+    pin.evaluate((box) => {
+      const context = document.createElement("canvas").getContext("2d")!;
+      context.font = getComputedStyle(box).font;
+      const looks = "0123456789٣".split("").map((digit) => {
+        context.clearRect(0, 0, 300, 150);
+        context.fillText(digit, 20, 50);
+        return context.canvas.toDataURL();
+      });
+      return new Set(looks).size;
+    });
+  await expect.poll(looksOfDigits).toBe(1);
+});
+
 test("opens desktop downloads through the instance in a new tab", async ({
   page,
   context,
