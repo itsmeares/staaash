@@ -10,7 +10,7 @@
   }
 
   body {
-    @apply min-h-screen bg-background text-body text-foreground antialiased;
+    @apply min-h-dvh bg-background text-body text-foreground antialiased;
   }
 
   h1,
