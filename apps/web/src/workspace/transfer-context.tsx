@@ -18,6 +18,7 @@ import {
 import { randomClientId } from "@/lib/client-id";
 import { formatBytes } from "@/lib/format-bytes";
 import { hashFileInBackground } from "@/lib/transfers/background-checksum";
+import { fileDate } from "@/lib/transfers/file-date";
 import {
   queuedFetch,
   queuedXhrUpload,
@@ -406,7 +407,7 @@ const groupBody = (members: UploadRequest[], folderId: string) => {
         ...(replace
           ? { ifFileId: replace.fileId, ifRevision: replace.revision }
           : {}),
-        clientModifiedAt: new Date(file.lastModified).toISOString(),
+        clientModifiedAt: fileDate(file),
       })),
     ),
   );
@@ -435,7 +436,7 @@ const createResumableUploadSession = ({
       mimeType: file.type || "application/octet-stream",
       totalSizeBytes: file.size,
       conflictStrategy: replace ? "replace" : "safeRename",
-      clientModifiedAt: new Date(file.lastModified).toISOString(),
+      clientModifiedAt: fileDate(file),
     },
     // The upload's own key, so a Retry click after a lost reply also gets the
     // first session back instead of reserving the space again.
