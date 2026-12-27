@@ -54,18 +54,7 @@ test("a PDF form keeps everything typed while it saves", async ({ page }) => {
   );
   await watchForEditor(page);
   await signIn(page, getMemberCredentials());
-  await page.goto("/files");
-  await page.locator('input[type="file"]').first().setInputFiles({
-    name,
-    mimeType: "application/pdf",
-    buffer: formPdf(),
-  });
-  await page.getByRole("row").filter({ hasText: name }).dblclick();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  const editor = page.getByRole("dialog", { name });
-  await editorReady(page);
-  const box = (await editor.locator("iframe").boundingBox())!;
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const editor = await openForm(page, name, formPdf());
   // Longer than the 3 seconds after which the editor saves by itself.
   const typed = "Ada Lovelace, 12 St James Square, London, England";
   await page.keyboard.type(typed, { delay: 120 });
@@ -84,6 +73,42 @@ test("a PDF form keeps everything typed while it saves", async ({ page }) => {
     `/V (\u00fe\u00ff${typed}!)`,
   );
 });
+
+test("a PDF form keeps its own font for what is typed", async ({ page }) => {
+  test.setTimeout(180_000);
+  const name = `Own font ${Date.now()}.pdf`;
+  await watchForEditor(page);
+  await signIn(page, getMemberCredentials());
+  const editor = await openForm(page, name, formPdf(await editorFont(page)));
+  await page.keyboard.type("Ada Lovelace", { delay: 30 });
+  await editor.getByRole("button", { name: "Back" }).click();
+  await expect(editor.locator("iframe")).toHaveCount(0, { timeout: 60_000 });
+
+  await page.goto("/files");
+  const saved = await downloadBytes(page, name);
+  // The editor writes numbers with six decimals. With another font here, PDF
+  // readers show an empty field.
+  expect(saved.toString("latin1")).toContain(
+    "/DA (0.000000 g /F 14.000000 Tf)",
+  );
+});
+
+/** Uploads a form, opens it in the editor and clicks into its field. */
+async function openForm(page: Page, name: string, buffer: Buffer) {
+  await page.goto("/files");
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name,
+    mimeType: "application/pdf",
+    buffer,
+  });
+  await page.getByRole("row").filter({ hasText: name }).dblclick();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = page.getByRole("dialog", { name });
+  await editorReady(page);
+  const box = (await editor.locator("iframe").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  return editor;
+}
 
 /** Marks the page once the editor has the document open. */
 const watchForEditor = (page: Page) =>
@@ -104,15 +129,35 @@ const editorReady = (page: Page) =>
     })
     .toBe(true);
 
-/** One page that is all one text field, so a click anywhere lands in it. */
-function formPdf() {
+/** Caladea from the editor's own fonts, whose first 32 bytes are scrambled. */
+async function editorFont(page: Page) {
+  const response = await page.request.get("/office-editor/current/fonts/108");
+  expect(response.ok()).toBe(true);
+  const font = await response.body();
+  const key = Buffer.from("a066d620149647fa9569b850b0414948", "hex");
+  for (let i = 0; i < 32; i++) font[i] ^= key[i % 16];
+  return font;
+}
+
+/**
+ * One page that is all one text field, so a click anywhere lands in it. The
+ * field uses Helvetica, or the given TrueType font from inside the PDF.
+ */
+function formPdf(font?: Buffer) {
   const objects = [
     "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R]/DA(/F 14 Tf 0 g)/DR<</Font<</F 5 0 R>>>>>>>>",
     "<</Type/Pages/Kids[3 0 R]/Count 1>>",
     "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Annots[4 0 R]>>",
     "<</Type/Annot/Subtype/Widget/FT/Tx/T(name)/Rect[0 0 612 792]/DA(/F 14 Tf 0 g)/F 4/P 3 0 R>>",
-    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ...(font
+      ? [
+          `<</Type/Font/Subtype/TrueType/BaseFont/Caladea/FirstChar 32/LastChar 126/Widths[${"500 ".repeat(95)}]/Encoding/WinAnsiEncoding/FontDescriptor 6 0 R>>`,
+          "<</Type/FontDescriptor/FontName/Caladea/Flags 32/FontBBox[0 -250 1000 950]/ItalicAngle 0/Ascent 950/Descent -250/CapHeight 650/StemV 80/FontFile2 7 0 R>>",
+          `<</Length ${font.length}/Length1 ${font.length}>>stream\n${font.toString("latin1")}\nendstream`,
+        ]
+      : ["<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]),
   ];
+  const size = objects.length + 1;
   let pdf = "%PDF-1.7\n";
   const offsets = objects.map((object, index) => {
     const offset = pdf.length;
@@ -120,7 +165,8 @@ function formPdf() {
     return `${String(offset).padStart(10, "0")} 00000 n \n`;
   });
   return Buffer.from(
-    `${pdf}xref\n0 6\n0000000000 65535 f \n${offsets.join("")}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${pdf.length}\n%%EOF`,
+    `${pdf}xref\n0 ${size}\n0000000000 65535 f \n${offsets.join("")}trailer<</Size ${size}/Root 1 0 R>>\nstartxref\n${pdf.length}\n%%EOF`,
+    "latin1",
   );
 }
 
