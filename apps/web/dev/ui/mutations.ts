@@ -270,10 +270,13 @@ export function changeItem(
   if (kind === "folders" && ["rename", "move"].includes(action))
     item.modifiedAt = item.updatedAt;
   item.storageRevision = (item.storageRevision ?? 1) + 1;
-  if (result) return result;
-  return "mimeType" in item
-    ? { file: publicFile(item) }
-    : { folder: publicFolder(item) };
+  if (result && action !== "restore") return result;
+  return {
+    ...("mimeType" in item
+      ? { file: publicFile(item) }
+      : { folder: publicFolder(item) }),
+    ...result,
+  };
 }
 export type UploadConflict = {
   conflictStrategy?: "fail" | "safeRename" | "replace";
