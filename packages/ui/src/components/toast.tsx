@@ -59,17 +59,19 @@ function Toasts({
     <Toast.Portal data-slot="toast-portal" {...portalProps}>
       <Toast.Viewport
         className={cn(
-          "fixed z-60 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] [--toast-inset:--spacing(3)] sm:max-w-88 sm:[--toast-inset:--spacing(6)]",
+          "fixed z-60 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] [--toast-bottom:var(--toast-inset)] [--toast-inset:--spacing(3)] sm:max-w-88 sm:[--toast-inset:--spacing(6)]",
+          // Phones: above the tabs, where the song and the transfers also sit.
+          "max-sm:[body:has([data-workspace-mobile-nav])_&]:[--toast-bottom:calc(5.25rem+env(safe-area-inset-bottom))]",
           // Vertical positioning
           "data-[position*=top]:top-(--toast-inset)",
-          "data-[position*=bottom]:bottom-(--toast-inset)",
+          "data-[position*=bottom]:bottom-(--toast-bottom)",
           // Phones: above the picture, not over the buttons under it.
           "max-md:[body:has([data-viewer-panel])_&]:top-32 max-md:[body:has([data-viewer-panel])_&]:bottom-auto",
-          // Above the song that plays in the corner.
-          "[body:has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-37 sm:[body:has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-20",
+          // Above the song that plays in the corner, which is taller on touch.
+          "[body:has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-20 pointer-coarse:[body:has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-25.5",
           // Above the transfers there too, which say how tall they are.
-          "[body:has([data-slot=transfer-card])_&]:data-[position*=bottom]:mb-[calc(var(--transfer-card)+5.25rem)] sm:[body:has([data-slot=transfer-card])_&]:data-[position*=bottom]:mb-[calc(var(--transfer-card)+0.75rem)]",
-          "[body:has([data-slot=transfer-card]):has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-[calc(var(--transfer-card)+10.625rem)] sm:[body:has([data-slot=transfer-card]):has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-[calc(var(--transfer-card)+6.125rem)]",
+          "[body:has([data-slot=transfer-card])_&]:data-[position*=bottom]:mb-[calc(var(--transfer-card)+0.75rem)]",
+          "[body:has([data-slot=transfer-card]):has([data-slot=mini-player])_&]:data-[position*=bottom]:mb-[calc(var(--transfer-card)+6.125rem)]",
           // Horizontal positioning
           "data-[position*=left]:left-(--toast-inset)",
           "data-[position*=right]:right-(--toast-inset)",
