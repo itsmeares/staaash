@@ -407,8 +407,13 @@ function useSaver(file: ViewerFile, edit: OfficeEdit | undefined) {
 
 /** The file's bytes and revision, or null when the editor can't open it. */
 async function openFile(contentUrl: string) {
+  // After an iPhone shows a PDF, it answers requests for the same address from
+  // its own copy, without the ETag and despite no-store. An address the viewer
+  // never uses reaches the server.
+  const url = new URL(contentUrl, location.href);
+  url.searchParams.set("editor", "1");
   const [response, editor] = await Promise.all([
-    fetch(contentUrl, { cache: "no-store" }).catch(() => null),
+    fetch(url, { cache: "no-store" }).catch(() => null),
     // A drive without the editor files keeps office files as downloads.
     fetch(`${EDITOR}current/BUILD`, { cache: "no-store" }).catch(() => null),
   ]);

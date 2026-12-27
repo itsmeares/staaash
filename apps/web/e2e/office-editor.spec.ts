@@ -45,6 +45,13 @@ test("a new document opens in the editor and keeps the version before the edit",
 test("a PDF form keeps everything typed while it saves", async ({ page }) => {
   test.setTimeout(180_000);
   const name = `Form ${Date.now()}.pdf`;
+  // An iPhone answers fetches of the address its PDF viewer loaded from its
+  // own copy, which has no ETag.
+  await page.route(/\/content\?v=\d+$/, (route) =>
+    route.request().resourceType() === "fetch"
+      ? route.fulfill({ contentType: "application/pdf", body: formPdf() })
+      : route.fallback(),
+  );
   await watchForEditor(page);
   await signIn(page, getMemberCredentials());
   await page.goto("/files");
