@@ -1,6 +1,7 @@
 import { appPath } from "@/lib/app-path";
 import { randomClientId } from "@/lib/client-id";
 import { hashFileInBackground } from "@/lib/transfers/background-checksum";
+import { fileDate } from "@/lib/transfers/file-date";
 import {
   postUploadJson,
   sendChunk,
@@ -129,7 +130,7 @@ export const sendLinkFile = async ({
       originalName: file.name,
       mimeType: file.type || "application/octet-stream",
       totalSizeBytes: file.size,
-      clientModifiedAt: new Date(file.lastModified).toISOString(),
+      clientModifiedAt: fileDate(file),
     },
     signal,
     startKey,
