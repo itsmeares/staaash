@@ -85,6 +85,7 @@ import { cn } from "@staaash/ui/utils";
 import { startValidatedDownload } from "@/lib/transfers/download";
 import {
   nameClipboardFiles,
+  shouldHintAtMissingFiles,
   shouldIgnoreClipboardPaste,
 } from "@/lib/transfers/clipboard-upload";
 import {
@@ -1433,6 +1434,10 @@ export function FilesView({
         createFolderUploadSelection(nameClipboardFiles(files)),
         listing.currentFolder.name,
       );
+      if (shouldHintAtMissingFiles(files))
+        toast.info("Your browser pastes one file at a time", {
+          description: "To add several, drag them in.",
+        });
     } else if (clipboard.types.includes("Files")) {
       event.preventDefault();
       toast.error(

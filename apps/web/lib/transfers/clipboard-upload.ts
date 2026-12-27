@@ -38,3 +38,20 @@ export const nameClipboardFiles = (files: File[]) =>
       lastModified: file.lastModified,
     });
   });
+
+const ONE_FILE_HINT_KEY = "staaash:one-file-paste-hint";
+
+/**
+ * True once per browser, when Firefox may have left files out. It hands over
+ * only the first copied file and doesn't say there were more:
+ * https://bugzilla.mozilla.org/show_bug.cgi?id=864052
+ */
+export const shouldHintAtMissingFiles = (files: File[]) => {
+  if (files.length !== 1 || !/Firefox\//.test(navigator.userAgent))
+    return false;
+  // A screenshot is always one file, and gets a new name.
+  if (nameClipboardFiles(files)[0] !== files[0]) return false;
+  if (localStorage.getItem(ONE_FILE_HINT_KEY)) return false;
+  localStorage.setItem(ONE_FILE_HINT_KEY, "1");
+  return true;
+};

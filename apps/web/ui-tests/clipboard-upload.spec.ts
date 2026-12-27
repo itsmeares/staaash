@@ -162,6 +162,40 @@ test.describe("clipboard uploads", () => {
     await expect(actionsButton(page, "Second.txt")).toBeVisible();
   });
 
+  test("tells Firefox once that it pastes one file at a time", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    });
+    const page = await context.newPage();
+    const hint = page.getByText("Your browser pastes one file at a time");
+    const paste = async (name: string, type = "text/plain") => {
+      expect(await pasteFiles(page, [{ name, type, contents: name }])).toBe(
+        true,
+      );
+    };
+    await page.goto("/files/f/owner-empty");
+    await expect(
+      page.getByText("This folder is empty", { exact: true }),
+    ).toBeVisible();
+    await paste("image.png", "image/png");
+    await expect(
+      page.getByRole("button", { name: /^Actions for Pasted image/ }),
+    ).toBeVisible();
+    await expect(hint).toHaveCount(0);
+    await paste("First.txt");
+    await expect(hint).toBeVisible();
+    await expect(actionsButton(page, "First.txt")).toBeVisible();
+    await page.reload();
+    await expect(actionsButton(page, "First.txt")).toBeVisible();
+    await paste("Second.txt");
+    await expect(actionsButton(page, "Second.txt")).toBeVisible();
+    await expect(hint).toHaveCount(0);
+    await context.close();
+  });
+
   test("leaves text fields, menus, dialogs, and the file viewer alone", async ({
     page,
   }) => {
