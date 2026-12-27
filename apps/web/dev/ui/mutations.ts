@@ -17,6 +17,7 @@ import {
   fileOf,
   folderOf,
   isDeleted,
+  pathOf,
   assertRoom,
   password,
   requireUser,
@@ -166,10 +167,21 @@ function markLocked(state: State, item: File | Folder, locked: boolean) {
 }
 function restoreItem(state: State, item: File | Folder) {
   const parent = parentOf(item);
-  if (!parent || isDeleted(state, folderOf(state, parent)))
+  const parentIsGone = !parent || isDeleted(state, folderOf(state, parent));
+  if (parentIsGone)
     setParent(item, item.locked ? lockedRootOf(state).id : rootOf(state).id);
   availableName(state, parentOf(item)!, item.name, item.id);
   item.deletedAt = null;
+  return {
+    restoredTo: {
+      kind: parentIsGone
+        ? item.locked
+          ? "locked-root"
+          : "files-root"
+        : "original-parent",
+      pathLabel: pathOf(state, parentOf(item)),
+    },
+  };
 }
 function favoriteItem(
   _state: State,
