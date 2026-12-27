@@ -172,6 +172,12 @@ const SOURCE_PATCHES = [
     to: "const WORKER_URL = location.pathname.replace(/^(\\/office-editor\\/[^/]+\\/).*$/, '$1') + 'sdkjs/common/wasm/x2t/x2t.worker.js';",
   },
   {
+    why: "A converter that crashed or didn't load fails or hangs on every later save. The next one starts a new converter.",
+    file: "lib/onlyoffice/guards/x2t-worker.ts",
+    find: "else pending.reject(new Error(data.error || 'X2T worker conversion failed'));",
+    to: "else {\n        pending.reject(new Error(data.error || 'X2T worker conversion failed'));\n        if (this.pending.size === 0) this.terminate();\n      }",
+  },
+  {
     // The editor never fetches the template, and the locked frame couldn't.
     why: "A Word file made from a template links to that .dotx on the author's disk.",
     file: "packages/converter/src/docx-admission.ts",
@@ -273,10 +279,18 @@ const bundleFrame = async (files) => {
         name: "staaash-source-patches",
         enforce: "pre",
         transform(code, id) {
-          const patch = SOURCE_PATCHES.find((item) => id.endsWith(item.file));
-          if (!patch) return undefined;
-          applied.add(patch);
-          return replaceOnce(code, patch.find, patch.to, patch.file);
+          let patched;
+          for (const patch of SOURCE_PATCHES) {
+            if (!id.endsWith(patch.file)) continue;
+            applied.add(patch);
+            patched = replaceOnce(
+              patched ?? code,
+              patch.find,
+              patch.to,
+              patch.file,
+            );
+          }
+          return patched;
         },
       },
     ],
