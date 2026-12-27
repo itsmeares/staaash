@@ -104,6 +104,24 @@ test("a save the converter can't finish says so and can be tried again", async (
   await watchForEditor(page);
   await signIn(page, getMemberCredentials());
   const editor = await openForm(page, name, formPdf());
+
+  // The editor's own download goes through the same converter.
+  const frame = page
+    .frames()
+    .find((frame) => frame.url().includes("/pdfeditor/"))!;
+  await frame.getByText("File", { exact: true }).first().click();
+  await frame
+    .getByText(/^Download As/i)
+    .first()
+    .click();
+  // Word comes first, and asks a question before it downloads. PDF doesn't.
+  await frame.locator(".btn-doc-format:visible").nth(1).click();
+  await expect(
+    page.getByText("The editor couldn't export the file."),
+  ).toBeVisible();
+
+  const box = (await editor.locator("iframe").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.type("Ada");
   const tryAgain = editor.getByRole("button", { name: "Try again" });
   await expect(tryAgain).toBeVisible({ timeout: 60_000 });

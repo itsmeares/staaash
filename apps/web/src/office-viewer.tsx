@@ -664,14 +664,16 @@ function useEditorSaves({
   const onSaveFailed = (message: string) => {
     const s = state.current;
     const awaiting = s.awaiting;
+    // The editor's own Print or File > Download as.
+    if (!awaiting) return void toast.error(message);
     s.awaiting = null;
-    if (awaiting?.use !== "copy" && s.download) {
+    if (awaiting.use !== "copy" && s.download) {
       s.download = false;
       toast.error("Your edits couldn't be downloaded.");
     }
-    if (awaiting?.use === "download") afterDownload();
-    if (awaiting?.use === "save") fail({ message, retry: false });
-    if (awaiting?.use === "copy") {
+    if (awaiting.use === "download") afterDownload();
+    if (awaiting.use === "save") fail({ message, retry: false });
+    if (awaiting.use === "copy") {
       toast.error("The copy couldn't be made.");
       copied.current?.(null);
       copied.current = null;
