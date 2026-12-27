@@ -9,6 +9,8 @@
    sidebar. */
 @custom-variant rail (@media (width >= 40rem) and ((width < 64rem) or (height < 31.25rem)));
 @custom-variant desk (@media (width >= 64rem) and (height >= 31.25rem));
+/* A touch screen, also one Firefox only calls a pen. TOUCH_SCREEN in the web app asks the same. */
+@custom-variant pointer-coarse (@media (pointer: coarse) or ((pointer: fine) and (hover: none)));
 @custom-variant short (@media (height < 31.25rem));
 
 @theme {

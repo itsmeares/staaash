@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { TOUCH_SCREEN } from "@/lib/touch-screen";
 import { cn } from "@staaash/ui/utils";
 
 const LENGTH = 6;
@@ -26,7 +27,7 @@ export function CodeBoxes({
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     // On a phone the keyboard would cover the QR code.
-    if (!window.matchMedia("(pointer: coarse)").matches) field.current?.focus();
+    if (!window.matchMedia(TOUCH_SCREEN).matches) field.current?.focus();
   }, []);
   return (
     <div className="group/code relative mt-1.5 grid w-full grid-cols-[repeat(3,minmax(0,1fr))_0_repeat(3,minmax(0,1fr))] gap-2">

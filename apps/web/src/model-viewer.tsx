@@ -242,10 +242,10 @@ function ViewFooter({
             touched && "opacity-0",
           )}
         >
-          <span className="[@media(pointer:coarse)]:hidden">
+          <span className="pointer-coarse:hidden">
             Drag to turn, scroll to zoom
           </span>
-          <span className="[@media(pointer:fine)]:hidden">
+          <span className="hidden pointer-coarse:inline">
             Drag to turn, pinch to zoom
           </span>
         </span>
