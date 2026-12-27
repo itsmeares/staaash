@@ -1167,3 +1167,20 @@ test("right-clicking free space acts on the open folder", async ({ page }) => {
   await openMenu();
   await expect(item("Manage links")).toBeVisible();
 });
+
+test("the Undo message leaves the phone tabs free", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/files");
+  await pickAction(page, "Afternoon nap.jpg", "Move to trash");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  // A click would wait for the message to go, so this compares their places.
+  const tabs = page.locator("[data-workspace-mobile-nav]");
+  const { y: tabsTop } = (await tabs.boundingBox())!;
+  await expect
+    .poll(async () => {
+      const box = await undo.boundingBox();
+      return box && box.y + box.height < tabsTop;
+    })
+    .toBe(true);
+});
