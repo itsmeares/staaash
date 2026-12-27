@@ -39,6 +39,30 @@ test("files that don't fit are not sent", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("a nearly full disk says why its free space can't be used", async ({
+  page,
+}) => {
+  await page.route("**/api/views/shell", async (route) => {
+    const response = await route.fetch();
+    const shell = await response.json();
+    Object.assign(shell.info, {
+      usedBytes: String(300 * 2 ** 30),
+      limitBytes: null,
+      diskCapacityBytes: String(1000 * 2 ** 30),
+      diskUsedBytes: String(905 * 2 ** 30),
+      diskMarginBytes: String(100 * 2 ** 30),
+    });
+    await route.fulfill({ response, json: shell });
+  });
+  await page.goto("/files/f/owner-empty");
+  await pick(page);
+  await expect(
+    page.getByText(
+      "This needs 10 B and you have 0 B left. Staaash keeps 100 GB of the disk free.",
+    ),
+  ).toBeVisible();
+});
+
 test("a limit of 0 is no limit", async ({ page }) => {
   await openWithSpace(page, 95, 0);
   await pick(page);

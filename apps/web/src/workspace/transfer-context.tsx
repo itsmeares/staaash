@@ -939,17 +939,17 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     files: Array<{ file: File; replace?: ReplaceTarget }>,
   ) => {
     const { usedBytes, limitBytes, diskUsedBytes, diskCapacityBytes } = info;
-    const left = Math.min(
-      // No limit is null or 0.
+    const diskMargin = Number(info.diskMarginBytes ?? 0);
+    // No limit is null or 0.
+    const quotaLeft =
       Number(limitBytes) > 0
         ? Number(limitBytes) - Number(usedBytes)
-        : Infinity,
+        : Infinity;
+    const diskLeft =
       diskUsedBytes === null || diskCapacityBytes === null
         ? Infinity
-        : Number(diskCapacityBytes) -
-            Number(diskUsedBytes) -
-            Number(info.diskMarginBytes ?? 0),
-    );
+        : Number(diskCapacityBytes) - Number(diskUsedBytes) - diskMargin;
+    const left = Math.min(quotaLeft, diskLeft);
     const asked = new Set(files.map(({ file }) => file));
     // The space used already counts a file with a session.
     const onTheWay = uploads
@@ -966,9 +966,12 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
     const needed = files
       .filter(({ file, replace }) => !replace && !hasSession(file))
       .reduce((sum, { file }) => sum + file.size, 0);
-    return needed > room
-      ? `This needs ${formatBytes(needed)} and you have ${formatBytes(room)} left.`
-      : null;
+    if (needed <= room) return null;
+    const shortage = `This needs ${formatBytes(needed)} and you have ${formatBytes(room)} left.`;
+    // The disk still shows this space as free, so say why it can't be used.
+    return diskLeft < quotaLeft && diskMargin > 0
+      ? `${shortage} Staaash keeps ${formatBytes(diskMargin)} of the disk free.`
+      : shortage;
   };
 
   const findShortage = async (
