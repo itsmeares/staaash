@@ -130,13 +130,27 @@ const PATCHES = [
   },
   {
     // ONLYOFFICE 10 rewrote the letter lookup. Try the button again there.
+    // Only its look is disabled: a locked button shows no hint.
     why: "Edit Text in a PDF saves wrong letters in fonts that join fi, and turns thin table borders into grey boxes.",
     files: ["web-apps/apps/pdfeditor/main/app.js"],
-    find: "isEditTextSupport=this.appOptions.isEdit",
-    to: "isEditTextSupport=!1",
+    find: 'cls:"btn-toolbar x-huge icon-top",style:"min-width: 45px;",iconCls:"toolbar__icon btn-big-magic-wand",lock:[i.pageDeleted,i.pageEditText,i.lostConnect,i.disableOnStart]',
+    to: 'cls:"btn-toolbar x-huge icon-top disabled",style:"min-width: 45px;",iconCls:"toolbar__icon btn-big-magic-wand",lock:[]',
   },
   {
-    why: "The same button, in the bar over selected text.",
+    why: "The grey Edit Text button says why it is off.",
+    files: ["web-apps/apps/pdfeditor/main/app.js"],
+    find: "this.btnEditText.updateHint(this.tipRecognize)",
+    to: `this.btnEditText.updateHint("<b>Edit Text is off for now</b><br>It's turned off on purpose, because saving could change letters in your PDF without you noticing. It will come back once that's fixed. To add new text, use Text Box.",!0),this.btnEditText.cmpEl.attr("aria-disabled",!0)`,
+  },
+  {
+    // A press closes the hint, and a tap is the only way to it on a phone.
+    why: "Pressing the grey Edit Text button only shows why it is off.",
+    files: ["web-apps/apps/pdfeditor/main/app.js"],
+    find: 'onEditTextClick:function(){this.api&&this.api.asc_EditPage(),Common.NotificationCenter.trigger("edit:complete",this.toolbar)}',
+    to: 'onEditTextClick:function(){const hint=this.toolbar.btnEditText.btnEl.data("bs.tooltip");hint&&(hint.dontShow=void 0,hint.show(hint.targetXY))}',
+  },
+  {
+    why: "The bar over selected text leaves Edit Text out.",
     files: ["sdkjs/word/sdk-all.js"],
     find: "w.asc_putEditLock(u.IsEditPageLock()||u.IsRecognized())",
     to: "w.asc_putEditLock(!0)",
