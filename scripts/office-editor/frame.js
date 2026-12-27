@@ -545,20 +545,26 @@ addEventListener("securitypolicyviolation", (event) => {
     post({ staaash: "refused", message: "The editor's files were blocked." });
 });
 
-// The editor leaves a failed open on its loading box forever, so tell the
-// Staaash page the file could not be opened.
-function reportOpenFailure(win) {
+// The editor drops a failed conversion without a word: an open stays on its
+// loading box and a save never ends. Tell the Staaash page about both.
+function reportConversionFailures(win) {
   const x2t = win.AscCommon?.x2t;
-  if (!x2t?.__ooWorkerProxied || x2t.__stOpenWatched) return;
-  x2t.__stOpenWatched = true;
-  const convert = x2t.convertToBin;
+  if (!x2t?.__ooWorkerProxied || x2t.__stWatched) return;
+  x2t.__stWatched = true;
+  const tell = (staaash, error) =>
+    post({ staaash, message: String(error?.message ?? error).slice(0, 300) });
+  const { convertToBin, convertFromBin } = x2t;
   x2t.convertToBin = (...args) =>
-    convert(...args).catch((error) => {
-      post({
-        staaash: "refused",
-        message: String(error?.message ?? error).slice(0, 300),
-      });
+    convertToBin(...args).catch((error) => {
+      tell("refused", error);
       throw error;
+    });
+  // The editor would blame a failed save on opening the file, so it never
+  // hears of it.
+  x2t.convertFromBin = (...args) =>
+    convertFromBin(...args).catch((error) => {
+      tell("save-failed", error);
+      return new Promise(() => {});
     });
 }
 
@@ -660,7 +666,7 @@ const later = [
   installHintFallbackGuard,
   installBadImageUrlGuard,
   installX2tWorkerProxy,
-  reportOpenFailure,
+  reportConversionFailures,
   releaseWasmBinary,
   patchSaveButton,
   keepKeysWhileFontsLoad,
