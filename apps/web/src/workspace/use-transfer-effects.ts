@@ -4,6 +4,7 @@ import {
   isConnectionDown,
   onConnectionChange,
 } from "@/lib/transfers/connection";
+import { TOUCH_SCREEN } from "@/lib/touch-screen";
 import { uploadedWireBytes } from "@/lib/transfers/request-queue";
 import { UploadRateTracker } from "@/lib/transfers/upload-progress";
 
@@ -41,7 +42,7 @@ export function useLeaveWarning(uploading: boolean) {
 /** Keeps a phone's screen on. Browsers allow it only over HTTPS. */
 export function useAwakePhone(uploading: boolean) {
   useEffect(() => {
-    if (!uploading || !window.matchMedia("(pointer: coarse)").matches) return;
+    if (!uploading || !window.matchMedia(TOUCH_SCREEN).matches) return;
     let lock: WakeLockSentinel | undefined;
     let over = false;
     // The browser drops the lock whenever the page is hidden.
