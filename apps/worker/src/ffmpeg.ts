@@ -34,26 +34,28 @@ export const runOnFile = async (
     maxOutputBytes?: number;
   } = {},
 ) => {
-  options.signal?.throwIfAborted();
+  const run = async (format: string[]) => {
+    options.signal?.throwIfAborted();
+    const file = await open(inputPath, "r");
+    try {
+      return await runProcess(
+        command,
+        args(["-protocol_whitelist", "fd", ...format, "-i", "fd:"]),
+        { ...options, stdinFd: file.fd },
+      );
+    } finally {
+      await file.close();
+    }
+  };
   const decoder = DECODER_BY_EXTENSION.get(
     path.extname(inputPath).toLowerCase(),
   );
-  const file = await open(inputPath, "r");
-  try {
-    return await runProcess(
-      command,
-      args([
-        "-protocol_whitelist",
-        "fd",
-        ...(decoder ? ["-f", "image2pipe", "-c:v", decoder] : []),
-        "-i",
-        "fd:",
-      ]),
-      { ...options, stdinFd: file.fd },
-    );
-  } finally {
-    await file.close();
+  if (decoder) {
+    const result = await run(["-f", "image2pipe", "-c:v", decoder]);
+    if (result.code === 0) return result;
   }
+  // The name can be wrong, so FFmpeg goes by the content.
+  return run([]);
 };
 
 const FFMPEG_THREADS = ["-threads", "1", "-filter_threads", "1"];

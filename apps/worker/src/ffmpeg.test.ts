@@ -293,7 +293,7 @@ describe("what FFmpeg may open", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  const load = async () => {
+  const load = async (exitCodes: number[] = []) => {
     const opened: number[] = [];
     const spawn = vi.fn(
       (
@@ -308,7 +308,7 @@ describe("what FFmpeg may open", () => {
         });
         setImmediate(() => {
           proc.stdout.emit("data", Buffer.from("{}"));
-          proc.emit("close", 0);
+          proc.emit("close", exitCodes.shift() ?? 0);
         });
         return proc;
       },
@@ -345,5 +345,16 @@ describe("what FFmpeg may open", () => {
     expect(media.spawn.mock.calls[0]![1].join(" ")).toContain(
       "-f image2pipe -c:v targa -i fd:",
     );
+  });
+
+  it("goes by the content when the file name is wrong", async () => {
+    const input = path.join(dir, "photo.tga");
+    await writeFile(input, "really a PNG");
+    const media = await load([1, 0]);
+    await media.runFfmpegThumbnail(input, "out", false);
+    expect(media.spawn).toHaveBeenCalledTimes(2);
+    const retry = media.spawn.mock.calls[1]![1].join(" ");
+    expect(retry).toContain("-protocol_whitelist fd -i fd:");
+    expect(retry).not.toContain("targa");
   });
 });
