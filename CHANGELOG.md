@@ -2,6 +2,48 @@
 
 See linked GitHub release notes for full details.
 
+## [2.3.0](https://github.com/itsmeares/staaash/releases/tag/v2.3.0)
+
+Staaash 2.3 edits Word, Excel and PowerPoint files in your browser, backs up your drive every night, and signs you in with a passkey. It also finds duplicates, lets people look through a folder and add to it with one link, and plays the phone videos your browser can't.
+
+### ⚠️ Upgrade notes
+
+- [Copy your database and files by hand](https://staaash.org/docs/copy-by-hand/) first. 12 database migrations run, and going back to 2.2 means putting that copy back.
+- Replace your `docker-compose.yml` with the one from this release, and move your own lines to `compose.override.yml`. If a tool such as CasaOS manages it, import the new file.
+- This release fixes a security issue. Update soon.
+- Folders in the trash from before Staaash 1.0 can't be restored or deleted anymore. Do that before you update.
+
+### ✨ New features
+
+- **Office files.** Create, open and edit Word, Excel and PowerPoint files in the browser, and fill in PDF forms.
+- **Backups.** Copy the whole drive to other disks on a schedule, and restore it from the welcome page.
+- **Passkeys and two-step sign-in.** Use your fingerprint or face, or add a code from an app.
+- **Clean up space.** Find duplicates and your biggest files.
+- **Share links.** Let people view a folder and upload to it, make several links for one folder, and open a link with a QR code.
+- **Video and music player.** Music keeps playing in the corner, and phone videos the browser can't show get a copy that it can.
+- **On your phone.** Add Staaash to the home screen, and share photos to it on Android.
+- Copy files and folders, and see changes from other devices without a reload.
+- Uploads wait when the connection drops, and then continue.
+- The desktop app updates itself on Windows and with the Linux AppImage.
+
+### 🏎️ Performance
+
+- The first visit downloads far less, Home and search open faster, and the server uses less memory when it's idle.
+- Many small files upload faster, and moves start at once.
+
+### 🐛 Bug fixes
+
+- An update that gets cut off continues on the next start.
+- Large uploads no longer fail on servers in time zones ahead of UTC.
+- Staaash closes when the disk with its files is missing, instead of saving to the wrong place.
+- Names inside Locked stay hidden after you close it, in two rare cases.
+- Menus show Ctrl shortcuts on Windows and Linux (#828) by @SaltGardenia
+- Times are right on Windows servers outside UTC (#833) by @SaltGardenia
+
+### 🔒 Security
+
+- _(server)_ Stop downloads and live updates nobody is reading (#856) by @itsmeares
+
 ## [2.2.3](https://github.com/itsmeares/staaash/releases/tag/v2.2.3) - 2026-12-20
 
 ### 🐛 Bug fixes
