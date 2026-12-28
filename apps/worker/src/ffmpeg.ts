@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { open } from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 
 import { runProcess } from "./process.js";
@@ -8,26 +10,72 @@ const execFileAsync = promisify(execFile);
 const FRAME_TIMEOUT_MS = 2 * 60_000;
 const PROBE_TIMEOUT_MS = 60_000;
 
-const runFfmpegProcess = async (
-  args: string[],
-  signal?: AbortSignal,
-  timeoutMs?: number,
-  input?: Uint8Array,
+const PROBE_MAX_BYTES = 1024 * 1024;
+
+/** Pictures FFmpeg tells apart only by their file name, with their decoders. */
+const DECODER_BY_EXTENSION = new Map([
+  [".pam", "pam"],
+  [".tga", "targa"],
+  [".wbmp", "wbmp"],
+]);
+
+/**
+ * Runs FFmpeg or FFprobe on a stored file. The program gets the file already
+ * open instead of its path, and may open no other input. `args` places the
+ * input arguments it is given.
+ */
+export const runOnFile = async (
+  command: "ffmpeg" | "ffprobe",
+  inputPath: string,
+  args: (input: string[]) => string[],
+  options: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    maxOutputBytes?: number;
+  } = {},
 ) => {
-  const { code } = await runProcess(
-    "ffmpeg",
-    [
-      ...(input ? [] : ["-nostdin"]),
-      "-threads",
-      "1",
-      "-filter_threads",
-      "1",
-      ...args,
-    ],
-    { signal, timeoutMs, input },
+  options.signal?.throwIfAborted();
+  const decoder = DECODER_BY_EXTENSION.get(
+    path.extname(inputPath).toLowerCase(),
   );
+  const file = await open(inputPath, "r");
+  try {
+    return await runProcess(
+      command,
+      args([
+        "-protocol_whitelist",
+        "fd",
+        ...(decoder ? ["-f", "image2pipe", "-c:v", decoder] : []),
+        "-i",
+        "fd:",
+      ]),
+      { ...options, stdinFd: file.fd },
+    );
+  } finally {
+    await file.close();
+  }
+};
+
+const FFMPEG_THREADS = ["-threads", "1", "-filter_threads", "1"];
+
+const assertFfmpegSucceeded = ({ code }: { code: number | null }) => {
   if (code !== 0) throw new Error(`ffmpeg exited with code ${String(code)}.`);
 };
+
+const runFfmpegOnFile = async (
+  inputPath: string,
+  args: (input: string[]) => string[],
+  signal?: AbortSignal,
+  timeoutMs?: number,
+) =>
+  assertFfmpegSucceeded(
+    await runOnFile(
+      "ffmpeg",
+      inputPath,
+      (input) => ["-nostdin", ...FFMPEG_THREADS, ...args(input)],
+      { signal, timeoutMs },
+    ),
+  );
 
 type FfmpegHealth = {
   available: boolean;
@@ -117,10 +165,10 @@ export const runFfprobe = async (
   inputPath: string,
   signal?: AbortSignal,
 ): Promise<FfprobeResult> => {
-  signal?.throwIfAborted();
-  const { stdout } = await execFileAsync(
+  const { code, cut, stdout } = await runOnFile(
     "ffprobe",
-    [
+    inputPath,
+    (input) => [
       "-v",
       "quiet",
       "-threads",
@@ -130,11 +178,13 @@ export const runFfprobe = async (
       "-show_streams",
       "-show_format",
       "-show_stream_groups",
-      inputPath,
+      ...input,
     ],
-    { signal, timeout: PROBE_TIMEOUT_MS, killSignal: "SIGKILL" },
+    { signal, timeoutMs: PROBE_TIMEOUT_MS, maxOutputBytes: PROBE_MAX_BYTES },
   );
-  return JSON.parse(stdout) as FfprobeResult;
+  if (cut) throw new Error("ffprobe wrote too much output.");
+  if (code !== 0) throw new Error(`ffprobe exited with code ${String(code)}.`);
+  return JSON.parse(stdout.toString("utf8")) as FfprobeResult;
 };
 
 const getDisplayedHeight = (video: FfprobeStream) => {
@@ -164,11 +214,11 @@ export const runFfmpegStreamCopy = (
   outputPath: string,
   signal?: AbortSignal,
 ): Promise<void> =>
-  runFfmpegProcess(
-    [
+  runFfmpegOnFile(
+    inputPath,
+    (input) => [
       "-y",
-      "-i",
-      inputPath,
+      ...input,
       "-map",
       "0:v:0",
       "-map",
@@ -191,11 +241,11 @@ export const runFfmpegTranscode = (
   crf: number,
   signal?: AbortSignal,
 ): Promise<void> =>
-  runFfmpegProcess(
-    [
+  runFfmpegOnFile(
+    inputPath,
+    (input) => [
       "-y",
-      "-i",
-      inputPath,
+      ...input,
       "-map",
       "0:v:0",
       "-map",
@@ -239,12 +289,12 @@ const runFfmpegThumbnailFrame = (
   signal?: AbortSignal,
   tileGrid: number | null = null,
 ): Promise<void> =>
-  runFfmpegProcess(
-    [
+  runFfmpegOnFile(
+    inputPath,
+    (input) => [
       "-y",
       ...(seekSeconds === null ? [] : ["-ss", String(seekSeconds)]),
-      "-i",
-      inputPath,
+      ...input,
       "-frames:v",
       "1",
       "-threads",
@@ -271,11 +321,11 @@ export const runFfmpegPhoto = (
   outputPath: string,
   signal?: AbortSignal,
 ): Promise<void> =>
-  runFfmpegProcess(
-    [
+  runFfmpegOnFile(
+    inputPath,
+    (input) => [
       "-y",
-      "-i",
-      inputPath,
+      ...input,
       "-frames:v",
       "1",
       "-threads",
@@ -355,30 +405,32 @@ export const canDecodePicture = async (
  * The card thumbnail for a 3D print file: its picture centred on a plain
  * background, the way slicers show a print.
  */
-export const runFfmpegCardPicture = (
+export const runFfmpegCardPicture = async (
   picture: Uint8Array,
   outputPath: string,
   background: string,
   signal?: AbortSignal,
 ): Promise<void> =>
-  runFfmpegProcess(
-    [
-      "-y",
-      "-f",
-      "image2pipe",
-      "-i",
-      "pipe:0",
-      "-filter_complex",
-      `color=c=0x${background}:s=480x320[bg];[0:v]scale=448:300:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`,
-      "-frames:v",
-      "1",
-      "-q:v",
-      "4",
-      "-f",
-      "image2",
-      outputPath,
-    ],
-    signal,
-    FRAME_TIMEOUT_MS,
-    picture,
+  assertFfmpegSucceeded(
+    await runProcess(
+      "ffmpeg",
+      [
+        ...FFMPEG_THREADS,
+        "-y",
+        "-f",
+        "image2pipe",
+        "-i",
+        "pipe:0",
+        "-filter_complex",
+        `color=c=0x${background}:s=480x320[bg];[0:v]scale=448:300:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`,
+        "-frames:v",
+        "1",
+        "-q:v",
+        "4",
+        "-f",
+        "image2",
+        outputPath,
+      ],
+      { signal, timeoutMs: FRAME_TIMEOUT_MS, input: picture },
+    ),
   );
