@@ -4,7 +4,7 @@ import {
   findNewSettings,
   insertChangelogEntry,
   previousReleaseTag,
-  releaseBannerPath,
+  releasePostPath,
   releaseCandidateTags,
   renderChangelogEntry,
   renderReleaseNotes,
@@ -132,32 +132,32 @@ describe("release notes", () => {
     expect(body).toContain("## ✨ New features");
   });
 
-  it("puts the banner of a feature release under its summary, linked to its post", () => {
-    const render = (hasBanner: boolean) =>
+  it("links a feature release to its post, under the summary", () => {
+    const render = (hasPost: boolean) =>
       renderReleaseNotes({
         repository: REPOSITORY,
         tag: "v2.3.0",
         previousTag: "v2.2.3",
         changes: [],
         facts: { ...quiet, migrations: 1 },
-        hasBanner,
+        hasPost,
       });
     const body = render(true);
 
-    expect(body).toContain(
-      '<a href="https://staaash.org/releases/2.3/"><img src="https://raw.githubusercontent.com/itsmeares/staaash/v2.3.0/apps/site/src/content/releases/2.3/images/banner.webp"',
-    );
-    expect(body.indexOf("<!-- Write")).toBeLessThan(body.indexOf("<img"));
-    expect(body.indexOf("<img")).toBeLessThan(body.indexOf("Upgrade notes"));
-    expect(render(false)).not.toContain("<img");
+    const link = "[See what's new in 2.3](https://staaash.org/releases/2.3/)";
+
+    expect(body).toContain(link);
+    expect(body.indexOf("<!-- Write")).toBeLessThan(body.indexOf(link));
+    expect(body.indexOf(link)).toBeLessThan(body.indexOf("Upgrade notes"));
+    expect(render(false)).not.toContain("See what's new");
   });
 
-  it("has banners only for feature releases", () => {
-    expect(releaseBannerPath("v2.3.0")).toBe(
-      "apps/site/src/content/releases/2.3/images/banner.webp",
+  it("has posts only for feature releases", () => {
+    expect(releasePostPath("v2.3.0")).toBe(
+      "apps/site/src/content/releases/2.3/index.md",
     );
-    expect(releaseBannerPath("v2.3.1")).toBeNull();
-    expect(releaseBannerPath("v2.3.0-rc.1")).toBeNull();
+    expect(releasePostPath("v2.3.1")).toBeNull();
+    expect(releasePostPath("v2.3.0-rc.1")).toBeNull();
   });
 
   it("writes upgrade notes from what changed since the last release", () => {
