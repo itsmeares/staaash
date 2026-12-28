@@ -21,7 +21,7 @@ Some files only open for reading:
 - Older formats and OpenDocument files, such as `.doc` or `.ods`. **Edit as .docx** makes a new copy you can edit.
 - Files over 128 MB, and files in Locked.
 
-You can also fill in PDF forms. Open the PDF and press **Edit**.
+You can also fill in PDF forms. Open the PDF and press **Edit**. **Edit Text** is turned off for now, because it could lose words when saving. Use **Text Box** to add new text.
 
 ## Text files
 
