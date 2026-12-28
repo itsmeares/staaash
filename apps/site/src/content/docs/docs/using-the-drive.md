@@ -14,7 +14,7 @@ Press <kbd>?</kbd> to see all the keyboard shortcuts.
 
 ## Deleted files
 
-Deleted files wait in **Trash** for 30 days, unless the owner changed that. Press **Restore** to put one back where it was.
+Deleted files wait in **Trash** for 30 days, unless the owner changed that. Press **Restore** to put one back where it was. If its folder is gone too, it goes to **Files**, or to **Locked** if it came from there.
 
 They count toward your storage until they're gone. **Empty trash** deletes them all right away.
 

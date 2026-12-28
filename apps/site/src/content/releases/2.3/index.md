@@ -1,6 +1,7 @@
 ---
 title: Office files, nightly backups and passkeys
 description: Edit office files in your browser, get your whole drive copied to a second disk every night, and sign in with your fingerprint.
+date: 2026-12-28
 banner: ./images/banner.webp
 ---
 
@@ -12,7 +13,7 @@ Welcome to Staaash 2.3! You can now open a spreadsheet on your drive and just st
 
 - [Copy your database and files by hand](/docs/copy-by-hand/) first, because 2.2 doesn't have the Backups page yet. This release changes the database, so going back to 2.2 means putting that copy back.
 - Replace your `docker-compose.yml` with the one from this release. If you changed yours, move your changes to `compose.override.yml`, which updates never touch.
-- This release fixes a security issue, so update soon.
+- This release fixes security issues, so update soon.
 
 [How to update](/docs/updating/)
 
