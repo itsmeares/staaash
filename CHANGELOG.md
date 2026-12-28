@@ -2,7 +2,7 @@
 
 See linked GitHub release notes for full details.
 
-## [2.3.0](https://github.com/itsmeares/staaash/releases/tag/v2.3.0)
+## [2.3.0](https://github.com/itsmeares/staaash/releases/tag/v2.3.0) - 2026-12-28
 
 Staaash 2.3 edits Word, Excel and PowerPoint files in your browser, backs up your drive every night, and signs you in with a passkey. It also finds duplicates, lets people look through a folder and add to it with one link, and plays the phone videos your browser can't.
 
