@@ -193,22 +193,15 @@ const downloads = ({
 /** The folder name of the post on staaash.org: 2.3 for v2.3.0. Only feature releases have one. */
 const releasePost = (tag: string) => /^v(\d+\.\d+)\.0$/u.exec(tag)?.[1];
 
-/** Where a feature release keeps its banner in the repository. */
-export const releaseBannerPath = (tag: string) => {
+/** Where a feature release keeps its post in the repository. */
+export const releasePostPath = (tag: string) => {
   const post = releasePost(tag);
-  return post
-    ? `apps/site/src/content/releases/${post}/images/banner.webp`
-    : null;
+  return post ? `apps/site/src/content/releases/${post}/index.md` : null;
 };
 
-const banner = ({ repository, tag }: { repository: string; tag: string }) => {
+const postLink = (tag: string) => {
   const post = releasePost(tag);
-  const page = `https://staaash.org/releases/${post}/`;
-  return [
-    `<a href="${page}"><img src="https://raw.githubusercontent.com/${repository}/${tag}/${releaseBannerPath(tag)}" alt="Staaash ${post}" width="100%"></a>`,
-    "",
-    `**[See what's new in ${post}](${page})**`,
-  ];
+  return `**[See what's new in ${post}](https://staaash.org/releases/${post}/)**`;
 };
 
 export const renderReleaseNotes = ({
@@ -218,7 +211,7 @@ export const renderReleaseNotes = ({
   changes,
   facts,
   candidates = [],
-  hasBanner = false,
+  hasPost = false,
 }: {
   repository: string;
   tag: string;
@@ -226,8 +219,8 @@ export const renderReleaseNotes = ({
   changes: ReleaseChange[];
   facts: UpgradeFacts;
   candidates?: string[];
-  /** Whether the tag contains the file at `releaseBannerPath`. */
-  hasBanner?: boolean;
+  /** Whether the tag contains the file at `releasePostPath`. */
+  hasPost?: boolean;
 }) => {
   const sections = groupChanges(changes);
   const upgrade = upgradeNotes(
@@ -241,7 +234,7 @@ export const renderReleaseNotes = ({
     "",
   ];
   // Below the summary, or the update window shows the link text as the summary.
-  if (hasBanner) out.push(...banner({ repository, tag }), "");
+  if (hasPost) out.push(postLink(tag), "");
   if (upgrade.length > 0)
     out.push(
       "## ⚠️ Upgrade notes",
