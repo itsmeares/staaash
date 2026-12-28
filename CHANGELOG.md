@@ -10,7 +10,7 @@ Staaash 2.3 edits Word, Excel and PowerPoint files in your browser, backs up you
 
 - [Copy your database and files by hand](https://staaash.org/docs/copy-by-hand/) first. 12 database migrations run, and going back to 2.2 means putting that copy back.
 - Replace your `docker-compose.yml` with the one from this release, and move your own lines to `compose.override.yml`. If a tool such as CasaOS manages it, import the new file.
-- This release fixes a security issue. Update soon.
+- This release fixes security issues. Update soon.
 - Folders in the trash from before Staaash 1.0 can't be restored or deleted anymore. Do that before you update.
 
 ### ✨ New features
@@ -42,6 +42,7 @@ Staaash 2.3 edits Word, Excel and PowerPoint files in your browser, backs up you
 
 ### 🔒 Security
 
+- _(media)_ Keep video previews from opening other people's files (#947) by @itsmeares
 - _(server)_ Stop downloads and live updates nobody is reading (#856) by @itsmeares
 
 ## [2.2.3](https://github.com/itsmeares/staaash/releases/tag/v2.2.3) - 2026-12-20
