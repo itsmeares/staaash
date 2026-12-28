@@ -1,6 +1,17 @@
 import { EventEmitter } from "node:events";
+import { fstatSync } from "node:fs";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 const createProcess = (code: number | null) => {
   const proc = new EventEmitter() as EventEmitter & { kill: () => void };
@@ -18,6 +29,9 @@ const createProcess = (code: number | null) => {
   }) as typeof proc.on;
   return proc;
 };
+
+// The helpers open their input, so it has to exist. Nothing here decodes it.
+const source = import.meta.filename;
 
 describe("ffmpeg helpers", () => {
   afterEach(() => {
@@ -39,9 +53,9 @@ describe("ffmpeg helpers", () => {
 
     const { runFfmpegThumbnail } = await import("./ffmpeg.js");
 
-    await expect(
-      runFfmpegThumbnail("input.mp4", "thumb.jpg", true),
-    ).resolves.toBe(undefined);
+    await expect(runFfmpegThumbnail(source, "thumb.jpg", true)).resolves.toBe(
+      undefined,
+    );
 
     expect(spawnMock).toHaveBeenCalledTimes(2);
     expect(spawnMock.mock.calls[0]?.[1]).toEqual(
@@ -86,13 +100,7 @@ describe("ffmpeg helpers", () => {
       stream_groups: [{ index: 2, type: "Tile Grid" }],
     });
 
-    await runFfmpegThumbnail(
-      "photo.heic",
-      "thumb.jpg",
-      false,
-      undefined,
-      tileGrid,
-    );
+    await runFfmpegThumbnail(source, "thumb.jpg", false, undefined, tileGrid);
 
     const args = spawnMock.mock.calls[0]?.[1] as string[];
     expect(args[args.indexOf("-filter_complex") + 1]).toMatch(
@@ -209,19 +217,24 @@ describe("media child process lifetime", () => {
 
   const stalledProcess = async () => {
     const proc = Object.assign(new EventEmitter(), { kill: vi.fn() });
-    const spawn = vi.fn(() => proc);
+    let markStarted = () => {};
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
+    const spawn = vi.fn(() => {
+      markStarted();
+      return proc;
+    });
     vi.doMock("node:child_process", () => ({ execFile: vi.fn(), spawn }));
     vi.resetModules();
     const helpers = await import("./ffmpeg.js");
-    return { proc, spawn, ...helpers };
+    return { proc, spawn, started, ...helpers };
   };
 
   it("kills a child that ignores cancellation and waits for it to exit", async () => {
     vi.useFakeTimers();
-    const { proc, runFfmpegThumbnail } = await stalledProcess();
+    const { proc, started, runFfmpegThumbnail } = await stalledProcess();
     const controller = new AbortController();
     const running = runFfmpegThumbnail(
-      "source.jpg",
+      source,
       "thumb.jpg",
       false,
       controller.signal,
@@ -229,6 +242,7 @@ describe("media child process lifetime", () => {
     const result = expect(running).rejects.toMatchObject({
       name: "AbortError",
     });
+    await started;
     controller.abort();
     expect(proc.kill).toHaveBeenCalledWith("SIGTERM");
     await vi.advanceTimersByTimeAsync(5000);
@@ -240,10 +254,11 @@ describe("media child process lifetime", () => {
 
   it("bounds a stuck frame capture without retrying the same input", async () => {
     vi.useFakeTimers();
-    const { proc, spawn, runFfmpegThumbnail } = await stalledProcess();
+    const { proc, spawn, started, runFfmpegThumbnail } = await stalledProcess();
     const result = expect(
-      runFfmpegThumbnail("source.mp4", "thumb.jpg", true),
+      runFfmpegThumbnail(source, "thumb.jpg", true),
     ).rejects.toMatchObject({ name: "TimeoutError" });
+    await started;
     await vi.advanceTimersByTimeAsync(120000);
     expect(proc.kill).toHaveBeenCalledWith("SIGTERM");
     await vi.advanceTimersByTimeAsync(5000);
@@ -258,11 +273,88 @@ describe("media child process lifetime", () => {
     const controller = new AbortController();
     controller.abort();
     await expect(
-      runFfmpegThumbnail("source.jpg", "thumb.jpg", false, controller.signal),
+      runFfmpegThumbnail(source, "thumb.jpg", false, controller.signal),
     ).rejects.toMatchObject({ name: "AbortError" });
-    await expect(
-      runFfprobe("source.jpg", controller.signal),
-    ).rejects.toMatchObject({ name: "AbortError" });
+    await expect(runFfprobe(source, controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
     expect(spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe("what FFmpeg may open", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), "staaash-ffmpeg-"));
+  });
+  afterEach(async () => {
+    vi.doUnmock("node:child_process");
+    vi.resetModules();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const load = async (exitCodes: number[] = []) => {
+    const opened: number[] = [];
+    const spawn = vi.fn(
+      (
+        _command: string,
+        _args: string[],
+        { stdio }: { stdio: (string | number)[] },
+      ) => {
+        opened.push(fstatSync(stdio[0] as number).ino);
+        const proc = Object.assign(new EventEmitter(), {
+          kill: vi.fn(),
+          stdout: new EventEmitter(),
+        });
+        setImmediate(() => {
+          proc.stdout.emit("data", Buffer.from("{}"));
+          proc.emit("close", exitCodes.shift() ?? 0);
+        });
+        return proc;
+      },
+    );
+    vi.doMock("node:child_process", () => ({ execFile: vi.fn(), spawn }));
+    vi.resetModules();
+    return { opened, spawn, ...(await import("./ffmpeg.js")) };
+  };
+
+  it("hands over the open file and allows no other", async () => {
+    const input = path.join(dir, "clip.mp4");
+    await writeFile(input, "clip");
+    const media = await load();
+    await media.runFfprobe(input);
+    await media.runFfmpegStreamCopy(input, "out");
+    await media.runFfmpegTranscode(input, "out", 1080, 22);
+    await media.runFfmpegPhoto(input, "out");
+    await media.runFfmpegThumbnail(input, "out", true);
+
+    expect(media.spawn).toHaveBeenCalledTimes(5);
+    for (const [, args] of media.spawn.mock.calls) {
+      expect(args.join(" ")).toContain("-protocol_whitelist fd -i fd:");
+      expect(args.join(" ")).not.toContain(input);
+    }
+    const { ino } = await stat(input);
+    expect(media.opened).toEqual(Array(5).fill(ino));
+  });
+
+  it("names the decoder for pictures known only by their file name", async () => {
+    const input = path.join(dir, "PHOTO.TGA");
+    await writeFile(input, "picture");
+    const media = await load();
+    await media.runFfmpegThumbnail(input, "out", false);
+    expect(media.spawn.mock.calls[0]![1].join(" ")).toContain(
+      "-f image2pipe -c:v targa -i fd:",
+    );
+  });
+
+  it("goes by the content when the file name is wrong", async () => {
+    const input = path.join(dir, "photo.tga");
+    await writeFile(input, "really a PNG");
+    const media = await load([1, 0]);
+    await media.runFfmpegThumbnail(input, "out", false);
+    expect(media.spawn).toHaveBeenCalledTimes(2);
+    const retry = media.spawn.mock.calls[1]![1].join(" ");
+    expect(retry).toContain("-protocol_whitelist fd -i fd:");
+    expect(retry).not.toContain("targa");
   });
 });

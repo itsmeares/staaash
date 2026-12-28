@@ -25,12 +25,15 @@ export const runProcess = (
     signal,
     timeoutMs,
     input,
+    stdinFd,
     maxOutputBytes,
     env,
   }: {
     signal?: AbortSignal;
     timeoutMs?: number;
     input?: Uint8Array;
+    /** An open file the program reads as its stdin. */
+    stdinFd?: number;
     maxOutputBytes?: number;
     env?: NodeJS.ProcessEnv;
   } = {},
@@ -43,7 +46,7 @@ export const runProcess = (
     const proc = spawn(command, args, {
       env,
       stdio: [
-        input ? "pipe" : "ignore",
+        input ? "pipe" : (stdinFd ?? "ignore"),
         maxOutputBytes === undefined ? "ignore" : "pipe",
         "pipe",
       ],

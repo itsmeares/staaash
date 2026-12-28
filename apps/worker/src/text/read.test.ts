@@ -22,6 +22,7 @@ import {
   readPdfText,
   readText,
   scanPdfPage,
+  scanPicture,
 } from "./read.js";
 
 const MIB = 1024 * 1024;
@@ -182,5 +183,22 @@ describe("scanPdfPage", () => {
     await expect(
       scanPdfPage("in.pdf", 1, ["eng"], new AbortController().signal),
     ).rejects.toThrow("could not draw");
+  });
+});
+
+describe("scanPicture", () => {
+  it("gives FFmpeg the open picture, never its path", async () => {
+    const picture = await file("scan.jpg", "picture");
+    runProcess
+      .mockResolvedValueOnce(output("P5 page bytes"))
+      .mockResolvedValueOnce(output("words"));
+    expect(
+      await scanPicture(picture, ["eng"], new AbortController().signal),
+    ).toBe("words");
+    const [command, args, options] = runProcess.mock.calls[0]!;
+    expect(command).toBe("ffmpeg");
+    expect(args.join(" ")).toContain("-protocol_whitelist fd -i fd:");
+    expect(args).not.toContain(picture);
+    expect(options.stdinFd).toBeTypeOf("number");
   });
 });

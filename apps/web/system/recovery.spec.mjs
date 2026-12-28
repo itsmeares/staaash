@@ -124,7 +124,11 @@ test("small thumbnails and archives finish while a general conversion is paused,
     });
     await json(owner, `/api/files/files/${big.id}/derivative`, {});
     await waitFor(
-      () => {
+      async () => {
+        const [copy] = await sql(
+          `SELECT id FROM "MediaDerivative" WHERE "fileId"=$1 AND kind='preview'`,
+          [big.id],
+        );
         const line = compose(state, [
           "exec",
           "-T",
@@ -134,12 +138,10 @@ test("small thumbnails and archives finish while a general conversion is paused,
           "pid,args",
         ])
           .split("\n")
-          // The preview conversion, not the brief thumbnail capture of the same file.
+          // FFmpeg is never told the video's path, so its output names the job.
           .find(
             (item) =>
-              item.includes("ffmpeg") &&
-              item.includes(big.name) &&
-              item.includes(".mp4.tmp"),
+              item.includes("ffmpeg") && item.includes(`${copy.id}.mp4.tmp`),
           );
         pid = line?.trim().split(/\s+/)[0];
         return Boolean(pid);

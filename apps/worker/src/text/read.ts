@@ -5,7 +5,8 @@ import type { TextTools } from "@staaash/config/ocr";
 import { decodeTextPage, type FileTextSource } from "@staaash/config/text";
 import { FILE_TEXT_MAX_BYTES } from "@staaash/db/file-text";
 
-import { runProcess } from "../process.js";
+import { runOnFile } from "../ffmpeg.js";
+import { runProcess, type ProcessResult } from "../process.js";
 import {
   type ExtractedText,
   epubText,
@@ -141,11 +142,7 @@ const ocr = async (image: Buffer, languages: string[], signal: AbortSignal) => {
   return tidyText(result.stdout.toString("utf8").replaceAll("\f", ""));
 };
 
-const image = async (command: string, args: string[], signal: AbortSignal) => {
-  const result = await runProcess(command, args, {
-    signal,
-    maxOutputBytes: MAX_PAGE_IMAGE_BYTES,
-  });
+const drawnImage = (command: string, result: ProcessResult) => {
   if (result.code !== 0 || result.cut || result.stdout.length === 0) {
     throw new Error(`${command} could not draw the page.`);
   }
@@ -163,20 +160,23 @@ export const scanPdfPage = async (
   signal: AbortSignal,
 ) =>
   ocr(
-    await image(
+    drawnImage(
       "pdftoppm",
-      [
-        "-f",
-        String(page),
-        "-l",
-        String(page),
-        "-scale-to",
-        String(SCAN_PIXELS),
-        "-gray",
-        "-singlefile",
-        file,
-      ],
-      signal,
+      await runProcess(
+        "pdftoppm",
+        [
+          "-f",
+          String(page),
+          "-l",
+          String(page),
+          "-scale-to",
+          String(SCAN_PIXELS),
+          "-gray",
+          "-singlefile",
+          file,
+        ],
+        { signal, maxOutputBytes: MAX_PAGE_IMAGE_BYTES },
+      ),
     ),
     languages,
     signal,
@@ -189,27 +189,30 @@ export const scanPicture = async (
   signal: AbortSignal,
 ) =>
   ocr(
-    await image(
+    drawnImage(
       "ffmpeg",
-      [
-        "-nostdin",
-        "-v",
-        "error",
-        "-threads",
-        "1",
-        "-i",
+      await runOnFile(
+        "ffmpeg",
         file,
-        "-frames:v",
-        "1",
-        "-vf",
-        `scale=w='min(iw,${SCAN_PIXELS})':h='min(ih,${SCAN_PIXELS})':force_original_aspect_ratio=decrease,format=gray`,
-        "-f",
-        "image2pipe",
-        "-c:v",
-        "pgm",
-        "-",
-      ],
-      signal,
+        (input) => [
+          "-nostdin",
+          "-v",
+          "error",
+          "-threads",
+          "1",
+          ...input,
+          "-frames:v",
+          "1",
+          "-vf",
+          `scale=w='min(iw,${SCAN_PIXELS})':h='min(ih,${SCAN_PIXELS})':force_original_aspect_ratio=decrease,format=gray`,
+          "-f",
+          "image2pipe",
+          "-c:v",
+          "pgm",
+          "-",
+        ],
+        { signal, maxOutputBytes: MAX_PAGE_IMAGE_BYTES },
+      ),
     ),
     languages,
     signal,
