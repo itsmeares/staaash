@@ -125,9 +125,13 @@ Want to reach your drive from outside the house? [Add HTTPS with your own domain
 
 Want to help build it? Start with [CONTRIBUTING.md](https://github.com/itsmeares/staaash/blob/main/.github/CONTRIBUTING.md). Writing about Staaash? Use the [brand kit](https://github.com/itsmeares/staaash/blob/main/design/README.md).
 
-## AI-assisted development
+## How AI is used
 
-Most of Staaash's application code and tests were written with AI coding tools. I direct the architecture, priorities, and product decisions. User-facing documentation is reviewed and finalized by me.
+I use AI when writing most of the code and tests. However, I decide what gets built and how it works, review the changes, and take responsibility for what ships.
+
+[AI being used does not mean "vibe-coded"](https://simonwillison.net/2025/Mar/19/vibe-coding/). Every PR and release is done with care and also tested on my **real** files. Keeping your files safe is the #1 priority of Staaash.
+
+I am not a senior developer though, so I can miss things. If you find a problem, [open an issue](https://github.com/itsmeares/staaash/issues/new/choose) or [report privately](https://github.com/itsmeares/staaash/blob/main/.github/SECURITY.md) if it's about security.
 
 ## License
 
