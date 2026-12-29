@@ -183,6 +183,9 @@ export const pgEnvironment = () => {
   };
 };
 
+/** Its message is also for the restore page, which anyone can open. */
+export class PlainError extends Error {}
+
 export const runPostgresTool = async (
   tool: "pg_dump" | "pg_restore",
   args: string[],
@@ -193,8 +196,14 @@ export const runPostgresTool = async (
     args,
     { signal, timeoutMs: DUMP_TIMEOUT_MS, env: pgEnvironment() },
   );
-  if (code !== 0)
-    throw new Error(`${tool} failed: ${stderr.trim() || `exit code ${code}`}`);
+  if (code === 0) return;
+  // Both tools refuse a database that is newer than they are.
+  const tooNew = /version mismatch[^]*server version: (\d+)/.exec(stderr)?.[1];
+  if (tooNew)
+    throw new PlainError(
+      `This version of Staaash can't ${tool === "pg_dump" ? "back up" : "restore to"} PostgreSQL ${tooNew}, only 18 and 19. Update Staaash.`,
+    );
+  throw new Error(`${tool} failed: ${stderr.trim() || `exit code ${code}`}`);
 };
 
 /**

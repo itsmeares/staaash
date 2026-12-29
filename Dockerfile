@@ -55,8 +55,9 @@ RUN git init -q && \
 FROM node:24.24.0-alpine AS runner
 # Poppler reads PDFs and Tesseract reads scans, for search. LibRaw reads
 # camera RAW photos for their previews. The PostgreSQL tools write and read the
-# database part of a backup, and must not be older than the database.
-RUN apk add --no-cache ffmpeg libraw-tools poppler-utils postgresql18-client tesseract-ocr
+# database part of a backup, and must not be older than the database. The newest
+# one also handles the older versions; runPostgresTool names them to the owner.
+RUN apk add --no-cache ffmpeg libraw-tools poppler-utils postgresql19-client tesseract-ocr
 COPY --link --from=tessdata /tessdata/ /usr/share/tessdata/
 WORKDIR /app
 ENV NODE_ENV=production

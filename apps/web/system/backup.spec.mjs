@@ -63,13 +63,19 @@ const psql = (state, options, query) =>
     query,
   ]);
 
+// The first Staaash runs on PostgreSQL 18, the one it fills on 19, and that one's
+// backup goes back to 18.
 test("a backup fills a new Staaash, also when the worker dies halfway", async () => {
-  test.setTimeout(300_000);
+  test.setTimeout(400_000);
   const state = await stack();
   const owner = await signedIn();
   const member = await account(owner);
   const clone = await createStack(state.image);
-  const { backups: ownBackups } = clone;
+  clone.postgres = "postgres:19-alpine";
+  const older = await createStack(state.image);
+  const ownBackups = new Map(
+    [clone, older].map((fresh) => [fresh, fresh.backups]),
+  );
   try {
     const { folder } = await json(
       owner,
@@ -110,16 +116,27 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
     // Taken after the backup, so the new Staaash must not have it.
     const later = await upload(owner, `${unique("later")}.txt`, bytes);
 
-    clone.backups = state.backups;
-    await startDatabase(clone);
-    await startApp(clone, false, false);
-    compose(clone, ["up", "-d", "worker"]);
-    const visitor = await anonymous(clone.origin);
-    const entry = async () => (await visitor.get("/api/views/entry")).json();
-    await waitFor(
-      async () => (await entry()).found.backups.length >= 2,
-      "the found backups",
-    );
+    const openEmpty = async (fresh, backup) => {
+      fresh.backups = state.backups;
+      await startDatabase(fresh);
+      await startApp(fresh, false, false);
+      compose(fresh, ["up", "-d", "worker"]);
+      const visitor = await anonymous(fresh.origin);
+      const entry = async () => (await visitor.get("/api/views/entry")).json();
+      await waitFor(
+        async () =>
+          (await entry()).found.backups.some(({ name }) => name === backup),
+        "the found backup",
+      );
+      const restored = () =>
+        waitFor(async () => {
+          const now = await entry();
+          expect(now.restore?.error ?? null).toBeNull();
+          return now.state === "sign-in";
+        }, "the restored drive");
+      return { visitor, entry, restored };
+    };
+    const { visitor, entry, restored } = await openEmpty(clone, second.name);
     // The restore needs this lock once the files are copied, so it waits there.
     psql(
       clone,
@@ -152,11 +169,7 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
       "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(600)' AND pid <> pg_backend_pid()",
     );
     compose(clone, ["up", "-d", "worker"]);
-    await waitFor(async () => {
-      const now = await entry();
-      expect(now.restore?.error ?? null).toBeNull();
-      return now.state === "sign-in";
-    }, "the restored drive");
+    await restored();
 
     const back = await signedIn(clone.origin);
     await downloaded(back, kept.id, bytes);
@@ -192,9 +205,19 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
     // And the restored drive can be backed up again.
     const third = await backUp(back);
     expect(third.problems).toEqual([]);
+
+    const last = await openEmpty(older, third.name);
+    await json(last.visitor, "/api/restore", {
+      drive: "disk",
+      backup: third.name,
+    });
+    await last.restored();
+    await downloaded(await signedIn(older.origin), kept.id, bytes);
   } finally {
-    clone.backups = ownBackups;
-    await destroyStack(clone);
+    for (const [fresh, backups] of ownBackups) {
+      fresh.backups = backups;
+      await destroyStack(fresh);
+    }
     await owner.dispose();
   }
 });

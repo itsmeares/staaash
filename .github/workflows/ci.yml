@@ -128,12 +128,14 @@ jobs:
         include:
           - arch: AMD64
             runner: ubuntu-latest
+            postgres: 18
           - arch: ARM64
             runner: ubuntu-26.04-arm
+            postgres: 19
     runs-on: ${{ matrix.runner }}
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:${{ matrix.postgres }}-alpine
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test-only-password

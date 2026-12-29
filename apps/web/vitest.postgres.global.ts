@@ -125,9 +125,11 @@ export default async function setup(project: GlobalSetupProject) {
     const versionNumber = Number(versionResult.rows[0]?.server_version_num);
     if (
       !Number.isInteger(versionNumber) ||
-      Math.floor(versionNumber / 10_000) !== 18
+      ![18, 19].includes(Math.floor(versionNumber / 10_000))
     ) {
-      throw new Error("PostgreSQL integration tests require PostgreSQL 18.");
+      throw new Error(
+        "PostgreSQL integration tests require PostgreSQL 18 or 19.",
+      );
     }
     await client.query(
       `CREATE DATABASE ${databaseIdentifier(databaseName)} TEMPLATE template0`,
