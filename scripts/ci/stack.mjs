@@ -200,6 +200,17 @@ export async function startApp(state, migrate = true, configured = true) {
         .ok,
     "application readiness",
   );
+  // Linux gives a new container's network link its IPv6 address a second or two
+  // after the start. Chrome then drops the requests a page has waiting.
+  await waitFor(async () => {
+    const addresses = await readFile("/proc/net/if_inet6", "utf8").catch(
+      () => "", // No IPv6, or not Linux.
+    );
+    const tentative = 0x40;
+    return !addresses
+      .split("\n")
+      .some((line) => parseInt(line.split(/ +/)[4], 16) & tentative);
+  }, "network addresses to settle");
 }
 
 export async function destroyStack(state) {

@@ -104,18 +104,7 @@ export const signIn = async (
     next?: string;
   },
 ) => {
-  const targetUrl = `/?next=${encodeURIComponent(next)}`;
-  let retries = 3;
-  while (retries > 0) {
-    try {
-      await page.goto(targetUrl, { waitUntil: "domcontentloaded" });
-      break;
-    } catch (error) {
-      retries--;
-      if (retries === 0) throw error;
-      await page.waitForTimeout(1000);
-    }
-  }
+  await page.goto(`/?next=${encodeURIComponent(next)}`);
   await page
     .getByRole("button", { name: "Click anywhere or press any key" })
     .click();
