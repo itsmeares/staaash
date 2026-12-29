@@ -214,10 +214,16 @@ test("a backup fills a new Staaash, also when the worker dies halfway", async ()
     await last.restored();
     await downloaded(await signedIn(older.origin), kept.id, bytes);
   } finally {
-    for (const [fresh, backups] of ownBackups) {
-      fresh.backups = backups;
-      await destroyStack(fresh);
-    }
+    const removals = await Promise.allSettled(
+      [...ownBackups].map(([fresh, backups]) => {
+        fresh.backups = backups;
+        return destroyStack(fresh);
+      }),
+    );
     await owner.dispose();
+    // Soft, so it does not hide why the test itself failed.
+    expect
+      .soft(removals.filter(({ status }) => status === "rejected"))
+      .toEqual([]);
   }
 });
