@@ -8,10 +8,10 @@ overrides:
   css-what: 8.1.0
   # GHSA-g3hv-75wg-m249 is only fixed in 11. The build tools that pull these in
   # use only minimatch(), Minimatch and match(), which 11 keeps.
-  minimatch@>=7.0.0 <11.0.1: 11.0.10
+  minimatch@>=7.0.0 <11.0.1: 11.0.27
   fast-uri: 4.2.4
   # electron-builder 26 still asks for tar 7; its security fixes are in 8 only.
-  tar: 8.1.5
+  tar: 8.2.1
   # Same vite-plus-core version that the vite-plus catalog version depends on.
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.0
 allowBuilds:
