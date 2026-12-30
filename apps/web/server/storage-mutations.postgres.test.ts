@@ -3834,7 +3834,6 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       expect(
         file.storageKey.startsWith(`files/${user.storageId}/Destination/`),
       ).toBe(true);
-      expect(file.contentChecksum).toBe(checksumOf(bytes));
       await expectStorageBytes(file.storageKey, bytes);
     }
     await expectStorageMissing(`files/${user.storageId}/Source`);
@@ -3849,7 +3848,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     ).toBe(BigInt(131 * bytes.length));
   }, 30000);
 
-  it("leaves a folder where it is when it holds a file nobody knows", async () => {
+  it("takes a file nobody knows along when its folder moves", async () => {
     const user = await createUser();
     const filesRoot = await addFilesRoot(user);
     const [source, destination] = await Promise.all([
@@ -3899,13 +3898,12 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .selectAll()
       .where("parentId", "=", parent.mutation.id)
       .executeTakeFirstOrThrow();
-    expect(child.status).toBe("aborted");
+    expect(child.status).toBe("succeeded");
     await expect(statusOf(parent.mutation.id)).resolves.toBe("succeeded");
-    await expect(access(storagePath(sourceKey))).resolves.toBeUndefined();
     await expect(
-      readFile(path.join(storagePath(sourceKey), "untracked.bin"), "utf8"),
+      readFile(path.join(storagePath(targetKey), "untracked.bin"), "utf8"),
     ).resolves.toBe("private");
-    await expect(access(storagePath(targetKey))).rejects.toMatchObject({
+    await expect(access(storagePath(sourceKey))).rejects.toMatchObject({
       code: "ENOENT",
     });
     await expect(
@@ -3914,14 +3912,14 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         .selectAll()
         .where("id", "=", source.id)
         .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({ parentId: filesRoot.id, storageRevision: 0 });
+    ).resolves.toMatchObject({ parentId: destination.id, storageRevision: 1 });
     await expect(
       db
         .selectFrom("Folder")
         .selectAll()
         .where("id", "=", nested.id)
         .executeTakeFirstOrThrow(),
-    ).resolves.toMatchObject({ parentId: source.id, storageRevision: 0 });
+    ).resolves.toMatchObject({ parentId: source.id, storageRevision: 1 });
   });
 
   it("records an already-succeeded clear-trash child after a parent crash gap", async () => {

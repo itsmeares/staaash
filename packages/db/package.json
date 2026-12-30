@@ -7,6 +7,14 @@
     "dist"
   ],
   "exports": {
+    "./folder-change-plan": {
+      "types": "./dist/folder-change-plan.d.ts",
+      "default": "./dist/folder-change-plan.js"
+    },
+    "./folder-tree-change": {
+      "types": "./dist/folder-tree-change.d.ts",
+      "default": "./dist/folder-tree-change.js"
+    },
     "./folder-tree": {
       "types": "./dist/folder-tree.d.ts",
       "default": "./dist/folder-tree.js"

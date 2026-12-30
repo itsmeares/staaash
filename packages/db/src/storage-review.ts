@@ -8,12 +8,14 @@ import { resolveUploadMimeType } from "@staaash/config/media-types";
 import { normalizeTimeZone } from "@staaash/config/time-zone";
 
 import { inChunks } from "./chunks";
+import { type FolderTreeChange, folderTreeOf } from "./folder-tree-change";
 import { type Db, getDb, type JsonValue, sql, toJson } from "./client";
 import type { DB } from "./generated/database";
 import {
   assertStorageFilesystemSupported,
   captureStorageNode,
   executeClaimedStorageMutation,
+  holdsTreeFiles,
   inspectStorageNode,
   renameCanResume,
   recoverStorageMutationCleanup,
@@ -33,6 +35,7 @@ import {
   USER_STORAGE_MUTATION_KINDS,
   type StorageMetadataOperation,
   type StorageMutationEntityInput,
+  type RecoverableStorageMutationIntent,
   type StorageMutationRecord,
   type StorageMutationStepInput,
 } from "./storage-mutations";
@@ -481,6 +484,7 @@ type Obstacle = {
 
 type Rewrite =
   | { type: "resume" }
+  | { type: "accept" }
   | { type: "refresh"; itemKey: string }
   | { type: "undo"; itemKey: string | null; refresh: boolean }
   | { type: "remove" }
@@ -796,9 +800,21 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
       {},
     );
   }
+  const tree = folderTreeOf(mutation.intentJson);
+  const look = async (key: string) => {
+    const report = await inspectStorageNode(context.filesRoot, key, step);
+    // The note says nothing about the files inside, so the folder it moves is
+    // the one that holds files the drive knows.
+    return tree && report.state === "directory"
+      ? {
+          ...report,
+          matches: await holdsTreeFiles(context.filesRoot, tree, key),
+        }
+      : report;
+  };
   const [source, target] = await Promise.all([
-    inspectStorageNode(context.filesRoot, step.sourceKey, step),
-    inspectStorageNode(context.filesRoot, step.targetKey, step),
+    look(step.sourceKey),
+    look(step.targetKey),
   ]);
   const places = [
     placeOf(
@@ -831,7 +847,7 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
       {},
     );
   }
-  if (!step.expectedChecksum && !step.treeManifestDigest) {
+  if (!step.expectedChecksum && !step.treeManifestDigest && !tree) {
     return finishInspection(context, { ...withPlaces, group: "broken" }, {});
   }
   // Keeping a changed item rewrites its rows; a change without rows can
@@ -868,7 +884,11 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
     const [itemKey, report] = present(target)
       ? [step.targetKey, target]
       : [step.sourceKey, source];
-    if ("matches" in report && report.matches) {
+    if (
+      ("matches" in report && report.matches) ||
+      // Still in the old place, whatever is in the folder moves with it.
+      (tree && fits(report) && report === source)
+    ) {
       return clearInspection(context, withPlaces);
     }
     return finishInspection(
@@ -880,7 +900,9 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
               ? {
                   keep: {
                     obstacles: [],
-                    rewrite: { type: "refresh", itemKey },
+                    rewrite: tree
+                      ? { type: "accept" }
+                      : { type: "refresh", itemKey },
                   },
                 }
               : {}),
@@ -890,7 +912,11 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
               ? {
                   undo: {
                     obstacles: [],
-                    rewrite: { type: "undo", itemKey, refresh: refreshable },
+                    rewrite: {
+                      type: "undo",
+                      itemKey,
+                      refresh: refreshable && !tree,
+                    },
                   },
                 }
               : {}),
@@ -903,13 +929,19 @@ const inspectRename = async (context: ReviewContext, step: Step) => {
   // The side that matches is the item; the other is in the way. When both
   // match, the bytes are the same either way: the new place is the item and
   // the old one is kept as a copy.
-  if (targetMatches || sourceMatches) {
+  // Neither place of a folder may hold a known file. Then nothing has moved
+  // yet as far as anybody can tell, and the folder in the old place still goes.
+  if (targetMatches || sourceMatches || tree) {
     const [itemKey, otherKey, otherReport] = targetMatches
       ? [step.targetKey, step.sourceKey, source]
       : [step.sourceKey, step.targetKey, target];
     return finishInspection(
       context,
-      { ...withPlaces, group: "in_the_way", auto: "finish" },
+      {
+        ...withPlaces,
+        group: "in_the_way",
+        auto: targetMatches || sourceMatches ? "finish" : null,
+      },
       {
         finish: {
           obstacles: [
@@ -1969,7 +2001,13 @@ const removeItemOperations = async (
     };
   }
   const folders = await folderTree(root.entityId);
-  const rootTrash = folders[0]?.trashEntryId ?? null;
+  // A folder change that stopped halfway leaves some of them marked.
+  const tree = folderTreeOf(mutation.intentJson);
+  const ownStates = new Set([
+    null,
+    folders[0]?.trashEntryId ?? null,
+    ...(tree ? [tree.from.trashEntryId, tree.to.trashEntryId] : []),
+  ]);
   const files = await getDb()
     .selectFrom("File")
     .select(["id", "storageRevision", "storageKey"])
@@ -1985,9 +2023,7 @@ const removeItemOperations = async (
     );
   if (
     !files.every((file) => inItem(file.storageKey)) ||
-    folders.some(
-      (folder) => (folder.trashEntryId ?? rootTrash) !== rootTrash,
-    ) ||
+    folders.some((folder) => !ownStates.has(folder.trashEntryId)) ||
     (await keepsVersions(files.map((file) => file.id)))
   ) {
     return null;
@@ -2049,6 +2085,8 @@ type StepRewrite = {
   operations: StorageMetadataOperation[];
   entities: StorageMutationEntityInput[];
   undone: boolean;
+  /** The owner says the folder in the new place is the one that moved. */
+  acceptsTree?: boolean;
   /** False when the new operations replace the plan, bulk rows included. */
   keepsBulk: boolean;
 };
@@ -2100,6 +2138,7 @@ const planStepRewrite = async (
     keepsBulk: true,
   };
   if (rewrite.type === "resume") return keep;
+  if (rewrite.type === "accept") return { ...keep, acceptsTree: true };
   if (!step) {
     return rewrite.type === "undo"
       ? undoRewrite(context, inspected, null, null)
@@ -2237,8 +2276,19 @@ const undoRewrite = async (
 
 class StorageReviewChangedError extends Error {}
 
+/** For an Undo: it still covers everything inside, but moves no row. */
+const treeThatStays = ({
+  trashEntry: _entry,
+  ...tree
+}: FolderTreeChange): FolderTreeChange => ({
+  ...tree,
+  targetKey: tree.sourceKey,
+  to: { ...tree.from, deletedAt: null },
+});
+
 const rewrittenIntent = (mutation: Mutation, rewrite: StepRewrite) => {
-  const intent = mutation.intentJson as Record<string, unknown>;
+  const intent =
+    mutation.intentJson as unknown as RecoverableStorageMutationIntent;
   // A parent keeps its own plan format; it only resumes.
   if (PARENT_KINDS.has(mutation.kind)) return intent;
   // An Undo or a Remove commits none of the bulk operations, so it drops their
@@ -2246,6 +2296,7 @@ const rewrittenIntent = (mutation: Mutation, rewrite: StepRewrite) => {
   const {
     bulkOperationCount: _bulk,
     bulkOperationsEnd: _end,
+    tree,
     ...rest
   } = intent;
   // An Undo that stopped and is fixed again is still an Undo.
@@ -2253,6 +2304,10 @@ const rewrittenIntent = (mutation: Mutation, rewrite: StepRewrite) => {
     rewrite.undone || storageReviewOutcomeOf(mutation.intentJson) === "undone";
   return {
     ...(undone || !rewrite.keepsBulk ? rest : intent),
+    ...(tree && undone ? { tree: treeThatStays(tree) } : {}),
+    ...(tree && rewrite.acceptsTree
+      ? { tree: { ...tree, accepted: true } }
+      : {}),
     metadataOperations: rewrite.operations,
     review: { outcome: undone ? "undone" : "fixed" },
   };

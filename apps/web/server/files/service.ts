@@ -48,6 +48,7 @@ import {
   planFilePurge,
   planFolderPurge,
 } from "@staaash/db/trash-purge";
+import { planFolderChange } from "@staaash/db/folder-change-plan";
 import { assertUserStorageQuotaAvailable } from "@/server/user-storage";
 import { markContentMissing } from "./content-missing";
 import {
@@ -57,7 +58,6 @@ import {
   RevisionConflictError,
 } from "@/server/files/errors";
 import {
-  assertStorageKeysFit,
   buildFileStorageKey,
   buildFolderStorageKey,
   buildIsolatedTrashStorageKey,
@@ -118,10 +118,7 @@ import {
 } from "@staaash/db/storage-mutations";
 import {
   assertStorageFilesystemSupported,
-  captureTreeManifest,
-  type CapturedTreeEntry,
   calculateStorageFileChecksum,
-  calculateTreeManifestDigest,
   EMPTY_TREE_MANIFEST_DIGEST,
   isWindowsBusyError,
   StorageMutationAmbiguityError,
@@ -565,21 +562,6 @@ const toMetadataJson = (value: unknown) =>
     ),
   ) as Record<string, string | number | boolean | null>;
 
-const relativeStorageKeyWithin = (rootKey: string, storageKey: string) => {
-  const relative = path.posix.relative(rootKey, storageKey);
-  if (
-    !relative ||
-    relative === ".." ||
-    relative.startsWith("../") ||
-    path.posix.isAbsolute(relative)
-  ) {
-    throw new StorageMutationAmbiguityError(
-      "Folder member storage path escapes its tree.",
-    );
-  }
-  return relative;
-};
-
 const fingerprintFileIfDeterminable = async (storageKey: string) => {
   try {
     return await checksumIfDeterminable(getStorageRoot(), storageKey);
@@ -712,78 +694,6 @@ const assertFileVersionIntact = async (version: {
     (await fingerprintFileIfDeterminable(version.storageKey)) ===
       version.contentChecksum.toLowerCase();
   if (!intact) throw new FilesError("FILE_VERSION_DAMAGED");
-};
-
-const fingerprintTreeIfDeterminable = async (storageKey: string) => {
-  const absolutePath = getStoragePath(storageKey);
-  try {
-    const stats = await lstat(absolutePath);
-    if (!stats.isDirectory()) return "invalid-tree-node";
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-  try {
-    return await calculateTreeManifestDigest(absolutePath);
-  } catch (error) {
-    // Preserve an existing but unsafe tree. The deliberately unmatchable
-    // digest makes the durable executor classify it as recovery_required
-    // before any rename/delete can occur.
-    if (error instanceof StorageMutationAmbiguityError)
-      return "invalid-tree-manifest";
-    throw error;
-  }
-};
-
-const captureFolderTreeManifest = async ({
-  rootStorageKey,
-  folderStorageKeys,
-  files,
-}: {
-  rootStorageKey: string;
-  folderStorageKeys: string[];
-  files: StoredFile[];
-}) => {
-  const checksums = new Map<string, string>();
-  const digest = await captureTreeManifest(
-    getStoragePath(rootStorageKey),
-    async () => {
-      const entries: CapturedTreeEntry[] = folderStorageKeys.map(
-        (storageKey) => ({
-          kind: "directory",
-          relativeKey: relativeStorageKeyWithin(rootStorageKey, storageKey),
-        }),
-      );
-      for (const file of files) {
-        // A missing or damaged file must not hold up its whole folder.
-        const found =
-          file.storageStatus === "missing" || file.storageDamagedAt
-            ? await readStoredContent(file)
-            : undefined;
-        if (found === null) continue;
-        const checksum =
-          found?.checksum ??
-          file.contentChecksum ??
-          (await calculateStorageFileChecksum(
-            getStorageRoot(),
-            file.storageKey,
-          ));
-        // Damaged bytes are not the content a lost file is known by.
-        if (!found) checksums.set(file.id, checksum);
-        entries.push({
-          kind: "file",
-          relativeKey: relativeStorageKeyWithin(
-            rootStorageKey,
-            file.storageKey,
-          ),
-          sizeBytes: found?.sizeBytes ?? BigInt(file.sizeBytes),
-          checksum,
-        });
-      }
-      return entries;
-    },
-  );
-  return { digest, checksums };
 };
 
 const storageKeyForAbsolutePath = (absolutePath: string) => {
@@ -1688,237 +1598,41 @@ export const createFilesService = () => {
     return updated;
   };
 
-  type FolderTreeUpdate = {
-    folder: FolderSummary;
-    data: Record<string, unknown>;
-  };
-  type FolderTreeFileUpdate = {
-    file: StoredFile;
-    data: Record<string, unknown>;
-  };
-  type FolderTrashEntryPlan = {
-    id: string;
-    deletedAt: Date;
-    storageRootKey: string;
-    treeManifestDigest?: string | null;
-  };
-
-  // One branch per kind of journal operation a folder change may need.
-  // fallow-ignore-next-line complexity
-  const buildDurableFolderOperations = ({
-    rootFolder,
-    folderUpdates,
-    fileUpdates,
-    trashEntry,
-    deleteTrashEntryId,
-  }: {
-    rootFolder: FolderSummary;
-    folderUpdates: FolderTreeUpdate[];
-    fileUpdates: FolderTreeFileUpdate[];
-    trashEntry?: FolderTrashEntryPlan;
-    deleteTrashEntryId?: string | null;
-  }) => {
-    const operations: StorageMetadataOperation[] = [];
-    if (trashEntry) {
-      operations.push({
-        action: "create_trash_entry",
-        data: {
-          id: trashEntry.id,
-          ownerUserId: rootFolder.ownerUserId,
-          rootKind: "folder",
-          rootEntityId: rootFolder.id,
-          deletedAt: trashEntry.deletedAt.toISOString(),
-          storageRootKey: trashEntry.storageRootKey,
-          treeManifestDigest: trashEntry.treeManifestDigest ?? null,
-          layoutVersion: "isolated",
-          locked: rootFolder.locked,
-        },
-      });
-    }
-    const folderUpdate = (update: FolderTreeUpdate) =>
-      operations.push({
-        action: "update",
-        entityType: "folder",
-        entityId: update.folder.id,
-        preRevision: update.folder.storageRevision ?? 0,
-        data: toMetadataJson(update.data),
-      });
-    const rootUpdate = folderUpdates.find(
-      (update) => update.folder.id === rootFolder.id,
-    );
-    for (const update of folderUpdates) {
-      if (update !== rootUpdate) folderUpdate(update);
-    }
-    for (const update of fileUpdates) {
-      operations.push({
-        action: "update",
-        entityType: "file",
-        entityId: update.file.id,
-        preRevision: update.file.storageRevision ?? 0,
-        data: toMetadataJson(update.data),
-      });
-    }
-    // Everything above sits inside the root folder, whose own change comes
-    // last; a large tree commits it in chunks before that.
-    const bulkOperationsEnd = operations.length;
-    if (rootUpdate) folderUpdate(rootUpdate);
-    if (deleteTrashEntryId) {
-      operations.push({
-        action: "delete_trash_entry",
-        entityId: deleteTrashEntryId,
-      });
-    }
-    return {
-      operations,
-      bulkOperationsEnd: rootUpdate ? bulkOperationsEnd : undefined,
-    };
-  };
-
-  // Each fallback is one short branch; splitting them hides the order.
-  // fallow-ignore-next-line complexity
-  const resolveDurableTreeDigest = async ({
-    fromStorageKey,
-    toStorageKey,
-    trashEntry,
-    expectedTreeManifestDigest,
-  }: {
-    fromStorageKey: string;
-    toStorageKey: string;
-    trashEntry?: FolderTrashEntryPlan;
-    expectedTreeManifestDigest?: string | null;
-  }) => {
-    const known =
-      trashEntry?.treeManifestDigest ?? expectedTreeManifestDigest ?? null;
-    if (known || fromStorageKey === toStorageKey) return known;
-    return (await fingerprintTreeIfDeterminable(fromStorageKey)) ?? null;
-  };
-
-  const buildDurableFolderSteps = ({
-    fromStorageKey,
-    toStorageKey,
-    treeManifestDigest,
-  }: {
-    fromStorageKey: string;
-    toStorageKey: string;
-    treeManifestDigest: string | null;
-  }): StorageMutationStepInput[] => {
-    if (fromStorageKey === toStorageKey) return [];
-    return [
-      {
-        action: "rename",
-        sourceKey: fromStorageKey,
-        targetKey: toStorageKey,
-        expectedNodeType: "directory",
-        treeManifestDigest,
-      },
-    ];
-  };
-
-  const durableFolderEntity = ({
-    folder,
-    data,
-  }: FolderTreeUpdate): StorageMutationEntityInput => ({
-    entityType: "folder",
-    entityId: folder.id,
-    preRevision: folder.storageRevision ?? 0,
-    postRevision: (folder.storageRevision ?? 0) + 1,
-    beforeJson: toMetadataJson({
-      name: folder.name,
-      parentId: folder.parentId,
-      deletedAt: folder.deletedAt?.toISOString() ?? null,
-      trashEntryId: folder.trashEntryId ?? null,
-    }),
-    afterJson: toMetadataJson(data),
-  });
-
-  const durableTreeFileEntity = ({
-    file,
-    data,
-  }: FolderTreeFileUpdate): StorageMutationEntityInput => ({
-    entityType: "file",
-    entityId: file.id,
-    preRevision: file.storageRevision ?? 0,
-    postRevision: (file.storageRevision ?? 0) + 1,
-    beforeJson: toMetadataJson({
-      storageKey: file.storageKey,
-      deletedAt: file.deletedAt?.toISOString() ?? null,
-      trashEntryId: file.trashEntryId ?? null,
-    }),
-    afterJson: toMetadataJson(data),
-  });
-
-  const durablyUpdateFolderTree = async ({
+  const durablyChangeFolder = async ({
     kind,
-    rootFolder,
-    fromStorageKey,
-    toStorageKey,
-    folderUpdates,
-    fileUpdates,
-    trashEntry,
-    expectedTreeManifestDigest,
-    deleteTrashEntryId,
-    idempotencyKey,
-    parentId,
-    requestHashPayload,
-    resultJson,
+    folder,
+    sourceKey,
+    targetKey,
+    data,
+    to,
     guardEntities = [],
-    onPrepared,
-  }: {
+    ...request
+  }: Omit<Parameters<typeof planFolderChange>[1], "folder" | "filesRoot"> & {
     kind: StorageMutationKind;
+    folder: FolderSummary;
     onPrepared?: (mutationId: string) => void;
-    rootFolder: FolderSummary;
-    fromStorageKey: string;
-    toStorageKey: string;
-    folderUpdates: FolderTreeUpdate[];
-    fileUpdates: FolderTreeFileUpdate[];
-    trashEntry?: FolderTrashEntryPlan;
-    expectedTreeManifestDigest?: string | null;
-    deleteTrashEntryId?: string | null;
     idempotencyKey?: string | null;
     parentId?: string | null;
     requestHashPayload?: unknown;
     resultJson?: JsonValue;
     guardEntities?: StorageMutationEntityInput[];
   }): Promise<FolderSummary> => {
-    const treeManifestDigest = await resolveDurableTreeDigest({
-      fromStorageKey,
-      toStorageKey,
-      trashEntry,
-      expectedTreeManifestDigest,
-    });
-    const { operations, bulkOperationsEnd } = buildDurableFolderOperations({
-      rootFolder,
-      folderUpdates,
-      fileUpdates,
-      trashEntry,
-      deleteTrashEntryId,
+    const plan = await planFolderChange(getDb(), {
+      filesRoot: getStorageRoot(),
+      folder,
+      sourceKey,
+      targetKey,
+      data,
+      to,
     });
     await runDurableStorageMutation({
+      ...request,
+      ...plan,
       kind,
-      onPrepared,
-      ownerUserId: rootFolder.ownerUserId,
-      idempotencyKey,
-      parentId,
-      requestHashPayload,
-      resultJson,
-      metadataOperations: operations,
-      steps: buildDurableFolderSteps({
-        fromStorageKey,
-        toStorageKey,
-        treeManifestDigest,
-      }),
-      entities: [
-        ...folderUpdates.map(durableFolderEntity),
-        ...fileUpdates.map(durableTreeFileEntity),
-        ...guardEntities,
-      ],
-      details: {
-        entityType: "folder",
-        entityId: rootFolder.id,
-        bulkOperationsEnd,
-      },
+      ownerUserId: folder.ownerUserId,
+      entities: [...plan.entities, ...guardEntities],
     });
-    const updated = await filesRepository.findFolderById(rootFolder.id);
+    const updated = await filesRepository.findFolderById(folder.id);
     if (!updated) throw new FilesError("FOLDER_NOT_FOUND");
     return updated;
   };
@@ -2542,7 +2256,7 @@ export const createFilesService = () => {
     }
     const trashEntry = await getDb()
       .selectFrom("TrashEntry")
-      .select(["storageRootKey", "treeManifestDigest"])
+      .select("storageRootKey")
       .where("id", "=", currentFolder.trashEntryId)
       .executeTakeFirst();
     if (!trashEntry?.storageRootKey) {
@@ -2569,7 +2283,6 @@ export const createFilesService = () => {
       trashEntry: {
         id: currentFolder.trashEntryId,
         storageRootKey: trashEntry.storageRootKey,
-        treeManifestDigest: trashEntry.treeManifestDigest,
       },
       folders: [currentFolder, ...descendants],
       files,
@@ -2799,7 +2512,11 @@ export const createFilesService = () => {
       folder: item.folder,
       idempotencyKey: childKey,
       parentId,
+    }).catch((error) => {
+      if (error?.code === "TRASH_HOLDS_UNKNOWN_FILES") return null;
+      throw error;
     });
+    if (!counts) return skippedClearTrashItem(planned);
     return {
       kind: "folder",
       id: item.folder.id,
@@ -3457,74 +3174,9 @@ export const createFilesService = () => {
         name: normalizedName,
         excludeFolderId: folder.id,
       });
-      const descendants = await collectDescendants({
-        ownerUserId: folder.ownerUserId,
-        folderId: folder.id,
-        includeDeleted: true,
-      });
-      const folderIds = new Set([
-        folder.id,
-        ...descendants.map((item) => item.id),
-      ]);
-      const descendantFiles = await collectFilesInFolders({
-        ownerUserId: folder.ownerUserId,
-        folderIds,
-        includeDeleted: true,
-      });
-      const currentFolderMap = await readFolderMap(
-        folder.ownerUserId,
-        [folder.id],
-        descendants,
-      );
-      const nextFolder = {
-        ...folder,
-        name: normalizedName,
-      };
-      const nextFolderMap = new Map(currentFolderMap).set(
-        nextFolder.id,
-        nextFolder,
-      );
-      const activeFromStorageKey = buildFolderStorageKey({
-        folder,
-        folderMap: currentFolderMap,
-        filesRoot,
-      });
-      const activeToStorageKey = buildFolderStorageKey({
-        folder: nextFolder,
-        folderMap: nextFolderMap,
-        filesRoot,
-      });
-
-      const activeFiles = descendantFiles.filter(
-        (descendantFile) => descendantFile.deletedAt === null,
-      );
-      const activeFolders = descendants.filter(
-        (descendant) => descendant.deletedAt === null,
-      );
-      const {
-        digest: expectedTreeManifestDigest,
-        checksums: capturedChecksums,
-      } = await captureFolderTreeManifest({
-        rootStorageKey: activeFromStorageKey,
-        folderStorageKeys: activeFolders.map((descendant) =>
-          buildFolderStorageKey({
-            folder: descendant,
-            folderMap: currentFolderMap,
-            filesRoot,
-          }),
-        ),
-        files: activeFiles,
-      });
-      assertStorageKeysFit(
-        activeFolders.map((descendant) =>
-          buildFolderStorageKey({
-            folder: descendant,
-            folderMap: nextFolderMap,
-            filesRoot,
-          }),
-        ),
-      );
-      const durableFolder = await durablyUpdateFolderTree({
+      const folderMap = await readFolderMap(folder.ownerUserId, [folder.id]);
+      const nextFolder = { ...folder, name: normalizedName };
+      const durableFolder = await durablyChangeFolder({
         kind: "folder_rename",
         onPrepared: onStorageMutationPrepared,
         idempotencyKey,
@@ -3538,35 +3190,14 @@ export const createFilesService = () => {
             modifiedAt: new Date(),
           },
         }),
-        rootFolder: folder,
-        fromStorageKey: activeFromStorageKey,
-        toStorageKey: activeToStorageKey,
-        expectedTreeManifestDigest,
-        folderUpdates: [
-          {
-            folder,
-            data: { name: normalizedName },
-          },
-          ...activeFolders.map((descendant) => ({
-            folder: descendant,
-            data: {},
-          })),
-        ],
-        fileUpdates: activeFiles.map((descendantFile) => ({
-          file: descendantFile,
-          data: {
-            ...(!descendantFile.contentChecksum
-              ? {
-                  contentChecksum: capturedChecksums.get(descendantFile.id),
-                }
-              : {}),
-            storageKey: buildFileStorageKey({
-              file: descendantFile,
-              folderMap: nextFolderMap,
-              filesRoot,
-            }),
-          },
-        })),
+        folder,
+        sourceKey: buildFolderStorageKey({ folder, folderMap, filesRoot }),
+        targetKey: buildFolderStorageKey({
+          folder: nextFolder,
+          folderMap: new Map(folderMap).set(nextFolder.id, nextFolder),
+          filesRoot,
+        }),
+        data: { name: normalizedName },
       });
       return { folder: durableFolder };
     },
@@ -3630,87 +3261,26 @@ export const createFilesService = () => {
         throw new FilesError("FOLDER_MOVE_NOOP");
       }
 
-      const descendants = await collectDescendants({
-        ownerUserId: folder.ownerUserId,
-        folderId: folder.id,
-        includeDeleted: false,
-      });
-
-      if (
-        descendants.some((descendant) => descendant.id === destinationFolder.id)
+      const filesRoot = await requireFilesRoot(folder.ownerUserId);
+      const folderMap = await readFolderMap(folder.ownerUserId, [
+        folder.id,
+        destinationFolder.id,
+      ]);
+      for (
+        let above: FolderSummary | undefined = destinationFolder;
+        above;
+        above = folderMap.get(above.parentId ?? "")
       ) {
-        throw new FilesError("FOLDER_MOVE_CYCLE");
+        if (above.id === folder.id) throw new FilesError("FOLDER_MOVE_CYCLE");
       }
-
       await assertNoFolderNameConflict({
         ownerUserId: folder.ownerUserId,
         parentId: destinationFolder.id,
         name: folder.name,
         excludeFolderId: folder.id,
       });
-      const filesRoot = await requireFilesRoot(folder.ownerUserId);
-      const folderIds = new Set([
-        folder.id,
-        ...descendants.map((item) => item.id),
-      ]);
-      const descendantFiles = await collectFilesInFolders({
-        ownerUserId: folder.ownerUserId,
-        folderIds,
-        includeDeleted: true,
-      });
-      const currentFolderMap = await readFolderMap(
-        folder.ownerUserId,
-        [folder.id, destinationFolder.id],
-        descendants,
-      );
-      const nextFolder = {
-        ...folder,
-        parentId: destinationFolder.id,
-      };
-      const nextFolderMap = new Map(currentFolderMap).set(
-        nextFolder.id,
-        nextFolder,
-      );
-      const fromStorageKey = buildFolderStorageKey({
-        folder,
-        folderMap: currentFolderMap,
-        filesRoot,
-      });
-      const toStorageKey = buildFolderStorageKey({
-        folder: nextFolder,
-        folderMap: nextFolderMap,
-        filesRoot,
-      });
-
-      const activeFiles = descendantFiles.filter(
-        (descendantFile) => descendantFile.deletedAt === null,
-      );
-      const {
-        digest: expectedTreeManifestDigest,
-        checksums: capturedChecksums,
-      } = await captureFolderTreeManifest({
-        rootStorageKey: fromStorageKey,
-        folderStorageKeys: descendants.map((descendant) =>
-          buildFolderStorageKey({
-            folder: descendant,
-            folderMap: currentFolderMap,
-            filesRoot,
-          }),
-        ),
-        files: activeFiles,
-      });
-      assertStorageKeysFit(
-        descendants
-          .filter((descendant) => descendant.deletedAt === null)
-          .map((descendant) =>
-            buildFolderStorageKey({
-              folder: descendant,
-              folderMap: nextFolderMap,
-              filesRoot,
-            }),
-          ),
-      );
-      const durableFolder = await durablyUpdateFolderTree({
+      const nextFolder = { ...folder, parentId: destinationFolder.id };
+      const durableFolder = await durablyChangeFolder({
         kind: "folder_move",
         onPrepared: onStorageMutationPrepared,
         idempotencyKey,
@@ -3725,36 +3295,15 @@ export const createFilesService = () => {
             modifiedAt: new Date(),
           },
         }),
-        rootFolder: folder,
+        folder,
         guardEntities: [folderGuardEntity(destinationFolder)],
-        fromStorageKey,
-        toStorageKey,
-        expectedTreeManifestDigest,
-        folderUpdates: [
-          {
-            folder,
-            data: { parentId: destinationFolder.id },
-          },
-          ...descendants.map((descendant) => ({
-            folder: descendant,
-            data: {},
-          })),
-        ],
-        fileUpdates: activeFiles.map((descendantFile) => ({
-          file: descendantFile,
-          data: {
-            ...(!descendantFile.contentChecksum
-              ? {
-                  contentChecksum: capturedChecksums.get(descendantFile.id),
-                }
-              : {}),
-            storageKey: buildFileStorageKey({
-              file: descendantFile,
-              folderMap: nextFolderMap,
-              filesRoot,
-            }),
-          },
-        })),
+        sourceKey: buildFolderStorageKey({ folder, folderMap, filesRoot }),
+        targetKey: buildFolderStorageKey({
+          folder: nextFolder,
+          folderMap: new Map(folderMap).set(nextFolder.id, nextFolder),
+          filesRoot,
+        }),
+        data: { parentId: destinationFolder.id },
       });
       return { folder: durableFolder };
     },
@@ -3791,56 +3340,11 @@ export const createFilesService = () => {
       assertMutableFolder(folder);
 
       const deletedAt = new Date();
-      const descendants = await collectDescendants({
-        ownerUserId: folder.ownerUserId,
-        folderId: folder.id,
-        includeDeleted: false,
-      });
-      const folderIds = new Set([
-        folder.id,
-        ...descendants.map((descendant) => descendant.id),
-      ]);
-      const descendantFiles = await collectFilesInFolders({
-        ownerUserId: folder.ownerUserId,
-        folderIds,
-        includeDeleted: false,
-      });
       const filesRoot = await requireFilesRoot(folder.ownerUserId);
-      const folderMap = await readFolderMap(
-        folder.ownerUserId,
-        [folder.id],
-        descendants,
-      );
-      const fromStorageKey = buildFolderStorageKey({
-        folder,
-        folderMap,
-        filesRoot,
-      });
       const trashEntryId = idempotencyKey
         ? deterministicUuid(`folder-trash:${folder.id}:${idempotencyKey}`)
         : randomUUID();
-      const toStorageKey = buildIsolatedTrashStorageKey({
-        ownerStorageId: folder.ownerStorageId,
-        kind: "folder",
-        name: folder.name,
-        deletedAt,
-        trashEntryId,
-      });
-
-      const memberFolders = [folder, ...descendants];
-      const { digest: treeManifestDigest, checksums: capturedChecksums } =
-        await captureFolderTreeManifest({
-          rootStorageKey: fromStorageKey,
-          folderStorageKeys: descendants.map((member) =>
-            buildFolderStorageKey({
-              folder: member,
-              folderMap,
-              filesRoot,
-            }),
-          ),
-          files: descendantFiles,
-        });
-      const durableFolder = await durablyUpdateFolderTree({
+      const durableFolder = await durablyChangeFolder({
         kind: "folder_trash",
         onPrepared: onStorageMutationPrepared,
         idempotencyKey,
@@ -3853,41 +3357,20 @@ export const createFilesService = () => {
             storageRevision: (folder.storageRevision ?? 0) + 1,
           },
         }),
-        rootFolder: folder,
-        fromStorageKey,
-        toStorageKey,
-        folderUpdates: memberFolders.map((member) => ({
-          folder: member,
-          data: {
-            deletedAt: deletedAt.toISOString(),
-            trashEntryId,
-          },
-        })),
-        fileUpdates: descendantFiles.map((descendantFile) => ({
-          file: descendantFile,
-          data: {
-            ...(!descendantFile.contentChecksum
-              ? {
-                  contentChecksum: capturedChecksums.get(descendantFile.id),
-                }
-              : {}),
-            deletedAt: deletedAt.toISOString(),
-            trashEntryId,
-            storageKey: path.posix.join(
-              toStorageKey,
-              relativeStorageKeyWithin(
-                fromStorageKey,
-                descendantFile.storageKey,
-              ),
-            ),
-          },
-        })),
-        trashEntry: {
-          id: trashEntryId,
+        folder,
+        sourceKey: buildFolderStorageKey({
+          folder,
+          folderMap: await readFolderMap(folder.ownerUserId, [folder.id]),
+          filesRoot,
+        }),
+        targetKey: buildIsolatedTrashStorageKey({
+          ownerStorageId: folder.ownerStorageId,
+          kind: "folder",
+          name: folder.name,
           deletedAt,
-          storageRootKey: toStorageKey,
-          treeManifestDigest,
-        },
+          trashEntryId,
+        }),
+        to: { deletedAt: deletedAt.toISOString(), trashEntryId },
       });
       return { folder: durableFolder };
     },
@@ -3927,46 +3410,19 @@ export const createFilesService = () => {
 
       const filesRoot = await requireFilesRoot(folder.ownerUserId);
       const restoreLocation = await getRestoreLocation(folder, filesRoot);
-      const descendants = await collectDescendants({
-        ownerUserId: folder.ownerUserId,
-        folderId: folder.id,
-      });
-      const memberDescendants = descendants.filter(
-        (descendant) =>
-          descendant.trashEntryId !== undefined &&
-          descendant.trashEntryId === folder.trashEntryId,
-      );
-      const folderIds = new Set([
+      const currentFolderMap = await readFolderMap(folder.ownerUserId, [
         folder.id,
-        ...memberDescendants.map((descendant) => descendant.id),
+        restoreLocation.folderId,
       ]);
-      const collectedFiles = await collectFilesInFolders({
-        ownerUserId: folder.ownerUserId,
-        folderIds,
-      });
-      const descendantFiles = collectedFiles.filter(
-        (file) =>
-          file.trashEntryId !== undefined &&
-          file.trashEntryId === folder.trashEntryId,
-      );
-      const currentFolderMap = await readFolderMap(
-        folder.ownerUserId,
-        [folder.id, restoreLocation.folderId],
-        descendants,
-      );
       const nextFolder = {
         ...folder,
         parentId: restoreLocation.folderId,
         deletedAt: null,
       };
-      const nextFolderMap = new Map(currentFolderMap).set(
-        nextFolder.id,
-        nextFolder,
-      );
       const trashEntry = folder.trashEntryId
         ? await getDb()
             .selectFrom("TrashEntry")
-            .select(["storageRootKey", "treeManifestDigest", "layoutVersion"])
+            .select(["storageRootKey", "layoutVersion"])
             .where("id", "=", folder.trashEntryId)
             .executeTakeFirst()
         : null;
@@ -3976,49 +3432,7 @@ export const createFilesService = () => {
       if (!trashEntry?.storageRootKey) {
         throw new Error("Folder trash identity requires recovery.");
       }
-      const fromStorageKey = trashEntry.storageRootKey;
-      const toStorageKey = buildFolderStorageKey({
-        folder: nextFolder,
-        folderMap: nextFolderMap,
-        filesRoot,
-      });
-
-      const memberFolders = [folder, ...memberDescendants];
-      assertStorageKeysFit(
-        memberDescendants.map((member) =>
-          buildFolderStorageKey({
-            folder: member,
-            folderMap: nextFolderMap,
-            filesRoot,
-          }),
-        ),
-      );
-      const folderUpdates = memberFolders.map((member) => ({
-        folder: member,
-        data: {
-          ...(member.id === folder.id
-            ? { parentId: restoreLocation.folderId }
-            : {}),
-          deletedAt: null,
-          trashEntryId: null,
-        },
-      }));
-      const fileUpdates: Array<{
-        file: StoredFile;
-        data: Record<string, unknown>;
-      }> = descendantFiles.map((descendantFile) => ({
-        file: descendantFile,
-        data: {
-          deletedAt: null,
-          trashEntryId: null,
-          storageKey: buildFileStorageKey({
-            file: descendantFile,
-            folderMap: nextFolderMap,
-            filesRoot,
-          }),
-        },
-      }));
-      const durableFolder = await durablyUpdateFolderTree({
+      const durableFolder = await durablyChangeFolder({
         kind: "folder_restore",
         onPrepared: onStorageMutationPrepared,
         idempotencyKey,
@@ -4033,15 +3447,16 @@ export const createFilesService = () => {
           },
           restoredTo: restoreLocation,
         }),
-        rootFolder: folder,
-        fromStorageKey,
-        toStorageKey,
-        folderUpdates,
-        fileUpdates,
-        deleteTrashEntryId: folder.trashEntryId,
+        folder,
+        sourceKey: trashEntry.storageRootKey,
+        targetKey: buildFolderStorageKey({
+          folder: nextFolder,
+          folderMap: new Map(currentFolderMap).set(nextFolder.id, nextFolder),
+          filesRoot,
+        }),
+        data: { parentId: restoreLocation.folderId },
+        to: { deletedAt: null, trashEntryId: null },
         guardEntities: restoreGuard(restoreLocation, currentFolderMap),
-        expectedTreeManifestDigest:
-          trashEntry.treeManifestDigest ?? "missing-captured-tree-manifest",
       });
       return {
         folder: durableFolder,

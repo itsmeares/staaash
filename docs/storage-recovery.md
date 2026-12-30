@@ -29,10 +29,16 @@ batch move or background Empty trash is handed to the worker instead: its
 `nextAttemptAt` is set when it is prepared, and the worker starts it at once.
 Filesystem steps are idempotent:
 
-- source present and target absent: apply. New bytes from `tmp/` and whole
-  folders have to match their fingerprint first. A stored file moves as it is,
-  so a damaged one can still be replaced, moved or deleted;
-- source absent and valid target present: treat the step as already applied;
+- source present and target absent: apply. New bytes from `tmp/` have to match
+  their checksum first. A stored file or folder moves as it is, so a damaged
+  file can still be replaced, moved or deleted, and a file Staaash does not know
+  moves along with its folder;
+- source absent and valid target present: treat the step as already applied. A
+  folder at the target is valid when it holds at least one of the first 50 files
+  the metadata has inside it, by path and size, or when there are none;
+- a folder about to be deleted for good: its names have to be exactly the ones
+  listed when the delete was planned. Planning refuses a folder that holds a
+  name without a row (`TRASH_HOLDS_UNKNOWN_FILES`), so it stays in the trash;
 - a missing delete target: treat deletion as already applied. A delete does not
   look at the file's content;
 - both paths, neither path when bytes are required, wrong type, or fingerprint
@@ -44,10 +50,23 @@ incoming, backup, quarantine, staging, or canonical paths.
 
 ## Large folder changes
 
-A folder trash, restore, rename, move, or purge writes one journal entity and
-one metadata operation for every file and folder inside it. When either list
-is longer than 1,000, the journal prepares entities and applies descendant
-metadata in chunks of at most 1,000:
+A folder rename, move, trash or restore is one note: one journal entity, one
+rename on disk, and `intentJson.tree` with the folder's old and new path and
+trash state. Preparing it takes the same time whatever is inside. Files and
+folders that arrive between planning and the locks are covered too, because
+nothing inside is listed.
+
+After the disk step, the rows inside follow. Up to 1,000 items change in the
+metadata commit itself. A larger tree changes in chunks before it: folders
+first, then every file whose path still starts with the old one. A chunk only
+takes what is left, so a retry needs no saved position. Chunks start at 100
+rows and grow to 10,000 while they stay fast, and shrink on a slow server.
+
+A folder purge still writes one journal entity and one metadata operation for
+every file and folder inside it, and so did every folder change prepared by
+2.3 or older. Recovery finishes both. When either list is longer than 1,000,
+the journal prepares entities and applies descendant metadata in chunks of at
+most 1,000:
 
 - **Preparation.** The first transaction takes the locks and writes the
   mutation as `preparing`, with only the folder's own operations in its
@@ -63,17 +82,21 @@ metadata in chunks of at most 1,000:
 - **Commit.** After the disk steps, the operation rows commit a chunk per
   transaction, in order. `metadataOperationsApplied` moves in the
   same transaction as each chunk, so a retry resumes where the last attempt
-  stopped. The folder's own change and any trash-entry removal commit last
-  with the change feed. Creating a trash entry happens in the first chunk.
-  From the first chunk on, the mutation only goes forward: it is
-  never rolled back or aborted, because committed rows already point at the
-  moved bytes. The rows name paths, so completion deletes them a chunk at a
+  stopped. The rows name paths, so completion deletes them a chunk at a
   time, as it clears entity snapshots. Until the metadata commit, a mutation
   that stops keeps every row, and a review Finish continues from them. Once
   completion has started deleting rows, no step reads them again.
-- **Visibility.** Every item in the folder stays hidden behind its journal
-  entity until the mutation finishes, so nobody reads a folder that is half
-  moved. Sync refuses the whole snapshot while unfinished journal work affects
+
+For every folder change:
+
+- **Order.** The folder's own change and any trash-entry removal commit last
+  with the change feed. Creating a trash entry happens in the first chunk.
+  From the first chunk on, the mutation only goes forward: it is
+  never rolled back or aborted, because committed rows already point at the
+  moved bytes.
+- **Visibility.** Every item in the folder stays hidden until the mutation
+  finishes, behind its journal entity or the note on a folder above it, so
+  nobody reads a folder that is half moved. Sync refuses the whole snapshot while unfinished journal work affects
   its tree. Ancestor folder sizes can change between chunks.
 - **Change feed.** It records one entry for the folder, which covers
   everything inside it, as it does for a small folder.
@@ -105,9 +128,7 @@ instead of retrying when, before metadata commit:
   `503 STORAGE_MUTATION_ABORTED`. An upload whose bytes are already here keeps
   retrying instead;
 - nothing has moved yet and a rename source no longer matches the fingerprint
-  taken when the operation was planned (`409 STORAGE_ITEM_CHANGED`). The plan
-  is fingerprinted before its locks are held, so an upload that finishes in
-  between changes the tree;
+  taken when the operation was planned (`409 STORAGE_ITEM_CHANGED`);
 - a transient failure persists for 11 attempts, about half an hour of backoff
   (`503 STORAGE_MUTATION_ABORTED`).
 
