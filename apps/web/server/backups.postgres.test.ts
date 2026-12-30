@@ -328,7 +328,7 @@ it("copies files, trash, versions and empty folders to every picked drive", asyn
     expect(backup!.fileCount).toBe(3);
     // The database copy holds password hashes.
     const copy = await stat(path.join(backup!.folder, "database.dump"));
-    expect(copy.mode & 0o077).toBe(0);
+    if (process.platform !== "win32") expect(copy.mode & 0o077).toBe(0);
     // Only finished backups and the drive's own mark are left.
     expect((await readdir(folderOf(name))).sort()).toEqual(
       [backup!.name, "staaash-backups.json"].sort(),
@@ -900,8 +900,12 @@ it("keeps the only backup when the next one doesn't fit or fails", async () => {
 
   // Deleting the only backup would make just enough room.
   space.freeBytes = 25n * GIGABYTE + 512n * 1024n;
+  await expect(direct()).rejects.toThrow("too full");
+  space.freeBytes = 500n * GIGABYTE;
   dump.fail = "the drive broke";
-  await expect(direct()).rejects.toThrow();
+  await expect(direct({ readKeep: async () => 1 })).rejects.toThrow(
+    "the drive broke",
+  );
 
   expect((await finished("disk")).map(({ name }) => name)).toEqual([
     only!.name,

@@ -1174,7 +1174,9 @@ describe("storage review", () => {
       await rm(storagePath(source), { recursive: true });
     });
 
-    await choose(stopped.mutationId, "remove", drive.user.id).catch(() => {});
+    await expect(
+      choose(stopped.mutationId, "remove", drive.user.id),
+    ).resolves.toMatchObject({ outcome: "changed" });
 
     expect(
       await countRows(db.selectFrom("File").where("storageKey", "=", kept)),
