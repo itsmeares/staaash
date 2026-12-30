@@ -791,6 +791,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
           }
         } else if (stored.expectedChecksum) {
           // Every byte was sent, so it may have been saved after all.
+          rememberSession(stored);
           patch(key, {
             status: "sending",
             sentBytes: file.size,

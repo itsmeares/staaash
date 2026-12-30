@@ -101,4 +101,5 @@ For example, one dead optional preview with healthy dependencies returns:
 ```
 
 This example omits the other unchanged checks. A storage mutation requiring
-operator recovery instead returns 503 with `STORAGE_RECOVERY_REQUIRED`.
+operator recovery also answers 200, with `STORAGE_RECOVERY_REQUIRED` in
+`operational.incidents` and an error in `checks.storageMutations`.

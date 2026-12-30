@@ -3136,7 +3136,18 @@ export const listRecoverableStorageMutations = async ({
           ),
         ]),
         eb.and([eb("status", "=", "running"), eb("leaseExpiresAt", "<=", now)]),
-        eb("status", "in", ["metadata_committed", "finalizing"]),
+        // One that can't be claimed yet would only take the place of others.
+        eb.and([
+          eb("status", "in", ["metadata_committed", "finalizing"]),
+          eb.or([
+            eb("nextAttemptAt", "is", null),
+            eb("nextAttemptAt", "<=", now),
+          ]),
+          eb.or([
+            eb("leaseExpiresAt", "is", null),
+            eb("leaseExpiresAt", "<=", now),
+          ]),
+        ]),
       ]),
     );
   if (kinds?.length) found = found.where("kind", "in", kinds);

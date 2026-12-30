@@ -176,7 +176,14 @@ const retryLaterResponse = async (
 
   return Response.json(
     { error: error.message, code: error.code },
-    { status: error.status, headers: { "retry-after": "1" } },
+    {
+      status: error.status,
+      // Trying again can't help while the owner has to look at it first.
+      headers:
+        error.code === "STORAGE_RECOVERY_REQUIRED"
+          ? undefined
+          : { "retry-after": "1" },
+    },
   );
 };
 

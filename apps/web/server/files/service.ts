@@ -123,6 +123,7 @@ import {
   calculateStorageFileChecksum,
   calculateTreeManifestDigest,
   EMPTY_TREE_MANIFEST_DIGEST,
+  isWindowsBusyError,
   StorageMutationAmbiguityError,
 } from "@staaash/db/storage-mutation-executor";
 import {
@@ -577,8 +578,14 @@ const relativeStorageKeyWithin = (rootKey: string, storageKey: string) => {
   return relative;
 };
 
-const fingerprintFileIfDeterminable = (storageKey: string) =>
-  checksumIfDeterminable(getStorageRoot(), storageKey);
+const fingerprintFileIfDeterminable = async (storageKey: string) => {
+  try {
+    return await checksumIfDeterminable(getStorageRoot(), storageKey);
+  } catch (error) {
+    if (!isWindowsBusyError(error)) throw error;
+    throw new StorageMutationRejectedError("STORAGE_ITEM_IN_USE");
+  }
+};
 
 type StoredContent = { sizeBytes: bigint; checksum: string | null };
 
@@ -1267,7 +1274,9 @@ export const createFilesService = () => {
         expectedChecksum: checksum,
       },
     ];
-    if (checksum && (checksum === newChecksum || sitting?.repeat)) {
+    // Bytes this sitting didn't save were changed on the disk, so they stay.
+    const ownSave = sitting?.repeat && checksum === file.contentChecksum;
+    if (checksum && (checksum === newChecksum || ownSave)) {
       const targetKey = path.posix.join(
         "tmp",
         "backup",

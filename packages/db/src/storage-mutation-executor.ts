@@ -762,7 +762,10 @@ const removeEmptyArtifactAncestors = async (
     current.startsWith(`${owned.artifactRoot}${path.sep}`)
   ) {
     const result = await removeArtifactDirectory(current);
-    if (result === "not_empty") return true;
+    if (result === "not_empty") {
+      await syncDirectory(current);
+      return true;
+    }
     current = path.dirname(current);
   }
   await syncDirectory(owned.kindRoot);
@@ -1735,7 +1738,8 @@ const mayAbort = (error: unknown, mutation: StorageMutationRecord) =>
   !(error instanceof StorageMutationIntentError) &&
   !(error instanceof StorageMutationFenceError);
 
-const isWindowsBusyError = (error: unknown) =>
+/** Another program has the file open, and Windows then refuses. */
+export const isWindowsBusyError = (error: unknown) =>
   isWindows &&
   RENAME_BUSY_CODES.has((error as NodeJS.ErrnoException | null)?.code ?? "");
 

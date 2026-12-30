@@ -84,6 +84,8 @@ const waitsForItsNextTry = sql`(mutation.status IN ('retrying', 'recovery_requir
   AND mutation."leaseExpiresAt" IS NULL AND mutation."nextAttemptAt" IS NOT NULL
 ))`;
 
+// Once a change is written down, its files are where the rows say and other
+// changes may take their place. Only what it still has to delete is left over.
 const listUnsettledPaths = async (client: Db) =>
   (
     await sql<UnsettledPath>`
@@ -91,6 +93,7 @@ const listUnsettledPaths = async (client: Db) =>
         JOIN "StorageMutationStep" step ON step."mutationId" = mutation.id
         CROSS JOIN LATERAL (VALUES (step."sourceKey"), (step."targetKey")) AS paths(key)
        WHERE ${waitsForItsNextTry} AND key IS NOT NULL
+         AND (mutation."metadataCommittedAt" IS NULL OR step.action LIKE 'delete_%')
     `.execute(client)
   ).rows;
 

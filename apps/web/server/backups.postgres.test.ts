@@ -431,6 +431,39 @@ it("does not wait for a clean-up that keeps failing", async () => {
   await sql(`DELETE FROM "StorageMutation" WHERE id = $1`, [change.id]);
 });
 
+it("keeps the frozen content of a file that is replaced while an older clean-up waits", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const file = await createStoredFile(owner, owner.rootId, "a.txt");
+  const key = `files/${owner.id}/a.txt`;
+  const change = await addChange(owner, "finalizing");
+  await sql(
+    `UPDATE "StorageMutation" SET "metadataCommittedAt" = now(), "nextAttemptAt" = now() + interval '9 minutes' WHERE id = $1`,
+    [change.id],
+  );
+  await insert("StorageMutationStep", {
+    mutationId: change.id,
+    ordinal: 0,
+    action: "rename",
+    sourceKey: `files/${owner.id}/before.txt`,
+    targetKey: key,
+  });
+  dump.frozen = async () => {
+    dump.frozen = async () => {};
+    await writeFile(getStoragePath(key), "new bytes");
+    await sql(`UPDATE "File" SET "contentChecksum" = $1 WHERE id = $2`, [
+      createHash("sha256").update("new bytes").digest("hex"),
+      file.id,
+    ]);
+  };
+
+  const [backup] = await direct();
+  expect(
+    await readFile(path.join(backup!.folder, "library", key), "utf8"),
+  ).toBe("bytes of a.txt");
+  await sql(`DELETE FROM "StorageMutation" WHERE id = $1`, [change.id]);
+});
+
 it("takes a new moment when a change began just before the frozen one", async () => {
   await mkdir(folderOf("disk"));
   const owner = await createOwner();

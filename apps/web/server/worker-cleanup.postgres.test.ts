@@ -405,20 +405,24 @@ it("empties everybody else's old trash when one person's is stuck", async () => 
     await createOwner(),
     await createOwner(),
   ];
+  const old: { fileId: string; ownerId: string }[] = [];
   for (const person of people) {
     const file = await createStoredFile(person, person.rootId, "old.txt");
     await service.trashFile({ ...person.actor, fileId: file.id });
     await trashedOn([file.id], 40);
+    old.push({ fileId: file.id, ownerId: person.id });
   }
+  // The files go in this order, so everybody else comes after the stuck one.
+  const stuck = old.sort((a, b) => (a.fileId < b.fileId ? -1 : 1))[0]!;
   const blocker = await insert("StorageMutation", {
     kind: "file_restore",
     status: "running",
-    ownerUserId: people[0]!.id,
+    ownerUserId: stuck.ownerId,
     intentJson: {},
   });
   await insert("StorageMutationResource", {
     mutationId: blocker.id,
-    resourceKey: `owner:${people[0]!.id}`,
+    resourceKey: `owner:${stuck.ownerId}`,
     fenceToken: 0,
   });
 
@@ -427,9 +431,11 @@ it("empties everybody else's old trash when one person's is stuck", async () => 
   ).rejects.toThrow("Another durable storage mutation");
 
   const left = await Promise.all(
-    people.map((person) => rows("File", `"ownerUserId" = $1`, [person.id])),
+    old.map(({ ownerId }) => rows("File", `"ownerUserId" = $1`, [ownerId])),
   );
-  expect(left.map((files) => files.length)).toEqual([1, 0, 0]);
+  expect(left.flat().map(({ ownerUserId }) => ownerUserId)).toEqual([
+    stuck.ownerId,
+  ]);
   await sql(`DELETE FROM "StorageMutation" WHERE id = $1`, [blocker.id]);
 });
 

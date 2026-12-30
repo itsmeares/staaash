@@ -2464,6 +2464,18 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .set({ status: "retrying", attemptCount: 1, nextAttemptAt: at(59) })
       .where("id", "=", stopped)
       .execute();
+    // A clean-up whose next try is far away can't be picked up, so it takes
+    // nobody's place.
+    const later = await waitingFor(other.id);
+    await db
+      .updateTable("StorageMutation")
+      .set({
+        status: "finalizing",
+        attemptCount: 1,
+        nextAttemptAt: new Date(Date.now() + 60_000),
+      })
+      .where("id", "=", later)
+      .execute();
 
     const found = await listRecoverableStorageMutations({
       kinds: [kind],
@@ -2472,7 +2484,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     expect(found.map(({ id }) => id)).toEqual([stopped, waiting[0], others]);
     await db
       .deleteFrom("StorageMutation")
-      .where("id", "in", [...waiting, others, stopped])
+      .where("id", "in", [...waiting, others, stopped, later])
       .execute();
   });
 

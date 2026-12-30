@@ -472,6 +472,50 @@ it("never lets the cleanup take the content from before the first editor save", 
   });
 });
 
+it("keeps bytes that were changed on the disk between two editor saves", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.rootId, "plan.txt", "v0");
+  const save = async (text: string) => {
+    const { storageRevision } = await db
+      .selectFrom("File")
+      .select("storageRevision")
+      .where("id", "=", file.id)
+      .executeTakeFirstOrThrow();
+    await service.uploadFiles({
+      ...owner.actor,
+      folderId: owner.rootId,
+      idempotencyKey: `edit-${randomUUID()}`,
+      items: [
+        {
+          clientKey: "save",
+          originalName: "plan.txt",
+          conflictStrategy: "replace",
+          ifFileId: file.id,
+          ifRevision: storageRevision,
+          replaceOnly: true,
+          editSession: "sitting",
+          file: new File([text], "plan.txt"),
+        },
+      ],
+    });
+  };
+  await save("v1");
+  await save("v2");
+  expect(await versionsOf(file.id)).toHaveLength(1);
+
+  await writeFile(getStoragePath(file.storageKey), "edited on the disk");
+  await save("v3");
+
+  const kept = await versionsOf(file.id);
+  expect(
+    await Promise.all(
+      kept.map(({ storageKey }) =>
+        readFile(getStoragePath(storageKey), "utf8"),
+      ),
+    ),
+  ).toEqual(["v0", "edited on the disk"]);
+});
+
 it("deletes every older version the person keeps at once", async () => {
   const owner = await createOwner();
   const other = await createOwner();
