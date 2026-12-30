@@ -35,6 +35,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 import {
   assertStorageFilesystemSupported,
+  assertStorageFilesystemWasSupported,
   calculateCapturedTreeManifestDigest,
   StorageFilesystemUnsupportedError,
   syncDirectory,
@@ -98,7 +99,13 @@ describe("storage filesystem capability cache", () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.now() + 60_001);
     await expect(
+      assertStorageFilesystemWasSupported(filesRoot),
+    ).resolves.toEqual(supported);
+    await expect(
       assertStorageFilesystemSupported(filesRoot),
+    ).rejects.toBeInstanceOf(StorageFilesystemUnsupportedError);
+    await expect(
+      assertStorageFilesystemWasSupported(filesRoot),
     ).rejects.toBeInstanceOf(StorageFilesystemUnsupportedError);
 
     await rm(capabilityRoot);

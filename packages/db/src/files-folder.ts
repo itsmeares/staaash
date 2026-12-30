@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, open, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getDb, sql } from "./client";
@@ -31,6 +31,19 @@ const writeMarker = async (filesRoot: string, id: string) => {
   await syncFile(draft);
   await rename(draft, markerPath(filesRoot));
   await syncDirectory(filesRoot);
+};
+
+/**
+ * Throws when the disk only allows reading. After an error ext4 can stop
+ * writing and still say it is writable, but it refuses this. Nothing is
+ * written, so a sleeping disk stays asleep.
+ */
+export const assertFilesFolderNotReadOnly = async (filesRoot: string) => {
+  try {
+    await (await open(markerPath(filesRoot), "r+")).close();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EROFS") throw error;
+  }
 };
 
 /** Says yes to this folder before the database that will know its ID is there. */

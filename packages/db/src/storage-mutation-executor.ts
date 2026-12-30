@@ -965,6 +965,15 @@ export const assertStorageFilesystemSupported = async (filesRoot: string) => {
   return entry.probe;
 };
 
+/**
+ * Answers from the last test, however old, so asking never wakes a sleeping
+ * disk. A write tests again after a minute, and forgets the old answer when
+ * that fails.
+ */
+export const assertStorageFilesystemWasSupported = (filesRoot: string) =>
+  supportedFilesystemRoots.get(path.resolve(filesRoot))?.probe ??
+  assertStorageFilesystemSupported(filesRoot);
+
 const assertRenamePaths = (step: StorageMutationStep) => {
   if (!step.sourceKey || !step.targetKey) {
     throw new StorageMutationAmbiguityError(
