@@ -8,6 +8,8 @@ import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import { ZodError } from "zod";
 
+import { DISK_FULL_MESSAGE } from "@staaash/db/storage-mutations";
+
 import { canAccessAdminSurface } from "@/server/access";
 import { AuthError } from "@/server/auth/errors";
 import { getRequestSession } from "@/server/auth/guards";
@@ -363,8 +365,7 @@ const normalizeError = (error: unknown) => {
     return {
       status: 507,
       code: "UPLOAD_STORAGE_CAPACITY_EXCEEDED",
-      message:
-        "The server is out of disk space. The owner needs to free some before anything new can be saved.",
+      message: DISK_FULL_MESSAGE,
     };
   }
   if (error instanceof ZodError) {

@@ -611,6 +611,19 @@ const readStoredContent = async (
   };
 };
 
+/**
+ * What a replace takes off a file, read from the disk. Bytes that went bad or
+ * were edited there are not the ones in the record, and only their own checksum
+ * says whether they can go or have to stay as a version.
+ */
+const readReplacedContent = async (file: StoredFile) => {
+  const content = await readStoredContent(file);
+  if (!content || file.storageStatus !== "available") return content;
+  const { size } = await lstat(getStoragePath(file.storageKey));
+  const checksum = await fingerprintFileIfDeterminable(file.storageKey);
+  return checksum ? { sizeBytes: BigInt(size), checksum } : content;
+};
+
 /** The same bytes a file lost put it back, whatever the upload asked for. */
 const isRepair = (file: StoredFile, checksum: string) =>
   file.storageStatus === "missing" && file.contentChecksum === checksum;
@@ -1357,7 +1370,7 @@ export const createFilesService = () => {
       operationId,
       existing.name,
     );
-    const content = await readStoredContent(existing);
+    const content = await readReplacedContent(existing);
     const replaced = planReplacedContent({
       file: existing,
       content,
@@ -4302,7 +4315,7 @@ export const createFilesService = () => {
         copyDerivatives,
         copyVersions,
       ] = await Promise.all([
-        readStoredContent(original),
+        readReplacedContent(original),
         resolveDurableFileFingerprint(copy),
         buildDerivativeInvalidation(original.id),
         buildDerivativeInvalidation(copy.id),
@@ -4549,7 +4562,7 @@ export const createFilesService = () => {
       // changed bytes must be refused before anything moves.
       await assertFileVersionIntact(version);
       const [content, derivatives] = await Promise.all([
-        readStoredContent(file),
+        readReplacedContent(file),
         buildDerivativeInvalidation(file.id),
       ]);
       // The file already holds this content; a swap would only add a copy.

@@ -114,7 +114,8 @@ function startRunner(lane?: BackgroundJobLane) {
 }
 const movePolls = () =>
   mocks.recover.mock.calls.filter(
-    ([options]) => (options as { kinds: string[] }).kinds[0] === "batch_move",
+    ([options]) =>
+      (options as { kinds?: string[] }).kinds?.[0] === "batch_move",
   ).length;
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();

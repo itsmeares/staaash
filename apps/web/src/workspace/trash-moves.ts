@@ -46,6 +46,13 @@ const TRASH_CONCURRENCY = 6;
 type FailureReason = "busy" | "finishing" | "recovery" | "refused" | "unknown";
 type Failure = { item: Item; reason: FailureReason; message: string };
 
+/** The server is sure that nothing changed. */
+const NOTHING_CHANGED = new Set([
+  "STORAGE_MUTATION_ABORTED",
+  "STORAGE_ITEM_IN_USE",
+  "UPLOAD_STORAGE_CAPACITY_EXCEEDED",
+]);
+
 /** `kind` is the journal mutation this request starts, such as `file_trash`. */
 const reasonOf = (error: unknown, kind: string): FailureReason => {
   if (!(error instanceof StorageRequestError)) return "unknown";
@@ -61,7 +68,9 @@ const reasonOf = (error: unknown, kind: string): FailureReason => {
     if (!error.mutationKind) return "unknown";
     return error.mutationKind === kind ? "finishing" : "busy";
   }
-  return error.status < 500 ? "refused" : "unknown";
+  return error.status < 500 || NOTHING_CHANGED.has(error.code ?? "")
+    ? "refused"
+    : "unknown";
 };
 
 const keyOf = (item: Item, of: TrashAction) => `${of}:${item.kind}:${item.id}`;

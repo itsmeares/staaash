@@ -190,6 +190,7 @@ export class SyncEngine {
   private activity: Activity[] = [];
   /** Why the last pass stopped; "offline" only if the server did not answer. */
   private failure: "offline" | "problem" | null = null;
+  private needsReview = false;
   private signedOut = false;
   private lastSyncAt: number | null = null;
   private sizes: Record<
@@ -872,6 +873,8 @@ export class SyncEngine {
           ![502, 503, 504].includes(failed.status),
       ));
     this.failure = answers ? "problem" : "offline";
+    this.needsReview =
+      error instanceof ApiError && error.code === "STORAGE_RECOVERY_REQUIRED";
   }
 
   // One pass: pull, then each pair, then the next wake-up.
@@ -1271,6 +1274,7 @@ export class SyncEngine {
               : this.lastSyncAt === null
                 ? "starting"
                 : "idle")),
+      needsReview: this.failure === "problem" && this.needsReview,
       pendingFiles: active.length + this.waiting.files,
       uploadSpeed: this.uploadMeter.speed,
       uploadRemainingBytes:

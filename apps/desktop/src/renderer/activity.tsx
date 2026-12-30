@@ -1167,7 +1167,9 @@ const headline = (state: AppState) => {
       Icon: TriangleAlert,
       color: "var(--warning)",
       title: statusLine(state),
-      detail: "Trying again soon.",
+      detail: status.needsReview
+        ? "The drive's owner has to review a storage change in Admin first."
+        : "Trying again soon.",
     };
   }
   if (status?.state === "syncing" || status?.state === "starting") {

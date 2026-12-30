@@ -104,14 +104,8 @@ const mutationStateConflict = (mutation: {
     : new StorageMutationConflictError(
         mutation.status === "recovery_required"
           ? "STORAGE_RECOVERY_REQUIRED"
-          : [
-                "running",
-                "retrying",
-                "metadata_committed",
-                "finalizing",
-              ].includes(mutation.status)
-            ? "STORAGE_MUTATION_RECOVERING"
-            : "STORAGE_MUTATION_IN_PROGRESS",
+          : // Also when it only got written down: the worker will run it.
+            "STORAGE_MUTATION_RECOVERING",
         mutation.id,
         mutation.kind,
       );

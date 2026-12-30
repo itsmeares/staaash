@@ -10,6 +10,8 @@ const ALIVE_MS = 75_000;
 
 export type StoredUploadSession = {
   sessionId: string;
+  /** Set once every byte was sent and the server was asked to save the file. */
+  expectedChecksum?: string;
   fileName?: string;
   fileSize?: number;
   lastModified?: number;

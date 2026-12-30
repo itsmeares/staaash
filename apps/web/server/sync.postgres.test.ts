@@ -13,6 +13,8 @@ import {
 } from "@staaash/db/storage-changes";
 import { beforeAll, expect, it } from "vite-plus/test";
 
+import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
+import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
 import {
   approveDevice,
   exchangeDeviceCode,
@@ -525,7 +527,8 @@ it("tells a cursor from before a restore from one that is only old", async () =>
   }
 });
 
-it("answers a repeated upload completion with the finished file", async () => {
+/** A big upload whose bytes all arrived, ready to be saved. */
+const sendWholeUpload = async () => {
   const { id: userId, rootId } = await createOnboardedOwner();
   const { headers: signedIn } = await signInBrowser(userId);
   const call = (
@@ -566,28 +569,95 @@ it("answers a repeated upload completion with the finished file", async () => {
     { "content-range": `bytes 0-${bytes.length - 1}/${bytes.length}` },
   );
   expect(chunk.status, await chunk.clone().text()).toBe(200);
-  const complete = (checksum: string) =>
-    call(
-      `/api/uploads/sessions/${id}/complete`,
-      "POST",
-      JSON.stringify({ expectedChecksum: checksum }),
-    );
-  const first = await complete(expectedChecksum);
+  return {
+    userId,
+    rootId,
+    complete: (checksum = expectedChecksum) =>
+      call(
+        `/api/uploads/sessions/${id}/complete`,
+        "POST",
+        JSON.stringify({ expectedChecksum: checksum }),
+      ),
+    savedFiles: () =>
+      countRows(
+        db
+          .selectFrom("File")
+          .where("ownerUserId", "=", userId)
+          .where("deletedAt", "is", null),
+      ),
+  };
+};
+
+it("answers a repeated upload completion with the finished file", async () => {
+  const { complete, savedFiles } = await sendWholeUpload();
+  const first = await complete();
   expect(first.status, await first.clone().text()).toBe(201);
   const file = (await first.json()) as { id: string };
 
-  const again = await complete(expectedChecksum);
+  const again = await complete();
   expect(again.status, await again.clone().text()).toBe(201);
   expect(await again.json()).toMatchObject({ id: file.id });
   expect((await complete("0".repeat(64))).status).toBe(400);
+  expect(await savedFiles()).toBe(1);
+});
+
+it("saves a big upload once the change that holds its folder ends", async () => {
+  const { userId, rootId, complete, savedFiles } = await sendWholeUpload();
+  const holder = await plain.insert("StorageMutation", {
+    kind: "folder_rename",
+    status: "running",
+    ownerUserId: userId,
+    intentJson: {},
+  });
+  await plain.insert("StorageMutationEntity", {
+    mutationId: holder.id,
+    entityType: "folder",
+    entityId: rootId,
+    preRevision: 0,
+    postRevision: 1,
+  });
+
+  const busy = await complete();
+  expect(busy.status, await busy.clone().text()).toBe(503);
+  expect(busy.headers.get("retry-after")).toBe("1");
+  expect(await savedFiles()).toBe(0);
+
+  await plain.sql(`DELETE FROM "StorageMutation" WHERE id = $1`, [holder.id]);
+  const saved = await complete();
+  expect(saved.status, await saved.clone().text()).toBe(201);
+  expect(await savedFiles()).toBe(1);
+});
+
+it("finishes an upload that was written down but not started", async () => {
+  const { userId, complete, savedFiles } = await sendWholeUpload();
+  await plain.sql(`CREATE FUNCTION slow_claim() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'too slow' USING ERRCODE = '57014'; END $$`);
+  await plain.sql(`CREATE TRIGGER slow_claim BEFORE UPDATE ON "StorageMutation"
+    FOR EACH ROW WHEN (NEW."ownerUserId" = '${userId}' AND NEW.status = 'running')
+    EXECUTE FUNCTION slow_claim()`);
+  try {
+    const unsure = await complete();
+    expect(unsure.status, await unsure.clone().text()).toBe(503);
+    expect(unsure.headers.get("retry-after")).toBe("1");
+  } finally {
+    await plain.sql(`DROP FUNCTION slow_claim() CASCADE`);
+  }
+  await plain.sql(
+    `UPDATE "StorageMutation" SET "nextAttemptAt" = to_timestamp(0) WHERE "ownerUserId" = $1`,
+    [userId],
+  );
+  await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
+
+  const saved = await complete();
+  expect(saved.status, await saved.clone().text()).toBe(201);
+  expect(await savedFiles()).toBe(1);
   expect(
-    await countRows(
-      db
-        .selectFrom("File")
-        .where("ownerUserId", "=", userId)
-        .where("deletedAt", "is", null),
+    await plain.rows(
+      "StorageMutation",
+      `"ownerUserId" = $1 AND status = 'recovery_required'`,
+      [userId],
     ),
-  ).toBe(1);
+  ).toEqual([]);
 });
 
 const pkce = () => {

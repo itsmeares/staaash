@@ -15,6 +15,7 @@ import {
   type StorageMutationStepInput,
   findStorageMutation,
   StorageMutationConflictError,
+  StorageMutationRejectedError,
 } from "@staaash/db/storage-mutations";
 import {
   StorageAdmissionBusyError,
@@ -197,6 +198,8 @@ const executePreparedMutation = async ({
       resultJson: () => resultJson,
     });
   } catch (error) {
+    // Rolled back and let go, so nothing owns it any more.
+    if (error instanceof StorageMutationRejectedError) throw error;
     throw new StorageMutationOwnedError(prepared.mutation.id, error);
   }
   return prepared.mutation;

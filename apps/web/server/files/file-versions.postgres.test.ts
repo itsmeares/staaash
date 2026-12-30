@@ -594,22 +594,37 @@ it("restores nothing when the file already holds that content", async () => {
   expect(await versionsOf(file.id)).toHaveLength(versions.length);
 });
 
-it("does not call a restore done when the file's bytes drifted on disk", async () => {
+const expectVersionText = async (fileId: string, text: string) => {
+  const texts = await Promise.all(
+    (await versionsOf(fileId)).map(({ storageKey }) => textOf(storageKey)),
+  );
+  expect(texts).toContain(text);
+};
+
+it("restores a version over bytes that drifted on disk, and keeps those", async () => {
   const owner = await createOwner();
   const file = await placeFile(owner.id, owner.rootId, "drift.txt", "A");
   await replace(owner, "drift.txt", "B");
   await replace(owner, "drift.txt", "A");
   const [older] = await versionsOf(file.id);
-  await writeFile(getStoragePath(file.storageKey), "Z");
+  await writeFile(getStoragePath(file.storageKey), "edited by hand");
 
-  await expect(
-    service.restoreFileVersion({
-      ...owner.actor,
-      fileId: file.id,
-      versionId: older!.id,
-      idempotencyKey: `restore-${randomUUID()}`,
-    }),
-  ).rejects.toBeTruthy();
-  expect(await textOf(file.storageKey)).toBe("Z");
-  expect(await textOf(older!.storageKey)).toBe("A");
+  await service.restoreFileVersion({
+    ...owner.actor,
+    fileId: file.id,
+    versionId: older!.id,
+    idempotencyKey: `restore-${randomUUID()}`,
+  });
+  expect(await textOf(file.storageKey)).toBe("A");
+  await expectVersionText(file.id, "edited by hand");
+});
+
+it("repairs a damaged file with the same upload, and keeps the damaged bytes", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.rootId, "broken.txt", "good");
+  await writeFile(getStoragePath(file.storageKey), "bad!");
+
+  await replace(owner, "broken.txt", "good");
+  expect(await textOf(file.storageKey)).toBe("good");
+  await expectVersionText(file.id, "bad!");
 });

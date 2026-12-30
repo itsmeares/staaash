@@ -48,7 +48,11 @@ import {
 } from "@/lib/transfers/folder-upload";
 import { useRefresh } from "@/lib/use-refresh";
 import { shellQuery } from "@/src/queries";
-import { postUploadJson, sendChunk } from "@/lib/transfers/upload-requests";
+import {
+  postUploadJson,
+  UploadRefusedError,
+  sendChunk,
+} from "@/lib/transfers/upload-requests";
 
 import { useZipDownloads, type ZipDownload } from "./use-zip-downloads";
 
@@ -747,6 +751,16 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       fileSize: file.size,
       lastModified: file.lastModified,
     };
+    const complete = (id: string, expectedChecksum: string) =>
+      postUploadJson<{ id?: string }>(
+        `/api/uploads/sessions/${id}/complete`,
+        {
+          expectedChecksum,
+          ifFileId: replace?.fileId,
+          ifRevision: replace?.revision,
+        },
+        { fallback: "Failed to complete upload", signal },
+      );
     let receivedBytes = 0;
     let chunkSizeBytes = CHUNK_SIZE;
     let completedChunks: CompletedUploadChunk[] = [];
@@ -774,6 +788,34 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
               sentBytes: receivedBytes,
               note: `Resuming from ${formatBytes(receivedBytes)}`,
             });
+          }
+        } else if (stored.expectedChecksum) {
+          // Every byte was sent, so it may have been saved after all.
+          patch(key, {
+            status: "sending",
+            sentBytes: file.size,
+            note: CHECKING,
+          });
+          try {
+            const data = await complete(
+              stored.sessionId,
+              stored.expectedChecksum,
+            );
+            forgetSession();
+            markSent(new Map([[key, data.id]]));
+            finish();
+            return;
+          } catch (error) {
+            if (signal.aborted) throw error;
+            const refused =
+              error instanceof UploadRefusedError && error.status < 500;
+            if (!refused) {
+              markFailed([key], error);
+              finish();
+              return;
+            }
+            forgetSession();
+            patch(key, { sentBytes: 0, note: undefined });
           }
         } else {
           forgetSession();
@@ -877,15 +919,8 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       await taskPool.drain();
       patch(key, { status: "sending", sentBytes: file.size, note: CHECKING });
       const expectedChecksum = await checksum;
-      const data = await postUploadJson<{ id?: string }>(
-        `/api/uploads/sessions/${sessionId}/complete`,
-        {
-          expectedChecksum,
-          ifFileId: replace?.fileId,
-          ifRevision: replace?.revision,
-        },
-        { fallback: "Failed to complete upload", signal },
-      );
+      rememberSession({ sessionId, expectedChecksum, ...details });
+      const data = await complete(sessionId, expectedChecksum);
       forgetSession();
       markSent(new Map([[key, data.id]]));
     } catch (error) {

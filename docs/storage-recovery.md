@@ -29,9 +29,12 @@ batch move or background Empty trash is handed to the worker instead: its
 `nextAttemptAt` is set when it is prepared, and the worker starts it at once.
 Filesystem steps are idempotent:
 
-- source present and target absent: validate fingerprint, then apply;
+- source present and target absent: apply. New bytes from `tmp/` and whole
+  folders have to match their fingerprint first. A stored file moves as it is,
+  so a damaged one can still be replaced, moved or deleted;
 - source absent and valid target present: treat the step as already applied;
-- a missing delete target: treat deletion as already applied;
+- a missing delete target: treat deletion as already applied. A delete does not
+  look at the file's content;
 - both paths, neither path when bytes are required, wrong type, or fingerprint
   mismatch: preserve all bytes and mark `recovery_required`.
 
@@ -93,21 +96,28 @@ instead of retrying when, before metadata commit:
 
 - the commit-time quota check fails (`413 USER_STORAGE_QUOTA_EXCEEDED`);
 - the filesystem reports `ENAMETOOLONG` (`400 STORAGE_PATH_TOO_LONG`);
+- a step fails while nothing has moved yet, on the first attempt or after a
+  restart: every item is still at its old path and nothing is at the new one.
+  Then there is nothing to finish, so the item is not kept closed for a retry.
+  The answer names the reason when it is known: `503 STORAGE_ITEM_IN_USE` when
+  Windows refuses to move a file that is open,
+  `507 UPLOAD_STORAGE_CAPACITY_EXCEEDED` on a full disk, otherwise
+  `503 STORAGE_MUTATION_ABORTED`. An upload whose bytes are already here keeps
+  retrying instead;
+- nothing has moved yet and a rename source no longer matches the fingerprint
+  taken when the operation was planned (`409 STORAGE_ITEM_CHANGED`). The plan
+  is fingerprinted before its locks are held, so an upload that finishes in
+  between changes the tree;
 - a transient failure persists for 11 attempts, about half an hour of backoff
-  (`503 STORAGE_MUTATION_ABORTED`);
-- on the first attempt, before any step is applied, a rename source no longer
-  matches the fingerprint taken when the operation was planned
-  (`409 STORAGE_ITEM_CHANGED`). The plan is fingerprinted before its locks are
-  held, so an upload that finishes in between changes the tree. Nothing has
-  moved, so the caller can try again. The same mismatch on a later attempt
-  still becomes `recovery_required`.
+  (`503 STORAGE_MUTATION_ABORTED`).
 
 The executor reverses forward steps newest first, with the same fingerprint
 checks as forward renames, then releases the mutation's resources and frees
 its idempotency key. A rename that landed on disk before it was recorded as
 applied is reversed too. If the undo finds anything unexpected, the
-mutation becomes `recovery_required` as before. Batch children, purges, and
-worker artifact publishes never abort. Neither does a large folder change once
+mutation becomes `recovery_required` as before. An item of a batch move ends
+the same way, and the batch reports it as failed and goes on. Purges and worker
+artifact publishes never abort. Neither does a large folder change once
 any of its metadata chunks has committed (see
 [Large folder changes](#large-folder-changes)).
 

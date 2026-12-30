@@ -22,7 +22,6 @@ import { LONGEST_JOB_MS, schedulePeriodicJobs } from "./job-registry.js";
 import { waitForFirstUse } from "./backup/first-use.js";
 import { WorkerRunner } from "./runner.js";
 import { resolveWorkerVersion } from "./runtime-version.js";
-import { recoverStorageMutations } from "./handlers/storage-mutation-recovery.js";
 import { recoverUnjournaledUserStorageProvisioning } from "./user-storage-provisioning.js";
 import { waitForStorageProtocolReady } from "./startup-readiness.js";
 
@@ -42,13 +41,9 @@ const workers = (
 const runMaintenance = async () => {
   if (!(await areFilesThere(storagePaths.filesRoot))) return;
   await recoverUnjournaledUserStorageProvisioning({ storagePaths });
-  // Fixes stopped changes that have one right answer; recovery then runs them.
+  // Fixes stopped changes that have one right answer; the runner's storage
+  // lanes then run them.
   await reviewStoppedStorageMutations({ filesRoot: storagePaths.filesRoot });
-  await recoverStorageMutations({
-    storagePaths,
-    // The runner's storage lanes run these as soon as they are handed off.
-    excludeKinds: ["batch_move", "clear_trash"],
-  });
   await pruneSucceededStorageMutationResults(
     new Date(Date.now() - 7 * 24 * 60 * 60 * 1_000),
   );

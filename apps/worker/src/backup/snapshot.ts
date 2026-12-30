@@ -78,13 +78,19 @@ const listFolderKeys = async (client: Db) =>
     `.execute(client)
   ).rows.map(({ key }) => key);
 
+// A clean-up that failed waits for its next try too. Its rows are already right.
+const waitsForItsNextTry = sql`(mutation.status IN ('retrying', 'recovery_required') OR (
+  mutation.status IN ('metadata_committed', 'finalizing')
+  AND mutation."leaseExpiresAt" IS NULL AND mutation."nextAttemptAt" IS NOT NULL
+))`;
+
 const listUnsettledPaths = async (client: Db) =>
   (
     await sql<UnsettledPath>`
       SELECT DISTINCT mutation.id, mutation."leaseToken", key FROM "StorageMutation" mutation
         JOIN "StorageMutationStep" step ON step."mutationId" = mutation.id
         CROSS JOIN LATERAL (VALUES (step."sourceKey"), (step."targetKey")) AS paths(key)
-       WHERE mutation.status IN ('retrying', 'recovery_required') AND key IS NOT NULL
+       WHERE ${waitsForItsNextTry} AND key IS NOT NULL
     `.execute(client)
   ).rows;
 
@@ -132,8 +138,9 @@ const isChanging = async (client: Db) =>
   (
     await sql<{ busy: boolean }>`
       SELECT EXISTS (
-        SELECT 1 FROM "StorageMutation" WHERE status IN
+        SELECT 1 FROM "StorageMutation" mutation WHERE mutation.status IN
           ('preparing', 'prepared', 'running', 'metadata_committed', 'finalizing')
+          AND NOT ${waitsForItsNextTry}
       ) AS busy
     `.execute(client)
   ).rows[0]!.busy;

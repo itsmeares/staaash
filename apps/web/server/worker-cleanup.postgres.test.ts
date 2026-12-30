@@ -399,6 +399,40 @@ it("leaves folders trashed before 1.0 and still cleans up the rest", async () =>
   expect(await leftOver()).toEqual(["Old", "a.txt"]);
 });
 
+it("empties everybody else's old trash when one person's is stuck", async () => {
+  const people = [
+    await createOwner(),
+    await createOwner(),
+    await createOwner(),
+  ];
+  for (const person of people) {
+    const file = await createStoredFile(person, person.rootId, "old.txt");
+    await service.trashFile({ ...person.actor, fileId: file.id });
+    await trashedOn([file.id], 40);
+  }
+  const blocker = await insert("StorageMutation", {
+    kind: "file_restore",
+    status: "running",
+    ownerUserId: people[0]!.id,
+    intentJson: {},
+  });
+  await insert("StorageMutationResource", {
+    mutationId: blocker.id,
+    resourceKey: `owner:${people[0]!.id}`,
+    fenceToken: 0,
+  });
+
+  await expect(
+    handleTrashRetention(await newJob("trash.retention"), storagePaths),
+  ).rejects.toThrow("Another durable storage mutation");
+
+  const left = await Promise.all(
+    people.map((person) => rows("File", `"ownerUserId" = $1`, [person.id])),
+  );
+  expect(left.map((files) => files.length)).toEqual([1, 0, 0]);
+  await sql(`DELETE FROM "StorageMutation" WHERE id = $1`, [blocker.id]);
+});
+
 it("finishes the same cleanup after a stop, and keeps what was restored", async () => {
   const trash = async (name: string) => {
     const file = await createStoredFile(owner, owner.rootId, name);

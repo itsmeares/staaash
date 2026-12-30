@@ -44,7 +44,7 @@ export class StorageEntityUnavailableError extends Error {
     const stopped = state.status === "recovery_required";
     super(
       stopped
-        ? "Storage recovery is required before this item can be read."
+        ? "The drive's owner has to review a storage change in Admin before this can be opened."
         : "Storage operation is being recovered.",
     );
     this.name = "StorageEntityUnavailableError";

@@ -924,17 +924,18 @@ describe("storage review", () => {
           .returning("id")
           .executeTakeFirstOrThrow();
         await addFile(inner.id, "Source/Inner/deep.txt");
+        // Releases up to 2.3 called the owner here on a second try.
         await db
           .updateTable("StorageMutation")
-          .set({ attemptCount: 1 })
+          .set({
+            status: "recovery_required",
+            attemptCount: 2,
+            recoveryRequiredAt: new Date(),
+            nextAttemptAt: null,
+            lastError: "Mutation tree differs from captured manifest.",
+          })
           .where("id", "=", mutationId)
           .execute();
-        await executeReviewedStorageMutation({
-          mutationId,
-          filesRoot: storageRoot(),
-          leaseOwner: `test:${randomUUID()}`,
-        }).catch(() => null);
-        expect(await statusOf(mutationId)).toBe("recovery_required");
         return { drive, folderId, mutationId, bytes, inner };
       };
       const filesBelow = async (stopped: { drive: Drive }) =>
@@ -1225,7 +1226,7 @@ describe("storage review", () => {
     await expectBytes(`${stopped.target}/child.bin`, stopped.bytes);
   });
 
-  it("keeps changed bytes a permanent delete would remove, and offers no Undo", async () => {
+  it("deletes a file for good whatever its bytes are by now", async () => {
     const drive = await createDrive();
     const bytes = Buffer.from("in the trash");
     const changed = Buffer.from("changed in quarantine");
@@ -1282,31 +1283,15 @@ describe("storage review", () => {
         },
       ],
     });
-    await expect(
-      run(mutationId, intentJson, async (boundary) => {
-        if (boundary === "finalization_started") {
-          await writeFile(storagePath(quarantineKey), changed);
-        }
-      }),
-    ).rejects.toMatchObject(stop);
-
-    await look(mutationId);
-    const review = await readStorageReview(mutationId);
-    expect(review?.review.inspection?.choices.map((c) => c.id)).not.toContain(
-      "undo",
-    );
-
-    await autoFix();
+    await run(mutationId, intentJson, async (boundary) => {
+      if (boundary === "finalization_started") {
+        await writeFile(storagePath(quarantineKey), changed);
+      }
+    });
 
     expect(await statusOf(mutationId)).toBe("succeeded");
     await expectMissing(quarantineKey);
-    const { files } = await recoveredCopiesIn(drive.root.id);
-    expect(files).toHaveLength(1);
-    expect(files[0]).toMatchObject({ deletedAt: null });
-    expect(files[0]!.originalName).toMatch(
-      new RegExp(`^old ${COPY_STAMP}\\.bin$`),
-    );
-    await expectBytes(files[0]!.storageKey, changed);
+    expect((await recoveredCopiesIn(drive.root.id)).files).toHaveLength(0);
   });
 
   it("refuses a choice made on an older check than the saved one", async () => {
