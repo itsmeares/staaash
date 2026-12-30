@@ -22,6 +22,7 @@ import { LONGEST_JOB_MS, schedulePeriodicJobs } from "./job-registry.js";
 import { waitForFirstUse } from "./backup/first-use.js";
 import { WorkerRunner } from "./runner.js";
 import { resolveWorkerVersion } from "./runtime-version.js";
+import { recoverStorageMutations } from "./handlers/storage-mutation-recovery.js";
 import { recoverUnjournaledUserStorageProvisioning } from "./user-storage-provisioning.js";
 import { waitForStorageProtocolReady } from "./startup-readiness.js";
 
@@ -72,6 +73,19 @@ const runMaintenanceSafely = () => {
     });
   maintenanceInFlight = run;
   return run;
+};
+
+/**
+ * Before the first job: one that was stopped with its worker would find its own
+ * change still open and wait a minute for the next try.
+ */
+const finishStoppedChanges = async () => {
+  if (!(await areFilesThere(storagePaths.filesRoot))) return;
+  await recoverStorageMutations({
+    storagePaths,
+    // These can take long, and no job waits for them.
+    excludeKinds: ["batch_move", "clear_trash"],
+  });
 };
 
 const untilFirstUse = async () => {
@@ -158,6 +172,11 @@ const main = async () => {
   await recoverOrphanedDerivativeGenerations();
   await schedulePeriodicJobs(new Date(), { runMissingImmediately: true });
   await runMaintenanceSafely();
+  await finishStoppedChanges().catch((error: unknown) => {
+    console.warn("[worker] Stopped changes are tried again later.", {
+      error: error instanceof Error ? error.message : "Unknown error.",
+    });
+  });
 
   const maintenanceTimer = setInterval(() => {
     void runMaintenanceSafely();
