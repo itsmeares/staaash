@@ -298,6 +298,8 @@ it("drops an unfinished upload itself and leaves other people's uploads alone", 
   };
   const mine = await halfUpload(person, new Date(Date.now() + 60 * 60_000));
   const theirs = await halfUpload(other, new Date(Date.now() - 60_000));
+  const later = new Date(Date.now() + 60 * 60_000);
+  const running = await halfUpload(other, later);
 
   await turnOffAndDelete(person);
   await runDeleteJob(person.id);
@@ -312,6 +314,13 @@ it("drops an unfinished upload itself and leaves other people's uploads alone", 
       .where("id", "=", theirs.id)
       .executeTakeFirstOrThrow(),
   ).resolves.toMatchObject({ status: "receiving", stagingReleasedAt: null });
+  await expect(
+    db
+      .selectFrom("UploadSession")
+      .select("expiresAt")
+      .where("id", "=", running.id)
+      .executeTakeFirstOrThrow(),
+  ).resolves.toEqual({ expiresAt: later });
   await expect(access(theirs.tmpPath)).resolves.toBeUndefined();
 });
 
@@ -347,6 +356,23 @@ it("stops before deleting anything on a file it has no record of", async () => {
 
   expect(await rowsLeft(person.id)).toEqual(NONE);
   expect(await exists(stray)).toBe(false);
+});
+
+it("deletes nothing when its job still runs after the owner kept the account", async () => {
+  const person = await createPerson();
+  await person.upload("a.txt", "still wanted");
+  const file = await fileNamed(person.id, "a.txt");
+  await turnOffAndDelete(person);
+  await db
+    .updateTable("User")
+    .set({ deletingAt: null })
+    .where("id", "=", person.id)
+    .execute();
+
+  await runDeleteJob(person.id);
+
+  expect((await userRow(person.id)).id).toBe(person.id);
+  expect(await exists(file.storageKey)).toBe(true);
 });
 
 it("refuses new storage changes once the delete is confirmed", async () => {

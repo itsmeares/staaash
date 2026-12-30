@@ -566,7 +566,7 @@ it("a click sent just before Lock does not reopen Locked", async () => {
   expect(isLockedOpen(await session())).toBe(false);
 });
 
-it("moves into Locked with a new name, forgets links and favorites, and tells devices to keep their copy", async () => {
+it("moves into Locked with a new name, forgets links, favorites and Recent, and tells devices to keep their copy", async () => {
   const { id: userId, rootId, lockedRoot, call, actor } = await lockedDrive();
   await placeFile(
     userId,
@@ -577,6 +577,10 @@ it("moves into Locked with a new name, forgets links and favorites, and tells de
   await db
     .insertInto("FavoriteFile")
     .values({ userId: userId, fileId: outside.id })
+    .execute();
+  await db
+    .insertInto("RecentFile")
+    .values({ userId, fileId: outside.id, lastInteractedAt: new Date() })
     .execute();
   await db
     .insertInto("ShareLink")
@@ -619,6 +623,11 @@ it("moves into Locked with a new name, forgets links and favorites, and tells de
   expect(
     await countRows(
       db.selectFrom("FavoriteFile").where("fileId", "=", outside.id),
+    ),
+  ).toBe(0);
+  expect(
+    await countRows(
+      db.selectFrom("RecentFile").where("fileId", "=", outside.id),
     ),
   ).toBe(0);
   expect(

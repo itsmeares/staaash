@@ -396,6 +396,22 @@ it("never writes over files that are there already", async () => {
   expect(await readFile(old, "utf8")).toBe("only copy");
 });
 
+it("never writes over a file that appears while the restore runs", async () => {
+  await writeBackup("monday");
+  await look();
+  await ask();
+  const added = getStoragePath(`files/${OWNER}/Trip/a.txt`);
+  tool.during = async () => {
+    await mkdir(path.dirname(added), { recursive: true });
+    await writeFile(added, "only copy");
+  };
+  void startWorker();
+  await soon(async () =>
+    expect((await entry()).restore?.error).toMatch(/The log/),
+  );
+  expect(await readFile(added, "utf8")).toBe("only copy");
+});
+
 it("offers a backup whose version makes no sense, and restores one at a time", async () => {
   await writeBackup("monday", { appVersion: "not a version" });
   await writeBackup("tuesday");

@@ -485,6 +485,9 @@ describe("storage review", () => {
         },
       ],
     });
+    // Nobody else reads these names.
+    const other = await createDrive();
+    await expect(readRecoveredNotice(other.user.id)).resolves.toBeNull();
   });
 
   it("keeps an unknown file in the way as a copy and finishes the move", async () => {
@@ -1142,6 +1145,41 @@ describe("storage review", () => {
       parentId: drive.root.id,
       deletedAt: null,
     });
+  });
+
+  it("removes no lost folder that still has a file somewhere else", async () => {
+    const drive = await createDrive();
+    const kept = drive.key("Elsewhere/kept.bin");
+    const bytes = Buffer.from("still here");
+    const stopped = await stopFolderMove(drive, async ({ source }) => {
+      const tree = await db
+        .selectFrom("Folder")
+        .selectAll()
+        .where("name", "=", "Tree")
+        .where("ownerUserId", "=", drive.user.id)
+        .executeTakeFirstOrThrow();
+      await writeAt(kept, bytes);
+      await db
+        .insertInto("File")
+        .values({
+          ownerUserId: drive.user.id,
+          folderId: tree.id,
+          originalName: "kept.bin",
+          storageKey: kept,
+          mimeType: "application/octet-stream",
+          sizeBytes: BigInt(bytes.length),
+          contentChecksum: checksumOf(bytes),
+        })
+        .execute();
+      await rm(storagePath(source), { recursive: true });
+    });
+
+    await choose(stopped.mutationId, "remove", drive.user.id).catch(() => {});
+
+    expect(
+      await countRows(db.selectFrom("File").where("storageKey", "=", kept)),
+    ).toBe(1);
+    await expectBytes(kept, bytes);
   });
 
   it("refuses a choice when the disk changed after the owner looked", async () => {

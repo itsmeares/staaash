@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
 import { getDb, sql } from "@staaash/db/client";
 import {
@@ -24,7 +24,7 @@ import { openStoredFile, sendStoredFile } from "./open-stored-file";
 import { filesRepository } from "./repository";
 import { clearTrash } from "./clear-trash";
 import { createFilesService, filesService } from "./service";
-import { createInstance, createOwner } from "../plain-sql.test-helper";
+import { createInstance, createOwner, insert } from "../plain-sql.test-helper";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
 vi.mock("@staaash/db/jobs", async (importOriginal) => {
@@ -851,9 +851,27 @@ it("empties the trash and leaves everything else alone", async () => {
   const nested = await place(owner, "nested.txt", "nested", archive.id);
   const loose = await place(owner, "loose.txt", "loose");
   const kept = await place(owner, "kept.txt", "kept");
+  const preview = `derivatives/${loose.id}/thumbnail`;
+  await mkdir(getStoragePath(`derivatives/${loose.id}`), { recursive: true });
+  await writeFile(getStoragePath(preview), "small picture");
+  await insert("MediaDerivative", {
+    fileId: loose.id,
+    kind: "thumbnail",
+    profile: "thumb-480",
+    status: "ready",
+    storageKey: preview,
+    mimeType: "image/jpeg",
+    sizeBytes: 13,
+    generatedAt: new Date(),
+  });
+  await expect(
+    service.deleteFile({ ...owner.actor, fileId: loose.id }),
+  ).rejects.toMatchObject({ code: "FILE_DELETE_REQUIRES_TRASH" });
+  await expect(onDisk(loose.id)).resolves.toBe("loose");
   await service.trashFile({ ...owner.actor, fileId: loose.id });
   await service.trashFolder({ ...owner.actor, folderId: archive.id });
   const trashedKeys = [
+    preview,
     (await fileRow(nested.id)).storageKey,
     (await fileRow(loose.id)).storageKey,
   ];
@@ -901,7 +919,7 @@ const recover = async (owner: Drive) => {
     .updateTable("StorageMutation")
     .set({ leaseExpiresAt: new Date(0), nextAttemptAt: new Date(0) })
     .where("ownerUserId", "=", owner.id)
-    .where("status", "=", "retrying")
+    .where("status", "in", ["retrying", "finalizing"])
     .execute();
   await recoverStorageMutations({
     storagePaths: getWorkerStoragePaths(),
@@ -936,6 +954,34 @@ it("finishes a folder rename the database refused, with its trashed items", asyn
   );
   await expect(onDisk(active.id)).resolves.toBe("active");
   await expect(onDisk(loose.id)).resolves.toBe("loose");
+});
+
+it("finishes a rename that was saved right before the database failed", async () => {
+  const owner = await drive();
+  const file = await place(owner, "old.txt", "text");
+
+  await whileRefusing(
+    {
+      event: "UPDATE",
+      table: "StorageMutation",
+      when: `NEW."ownerUserId" = '${owner.id}' AND NEW.status = 'succeeded'`,
+    },
+    () =>
+      service
+        .renameFile({ ...owner.actor, fileId: file.id, name: "new.txt" })
+        .catch(() => undefined),
+  );
+  await recover(owner);
+
+  const changes = await db
+    .selectFrom("StorageMutation")
+    .select("status")
+    .where("ownerUserId", "=", owner.id)
+    .where("kind", "=", "file_rename")
+    .execute();
+  expect(changes).toEqual([{ status: "succeeded" }]);
+  await expect(owner.names()).resolves.toEqual(["new.txt"]);
+  await expect(onDisk(file.id)).resolves.toBe("text");
 });
 
 it("finishes a replace the database refused, and keeps the old content as a version", async () => {

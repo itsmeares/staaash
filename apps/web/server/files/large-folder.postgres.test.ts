@@ -38,6 +38,7 @@ import {
   exists,
   createInstance,
   createOnboardedOwner,
+  insert,
 } from "../plain-sql.test-helper";
 import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
 
@@ -651,6 +652,22 @@ it("runs a large folder change in the background and reports how far it got", as
     }),
   ).toBeNull();
 }, 120_000);
+
+it("says so when a folder change was given up", async () => {
+  const { id, actor } = await createOnboardedOwner();
+  const { id: operationId } = await insert("StorageMutation", {
+    kind: "folder_move",
+    status: "aborted",
+    ownerUserId: id,
+    requestHash: "x",
+    intentJson: { redacted: true },
+    resultJson: { abortedCode: "STORAGE_PATH_TOO_LONG" },
+  });
+
+  expect(await readFolderOperation(operationId, actor)).toMatchObject({
+    status: "failed",
+  });
+});
 
 it("refuses an invalid change before accepting it in the background", async () => {
   const { id, rootId, actor } = await createOnboardedOwner();
