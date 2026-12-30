@@ -22,7 +22,7 @@ allowBuilds:
   workerd: true
 catalog:
   vitest: 5.1.2
-  vite-plus: 1.9.0
+  vite-plus: 1.12.0
 peerDependencyRules:
   allowAny:
     - vite
