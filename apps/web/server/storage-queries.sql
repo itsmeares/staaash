@@ -206,7 +206,7 @@ select * from "StorageMutation" where "id" = $1;
 
 select * from "StorageMutation" where "idempotencyKey" = $1;
 
-select * from "StorageMutation" where (("status" = any(["prepared","retrying"]) and "nextAttemptAt" <= $2) or ("status" = "prepared" and "updatedAt" <= $4) or ("status" = "running" and "leaseExpiresAt" <= $6) or "status" = any(["metadata_committed","finalizing"])) order by "nextAttemptAt", "createdAt" limit $8;
+select * from "StorageMutation" where (("status" = any(["prepared","retrying"]) and "nextAttemptAt" <= $2) or ("status" = "prepared" and "updatedAt" <= $4) or ("status" = "running" and "leaseExpiresAt" <= $6) or "status" = any(["metadata_committed","finalizing"])) order by "attemptCount" = 0, row_number() OVER (PARTITION BY "ownerUserId", "attemptCount" = 0 ORDER BY "nextAttemptAt", "createdAt"), "nextAttemptAt", "createdAt" limit $8;
 
 select * from "StorageMutationEntity" where "mutationId" = any($1);
 
