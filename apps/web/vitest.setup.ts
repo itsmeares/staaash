@@ -55,4 +55,5 @@ vi.mock("@staaash/db/client", async (importOriginal) => {
 // These tests have no database to ask. files-disk.postgres.test.ts has one.
 vi.mock("@staaash/db/files-folder", () => ({
   isFilesFolderThere: async () => true,
+  assertFilesFolderNotReadOnly: async () => {},
 }));

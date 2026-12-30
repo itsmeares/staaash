@@ -9,6 +9,7 @@ import Busboy from "@fastify/busboy";
 import { z } from "zod";
 
 import {
+  assertStorageFilesystemSupported,
   hashFileWithStat,
   syncDirectory,
   syncFile,
@@ -163,8 +164,14 @@ export const pairUploadRequestItems = (
   }));
 };
 
-const ensureTmpRoot = async () => {
+/** Runs before anything is written to staging. */
+export const prepareStaging = async () => {
   await mkdir(path.join(getStorageRoot(), "tmp"), { recursive: true });
+  // Health repeats what the last disk test said, so a disk that broke has to
+  // fail one here. The upload then answers with its own error.
+  await assertStorageFilesystemSupported(getStorageRoot()).catch(
+    () => undefined,
+  );
 };
 
 export const cleanupStagedUpload = async (tmpPath: string) => {
@@ -195,7 +202,7 @@ const writeStagedUpload = async (
             Date.now(),
         );
 
-  await ensureTmpRoot();
+  await prepareStaging();
 
   if (remainingBudgetMs <= 0) {
     throw new UploadError("UPLOAD_TIMEOUT_EXCEEDED");
@@ -295,7 +302,7 @@ export const stageUpload = async (
     };
   }
   if (copyOf) {
-    await ensureTmpRoot();
+    await prepareStaging();
     const uploadId = randomUUID();
     const tmpPath = getTmpUploadPath(uploadId);
     return {

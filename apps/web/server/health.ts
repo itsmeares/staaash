@@ -9,7 +9,8 @@ import { readInstanceUpdateState } from "@staaash/db/instance";
 import { listWorkerInstances } from "@staaash/db/jobs";
 import { readLatestRestoreReconciliationRun } from "@staaash/db/reconciliation";
 import { getStorageMutationHealth } from "@staaash/db/storage-mutations";
-import { assertStorageFilesystemSupported } from "@staaash/db/storage-mutation-executor";
+import { assertFilesFolderNotReadOnly } from "@staaash/db/files-folder";
+import { assertStorageFilesystemWasSupported } from "@staaash/db/storage-mutation-executor";
 import { getDb } from "@staaash/db/client";
 import { describeStorageAccessError } from "@staaash/config";
 
@@ -102,7 +103,8 @@ const probeStorage = async () => {
     if (await areFilesMissing()) throw new FilesDiskMissingError();
     await ensureStorageDirectories();
     await access(getStorageRoot(), constants.R_OK | constants.W_OK);
-    await assertStorageFilesystemSupported(getStorageRoot());
+    await assertFilesFolderNotReadOnly(getStorageRoot());
+    await assertStorageFilesystemWasSupported(getStorageRoot());
     return {
       status: "healthy" as const,
     };

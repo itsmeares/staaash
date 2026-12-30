@@ -4,6 +4,7 @@ import {
   readdir,
   rename,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -27,6 +28,7 @@ import {
   sql,
 } from "./plain-sql.test-helper";
 import { getStorageRoot } from "./storage";
+import { prepareStaging } from "./uploads";
 
 const root = getStorageRoot();
 const realDisk = `${root}.real`;
@@ -180,6 +182,29 @@ it("closes the web server without making folders, and opens by itself", async ()
   await mount();
   vi.spyOn(performance, "now").mockReturnValue(performance.now() + 60_000);
   expect((await get("/api/views/home")).status).toBe(401);
+  vi.restoreAllMocks();
+});
+
+it("answers health without writing, until an upload finds the disk broken", async () => {
+  const health = async () =>
+    (await (await app.request("/api/health/ready")).json()).checks.storage;
+  const tested = path.join(root, "tmp", "capability");
+  const start = Date.now();
+  // Late enough to forget what the other tests found.
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start + 120_000);
+  await prepareStaging();
+  expect(await health()).toBe("healthy");
+  const { ctimeMs } = await stat(tested);
+
+  clock.mockReturnValue(start + 240_000);
+  expect(await health()).toBe("healthy");
+  expect((await stat(tested)).ctimeMs).toBe(ctimeMs);
+
+  await rm(tested, { recursive: true });
+  await writeFile(tested, "");
+  expect(await health()).toBe("healthy");
+  await prepareStaging();
+  expect(await health()).toBe("error");
   vi.restoreAllMocks();
 });
 

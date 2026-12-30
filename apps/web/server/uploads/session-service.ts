@@ -1,6 +1,6 @@
 import { resolveUploadMimeType } from "@staaash/config/media-types";
 import { randomUUID } from "node:crypto";
-import { access, mkdir, open, rm } from "node:fs/promises";
+import { access, open, rm } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -17,6 +17,7 @@ import {
 } from "@staaash/db/storage-mutations";
 
 import { getTmpUploadPath } from "@/server/storage";
+import { prepareStaging } from "@/server/uploads";
 import { normalizeFileName } from "@/server/files/storage-layout";
 import {
   reserveResumableSession,
@@ -149,7 +150,7 @@ const recordCleanupFailure = async (id: string, error: unknown) => {
 };
 
 const allocateEmptyStagingFile = async (tmpPath: string) => {
-  await mkdir(path.dirname(tmpPath), { recursive: true });
+  await prepareStaging();
   const handle = await open(tmpPath, "wx");
   await handle.close();
   // Chunks flush their bytes; the journal also needs the entry itself.
