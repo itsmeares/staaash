@@ -5,6 +5,7 @@ import {
   createZipArchiveStream,
 } from "@staaash/config/zip";
 
+import { openStoredFile } from "@/server/files/open-stored-file";
 import { getStoragePath } from "@/server/storage";
 import type {
   FileSummary,
@@ -88,6 +89,12 @@ export const createSharedFolderArchive = async ({
     files.map((file) => ({
       filePath: getStoragePath(file.storageKey),
       archivePath: buildFileArchivePath({ file, folderMap, rootFolder }),
+      // A big zip gets to a file minutes after it started.
+      open: async () => {
+        const handle = await openStoredFile(file);
+        if (!handle) throw new Error(`Nothing stored for file ${file.id}.`);
+        return handle;
+      },
     })),
     directories,
   );

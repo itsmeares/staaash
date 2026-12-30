@@ -1,5 +1,5 @@
 import { createReadStream, type ReadStream } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { deflateRaw } from "node:zlib";
@@ -59,7 +59,12 @@ const relativeEntry = (archivePath: string) =>
   /^[a-zA-Z]:/.test(archivePath) ? `./${archivePath}` : archivePath;
 
 export const createZipArchiveStream = async (
-  files: { filePath: string; archivePath: string }[],
+  files: {
+    filePath: string;
+    archivePath: string;
+    /** Opens the bytes to pack, for a path that may get another file. */
+    open?: () => Promise<FileHandle>;
+  }[],
   directories: string[] = [],
   /** Hears about each file as its bytes start to go into the zip. */
   onSource?: (source: ReadStream) => void,
@@ -105,10 +110,18 @@ export const createZipArchiveStream = async (
         (callback) => {
           if (output.destroyed)
             return callback(new Error("Archive stream closed."), output);
-          source = createReadStream(entry.filePath);
-          source.on("error", (error) => output.destroy(error));
-          onSource?.(source);
-          callback(null, source);
+          const pack = (fd?: FileHandle) => {
+            source = createReadStream(entry.filePath, { fd });
+            source.on("error", (error) => output.destroy(error));
+            onSource?.(source);
+            callback(null, source);
+          };
+          if (!entry.open) return pack();
+          entry.open().then(
+            // The download may have ended meanwhile.
+            (fd) => (output.destroyed ? fd.close() : pack(fd)),
+            (error: Error) => output.destroy(error),
+          );
         },
       );
     }

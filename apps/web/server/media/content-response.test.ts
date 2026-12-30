@@ -166,7 +166,6 @@ describe("media content response", () => {
       expect.objectContaining({
         start: 0,
         end: 2 * 1024 * 1024 - 1,
-        highWaterMark: 512 * 1024,
       }),
     );
     const body = await response.arrayBuffer();

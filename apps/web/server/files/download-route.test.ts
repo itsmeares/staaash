@@ -125,7 +125,9 @@ describe("private file download route", () => {
 
   it("returns attachment headers and records access after authorization", async () => {
     getRequestSession.mockResolvedValueOnce(session("alice"));
-    findFileById.mockResolvedValueOnce(makeFile());
+    findFileById
+      .mockResolvedValueOnce(makeFile())
+      .mockResolvedValueOnce(makeFile());
     getStoragePath.mockReturnValueOnce(tempFilePath);
     recordFileAccessBestEffort.mockResolvedValueOnce(undefined);
 
@@ -159,6 +161,22 @@ describe("private file download route", () => {
       code: "FILE_CONTENT_MISSING",
     });
     expect(markFileStorageMissing).toHaveBeenCalledWith("file-1", 0);
+    expect(recordFileAccessBestEffort).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when another file took the path while it was opening", async () => {
+    getRequestSession.mockResolvedValueOnce(session("alice"));
+    findFileById
+      .mockResolvedValueOnce(makeFile())
+      .mockResolvedValueOnce({ ...makeFile(), storageRevision: 1 });
+    getStoragePath.mockReturnValueOnce(tempFilePath);
+
+    const response = await download();
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "STORAGE_ITEM_CHANGED",
+    });
     expect(recordFileAccessBestEffort).not.toHaveBeenCalled();
   });
 

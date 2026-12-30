@@ -4,7 +4,10 @@ import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
 import { pipeline, Transform } from "node:stream";
 
-import { nodeBodyStream } from "@/server/downloads/body-stream";
+import {
+  nodeBodyStream,
+  READ_AHEAD_BYTES,
+} from "@/server/downloads/body-stream";
 import type { FileHandle } from "node:fs/promises";
 
 export const parseSingleByteRange = (
@@ -72,7 +75,7 @@ const streamFile = (
 ) => {
   const bytes = fileHandle.createReadStream({
     ...range,
-    highWaterMark: 512 * 1024,
+    highWaterMark: READ_AHEAD_BYTES,
     autoClose: false,
   });
   const body = checksum
@@ -145,12 +148,18 @@ export const createRangeResponseFromHandle = async (
     await fileHandle.close().catch(() => {});
     return null;
   }
-  const rangeHeader = request.headers.get("range");
+  const etag = checksum ? `"${checksum}"` : null;
+  const ifRange = request.headers.get("if-range");
+  // A range for other bytes than these would mix two versions.
+  const rangeHeader =
+    ifRange === null || ifRange === etag ? request.headers.get("range") : null;
   const baseHeaders: Record<string, string> = {
     "content-disposition": contentDisposition("attachment", fileName),
     "content-type": servedMimeType(mimeType),
     "accept-ranges": "bytes",
     "x-content-type-options": "nosniff",
+    // Lets a browser go on with a paused or broken download.
+    ...(etag ? { etag } : {}),
   };
 
   return respondWithFile(
@@ -170,19 +179,12 @@ export const createRangeResponseFromPath = async (
   sizeBytes: number,
   mimeType: string,
   fileName: string,
-  options: {
-    checksum?: string | null;
-    onMissingStorageObject?: () => Promise<void> | void;
-  } = {},
+  checksum?: string | null,
 ): Promise<Response | null> => {
   let fileHandle: FileHandle;
   try {
     fileHandle = await open(storagePath, "r");
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    if (code === "ENOENT" || code === "EISDIR") {
-      await options.onMissingStorageObject?.();
-    }
+  } catch {
     return null;
   }
   try {
@@ -192,7 +194,7 @@ export const createRangeResponseFromPath = async (
       sizeBytes,
       mimeType,
       fileName,
-      options.checksum,
+      checksum,
     );
   } catch (error) {
     await fileHandle.close().catch(() => {});

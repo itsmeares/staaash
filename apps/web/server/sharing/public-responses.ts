@@ -1,6 +1,7 @@
 import { contentDisposition } from "@/server/downloads/content-disposition";
 import type { Readable } from "node:stream";
 
+import { StorageMutationRejectedError } from "@staaash/db/storage-mutations";
 import {
   DERIVATIVE_KIND_THUMBNAIL,
   DERIVATIVE_PROFILE_THUMB,
@@ -9,7 +10,6 @@ import {
 } from "@staaash/db/media-derivatives";
 
 import { nodeBodyStream } from "@/server/downloads/body-stream";
-import { getStoragePath } from "@/server/storage";
 import {
   createMediaErrorResponse,
   MediaContentError,
@@ -20,8 +20,8 @@ import {
 } from "@/server/media/public-share-content-response";
 import { sharingService } from "@/server/sharing/service";
 import { queueCardPicture } from "@/server/sharing/chat-media";
-import { createRangeResponseFromPath } from "@/server/downloads/range-response";
-import { markContentMissing } from "@/server/files/content-missing";
+import { createRangeResponseFromHandle } from "@/server/downloads/range-response";
+import { openStoredFile } from "@/server/files/open-stored-file";
 import {
   isServerFault,
   isShareError,
@@ -38,20 +38,17 @@ export const createFileDownloadResponse = async (
   { file, contentType, contentLength }: ShareDownloadResult,
   request: Request,
 ): Promise<Response> => {
-  await assertStorageEntityReadable("file", file.id);
-  const response = await createRangeResponseFromPath(
-    request,
-    getStoragePath(file.storageKey),
-    contentLength,
-    contentType,
-    file.name,
-    {
-      checksum: file.contentChecksum,
-      onMissingStorageObject: async () => {
-        await markContentMissing(file);
-      },
-    },
-  );
+  const fileHandle = await openStoredFile(file);
+  const response =
+    fileHandle &&
+    (await createRangeResponseFromHandle(
+      request,
+      fileHandle,
+      contentLength,
+      contentType,
+      file.name,
+      file.contentChecksum,
+    ));
   if (!response) {
     return new Response("File not found.", {
       status: 404,
@@ -85,7 +82,9 @@ export const createShareErrorResponse = (error: unknown) => {
     });
   }
   let { status, message } =
-    isShareError(error) || error instanceof FilesDiskMissingError
+    isShareError(error) ||
+    error instanceof StorageMutationRejectedError ||
+    error instanceof FilesDiskMissingError
       ? error
       : new ShareError("SHARE_INVALID");
   if (isServerFault(error) && !(error instanceof FilesDiskMissingError)) {

@@ -2,9 +2,14 @@ import { createHash } from "node:crypto";
 import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  nodeBodyStream,
+  READ_AHEAD_BYTES,
+} from "@/server/downloads/body-stream";
 import { contentDisposition } from "@/server/downloads/content-disposition";
 import { createRangeResponseFromPath } from "@/server/downloads/range-response";
 
@@ -30,7 +35,7 @@ const download = (
     sizeBytes,
     "application/octet-stream",
     "big.bin",
-    { checksum },
+    checksum,
   );
 const realChecksum = createHash("sha256")
   .update(Buffer.alloc(4 * 1024 * 1024, 7))
@@ -151,7 +156,7 @@ describe("file downloads", () => {
         3,
         "text/plain",
         "grown.bin",
-        { checksum },
+        checksum,
       );
       await appendFile(grown, "more bytes");
       const body = response!.arrayBuffer();
@@ -169,7 +174,7 @@ describe("file downloads", () => {
       0,
       "text/plain",
       "empty.bin",
-      { checksum: createHash("sha256").digest("hex") },
+      createHash("sha256").digest("hex"),
     );
     expect((await response!.arrayBuffer()).byteLength).toBe(0);
   });
@@ -181,6 +186,55 @@ describe("file downloads", () => {
     );
     expect(response!.status).toBe(206);
     expect((await response!.arrayBuffer()).byteLength).toBe(1);
+  });
+
+  it("goes on with a broken download only when the bytes are still the same", async () => {
+    const ranged = (ifRange: string) =>
+      download(
+        new Request("http://localhost/x", {
+          headers: { range: "bytes=10-19", "if-range": ifRange },
+        }),
+        { checksum: realChecksum },
+      );
+    const first = await ranged('"other"');
+    expect(first!.status).toBe(200);
+    expect((await first!.arrayBuffer()).byteLength).toBe(4 * 1024 * 1024);
+    const next = await ranged(first!.headers.get("etag")!);
+    expect(next!.status).toBe(206);
+    expect((await next!.arrayBuffer()).byteLength).toBe(10);
+  });
+
+  it("closes a download nobody reads, but not a slow one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const source = () => {
+        const readable = Readable.from([
+          Buffer.alloc(READ_AHEAD_BYTES),
+          Buffer.alloc(9),
+        ]);
+        const closed = vi.fn();
+        const body = nodeBodyStream(
+          readable,
+          new AbortController().signal,
+          closed,
+        );
+        return { body, closed, reader: body.getReader() };
+      };
+      const minutes = (count: number) =>
+        vi.advanceTimersByTimeAsync(count * 60_000);
+      const stalled = source();
+      const slow = source();
+      await minutes(6);
+      expect(stalled.closed).not.toHaveBeenCalled();
+      expect((await slow.reader.read()).value).toHaveLength(READ_AHEAD_BYTES);
+      await minutes(6);
+      expect(stalled.closed).toHaveBeenCalledOnce();
+      await expect(stalled.reader.read()).rejects.toThrow("stopped being read");
+      expect((await slow.reader.read()).value).toHaveLength(9);
+      expect((await slow.reader.read()).done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps an apostrophe in the downloaded name", () => {
