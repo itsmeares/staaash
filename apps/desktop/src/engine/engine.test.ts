@@ -124,7 +124,7 @@ const restartEngine = async () => {
 const breakHistory = (pairId: string) => {
   const db = new DatabaseSync(path.join(root, "data", "sync.db"));
   db.prepare(
-    "INSERT INTO base VALUES (?, 'x', 'file', 'r', 1, 'c', ?, 1, '1')",
+    "INSERT INTO base VALUES (?, 'x', 'file', 'r', 1, 'c', ?, 1, '1', NULL)",
   ).run(pairId, 2n ** 60n);
   db.close();
 };
@@ -171,7 +171,16 @@ it("keeps the latest readings when paused during a pass", async () => {
   const { promise: held, resolve: finish } = Promise.withResolvers<void>();
   vi.spyOn(pairSync, "syncPair").mockImplementation(async (ctx) => {
     ctx.scanned({
-      entries: [{ rel: "local", type: "file", size: 7, mtimeMs: 0, ino: "1" }],
+      entries: [
+        {
+          rel: "local",
+          type: "file",
+          size: 7,
+          mtimeMs: 0,
+          ino: "1",
+          born: null,
+        },
+      ],
       excluded: [],
     });
     scanned();
@@ -311,7 +320,16 @@ it("does not show pre-transfer readings while a fresh server read is needed", as
   const pair = pairOf("a");
   vi.spyOn(pairSync, "syncPair").mockImplementation(async (ctx) => {
     ctx.scanned({
-      entries: [{ rel: "local", type: "file", size: 7, mtimeMs: 0, ino: "1" }],
+      entries: [
+        {
+          rel: "local",
+          type: "file",
+          size: 7,
+          mtimeMs: 0,
+          ino: "1",
+          born: null,
+        },
+      ],
       excluded: [],
     });
     return { issues: [], hold: null, pullAgain: true, retrySoon: false };
@@ -799,7 +817,7 @@ describe("a new snapshot after the change history ran out", () => {
     const stats = statSync(file, { bigint: true });
     const db = new DatabaseSync(path.join(root, "data", "sync.db"));
     db.prepare(
-      "INSERT INTO base VALUES ('a', 'photo.jpg', 'file', 'photo-id', 1, 'c', ?, ?, ?)",
+      "INSERT INTO base VALUES ('a', 'photo.jpg', 'file', 'photo-id', 1, 'c', ?, ?, ?, NULL)",
     ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
     inLocked.add("photo-id");
     let expired = true;
@@ -837,7 +855,7 @@ describe("a drive that went back to a backup", () => {
     const stats = statSync(file, { bigint: true });
     const db = new DatabaseSync(path.join(root, "data", "sync.db"));
     db.prepare(
-      "INSERT INTO base VALUES ('a', 'photo.jpg', 'file', 'photo-id', 1, 'c', ?, ?, ?)",
+      "INSERT INTO base VALUES ('a', 'photo.jpg', 'file', 'photo-id', 1, 'c', ?, ?, ?, NULL)",
     ).run(Number(stats.size), mtimeMsOf(stats), String(stats.ino));
     if (opened)
       db.prepare("INSERT INTO opened VALUES ('photo-id', ?)").run(Date.now());

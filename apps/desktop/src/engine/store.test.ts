@@ -15,6 +15,7 @@ const entry = (rel: string, ino: string): BaseEntry => ({
   size: 3,
   mtimeMs: 1000.5,
   ino,
+  born: null,
 });
 
 let dir: string;
@@ -57,5 +58,25 @@ describe("file ids in the store", () => {
       "moved/2",
     ]);
     expect(saved.map((row) => row.ino).sort()).toEqual([...ids].sort());
+  });
+
+  it("opens a state file from before creation times were saved", () => {
+    const old = new Store(file);
+    old.putBase(entry("a.txt", "7"));
+    old.db.exec("ALTER TABLE base DROP COLUMN born");
+    old.close();
+
+    const store = new Store(file);
+    expect(store.baseEntries("p")).toEqual([
+      expect.objectContaining({ rel: "a.txt", ino: "7", born: null }),
+    ]);
+    store.putBase({ ...entry("docs", "8"), type: "folder", born: "123" });
+    store.close();
+    const reopened = new Store(file);
+    expect(reopened.baseEntries("p").map((row) => row.born)).toEqual([
+      null,
+      "123",
+    ]);
+    reopened.close();
   });
 });

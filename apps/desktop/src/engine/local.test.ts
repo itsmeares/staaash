@@ -85,7 +85,7 @@ describe("reading files from disk", () => {
     expect(scan.excluded).toEqual([
       {
         rel: "docs",
-        ino: String(lstatSync(path.join(root, "docs"), { bigint: true }).ino),
+        seen: await statLocal(root, "docs"),
         reason: null,
       },
     ]);
@@ -96,6 +96,15 @@ describe("reading files from disk", () => {
     await rename(path.join(root, "docs/a.txt"), path.join(root, "docs/b.txt"));
     const after = await statLocal(root, "docs/b.txt");
     expect(before && after && after.ino === before.ino).toBe(true);
+  });
+
+  it("keeps a folder's creation time through a rename and changes inside", async () => {
+    const before = await statLocal(root, "docs");
+    await rename(path.join(root, "docs"), path.join(root, "papers"));
+    writeFileSync(path.join(root, "papers", "b.txt"), "new");
+    const after = await statLocal(root, "papers");
+    expect(before?.born).toMatch(/^\d+$/);
+    expect(after?.born).toBe(before?.born);
   });
 });
 

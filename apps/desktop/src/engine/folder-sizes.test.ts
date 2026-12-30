@@ -33,8 +33,15 @@ const pair: SyncPair = {
 };
 const scan: LocalScan = {
   entries: [
-    { rel: "local", type: "file", size: 8, mtimeMs: 0, ino: "1" },
-    { rel: "skip/local", type: "file", size: 100, mtimeMs: 0, ino: "2" },
+    { rel: "local", type: "file", size: 8, mtimeMs: 0, ino: "1", born: null },
+    {
+      rel: "skip/local",
+      type: "file",
+      size: 100,
+      mtimeMs: 0,
+      ino: "2",
+      born: null,
+    },
   ],
   excluded: [],
 };

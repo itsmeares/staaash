@@ -136,6 +136,32 @@ const keptFromLocked = (
     return [];
   });
 };
+
+/**
+ * The base with the ids and creation times the disk gives now: a folder can be
+ * deleted and made again at the same path, and older versions saved no
+ * creation time. One transaction, since every single write waits for the disk.
+ */
+const withCurrentIds = (store: Store, pairId: string, local: LocalEntry[]) => {
+  const byPath = new Map(local.map((entry) => [pathKey(entry.rel), entry]));
+  return store.transaction(() =>
+    store.baseEntries(pairId).map((saved) => {
+      const here = byPath.get(pathKey(saved.rel));
+      if (
+        here?.type !== saved.type ||
+        (here.ino === saved.ino && here.born === saved.born) ||
+        // A changed file keeps its record until the change is synced.
+        (here.type === "file" && !sameStat(here, saved))
+      ) {
+        return saved;
+      }
+      const entry = { ...saved, ino: here.ino, born: here.born };
+      store.putBase(entry);
+      return entry;
+    }),
+  );
+};
+
 /** Enough to find a big file, without a status message the queue's size. */
 const LISTED = 100;
 
@@ -466,6 +492,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
       size: local.size,
       mtimeMs: local.mtimeMs,
       ino: local.ino,
+      born: local.born,
     });
 
   /** An opened copy got another id on the server. It is still the opened one. */
@@ -1094,7 +1121,7 @@ export const syncPair = async (ctx: PairContext): Promise<PairResult> => {
         })),
         ...unhashable,
       ],
-      base: store.baseEntries(pair.id) as BaseEntry[],
+      base: withCurrentIds(store, pair.id, scan.entries),
       allowEmptied,
       opened: pair.opened,
     });

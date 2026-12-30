@@ -26,6 +26,7 @@ export type BaseEntry = {
   size: number;
   mtimeMs: number;
   ino: string;
+  born: string | null;
 };
 
 export type PendingUpload = {
@@ -58,6 +59,7 @@ const SCHEMA = `
     pairId TEXT NOT NULL, rel TEXT NOT NULL, type TEXT NOT NULL,
     remoteId TEXT NOT NULL, rev INTEGER NOT NULL, checksum TEXT,
     size INTEGER NOT NULL, mtimeMs REAL NOT NULL, ino TEXT NOT NULL,
+    born TEXT,
     PRIMARY KEY (pairId, rel)
   );
   CREATE TABLE IF NOT EXISTS upload (
@@ -100,6 +102,11 @@ export class Store {
     this.db = new DatabaseSync(file);
     try {
       this.db.exec(SCHEMA);
+      // Made by 2.3 or older; the next pass fills it in.
+      const born = this.db
+        .prepare("SELECT 1 FROM pragma_table_info('base') WHERE name = 'born'")
+        .get();
+      if (!born) this.db.exec("ALTER TABLE base ADD COLUMN born TEXT");
     } catch (error) {
       // Windows locks an open file, so a failed start must not hold it.
       this.db.close();
@@ -212,8 +219,8 @@ export class Store {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO base
-          (pairId, rel, type, remoteId, rev, checksum, size, mtimeMs, ino)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (pairId, rel, type, remoteId, rev, checksum, size, mtimeMs, ino, born)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         entry.pairId,
@@ -225,6 +232,7 @@ export class Store {
         entry.size,
         entry.mtimeMs,
         entry.ino,
+        entry.born,
       );
   }
 
