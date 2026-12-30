@@ -163,6 +163,7 @@ interface File {
   searchName: Filled<string>;
   sizeBytes: BigInteger;
   storageCheckedAt: Time | null;
+  storageDamagedAt: Time | null;
   storageKey: string;
   storageMissingAt: Time | null;
   storageRevision: Filled<number>;

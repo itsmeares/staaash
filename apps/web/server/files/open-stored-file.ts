@@ -1,11 +1,17 @@
-import { open } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { type FileHandle, open } from "node:fs/promises";
 
 import { StorageMutationRejectedError } from "@staaash/db/storage-mutations";
 
+import { createRangeResponseFromHandle } from "@/server/downloads/range-response";
 import { getStoragePath } from "@/server/storage";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
 
-import { isMissingStorageObject, markContentMissing } from "./content-missing";
+import {
+  isMissingStorageObject,
+  markContentDamaged,
+  markContentMissing,
+} from "./content-missing";
 import { filesRepository } from "./repository";
 import type { StoredFile } from "./types";
 
@@ -45,4 +51,59 @@ export const openStoredFile = async (
     await handle.close().catch(() => {});
     throw error;
   }
+};
+
+/** Takes the mark off a damaged file once all its bytes turn out right. */
+const checkWhileSending = (
+  response: Response,
+  file: Pick<StoredFile, "id" | "contentChecksum" | "storageRevision">,
+) => {
+  if (response.status !== 200 || !response.body) return response;
+  const hash = createHash("sha256");
+  const body = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        hash.update(chunk);
+        controller.enqueue(chunk);
+      },
+      async flush() {
+        if (hash.digest("hex") === file.contentChecksum?.toLowerCase())
+          await markContentDamaged(file, false);
+      },
+    }),
+  );
+  return new Response(body, response);
+};
+
+/**
+ * Sends an opened file as a download. Damage stops the first download, or
+ * makes this null, and marks the file. From then on its list says so, and a
+ * download sends the bytes as they are: they may be all that is left.
+ */
+export const sendStoredFile = async (
+  request: Request,
+  handle: FileHandle,
+  file: Pick<
+    StoredFile,
+    | "id"
+    | "name"
+    | "sizeBytes"
+    | "contentChecksum"
+    | "storageRevision"
+    | "storageDamagedAt"
+  >,
+  mimeType: string,
+) => {
+  const response = await createRangeResponseFromHandle(
+    request,
+    handle,
+    file.storageDamagedAt ? (await handle.stat()).size : file.sizeBytes,
+    mimeType,
+    file.name,
+    file.storageDamagedAt ? null : file.contentChecksum,
+    () => void markContentDamaged(file),
+  );
+  return response && file.storageDamagedAt
+    ? checkWhileSending(response, file)
+    : response;
 };

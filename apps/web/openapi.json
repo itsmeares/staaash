@@ -510,7 +510,11 @@
           },
           "contentMissing": {
             "type": "boolean",
-            "description": "The content is gone from storage or damaged. Uploading a file with this name into the same folder repairs it."
+            "description": "The content is gone from storage. Uploading a file with this name into the same folder repairs it."
+          },
+          "contentDamaged": {
+            "type": "boolean",
+            "description": "The bytes on the server's disk are not the ones that were saved. A download sends them as they are. Replacing the file repairs it."
           },
           "storageRevision": {
             "type": "integer"
@@ -3834,6 +3838,216 @@
                   },
                   "required": [
                     "deletedVersionId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or inaccessible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy or recovering. Retry after the Retry-After delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files/files/{fileId}/check": {
+      "post": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Read a file on the server's disk again, and repair it from a backup if it is damaged. Runs in the background.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "fileId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "checking",
+                        "intact",
+                        "repaired",
+                        "damaged",
+                        "failed"
+                      ],
+                      "description": "`intact`: the bytes are right, and the file is not marked damaged any more. `repaired`: a backup had the right bytes, and the damaged ones are an older version now. `damaged`: they are still wrong, and no connected backup has the right ones. `failed`: the file could not be read, or nobody asked for a check."
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or inaccessible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy or recovering. Retry after the Retry-After delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "How the last check of a file went.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "fileId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "checking",
+                        "intact",
+                        "repaired",
+                        "damaged",
+                        "failed"
+                      ],
+                      "description": "`intact`: the bytes are right, and the file is not marked damaged any more. `repaired`: a backup had the right bytes, and the damaged ones are an older version now. `damaged`: they are still wrong, and no connected backup has the right ones. `failed`: the file could not be read, or nobody asked for a check."
+                    }
+                  },
+                  "required": [
+                    "status"
                   ]
                 }
               }

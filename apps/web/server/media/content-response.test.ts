@@ -63,6 +63,7 @@ const makeFile = (overrides: Partial<StoredFile> = {}): StoredFile => {
     storageStatus: "available",
     storageCheckedAt: null,
     storageMissingAt: null,
+    storageDamagedAt: null,
     contentChecksum: null,
     locked: false,
     ...overrides,

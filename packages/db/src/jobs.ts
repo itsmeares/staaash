@@ -18,6 +18,7 @@ export const FILE_VERSION_RETENTION_JOB_KIND = "file.version.retention";
 export const ACCOUNT_DELETE_JOB_KIND = "account.delete" as const;
 export const BACKUP_RUN_JOB_KIND = "backup.run" as const;
 export const BACKUP_CHECK_JOB_KIND = "backup.check" as const;
+export const FILE_CHECK_JOB_KIND = "file.check" as const;
 
 export const DEFAULT_BACKGROUND_JOB_QUEUE = "default";
 const SMALL_ARCHIVE_PRIORITY = 1;
@@ -46,7 +47,8 @@ export type SupportedBackgroundJobKind =
   | typeof FILE_VERSION_RETENTION_JOB_KIND
   | typeof ACCOUNT_DELETE_JOB_KIND
   | typeof BACKUP_RUN_JOB_KIND
-  | typeof BACKUP_CHECK_JOB_KIND;
+  | typeof BACKUP_CHECK_JOB_KIND
+  | typeof FILE_CHECK_JOB_KIND;
 
 export const ALL_SUPPORTED_JOB_KINDS: SupportedBackgroundJobKind[] = [
   STAGING_CLEANUP_JOB_KIND,
@@ -62,6 +64,16 @@ export const ALL_SUPPORTED_JOB_KINDS: SupportedBackgroundJobKind[] = [
   ACCOUNT_DELETE_JOB_KIND,
   BACKUP_RUN_JOB_KIND,
   BACKUP_CHECK_JOB_KIND,
+  FILE_CHECK_JOB_KIND,
+];
+
+/**
+ * A zip or a file check belongs to the person who asked, and they see how it
+ * went. A failed one is not something for the owner to fix.
+ */
+export const PERSONAL_JOB_KINDS: string[] = [
+  ZIP_ARCHIVE_GENERATE_JOB_KIND,
+  FILE_CHECK_JOB_KIND,
 ];
 
 export type BackgroundJobStatus = JobStatus;
@@ -889,6 +901,39 @@ export const findZipArchiveProgress = async (
       .where("status", "=", "running")
       .executeTakeFirst()
   )?.progressJson ?? null;
+
+export const FILE_CHECK_MAX_ATTEMPTS = 2;
+const fileCheckKey = (fileId: string) => `${FILE_CHECK_JOB_KIND}:${fileId}`;
+
+/** Has the worker read a file that was found damaged once more. */
+export const requestFileCheck = (fileId: string, now = new Date()) =>
+  ensureBackgroundJobScheduled({
+    kind: FILE_CHECK_JOB_KIND,
+    runAt: now,
+    maxAttempts: FILE_CHECK_MAX_ATTEMPTS,
+    dedupeKey: fileCheckKey(fileId),
+    payloadJson: { fileId },
+    now,
+  });
+
+export type FileCheckResult = "intact" | "repaired" | "damaged";
+
+/** How the last check of a file went, or that it still runs. */
+export const findFileCheck = async (
+  fileId: string,
+): Promise<FileCheckResult | "checking" | "failed"> => {
+  const job = await getDb()
+    .selectFrom("BackgroundJob")
+    .select(["status", "progressJson"])
+    .where("kind", "=", FILE_CHECK_JOB_KIND)
+    .where("dedupeKey", "=", fileCheckKey(fileId))
+    .orderBy("createdAt", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  if (job?.status === "queued" || job?.status === "running") return "checking";
+  const { result } = (job?.progressJson ?? {}) as { result?: FileCheckResult };
+  return (job?.status === "succeeded" && result) || "failed";
+};
 
 export const registerWorkerInstance = async ({
   id,

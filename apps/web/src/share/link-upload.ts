@@ -1,6 +1,6 @@
 import { appPath } from "@/lib/app-path";
 import { randomClientId } from "@/lib/client-id";
-import { hashFileInBackground } from "@/lib/transfers/background-checksum";
+import { hashFilesInBackground } from "@/lib/transfers/background-checksum";
 import { fileDate } from "@/lib/transfers/file-date";
 import {
   postUploadJson,
@@ -89,7 +89,7 @@ const sendChunks = async (
   const hashing = new AbortController();
   const stopHashing = () => hashing.abort();
   signal.addEventListener("abort", stopHashing, { once: true });
-  const checksum = hashFileInBackground(file, hashing.signal);
+  const checksum = hashFilesInBackground([file], hashing.signal);
   // Awaited after the last piece; this only keeps an early failure quiet.
   checksum.catch(() => undefined);
   try {
@@ -106,7 +106,7 @@ const sendChunks = async (
       );
     }
     onProgress(file.size);
-    return await checksum;
+    return (await checksum)[0]!;
   } finally {
     signal.removeEventListener("abort", stopHashing);
     hashing.abort();

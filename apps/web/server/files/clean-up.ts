@@ -33,6 +33,8 @@ const listCopies = async (userId: string) =>
         f."keptChecksum" IS NOT DISTINCT FROM f."contentChecksum" AS kept
       FROM "File" f JOIN "Folder" parent ON parent.id = f."folderId"
       WHERE f."ownerUserId" = ${userId} AND f."deletedAt" IS NULL AND f."storageStatus" = 'available'
+        -- Its bytes differ, so the other copy may be the only good one.
+        AND f."storageDamagedAt" IS NULL
         AND f."sizeBytes" > 0 AND f."contentChecksum" IS NOT NULL AND NOT parent.locked
     ), groups AS (
       SELECT checksum, size, bool_and(kept) AS kept, array_agg(id) AS ids,

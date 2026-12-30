@@ -1,6 +1,6 @@
-/** The file's SHA-256, worked out in a background worker while the page sends it. */
-export const hashFileInBackground = (file: File, signal: AbortSignal) =>
-  new Promise<string>((resolve, reject) => {
+/** The SHA-256 of each file, worked out in a background worker. */
+export const hashFilesInBackground = (files: File[], signal: AbortSignal) =>
+  new Promise<string[]>((resolve, reject) => {
     if (signal.aborted) {
       reject(new DOMException("Upload cancelled", "AbortError"));
       return;
@@ -22,14 +22,14 @@ export const hashFileInBackground = (file: File, signal: AbortSignal) =>
     signal.addEventListener("abort", onAbort, { once: true });
     worker.onmessage = ({
       data,
-    }: MessageEvent<{ checksum: string } | { failed: true }>) => {
+    }: MessageEvent<{ checksums: string[] } | { failed: true }>) => {
       finish();
-      if ("checksum" in data) resolve(data.checksum);
+      if ("checksums" in data) resolve(data.checksums);
       else reject(new Error("Could not read the file to check it."));
     };
     worker.onerror = () => {
       finish();
       reject(new Error("Could not read the file to check it."));
     };
-    worker.postMessage(file);
+    worker.postMessage(files);
   });

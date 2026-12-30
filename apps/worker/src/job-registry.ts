@@ -14,6 +14,8 @@ import {
   ACCOUNT_DELETE_JOB_KIND,
   BACKUP_CHECK_JOB_KIND,
   BACKUP_RUN_JOB_KIND,
+  FILE_CHECK_JOB_KIND,
+  FILE_CHECK_MAX_ATTEMPTS,
   FILE_TEXT_READ_JOB_KIND,
   FILE_VERSION_RETENTION_JOB_KIND,
   MEDIA_DERIVATIVE_CLEANUP_JOB_KIND,
@@ -40,6 +42,7 @@ import { handleMediaDerivativeGenerate } from "./handlers/media-derivative.js";
 import { handleMediaDerivativeCleanup } from "./handlers/media-derivative-cleanup.js";
 import { handleZipArchiveGenerate } from "./handlers/zip-archive.js";
 import { handleZipArchiveCleanup } from "./handlers/zip-archive-cleanup.js";
+import { handleFileCheck } from "./handlers/file-check.js";
 import { handleFileTextRead, nextFileTextRunAt } from "./handlers/file-text.js";
 import {
   accountDeletePayloadSchema,
@@ -89,6 +92,8 @@ const derivativePayloadSchema = z.object({
 const zipArchivePayloadSchema = z.object({
   archiveId: z.string().min(1),
 });
+
+const fileCheckPayloadSchema = z.object({ fileId: z.string().min(1) });
 
 const parseWith =
   (schema: z.ZodType<Record<string, unknown>>) => (payloadJson: unknown) => {
@@ -265,6 +270,14 @@ const JOB_REGISTRY: Record<SupportedBackgroundJobKind, JobRegistryEntry> = {
     runOnStart: async () => true,
     parsePayload: parseWith(emptyPayloadSchema),
     run: handleBackupCheck,
+  },
+  [FILE_CHECK_JOB_KIND]: {
+    kind: FILE_CHECK_JOB_KIND,
+    maxAttempts: FILE_CHECK_MAX_ATTEMPTS,
+    timeoutMs: 6 * 60 * 60 * 1000,
+    cancellable: true,
+    parsePayload: parseWith(fileCheckPayloadSchema),
+    run: handleFileCheck,
   },
 };
 

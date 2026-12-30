@@ -311,6 +311,36 @@ const downloadVersion = createRoute({
   responses: { 200: { description: "The bytes." }, ...errorResponses },
 });
 
+const FileCheckSchema = z.object({
+  status: z
+    .enum(["checking", "intact", "repaired", "damaged", "failed"])
+    .openapi({
+      description:
+        "`intact`: the bytes are right, and the file is not marked damaged any more. `repaired`: a backup had the right bytes, and the damaged ones are an older version now. `damaged`: they are still wrong, and no connected backup has the right ones. `failed`: the file could not be read, or nobody asked for a check.",
+    }),
+});
+
+const startFileCheck = createRoute({
+  method: "post",
+  path: "/api/files/files/{fileId}/check",
+  tags: ["Files"],
+  summary:
+    "Read a file on the server's disk again, and repair it from a backup if it is damaged. Runs in the background.",
+  middleware: user,
+  request: { params: FileParams },
+  responses: { 200: json(FileCheckSchema, "Started."), ...errorResponses },
+});
+
+const readFileCheck = createRoute({
+  method: "get",
+  path: "/api/files/files/{fileId}/check",
+  tags: ["Files"],
+  summary: "How the last check of a file went.",
+  middleware: user,
+  request: { params: FileParams },
+  responses: { 200: json(FileCheckSchema, "The check."), ...errorResponses },
+});
+
 const uploadNameConflicts = createRoute({
   method: "post",
   path: "/api/files/folders/{folderId}/name-conflicts",
@@ -764,10 +794,10 @@ const archiveDownload = createRoute({
   responses: { 200: { description: "The zip bytes." }, ...errorResponses },
 });
 
-const fileBytes = (path: string, summary: string) =>
+const fileBytes = <P extends string>(path: P, summary: string) =>
   createRoute({
     method: "get",
-    path: `/api/files/files/{fileId}/${path}`,
+    path: `/api/files/files/{fileId}/${path}` as const,
     tags: ["Files"],
     summary,
     middleware: user,
@@ -1144,6 +1174,28 @@ export const filesRoutes = router()
       200,
     );
   })
+  .openapi(startFileCheck, async (c) =>
+    c.json(
+      {
+        status: await filesService.startFileCheck({
+          ...actorOf(c.var.session),
+          fileId: c.req.valid("param").fileId,
+        }),
+      },
+      200,
+    ),
+  )
+  .openapi(readFileCheck, async (c) =>
+    c.json(
+      {
+        status: await filesService.readFileCheck({
+          ...actorOf(c.var.session),
+          fileId: c.req.valid("param").fileId,
+        }),
+      },
+      200,
+    ),
+  )
   .openapi(uploadNameConflicts, async (c) =>
     c.json(
       await filesService.findUploadNameConflicts({

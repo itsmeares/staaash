@@ -68,6 +68,7 @@ const storedFile = (name: string): StoredFile => ({
   storageStatus: "available",
   storageCheckedAt: null,
   storageMissingAt: null,
+  storageDamagedAt: null,
   contentChecksum: null,
 });
 

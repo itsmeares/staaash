@@ -225,7 +225,7 @@ type XhrUploadOptions = RetryOptions & {
   url: string;
   method?: string;
   /** A function is called when the request's turn comes, and on each retry. */
-  body: XMLHttpRequestBodyInit | (() => XMLHttpRequestBodyInit);
+  body: XMLHttpRequestBodyInit | (() => Promise<XMLHttpRequestBodyInit>);
   onProgress?: (loaded: number, total: number) => void;
   headers?: Record<string, string>;
 };
@@ -250,7 +250,8 @@ export function queuedXhrUpload(
   );
 }
 
-function runXhrUpload(opts: XhrUploadOptions): Promise<XhrUploadResult> {
+async function runXhrUpload(opts: XhrUploadOptions): Promise<XhrUploadResult> {
+  const body = typeof opts.body === "function" ? await opts.body() : opts.body;
   return new Promise<XhrUploadResult>((resolve, reject) => {
     if (opts.signal?.aborted) {
       reject(abortError());
@@ -286,7 +287,7 @@ function runXhrUpload(opts: XhrUploadOptions): Promise<XhrUploadResult> {
         xhr.setRequestHeader(k, v);
       }
     }
-    xhr.send(typeof opts.body === "function" ? opts.body() : opts.body);
+    xhr.send(body);
   });
 }
 

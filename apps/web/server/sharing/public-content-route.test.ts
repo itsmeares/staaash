@@ -77,6 +77,7 @@ const makeFile = (
   storageStatus: "available",
   storageCheckedAt: null,
   storageMissingAt: null,
+  storageDamagedAt: null,
   contentChecksum: null,
   ...overrides,
 });

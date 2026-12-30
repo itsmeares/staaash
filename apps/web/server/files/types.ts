@@ -41,8 +41,10 @@ export type FileSummary = {
   mimeType: string;
   sizeBytes: number;
   viewerKind: ViewerKind | null;
-  /** Its content is gone from storage or damaged; an upload repairs it. */
+  /** Its content is gone from storage; an upload repairs it. */
   contentMissing?: boolean;
+  /** The bytes on the disk are not the ones that were saved. */
+  contentDamaged?: boolean;
   /** Inside Locked: its folder is. */
   locked: boolean;
   storageRevision?: number;
@@ -79,6 +81,7 @@ export type StoredFile = FileSummary & {
   storageStatus: "available" | "missing";
   storageCheckedAt: Date | null;
   storageMissingAt: Date | null;
+  storageDamagedAt: Date | null;
   contentChecksum: string | null;
   storageMutation?: StorageMutationState | null;
 };

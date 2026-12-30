@@ -20,8 +20,10 @@ import {
 } from "@/server/media/public-share-content-response";
 import { sharingService } from "@/server/sharing/service";
 import { queueCardPicture } from "@/server/sharing/chat-media";
-import { createRangeResponseFromHandle } from "@/server/downloads/range-response";
-import { openStoredFile } from "@/server/files/open-stored-file";
+import {
+  openStoredFile,
+  sendStoredFile,
+} from "@/server/files/open-stored-file";
 import {
   isServerFault,
   isShareError,
@@ -35,20 +37,13 @@ import {
 } from "@/server/storage-read-guard";
 
 export const createFileDownloadResponse = async (
-  { file, contentType, contentLength }: ShareDownloadResult,
+  { file, contentType }: ShareDownloadResult,
   request: Request,
 ): Promise<Response> => {
   const fileHandle = await openStoredFile(file);
   const response =
     fileHandle &&
-    (await createRangeResponseFromHandle(
-      request,
-      fileHandle,
-      contentLength,
-      contentType,
-      file.name,
-      file.contentChecksum,
-    ));
+    (await sendStoredFile(request, fileHandle, file, contentType));
   if (!response) {
     return new Response("File not found.", {
       status: 404,

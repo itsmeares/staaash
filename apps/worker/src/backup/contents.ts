@@ -120,6 +120,8 @@ export const openContents = async (
 
   return {
     has: (checksum: string) => held.has(checksum),
+    /** Where the drive has this content. */
+    pathOf: (checksum: string) => held.get(checksum),
     add: (source: string, signal: AbortSignal) => add(source, signal),
     /** What the drive did not have before this backup. */
     addedBytes: () => [...added.values()].reduce((sum, size) => sum + size, 0),

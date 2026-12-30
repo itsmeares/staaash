@@ -3,7 +3,7 @@ import { getDb } from "@staaash/db/client";
 import {
   ALL_SUPPORTED_JOB_KINDS,
   MEDIA_DERIVATIVE_GENERATE_JOB_KIND,
-  ZIP_ARCHIVE_GENERATE_JOB_KIND,
+  PERSONAL_JOB_KINDS,
   ensureBackgroundJobScheduled,
   getQueueOperationalSummary,
   listBackgroundJobEvents,
@@ -11,9 +11,8 @@ import {
   type SupportedBackgroundJobKind,
 } from "@staaash/db/jobs";
 
-// A zip belongs to one download, and the person downloading sees how it went.
 export const ADMIN_JOB_KINDS = ALL_SUPPORTED_JOB_KINDS.filter(
-  (kind) => kind !== ZIP_ARCHIVE_GENERATE_JOB_KIND,
+  (kind) => !PERSONAL_JOB_KINDS.includes(kind),
 );
 
 export const getAdminJobStateSnapshot = async () => {
@@ -39,7 +38,7 @@ export const getAdminJobStateSnapshot = async () => {
 
 /**
  * Each kind's latest failed runs. One shared limit would let a burst of one
- * kind hide another's failure, and zips are left out like everywhere else.
+ * kind hide another's failure.
  */
 const getAdminProblemJobs = async () => {
   const perKind = await Promise.all(

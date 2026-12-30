@@ -12,6 +12,7 @@ import {
   rename,
   rm,
   stat,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -24,7 +25,11 @@ import {
   saveSeenBackupDrive,
 } from "@staaash/db/backups";
 import { getPostgresPool } from "@staaash/db/client";
-import { registerWorkerInstance } from "@staaash/db/jobs";
+import {
+  findFileCheck,
+  registerWorkerInstance,
+  requestFileCheck,
+} from "@staaash/db/jobs";
 import {
   afterEach,
   beforeAll,
@@ -47,6 +52,7 @@ import {
   createOwner,
   createStoredFile,
   insert,
+  row,
   rows,
   sql,
 } from "./plain-sql.test-helper";
@@ -100,6 +106,9 @@ const listed = vi.hoisted(() => ({ then: async () => {} }));
 /** Runs after it was worked out which backups to delete for room. */
 const measured = vi.hoisted(() => ({ then: () => {} }));
 
+/** Runs after the good copy for a repair was made. */
+const copied = vi.hoisted(() => ({ then: async () => {} }));
+
 // Far more free space than the 25 GB that has to stay, on any computer.
 const space = vi.hoisted(() => ({ freeBytes: 0n }));
 const GIGABYTE = 1024n ** 3n;
@@ -151,6 +160,11 @@ vi.mock("../../worker/src/backup/contents.js", async (importOriginal) => {
     >();
   return {
     ...original,
+    copyWithChecksum: (async (...args) => {
+      const written = await original.copyWithChecksum(...args);
+      await copied.then();
+      return written;
+    }) satisfies typeof original.copyWithChecksum,
     bytesOnlyIn: async (folders: string[]) => {
       const bytes = await original.bytesOnlyIn(folders);
       measured.then();
@@ -230,6 +244,7 @@ beforeEach(async () => {
   dump.frozen = async () => {};
   dump.fail = "";
   measured.then = () => {};
+  copied.then = async () => {};
   space.freeBytes = 500n * GIGABYTE;
   await sql(
     `TRUNCATE "BackgroundJob", "BackupDrive", "SystemSettings", "StorageMutation", "User" CASCADE`,
@@ -912,6 +927,173 @@ it("says which files were already missing or damaged on the drive", async () => 
       "utf8",
     ),
   ).toBe("changed");
+
+  // The drive never had the good one, and still notices that it is back.
+  await writeFile(
+    getStoragePath(`files/${owner.id}/bad.txt`),
+    "bytes of bad.txt",
+  );
+  await rm(getStoragePath(`files/${owner.id}/gone.txt`), { force: true });
+  expect((await direct())[0]!.problems).toEqual([
+    `Missing on your drive: files/${owner.id}/gone.txt`,
+  ]);
+  expect(await rows("File", `"storageDamagedAt" IS NOT NULL`)).toEqual([]);
+});
+
+it("finds a file that went bad after it was backed up, and one put right", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const bad = await createStoredFile(owner, owner.rootId, "bad.txt");
+  const file = getStoragePath(`files/${owner.id}/bad.txt`);
+  const damagedAt = async () => (await row("File", bad.id))!.storageDamagedAt;
+  await direct();
+  await writeFile(file, "BYTES of bad.txt");
+
+  // Each run reads one part of the files. All parts, all files.
+  const problems = new Set<string>();
+  for (let round = 0; round < 28; round += 1)
+    for (const problem of (await direct())[0]!.problems) problems.add(problem);
+  expect([...problems]).toEqual([
+    `Damaged on your drive: files/${owner.id}/bad.txt`,
+  ]);
+  expect(await damagedAt()).not.toBeNull();
+  // The drive still has the good one.
+  const [newest] = await finished("disk");
+  expect(
+    await readFile(
+      path.join(newest!.folder, `library/files/${owner.id}/bad.txt`),
+      "utf8",
+    ),
+  ).toBe("bytes of bad.txt");
+
+  await writeFile(file, "bytes of bad.txt");
+  expect((await direct())[0]!.problems).toEqual([]);
+  expect(await damagedAt()).toBeNull();
+});
+
+/** Bytes that go bad on the disk leave the file's size and date alone. */
+const rot = async (file: string, bytes: string) => {
+  const { atime, mtime } = await stat(file);
+  await writeFile(file, bytes);
+  await utimes(file, atime, mtime);
+};
+
+const versionsOf = async (fileId: string) =>
+  Promise.all(
+    (await rows("FileVersion", `"fileId" = '${fileId}'`)).map((version) =>
+      readFile(getStoragePath(version.storageKey as string), "utf8"),
+    ),
+  );
+
+it("repairs a file that went bad on the disk from the backup", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const bad = await createStoredFile(owner, owner.rootId, "bad.txt");
+  const file = getStoragePath(`files/${owner.id}/bad.txt`);
+  await direct();
+  const { mtimeMs } = await stat(file);
+  const before = (await row("File", bad.id))!;
+  await rot(file, "BYTES of bad.txt");
+
+  const problems = new Set<string>();
+  for (let round = 0; round < 28; round += 1)
+    for (const problem of (await direct())[0]!.problems) problems.add(problem);
+
+  expect([...problems]).toEqual([
+    `Damaged on your drive, repaired from the backup: files/${owner.id}/bad.txt`,
+  ]);
+  expect(await readFile(file, "utf8")).toBe("bytes of bad.txt");
+  expect(Math.abs((await stat(file)).mtimeMs - mtimeMs)).toBeLessThan(2);
+  const after = (await row("File", bad.id))!;
+  expect(after.storageDamagedAt).toBeNull();
+  expect(after.modifiedAt).toEqual(before.modifiedAt);
+  expect(after.contentChecksum).toBe(before.contentChecksum);
+  expect(await versionsOf(bad.id)).toEqual(["BYTES of bad.txt"]);
+  // Nothing of the repair is left behind.
+  expect(await rows("StorageMutation", "status <> 'succeeded'")).toEqual([]);
+});
+
+const check = async (fileId: string) => {
+  await requestFileCheck(fileId);
+  expect(await findFileCheck(fileId)).toBe("checking");
+  await runDueJobs();
+  return findFileCheck(fileId);
+};
+
+it("checks a damaged file again, and repairs it from a backup when asked", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const bad = await createStoredFile(owner, owner.rootId, "bad.txt");
+  const file = getStoragePath(`files/${owner.id}/bad.txt`);
+  const isMarked = async () =>
+    (await row("File", bad.id))!.storageDamagedAt !== null;
+  // Another program saved over it, so no backup repairs it by itself.
+  await writeFile(file, "edited");
+  expect(await check(bad.id)).toBe("damaged");
+  expect(await isMarked()).toBe(true);
+
+  await writeFile(file, "bytes of bad.txt");
+  expect(await check(bad.id)).toBe("intact");
+  expect(await isMarked()).toBe(false);
+
+  await direct();
+  await writeFile(file, "edited");
+  expect(await check(bad.id)).toBe("repaired");
+  expect(await isMarked()).toBe(false);
+  expect(await readFile(file, "utf8")).toBe("bytes of bad.txt");
+  expect(await versionsOf(bad.id)).toEqual(["edited"]);
+});
+
+it("does not repair a file with a copy that went bad too", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const bad = await createStoredFile(owner, owner.rootId, "bad.txt");
+  const file = getStoragePath(`files/${owner.id}/bad.txt`);
+  const [backup] = await direct();
+  const copy = path.join(backup!.folder, `library/files/${owner.id}/bad.txt`);
+  await chmod(copy, 0o600);
+  await rot(copy, "BYTES of bad.txt");
+  await rot(file, "bytes of BAD.txt");
+  expect(await check(bad.id)).toBe("damaged");
+  expect(await readFile(file, "utf8")).toBe("bytes of BAD.txt");
+  expect(await versionsOf(bad.id)).toEqual([]);
+  expect(await rows("StorageMutation", "status <> 'succeeded'")).toEqual([]);
+});
+
+it("leaves a file alone that is saved while its repair is made", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const bad = await createStoredFile(owner, owner.rootId, "bad.txt");
+  const file = getStoragePath(`files/${owner.id}/bad.txt`);
+  await direct();
+  await rot(file, "BYTES of bad.txt");
+  copied.then = () => writeFile(file, "saved just now");
+  expect(await check(bad.id)).toBe("damaged");
+  expect(await readFile(file, "utf8")).toBe("saved just now");
+  expect(await versionsOf(bad.id)).toEqual([]);
+});
+
+it("finishes a backup when a file it already holds can't be read", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const bad = await createStoredFile(owner, owner.rootId, "bad.txt");
+  const file = getStoragePath(`files/${owner.id}/bad.txt`);
+  await direct();
+  await rm(file);
+  await mkdir(file);
+  await sql(`UPDATE "File" SET "storageDamagedAt" = now() WHERE id = $1`, [
+    bad.id,
+  ]);
+  const [backup] = await direct();
+  expect(backup!.problems).toEqual([
+    `Can't be read on your drive: files/${owner.id}/bad.txt`,
+  ]);
+  expect(
+    await readFile(
+      path.join(backup!.folder, `library/files/${owner.id}/bad.txt`),
+      "utf8",
+    ),
+  ).toBe("bytes of bad.txt");
 });
 
 it("plans the next backup only once a drive is picked", async () => {

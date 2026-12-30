@@ -23,6 +23,7 @@ export type TrashClientItem = {
   restoreTargetLabel: string;
   sizeBytes?: number;
   contentMissing?: boolean;
+  contentDamaged?: boolean;
   storageMutationStatus?: string;
   storageMutationId?: string;
 };
@@ -82,6 +83,7 @@ export function toTrashClientItem(
     restoreTargetLabel: item.restoreLocation.pathLabel,
     sizeBytes: item.file.sizeBytes,
     contentMissing: item.file.contentMissing,
+    contentDamaged: item.file.contentDamaged,
     storageMutationStatus: item.file.storageMutation?.status,
     storageMutationId: item.file.storageMutation?.id,
   };

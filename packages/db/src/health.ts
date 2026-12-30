@@ -1,5 +1,5 @@
 import { Client } from "pg";
-import { ZIP_ARCHIVE_GENERATE_JOB_KIND } from "./jobs";
+import { PERSONAL_JOB_KINDS } from "./jobs";
 
 export type HealthCheckStatus = "healthy" | "warning" | "error";
 
@@ -119,13 +119,11 @@ export const getQueueBacklogSummary = async (
 
   try {
     return await withClient(databaseUrl, async (client) => {
-      // A failed zip belongs to one download, and the person downloading
-      // sees it there. It is not something for the owner to fix.
       const result = await client.query<{ status: string; count: string }>(
         `SELECT status, COUNT(*)::text AS count FROM "BackgroundJob"
-         WHERE NOT (kind = $1 AND status IN ('failed', 'dead'))
+         WHERE NOT (kind = ANY($1) AND status IN ('failed', 'dead'))
          GROUP BY status`,
-        [ZIP_ARCHIVE_GENERATE_JOB_KIND],
+        [PERSONAL_JOB_KINDS],
       );
 
       const counts = { ...NO_JOBS };

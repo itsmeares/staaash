@@ -100,6 +100,7 @@ export type WorkspaceListFields = {
   sizeBytes?: number;
   storageRevision?: number;
   contentMissing?: boolean;
+  contentDamaged?: boolean;
   storageMutationStatus?: string;
   storageMutationId?: string;
 };
@@ -121,6 +122,7 @@ export const toWorkspaceListFields = (
         sizeBytes: item.sizeBytes,
         storageRevision: item.storageRevision,
         contentMissing: item.contentMissing,
+        contentDamaged: item.contentDamaged,
       }
     : { color: item.color ?? null, parentId: item.parentId }),
 });

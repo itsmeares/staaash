@@ -17,7 +17,7 @@ import {
 } from "@/components/upload-conflict-dialog";
 import { randomClientId } from "@/lib/client-id";
 import { formatBytes } from "@/lib/format-bytes";
-import { hashFileInBackground } from "@/lib/transfers/background-checksum";
+import { hashFilesInBackground } from "@/lib/transfers/background-checksum";
 import { fileDate } from "@/lib/transfers/file-date";
 import {
   queuedFetch,
@@ -396,13 +396,17 @@ const filesUnderFreeNames = async (
   return files.filter(({ relativePath }) => !old.has(topOf(relativePath)));
 };
 
-const groupBody = (members: UploadRequest[], folderId: string) => {
+const groupBody = (
+  members: UploadRequest[],
+  folderId: string,
+  checksums: string[] | null,
+) => {
   const formData = new FormData();
   formData.append("folderId", folderId);
   formData.append(
     "manifest",
     JSON.stringify(
-      members.map(({ key, storageMutationKey, file, replace }) => ({
+      members.map(({ key, storageMutationKey, file, replace }, index) => ({
         clientKey: key,
         idempotencyKey: storageMutationKey,
         originalName: file.name,
@@ -412,6 +416,7 @@ const groupBody = (members: UploadRequest[], folderId: string) => {
           ? { ifFileId: replace.fileId, ifRevision: replace.revision }
           : {}),
         clientModifiedAt: fileDate(file),
+        expectedChecksum: checksums?.[index],
       })),
     ),
   );
@@ -615,6 +620,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       return remaining;
     };
     let inRequest: UploadRequest[] | null = null;
+    let checksums: Promise<string[] | null> | null = null;
 
     let result: Awaited<ReturnType<typeof queuedXhrUpload>>;
     try {
@@ -624,10 +630,16 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
         // Built when its turn comes, so files cancelled while they waited
         // are left out and the rest never starts over for them. A retry sends
         // the same files: the server may have saved them all before.
-        body: () => {
-          inRequest ??= owned();
+        body: async () => {
+          const sending = (inRequest ??= owned());
           groupsUnderWay.current.add(controller);
-          return groupBody(inRequest, folderId);
+          // The server compares them with what it got. A file that can't be
+          // read makes the request itself fail.
+          checksums ??= hashFilesInBackground(
+            sending.map(({ file }) => file),
+            controller.signal,
+          ).catch(() => null);
+          return groupBody(sending, folderId, await checksums);
         },
         onProgress: (loaded, total) => {
           if (loaded >= total) groupsSentOnce.current.add(controller);
@@ -877,7 +889,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       });
 
     try {
-      const checksum = hashFileInBackground(file, pipelineController.signal);
+      const checksum = hashFilesInBackground([file], pipelineController.signal);
       // Awaited after the last piece; this only keeps an early failure quiet.
       checksum.catch(() => undefined);
       for (
@@ -919,7 +931,7 @@ export function TransferProvider({ children }: { children: React.ReactNode }) {
       }
       await taskPool.drain();
       patch(key, { status: "sending", sentBytes: file.size, note: CHECKING });
-      const expectedChecksum = await checksum;
+      const [expectedChecksum] = (await checksum) as [string];
       rememberSession({ sessionId, expectedChecksum, ...details });
       const data = await complete(sessionId, expectedChecksum);
       forgetSession();

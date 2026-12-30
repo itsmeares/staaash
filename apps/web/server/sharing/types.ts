@@ -170,6 +170,7 @@ export type ShareDownloadResult = {
   file: FileSummary & {
     storageKey: string;
     contentChecksum: string | null;
+    storageDamagedAt: Date | null;
   };
   contentType: string;
   contentLength: number;

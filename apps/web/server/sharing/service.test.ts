@@ -121,6 +121,7 @@ const sharedFile: StoredFile = {
   storageStatus: "available",
   storageCheckedAt: null,
   storageMissingAt: null,
+  storageDamagedAt: null,
   mimeType: "text/plain",
   locked: false,
   sizeBytes: 120,

@@ -92,8 +92,7 @@ const uploadErrorStatuses: Record<UploadErrorCode, number> = {
 };
 
 const uploadErrorMessages: Record<UploadErrorCode, string> = {
-  CHECKSUM_MISMATCH:
-    "The uploaded file checksum did not match the expected SHA-256 value.",
+  CHECKSUM_MISMATCH: "The file arrived damaged. Upload it again.",
   COPY_SOURCE_MISMATCH:
     "The original file no longer matches its saved checksum, so it was not copied.",
   INVALID_UPLOAD_MANIFEST: "The upload manifest is invalid.",

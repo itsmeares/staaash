@@ -69,6 +69,7 @@ const makeFile = (overrides: { ownerUserId?: string } = {}) => ({
   storageStatus: "available" as const,
   storageCheckedAt: null,
   storageMissingAt: null,
+  storageDamagedAt: null,
   contentChecksum: null,
   viewerKind: null,
   ...overrides,

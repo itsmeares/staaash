@@ -73,7 +73,7 @@ const namesOf = async (userId: string) =>
     items.map((item) => item.name),
   );
 
-it("finds the same content only, and never Locked, trash, lost or other people's files", async () => {
+it("finds the same content only, and never Locked, trash, lost, damaged or other people's files", async () => {
   const me = await drive();
   const other = await drive();
   const photos = await me.folder("Photos");
@@ -88,6 +88,10 @@ it("finds the same content only, and never Locked, trash, lost or other people's
   const lost = await me.upload("lost.mp4", "the same video");
   await sql(`UPDATE "File" SET "storageStatus" = 'missing' WHERE id = $1`, [
     lost,
+  ]);
+  const damaged = await me.upload("damaged.mp4", "the same video");
+  await sql(`UPDATE "File" SET "storageDamagedAt" = now() WHERE id = $1`, [
+    damaged,
   ]);
   const locked = await insert("Folder", {
     ownerUserId: me.id,

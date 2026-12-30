@@ -51,7 +51,7 @@ const drive = (
   client: createDb(
     fakePool({
       ...tables,
-      File: (query, [status, , missingAt, ids]) =>
+      File: (query, [, status, missingAt, , ids]) =>
         query.startsWith("update")
           ? void saved({ ids, status, missingAt })
           : files(),

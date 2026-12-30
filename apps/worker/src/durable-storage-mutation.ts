@@ -138,7 +138,7 @@ type WorkerStorageMutationArgs = {
   metadataOperations: StorageMetadataOperation[];
   steps: StorageMutationStepInput[];
   entities?: StorageMutationEntityInput[];
-  storagePaths: WorkerStoragePaths;
+  storagePaths: Pick<WorkerStoragePaths, "filesRoot">;
   details?: Record<string, unknown>;
   parentId?: string | null;
   resultJson?: JsonValue;
@@ -181,7 +181,7 @@ const executePreparedMutation = async ({
   resultJson,
 }: {
   prepared: Awaited<ReturnType<typeof prepareStorageMutation>>;
-  storagePaths: WorkerStoragePaths;
+  storagePaths: WorkerStorageMutationArgs["storagePaths"];
   resultJson?: JsonValue;
 }) => {
   if (prepared.replayed) {

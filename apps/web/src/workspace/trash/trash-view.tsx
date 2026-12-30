@@ -1,4 +1,4 @@
-import { blockedLabel, contentMissingLabel } from "../storage-recovery";
+import { blockedLabel, contentNotice } from "../storage-recovery";
 import { ListEmpty } from "../list-empty";
 import { useRefresh } from "@/lib/use-refresh";
 import { useContinuousList } from "@/components/file-list/use-continuous-list";
@@ -145,7 +145,7 @@ export function TrashView({
     name: item.name,
     mimeType: item.mimeType,
     blocked: blockedLabel(item.storageMutationStatus, item.storageMutationId),
-    notice: contentMissingLabel(item.contentMissing, true),
+    notice: contentNotice(item, true),
     sub: `From ${item.locationLabel} · ${formatRelativeTime(item.deletedAt, now, timeZone)}`,
     data: item,
   });

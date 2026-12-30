@@ -20,7 +20,6 @@ import {
   DERIVATIVE_PROFILE_PHOTO,
   DERIVATIVE_PROFILE_THUMB,
   canHaveThumbnail,
-  findStoredMediaDerivatives,
   isDerivativeKindEnabled,
   scheduleDerivativeGenerate,
 } from "@staaash/db/media-derivatives";
@@ -37,13 +36,14 @@ import { listFolderPreviewFiles } from "@/server/files/folder-previews";
 import { shouldGenerateMediaPreview } from "@/server/media/preview-generation-policy";
 import { getSystemSettings } from "@/server/settings";
 import { scheduleFileTextRead } from "@staaash/db/file-text";
+import { findFileCheck, requestFileCheck } from "@staaash/db/jobs";
 import {
   buildFileVersionPurge,
   buildFileVersionStorageKey,
   findFileVersions,
 } from "@staaash/db/file-versions";
 import {
-  buildDerivativeDeleteSteps,
+  buildDerivativeInvalidation,
   checksumIfDeterminable,
   planFilePurge,
   planFolderPurge,
@@ -465,6 +465,7 @@ const toFileSummary = (
     | "sizeBytes"
     | "viewerKind"
     | "storageStatus"
+    | "storageDamagedAt"
     | "locked"
     | "storageRevision"
     | "trashEntryId"
@@ -484,6 +485,7 @@ const toFileSummary = (
   sizeBytes: file.sizeBytes,
   viewerKind: file.viewerKind,
   contentMissing: file.storageStatus === "missing",
+  contentDamaged: file.storageDamagedAt !== null,
   locked: file.locked,
   storageRevision: file.storageRevision,
   trashEntryId: file.trashEntryId,
@@ -587,12 +589,24 @@ const fingerprintFileIfDeterminable = async (storageKey: string) => {
   }
 };
 
-type StoredContent = { sizeBytes: bigint; checksum: string | null };
+/** A failing disk must not hold up a rename, the trash or a replace. */
+const fingerprintIfReadable = (storageKey: string) =>
+  fingerprintFileIfDeterminable(storageKey).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === "EIO") return undefined;
+    throw error;
+  });
+
+type StoredContent = {
+  sizeBytes: bigint;
+  checksum: string | null;
+  /** The checksum is the recorded one: nothing could read the bytes. */
+  isUnread?: true;
+};
 
 /**
  * The bytes at a file's path, or null when there are none. A file marked
- * missing can still have damaged bytes there, which its record does not
- * describe, so those are measured.
+ * missing or damaged can have other bytes there than its record describes, so
+ * those are measured.
  */
 const readStoredContent = async (
   file: StoredFile,
@@ -604,17 +618,19 @@ const readStoredContent = async (
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  if (file.storageStatus === "available" && file.contentChecksum) {
+  const isAvailable = file.storageStatus === "available";
+  const isAsRecorded = isAvailable && !file.storageDamagedAt;
+  if (isAsRecorded && file.contentChecksum) {
     return {
       sizeBytes: BigInt(file.sizeBytes),
       checksum: file.contentChecksum,
     };
   }
   return {
-    sizeBytes: BigInt(
-      file.storageStatus === "available" ? file.sizeBytes : sizeOnDisk,
-    ),
-    checksum: (await fingerprintFileIfDeterminable(file.storageKey)) ?? null,
+    sizeBytes: BigInt(isAsRecorded ? file.sizeBytes : sizeOnDisk),
+    checksum:
+      (await fingerprintIfReadable(file.storageKey)) ??
+      (isAvailable ? file.contentChecksum : null),
   };
 };
 
@@ -623,12 +639,16 @@ const readStoredContent = async (
  * were edited there are not the ones in the record, and only their own checksum
  * says whether they can go or have to stay as a version.
  */
-const readReplacedContent = async (file: StoredFile) => {
+const readReplacedContent = async (
+  file: StoredFile,
+): Promise<StoredContent | null> => {
   const content = await readStoredContent(file);
   if (!content || file.storageStatus !== "available") return content;
   const { size } = await lstat(getStoragePath(file.storageKey));
-  const checksum = await fingerprintFileIfDeterminable(file.storageKey);
-  return checksum ? { sizeBytes: BigInt(size), checksum } : content;
+  const checksum = await fingerprintIfReadable(file.storageKey);
+  return checksum
+    ? { sizeBytes: BigInt(size), checksum }
+    : { ...content, isUnread: true };
 };
 
 /** The same bytes a file lost put it back, whatever the upload asked for. */
@@ -639,13 +659,14 @@ const isRepair = (file: StoredFile, checksum: string) =>
 const holdsContent = async (file: StoredFile, checksum: string) =>
   file.storageStatus === "available" &&
   (file.contentChecksum ?? checksum) === checksum &&
-  (await fingerprintFileIfDeterminable(file.storageKey)) === checksum;
+  (await fingerprintIfReadable(file.storageKey)) === checksum;
 
 /** What a change that puts content at a file's path writes to its record. */
 const contentStoredAt = (at: Date) => ({
   storageStatus: "available",
   storageCheckedAt: at.toISOString(),
   storageMissingAt: null,
+  storageDamagedAt: null,
 });
 
 /** Whether a version's bytes are still there at the size it was kept with. */
@@ -734,9 +755,9 @@ const captureFolderTreeManifest = async ({
         }),
       );
       for (const file of files) {
-        // A file marked missing must not hold up its whole folder.
+        // A missing or damaged file must not hold up its whole folder.
         const found =
-          file.storageStatus === "missing"
+          file.storageStatus === "missing" || file.storageDamagedAt
             ? await readStoredContent(file)
             : undefined;
         if (found === null) continue;
@@ -1263,7 +1284,7 @@ export const createFilesService = () => {
         cleanupSteps: [] as StorageMutationStepInput[],
       };
     }
-    const { checksum, sizeBytes } = content;
+    const { checksum, sizeBytes, isUnread } = content;
     const setAside = (targetKey: string): StorageMutationStepInput[] => [
       {
         action: "rename",
@@ -1276,7 +1297,7 @@ export const createFilesService = () => {
     ];
     // Bytes this sitting didn't save were changed on the disk, so they stay.
     const ownSave = sitting?.repeat && checksum === file.contentChecksum;
-    if (checksum && (checksum === newChecksum || ownSave)) {
+    if (checksum && !isUnread && (checksum === newChecksum || ownSave)) {
       const targetKey = path.posix.join(
         "tmp",
         "backup",
@@ -1327,28 +1348,6 @@ export const createFilesService = () => {
     };
   };
 
-  const buildDerivativeInvalidation = async (fileId: string) => {
-    const derivatives = await findStoredMediaDerivatives([fileId]);
-    return {
-      operations: derivatives.map((derivative): StorageMetadataOperation => ({
-        action: "update",
-        entityType: "derivative",
-        entityId: derivative.id,
-        preRevision: derivative.storageRevision,
-        data: { status: "stale", storageKey: null, sizeBytes: null },
-      })),
-      steps: await buildDerivativeDeleteSteps(getStorageRoot(), derivatives),
-      entities: derivatives.map((derivative): StorageMutationEntityInput => ({
-        entityType: "derivative",
-        entityId: derivative.id,
-        preRevision: derivative.storageRevision,
-        postRevision: derivative.storageRevision + 1,
-        beforeJson: { storageKey: derivative.storageKey },
-        afterJson: { status: "stale", storageKey: null },
-      })),
-    };
-  };
-
   /**
    * Puts staged bytes at an existing file's path. What the file held stays as
    * an older version.
@@ -1387,7 +1386,10 @@ export const createFilesService = () => {
       operationId,
       sitting,
     });
-    const derivatives = await buildDerivativeInvalidation(existing.id);
+    const derivatives = await buildDerivativeInvalidation(
+      getStorageRoot(),
+      existing.id,
+    );
     const preRevision = existing.storageRevision ?? 0;
     const now = new Date();
     const stagedBytes = {
@@ -4326,8 +4328,8 @@ export const createFilesService = () => {
       ] = await Promise.all([
         readReplacedContent(original),
         resolveDurableFileFingerprint(copy),
-        buildDerivativeInvalidation(original.id),
-        buildDerivativeInvalidation(copy.id),
+        buildDerivativeInvalidation(getStorageRoot(), original.id),
+        buildDerivativeInvalidation(getStorageRoot(), copy.id),
         findFileVersions([copy.id]),
       ]);
       // A damaged copy must not take the place of a good file.
@@ -4433,6 +4435,22 @@ export const createFilesService = () => {
       const updated = await filesRepository.findFileById(original.id);
       if (!updated) throw new Error("Keep mine lost the original file.");
       return { file: toFileSummary(updated) };
+    },
+
+    /** The worker does it: only it has the backup drives. */
+    async startFileCheck(input: FileLookupInput) {
+      const file = await getActiveOwnedFile(input);
+      await requestFileCheck(file.id);
+      return findFileCheck(file.id);
+    },
+
+    /** Also answers while a repair has the file in its hands. */
+    async readFileCheck({ fileId, ...actor }: FileLookupInput) {
+      const file = assertFileAccess(
+        actor,
+        await filesRepository.findFileById(fileId, { includeMissing: true }),
+      );
+      return findFileCheck(file.id);
     },
 
     async listFileVersions({
@@ -4575,7 +4593,7 @@ export const createFilesService = () => {
       await assertFileVersionIntact(version);
       const [content, derivatives] = await Promise.all([
         readReplacedContent(file),
-        buildDerivativeInvalidation(file.id),
+        buildDerivativeInvalidation(getStorageRoot(), file.id),
       ]);
       // The file already holds this content; a swap would only add a copy.
       if (await holdsContent(file, version.contentChecksum.toLowerCase())) {
@@ -5543,6 +5561,7 @@ export const createFilesService = () => {
                     sizeBytes: stagedFile.sizeBytes,
                     clientModifiedAt: stagedFile.clientModifiedAt,
                     storageStatus: "available",
+                    storageDamagedAt: null,
                     updatedAt: new Date(),
                     modifiedAt: stagedFile.clientModifiedAt ?? new Date(),
                   }),

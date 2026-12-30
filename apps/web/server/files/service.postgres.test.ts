@@ -20,6 +20,7 @@ import { countRows } from "../count-rows.test-helper";
 import { whileRefusing } from "../refuse-changes.test-helper";
 import { getStoragePath } from "../storage";
 import type { UploadRequestItem } from "../uploads";
+import { openStoredFile, sendStoredFile } from "./open-stored-file";
 import { filesRepository } from "./repository";
 import { clearTrash } from "./clear-trash";
 import { createFilesService, filesService } from "./service";
@@ -34,12 +35,31 @@ vi.mock("@staaash/db/jobs", async (importOriginal) => {
   };
 });
 
+/** Files the disk gives an error for, by the end of their path. */
+const unreadable = vi.hoisted(() => new Set<string>());
+
+vi.mock("@staaash/db/trash-purge", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@staaash/db/trash-purge")>();
+  return {
+    ...original,
+    checksumIfDeterminable: (async (filesRoot, storageKey) => {
+      if ([...unreadable].some((name) => storageKey.endsWith(name)))
+        throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" });
+      return original.checksumIfDeterminable(filesRoot, storageKey);
+    }) satisfies typeof original.checksumIfDeterminable,
+  };
+});
+
 const db = getDb();
 const service = createFilesService();
 
 beforeAll(() => createInstance());
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  unreadable.clear();
+});
 
 const drive = async () => {
   const { id, rootId, actor } = await createOwner();
@@ -234,6 +254,114 @@ it("keeps damaged bytes as an older version when a file is replaced", async () =
   await expect(
     readFile(getStoragePath(versions[0]!.storageKey), "utf8"),
   ).resolves.toBe("whol");
+});
+
+it.each([
+  ["changed", "WHOLE photo"],
+  ["cut off", "whol"],
+])(
+  "stops at a file that was %s on the disk, then gives it as it is until it is replaced",
+  async (_what, damage) => {
+    const owner = await drive();
+    const file = await place(owner, "photo.txt", "whole photo");
+    await writeFile(
+      getStoragePath((await fileRow(file.id)).storageKey),
+      damage,
+    );
+    const download = async () => {
+      const stored = (await filesRepository.findFileById(file.id))!;
+      const response = await sendStoredFile(
+        new Request("http://localhost"),
+        (await openStoredFile(stored))!,
+        stored,
+        "text/plain",
+      );
+      return response?.text();
+    };
+    const damagedAt = async () => (await fileRow(file.id)).storageDamagedAt;
+
+    // Same size: it breaks off at the end. Another size: it never starts.
+    const first = download();
+    if (damage.length === "whole photo".length)
+      await expect(first).rejects.toThrow();
+    else await expect(first).resolves.toBeUndefined();
+    await vi.waitFor(async () => expect(await damagedAt()).not.toBeNull());
+    await expect(download()).resolves.toBe(damage);
+    expect(await damagedAt()).not.toBeNull();
+
+    // Put right on the disk: a whole download finds that out.
+    const { storageKey } = await fileRow(file.id);
+    await writeFile(getStoragePath(storageKey), "whole photo");
+    await expect(download()).resolves.toBe("whole photo");
+    expect(await damagedAt()).toBeNull();
+    await writeFile(getStoragePath(storageKey), damage);
+    await download().catch(() => undefined);
+    await vi.waitFor(async () => expect(await damagedAt()).not.toBeNull());
+
+    await owner.upload("photo.txt", "whole photo", undefined, {
+      conflictStrategy: "replace",
+    });
+    expect(await damagedAt()).toBeNull();
+    await expect(download()).resolves.toBe("whole photo");
+  },
+);
+
+it("moves a folder with a file in it that was cut off on the disk", async () => {
+  const owner = await drive();
+  const trip = await owner.folder("Trip");
+  const file = await place(owner, "photo.txt", "whole photo", trip.id);
+  await writeFile(getStoragePath((await fileRow(file.id)).storageKey), "whol");
+  await db
+    .updateTable("File")
+    .set({ storageDamagedAt: new Date() })
+    .where("id", "=", file.id)
+    .execute();
+
+  await service.renameFolder({
+    ...owner.actor,
+    folderId: trip.id,
+    name: "Holiday",
+  });
+
+  const after = await fileRow(file.id);
+  expect(after.storageKey).toContain("/Holiday/");
+  await expect(onDisk(file.id)).resolves.toBe("whol");
+  // Still known by the content it should have.
+  expect(after.storageDamagedAt).not.toBeNull();
+  expect(after.contentChecksum).toBe(
+    createHash("sha256").update("whole photo").digest("hex"),
+  );
+});
+
+it("moves, trashes and replaces a damaged file the disk can't read", async () => {
+  const owner = await drive();
+  const trip = await owner.folder("Trip");
+  const file = await place(owner, "bad.txt", "whole", trip.id);
+  const target = { ...owner.actor, fileId: file.id };
+  await db
+    .updateTable("File")
+    .set({ storageDamagedAt: new Date() })
+    .where("id", "=", file.id)
+    .execute();
+  unreadable.add("bad.txt");
+
+  await service.renameFile({ ...target, name: "still bad.txt" });
+  await service.renameFolder({
+    ...owner.actor,
+    folderId: trip.id,
+    name: "Holiday",
+  });
+  await service.trashFile(target);
+  await service.restoreFile(target);
+  // The same content is the repair here, not a file that is already there.
+  await owner.upload("still bad.txt", "whole", trip.id, {
+    conflictStrategy: "replace",
+  });
+
+  expect((await fileRow(file.id)).storageDamagedAt).toBeNull();
+  await expect(onDisk(file.id)).resolves.toBe("whole");
+  // Nobody could read what was there, so it is kept.
+  await expect(versionsOf(file.id)).resolves.toHaveLength(1);
 });
 
 it("never learns a lost file's content from the damaged bytes on disk", async () => {
