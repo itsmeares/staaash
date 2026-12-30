@@ -193,6 +193,7 @@ const writeStagedUpload = async (
   const hash = createHash("sha256");
   let sizeBytes = 0;
   const settings = await getSystemSettings();
+  await prepareStaging();
   const remainingBudgetMs =
     deadline == null
       ? settings.uploadTimeoutMinutes * 60 * 1000
@@ -201,8 +202,6 @@ const writeStagedUpload = async (
           (deadline instanceof Date ? deadline.getTime() : deadline) -
             Date.now(),
         );
-
-  await prepareStaging();
 
   if (remainingBudgetMs <= 0) {
     throw new UploadError("UPLOAD_TIMEOUT_EXCEEDED");
