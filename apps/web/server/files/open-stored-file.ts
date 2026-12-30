@@ -34,7 +34,11 @@ export const openStoredFile = async (
   try {
     await assertStorageEntityReadable("file", file.id);
     const current = await filesRepository.findFileById(file.id);
-    if ((current?.storageRevision ?? 0) !== (file.storageRevision ?? 0))
+    // Deleted for good means the path may already belong to another file.
+    if (
+      !current ||
+      (current.storageRevision ?? 0) !== (file.storageRevision ?? 0)
+    )
       throw fileChanged();
     return handle;
   } catch (error) {

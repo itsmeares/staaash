@@ -80,6 +80,7 @@ describe("shared folder ZIP", () => {
     mocks.getStoragePath.mockImplementation((key: string) =>
       path.join(root, key),
     );
+    mocks.findFileById.mockImplementation(async (id: string) => storedFile(id));
   });
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
@@ -148,24 +149,35 @@ describe("shared folder ZIP", () => {
     ]);
   });
 
-  it("never packs a file that took another one's path after the zip started", async () => {
-    await writeFile(path.join(root, "first.bin"), randomBytes(262144));
-    await writeFile(path.join(root, "scan.jpg"), Buffer.alloc(8192, "shared "));
-    const { stream } = await createSharedFolderArchive({
-      rootFolder: folder,
-      folders: [folder],
-      files: ["first.bin", "scan.jpg"].map(storedFile),
-    });
-    // The folder was renamed and a private one took its name.
-    await writeFile(path.join(root, "scan.jpg"), Buffer.alloc(8192, "secret "));
-    mocks.findFileById.mockImplementation(async (id: string) => ({
-      ...storedFile(id),
-      storageRevision: id === "scan.jpg" ? 1 : 0,
-    }));
-    await expect(stream.toArray()).rejects.toMatchObject({
-      code: "STORAGE_ITEM_CHANGED",
-    });
-  });
+  it.each([
+    ["was renamed", { ...storedFile("scan.jpg"), storageRevision: 1 }],
+    ["was deleted for good", null],
+  ])(
+    "never packs a file that took another one's path after it %s",
+    async (_what, current) => {
+      await writeFile(path.join(root, "first.bin"), randomBytes(262144));
+      await writeFile(
+        path.join(root, "scan.jpg"),
+        Buffer.alloc(8192, "shared "),
+      );
+      const { stream } = await createSharedFolderArchive({
+        rootFolder: folder,
+        folders: [folder],
+        files: ["first.bin", "scan.jpg"].map(storedFile),
+      });
+      // A private file took its name.
+      await writeFile(
+        path.join(root, "scan.jpg"),
+        Buffer.alloc(8192, "secret "),
+      );
+      mocks.findFileById.mockImplementation(async (id: string) =>
+        id === "scan.jpg" ? current : storedFile(id),
+      );
+      await expect(stream.toArray()).rejects.toMatchObject({
+        code: "STORAGE_ITEM_CHANGED",
+      });
+    },
+  );
 
   it("checks storage guards before reading source bytes", async () => {
     mocks.assertStorageEntityReadable.mockRejectedValue(

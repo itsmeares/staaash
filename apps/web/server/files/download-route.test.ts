@@ -125,7 +125,9 @@ describe("private file download route", () => {
 
   it("returns attachment headers and records access after authorization", async () => {
     getRequestSession.mockResolvedValueOnce(session("alice"));
-    findFileById.mockResolvedValueOnce(makeFile());
+    findFileById
+      .mockResolvedValueOnce(makeFile())
+      .mockResolvedValueOnce(makeFile());
     getStoragePath.mockReturnValueOnce(tempFilePath);
     recordFileAccessBestEffort.mockResolvedValueOnce(undefined);
 
