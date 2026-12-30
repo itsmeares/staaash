@@ -11,7 +11,7 @@ overrides:
   minimatch@>=7.0.0 <11.0.1: 11.0.27
   fast-uri: 4.2.4
   # electron-builder 26 still asks for tar 7; its security fixes are in 8 only.
-  tar: 8.2.1
+  tar: 8.2.2
   # Same vite-plus-core version that the vite-plus catalog version depends on.
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.0
 allowBuilds:
