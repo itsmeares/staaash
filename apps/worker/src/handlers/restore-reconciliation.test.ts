@@ -494,9 +494,8 @@ describe("restore reconciliation worker handler", () => {
     });
   });
 
-  it("does not classify live worker and generated temp files as orphans", async () => {
+  it("does not classify live temp files as orphans", async () => {
     const filesRoot = createTempFilesRoot();
-    const heartbeatPath = path.join(filesRoot, "tmp", "worker-heartbeat.json");
     const derivativeTemp = path.join(
       filesRoot,
       "tmp",
@@ -513,7 +512,6 @@ describe("restore reconciliation worker handler", () => {
     const upload = path.join(filesRoot, "tmp", "current.upload");
     const leftOver = path.join(filesRoot, "tmp", "left-over.upload");
     for (const target of [
-      heartbeatPath,
       derivativeTemp,
       archiveTemp,
       probe,

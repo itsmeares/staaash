@@ -1,4 +1,4 @@
-import { access, readFile, statfs } from "node:fs/promises";
+import { access, statfs } from "node:fs/promises";
 import { constants } from "node:fs";
 
 import {
@@ -23,11 +23,7 @@ import {
   describeDiskMargin,
   uploadDiskMarginBytes,
 } from "@/server/uploads/disk-margin";
-import {
-  ensureStorageDirectories,
-  getStorageRoot,
-  getWorkerHeartbeatPath,
-} from "@/server/storage";
+import { ensureStorageDirectories, getStorageRoot } from "@/server/storage";
 import type {
   HealthCheckStatus,
   InstanceHealthSummary,
@@ -35,10 +31,6 @@ import type {
   RestoreReconciliationHealthSummary,
   WorkerHeartbeatStatus,
 } from "@/server/types";
-
-type HeartbeatPayload = {
-  timestamp: string;
-};
 
 // fallow-ignore-next-line unused-export
 export const toStorageWarningSummary = (
@@ -102,17 +94,6 @@ export const getWorkerHeartbeatStatus = (
     lastSeenAt: lastSeenAt.toISOString(),
     message: "Worker heartbeat is current.",
   };
-};
-
-const readWorkerHeartbeat = async () => {
-  try {
-    const payload = JSON.parse(
-      await readFile(getWorkerHeartbeatPath(), "utf8"),
-    ) as HeartbeatPayload;
-    return new Date(payload.timestamp);
-  } catch {
-    return null;
-  }
 };
 
 const probeStorage = async () => {
@@ -399,7 +380,6 @@ export const getReadiness = async () => {
   const [
     database,
     storage,
-    heartbeat,
     queue,
     storageWarnings,
     instanceState,
@@ -411,7 +391,6 @@ export const getReadiness = async () => {
   ] = await Promise.all([
     probeDatabaseReachability(databaseUrl),
     probeStorage(),
-    readWorkerHeartbeat(),
     getQueueBacklogSummary(databaseUrl),
     getStorageWarnings(),
     readInstanceUpdateState().catch(() => null),
@@ -424,7 +403,7 @@ export const getReadiness = async () => {
     readStorageProtocolProbe(),
   ]);
 
-  const latestWorkerHeartbeat = workers[0]?.lastHeartbeatAt ?? heartbeat;
+  const latestWorkerHeartbeat = workers[0]?.lastHeartbeatAt ?? null;
   const settingsReadiness = resolveSettingsReadiness(
     settingsProbe,
     latestWorkerHeartbeat,

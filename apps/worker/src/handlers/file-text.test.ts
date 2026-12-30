@@ -48,7 +48,6 @@ import { handleFileTextRead, nextFileTextRunAt } from "./file-text.js";
 const storagePaths = {
   filesRoot: "/data/files",
   tmpRoot: "/data/files/tmp",
-  heartbeatPath: "/data/heartbeat",
   uploadStagingTtlMs: 1000,
 };
 const context = () => ({

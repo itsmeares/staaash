@@ -17,6 +17,8 @@ The folder that holds everyone's files. Default: `./library`.
 
 To move it later, run `docker compose down`, move the folder, change this line and start again.
 
+<mark>Coming in v2.3.1</mark> A hard drive with your files can go to sleep when nobody uses Staaash. Keep the database on another drive for that, because Staaash saves to it every 30 seconds.
+
 ### `DB_DATA_LOCATION`
 
 The folder that holds the database. Default: `./postgres`. It has to be on a local disk, and it belongs to the files folder. Never swap one without the other.

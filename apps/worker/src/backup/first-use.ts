@@ -5,10 +5,7 @@ import { isInUse, readRestore } from "@staaash/db/restores";
 
 import { WorkerRunner } from "../runner.js";
 import { waitForMigrations } from "../startup-readiness.js";
-import {
-  writeHeartbeat,
-  type WorkerStoragePaths,
-} from "../storage-maintenance.js";
+import type { WorkerStoragePaths } from "../storage-maintenance.js";
 import { restoreIfAsked } from "./restore.js";
 
 const LOOK_EVERY_MS = 2_000;
@@ -29,11 +26,10 @@ export const waitForFirstUse = async ({
   signal: AbortSignal;
   lookEveryMs?: number;
 }) => {
-  const { heartbeatPath } = storagePaths;
   let announced = false;
   for (;;) {
     await restoreIfAsked(storagePaths, signal);
-    await waitForMigrations({ heartbeatPath, signal });
+    await waitForMigrations({ signal });
     if (await isInUse()) return;
     if (!announced)
       console.info("[worker] Waiting for the first account or a restore.");
@@ -49,7 +45,6 @@ export const waitForFirstUse = async ({
           () => false,
         ))
       ) {
-        await writeHeartbeat(heartbeatPath);
         await delay(lookEveryMs, undefined, { signal });
       }
     } finally {

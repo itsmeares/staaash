@@ -448,7 +448,6 @@ const buildAdditionalKnownStorageKeys = ({
   context: Awaited<ReturnType<typeof loadReconciliationContext>>;
   mutationTrackedStorageKeys: string[];
 }) => [
-  toStorageKey(storagePaths.filesRoot, storagePaths.heartbeatPath),
   ...context.derivatives.flatMap((row) => row.storageKey ?? []),
   ...context.archives.flatMap((row) => row.storageKey ?? []),
   ...mutationTrackedStorageKeys,

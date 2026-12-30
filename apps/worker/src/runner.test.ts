@@ -100,7 +100,6 @@ const makeRunner = (lane: BackgroundJobLane = "general") =>
     storagePaths: {
       filesRoot: "/unused",
       tmpRoot: "/unused/tmp",
-      heartbeatPath: "/unused/heartbeat",
       uploadStagingTtlMs: 1000,
     },
   });

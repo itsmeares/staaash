@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
   areMigrationsApplied: vi.fn(),
   readInstance: vi.fn(),
-  writeHeartbeat: vi.fn(),
 }));
 
 vi.mock("@staaash/db/health", () => ({
@@ -15,9 +14,6 @@ vi.mock("@staaash/db/client", async (load) => {
   const db = client.createDb(fakePool({ Instance: mocks.readInstance }));
   return { ...client, getDb: () => db };
 });
-vi.mock("./storage-maintenance.js", () => ({
-  writeHeartbeat: mocks.writeHeartbeat,
-}));
 
 import {
   waitForMigrations,
@@ -36,7 +32,6 @@ describe("worker startup readiness", () => {
       .mockResolvedValueOnce([{ storageProtocolVersion: 2 }]);
 
     await waitForStorageProtocolReady({
-      heartbeatPath: "heartbeat.json",
       retryDelayMs: 0,
     });
 
@@ -47,18 +42,17 @@ describe("worker startup readiness", () => {
     warning.mockRestore();
   });
 
-  it("writes heartbeat and backs off while storage stays unready", async () => {
+  it("keeps asking while storage stays unready", async () => {
     mocks.readInstance
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ storageProtocolVersion: 2 }]);
 
     await waitForStorageProtocolReady({
-      heartbeatPath: "heartbeat.json",
       retryDelayMs: 0,
     });
 
-    expect(mocks.writeHeartbeat).toHaveBeenCalledWith("heartbeat.json");
+    expect(mocks.readInstance).toHaveBeenCalledTimes(3);
   });
 
   it("never starts work on a drive from before 1.0, and says why", async () => {
@@ -68,7 +62,6 @@ describe("worker startup readiness", () => {
       .mockResolvedValueOnce([{ storageProtocolVersion: 2 }]);
 
     await waitForStorageProtocolReady({
-      heartbeatPath: "heartbeat.json",
       retryDelayMs: 0,
     });
 
@@ -92,12 +85,10 @@ describe("worker startup readiness", () => {
       .mockResolvedValueOnce(true);
 
     await waitForMigrations({
-      heartbeatPath: "heartbeat.json",
       retryDelayMs: 0,
     });
 
     expect(mocks.areMigrationsApplied).toHaveBeenCalledTimes(4);
-    expect(mocks.writeHeartbeat).toHaveBeenCalledTimes(3);
     expect(info.mock.calls).toEqual([
       [
         "[worker] Waiting for database migrations.",
@@ -117,11 +108,9 @@ describe("worker startup readiness", () => {
     mocks.areMigrationsApplied.mockResolvedValueOnce(true);
 
     await waitForMigrations({
-      heartbeatPath: "heartbeat.json",
       retryDelayMs: 0,
     });
 
-    expect(mocks.writeHeartbeat).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
     info.mockRestore();
   });

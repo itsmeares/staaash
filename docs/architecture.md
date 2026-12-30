@@ -237,8 +237,8 @@ investigate and rebuild usage with all writers stopped. See the repair procedure
 
 A disk that is not mounted leaves an empty folder in its place, and Staaash
 would fill it. So `.staaash` in the files folder holds an ID that
-`Instance.filesFolderId` has too. Like the worker's heartbeat, it is Staaash's
-own file and not in the journal.
+`Instance.filesFolderId` has too. It is Staaash's own file and not in the
+journal.
 
 - **No match closes the drive.** The web server answers only the health checks
   and the page that says so, and the worker starts no work. Each looks again by

@@ -24,10 +24,7 @@ import {
 
 import { getErrorMessage } from "../job-context.js";
 import { resolveWorkerVersion } from "../runtime-version.js";
-import {
-  writeHeartbeat,
-  type WorkerStoragePaths,
-} from "../storage-maintenance.js";
+import type { WorkerStoragePaths } from "../storage-maintenance.js";
 import { copyWithChecksum, folderMaker } from "./contents.js";
 import {
   backupPaths,
@@ -47,7 +44,6 @@ import { pgEnvironment, PlainError, runPostgresTool } from "./snapshot.js";
 const WAIT_MS = 1_000;
 const DATABASE_WAIT_MS = 3_000;
 const PROGRESS_EVERY_MS = 1_000;
-const HEARTBEAT_EVERY_MS = 30_000;
 const FILE_MODE = 0o666;
 
 class RestoreCancelledError extends Error {}
@@ -327,46 +323,39 @@ export const restoreIfAsked = async (
   storagePaths: WorkerStoragePaths,
   signal: AbortSignal,
 ) => {
-  const heartbeat = setInterval(() => {
-    void writeHeartbeat(storagePaths.heartbeatPath).catch(() => undefined);
-  }, HEARTBEAT_EVERY_MS);
-  try {
-    // A restart is a new try: an unplugged drive needs one to be seen again.
-    let isNewTry = true;
-    for (;;) {
-      const asked = await readRestoreWhenUp(signal);
-      if (!asked) return;
-      if (asked.cancelled && !(await isInUse())) {
-        await rm(restoreFolders(storagePaths).root, {
-          recursive: true,
-          force: true,
-        });
-        // A database step that failed had dropped the empty tables.
-        await runMigrations(process.env.DATABASE_URL!);
-        await forgetRestore();
-        return;
-      }
-      if (asked.error !== null && !isNewTry) {
-        await delay(WAIT_MS, undefined, { signal });
-        continue;
-      }
-      isNewTry = false;
-      console.info("[worker] Restoring a backup.", {
-        drive: asked.drive,
-        backup: asked.backup,
+  // A restart is a new try: an unplugged drive needs one to be seen again.
+  let isNewTry = true;
+  for (;;) {
+    const asked = await readRestoreWhenUp(signal);
+    if (!asked) return;
+    if (asked.cancelled && !(await isInUse())) {
+      await rm(restoreFolders(storagePaths).root, {
+        recursive: true,
+        force: true,
       });
-      try {
-        await updateRestore({ error: null });
-        await runRestore(asked, storagePaths, signal);
-        console.info("[worker] The backup is restored.");
-      } catch (error) {
-        signal.throwIfAborted();
-        if (error instanceof RestoreCancelledError) continue;
-        console.error("[worker] The restore stopped.", error);
-        await updateRestore({ error: explain(error) });
-      }
+      // A database step that failed had dropped the empty tables.
+      await runMigrations(process.env.DATABASE_URL!);
+      await forgetRestore();
+      return;
     }
-  } finally {
-    clearInterval(heartbeat);
+    if (asked.error !== null && !isNewTry) {
+      await delay(WAIT_MS, undefined, { signal });
+      continue;
+    }
+    isNewTry = false;
+    console.info("[worker] Restoring a backup.", {
+      drive: asked.drive,
+      backup: asked.backup,
+    });
+    try {
+      await updateRestore({ error: null });
+      await runRestore(asked, storagePaths, signal);
+      console.info("[worker] The backup is restored.");
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof RestoreCancelledError) continue;
+      console.error("[worker] The restore stopped.", error);
+      await updateRestore({ error: explain(error) });
+    }
   }
 };

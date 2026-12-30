@@ -86,7 +86,6 @@ describe("worker storage maintenance", () => {
 
   it("leaves non-staging and nested maintenance data untouched", async () => {
     const tmpRoot = createTempRoot();
-    const heartbeatPath = path.join(tmpRoot, "worker-heartbeat.json");
     const lockPath = path.join(tmpRoot, "locks", "upload.lock");
     const pendingDeletePath = path.join(
       tmpRoot,
@@ -97,7 +96,6 @@ describe("worker storage maintenance", () => {
     const ordinaryFile = path.join(tmpRoot, "ordinary.tmp");
     const uploadDirectory = path.join(tmpRoot, "directory.upload");
     const filesToKeep = [
-      heartbeatPath,
       lockPath,
       pendingDeletePath,
       derivativePath,

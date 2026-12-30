@@ -3,8 +3,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { getDb } from "@staaash/db/client";
 import { areMigrationsApplied } from "@staaash/db/health";
 
-import { writeHeartbeat } from "./storage-maintenance.js";
-
 /** False until the drive is set up. */
 const isStorageProtocolReady = async () => {
   const instance = await getDb()
@@ -32,14 +30,11 @@ const readStorageProtocolReadySafely = async () => {
 };
 
 export const waitForStorageProtocolReady = async ({
-  heartbeatPath,
   retryDelayMs = 5_000,
 }: {
-  heartbeatPath: string;
   retryDelayMs?: number;
-}) => {
+} = {}) => {
   while (!(await readStorageProtocolReadySafely())) {
-    await writeHeartbeat(heartbeatPath);
     await delay(retryDelayMs);
   }
 };
@@ -61,11 +56,9 @@ const readMigrationsAppliedSafely = async () => {
  * that is not there yet. No container has to stay stopped for this to work.
  */
 export const waitForMigrations = async ({
-  heartbeatPath,
   retryDelayMs = 3_000,
   signal,
 }: {
-  heartbeatPath: string;
   retryDelayMs?: number;
   signal?: AbortSignal;
 }) => {
@@ -84,7 +77,6 @@ export const waitForMigrations = async ({
         reason: message,
       });
     last = message;
-    await writeHeartbeat(heartbeatPath);
     await delay(retryDelayMs, undefined, { signal });
   }
 };

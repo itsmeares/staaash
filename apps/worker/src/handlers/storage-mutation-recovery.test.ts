@@ -68,7 +68,6 @@ describe("storage mutation recovery", () => {
         storagePaths: {
           filesRoot: "/files",
           tmpRoot: "/tmp",
-          heartbeatPath: "/heartbeat",
           uploadStagingTtlMs: 60_000,
         },
         concurrency: 2,
@@ -135,7 +134,6 @@ describe("storage mutation recovery", () => {
       storagePaths: {
         filesRoot: "/files",
         tmpRoot: "/tmp",
-        heartbeatPath: "/heartbeat",
         uploadStagingTtlMs: 60_000,
       },
       concurrency: 2,
