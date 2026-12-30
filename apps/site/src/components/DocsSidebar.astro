@@ -14,32 +14,35 @@ const icons: Record<string, ComponentProps<typeof PixelIcon>["name"]> = {
   "Look after it": "shield",
   "Fix it": "wrench",
 };
-const groups = Astro.locals.starlightRoute.sidebar.filter((entry) => entry.type === "group");
+const groups = Astro.locals.starlightRoute.sidebar.filter(
+  (entry) => entry.type === "group",
+);
 ---
 
 <div class="menu">
-  {
-    groups.map((group) => (
-      <section aria-label={group.label}>
-        <p class="menu-title">
-          <PixelIcon name={icons[group.label] ?? "folder"} size={1} />
-          {group.label}
-        </p>
-        <ul>
-          {group.entries.map(
-            (page) =>
-              page.type === "link" && (
-                <li>
-                  <a href={page.href} aria-current={page.isCurrent ? "page" : undefined}>
-                    {page.label}
-                  </a>
-                </li>
-              ),
-          )}
-        </ul>
-      </section>
-    ))
-  }
+  {groups.map((group) => (
+    <section aria-label={group.label}>
+      <p class="menu-title">
+        <PixelIcon name={icons[group.label] ?? "folder"} size={1} />
+        {group.label}
+      </p>
+      <ul>
+        {group.entries.map(
+          (page) =>
+            page.type === "link" && (
+              <li>
+                <a
+                  href={page.href}
+                  aria-current={page.isCurrent ? "page" : undefined}
+                >
+                  {page.label}
+                </a>
+              </li>
+            ),
+        )}
+      </ul>
+    </section>
+  ))}
 </div>
 <script is:inline>
   // The menu can be longer than the screen, so bring the current page into view.

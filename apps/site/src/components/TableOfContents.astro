@@ -5,7 +5,9 @@
 import Default from "@astrojs/starlight/components/TableOfContents.astro";
 ---
 
-<div class="toc-track"><Default /></div>
+<div class="toc-track">
+  <Default />
+</div>
 
 <script>
   const SVG = "http://www.w3.org/2000/svg";
@@ -30,7 +32,12 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
     const links = [...list.querySelectorAll<HTMLAnchorElement>("a")];
     const depth = (a: HTMLElement) => {
       let n = 0;
-      for (let ul = a.closest("ul"); ul && ul !== list; ul = ul.parentElement?.closest("ul") ?? null) n++;
+      for (
+        let ul = a.closest("ul");
+        ul && ul !== list;
+        ul = ul.parentElement?.closest("ul") ?? null
+      )
+        n++;
       return n;
     };
 
@@ -59,11 +66,17 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
     // marks as current: the last sections of a page are too short to reach
     // the top, so they would never light up otherwise.
     const content = document.querySelector<HTMLElement>(".sl-markdown-content");
-    const headings = links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
+    const headings = links.map((a) =>
+      document.getElementById(decodeURIComponent(a.hash.slice(1))),
+    );
     const place = () => {
-      const navBottom = document.querySelector("header.header")?.getBoundingClientRect().bottom ?? 0;
+      const navBottom =
+        document.querySelector("header.header")?.getBoundingClientRect()
+          .bottom ?? 0;
       const end = content?.getBoundingClientRect().bottom ?? Infinity;
-      const tops = headings.map((h) => h?.getBoundingClientRect().top ?? Infinity);
+      const tops = headings.map(
+        (h) => h?.getBoundingClientRect().top ?? Infinity,
+      );
       let first = -1;
       let last = -1;
       // The section being read is the one under a reading line. The line sits
@@ -78,12 +91,16 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
       let read = 0;
       links.forEach((a, i) => {
         const top = i === 0 ? -Infinity : tops[i];
-        const bottom = Math.min(tops.slice(i + 1).find((t) => t !== Infinity) ?? end, end);
+        const bottom = Math.min(
+          tops.slice(i + 1).find((t) => t !== Infinity) ?? end,
+          end,
+        );
         // A sliver at the screen edge, often just the gap before the next
         // heading, does not count. Short sections count once all of them shows.
         const shown = Math.min(bottom, innerHeight) - Math.max(top, navBottom);
         if (top <= line) read = i;
-        const seen = shown >= MIN_SHOWN || (top >= navBottom && bottom <= innerHeight);
+        const seen =
+          shown >= MIN_SHOWN || (top >= navBottom && bottom <= innerHeight);
         a.classList.toggle("in-view", seen);
         if (seen) {
           if (first < 0) first = i;
@@ -93,12 +110,16 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
       if (picked >= 0) read = picked;
       links.forEach((a, i) => a.classList.toggle("reading", i === read));
       const from = first < 0 ? 0 : links[first].offsetTop;
-      const to = last < 0 ? 0 : links[last].offsetTop + links[last].offsetHeight;
+      const to =
+        last < 0 ? 0 : links[last].offsetTop + links[last].offsetHeight;
       svg.style.setProperty("--top", `${from}px`);
       svg.style.setProperty("--bottom", `${list.offsetHeight - to}px`);
       const now = links[read];
       svg.style.setProperty("--read-top", `${now ? now.offsetTop : 0}px`);
-      svg.style.setProperty("--read-bottom", `${now ? list.offsetHeight - now.offsetTop - now.offsetHeight : list.offsetHeight}px`);
+      svg.style.setProperty(
+        "--read-bottom",
+        `${now ? list.offsetHeight - now.offsetTop - now.offsetHeight : list.offsetHeight}px`,
+      );
     };
 
     // A heading picked from a link stays the one being read until the reader
@@ -110,11 +131,15 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
     let picked = -1;
     addEventListener("hashchange", pick);
     for (const type of ["wheel", "touchmove", "keydown", "pointerdown"]) {
-      addEventListener(type, () => {
-        if (picked < 0) return;
-        picked = -1;
-        place();
-      }, { passive: true });
+      addEventListener(
+        type,
+        () => {
+          if (picked < 0) return;
+          picked = -1;
+          place();
+        },
+        { passive: true },
+      );
     }
     list.addEventListener("click", () => setTimeout(pick));
 

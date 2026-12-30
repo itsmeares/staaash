@@ -20,15 +20,51 @@ const description =
   "A free, open-source file drive you run on your own server. Open your files in the browser, share them with a link, and sync folders with your computer.";
 
 const extras = [
-  { title: "Backups", text: "Copy everything to another drive every night.", href: "/docs/backup-and-restore/" },
-  { title: "Passkeys", text: "Sign in with your fingerprint or face.", href: "/docs/signing-in/#passkeys" },
-  { title: "Search inside files", text: "Find a file by the words in it, even on scanned paper.", href: "/docs/search/#words-inside-files" },
-  { title: "Locked folder", text: "Keep private files behind a PIN.", href: "/docs/using-the-drive/#locked" },
-  { title: "Upload links", text: "Let people send you files without an account.", href: "/docs/sharing-files/#collect-files" },
-  { title: "Older versions", text: "Saved over a file by mistake? Get the old one back.", href: "/docs/using-the-drive/#older-versions" },
-  { title: "Clean up space", text: "Find duplicates and your biggest files.", href: "/docs/using-the-drive/#clean-up-space" },
-  { title: "Single sign-on", text: "Use Pocket ID, Authentik or another provider you already run.", href: "/docs/single-sign-on/" },
-  { title: "API keys and MCP", text: "Let scripts and AI apps use your drive.", href: "/docs/api-keys/" },
+  {
+    title: "Backups",
+    text: "Copy everything to another drive every night.",
+    href: "/docs/backup-and-restore/",
+  },
+  {
+    title: "Passkeys",
+    text: "Sign in with your fingerprint or face.",
+    href: "/docs/signing-in/#passkeys",
+  },
+  {
+    title: "Search inside files",
+    text: "Find a file by the words in it, even on scanned paper.",
+    href: "/docs/search/#words-inside-files",
+  },
+  {
+    title: "Locked folder",
+    text: "Keep private files behind a PIN.",
+    href: "/docs/using-the-drive/#locked",
+  },
+  {
+    title: "Upload links",
+    text: "Let people send you files without an account.",
+    href: "/docs/sharing-files/#collect-files",
+  },
+  {
+    title: "Older versions",
+    text: "Saved over a file by mistake? Get the old one back.",
+    href: "/docs/using-the-drive/#older-versions",
+  },
+  {
+    title: "Clean up space",
+    text: "Find duplicates and your biggest files.",
+    href: "/docs/using-the-drive/#clean-up-space",
+  },
+  {
+    title: "Single sign-on",
+    text: "Use Pocket ID, Authentik or another provider you already run.",
+    href: "/docs/single-sign-on/",
+  },
+  {
+    title: "API keys and MCP",
+    text: "Let scripts and AI apps use your drive.",
+    href: "/docs/api-keys/",
+  },
 ];
 
 // Windows is drawn here; Apple and Linux are from Simple Icons (CC0).
@@ -55,10 +91,12 @@ const desktopApps = [
 
 // How wide a picture gets, for `sizes`: `px` on a laptop, growing with the
 // page on a large screen (see the html rule in site.css).
-const grows = (px: number) => `(min-width: 1180px) max(${px}px, ${px / 2}px + ${px * 0.03375}vw)`;
+const grows = (px: number) =>
+  `(min-width: 1180px) max(${px}px, ${px / 2}px + ${px * 0.03375}vw)`;
 
 const wrap = "mx-auto w-full max-w-[73.75rem] px-6";
-const heading = "font-heading font-bold tracking-[-0.025em] text-balance text-foreground";
+const heading =
+  "font-heading font-bold tracking-[-0.025em] text-balance text-foreground";
 const h2 = `${heading} text-[clamp(2.25rem,5vw,4rem)] leading-[1.04] tracking-[-0.035em]`;
 const h3 = `${heading} text-[clamp(1.625rem,2.6vw,2.125rem)] leading-[1.1]`;
 // A short aside under a block: a bold lead, one sentence, and where to read more.
@@ -70,178 +108,337 @@ const download =
 ---
 
 <SiteLayout title={title} description={description}>
-
-    <main>
-      <section>
-        <div class="hero-field relative isolate -mt-16 pt-[13.875rem] pb-16 text-center md:pt-[19.375rem] md:pb-[6.875rem]">
-          <PixelField mark />
-          <DriveGlyph className="mark-fallback" />
-          <div class={wrap}>
-            <h1 class:list={[heading, "text-[clamp(3rem,7.4vw,6rem)] leading-[1.02] font-extrabold tracking-[-0.04em]"]}>
-              The drive for your homelab
-            </h1>
-            <p class="mx-auto mt-6 max-w-[37.5rem] text-lg text-balance text-muted-foreground md:text-xl">{description}</p>
-            <div class="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-              <a href="#get" class={buttonVariants({ size: "xl" })} data-sweep data-umami-event="get-started">Get Staaash</a>
-              <a href={links.demo} class={buttonVariants({ variant: "inverse", size: "xl" })} data-umami-event="try-demo">Try the demo</a>
-            </div>
-          </div>
-        </div>
+  <main>
+    <section>
+      <div class="hero-field relative isolate -mt-16 pt-[13.875rem] pb-16 text-center md:pt-[19.375rem] md:pb-[6.875rem]">
+        <PixelField mark />
+        <DriveGlyph className="mark-fallback" />
         <div class={wrap}>
-          <div class="hero-glow relative isolate -mt-6">
-            <Image
-              src={hero}
-              alt="Staaash on a laptop and a phone, showing the Home renovation folder."
-              widths={[720, 1160, 1600, 2320]}
-              sizes={`${grows(1080)}, 100vw`}
-              loading="eager"
-              class="mx-auto h-auto w-full max-w-[67.5rem] [mask-image:linear-gradient(#000_78%,transparent)]"
-            />
+          <h1
+            class:list={[
+              heading,
+              "text-[clamp(3rem,7.4vw,6rem)] leading-[1.02] font-extrabold tracking-[-0.04em]",
+            ]}
+          >
+            The drive for your homelab
+          </h1>
+          <p class="mx-auto mt-6 max-w-[37.5rem] text-lg text-balance text-muted-foreground md:text-xl">
+            {description}
+          </p>
+          <div class="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
+            <a
+              href="#get"
+              class={buttonVariants({ size: "xl" })}
+              data-sweep
+              data-umami-event="get-started"
+            >
+              Get Staaash
+            </a>
+            <a
+              href={links.demo}
+              class={buttonVariants({ variant: "inverse", size: "xl" })}
+              data-umami-event="try-demo"
+            >
+              Try the demo
+            </a>
           </div>
         </div>
-      </section>
+      </div>
+      <div class={wrap}>
+        <div class="hero-glow relative isolate -mt-6">
+          <Image
+            src={hero}
+            alt="Staaash on a laptop and a phone, showing the Home renovation folder."
+            widths={[720, 1160, 1600, 2320]}
+            sizes={`${grows(1080)}, 100vw`}
+            loading="eager"
+            class="mx-auto h-auto w-full max-w-[67.5rem] [mask-image:linear-gradient(#000_78%,transparent)]"
+          />
+        </div>
+      </div>
+    </section>
 
-      <section class:list={[wrap, "pt-28 md:pt-40"]} aria-labelledby="features-title">
-        <h2 id="features-title" class:list={[h2, "text-center"]}>What Staaash does</h2>
-        <div class="mt-12 grid gap-4 md:mt-16 md:grid-cols-12 md:gap-5">
-          <div class="panel md:col-span-12 md:text-center">
-            <PixelField />
-            <div class="panel-copy mx-auto max-w-[34rem]">
-              <h3 class={h3}>Open anything</h3>
-              <p>Photos, camera RAW, video, music, PDFs and 3D models, right in the browser.</p>
-            </div>
-            <Image src={photo} alt="A kitchen photo open in Staaash's viewer, with the rest of the folder along the bottom." widths={[720, 1040, 1600, 2080]} sizes={`${grows(980)}, 100vw`} class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[86%]" />
+    <section
+      class:list={[wrap, "pt-28 md:pt-40"]}
+      aria-labelledby="features-title"
+    >
+      <h2 id="features-title" class:list={[h2, "text-center"]}>
+        What Staaash does
+      </h2>
+      <div class="mt-12 grid gap-4 md:mt-16 md:grid-cols-12 md:gap-5">
+        <div class="panel md:col-span-12 md:text-center">
+          <PixelField />
+          <div class="panel-copy mx-auto max-w-[34rem]">
+            <h3 class={h3}>Open anything</h3>
+            <p>
+              Photos, camera RAW, video, music, PDFs and 3D models, right in the
+              browser.
+            </p>
           </div>
-          <div class="panel md:col-span-5 md:h-[min(52vw,38.75rem)]">
-            <PixelField />
-            <div class="panel-copy">
-              <h3 class={h3}>Share a link</h3>
-              <p>People can open it without an account. Add a password or an end date if you want.</p>
-            </div>
-            <Image src={sharePhone} alt="A shared Home renovation folder open on a phone as a photo gallery." widths={[320, 640, 960]} sizes={`${grows(320)}, 320px`} class="panel-phone mx-auto w-[min(19rem,76%)]" />
+          <Image
+            src={photo}
+            alt="A kitchen photo open in Staaash's viewer, with the rest of the folder along the bottom."
+            widths={[720, 1040, 1600, 2080]}
+            sizes={`${grows(980)}, 100vw`}
+            class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[86%]"
+          />
+        </div>
+        <div class="panel md:col-span-5 md:h-[min(52vw,38.75rem)]">
+          <PixelField />
+          <div class="panel-copy">
+            <h3 class={h3}>Share a link</h3>
+            <p>
+              People can open it without an account. Add a password or an end
+              date if you want.
+            </p>
           </div>
-          <div class="panel md:col-span-7 md:h-[min(52vw,38.75rem)]">
-            <PixelField />
-            <div class="panel-copy">
-              <h3 class={h3}>Edit office files</h3>
-              <p>Open, change and start Word, Excel and PowerPoint files in the browser.</p>
-            </div>
-            <Image src={office} alt="A household budget spreadsheet with a chart, open for editing in the browser." widths={[720, 1100, 1600]} quality={90} sizes={`${grows(780)}, 130vw`} class="panel-shot ml-5 w-[150%] max-w-none md:ml-9 md:w-[122%]" />
+          <Image
+            src={sharePhone}
+            alt="A shared Home renovation folder open on a phone as a photo gallery."
+            widths={[320, 640, 960]}
+            sizes={`${grows(320)}, 320px`}
+            class="panel-phone mx-auto w-[min(19rem,76%)]"
+          />
+        </div>
+        <div class="panel md:col-span-7 md:h-[min(52vw,38.75rem)]">
+          <PixelField />
+          <div class="panel-copy">
+            <h3 class={h3}>Edit office files</h3>
+            <p>
+              Open, change and start Word, Excel and PowerPoint files in the
+              browser.
+            </p>
           </div>
-          <div class="panel md:col-span-7 md:h-[min(50vw,37rem)]">
-            <PixelField />
-            <div class="panel-copy">
-              <h3 class={h3}>Sync folders</h3>
-              <p>The desktop app keeps a folder on your computer and your drive the same.</p>
-            </div>
-            <Image src={desktop} alt="The desktop app syncing 23 files, with progress for each upload." widths={[640, 960, 1720]} quality={90} sizes={`${grows(610)}, 100vw`} class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[calc(100%-4.5rem)]" />
+          <Image
+            src={office}
+            alt="A household budget spreadsheet with a chart, open for editing in the browser."
+            widths={[720, 1100, 1600]}
+            quality={90}
+            sizes={`${grows(780)}, 130vw`}
+            class="panel-shot ml-5 w-[150%] max-w-none md:ml-9 md:w-[122%]"
+          />
+        </div>
+        <div class="panel md:col-span-7 md:h-[min(50vw,37rem)]">
+          <PixelField />
+          <div class="panel-copy">
+            <h3 class={h3}>Sync folders</h3>
+            <p>
+              The desktop app keeps a folder on your computer and your drive the
+              same.
+            </p>
           </div>
-          <div class="panel md:col-span-5 md:h-[min(50vw,37rem)]">
-            <PixelField />
-            <div class="panel-copy">
-              <h3 class={h3}>Room for everyone</h3>
-              <p>Everyone gets a private space. You can set a storage limit for each person.</p>
-            </div>
-            <Image src={members} alt="The people on a drive, each with the space they use." widths={[400, 800, 1200]} quality={90} sizes={`${grows(400)}, 400px`} class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[calc(100%-4.5rem)]" />
+          <Image
+            src={desktop}
+            alt="The desktop app syncing 23 files, with progress for each upload."
+            widths={[640, 960, 1720]}
+            quality={90}
+            sizes={`${grows(610)}, 100vw`}
+            class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[calc(100%-4.5rem)]"
+          />
+        </div>
+        <div class="panel md:col-span-5 md:h-[min(50vw,37rem)]">
+          <PixelField />
+          <div class="panel-copy">
+            <h3 class={h3}>Room for everyone</h3>
+            <p>
+              Everyone gets a private space. You can set a storage limit for
+              each person.
+            </p>
+          </div>
+          <Image
+            src={members}
+            alt="The people on a drive, each with the space they use."
+            widths={[400, 800, 1200]}
+            quality={90}
+            sizes={`${grows(400)}, 400px`}
+            class="panel-shot mx-auto w-[calc(100%-2.5rem)] md:w-[calc(100%-4.5rem)]"
+          />
+        </div>
+      </div>
+      <ul class="mt-14 grid gap-x-10 gap-y-9 sm:grid-cols-2 md:mt-20 md:grid-cols-3">
+        {extras.map((extra) => (
+          <li>
+            <a href={extra.href} class="group block rounded-md">
+              <b class="font-heading text-xl font-bold tracking-[-0.015em] text-foreground underline decoration-foreground/25 decoration-1 underline-offset-[5px] transition-colors group-hover:decoration-primary">
+                {extra.title}
+              </b>
+              <span class="mt-1.5 block text-balance text-muted-foreground">
+                {extra.text}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section
+      class:list={[wrap, "pt-32 md:pt-48"]}
+      aria-labelledby="plain-title"
+    >
+      <h2 id="plain-title" class:list={[h2, "text-center"]}>
+        Your files stay plain files
+      </h2>
+      <ul class="mt-14 grid gap-12 text-center md:mt-20 md:grid-cols-3 md:gap-10">
+        <li>
+          <PixelIcon name="folder" class="mx-auto" />
+          <h3 class:list={[heading, "mt-6 text-2xl"]}>Normal folders</h3>
+          <p class="mt-2 text-balance text-muted-foreground">
+            Every file keeps its name and its folder on your disk. You can open
+            them without Staaash.
+          </p>
+        </li>
+        <li>
+          <PixelIcon name="shield" class="mx-auto" />
+          <h3 class:list={[heading, "mt-6 text-2xl"]}>Safe through a crash</h3>
+          <p class="mt-2 text-balance text-muted-foreground">
+            If the power goes out during a move, Staaash finishes it later. If
+            it can't tell what happened, it keeps every file and asks you.
+          </p>
+        </li>
+        <li>
+          <PixelIcon name="checked" class="mx-auto" />
+          <h3 class:list={[heading, "mt-6 text-2xl"]}>Checked on arrival</h3>
+          <p class="mt-2 text-balance text-muted-foreground">
+            Staaash checks every upload before it shows up in your drive, so you
+            never find a broken one later.
+          </p>
+        </li>
+      </ul>
+      <p class:list={[note, "mt-12 text-center md:mt-16"]}>
+        <strong class="font-medium text-foreground">
+          You still need a backup.
+        </strong>{" "}
+        Staaash can copy everything to a second drive every night.{" "}
+        <a href={links.backup} class={noteLink}>
+          Set it up
+        </a>
+      </p>
+    </section>
+
+    <section
+      id="get"
+      class:list={[wrap, "scroll-mt-16 pt-32 md:pt-48"]}
+      aria-labelledby="get-title"
+    >
+      <h2 id="get-title" class:list={[h2, "text-center"]}>
+        Get Staaash
+      </h2>
+      <div class="mt-12 grid border-t border-border md:mt-16 md:grid-cols-2">
+        <div class="pt-8 md:pr-10">
+          <h3 class:list={[heading, "text-[1.625rem]"]}>Run the server</h3>
+          <p class="mt-2.5 mb-5.5 max-w-[28em] text-muted-foreground">
+            Use Docker on Linux, macOS or Windows. Windows also has an installer
+            that doesn't need Docker.
+          </p>
+          <div class="flex flex-wrap gap-2.5">
+            <a
+              href={links.install}
+              class:list={[
+                download,
+                "flex-col items-start gap-0.5 bg-foreground text-background hover:bg-foreground/88",
+              ]}
+              data-umami-event="get-started"
+            >
+              <b class="text-[0.9375rem] font-semibold">Installation guide</b>
+              <small class="text-xs text-background">Docker Compose</small>
+            </a>
+            <a
+              href={links.windowsServer}
+              class:list={[
+                download,
+                "flex-col items-start gap-0.5 ring-1 ring-border ring-inset hover:bg-card",
+              ]}
+            >
+              <b class="text-[0.9375rem] font-semibold">Windows installer</b>
+              <small class="text-xs text-muted-foreground">
+                No Docker needed
+              </small>
+            </a>
           </div>
         </div>
-        <ul class="mt-14 grid gap-x-10 gap-y-9 sm:grid-cols-2 md:mt-20 md:grid-cols-3">
-          {
-            extras.map((extra) => (
-              <li>
-                <a href={extra.href} class="group block rounded-md">
-                  <b class="font-heading text-xl font-bold tracking-[-0.015em] text-foreground underline decoration-foreground/25 decoration-1 underline-offset-[5px] transition-colors group-hover:decoration-primary">{extra.title}</b>
-                  <span class="mt-1.5 block text-balance text-muted-foreground">{extra.text}</span>
-                </a>
-              </li>
-            ))
-          }
-        </ul>
-      </section>
+        <div class="mt-8 border-t border-border pt-8 md:mt-0 md:border-t-0 md:border-l md:pl-10">
+          <h3 class:list={[heading, "text-[1.625rem]"]}>
+            Install the desktop app
+          </h3>
+          <p class="mt-2.5 mb-5.5 max-w-[28em] text-muted-foreground md:min-h-[2lh]">
+            Needs Staaash 2.0 or newer on the server.{" "}
+            <a href={links.latestRelease} class={noteLink}>
+              All downloads
+            </a>
+          </p>
+          <div class="flex flex-wrap gap-2.5">
+            {desktopApps.map((app) => (
+              <a
+                href={app.href}
+                class:list={[
+                  download,
+                  "basis-full gap-2.5 ring-1 ring-border ring-inset hover:bg-card sm:basis-0",
+                ]}
+                data-umami-event="download-desktop"
+                data-umami-event-system={app.system}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  class="size-[1.125rem] shrink-0 fill-current"
+                  aria-hidden="true"
+                >
+                  <path d={app.icon}></path>
+                </svg>
+                <span class="flex flex-col gap-0.5">
+                  <b class="text-[0.9375rem] font-semibold">{app.system}</b>
+                  <small class="text-xs whitespace-nowrap text-muted-foreground">
+                    {app.files}
+                  </small>
+                </span>
+              </a>
+            ))}
+          </div>
+          <p class={note}>
+            <strong class="font-medium text-foreground">Not signed yet.</strong>{" "}
+            Your computer may stop the first launch.{" "}
+            <a href={links.desktopApp} class={noteLink}>
+              How to open it
+            </a>
+          </p>
+        </div>
+      </div>
+    </section>
 
-      <section class:list={[wrap, "pt-32 md:pt-48"]} aria-labelledby="plain-title">
-        <h2 id="plain-title" class:list={[h2, "text-center"]}>Your files stay plain files</h2>
-        <ul class="mt-14 grid gap-12 text-center md:mt-20 md:grid-cols-3 md:gap-10">
-          <li>
-            <PixelIcon name="folder" class="mx-auto" />
-            <h3 class:list={[heading, "mt-6 text-2xl"]}>Normal folders</h3>
-            <p class="mt-2 text-balance text-muted-foreground">Every file keeps its name and its folder on your disk. You can open them without Staaash.</p>
-          </li>
-          <li>
-            <PixelIcon name="shield" class="mx-auto" />
-            <h3 class:list={[heading, "mt-6 text-2xl"]}>Safe through a crash</h3>
-            <p class="mt-2 text-balance text-muted-foreground">If the power goes out during a move, Staaash finishes it later. If it can't tell what happened, it keeps every file and asks you.</p>
-          </li>
-          <li>
-            <PixelIcon name="checked" class="mx-auto" />
-            <h3 class:list={[heading, "mt-6 text-2xl"]}>Checked on arrival</h3>
-            <p class="mt-2 text-balance text-muted-foreground">Staaash checks every upload before it shows up in your drive, so you never find a broken one later.</p>
-          </li>
-        </ul>
-        <p class:list={[note, "mt-12 text-center md:mt-16"]}>
-          <strong class="font-medium text-foreground">You still need a backup.</strong> Staaash can copy everything to a second drive every night.{" "}
-          <a href={links.backup} class={noteLink}>Set it up</a>
+    <section
+      class="closing-field relative isolate mt-26 overflow-hidden border-t border-border py-22 text-center md:mt-36 md:py-30"
+      aria-labelledby="closing-title"
+    >
+      <PixelField />
+      <div class={wrap}>
+        <h2
+          id="closing-title"
+          class:list={[
+            heading,
+            "text-[clamp(2.25rem,5vw,4rem)] leading-[1.05] tracking-[-0.03em]",
+          ]}
+        >
+          Try it before you install it
+        </h2>
+        <p class="mx-auto mt-4 max-w-[34em] text-balance text-muted-foreground">
+          The demo runs in your browser with sample files. Nothing you upload
+          leaves your computer.
         </p>
-      </section>
-
-      <section id="get" class:list={[wrap, "scroll-mt-16 pt-32 md:pt-48"]} aria-labelledby="get-title">
-        <h2 id="get-title" class:list={[h2, "text-center"]}>Get Staaash</h2>
-        <div class="mt-12 grid border-t border-border md:mt-16 md:grid-cols-2">
-          <div class="pt-8 md:pr-10">
-            <h3 class:list={[heading, "text-[1.625rem]"]}>Run the server</h3>
-            <p class="mt-2.5 mb-5.5 max-w-[28em] text-muted-foreground">Use Docker on Linux, macOS or Windows. Windows also has an installer that doesn't need Docker.</p>
-            <div class="flex flex-wrap gap-2.5">
-              <a href={links.install} class:list={[download, "flex-col items-start gap-0.5 bg-foreground text-background hover:bg-foreground/88"]} data-umami-event="get-started">
-                <b class="text-[0.9375rem] font-semibold">Installation guide</b><small class="text-xs text-background">Docker Compose</small>
-              </a>
-              <a href={links.windowsServer} class:list={[download, "flex-col items-start gap-0.5 ring-1 ring-border ring-inset hover:bg-card"]}>
-                <b class="text-[0.9375rem] font-semibold">Windows installer</b><small class="text-xs text-muted-foreground">No Docker needed</small>
-              </a>
-            </div>
-          </div>
-          <div class="mt-8 border-t border-border pt-8 md:mt-0 md:border-t-0 md:border-l md:pl-10">
-            <h3 class:list={[heading, "text-[1.625rem]"]}>Install the desktop app</h3>
-            <p class="mt-2.5 mb-5.5 max-w-[28em] text-muted-foreground md:min-h-[2lh]">
-              Needs Staaash 2.0 or newer on the server.{" "}
-              <a href={links.latestRelease} class={noteLink}>All downloads</a>
-            </p>
-            <div class="flex flex-wrap gap-2.5">
-              {
-                desktopApps.map((app) => (
-                  <a
-                    href={app.href}
-                    class:list={[download, "basis-full gap-2.5 ring-1 ring-border ring-inset hover:bg-card sm:basis-0"]}
-                    data-umami-event="download-desktop"
-                    data-umami-event-system={app.system}
-                  >
-                    <svg viewBox="0 0 24 24" class="size-[1.125rem] shrink-0 fill-current" aria-hidden="true"><path d={app.icon}></path></svg>
-                    <span class="flex flex-col gap-0.5">
-                      <b class="text-[0.9375rem] font-semibold">{app.system}</b>
-                      <small class="text-xs whitespace-nowrap text-muted-foreground">{app.files}</small>
-                    </span>
-                  </a>
-                ))
-              }
-            </div>
-            <p class={note}>
-              <strong class="font-medium text-foreground">Not signed yet.</strong> Your computer may stop the first launch.{" "}
-              <a href={links.desktopApp} class={noteLink}>How to open it</a>
-            </p>
-          </div>
+        <div class="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+          <a
+            href={links.demo}
+            class={buttonVariants({ variant: "inverse", size: "xl" })}
+            data-umami-event="try-demo"
+          >
+            Open the demo
+          </a>
+          <a
+            href={links.docs}
+            class={buttonVariants({ variant: "outline", size: "xl" })}
+          >
+            Read the docs
+          </a>
         </div>
-      </section>
-
-      <section class="closing-field relative isolate mt-26 overflow-hidden border-t border-border py-22 text-center md:mt-36 md:py-30" aria-labelledby="closing-title">
-        <PixelField />
-        <div class={wrap}>
-          <h2 id="closing-title" class:list={[heading, "text-[clamp(2.25rem,5vw,4rem)] leading-[1.05] tracking-[-0.03em]"]}>Try it before you install it</h2>
-          <p class="mx-auto mt-4 max-w-[34em] text-balance text-muted-foreground">The demo runs in your browser with sample files. Nothing you upload leaves your computer.</p>
-          <div class="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <a href={links.demo} class={buttonVariants({ variant: "inverse", size: "xl" })} data-umami-event="try-demo">Open the demo</a>
-            <a href={links.docs} class={buttonVariants({ variant: "outline", size: "xl" })}>Read the docs</a>
-          </div>
-        </div>
-      </section>
-    </main>
-
+      </div>
+    </section>
+  </main>
 </SiteLayout>

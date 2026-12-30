@@ -11,11 +11,15 @@ const html = (await Astro.slots.render("default")).replace(
 );
 ---
 
-<Default><Fragment set:html={html} /></Default>
+<Default>
+  <Fragment set:html={html} />
+</Default>
 
 <dialog class="picture" aria-label="Screenshot">
   <form method="dialog">
-    <button aria-label="Close"><Icon name="close" size="1.25rem" /></button>
+    <button aria-label="Close">
+      <Icon name="close" size="1.25rem" />
+    </button>
   </form>
   <img alt="" />
 </dialog>
@@ -25,7 +29,9 @@ const html = (await Astro.slots.render("default")).replace(
   const dialog = document.querySelector<HTMLDialogElement>("dialog.picture");
   const large = dialog?.querySelector("img");
 
-  for (const picture of content?.querySelectorAll<HTMLImageElement>("p > img") ?? []) {
+  for (const picture of content?.querySelectorAll<HTMLImageElement>(
+    "p > img",
+  ) ?? []) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "zoom";
@@ -46,7 +52,10 @@ const html = (await Astro.slots.render("default")).replace(
   dialog?.addEventListener("click", () => dialog.close());
 
   for (const table of content?.querySelectorAll("table") ?? []) {
-    const names = [...table.querySelectorAll("th")].map((name) => name.textContent);
-    for (const cell of table.querySelectorAll("td")) cell.dataset.label = names[cell.cellIndex];
+    const names = [...table.querySelectorAll("th")].map(
+      (name) => name.textContent,
+    );
+    for (const cell of table.querySelectorAll("td"))
+      cell.dataset.label = names[cell.cellIndex];
   }
 </script>
