@@ -35,12 +35,31 @@ vi.mock("@staaash/db/jobs", async (importOriginal) => {
   };
 });
 
+/** Files the disk gives an error for, by the end of their path. */
+const unreadable = vi.hoisted(() => new Set<string>());
+
+vi.mock("@staaash/db/trash-purge", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@staaash/db/trash-purge")>();
+  return {
+    ...original,
+    checksumIfDeterminable: (async (filesRoot, storageKey) => {
+      if ([...unreadable].some((name) => storageKey.endsWith(name)))
+        throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" });
+      return original.checksumIfDeterminable(filesRoot, storageKey);
+    }) satisfies typeof original.checksumIfDeterminable,
+  };
+});
+
 const db = getDb();
 const service = createFilesService();
 
 beforeAll(() => createInstance());
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  unreadable.clear();
+});
 
 const drive = async () => {
   const { id, rootId, actor } = await createOwner();
@@ -312,6 +331,37 @@ it("moves a folder with a file in it that was cut off on the disk", async () => 
   expect(after.contentChecksum).toBe(
     createHash("sha256").update("whole photo").digest("hex"),
   );
+});
+
+it("moves, trashes and replaces a damaged file the disk can't read", async () => {
+  const owner = await drive();
+  const trip = await owner.folder("Trip");
+  const file = await place(owner, "bad.txt", "whole", trip.id);
+  const target = { ...owner.actor, fileId: file.id };
+  await db
+    .updateTable("File")
+    .set({ storageDamagedAt: new Date() })
+    .where("id", "=", file.id)
+    .execute();
+  unreadable.add("bad.txt");
+
+  await service.renameFile({ ...target, name: "still bad.txt" });
+  await service.renameFolder({
+    ...owner.actor,
+    folderId: trip.id,
+    name: "Holiday",
+  });
+  await service.trashFile(target);
+  await service.restoreFile(target);
+  // The same content is the repair here, not a file that is already there.
+  await owner.upload("still bad.txt", "whole", trip.id, {
+    conflictStrategy: "replace",
+  });
+
+  expect((await fileRow(file.id)).storageDamagedAt).toBeNull();
+  await expect(onDisk(file.id)).resolves.toBe("whole");
+  // Nobody could read what was there, so it is kept.
+  await expect(versionsOf(file.id)).resolves.toHaveLength(1);
 });
 
 it("never learns a lost file's content from the damaged bytes on disk", async () => {

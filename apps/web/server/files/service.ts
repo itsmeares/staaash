@@ -589,7 +589,19 @@ const fingerprintFileIfDeterminable = async (storageKey: string) => {
   }
 };
 
-type StoredContent = { sizeBytes: bigint; checksum: string | null };
+/** A failing disk must not hold up a rename, the trash or a replace. */
+const fingerprintIfReadable = (storageKey: string) =>
+  fingerprintFileIfDeterminable(storageKey).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === "EIO") return undefined;
+    throw error;
+  });
+
+type StoredContent = {
+  sizeBytes: bigint;
+  checksum: string | null;
+  /** The checksum is the recorded one: nothing could read the bytes. */
+  isUnread?: true;
+};
 
 /**
  * The bytes at a file's path, or null when there are none. A file marked
@@ -617,7 +629,7 @@ const readStoredContent = async (
   return {
     sizeBytes: BigInt(isAsRecorded ? file.sizeBytes : sizeOnDisk),
     checksum:
-      (await fingerprintFileIfDeterminable(file.storageKey)) ??
+      (await fingerprintIfReadable(file.storageKey)) ??
       (isAvailable ? file.contentChecksum : null),
   };
 };
@@ -627,12 +639,16 @@ const readStoredContent = async (
  * were edited there are not the ones in the record, and only their own checksum
  * says whether they can go or have to stay as a version.
  */
-const readReplacedContent = async (file: StoredFile) => {
+const readReplacedContent = async (
+  file: StoredFile,
+): Promise<StoredContent | null> => {
   const content = await readStoredContent(file);
   if (!content || file.storageStatus !== "available") return content;
   const { size } = await lstat(getStoragePath(file.storageKey));
-  const checksum = await fingerprintFileIfDeterminable(file.storageKey);
-  return checksum ? { sizeBytes: BigInt(size), checksum } : content;
+  const checksum = await fingerprintIfReadable(file.storageKey);
+  return checksum
+    ? { sizeBytes: BigInt(size), checksum }
+    : { ...content, isUnread: true };
 };
 
 /** The same bytes a file lost put it back, whatever the upload asked for. */
@@ -643,7 +659,7 @@ const isRepair = (file: StoredFile, checksum: string) =>
 const holdsContent = async (file: StoredFile, checksum: string) =>
   file.storageStatus === "available" &&
   (file.contentChecksum ?? checksum) === checksum &&
-  (await fingerprintFileIfDeterminable(file.storageKey)) === checksum;
+  (await fingerprintIfReadable(file.storageKey)) === checksum;
 
 /** What a change that puts content at a file's path writes to its record. */
 const contentStoredAt = (at: Date) => ({
@@ -1268,7 +1284,7 @@ export const createFilesService = () => {
         cleanupSteps: [] as StorageMutationStepInput[],
       };
     }
-    const { checksum, sizeBytes } = content;
+    const { checksum, sizeBytes, isUnread } = content;
     const setAside = (targetKey: string): StorageMutationStepInput[] => [
       {
         action: "rename",
@@ -1281,7 +1297,7 @@ export const createFilesService = () => {
     ];
     // Bytes this sitting didn't save were changed on the disk, so they stay.
     const ownSave = sitting?.repeat && checksum === file.contentChecksum;
-    if (checksum && (checksum === newChecksum || ownSave)) {
+    if (checksum && !isUnread && (checksum === newChecksum || ownSave)) {
       const targetKey = path.posix.join(
         "tmp",
         "backup",
