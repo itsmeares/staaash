@@ -2,7 +2,13 @@ import path from "node:path";
 import { lstat, readdir } from "node:fs/promises";
 
 import { LOCKED_FOLDER_NAME } from "@staaash/config/file-names";
-import { type Db, getDb, sql } from "@staaash/db/client";
+import {
+  type Database,
+  type Db,
+  getDb,
+  sql,
+  type Updateable,
+} from "@staaash/db/client";
 import {
   completeRestoreReconciliationRun,
   ensureRestoreReconciliationRun,
@@ -284,41 +290,41 @@ const markReconciledStorageStatus = async ({
   unresolvedFileIds?: string[];
   checkedAt: Date;
 }) => {
-  const missingIds = new Set([
-    ...missingOriginals.map((missingOriginal) => missingOriginal.fileId),
-    ...checksumMismatches.map((mismatch) => mismatch.fileId),
-  ]);
+  const missingIds = missingOriginals.map(({ fileId }) => fileId);
+  const damagedIds = checksumMismatches.map(({ fileId }) => fileId);
+  const skipped = new Set([...missingIds, ...damagedIds, ...unresolvedFileIds]);
+  const mark = async (
+    ids: string[],
+    status: Pick<
+      Updateable<Database["File"]>,
+      "storageStatus" | "storageMissingAt" | "storageDamagedAt"
+    >,
+  ) => {
+    if (ids.length > 0)
+      await client
+        .updateTable("File")
+        .set({ storageCheckedAt: checkedAt, ...status })
+        .where("id", "in", ids)
+        .execute();
+  };
   const availableIds = fileRecords
-    .filter(
-      (file) =>
-        !missingIds.has(file.id) && !unresolvedFileIds.includes(file.id),
-    )
+    .filter((file) => !skipped.has(file.id))
     .map((file) => file.id);
-  const missingFileIds = [...missingIds];
-
-  if (availableIds.length > 0) {
-    await client
-      .updateTable("File")
-      .set({
-        storageStatus: "available",
-        storageCheckedAt: checkedAt,
-        storageMissingAt: null,
-      })
-      .where("id", "in", availableIds)
-      .execute();
-  }
-
-  if (missingFileIds.length > 0) {
-    await client
-      .updateTable("File")
-      .set({
-        storageStatus: "missing",
-        storageCheckedAt: checkedAt,
-        storageMissingAt: checkedAt,
-      })
-      .where("id", "in", missingFileIds)
-      .execute();
-  }
+  await mark(availableIds, {
+    storageStatus: "available",
+    storageMissingAt: null,
+    storageDamagedAt: null,
+  });
+  await mark(damagedIds, {
+    storageStatus: "available",
+    storageMissingAt: null,
+    storageDamagedAt: checkedAt,
+  });
+  await mark(missingIds, {
+    storageStatus: "missing",
+    storageMissingAt: checkedAt,
+    storageDamagedAt: null,
+  });
 };
 
 // Reads in-progress work before the rows it turns into, so work that finishes

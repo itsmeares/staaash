@@ -116,8 +116,14 @@ export const showContentMissing = () =>
     description: "Upload the file again to bring it back.",
   });
 
-export const contentMissingLabel = (missing = false, inTrash = false) =>
-  missing ? (
+type ContentState = { contentMissing?: boolean; contentDamaged?: boolean };
+
+/** What a file row says when its content is gone or damaged. */
+export const contentNotice = (
+  { contentMissing, contentDamaged }: ContentState,
+  inTrash = false,
+) =>
+  contentMissing ? (
     <RowStatus
       className="text-destructive-foreground"
       label="Content missing"
@@ -134,7 +140,33 @@ export const contentMissingLabel = (missing = false, inTrash = false) =>
         </p>
       </div>
     </RowStatus>
+  ) : contentDamaged ? (
+    <RowStatus
+      className="text-destructive-foreground"
+      label="Damaged"
+      title="This file is damaged"
+    >
+      <div className="grid gap-3 text-body text-muted-foreground">
+        <p className="m-0">
+          Its data changed on the server&apos;s disk. It may still open, and you
+          can download it as it is.
+        </p>
+        <p className="m-0">
+          {inTrash
+            ? "To repair it, restore it, then upload a good copy to its folder and choose Replace."
+            : "To repair it, upload a good copy to its folder and choose Replace."}
+        </p>
+        <p className="m-0">If many files say this, check the disk.</p>
+      </div>
+    </RowStatus>
   ) : null;
+
+export const contentNoticeText = (item: ContentState) =>
+  item.contentMissing
+    ? "Content missing"
+    : item.contentDamaged
+      ? "Damaged"
+      : null;
 
 export const blockedLabel = (status?: string, mutationId?: string) =>
   status ? (

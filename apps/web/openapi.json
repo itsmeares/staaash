@@ -510,7 +510,11 @@
           },
           "contentMissing": {
             "type": "boolean",
-            "description": "The content is gone from storage or damaged. Uploading a file with this name into the same folder repairs it."
+            "description": "The content is gone from storage. Uploading a file with this name into the same folder repairs it."
+          },
+          "contentDamaged": {
+            "type": "boolean",
+            "description": "The bytes on the server's disk are not the ones that were saved. A download sends them as they are. Replacing the file repairs it."
           },
           "storageRevision": {
             "type": "integer"

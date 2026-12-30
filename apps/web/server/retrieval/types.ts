@@ -33,6 +33,7 @@ export type RetrievalItem =
       sizeBytes: number;
       storageRevision: number;
       contentMissing?: boolean;
+      contentDamaged?: boolean;
       storageMutation?: StorageMutationState | null;
     };
 

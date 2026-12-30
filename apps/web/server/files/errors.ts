@@ -5,7 +5,7 @@ const filesErrors = {
   FILE_ALREADY_ACTIVE: [409, "That file is already active."],
   FILE_CONTENT_CHANGED: [
     409,
-    "This file's data on disk doesn't match its record, so it can't be downloaded right now.",
+    "This file is damaged on the server's disk. Download it again to get it as it is.",
   ],
   FILE_CONTENT_MISSING: [
     409,

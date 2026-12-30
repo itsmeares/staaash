@@ -85,6 +85,7 @@ const selectFiles = (db: Db) =>
       "File.storageStatus",
       "File.storageCheckedAt",
       "File.storageMissingAt",
+      "File.storageDamagedAt",
       "File.mimeType",
       "File.sizeBytes",
       "File.contentChecksum",
@@ -454,6 +455,17 @@ export const createFilesRepository = (
         .where("storageRevision", "=", storageRevision)
         .executeTakeFirst();
       return numUpdatedRows > 0n;
+    },
+
+    /** Does nothing when the file is no longer at this revision. */
+    async markFileStorageDamaged(fileId: string, storageRevision: number) {
+      const checkedAt = new Date();
+      await getDb()
+        .updateTable("File")
+        .set({ storageCheckedAt: checkedAt, storageDamagedAt: checkedAt })
+        .where("id", "=", fileId)
+        .where("storageRevision", "=", storageRevision)
+        .execute();
     },
   };
 };

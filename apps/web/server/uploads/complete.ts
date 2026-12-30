@@ -124,7 +124,10 @@ const verifyUploadedFile = async (
     attempt,
   });
   return Response.json(
-    { error: "Checksum mismatch.", code: "CHECKSUM_MISMATCH" },
+    {
+      error: "The file arrived damaged. Upload it again.",
+      code: "CHECKSUM_MISMATCH",
+    },
     { status: 400 },
   );
 };

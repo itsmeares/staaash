@@ -694,11 +694,16 @@ function seedDrive(state: State, user: User) {
       };
     }
   }
-  if (state.scenario === "lost")
+  if (state.scenario === "lost") {
     for (const suffix of ["coast", "notes", "unknown", "trashed"])
       state.files.find(
         (file) => file.id === `${user.id}-${suffix}`,
       )!.contentMissing = true;
+    for (const suffix of ["forest", "guide"])
+      state.files.find(
+        (file) => file.id === `${user.id}-${suffix}`,
+      )!.contentDamaged = true;
+  }
   seedShares(state, user);
 }
 /** Each line is one content: its size, then its copies, the oldest first. */
@@ -1084,6 +1089,7 @@ export function recentItem(
       sizeBytes: item.sizeBytes,
       storageRevision: item.storageRevision ?? 0,
       contentMissing: item.contentMissing,
+      contentDamaged: item.contentDamaged,
       locationLabel: pathOf(state, item.folderId),
     };
   return {

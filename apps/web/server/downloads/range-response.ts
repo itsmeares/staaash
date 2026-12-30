@@ -39,7 +39,7 @@ export const parseSingleByteRange = (
  * Passes the bytes on but holds the last chunk back until their SHA-256
  * matches, so a client never finishes saving bytes that changed on disk.
  */
-const holdBackUntilChecked = (checksum: string) => {
+const holdBackUntilChecked = (checksum: string, onDamaged?: () => void) => {
   const hash = createHash("sha256");
   let held: Buffer | undefined;
   return new Transform({
@@ -57,6 +57,7 @@ const holdBackUntilChecked = (checksum: string) => {
       console.warn(
         "[downloads] Stopped a download whose bytes changed on disk.",
       );
+      onDamaged?.();
       done(new Error("The stored bytes do not match their checksum."));
     },
   });
@@ -72,6 +73,7 @@ const streamFile = (
   signal: AbortSignal,
   range: { start: number; end: number },
   checksum?: string | null,
+  onDamaged?: () => void,
 ) => {
   const bytes = fileHandle.createReadStream({
     ...range,
@@ -79,7 +81,7 @@ const streamFile = (
     autoClose: false,
   });
   const body = checksum
-    ? pipeline(bytes, holdBackUntilChecked(checksum), () => {})
+    ? pipeline(bytes, holdBackUntilChecked(checksum, onDamaged), () => {})
     : bytes;
   return nodeBodyStream(body, signal, () => fileHandle.close());
 };
@@ -95,6 +97,7 @@ export const respondWithFile = (
   range: { start: number; end: number } | null | undefined,
   signal: AbortSignal,
   checksum?: string | null,
+  onDamaged?: () => void,
 ) => {
   if (range === undefined) {
     // Only the recorded size: a file that grew since its size was checked
@@ -102,7 +105,7 @@ export const respondWithFile = (
     const whole = sizeBytes > 0 ? { start: 0, end: sizeBytes - 1 } : null;
     if (!whole) void fileHandle.close().catch(() => {});
     return new Response(
-      whole && streamFile(fileHandle, signal, whole, checksum),
+      whole && streamFile(fileHandle, signal, whole, checksum, onDamaged),
       {
         status: 200,
         headers: { ...headers, "content-length": String(sizeBytes) },
@@ -143,8 +146,10 @@ export const createRangeResponseFromHandle = async (
   mimeType: string,
   fileName: string,
   checksum?: string | null,
+  onDamaged?: () => void,
 ): Promise<Response | null> => {
   if ((await fileHandle.stat()).size !== sizeBytes) {
+    onDamaged?.();
     await fileHandle.close().catch(() => {});
     return null;
   }
@@ -169,6 +174,7 @@ export const createRangeResponseFromHandle = async (
     rangeHeader ? parseSingleByteRange(rangeHeader, sizeBytes) : undefined,
     request.signal,
     checksum,
+    onDamaged,
   );
 };
 

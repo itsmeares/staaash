@@ -1,6 +1,6 @@
 import {
   blockedLabel,
-  contentMissingLabel,
+  contentNotice,
   showContentMissing,
 } from "../storage-recovery";
 import { ListEmpty } from "../list-empty";
@@ -1871,7 +1871,7 @@ export function FilesView({
       mimeType: file.mimeType,
       thumbnailUrl: thumbnailUrlFor({ ...file, kind: "file" }),
       blocked: movingIds.has(file.id) ? "Moving…" : mutationLabel(file),
-      notice: contentMissingLabel(file.contentMissing),
+      notice: contentNotice(file),
       dimmed: cutIds.has(file.id),
       flags: movingIds.has(file.id) ? movingMark : flags("file", file.id),
       sub: () =>

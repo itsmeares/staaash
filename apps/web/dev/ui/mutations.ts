@@ -367,6 +367,7 @@ function replaceFile(
     ]);
   }
   existing.contentMissing = false;
+  existing.contentDamaged = false;
   existing.mimeType = mimeType;
   existing.viewerKind = resolveViewerKind(mimeType, existing.name);
   existing.sizeBytes = bytes.byteLength;

@@ -47,6 +47,7 @@ import {
   createOwner,
   createStoredFile,
   insert,
+  row,
   rows,
   sql,
 } from "./plain-sql.test-helper";
@@ -912,6 +913,37 @@ it("says which files were already missing or damaged on the drive", async () => 
       "utf8",
     ),
   ).toBe("changed");
+});
+
+it("finds a file that went bad after it was backed up, and one put right", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const bad = await createStoredFile(owner, owner.rootId, "bad.txt");
+  const file = getStoragePath(`files/${owner.id}/bad.txt`);
+  const damagedAt = async () => (await row("File", bad.id))!.storageDamagedAt;
+  await direct();
+  await writeFile(file, "BYTES of bad.txt");
+
+  // Each run reads one part of the files. All parts, all files.
+  const problems = new Set<string>();
+  for (let round = 0; round < 28; round += 1)
+    for (const problem of (await direct())[0]!.problems) problems.add(problem);
+  expect([...problems]).toEqual([
+    `Damaged on your drive: files/${owner.id}/bad.txt`,
+  ]);
+  expect(await damagedAt()).not.toBeNull();
+  // The drive still has the good one.
+  const [newest] = await finished("disk");
+  expect(
+    await readFile(
+      path.join(newest!.folder, `library/files/${owner.id}/bad.txt`),
+      "utf8",
+    ),
+  ).toBe("bytes of bad.txt");
+
+  await writeFile(file, "bytes of bad.txt");
+  expect((await direct())[0]!.problems).toEqual([]);
+  expect(await damagedAt()).toBeNull();
 });
 
 it("plans the next backup only once a drive is picked", async () => {

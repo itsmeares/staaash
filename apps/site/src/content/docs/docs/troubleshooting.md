@@ -82,6 +82,12 @@ Staaash knows the file, but it isn't on the disk anymore. If many files say this
 
 If it's only one file and you have a copy, upload it to the same folder with the same name. Its share links and older versions stay. Without a copy, look for an older version under **Details**.
 
+## A file says "Damaged"
+
+<mark>Coming in v2.3.1</mark> The file on the disk isn't the one that was saved anymore. The disk may be failing, or another program changed the file. Staaash notices this when someone downloads it, during a restore check, or [during a backup](/docs/backup-and-restore/#set-it-up). It may still open, and you can download it as it is.
+
+To repair it, upload a good copy to the same folder and choose **Replace**. You can [take one from a backup](/docs/backup-and-restore/#get-one-file-back). If many files say this, check the disk.
+
 ## A file says "Needs a storage check"
 
 A move, rename or delete stopped halfway, and Staaash kept everything instead of guessing. [Here is what to do](/docs/storage-check/).

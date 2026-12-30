@@ -465,6 +465,7 @@ const toFileSummary = (
     | "sizeBytes"
     | "viewerKind"
     | "storageStatus"
+    | "storageDamagedAt"
     | "locked"
     | "storageRevision"
     | "trashEntryId"
@@ -484,6 +485,7 @@ const toFileSummary = (
   sizeBytes: file.sizeBytes,
   viewerKind: file.viewerKind,
   contentMissing: file.storageStatus === "missing",
+  contentDamaged: file.storageDamagedAt !== null,
   locked: file.locked,
   storageRevision: file.storageRevision,
   trashEntryId: file.trashEntryId,
@@ -646,6 +648,7 @@ const contentStoredAt = (at: Date) => ({
   storageStatus: "available",
   storageCheckedAt: at.toISOString(),
   storageMissingAt: null,
+  storageDamagedAt: null,
 });
 
 /** Whether a version's bytes are still there at the size it was kept with. */
@@ -5543,6 +5546,7 @@ export const createFilesService = () => {
                     sizeBytes: stagedFile.sizeBytes,
                     clientModifiedAt: stagedFile.clientModifiedAt,
                     storageStatus: "available",
+                    storageDamagedAt: null,
                     updatedAt: new Date(),
                     modifiedAt: stagedFile.clientModifiedAt ?? new Date(),
                   }),

@@ -291,7 +291,10 @@ on the Windows server.
 - **Damage.** Each run reads one part in 28 of the copies it would use again.
   When one is damaged, the new backup gets a fresh copy from the live file.
   Older backups keep the damaged one, and files that only they have are not
-  checked.
+  checked. The same part of the live files is read too. One that no longer
+  matches its checksum gets `File.storageDamagedAt`, as after a failed download
+  or a restore check. Its bytes stay where they are and can still be
+  downloaded. New content clears the mark.
 
 ## Restoring a backup
 

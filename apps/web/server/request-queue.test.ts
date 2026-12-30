@@ -128,7 +128,7 @@ describe("queuedXhrUpload", () => {
         "fetch",
         vi.fn(async () => new Response(null, { status: up ? 200 : away })),
       );
-      const body = vi.fn(() => new ArrayBuffer(10));
+      const body = vi.fn(async () => new ArrayBuffer(10));
 
       const sending = queuedXhrUpload({
         url: "/api/files/files",

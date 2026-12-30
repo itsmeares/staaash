@@ -17,7 +17,7 @@ import { cn } from "@staaash/ui/utils";
 
 import type { RecentClientItem } from "../recent/recent-helpers";
 import { useCoarsePointer } from "../use-coarse-pointer";
-import { contentMissingLabel } from "../storage-recovery";
+import { contentNotice, contentNoticeText } from "../storage-recovery";
 import { PinnedChips } from "../workspace-list-parts";
 import {
   liveItemMenu,
@@ -97,7 +97,7 @@ export function HomeSections({
     name: item.name,
     mimeType: item.mimeType,
     thumbnailUrl: thumbnailUrlFor(item),
-    notice: contentMissingLabel(item.contentMissing),
+    notice: contentNotice(item),
     sub: `${item.locationLabel} · ${formatRelativeTime(item.at, now, timeZone)}`,
     data: item,
   }));
@@ -139,9 +139,8 @@ export function HomeSections({
                         name={item.name}
                       />
                       <span className="truncate text-label text-muted-foreground">
-                        {item.contentMissing
-                          ? "Content missing"
-                          : formatRelativeTime(item.at, now, timeZone, "long")}
+                        {contentNoticeText(item) ??
+                          formatRelativeTime(item.at, now, timeZone, "long")}
                       </span>
                     </span>
                   </span>

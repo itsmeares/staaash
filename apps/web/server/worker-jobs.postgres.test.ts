@@ -499,6 +499,8 @@ it("checks every file after a restore and records each step", async () => {
   const here = await createStoredFile(owner, owner.rootId, "here.txt");
   const lost = await createStoredFile(owner, owner.rootId, "lost.txt");
   await rm(getStoragePath(lost.storageKey as string));
+  const bad = await createStoredFile(owner, owner.rootId, "bad.txt");
+  await writeFile(getStoragePath(bad.storageKey as string), "BYTES of bad.txt");
   await writeFile(getStoragePath(`files/${owner.id}/extra.txt`), "no row");
   const jobId = await queue("restore.reconcile", {
     triggeredByUserId: owner.id,
@@ -540,6 +542,12 @@ it("checks every file after a restore and records each step", async () => {
     storageStatus: "available",
     storageCheckedAt: expect.any(String),
     storageMissingAt: null,
+    storageDamagedAt: null,
+  });
+  // It still has bytes, so it stays open for download.
+  expect(await row("File", bad.id)).toMatchObject({
+    storageStatus: "available",
+    storageDamagedAt: expect.any(String),
   });
 });
 

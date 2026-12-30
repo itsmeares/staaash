@@ -190,6 +190,7 @@ export async function hydrateRetrievalPage(
             sizeBytes: item.sizeBytes,
             storageRevision: item.storageRevision ?? 0,
             contentMissing,
+            contentDamaged: item.storageDamagedAt !== null,
             // Nothing to open, so it leads to the folder to upload it to.
             href:
               contentMissing && folder

@@ -11,6 +11,8 @@ export type StoredItem = {
   checksum: string | null;
   sizeBytes: bigint;
   missing: boolean;
+  /** Its bytes on the main disk were found to be wrong. */
+  damaged: boolean;
   /** In Locked, so its name stays out of what the owner reads. */
   locked: boolean;
   /** Found on the disk for a change that stopped halfway. No row names it. */
@@ -48,10 +50,11 @@ export const listStoredItems = async (client: Db = getDb()) =>
           LEFT JOIN "TrashEntry" entry ON entry.id = file."trashEntryId"
       )
       SELECT "storageKey", "contentChecksum" AS checksum, "sizeBytes",
-             "storageStatus" = 'missing' AS missing, locked FROM stored
+             "storageStatus" = 'missing' AS missing,
+             "storageDamagedAt" IS NOT NULL AS damaged, locked FROM stored
       UNION ALL
       SELECT version."storageKey", version."contentChecksum", version."sizeBytes",
-             false, stored.locked
+             false, false, stored.locked
         FROM "FileVersion" version JOIN stored ON stored.id = version."fileId"
     `.execute(client)
   ).rows;

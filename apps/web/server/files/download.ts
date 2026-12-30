@@ -1,7 +1,9 @@
 import { canAccessPrivateNamespace, isLockedClosed } from "@/server/access";
-import { createRangeResponseFromHandle } from "@/server/downloads/range-response";
 import { FilesError } from "@/server/files/errors";
-import { openStoredFile } from "@/server/files/open-stored-file";
+import {
+  openStoredFile,
+  sendStoredFile,
+} from "@/server/files/open-stored-file";
 import { filesRepository } from "@/server/files/repository";
 import { keepLockedOutOfCache } from "@/server/files/viewer";
 import { actorOf, type Session } from "@/server/http/core";
@@ -48,13 +50,11 @@ export const downloadPrivateFile = async ({
   });
   if (!fileHandle) throw new FilesError("FILE_CONTENT_MISSING");
 
-  const response = await createRangeResponseFromHandle(
+  const response = await sendStoredFile(
     request,
     fileHandle,
-    file.sizeBytes,
+    file,
     file.mimeType || "application/octet-stream",
-    file.name,
-    file.contentChecksum,
   );
   if (!response) throw new FilesError("FILE_CONTENT_CHANGED");
 

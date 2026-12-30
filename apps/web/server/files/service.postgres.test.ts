@@ -20,6 +20,7 @@ import { countRows } from "../count-rows.test-helper";
 import { whileRefusing } from "../refuse-changes.test-helper";
 import { getStoragePath } from "../storage";
 import type { UploadRequestItem } from "../uploads";
+import { openStoredFile, sendStoredFile } from "./open-stored-file";
 import { filesRepository } from "./repository";
 import { clearTrash } from "./clear-trash";
 import { createFilesService, filesService } from "./service";
@@ -235,6 +236,46 @@ it("keeps damaged bytes as an older version when a file is replaced", async () =
     readFile(getStoragePath(versions[0]!.storageKey), "utf8"),
   ).resolves.toBe("whol");
 });
+
+it.each([
+  ["changed", "WHOLE photo"],
+  ["cut off", "whol"],
+])(
+  "stops at a file that was %s on the disk, then gives it as it is until it is replaced",
+  async (_what, damage) => {
+    const owner = await drive();
+    const file = await place(owner, "photo.txt", "whole photo");
+    await writeFile(
+      getStoragePath((await fileRow(file.id)).storageKey),
+      damage,
+    );
+    const download = async () => {
+      const stored = (await filesRepository.findFileById(file.id))!;
+      const response = await sendStoredFile(
+        new Request("http://localhost"),
+        (await openStoredFile(stored))!,
+        stored,
+        "text/plain",
+      );
+      return response?.text();
+    };
+    const damagedAt = async () => (await fileRow(file.id)).storageDamagedAt;
+
+    // Same size: it breaks off at the end. Another size: it never starts.
+    const first = download();
+    if (damage.length === "whole photo".length)
+      await expect(first).rejects.toThrow();
+    else await expect(first).resolves.toBeUndefined();
+    await vi.waitFor(async () => expect(await damagedAt()).not.toBeNull());
+    await expect(download()).resolves.toBe(damage);
+
+    await owner.upload("photo.txt", "whole photo", undefined, {
+      conflictStrategy: "replace",
+    });
+    expect(await damagedAt()).toBeNull();
+    await expect(download()).resolves.toBe("whole photo");
+  },
+);
 
 it("never learns a lost file's content from the damaged bytes on disk", async () => {
   const owner = await drive();

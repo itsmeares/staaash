@@ -74,6 +74,7 @@ export function mountVersions(app: Hono<PreviewEnv>) {
     else state.blobs.delete(file.id);
     state.blobs.delete(version.id);
     file.contentMissing = false;
+    file.contentDamaged = false;
     file.mimeType = version.mimeType;
     file.viewerKind = resolveViewerKind(version.mimeType, file.name);
     file.sizeBytes = version.sizeBytes;

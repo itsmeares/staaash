@@ -1,11 +1,16 @@
-import { open } from "node:fs/promises";
+import { type FileHandle, open } from "node:fs/promises";
 
 import { StorageMutationRejectedError } from "@staaash/db/storage-mutations";
 
+import { createRangeResponseFromHandle } from "@/server/downloads/range-response";
 import { getStoragePath } from "@/server/storage";
 import { assertStorageEntityReadable } from "@/server/storage-read-guard";
 
-import { isMissingStorageObject, markContentMissing } from "./content-missing";
+import {
+  isMissingStorageObject,
+  markContentDamaged,
+  markContentMissing,
+} from "./content-missing";
 import { filesRepository } from "./repository";
 import type { StoredFile } from "./types";
 
@@ -46,3 +51,32 @@ export const openStoredFile = async (
     throw error;
   }
 };
+
+/**
+ * Sends an opened file as a download. Damage stops the first download, or
+ * makes this null, and marks the file. From then on its list says so, and a
+ * download sends the bytes as they are: they may be all that is left.
+ */
+export const sendStoredFile = async (
+  request: Request,
+  handle: FileHandle,
+  file: Pick<
+    StoredFile,
+    | "id"
+    | "name"
+    | "sizeBytes"
+    | "contentChecksum"
+    | "storageRevision"
+    | "storageDamagedAt"
+  >,
+  mimeType: string,
+) =>
+  createRangeResponseFromHandle(
+    request,
+    handle,
+    file.storageDamagedAt ? (await handle.stat()).size : file.sizeBytes,
+    mimeType,
+    file.name,
+    file.storageDamagedAt ? null : file.contentChecksum,
+    () => void markContentDamaged(file),
+  );

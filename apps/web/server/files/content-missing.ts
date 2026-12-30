@@ -13,6 +13,16 @@ export const isMissingStorageObject = (error: unknown) => {
   return code === "ENOENT" || code === "EISDIR";
 };
 
+/** A download goes on without this, and the next one finds the damage again. */
+export const markContentDamaged = (
+  file: Pick<StoredFile, "id" | "storageRevision">,
+) =>
+  filesRepository
+    .markFileStorageDamaged(file.id, file.storageRevision ?? 0)
+    .catch((error: unknown) => {
+      console.warn("[files] Could not mark a file as damaged.", error);
+    });
+
 /**
  * Marks a file whose path has nothing on it. Returns false when the file
  * changed since it was read: a running change moves the bytes before it raises
