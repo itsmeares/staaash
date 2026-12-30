@@ -63,8 +63,8 @@ export type Action =
 export type Excluded = {
   side: "local" | "remote";
   rel: string;
-  /** The local inode, so a rename to an ignored name is not a delete. */
-  ino?: string;
+  /** What is there locally, so a rename to an ignored name is not a delete. */
+  seen?: LocalEntry;
   /** The server id, so a server rename to an ignored name is not a delete. */
   remoteId?: string;
 };
@@ -138,8 +138,12 @@ type View = {
   remoteById: Map<string, ScopedItem>;
   /** Local entries the base does not know, by inode: candidates for moves. */
   localByIno: Map<string, LocalFile>;
-  /** Excluded paths, and the inodes and server ids behind them. */
-  hidden: { keys: Set<string>; inos: Set<string>; ids: Set<string> };
+  /** Excluded paths, and the local entries and server ids behind them. */
+  hidden: {
+    keys: Set<string>;
+    byIno: Map<string, LocalEntry>;
+    ids: Set<string>;
+  };
   /** Folders with an excluded path inside, by side; they are never trashed. */
   hiddenUnder: { local: Set<string>; remote: Set<string> };
 };
@@ -152,6 +156,13 @@ type Cell = {
   there: ScopedItem | undefined;
   previous: BaseEntry | undefined;
 };
+
+const byIno = <T extends LocalEntry>(entries: T[]) =>
+  new Map(
+    entries
+      .filter((entry) => entry.ino !== UNKNOWN_INO)
+      .map((entry) => [entry.ino, entry]),
+  );
 
 const view = (input: PlanInput): View => {
   const base = new Map(input.base.map((entry) => [pathKey(entry.rel), entry]));
@@ -177,21 +188,52 @@ const view = (input: PlanInput): View => {
     remote: new Map(input.remote.map((each) => [pathKey(each.rel), each])),
     base,
     remoteById: new Map(input.remote.map((each) => [each.item.id, each])),
-    localByIno: new Map(
-      input.local
-        .filter(
-          (entry) => entry.ino !== UNKNOWN_INO && !base.has(pathKey(entry.rel)),
-        )
-        .map((entry) => [entry.ino, entry]),
+    localByIno: byIno(
+      input.local.filter((entry) => !base.has(pathKey(entry.rel))),
     ),
     hidden: {
       keys: new Set(excluded.map((each) => pathKey(each.rel))),
-      inos: new Set(excluded.flatMap((each) => each.ino ?? [])),
+      byIno: byIno(excluded.flatMap((each) => each.seen ?? [])),
       ids: new Set(excluded.flatMap((each) => each.remoteId ?? [])),
     },
     hiddenUnder: { local: under("local"), remote: under("remote") },
   };
 };
+
+/**
+ * Whether a local entry is the synced one under another path. Disks give the
+ * inode of a deleted item to the next new one, so it proves nothing alone.
+ */
+const sameItem = (
+  previous: BaseEntry,
+  found: LocalEntry | undefined,
+  unsure: (found: LocalEntry) => boolean,
+) =>
+  found?.type === previous.type &&
+  (previous.born && found.born ? previous.born === found.born : unsure(found));
+
+/**
+ * Where a synced item moved to on this computer. Taking a new folder for a
+ * deleted one would put its files behind the old folder's share links, so a
+ * folder without a creation time must still hold a file it had. A file may
+ * have been edited since.
+ */
+const movedHere = (v: View, previous: BaseEntry) => {
+  const found = v.localByIno.get(previous.ino);
+  const from = `${pathKey(previous.rel)}/`;
+  const holdsKnownFile = ({ rel }: LocalEntry) =>
+    previous.type === "file" ||
+    [...v.base].some(([key, entry]) => {
+      if (entry.type !== "file" || !key.startsWith(from)) return false;
+      const here = v.local.get(`${pathKey(rel)}/${key.slice(from.length)}`);
+      return here !== undefined && sameStat(here, entry);
+    });
+  return sameItem(previous, found, holdsKnownFile) ? found : undefined;
+};
+
+/** Renamed to a name sync leaves alone. When unsure, nothing is deleted. */
+const hiddenHere = (v: View, previous: BaseEntry) =>
+  sameItem(previous, v.hidden.byIno.get(previous.ino), () => true);
 
 /**
  * Synced folders renamed on either side to a name sync leaves alone. Their
@@ -204,8 +246,7 @@ const vanishedFolders = (v: View) =>
         ([key, entry]) =>
           entry.type === "folder" &&
           !covered(key, v.hidden.keys) &&
-          ((entry.ino !== UNKNOWN_INO && v.hidden.inos.has(entry.ino)) ||
-            v.hidden.ids.has(entry.remoteId)),
+          (hiddenHere(v, entry) || v.hidden.ids.has(entry.remoteId)),
       )
       .map(([key]) => key),
   );
@@ -216,8 +257,7 @@ const stillOnServer = (v: View, previous: BaseEntry) =>
 
 /** The local file or folder still exists somewhere, so a missing path is not a delete. */
 const stillHere = (v: View, previous: BaseEntry) =>
-  previous.ino !== UNKNOWN_INO &&
-  (v.localByIno.has(previous.ino) || v.hidden.inos.has(previous.ino));
+  movedHere(v, previous) !== undefined || hiddenHere(v, previous);
 
 /**
  * An unmounted drive often leaves an empty mount folder behind. Emptying a
@@ -276,16 +316,15 @@ const halfway = (from: string, there: string, to: string) =>
   (parentRel(there) === parentRel(to) && baseName(there) === baseName(from)) ||
   (parentRel(there) === parentRel(from) && baseName(there) === baseName(to));
 
-/** A local move, found by inode, that the server can repeat. */
+/** A local move that the server can repeat. */
 // Each check rules out a look-alike that is not a move.
 // fallow-ignore-next-line complexity
 const localMove = (v: View, entry: BaseEntry): Move | null => {
   const key = pathKey(entry.rel);
   const onServer = v.remoteById.get(entry.remoteId);
-  if (v.mode === "download" || v.local.has(key) || entry.ino === UNKNOWN_INO)
-    return null;
-  const moved = v.localByIno.get(entry.ino);
-  if (!onServer || moved?.type !== entry.type) return null;
+  if (v.mode === "download" || v.local.has(key) || !onServer) return null;
+  const moved = movedHere(v, entry);
+  if (!moved) return null;
   if (entry.type === "file" && !sameStat(moved, entry)) return null;
   const target = pathKey(moved.rel);
   const there = pathKey(onServer.rel);
@@ -367,7 +406,7 @@ const folderOnBothSides = ({
   there,
   previous,
 }: Cell & { here: LocalFile; there: ScopedItem }): Decision =>
-  previous?.remoteId !== there.item.id || idToSave(previous, here)
+  previous?.remoteId !== there.item.id
     ? { action: { kind: "link", rel, local: here, remote: there.item } }
     : { action: null };
 

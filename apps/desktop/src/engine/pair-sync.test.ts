@@ -811,6 +811,7 @@ it("stops promptly when paused with a large queue", async () => {
       size: 1,
       mtimeMs: Date.now() - 60_000,
       ino: String(i + 1),
+      born: null,
     })),
     excluded: [],
   });
@@ -969,6 +970,36 @@ it("keeps an opened copy open when the restored drive has the same file", async 
   expect(sentNames(r)).toEqual([]);
   expect(r.store.leftOpen(pair.id)).toEqual([]);
   expect(r.store.openedFiles().map(({ fileId }) => fileId)).toEqual(["a.txt"]);
+});
+
+it("saves the id a folder has now, also when an older version saved less", async () => {
+  const r = await rig([]);
+  await mkdir(path.join(r.directory, "docs"));
+  const folder = {
+    id: "docs-id",
+    type: "folder" as const,
+    parentId: "root",
+    name: "docs",
+    size: null,
+    checksum: null,
+    rev: 1,
+    modifiedAt: null,
+  };
+  r.tree.set(folder);
+  const now = (await local.statLocal(r.directory, "docs"))!;
+  r.store.putBase({
+    ...now,
+    pairId: r.ctx.pair.id,
+    remoteId: folder.id,
+    rev: 1,
+    checksum: null,
+    ino: "1",
+    born: null,
+  });
+  await syncPair(r.ctx);
+  expect(r.store.baseEntries(r.ctx.pair.id)).toEqual([
+    expect.objectContaining({ rel: "docs", ino: now.ino, born: now.born }),
+  ]);
 });
 
 it("syncs a file again once it is back from Locked after a restore", async () => {

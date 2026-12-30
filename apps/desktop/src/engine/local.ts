@@ -13,6 +13,8 @@ export type LocalEntry = {
   mtimeMs: number;
   /** The disk's id for this file; survives renames. Too big for a number on Windows. */
   ino: string;
+  /** When it was made, in nanoseconds; null when the disk does not say. */
+  born: string | null;
 };
 
 /** No id to go by: some disks have none, and older saved ids were rounded. */
@@ -27,7 +29,8 @@ export type LocalScan = {
    */
   excluded: {
     rel: string;
-    ino?: string;
+    /** What the disk has there, when the scan could tell. */
+    seen?: LocalEntry;
     reason: string | null;
     unreadable?: boolean;
     link?: boolean;
@@ -48,6 +51,7 @@ const toEntry = (rel: string, stats: BigIntStats): LocalEntry => ({
   size: stats.isDirectory() ? 0 : Number(stats.size),
   mtimeMs: mtimeMsOf(stats),
   ino: String(stats.ino),
+  born: stats.birthtimeNs > 0n ? String(stats.birthtimeNs) : null,
 });
 
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
@@ -107,15 +111,16 @@ export const scanLocal = async (
         unreadable(childRel, error);
         continue;
       }
+      const seen = toEntry(childRel, stats);
       // Checked on the lstat result: the entry may have changed since readdir.
       if (ignore(dirent.name) || leftOut(childRel)) {
-        excluded.push({ rel: childRel, ino: String(stats.ino), reason: null });
+        excluded.push({ rel: childRel, seen, reason: null });
         continue;
       }
       if (stats.isSymbolicLink()) {
         excluded.push({
           rel: childRel,
-          ino: String(stats.ino),
+          seen,
           reason: "Link",
           link: true,
         });
@@ -127,10 +132,10 @@ export const scanLocal = async (
       }
       const reason = refused(dirent.name);
       if (reason) {
-        excluded.push({ rel: childRel, ino: String(stats.ino), reason });
+        excluded.push({ rel: childRel, seen, reason });
         continue;
       }
-      entries.push(toEntry(childRel, stats));
+      entries.push(seen);
       if (stats.isDirectory()) await walk(full, childRel);
     }
   };

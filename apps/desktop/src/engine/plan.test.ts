@@ -11,19 +11,26 @@ const file = (
   size = 3,
   mtimeMs = 1000,
   ino = String(nextIno++),
+  born: string | null = null,
 ): LocalFile => ({
   rel,
   type: "file",
   size,
   mtimeMs,
   ino,
+  born,
 });
-const folder = (rel: string, ino = String(nextIno++)): LocalFile => ({
+const folder = (
+  rel: string,
+  ino = String(nextIno++),
+  born: string | null = null,
+): LocalFile => ({
   rel,
   type: "folder",
   size: 0,
   mtimeMs: 1,
   ino,
+  born,
 });
 const remoteFile = (
   rel: string,
@@ -71,6 +78,13 @@ const baseOf = (
   size: local.size,
   mtimeMs: local.mtimeMs,
   ino: local.ino,
+  born: local.born,
+});
+
+const hidden = (seen: LocalFile) => ({
+  side: "local" as const,
+  rel: seen.rel,
+  seen,
 });
 
 const run = (input: Partial<PlanInput> & { mode?: SyncMode }) =>
@@ -515,7 +529,7 @@ describe("excluded paths are never deletions", () => {
   it("leaves an already synced file alone once its name is ignored", () => {
     const result = run({
       remote: [remoteFile("a.txt", "r1", "x")],
-      excluded: [{ side: "local", rel: "a.txt", ino: "1" }],
+      excluded: [hidden(file("a.txt", 3, 1000, "1"))],
       base: [synced],
     });
     expect(result.actions).toEqual([]);
@@ -526,7 +540,7 @@ describe("excluded paths are never deletions", () => {
     const result = run({
       excluded: [
         { side: "remote", rel: "report.tmp", remoteId: "r2" },
-        { side: "local", rel: "report.tmp", ino: "2" },
+        hidden(file("report.tmp", 3, 1000, "2")),
       ],
       // Left behind by an earlier version that downloaded it.
       base: [baseOf(tmp, "r2", "x")],
@@ -542,7 +556,7 @@ describe("excluded paths are never deletions", () => {
         remoteFolder("node_modules", "f1"),
         remoteFile("node_modules/x.js", "r1", "x"),
       ],
-      excluded: [{ side: "local", rel: "node_modules", ino: "10" }],
+      excluded: [hidden(folder("node_modules", "10"))],
       base: [baseOf(dir, "f1", null), baseOf(inside, "r1", "x")],
     });
     expect(result.actions).toEqual([]);
@@ -562,7 +576,7 @@ describe("excluded paths are never deletions", () => {
     const dir = folder("docs", "10");
     const result = run({
       local: [dir, file("b.txt")],
-      excluded: [{ side: "local", rel: "docs/x.tmp", ino: "12" }],
+      excluded: [hidden(file("docs/x.tmp", 3, 1000, "12"))],
       base: [baseOf(dir, "f1", null)],
     });
     expect(kinds(result)).not.toContain("trash-local:docs");
@@ -571,7 +585,7 @@ describe("excluded paths are never deletions", () => {
   it("forgets, not trashes, a file renamed here to an ignored name", () => {
     const result = run({
       remote: [remoteFile("a.txt", "r1", "x")],
-      excluded: [{ side: "local", rel: "a.txt.tmp", ino: "1" }],
+      excluded: [hidden(file("a.txt.tmp", 3, 1000, "1"))],
       base: [synced],
     });
     expect(kinds(result)).toEqual(["forget:a.txt"]);
@@ -583,7 +597,7 @@ describe("excluded paths are never deletions", () => {
     const result = run({
       local: [file("b.txt")],
       remote: [remoteFolder("docs", "f1"), remoteFile("docs/a.txt", "r1", "x")],
-      excluded: [{ side: "local", rel: "docs.tmp", ino: "10" }],
+      excluded: [hidden(folder("docs.tmp", "10"))],
       base: [baseOf(dir, "f1", null), baseOf(inside, "r1", "x")],
     });
     expect(kinds(result).sort()).toEqual([
@@ -721,18 +735,6 @@ describe("file ids", () => {
     ]);
   });
 
-  it("saves the real id of a folder", () => {
-    const here = folder("docs", "72057594037927953");
-    const result = run({
-      local: [here],
-      remote: [remoteFolder("docs", "f1")],
-      base: [{ ...baseOf(here, "f1", null), ino: "0" }],
-    });
-    expect(result.actions).toEqual([
-      expect.objectContaining({ kind: "link", rel: "docs", local: here }),
-    ]);
-  });
-
   it("reads an unknown-id file before acting on a server delete", () => {
     const here = file("a.txt", 3, 1000, "72057594037927953");
     const base = [{ ...baseOf(here, "r1", "x"), ino: "0" }];
@@ -790,5 +792,97 @@ describe("file ids", () => {
       base: [baseOf(here, "f1", null)],
     });
     expect(result.actions).toEqual([]);
+  });
+});
+
+describe("a new item that got the number of a deleted one", () => {
+  const party = folder("Party", "10", "111");
+  const photo = file("Party/photo.jpg", 3, 1000, "11");
+  const base = [baseOf(party, "f1", null), baseOf(photo, "r1", "x")];
+  const remote = [
+    remoteFolder("Party", "f1"),
+    remoteFile("Party/photo.jpg", "r1", "x"),
+  ];
+
+  it("never turns a deleted folder into the new one", () => {
+    const salary = file("Tax papers/salary.pdf", 9, 5000, "11");
+    const result = run({
+      local: [folder("Tax papers", "10", "222"), salary],
+      remote,
+      base,
+    });
+    expect(kinds(result).sort()).toEqual([
+      "create-remote-folder:Tax papers",
+      "trash-remote:Party",
+      "upload:Tax papers/salary.pdf",
+    ]);
+  });
+
+  it("follows a renamed folder, also an empty one", () => {
+    expect(
+      kinds(
+        run({
+          local: [folder("Trip", "10", "111")],
+          remote: remote.slice(0, 1),
+          base: base.slice(0, 1),
+        }),
+      ),
+    ).toEqual(["move-remote:Party"]);
+  });
+
+  it("needs a known file inside when a creation time is missing", () => {
+    const unsure = [baseOf({ ...party, born: null }, "f1", null), base[1]!];
+    const renamed = folder("Trip", "10", "111");
+    const inside = file("Trip/photo.jpg", 3, 1000, "11");
+    expect(
+      kinds(run({ local: [renamed, inside], remote, base: unsure })),
+    ).toEqual(["move-remote:Party"]);
+    const other = file("Trip/photo.jpg", 3, 2000, "11");
+    expect(
+      kinds(run({ local: [renamed, other], remote, base: unsure })).sort(),
+    ).toEqual([
+      "create-remote-folder:Trip",
+      "trash-remote:Party",
+      "upload:Trip/photo.jpg",
+    ]);
+  });
+
+  it("deletes a file whose number went to another file or folder", () => {
+    const old = file("old.txt", 3, 1000, "20", "111");
+    const input = {
+      remote: [remoteFile("old.txt", "r2", "x")],
+      base: [baseOf(old, "r2", "x")],
+    };
+    const next = file("new.txt", 9, 5000, "20", "222");
+    expect(kinds(run({ ...input, local: [next] })).sort()).toEqual([
+      "trash-remote:old.txt",
+      "upload:new.txt",
+    ]);
+    expect(
+      kinds(run({ ...input, local: [folder("New", "20", "5")] })).sort(),
+    ).toEqual(["create-remote-folder:New", "trash-remote:old.txt"]);
+    const cache = file("cache.tmp", 9, 5000, "20", "222");
+    expect(kinds(run({ ...input, excluded: [hidden(cache)] }))).toEqual([
+      "trash-remote:old.txt",
+    ]);
+  });
+
+  it("knows an opened file under its conflict copy's name, also when edited", () => {
+    const opened = file("report.txt", 3, 1000, "20", "111");
+    const copy = file("report (conflict).txt", 9, 5000, "20", "111");
+    const result = run({
+      local: [copy],
+      remote: [remoteFile("report.txt", "r2", "newer", 2)],
+      base: [baseOf(opened, "r2", "x")],
+      opened: true,
+    });
+    expect(kinds(result)).toContain("download:report.txt");
+  });
+
+  it("deletes a folder whose number went to an ignored one", () => {
+    const cache = folder("node_modules", "10", "222");
+    expect(kinds(run({ remote, base, excluded: [hidden(cache)] }))).toEqual([
+      "trash-remote:Party",
+    ]);
   });
 });
