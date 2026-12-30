@@ -42,7 +42,7 @@ import {
   inParallel,
   type ListedFile,
 } from "./run.js";
-import { pgEnvironment, runPostgresTool } from "./snapshot.js";
+import { pgEnvironment, PlainError, runPostgresTool } from "./snapshot.js";
 
 const WAIT_MS = 1_000;
 const DATABASE_WAIT_MS = 3_000;
@@ -51,8 +51,6 @@ const HEARTBEAT_EVERY_MS = 30_000;
 const FILE_MODE = 0o666;
 
 class RestoreCancelledError extends Error {}
-/** Its message is for the restore page, which anyone can open. */
-class PlainError extends Error {}
 
 const orNullWhenGone = <T>(work: Promise<T>) =>
   work.catch((error: unknown) => {

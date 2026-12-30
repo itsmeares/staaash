@@ -113,6 +113,7 @@ export function compose(state, args, options = {}) {
       env: {
         ...process.env,
         STAAASH_TEST_IMAGE: state.image,
+        STAAASH_TEST_POSTGRES: state.postgres ?? "",
         STAAASH_TEST_DATABASE: state.database,
         STAAASH_TEST_FILES: state.files,
         STAAASH_TEST_BACKUPS: state.backups,

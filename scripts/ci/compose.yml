@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:18-alpine
+    image: ${STAAASH_TEST_POSTGRES:-postgres:18-alpine}
     stop_grace_period: 3s
     environment:
       POSTGRES_USER: test

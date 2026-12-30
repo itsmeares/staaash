@@ -59,20 +59,20 @@ import {
 import { getStoragePath } from "./storage";
 
 // The real worker, database and disks. Only pg_dump is replaced: this computer
-// may not have version 18 of it. The stand-in reads the frozen moment the way
+// may not have it. The stand-in reads the frozen moment the way
 // pg_dump does, so the test sees what a real dump would hold. The Docker tests
 // run the real one.
 const dump = vi.hoisted(() => ({
   before: async () => {},
   /** Runs once the database is frozen, before the last files are copied. */
   frozen: async (_folder: string) => {},
-  fail: false,
+  fail: "",
 }));
 
 vi.mock("../../worker/src/process.js", () => ({
   runProcess: async (_tool: string, args: string[]) => {
     await dump.before();
-    if (dump.fail) return { code: 1, stderr: "no space left" };
+    if (dump.fail) return { code: 1, stderr: dump.fail };
     const option = (name: string) =>
       args.find((arg) => arg.startsWith(`--${name}=`))!.split("=")[1]!;
     const client = await getPostgresPool().connect();
@@ -228,7 +228,7 @@ beforeEach(async () => {
   vi.stubEnv("BACKUP_ROOT", root);
   dump.before = async () => {};
   dump.frozen = async () => {};
-  dump.fail = false;
+  dump.fail = "";
   measured.then = () => {};
   space.freeBytes = 500n * GIGABYTE;
   await sql(
@@ -675,7 +675,7 @@ it("follows what the owner changes while it runs", async () => {
 it("throws a failed backup away before it asks for room", async () => {
   await mkdir(folderOf("disk"));
   await createOwner();
-  dump.fail = true;
+  dump.fail = "no space left";
   await expect(direct()).rejects.toThrow("no space left");
   // Its half-written database is what fills the drive.
   space.freeBytes = GIGABYTE;
@@ -688,11 +688,11 @@ it("goes on from a stopped backup and copies nothing twice", async () => {
   const owner = await createOwner();
   for (const name of ["a.txt", "b.txt", "c.txt"])
     await createStoredFile(owner, owner.rootId, name);
-  dump.fail = true;
+  dump.fail = "no space left";
   await expect(direct()).rejects.toThrow("no space left");
   expect(await finished("disk")).toEqual([]);
 
-  dump.fail = false;
+  dump.fail = "";
   // Gone from the drive, so only what the first try copied can be used.
   for (const name of ["a.txt", "b.txt", "c.txt"])
     await rm(getStoragePath(`files/${owner.id}/${name}`));
@@ -1095,10 +1095,21 @@ it("shows the owner the drives, the next backup and what failed", async () => {
     lastFinishedAt: disk!.backups[0]!.finishedAt,
   });
 
-  dump.fail = true;
+  dump.fail = "no space left";
   await backUp();
   expect((await getBackupsStatus())!.failing).toEqual([
     { name: "disk", reason: "pg_dump failed: no space left" },
+  ]);
+
+  dump.fail =
+    "pg_dump: error: aborting because of server version mismatch\npg_dump: detail: server version: 20.1 (Debian 20.1-1.pgdg13+1); pg_dump version: 19.0";
+  await backUp();
+  expect((await getBackupsStatus())!.failing).toEqual([
+    {
+      name: "disk",
+      reason:
+        "This version of Staaash can't back up PostgreSQL 20, only 18 and 19. Update Staaash.",
+    },
   ]);
 });
 

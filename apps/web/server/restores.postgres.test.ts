@@ -24,11 +24,10 @@ import { createInstance, rows, sql } from "./plain-sql.test-helper";
 import { getStoragePath } from "./storage";
 
 // The real worker, web server, database and disks. Only pg_restore is
-// replaced: this computer may not have version 18 of it. The stand-in makes the
-// tables again and runs the SQL a test wrote as its dump. The Docker tests run
-// the real one.
+// replaced: this computer may not have it. The stand-in makes the tables again
+// and runs the SQL a test wrote as its dump. The Docker tests run the real one.
 const tool = vi.hoisted(() => ({
-  fail: false,
+  fail: "",
   during: async () => {},
   migrations: [] as { name: string }[],
 }));
@@ -37,7 +36,7 @@ vi.mock("../../worker/src/process.js", () => ({
   runProcess: async (_tool: string, args: string[]) => {
     if (args[0] === "--list") return { code: 0, stderr: "" };
     await tool.during();
-    if (tool.fail) return { code: 1, stderr: "no space left" };
+    if (tool.fail) return { code: 1, stderr: tool.fail };
     const migrations = path.resolve(
       import.meta.dirname,
       "../../../packages/db/prisma/migrations",
@@ -177,7 +176,7 @@ beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), "staaash-restore-"));
   await mkdir(path.join(root, "disk"));
   vi.stubEnv("BACKUP_ROOT", root);
-  tool.fail = false;
+  tool.fail = "";
   tool.during = async () => {};
   tool.migrations = await sql(
     `SELECT migration_name AS name FROM "_prisma_migrations" ORDER BY 1`,
@@ -284,7 +283,7 @@ it("goes on where it stopped, also after the drive is unplugged", async () => {
   const folder = await writeBackup("monday");
   await look();
   await ask();
-  tool.fail = true;
+  tool.fail = "no space left";
   void startWorker();
   await soon(async () =>
     expect(await entry()).toMatchObject({
@@ -301,7 +300,7 @@ it("goes on where it stopped, also after the drive is unplugged", async () => {
   // The worker stops and starts again. What it had copied is not read again.
   await stopWorker();
   await rm(path.join(folder, "library", `files/${OWNER}/Trip/a.txt`));
-  tool.fail = false;
+  tool.fail = "";
   await startWorker();
   expect(
     await readFile(getStoragePath(`files/${OWNER}/Trip/a.txt`), "utf8"),
@@ -346,9 +345,14 @@ it("can be stopped, and leaves an empty Staaash behind", async () => {
   await writeBackup("monday");
   await look();
   await ask();
-  tool.fail = true;
+  tool.fail =
+    "pg_restore: error: aborting because of server version mismatch\npg_restore: detail: server version: 20.1; pg_restore version: 19.0";
   void startWorker();
-  await soon(async () => expect((await readRestore())?.error).toBeTruthy());
+  await soon(async () =>
+    expect((await readRestore())?.error).toBe(
+      "This version of Staaash can't restore to PostgreSQL 20, only 18 and 19. Update Staaash.",
+    ),
+  );
 
   expect((await post("/api/restore/stop")).status).toBe(200);
   // The failed step had dropped the tables, so the migrations run again.
