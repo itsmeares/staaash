@@ -593,8 +593,8 @@ type StoredContent = { sizeBytes: bigint; checksum: string | null };
 
 /**
  * The bytes at a file's path, or null when there are none. A file marked
- * missing can still have damaged bytes there, which its record does not
- * describe, so those are measured.
+ * missing or damaged can have other bytes there than its record describes, so
+ * those are measured.
  */
 const readStoredContent = async (
   file: StoredFile,
@@ -606,17 +606,19 @@ const readStoredContent = async (
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  if (file.storageStatus === "available" && file.contentChecksum) {
+  const isAvailable = file.storageStatus === "available";
+  const isAsRecorded = isAvailable && !file.storageDamagedAt;
+  if (isAsRecorded && file.contentChecksum) {
     return {
       sizeBytes: BigInt(file.sizeBytes),
       checksum: file.contentChecksum,
     };
   }
   return {
-    sizeBytes: BigInt(
-      file.storageStatus === "available" ? file.sizeBytes : sizeOnDisk,
-    ),
-    checksum: (await fingerprintFileIfDeterminable(file.storageKey)) ?? null,
+    sizeBytes: BigInt(isAsRecorded ? file.sizeBytes : sizeOnDisk),
+    checksum:
+      (await fingerprintFileIfDeterminable(file.storageKey)) ??
+      (isAvailable ? file.contentChecksum : null),
   };
 };
 
@@ -737,9 +739,9 @@ const captureFolderTreeManifest = async ({
         }),
       );
       for (const file of files) {
-        // A file marked missing must not hold up its whole folder.
+        // A missing or damaged file must not hold up its whole folder.
         const found =
-          file.storageStatus === "missing"
+          file.storageStatus === "missing" || file.storageDamagedAt
             ? await readStoredContent(file)
             : undefined;
         if (found === null) continue;

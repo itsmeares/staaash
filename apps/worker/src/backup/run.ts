@@ -323,7 +323,15 @@ const repairFromDrive = async (run: Run, damaged: DamagedFile) => {
 /** Reads one file again, repairs it if it can, and says what was wrong. */
 const checkMainFile = async (run: Run, item: StoredItem, checksum: string) => {
   const { storageKey, damaged } = item;
-  const found = await readAgain(run, { storageKey, checksum, damaged });
+  let found;
+  try {
+    found = await readAgain(run, { storageKey, checksum, damaged });
+  } catch (error) {
+    run.signal.throwIfAborted();
+    if (!(error as NodeJS.ErrnoException).syscall) throw error;
+    // The drive has its content, so the backup itself can go on.
+    return `Can't be read on your drive: ${labelOf(item)}`;
+  }
   if (found === checksum || found === undefined) return;
   if (found === null) return `Missing on your drive: ${labelOf(item)}`;
   const file = { storageKey, checksum, foundChecksum: found };

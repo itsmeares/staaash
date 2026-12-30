@@ -154,6 +154,13 @@ export const repairFile = async ({
       await leave();
       return false;
     }
+    // Another program may have saved the file while the copy was made.
+    if (
+      (await checksumNow({ filesRoot, signal }, storageKey)) !== foundChecksum
+    ) {
+      await leave();
+      return false;
+    }
     const bytes = await lstat(
       resolveMutationStoragePath(filesRoot, storageKey),
     );

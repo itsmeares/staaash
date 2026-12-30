@@ -276,6 +276,8 @@ it.each([
     await expect(download()).resolves.toBe("whole photo");
     expect(await damagedAt()).toBeNull();
     await writeFile(getStoragePath(storageKey), damage);
+    await download().catch(() => undefined);
+    await vi.waitFor(async () => expect(await damagedAt()).not.toBeNull());
 
     await owner.upload("photo.txt", "whole photo", undefined, {
       conflictStrategy: "replace",
@@ -284,6 +286,33 @@ it.each([
     await expect(download()).resolves.toBe("whole photo");
   },
 );
+
+it("moves a folder with a file in it that was cut off on the disk", async () => {
+  const owner = await drive();
+  const trip = await owner.folder("Trip");
+  const file = await place(owner, "photo.txt", "whole photo", trip.id);
+  await writeFile(getStoragePath((await fileRow(file.id)).storageKey), "whol");
+  await db
+    .updateTable("File")
+    .set({ storageDamagedAt: new Date() })
+    .where("id", "=", file.id)
+    .execute();
+
+  await service.renameFolder({
+    ...owner.actor,
+    folderId: trip.id,
+    name: "Holiday",
+  });
+
+  const after = await fileRow(file.id);
+  expect(after.storageKey).toContain("/Holiday/");
+  await expect(onDisk(file.id)).resolves.toBe("whol");
+  // Still known by the content it should have.
+  expect(after.storageDamagedAt).not.toBeNull();
+  expect(after.contentChecksum).toBe(
+    createHash("sha256").update("whole photo").digest("hex"),
+  );
+});
 
 it("never learns a lost file's content from the damaged bytes on disk", async () => {
   const owner = await drive();
