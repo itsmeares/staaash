@@ -70,7 +70,6 @@ const futureExpiry = new Date(fixedNow.getTime() + 60 * 60 * 1000);
 const storagePaths = {
   filesRoot: storageRoot,
   tmpRoot,
-  heartbeatPath: path.join(tmpRoot, "worker-heartbeat.json"),
   uploadStagingTtlMs: 2 * 60 * 60 * 1000,
 };
 

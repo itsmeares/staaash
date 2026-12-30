@@ -1,5 +1,5 @@
 import path from "node:path";
-import { lstat, mkdir, opendir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, opendir, rm } from "node:fs/promises";
 import { z } from "zod";
 import {
   normalizeOptionalEnvValue,
@@ -39,7 +39,6 @@ export const safeResolveStoragePath = (
 export type WorkerStoragePaths = {
   filesRoot: string;
   tmpRoot: string;
-  heartbeatPath: string;
   uploadStagingTtlMs: number;
   uploadStagingRetentionHoursOverride?: number;
 };
@@ -58,24 +57,9 @@ export const getWorkerStoragePaths = (
   return {
     filesRoot,
     tmpRoot,
-    heartbeatPath: path.resolve(tmpRoot, "worker-heartbeat.json"),
     uploadStagingTtlMs: retentionHours * 60 * 60 * 1000,
     uploadStagingRetentionHoursOverride: parsed.UPLOAD_STAGING_RETENTION_HOURS,
   };
-};
-
-export const writeHeartbeat = async (
-  heartbeatPath: string,
-  timestamp = new Date(),
-) => {
-  await mkdir(path.dirname(heartbeatPath), { recursive: true });
-  await writeFile(
-    heartbeatPath,
-    JSON.stringify({
-      timestamp: timestamp.toISOString(),
-    }),
-    "utf8",
-  );
 };
 
 const canonicalStoragePath = (candidatePath: string) => {

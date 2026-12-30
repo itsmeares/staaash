@@ -39,6 +39,5 @@ export const makeJob = (
 export const storagePaths = (filesRoot: string) => ({
   filesRoot,
   tmpRoot: path.join(filesRoot, "tmp"),
-  heartbeatPath: path.join(filesRoot, "tmp", "worker-heartbeat.json"),
   uploadStagingTtlMs: 1,
 });

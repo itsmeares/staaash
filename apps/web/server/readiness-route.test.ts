@@ -90,15 +90,11 @@ vi.mock("@staaash/db/storage-mutation-executor", async (importOriginal) => ({
 vi.mock("@/server/storage", () => ({
   ensureStorageDirectories: vi.fn(),
   getStorageRoot: () => "synthetic-storage",
-  getWorkerHeartbeatPath: () => "synthetic-heartbeat",
 }));
 vi.mock("node:fs/promises", () => ({
   access: vi.fn(),
   mkdir: vi.fn(),
   writeFile: vi.fn(),
-  readFile: vi.fn(async () =>
-    JSON.stringify({ timestamp: new Date().toISOString() }),
-  ),
   statfs: vi.fn(async () => ({ bavail: 100, bsize: 1, blocks: 100 })),
 }));
 vi.mock("@/server/app-version", () => ({ resolveAppVersion: () => "1.2.0" }));

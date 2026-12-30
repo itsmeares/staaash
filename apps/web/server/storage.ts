@@ -60,9 +60,6 @@ export const getActiveFolderStorageKey = ({
 export const getTmpUploadPath = (uploadId: string) =>
   resolveWithinRoot(STORAGE_DIRECTORIES.tmp, `${uploadId}.upload`);
 
-export const getWorkerHeartbeatPath = () =>
-  resolveWithinRoot(STORAGE_DIRECTORIES.tmp, "worker-heartbeat.json");
-
 export const ensureStorageDirectories = async () => {
   await Promise.all(
     Object.values(STORAGE_DIRECTORIES).map((directory) =>

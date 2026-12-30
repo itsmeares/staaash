@@ -40,7 +40,6 @@ const { buildArtifactPublishSteps, runWorkerStorageMutation } =
 const storagePaths = {
   filesRoot: "C:/storage",
   tmpRoot: "C:/storage/tmp",
-  heartbeatPath: "C:/storage/tmp/worker-heartbeat.json",
   uploadStagingTtlMs: 1,
 };
 

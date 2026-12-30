@@ -1,5 +1,6 @@
 import os from "node:os";
-import { mkdir } from "node:fs/promises";
+import { access, constants, mkdir, rm } from "node:fs/promises";
+import path from "node:path";
 
 import { describeStorageAccessError } from "@staaash/config";
 import { fillDatabaseUrl } from "@staaash/db/database-url";
@@ -12,10 +13,7 @@ import { pruneSucceededStorageMutationResults } from "@staaash/db/storage-mutati
 import { reviewStoppedStorageMutations } from "@staaash/db/storage-review";
 import { verifyCommittedStorageUsage } from "@staaash/db/reconciliation";
 
-import {
-  getWorkerStoragePaths,
-  writeHeartbeat,
-} from "./storage-maintenance.js";
+import { getWorkerStoragePaths } from "./storage-maintenance.js";
 import { areFilesThere } from "./files-folder.js";
 import { detectFfmpeg } from "./ffmpeg.js";
 import { detectLibraw, removeStaleRawWorkFolders } from "./raw.js";
@@ -33,7 +31,6 @@ fillDatabaseUrl(process.env);
 const storagePaths = getWorkerStoragePaths();
 const workerId = `${os.hostname()}-${process.pid}-${Date.now()}`;
 const workerVersion = resolveWorkerVersion();
-const workerHeartbeatMs = 30_000;
 const maintenanceMs = 60_000;
 const workers = (
   ["general", "small-archive", "small-media", "text", "backup"] as const
@@ -103,7 +100,11 @@ const untilFirstUse = async () => {
 
 const main = async () => {
   await mkdir(storagePaths.tmpRoot, { recursive: true });
-  await writeHeartbeat(storagePaths.heartbeatPath);
+  await access(storagePaths.tmpRoot, constants.W_OK);
+  // Releases up to 2.3 wrote here every 30 seconds, so the disk never slept.
+  await rm(path.join(storagePaths.tmpRoot, "worker-heartbeat.json"), {
+    force: true,
+  });
   await untilFirstUse();
   await verifyCommittedStorageUsage();
   const [ffmpegHealth, textTools, librawVersion] = await Promise.all([
@@ -130,9 +131,7 @@ const main = async () => {
     });
   }
 
-  await waitForStorageProtocolReady({
-    heartbeatPath: storagePaths.heartbeatPath,
-  });
+  await waitForStorageProtocolReady();
 
   if (!ffmpegHealth.available) {
     console.warn(
@@ -165,10 +164,6 @@ const main = async () => {
   await schedulePeriodicJobs(new Date(), { runMissingImmediately: true });
   await runMaintenanceSafely();
 
-  const heartbeatTimer = setInterval(() => {
-    void writeHeartbeat(storagePaths.heartbeatPath);
-  }, workerHeartbeatMs);
-
   const maintenanceTimer = setInterval(() => {
     void runMaintenanceSafely();
   }, maintenanceMs);
@@ -179,7 +174,6 @@ const main = async () => {
 
   const stop = async (signal: NodeJS.Signals) => {
     console.info("[worker] Shutdown requested.", { signal });
-    clearInterval(heartbeatTimer);
     clearInterval(maintenanceTimer);
     await Promise.all(runners.map((runner) => runner.stop()));
     await Promise.all(
