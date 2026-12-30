@@ -114,7 +114,9 @@ export const handleTrashRetention = async (
   const days = settings?.trashRetentionDays ?? DEFAULT_TRASH_RETENTION_DAYS;
   const cutoff = new Date(job.createdAt.getTime() - days * 24 * 60 * 60 * 1000);
   const expired = await readExpiredItems(db, cutoff);
+  const errors: unknown[] = [];
   for (const ownerUserId of new Set(expired.map((item) => item.ownerUserId))) {
+    // One person's stuck file must not keep everybody else's trash.
     await runRetentionParent({
       job,
       ownerUserId,
@@ -126,6 +128,7 @@ export const handleTrashRetention = async (
         })),
       cutoff,
       storagePaths,
-    });
+    }).catch((error: unknown) => errors.push(error));
   }
+  if (errors.length) throw errors[0];
 };

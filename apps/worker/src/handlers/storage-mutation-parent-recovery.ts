@@ -23,6 +23,7 @@ import {
   storagePathResourceKey,
   type ClaimedStorageMutation,
   type StorageMetadataOperation,
+  StorageMutationRejectedError,
 } from "@staaash/db/storage-mutations";
 import {
   captureTreeManifest,
@@ -937,7 +938,6 @@ const runBatchMoveChild = async ({
         });
 
   const child = await runWorkerStorageMutation({
-    mutationId: `${parent.id}-${ordinal}`,
     parentId: parent.id,
     kind: expectedKind,
     ownerUserId: parent.ownerUserId,
@@ -1323,6 +1323,18 @@ const recoverStorageMutationParentInternal = async ({
         });
         results.push(child.result);
       } catch (error) {
+        // This item could not start and stays where it is; the rest goes on.
+        if (error instanceof StorageMutationRejectedError) {
+          results.push({
+            id: item.id,
+            kind: item.kind,
+            status: "failed",
+            code: error.code,
+            error: error.message,
+            retryable: true,
+          });
+          continue;
+        }
         const message =
           error instanceof Error ? error.message : "Unexpected server error.";
         const code =

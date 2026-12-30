@@ -120,6 +120,8 @@ Check that `STAAASH_VERSION` and `docker-compose.yml` are from the same release.
 
 `/api/health/ready` answers 200 when everything works and 503 when the database, the files folder or the worker has a problem, or a change needs a storage check. The answer says which one. `/api/health/live` only tells you if the web app runs.
 
+<mark>Coming in v2.3.1</mark> A change that needs a storage check keeps the answer at 200, because the rest of your files work. To hear about it, look for `STORAGE_RECOVERY_REQUIRED` under `operational` in the answer.
+
 ## Ask for help
 
 Post in [GitHub Discussions](https://github.com/itsmeares/staaash/discussions), or open a bug report. Say what you did and what you expected, and add your version and the last lines of the log. Leave out passwords, your `.env` and private file names.

@@ -472,6 +472,50 @@ it("never lets the cleanup take the content from before the first editor save", 
   });
 });
 
+it("keeps bytes that were changed on the disk between two editor saves", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.rootId, "plan.txt", "v0");
+  const save = async (text: string) => {
+    const { storageRevision } = await db
+      .selectFrom("File")
+      .select("storageRevision")
+      .where("id", "=", file.id)
+      .executeTakeFirstOrThrow();
+    await service.uploadFiles({
+      ...owner.actor,
+      folderId: owner.rootId,
+      idempotencyKey: `edit-${randomUUID()}`,
+      items: [
+        {
+          clientKey: "save",
+          originalName: "plan.txt",
+          conflictStrategy: "replace",
+          ifFileId: file.id,
+          ifRevision: storageRevision,
+          replaceOnly: true,
+          editSession: "sitting",
+          file: new File([text], "plan.txt"),
+        },
+      ],
+    });
+  };
+  await save("v1");
+  await save("v2");
+  expect(await versionsOf(file.id)).toHaveLength(1);
+
+  await writeFile(getStoragePath(file.storageKey), "edited on the disk");
+  await save("v3");
+
+  const kept = await versionsOf(file.id);
+  expect(
+    await Promise.all(
+      kept.map(({ storageKey }) =>
+        readFile(getStoragePath(storageKey), "utf8"),
+      ),
+    ),
+  ).toEqual(["v0", "edited on the disk"]);
+});
+
 it("deletes every older version the person keeps at once", async () => {
   const owner = await createOwner();
   const other = await createOwner();
@@ -594,22 +638,37 @@ it("restores nothing when the file already holds that content", async () => {
   expect(await versionsOf(file.id)).toHaveLength(versions.length);
 });
 
-it("does not call a restore done when the file's bytes drifted on disk", async () => {
+const expectVersionText = async (fileId: string, text: string) => {
+  const texts = await Promise.all(
+    (await versionsOf(fileId)).map(({ storageKey }) => textOf(storageKey)),
+  );
+  expect(texts).toContain(text);
+};
+
+it("restores a version over bytes that drifted on disk, and keeps those", async () => {
   const owner = await createOwner();
   const file = await placeFile(owner.id, owner.rootId, "drift.txt", "A");
   await replace(owner, "drift.txt", "B");
   await replace(owner, "drift.txt", "A");
   const [older] = await versionsOf(file.id);
-  await writeFile(getStoragePath(file.storageKey), "Z");
+  await writeFile(getStoragePath(file.storageKey), "edited by hand");
 
-  await expect(
-    service.restoreFileVersion({
-      ...owner.actor,
-      fileId: file.id,
-      versionId: older!.id,
-      idempotencyKey: `restore-${randomUUID()}`,
-    }),
-  ).rejects.toBeTruthy();
-  expect(await textOf(file.storageKey)).toBe("Z");
-  expect(await textOf(older!.storageKey)).toBe("A");
+  await service.restoreFileVersion({
+    ...owner.actor,
+    fileId: file.id,
+    versionId: older!.id,
+    idempotencyKey: `restore-${randomUUID()}`,
+  });
+  expect(await textOf(file.storageKey)).toBe("A");
+  await expectVersionText(file.id, "edited by hand");
+});
+
+it("repairs a damaged file with the same upload, and keeps the damaged bytes", async () => {
+  const owner = await createOwner();
+  const file = await placeFile(owner.id, owner.rootId, "broken.txt", "good");
+  await writeFile(getStoragePath(file.storageKey), "bad!");
+
+  await replace(owner, "broken.txt", "good");
+  expect(await textOf(file.storageKey)).toBe("good");
+  await expectVersionText(file.id, "bad!");
 });

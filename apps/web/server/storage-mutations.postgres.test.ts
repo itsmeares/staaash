@@ -8,6 +8,7 @@ import {
   readFile,
   rename,
   rm,
+  rmdir,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -26,6 +27,8 @@ import {
   applyStorageMutationIntentMetadata,
   buildStorageMutationChildRequestHashPayload,
   claimStorageMutation,
+  findStorageMutation,
+  listRecoverableStorageMutations,
   markStorageMutationStepsApplied,
   nextStorageMutationDueAt,
   prepareStorageMutation,
@@ -64,6 +67,7 @@ import {
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
 import { countRows } from "./count-rows.test-helper";
+import { whileRefusing } from "./refuse-changes.test-helper";
 import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
 
 const db = getDb();
@@ -1510,7 +1514,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
 
   it("names when a waiting mutation can run again", async () => {
     const user = await createUser();
-    await expect(nextStorageMutationDueAt(["file_rename"])).resolves.toBeNull();
+    await expect(
+      nextStorageMutationDueAt({ kinds: ["file_rename"] }),
+    ).resolves.toBeNull();
     const prepared = await prepare({
       kind: "file_rename",
       ownerUserId: user.id,
@@ -1522,17 +1528,21 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .where("id", "=", id)
       .executeTakeFirstOrThrow();
     // Left to the request that prepared it until a lease would run out.
-    await expect(nextStorageMutationDueAt(["file_rename"])).resolves.toEqual(
-      new Date(updatedAt.getTime() + 30_000),
-    );
-    await expect(nextStorageMutationDueAt(["file_move"])).resolves.toBeNull();
+    await expect(
+      nextStorageMutationDueAt({ kinds: ["file_rename"] }),
+    ).resolves.toEqual(new Date(updatedAt.getTime() + 30_000));
+    await expect(
+      nextStorageMutationDueAt({ kinds: ["file_move"] }),
+    ).resolves.toBeNull();
 
     const claimed = await claimStorageMutation({
       id,
       leaseOwner: "executor",
       leaseMs: 5_000,
     });
-    await expect(nextStorageMutationDueAt(["file_rename"])).resolves.toEqual(
+    await expect(
+      nextStorageMutationDueAt({ kinds: ["file_rename"] }),
+    ).resolves.toEqual(
       (
         await db
           .selectFrom("StorageMutation")
@@ -1548,7 +1558,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       leaseToken: claimed!.leaseToken,
       error: "busy",
     });
-    await expect(nextStorageMutationDueAt(["file_rename"])).resolves.toEqual(
+    await expect(
+      nextStorageMutationDueAt({ kinds: ["file_rename"] }),
+    ).resolves.toEqual(
       (
         await db
           .selectFrom("StorageMutation")
@@ -1557,6 +1569,27 @@ describe("STO-02 durable PostgreSQL protocol", () => {
           .executeTakeFirstOrThrow()
       ).nextAttemptAt,
     );
+  });
+
+  it("waits for the next try of a clean-up instead of asking all the time", async () => {
+    const user = await createUser();
+    const { mutation } = await prepare({
+      kind: "derivative_purge",
+      ownerUserId: user.id,
+    });
+    const nextAttemptAt = new Date(Date.now() + 600_000);
+    await db
+      .updateTable("StorageMutation")
+      .set({ status: "finalizing", nextAttemptAt })
+      .where("id", "=", mutation.id)
+      .execute();
+    await expect(
+      nextStorageMutationDueAt({ excludeKinds: ["batch_move"] }),
+    ).resolves.toEqual(nextAttemptAt);
+    await db
+      .deleteFrom("StorageMutation")
+      .where("id", "=", mutation.id)
+      .execute();
   });
 
   it("claims disjoint same-owner moves while serializing overlapping moves", async () => {
@@ -2322,16 +2355,178 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     ).toBe(0);
   });
 
-  it("still fails closed when a changed tree is found after an interrupted attempt", async () => {
-    const { mutation, unexpected } = await prepareTrashOfChangedTree();
-    // An earlier attempt may have moved something, so the mismatch is real doubt.
+  it("lets go of a changed tree on a later attempt too, since nothing moved", async () => {
+    const { mutation, unexpected, target } = await prepareTrashOfChangedTree();
     await setAttempts(mutation.id, 1);
+
+    await expect(execute(mutation)).rejects.toMatchObject({
+      code: "STORAGE_ITEM_CHANGED",
+    });
+    await expect(readFile(unexpected, "utf8")).resolves.toBe("private");
+    await expect(access(target)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(statusOf(mutation.id)).resolves.toBe("aborted");
+  });
+
+  it("fails closed when a changed tree is found after another item moved", async () => {
+    const { mutation, unexpected } = await prepareTrashOfChangedTree();
+    const { steps } = (await findStorageMutation(mutation.id))!;
+    const moved = `files/${mutation.ownerUserId}/moved-before.bin`;
+    await mkdir(path.dirname(storagePath(moved)), { recursive: true });
+    await writeFile(storagePath(moved), "moved");
+    await db
+      .insertInto("StorageMutationStep")
+      .values({
+        mutationId: mutation.id,
+        ordinal: steps.length,
+        action: "rename",
+        sourceKey: `${moved}-gone`,
+        targetKey: moved,
+        updatedAt: new Date(),
+      })
+      .execute();
 
     await expect(execute(mutation)).rejects.toBeInstanceOf(
       StorageMutationAmbiguityError,
     );
     await expect(readFile(unexpected, "utf8")).resolves.toBe("private");
     await expect(statusOf(mutation.id)).resolves.toBe("recovery_required");
+  });
+
+  it("moves, sets aside and deletes a file whose bytes went bad", async () => {
+    const user = await createUser();
+    const recorded = Buffer.from("what the list says");
+    const damaged = Buffer.from("bad");
+    const at = (name: string) => `files/${user.storageId}/${name}`;
+    await mkdir(storagePath(`files/${user.storageId}`), { recursive: true });
+    for (const name of ["renamed.bin", "purged.bin"])
+      await writeFile(storagePath(at(name)), damaged);
+
+    const renamed = await prepare({
+      kind: "file_rename",
+      ownerUserId: user.id,
+      steps: [moveFile(at("renamed.bin"), at("new name.bin"), recorded)],
+    });
+    await execute(renamed.mutation);
+    await expectStorageBytes(at("new name.bin"), damaged);
+
+    const quarantine = `tmp/quarantine/${randomUUID()}/purged.bin`;
+    const purged = await prepare({
+      kind: "file_purge",
+      ownerUserId: user.id,
+      steps: [
+        moveFile(at("purged.bin"), quarantine, recorded),
+        deleteFile(quarantine, recorded),
+      ],
+    });
+    await execute(purged.mutation);
+    await expect(statusOf(purged.mutation.id)).resolves.toBe("succeeded");
+    await expectStorageMissing(at("purged.bin"));
+    await expectStorageMissing(quarantine);
+  });
+
+  it("treats a preview whose whole folder is gone as deleted", async () => {
+    const user = await createUser();
+    const prepared = await prepare({
+      kind: "derivative_purge",
+      ownerUserId: user.id,
+      steps: [
+        {
+          action: "delete_file",
+          targetKey: `derivatives/${user.id}/gone/thumbnail.webp`,
+          expectedNodeType: "file",
+        },
+      ],
+    });
+
+    await execute(prepared.mutation);
+    await expect(statusOf(prepared.mutation.id)).resolves.toBe("succeeded");
+  });
+
+  it("looks at started moves first, and lets owners take turns", async () => {
+    const [busy, other] = [await createUser(), await createUser()];
+    const kind = "batch_move" as const;
+    const waitingFor = async (ownerUserId: string) =>
+      (await prepare({ kind, ownerUserId, resourceKeys: [randomUUID()] }))
+        .mutation.id;
+    const waiting: string[] = [];
+    for (let index = 0; index < 4; index += 1)
+      waiting.push(await waitingFor(busy.id));
+    const others = await waitingFor(other.id);
+    const stopped = await waitingFor(busy.id);
+    const at = (minute: number) => new Date(Date.UTC(2020, 0, 1, 0, minute));
+    for (const [minute, id] of [...waiting, others].entries())
+      await db
+        .updateTable("StorageMutation")
+        .set({ nextAttemptAt: at(minute) })
+        .where("id", "=", id)
+        .execute();
+    await db
+      .updateTable("StorageMutation")
+      .set({ status: "retrying", attemptCount: 1, nextAttemptAt: at(59) })
+      .where("id", "=", stopped)
+      .execute();
+    // A clean-up whose next try is far away can't be picked up, so it takes
+    // nobody's place.
+    const later = await waitingFor(other.id);
+    await db
+      .updateTable("StorageMutation")
+      .set({
+        status: "finalizing",
+        attemptCount: 1,
+        nextAttemptAt: new Date(Date.now() + 60_000),
+      })
+      .where("id", "=", later)
+      .execute();
+
+    const found = await listRecoverableStorageMutations({
+      kinds: [kind],
+      take: 3,
+    });
+    expect(found.map(({ id }) => id)).toEqual([stopped, waiting[0], others]);
+    await db
+      .deleteFrom("StorageMutation")
+      .where("id", "in", [...waiting, others, stopped, later])
+      .execute();
+  });
+
+  it("still finds its file when a rollback could not be written down", async () => {
+    const user = await createUser();
+    const sourceKey = `files/${user.storageId}/undone.bin`;
+    const targetKey = `files/${user.storageId}/moved/undone.bin`;
+    const target = path.join(storageRoot(), ...targetKey.split("/"));
+    const bytes = Buffer.from("undone move");
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(path.join(storageRoot(), ...sourceKey.split("/")), bytes);
+    const { mutation } = await prepare({
+      kind: "file_move",
+      ownerUserId: user.id,
+      steps: [moveFile(sourceKey, targetKey, bytes)],
+    });
+    await setAttempts(mutation.id, STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1);
+    await whileRefusing(
+      {
+        event: "UPDATE",
+        table: "StorageMutation",
+        when: `OLD.id = '${mutation.id}' AND NEW.status = 'aborted'`,
+      },
+      () =>
+        expect(
+          execute(mutation, {
+            beforeMetadata: async () => {
+              throw new Error("The database is away.");
+            },
+          }),
+        ).rejects.toThrow("The database is away."),
+    );
+    await db
+      .updateTable("StorageMutation")
+      .set({ nextAttemptAt: new Date(0) })
+      .where("id", "=", mutation.id)
+      .execute();
+
+    await execute(mutation);
+    await expect(statusOf(mutation.id)).resolves.toBe("succeeded");
+    await expect(readFile(target)).resolves.toEqual(bytes);
   });
 
   it("moves a file back when the last attempt fails after the rename but before it is recorded", async () => {
@@ -2417,77 +2612,88 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     ).resolves.toBe("private");
   });
 
-  it("finishes an account delete that stopped halfway through a folder", async () => {
-    const user = await createUser();
-    const rootKey = `files/${user.storageId}`;
-    const quarantineKey = `tmp/quarantine/${randomUUID()}/${rootKey}`;
-    const rootPath = path.join(storageRoot(), ...rootKey.split("/"));
-    const quarantinePath = path.join(
-      storageRoot(),
-      ...quarantineKey.split("/"),
-    );
-    await mkdir(rootPath, { recursive: true });
-    const files = ["a.bin", "b.bin"].map((name) => {
-      const bytes = Buffer.from(name);
-      return {
-        kind: "file" as const,
-        relativeKey: name,
-        sizeBytes: BigInt(bytes.length),
-        checksum: checksumOf(bytes),
-        bytes,
-      };
-    });
-    for (const file of files) {
-      await writeFile(path.join(rootPath, file.relativeKey), file.bytes);
-    }
-    const treeManifestDigest = calculateCapturedTreeManifestDigest(
-      files.map(({ bytes: _bytes, ...entry }) => entry),
-    );
-    const prepared = await prepare({
-      kind: "account_delete",
-      ownerUserId: user.id,
-      steps: [
-        {
-          action: "rename",
-          sourceKey: rootKey,
-          targetKey: quarantineKey,
-          expectedNodeType: "directory",
-          treeManifestDigest,
-        },
-        {
-          action: "delete_tree",
-          targetKey: quarantineKey,
-          expectedNodeType: "directory",
-          treeManifestDigest,
-        },
-      ],
-    });
-    await expect(
-      claimAndExecuteStorageMutation({
-        mutationId: prepared.mutation.id,
-        filesRoot: storageRoot(),
-        leaseOwner: `test:${randomUUID()}`,
-        commitMetadata: async () => null,
-        // Cleanup runs after the change is committed and the rename recorded.
-        executionHook: async (boundary) => {
-          if (boundary === "finalization_started") {
-            throw new StorageMutationAbruptInterruptionError(boundary);
-          }
-        },
-      }),
-    ).rejects.toBeInstanceOf(StorageMutationAbruptInterruptionError);
-    // The process died partway through removing the quarantined folder.
-    await rm(path.join(quarantinePath, "a.bin"));
+  it.each([
+    ["halfway through a folder", false],
+    ["after a folder, with other parts left", true],
+  ])(
+    "finishes an account delete that stopped %s",
+    async (_when, folderGone) => {
+      const user = await createUser();
+      const rootKey = `files/${user.storageId}`;
+      const quarantineKey = `tmp/quarantine/${randomUUID()}/${rootKey}`;
+      const rootPath = path.join(storageRoot(), ...rootKey.split("/"));
+      const quarantinePath = path.join(
+        storageRoot(),
+        ...quarantineKey.split("/"),
+      );
+      await mkdir(rootPath, { recursive: true });
+      const files = ["a.bin", "b.bin"].map((name) => {
+        const bytes = Buffer.from(name);
+        return {
+          kind: "file" as const,
+          relativeKey: name,
+          sizeBytes: BigInt(bytes.length),
+          checksum: checksumOf(bytes),
+          bytes,
+        };
+      });
+      for (const file of files) {
+        await writeFile(path.join(rootPath, file.relativeKey), file.bytes);
+      }
+      const treeManifestDigest = calculateCapturedTreeManifestDigest(
+        files.map(({ bytes: _bytes, ...entry }) => entry),
+      );
+      const prepared = await prepare({
+        kind: "account_delete",
+        ownerUserId: user.id,
+        steps: [
+          {
+            action: "rename",
+            sourceKey: rootKey,
+            targetKey: quarantineKey,
+            expectedNodeType: "directory",
+            treeManifestDigest,
+          },
+          {
+            action: "delete_tree",
+            targetKey: quarantineKey,
+            expectedNodeType: "directory",
+            treeManifestDigest,
+          },
+        ],
+      });
+      await expect(
+        claimAndExecuteStorageMutation({
+          mutationId: prepared.mutation.id,
+          filesRoot: storageRoot(),
+          leaseOwner: `test:${randomUUID()}`,
+          commitMetadata: async () => null,
+          // Cleanup runs after the change is committed and the rename recorded.
+          executionHook: async (boundary) => {
+            if (boundary === "finalization_started") {
+              throw new StorageMutationAbruptInterruptionError(boundary);
+            }
+          },
+        }),
+      ).rejects.toBeInstanceOf(StorageMutationAbruptInterruptionError);
+      if (folderGone) {
+        await rm(quarantinePath, { recursive: true });
+        await rmdir(path.dirname(quarantinePath));
+        await mkdir(path.join(quarantinePath, "..", "..", ".trash"));
+      } else {
+        await rm(path.join(quarantinePath, "a.bin"));
+      }
 
-    await forceMutationRecoveryNow(prepared.mutation.id);
-    await recover();
+      await forceMutationRecoveryNow(prepared.mutation.id);
+      await recover();
 
-    await expect(statusOf(prepared.mutation.id)).resolves.toBe("succeeded");
-    await expect(access(quarantinePath)).rejects.toMatchObject({
-      code: "ENOENT",
-    });
-    await expect(access(rootPath)).rejects.toMatchObject({ code: "ENOENT" });
-  });
+      await expect(statusOf(prepared.mutation.id)).resolves.toBe("succeeded");
+      await expect(access(quarantinePath)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(access(rootPath)).rejects.toMatchObject({ code: "ENOENT" });
+    },
+  );
 
   describe("a file checksum read once", () => {
     const bytes = Buffer.from("staged");
@@ -2606,9 +2812,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         );
         await setAttempts(prepared.mutation.id, 1);
 
-        await expect(execute(prepared.mutation)).rejects.toBeInstanceOf(
-          StorageMutationAmbiguityError,
-        );
+        await expect(execute(prepared.mutation)).rejects.toMatchObject({
+          code: "STORAGE_ITEM_CHANGED",
+        });
         await expectStorageBytes(key, bytes);
       },
     );
@@ -2747,9 +2953,9 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       );
       await setAttempts(prepared.mutation.id, 1);
 
-      await expect(execute(prepared.mutation)).rejects.toBeInstanceOf(
-        StorageMutationAmbiguityError,
-      );
+      await expect(execute(prepared.mutation)).rejects.toMatchObject({
+        code: "STORAGE_ITEM_CHANGED",
+      });
       await expect(
         readFile(
           path.join(storageRoot(), ...sourceKey.split("/"), "known.bin"),
@@ -3232,7 +3438,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "retries without moving bytes when source permissions block validation",
+    "lets go without moving bytes when the file cannot be opened",
     async () => {
       const user = await createUser();
       const sourceKey = `files/${user.storageId}/permission-source.bin`;
@@ -3243,15 +3449,17 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       await mkdir(path.dirname(sourcePath), { recursive: true });
       await writeFile(sourcePath, bytes);
       const prepared = await prepare({
-        kind: "upload_replace",
+        kind: "file_rename",
         ownerUserId: user.id,
         steps: [moveFile(sourceKey, targetKey, bytes)],
       });
       await chmod(sourcePath, 0);
       try {
-        await expect(execute(prepared.mutation)).rejects.toThrow();
+        await expect(execute(prepared.mutation)).rejects.toMatchObject({
+          code: "STORAGE_MUTATION_ABORTED",
+        });
         await expect(access(targetPath)).rejects.toThrow();
-        await expect(statusOf(prepared.mutation.id)).resolves.toBe("retrying");
+        await expect(statusOf(prepared.mutation.id)).resolves.toBe("aborted");
       } finally {
         await chmod(sourcePath, 0o600);
       }
@@ -3641,7 +3849,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     ).toBe(BigInt(131 * bytes.length));
   }, 30000);
 
-  it("fails closed when reconstructed folder moves contain untracked files", async () => {
+  it("leaves a folder where it is when it holds a file nobody knows", async () => {
     const user = await createUser();
     const filesRoot = await addFilesRoot(user);
     const [source, destination] = await Promise.all([
@@ -3653,7 +3861,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
     const targetKey = `files/${user.storageId}/destination/source`;
     const trackedKey = `${sourceKey}/nested/tracked.bin`;
     const trackedBytes = Buffer.from("tracked");
-    const tracked = await db
+    await db
       .insertInto("File")
       .values({
         ownerUserId: user.id,
@@ -3663,8 +3871,7 @@ describe("STO-02 durable PostgreSQL protocol", () => {
         mimeType: "application/octet-stream",
         sizeBytes: BigInt(trackedBytes.length),
       })
-      .returningAll()
-      .executeTakeFirstOrThrow();
+      .execute();
     await mkdir(path.dirname(storagePath(trackedKey)), { recursive: true });
     await writeFile(storagePath(trackedKey), trackedBytes);
     await writeFile(
@@ -3692,21 +3899,8 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .selectAll()
       .where("parentId", "=", parent.mutation.id)
       .executeTakeFirstOrThrow();
-    expect(child.status).toBe("recovery_required");
-    await expect(
-      db
-        .selectFrom("StorageMutationEntity")
-        .select(["entityType", "entityId"])
-        .where("mutationId", "=", child.id)
-        .execute(),
-    ).resolves.toEqual(
-      expect.arrayContaining([
-        { entityType: "folder", entityId: source.id },
-        { entityType: "folder", entityId: nested.id },
-        { entityType: "folder", entityId: destination.id },
-        { entityType: "file", entityId: tracked.id },
-      ]),
-    );
+    expect(child.status).toBe("aborted");
+    await expect(statusOf(parent.mutation.id)).resolves.toBe("succeeded");
     await expect(access(storagePath(sourceKey))).resolves.toBeUndefined();
     await expect(
       readFile(path.join(storagePath(sourceKey), "untracked.bin"), "utf8"),

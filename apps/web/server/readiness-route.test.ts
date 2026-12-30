@@ -169,7 +169,6 @@ describe("public readiness response", () => {
     expect(summary.checks.settings.message).toContain(state.error.message);
   });
   it.each([
-    ["recovery", "storageMutations", "STORAGE_RECOVERY_REQUIRED"],
     ["reconciliationFail", "reconciliation", "RESTORE_RECONCILIATION_FAILED"],
     ["mutationFail", "storageMutations", "STORAGE_MUTATION_HEALTH_UNAVAILABLE"],
     ["protocolFail", "storage", "STORAGE_UNAVAILABLE"],
@@ -201,10 +200,11 @@ describe("public readiness response", () => {
       });
       const summary = await getReadiness();
       expect(summary.queue.status).toBe("error");
+      // A change that waits for the owner closes its own files, not the drive.
       state.recovery = true;
-      const blocked = await app.request("/api/health/ready");
-      expect(blocked.status).toBe(503);
-      expect((await blocked.json()).failures).toContain(
+      const waiting = await app.request("/api/health/ready");
+      expect(waiting.status).toBe(200);
+      expect((await waiting.json()).operational.incidents).toContain(
         "STORAGE_RECOVERY_REQUIRED",
       );
     },

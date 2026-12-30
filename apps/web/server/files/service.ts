@@ -123,6 +123,7 @@ import {
   calculateStorageFileChecksum,
   calculateTreeManifestDigest,
   EMPTY_TREE_MANIFEST_DIGEST,
+  isWindowsBusyError,
   StorageMutationAmbiguityError,
 } from "@staaash/db/storage-mutation-executor";
 import {
@@ -577,8 +578,14 @@ const relativeStorageKeyWithin = (rootKey: string, storageKey: string) => {
   return relative;
 };
 
-const fingerprintFileIfDeterminable = (storageKey: string) =>
-  checksumIfDeterminable(getStorageRoot(), storageKey);
+const fingerprintFileIfDeterminable = async (storageKey: string) => {
+  try {
+    return await checksumIfDeterminable(getStorageRoot(), storageKey);
+  } catch (error) {
+    if (!isWindowsBusyError(error)) throw error;
+    throw new StorageMutationRejectedError("STORAGE_ITEM_IN_USE");
+  }
+};
 
 type StoredContent = { sizeBytes: bigint; checksum: string | null };
 
@@ -609,6 +616,19 @@ const readStoredContent = async (
     ),
     checksum: (await fingerprintFileIfDeterminable(file.storageKey)) ?? null,
   };
+};
+
+/**
+ * What a replace takes off a file, read from the disk. Bytes that went bad or
+ * were edited there are not the ones in the record, and only their own checksum
+ * says whether they can go or have to stay as a version.
+ */
+const readReplacedContent = async (file: StoredFile) => {
+  const content = await readStoredContent(file);
+  if (!content || file.storageStatus !== "available") return content;
+  const { size } = await lstat(getStoragePath(file.storageKey));
+  const checksum = await fingerprintFileIfDeterminable(file.storageKey);
+  return checksum ? { sizeBytes: BigInt(size), checksum } : content;
 };
 
 /** The same bytes a file lost put it back, whatever the upload asked for. */
@@ -1254,7 +1274,9 @@ export const createFilesService = () => {
         expectedChecksum: checksum,
       },
     ];
-    if (checksum && (checksum === newChecksum || sitting?.repeat)) {
+    // Bytes this sitting didn't save were changed on the disk, so they stay.
+    const ownSave = sitting?.repeat && checksum === file.contentChecksum;
+    if (checksum && (checksum === newChecksum || ownSave)) {
       const targetKey = path.posix.join(
         "tmp",
         "backup",
@@ -1357,7 +1379,7 @@ export const createFilesService = () => {
       operationId,
       existing.name,
     );
-    const content = await readStoredContent(existing);
+    const content = await readReplacedContent(existing);
     const replaced = planReplacedContent({
       file: existing,
       content,
@@ -4302,12 +4324,15 @@ export const createFilesService = () => {
         copyDerivatives,
         copyVersions,
       ] = await Promise.all([
-        readStoredContent(original),
+        readReplacedContent(original),
         resolveDurableFileFingerprint(copy),
         buildDerivativeInvalidation(original.id),
         buildDerivativeInvalidation(copy.id),
         findFileVersions([copy.id]),
       ]);
+      // A damaged copy must not take the place of a good file.
+      if (copyChecksum && !(await holdsContent(copy, copyChecksum)))
+        throw new FilesError("FILE_CONTENT_CHANGED");
       const replaced = planReplacedContent({
         file: original,
         content: originalContent,
@@ -4549,7 +4574,7 @@ export const createFilesService = () => {
       // changed bytes must be refused before anything moves.
       await assertFileVersionIntact(version);
       const [content, derivatives] = await Promise.all([
-        readStoredContent(file),
+        readReplacedContent(file),
         buildDerivativeInvalidation(file.id),
       ]);
       // The file already holds this content; a swap would only add a copy.

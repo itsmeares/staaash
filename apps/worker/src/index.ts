@@ -42,13 +42,9 @@ const workers = (
 const runMaintenance = async () => {
   if (!(await areFilesThere(storagePaths.filesRoot))) return;
   await recoverUnjournaledUserStorageProvisioning({ storagePaths });
-  // Fixes stopped changes that have one right answer; recovery then runs them.
+  // Fixes stopped changes that have one right answer; the runner's storage
+  // lanes then run them.
   await reviewStoppedStorageMutations({ filesRoot: storagePaths.filesRoot });
-  await recoverStorageMutations({
-    storagePaths,
-    // The runner's storage lanes run these as soon as they are handed off.
-    excludeKinds: ["batch_move", "clear_trash"],
-  });
   await pruneSucceededStorageMutationResults(
     new Date(Date.now() - 7 * 24 * 60 * 60 * 1_000),
   );
@@ -77,6 +73,19 @@ const runMaintenanceSafely = () => {
     });
   maintenanceInFlight = run;
   return run;
+};
+
+/**
+ * Before the first job: one that was stopped with its worker would find its own
+ * change still open and wait a minute for the next try.
+ */
+const finishStoppedChanges = async () => {
+  if (!(await areFilesThere(storagePaths.filesRoot))) return;
+  await recoverStorageMutations({
+    storagePaths,
+    // These can take long, and no job waits for them.
+    excludeKinds: ["batch_move", "clear_trash"],
+  });
 };
 
 const untilFirstUse = async () => {
@@ -163,6 +172,11 @@ const main = async () => {
   await recoverOrphanedDerivativeGenerations();
   await schedulePeriodicJobs(new Date(), { runMissingImmediately: true });
   await runMaintenanceSafely();
+  await finishStoppedChanges().catch((error: unknown) => {
+    console.warn("[worker] Stopped changes are tried again later.", {
+      error: error instanceof Error ? error.message : "Unknown error.",
+    });
+  });
 
   const maintenanceTimer = setInterval(() => {
     void runMaintenanceSafely();

@@ -57,15 +57,16 @@ health check uses it.
 
 `GET /api/health/ready` answers whether the web instance may receive traffic.
 Its `ok`, `checks` and `failures` fields describe readiness; HTTP status is 200
-when ready and 503 otherwise. The database, writable storage, settings, storage
-recovery and reconciliation checks each block readiness, and so does a stale
-worker heartbeat.
+when ready and 503 otherwise. The database, writable storage, settings and
+reconciliation checks each block readiness, and so does a stale worker
+heartbeat. A change that waits for the owner closes only the files it holds, so it is
+an incident: `operational.incidents` holds `STORAGE_RECOVERY_REQUIRED`, and the
+answer stays 200.
 
 Failed, dead or stale background jobs are operational incidents, not proof that
 this web instance cannot serve files. A corrupt video's failed preview therefore
 does not remove file access from traffic. This applies to historical failures of
-maintenance jobs too: a current storage recovery requirement still blocks
-readiness, while a historical failed job remains visible for investigation.
+maintenance jobs too: a historical failed job remains visible for investigation.
 Unknown job kinds follow the same observation-based policy.
 
 Queue query availability is checked separately. An unsuccessful queue probe is
@@ -75,7 +76,8 @@ readiness failures. Successful queue observation reports `checks.queue:
 
 The response adds an `operational` object with `status` and incident codes:
 `DEAD_JOBS`, `FAILED_JOBS`, `STALE_JOBS`, `WORKER_WARNING`,
-`RECONCILIATION_WARNING` and `STORAGE_WARNING`, as applicable. Readiness failures
+`RECONCILIATION_WARNING`, `STORAGE_WARNING` and `STORAGE_RECOVERY_REQUIRED`, as
+applicable. Readiness failures
 also appear there. Operational status is `error` when readiness is blocked,
 `warning` when nonblocking incidents exist, and `healthy` otherwise. The public
 endpoint exposes no job IDs, paths, database errors or account details.
@@ -99,4 +101,5 @@ For example, one dead optional preview with healthy dependencies returns:
 ```
 
 This example omits the other unchanged checks. A storage mutation requiring
-operator recovery instead returns 503 with `STORAGE_RECOVERY_REQUIRED`.
+operator recovery also answers 200, with `STORAGE_RECOVERY_REQUIRED` in
+`operational.incidents` and an error in `checks.storageMutations`.

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb, type JsonValue, sql } from "@staaash/db/client";
 import {
@@ -132,6 +132,56 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
     access(getStoragePath(`files/${userId}/Source`)),
   ).rejects.toMatchObject({ code: "ENOENT" });
 }, 120_000);
+
+it("leaves an item that changed on the disk where it is and moves the rest", async () => {
+  const owner = await createOwner();
+  const target = await createFolder(owner, owner.rootId, "Target");
+  const [changed, fine] = [
+    await createFolder(owner, owner.rootId, "Changed"),
+    await createFolder(owner, owner.rootId, "Fine"),
+  ];
+  for (const name of ["Target", "Changed", "Fine"])
+    await mkdir(getStoragePath(`files/${owner.id}/${name}`), {
+      recursive: true,
+    });
+  await writeFile(getStoragePath(`files/${owner.id}/Changed/new.txt`), "new");
+  const { mutationId } = await startBatchMove({
+    access: { lockedOpen: false, browser: true },
+    ownerUserId: owner.id,
+    idempotencyKey: randomUUID(),
+    request: {
+      destinationFolderId: target.id,
+      items: [changed, fine].map(({ id }) => ({ id, kind: "folder" })),
+      source: "direct",
+    },
+  });
+
+  await recoverStorageMutations({
+    storagePaths: getWorkerStoragePaths(),
+    kinds: ["batch_move"],
+  });
+
+  const parent = await db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("id", "=", mutationId)
+    .executeTakeFirstOrThrow();
+  expect(toBatchMoveOperationResponse(parent)).toMatchObject({
+    status: "succeeded",
+    response: {
+      movedCount: 1,
+      results: [
+        { id: changed.id, status: "failed", code: "STORAGE_ITEM_CHANGED" },
+        { id: fine.id, status: "moved" },
+      ],
+    },
+  });
+  await access(getStoragePath(`files/${owner.id}/Changed/new.txt`));
+  await access(getStoragePath(`files/${owner.id}/Target/Fine`));
+  await expect(
+    assertStorageEntityReadable("folder", changed.id),
+  ).resolves.toBeUndefined();
+});
 
 const failClaimsFor = async (mutationId: string) => {
   const suffix = randomUUID().replaceAll("-", "");

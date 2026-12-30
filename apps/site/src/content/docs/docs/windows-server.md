@@ -86,6 +86,8 @@ Uninstall it like any other app. Your data folder stays, so delete that yourself
 
 **A rename or move says the folder is busy.** Another program has a file in it open, often antivirus. Staaash tries again by itself.
 
+<mark>Coming in v2.3.1</mark> Staaash leaves the folder as it is and tells you a file is open. Rename or move it again once that program or download is done.
+
 **An upload says the name is taken, but it isn't.** To Windows, `Photo.jpg` and `photo.jpg` are the same name.
 
 ## Install from a script

@@ -27,6 +27,7 @@ import {
   committedChangeFeedEntities,
   completeStorageMutation,
   findStorageMutation,
+  forgetAppliedStorageMutationSteps,
   markStorageMutationStepsApplied,
   markStorageMutationStepFailed,
   renewStorageMutationLease,
@@ -613,14 +614,25 @@ const assertExpectedTreeManifest = async (
   }
 };
 
+/**
+ * Whether a step puts new bytes in place, which have to be the ones that were
+ * sent. A file that is already stored moves as it is: refusing a damaged one
+ * would only keep people from replacing or deleting it.
+ */
+const bringsNewBytes = (step: StorageMutationStep) =>
+  step.sourceKey !== null &&
+  normalizeStorageKey(step.sourceKey).startsWith("tmp/");
+
 const validateExpectedNode = async (
   candidate: string,
   step: StorageMutationStep,
   trustStats: boolean,
+  checkContent = true,
 ) => {
   const state = await pathState(candidate);
   assertExpectedNodeExists(state);
   assertExpectedNodeType(state, step);
+  if (state.type === "file" && !checkContent) return;
   assertExpectedNodeSize(state, step);
   await assertExpectedNodeChecksum(candidate, state, step, trustStats);
   await assertExpectedTreeManifest(candidate, state, step, trustStats);
@@ -692,6 +704,7 @@ export const syncFile = async (filePath: string) =>
 // indexer, holds a file inside. Wait it out briefly; after that the error
 // reaches the journal, which retries the mutation later.
 const RENAME_BUSY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const DISK_FULL_CODES = new Set(["ENOSPC", "EDQUOT"]);
 const RENAME_BUSY_DEADLINE_MS = 5_000;
 const renameWhenFree = async (source: string, target: string) => {
   const giveUpAt = Date.now() + RENAME_BUSY_DEADLINE_MS;
@@ -750,7 +763,10 @@ const removeEmptyArtifactAncestors = async (
     current.startsWith(`${owned.artifactRoot}${path.sep}`)
   ) {
     const result = await removeArtifactDirectory(current);
-    if (result === "not_empty") return;
+    if (result === "not_empty") {
+      await syncDirectory(current);
+      return true;
+    }
     current = path.dirname(current);
   }
   await syncDirectory(owned.kindRoot);
@@ -893,9 +909,8 @@ const probeStorageFilesystemSupport = async (
   const target = `${source}.renamed`;
   try {
     await durableMkdirWithinRoot({ filesRoot, target: probeRoot });
-    const handle = await open(source, "wx");
-    await handle.writeFile("staaash-storage-probe");
-    await syncHandle(handle, "file");
+    // Empty on purpose: a full disk can still rename and delete.
+    await syncHandle(await open(source, "wx"), "file");
     const ignoresCase = (
       await pathState(path.join(probeRoot, path.basename(source).toUpperCase()))
     ).exists;
@@ -1101,6 +1116,7 @@ const applyRename = async (
   step: StorageMutationStep,
   assertLease: () => Promise<void>,
   trustStats: boolean,
+  checkContent = bringsNewBytes(step),
 ) => {
   assertRenameStepIntent(step);
   const { source, target, sourceState } = await resolveRenameState(
@@ -1108,13 +1124,14 @@ const applyRename = async (
     step,
   );
   if (!sourceState.exists) {
+    // Only its content tells a landed move from somebody else's file there.
     await validateExpectedNode(target, step, trustStats);
     // The move may have landed just before a crash, ahead of its flush.
     await syncDirectory(path.dirname(target));
     return;
   }
   try {
-    await validateExpectedNode(source, step, trustStats);
+    await validateExpectedNode(source, step, trustStats, checkContent);
   } catch (error) {
     throw error instanceof StorageMutationAmbiguityError
       ? new StorageMutationStaleCaptureError(error.message)
@@ -1348,14 +1365,8 @@ const deleteMutationFile = async (
   target: string,
   step: StorageMutationStep,
   assertLease: () => Promise<void>,
-  trustStats: boolean,
 ) => {
-  if (!step.expectedChecksum) {
-    throw new StorageMutationAmbiguityError(
-      "File-delete step lacks a captured checksum.",
-    );
-  }
-  await validateExpectedNode(target, step, trustStats);
+  await validateExpectedNode(target, step, false, false);
   await assertLease();
   await rm(target);
 };
@@ -1379,8 +1390,8 @@ const deleteMutationTree = async (
     );
   }
   if (
-    !(await treeManifestMatches(target, step.treeManifestDigest, trustStats)) &&
-    !allowOwnedPartialTreeDelete
+    !allowOwnedPartialTreeDelete &&
+    !(await treeManifestMatches(target, step.treeManifestDigest, trustStats))
   ) {
     throw new StorageMutationAmbiguityError(
       "Tree-delete content differs from captured manifest.",
@@ -1431,12 +1442,15 @@ const applyDelete = async (
     // The unlink may have completed before a crash. Seal its directory entry
     // before durably inferring the step as applied.
     if (!(await removeEmptyArtifactAncestors(filesRoot, key, target))) {
-      await syncParents(target);
+      await syncParents(target).catch((error) => {
+        // The folder is gone too, and the name with it.
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      });
     }
     return;
   }
   if (step.action === "delete_file") {
-    await deleteMutationFile(target, step, assertLease, trustStats);
+    await deleteMutationFile(target, step, assertLease);
   } else if (step.action === "delete_tree") {
     await deleteMutationTree(
       target,
@@ -1724,36 +1738,76 @@ const permanentRejectionOf = (error: unknown) => {
   return null;
 };
 
-// Batch children, other kinds, and fail-closed errors keep today's handling.
+// A purge, the worker's own work and fail-closed errors are never rolled back.
 // A change a review rewrote only goes forward: rolling it back would reverse
 // the owner's choice.
 const mayAbort = (error: unknown, mutation: StorageMutationRecord) =>
-  mutation.parentId === null &&
   USER_STORAGE_MUTATION_KINDS.has(mutation.kind) &&
   !storageReviewOutcomeOf(mutation.intentJson) &&
   !(error instanceof StorageMutationAmbiguityError) &&
   !(error instanceof StorageMutationIntentError) &&
   !(error instanceof StorageMutationFenceError);
 
-// The plan is fingerprinted before its locks are taken, so an upload that
-// finishes in between leaves a stale fingerprint. On the first attempt, with
-// no step applied, nothing has moved and the outcome is not in doubt: the
-// request is refused instead of blocking the item until an operator steps in.
-const isStaleFirstAttempt = (error: unknown, mutation: StorageMutationRecord) =>
-  error instanceof StorageMutationStaleCaptureError &&
-  mutation.parentId === null &&
-  USER_STORAGE_MUTATION_KINDS.has(mutation.kind) &&
-  mutation.attemptCount === 1 &&
-  mutation.steps.every((step) => step.status !== "applied");
+/** Another program has the file open, and Windows then refuses. */
+export const isWindowsBusyError = (error: unknown) =>
+  isWindows &&
+  RENAME_BUSY_CODES.has((error as NodeJS.ErrnoException | null)?.code ?? "");
 
-const abortReasonFor = (error: unknown, mutation: StorageMutationRecord) => {
-  if (isStaleFirstAttempt(error, mutation)) {
-    return new StorageMutationRejectedError("STORAGE_ITEM_CHANGED");
+/**
+ * Whether every forward step left its item where it was. Then the outcome is
+ * not in doubt, on the first attempt or after a crash.
+ */
+const nothingMoved = async (
+  filesRoot: string,
+  mutation: StorageMutationRecord,
+) => {
+  for (const step of mutation.steps) {
+    if (step.status === "applied") return false;
+    if (isCleanup(step.action)) continue;
+    if (await renameLanded(filesRoot, step)) return false;
   }
-  if (!mayAbort(error, mutation)) return null;
-  const rejection = permanentRejectionOf(error);
+  return true;
+};
+
+const rejectionWhenNothingMoved = (
+  error: unknown,
+  mutation: StorageMutationRecord,
+) => {
+  // The plan is fingerprinted before its locks are taken, so an upload that
+  // finishes in between leaves a stale fingerprint.
+  if (error instanceof StorageMutationStaleCaptureError) {
+    return USER_STORAGE_MUTATION_KINDS.has(mutation.kind) &&
+      !storageReviewOutcomeOf(mutation.intentJson)
+      ? new StorageMutationRejectedError("STORAGE_ITEM_CHANGED")
+      : null;
+  }
+  // An upload keeps trying by itself: its bytes are already here. Anything
+  // else would only keep the item closed until the next try.
+  if (!mayAbort(error, mutation) || mutation.steps.some(bringsNewBytes)) {
+    return null;
+  }
+  return new StorageMutationRejectedError(
+    isWindowsBusyError(error)
+      ? "STORAGE_ITEM_IN_USE"
+      : DISK_FULL_CODES.has((error as NodeJS.ErrnoException).code ?? "")
+        ? "UPLOAD_STORAGE_CAPACITY_EXCEEDED"
+        : "STORAGE_MUTATION_ABORTED",
+  );
+};
+
+const abortReasonFor = async (
+  error: unknown,
+  mutation: StorageMutationRecord,
+  filesRoot: string,
+) => {
+  const rejection = mayAbort(error, mutation) && permanentRejectionOf(error);
   if (rejection) return rejection;
-  return mutation.attemptCount >= STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS
+  const early = rejectionWhenNothingMoved(error, mutation);
+  if (early && (await nothingMoved(filesRoot, mutation).catch(() => false))) {
+    return early;
+  }
+  return mayAbort(error, mutation) &&
+    mutation.attemptCount >= STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS
     ? new StorageMutationRejectedError("STORAGE_MUTATION_ABORTED")
     : null;
 };
@@ -1817,6 +1871,7 @@ const undoForwardSteps = async (
         { ...step, sourceKey: step.targetKey, targetKey: step.sourceKey },
         assertLease,
         false,
+        false,
       );
     } else if (step.action === "mkdir" && step.status === "applied") {
       await assertLease();
@@ -1849,6 +1904,13 @@ const rollBackAndAbort = async ({
     current?.status !== "running"
   ) {
     return false;
+  }
+  if (mutation.steps.some((step) => step.status === "applied")) {
+    await forgetAppliedStorageMutationSteps({
+      mutationId: mutation.id,
+      leaseOwner,
+      leaseToken,
+    });
   }
   await undoForwardSteps(mutation, filesRoot, () =>
     renewStorageMutationLease({ id: mutation.id, leaseOwner, leaseToken }),
@@ -1968,7 +2030,11 @@ const tryAbortBeforeCommit = async <T>(
   input: ExecuteClaimedStorageMutationInput<T>,
   error: unknown,
 ) => {
-  const rejection = abortReasonFor(error, input.mutation);
+  const rejection = await abortReasonFor(
+    error,
+    input.mutation,
+    input.filesRoot,
+  );
   if (!rejection) return null;
   try {
     const aborted = await rollBackAndAbort({

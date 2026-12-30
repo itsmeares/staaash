@@ -8,6 +8,7 @@ import { FilesError, RevisionConflictError } from "@/server/files/errors";
 import { jsonError } from "@/server/http/core";
 import { sha256Schema } from "@/server/http/schemas";
 import type { FilesActor } from "@/server/files/types";
+import { StorageEntityUnavailableError } from "@/server/storage-read-guard";
 import { attachStorageMutationHeader } from "@/server/storage-idempotency";
 import { hasCompleteUploadChunkSet } from "@/server/uploads/chunk-protocol";
 import { takeRollingChecksum } from "@/server/uploads/rolling-checksum";
@@ -148,14 +149,18 @@ const ambiguousCommitResponse = async (
       error: "Upload completion requires storage reconciliation.",
       code: "RESUMABLE_COMMIT_AMBIGUOUS",
     },
-    { status: 500 },
+    // Asking again gets the file if it was saved after all.
+    { status: 500, headers: { "retry-after": "1" } },
   );
 };
 
 /** Nothing was committed: put the session back so the device can retry. */
 const retryLaterResponse = async (
   uploadSession: ResumableSession,
-  error: StorageMutationConflictError | StorageAdmissionBusyError,
+  error:
+    | StorageMutationConflictError
+    | StorageAdmissionBusyError
+    | StorageEntityUnavailableError,
   attempt: Date,
 ): Promise<Response> => {
   try {
@@ -171,7 +176,14 @@ const retryLaterResponse = async (
 
   return Response.json(
     { error: error.message, code: error.code },
-    { status: error.status, headers: { "retry-after": "1" } },
+    {
+      status: error.status,
+      // Trying again can't help while the owner has to look at it first.
+      headers:
+        error.code === "STORAGE_RECOVERY_REQUIRED"
+          ? undefined
+          : { "retry-after": "1" },
+    },
   );
 };
 
@@ -184,7 +196,14 @@ const storageMutationConflictResponse = async (
     ? retryLaterResponse(uploadSession, error, attempt)
     : Response.json(
         { error: error.message, code: error.code },
-        { status: error.status },
+        {
+          status: error.status,
+          // Saved, but not finished: the next ask gets the file.
+          headers:
+            error.code === "STORAGE_MUTATION_RECOVERING"
+              ? { "retry-after": "1" }
+              : undefined,
+        },
       );
 
 const commitResumableUpload = (
@@ -257,8 +276,11 @@ const commitErrorResponse = async (
   if (error instanceof StorageMutationConflictError) {
     return storageMutationConflictResponse(uploadSession, error, attempt);
   }
-  // Admission refused before any journal entry existed.
-  if (error instanceof StorageAdmissionBusyError) {
+  // Refused before any journal entry existed.
+  if (
+    error instanceof StorageAdmissionBusyError ||
+    error instanceof StorageEntityUnavailableError
+  ) {
     return retryLaterResponse(uploadSession, error, attempt);
   }
   return ambiguousCommitResponse(uploadSession, error);

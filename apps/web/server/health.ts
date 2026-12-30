@@ -184,9 +184,7 @@ export const buildInstanceHealthSummary = ({
       ? "WORKER_SETTINGS_UNAVAILABLE"
       : "WORKER_UNHEALTHY"]: worker.status,
     RESTORE_RECONCILIATION_FAILED: reconciliation.status,
-    [recoveryRequired
-      ? "STORAGE_RECOVERY_REQUIRED"
-      : "STORAGE_MUTATION_HEALTH_UNAVAILABLE"]: mutationStatus,
+    STORAGE_MUTATION_HEALTH_UNAVAILABLE: storageMutationStatus,
   };
   const failures = [
     ...Object.entries(unavailableChecks).filter(
@@ -196,6 +194,8 @@ export const buildInstanceHealthSummary = ({
   ].map(([code]) => code);
 
   const incidentChecks = {
+    // One change that needs the owner closes its own files, not the drive.
+    STORAGE_RECOVERY_REQUIRED: recoveryRequired,
     DEAD_JOBS: queue.dead > 0,
     FAILED_JOBS: queue.failed > 0,
     STALE_JOBS: queue.staleRunning > 0,

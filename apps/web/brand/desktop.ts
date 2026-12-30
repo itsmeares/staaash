@@ -58,6 +58,7 @@ export async function showDesktop(page: Page) {
         },
         status: {
           state: "syncing",
+          needsReview: false,
           uploadSpeed: 18 * MB,
           uploadRemainingBytes: 214 * MB,
           pendingFiles: 23,

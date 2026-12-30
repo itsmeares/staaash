@@ -61,6 +61,26 @@ describe("health summaries", () => {
     expect(getWorkerHeartbeatStatus(lastSeen, now, 1000).status).toBe("error");
   });
 
+  it("stays ready while one change waits for the owner, and names it", () => {
+    const summary = buildInstanceHealthSummary({
+      ...healthyParts,
+      storageMutations: {
+        counts: { recovery_required: 1 },
+        oldest: null,
+        active: [],
+      },
+    });
+    expect(summary).toMatchObject({
+      ok: true,
+      failures: [],
+      operational: {
+        status: "warning",
+        incidents: ["STORAGE_RECOVERY_REQUIRED"],
+      },
+      checks: { storageMutations: { status: "error" } },
+    });
+  });
+
   it("builds a combined instance health summary", () => {
     const summary = buildInstanceHealthSummary(healthyParts);
 

@@ -29,7 +29,7 @@ import {
 } from "./storage-transactions";
 
 const STORAGE_MUTATION_LEASE_MS = 30_000;
-/** Wakes the worker when a move or Empty trash is handed to it. */
+/** Wakes the worker when a change is handed to it, or has to be tried again. */
 export const STORAGE_MUTATION_READY_CHANNEL = "staaash_storage_mutation_ready";
 export const STORAGE_MUTATION_RENEW_MS = 10_000;
 // Journal rows one storage transaction writes at most, so a folder with tens
@@ -423,6 +423,9 @@ export class StorageMutationIntentError extends Error {
   }
 }
 
+export const DISK_FULL_MESSAGE =
+  "The server is out of disk space. The owner needs to free some before anything new can be saved.";
+
 const storageMutationRejections = {
   USER_STORAGE_QUOTA_EXCEEDED: {
     status: 413,
@@ -434,8 +437,16 @@ const storageMutationRejections = {
   },
   STORAGE_MUTATION_ABORTED: {
     status: 503,
+    message: "Nothing was changed. Try again.",
+  },
+  STORAGE_ITEM_IN_USE: {
+    status: 503,
     message:
-      "The storage operation kept failing and was rolled back. Try again.",
+      "A file here is open or being downloaded. Windows can't move it until that ends.",
+  },
+  UPLOAD_STORAGE_CAPACITY_EXCEEDED: {
+    status: 507,
+    message: DISK_FULL_MESSAGE,
   },
   STORAGE_ITEM_CHANGED: {
     status: 409,
@@ -2436,6 +2447,22 @@ export const markStorageMutationStepsApplied = async ({
     },
   );
 
+/**
+ * Written down before a rollback moves anything back. When the rollback then
+ * stops halfway, the next try does the steps again instead of trusting them.
+ */
+export const forgetAppliedStorageMutationSteps = (
+  fence: StorageMutationFence,
+) =>
+  runFencedStorageTransaction(fence, (tx) =>
+    tx
+      .updateTable("StorageMutationStep")
+      .set({ status: "pending", appliedAt: null })
+      .where("mutationId", "=", fence.mutationId)
+      .where("status", "=", "applied")
+      .execute(),
+  );
+
 export const markStorageMutationStepFailed = async ({
   mutationId,
   stepId,
@@ -2855,6 +2882,8 @@ export const retryStorageMutation = async ({
   if (result.numUpdatedRows !== 1n) {
     throw new StorageMutationFenceError();
   }
+  // The worker sleeps until the next try it knows of, so tell it about this one.
+  await notifyStorageMutationReady();
 };
 
 export const requireStorageMutationRecovery = async ({
@@ -3123,14 +3152,31 @@ export const listRecoverableStorageMutations = async ({
           ),
         ]),
         eb.and([eb("status", "=", "running"), eb("leaseExpiresAt", "<=", now)]),
-        eb("status", "in", ["metadata_committed", "finalizing"]),
+        // One that can't be claimed yet would only take the place of others.
+        eb.and([
+          eb("status", "in", ["metadata_committed", "finalizing"]),
+          eb.or([
+            eb("nextAttemptAt", "is", null),
+            eb("nextAttemptAt", "<=", now),
+          ]),
+          eb.or([
+            eb("leaseExpiresAt", "is", null),
+            eb("leaseExpiresAt", "<=", now),
+          ]),
+        ]),
       ]),
     );
   if (kinds?.length) found = found.where("kind", "in", kinds);
   if (excludeKinds?.length) found = found.where("kind", "not in", excludeKinds);
+  // What already started goes first, since others may wait for it. Then the
+  // owners take turns, so one person's long line never hides somebody else's.
   return withParts(
     getDb(),
     await found
+      .orderBy(sql`"attemptCount" = 0`)
+      .orderBy(
+        sql`row_number() OVER (PARTITION BY "ownerUserId", "attemptCount" = 0 ORDER BY "nextAttemptAt", "createdAt")`,
+      )
       .orderBy("nextAttemptAt")
       .orderBy("createdAt")
       .limit(take)
@@ -3143,25 +3189,31 @@ export const listRecoverableStorageMutations = async ({
  * waking the worker: a retry falls due, a lease runs out, or a hand-off goes
  * stale. Null when nothing is waiting.
  */
-export const nextStorageMutationDueAt = async (kinds: string[]) => {
+export const nextStorageMutationDueAt = async ({
+  kinds,
+  excludeKinds = [],
+}: {
+  kinds?: string[];
+  excludeKinds?: string[];
+}) => {
+  const unfinished = sql`status IN ('running', 'metadata_committed', 'finalizing')`;
   const [row] = (
     await sql<{
       retryAt: Date | null;
       preparedAt: Date | null;
       leaseEndsAt: Date | null;
-      cleanup: boolean | null;
     }>`
     SELECT
-      min("nextAttemptAt") FILTER (WHERE status IN ('prepared', 'retrying')) AS "retryAt",
+      min("nextAttemptAt") FILTER (WHERE status <> 'running') AS "retryAt",
       min("updatedAt") FILTER (WHERE status = 'prepared') AS "preparedAt",
-      min("leaseExpiresAt") FILTER (WHERE status = 'running') AS "leaseEndsAt",
-      bool_or(status IN ('metadata_committed', 'finalizing')) AS cleanup
+      min("leaseExpiresAt") FILTER (WHERE ${unfinished}) AS "leaseEndsAt"
     FROM "StorageMutation"
-    WHERE kind = ANY(${kinds})
+    WHERE (status IN ('prepared', 'retrying') OR ${unfinished})
+      AND (${kinds ?? null}::text[] IS NULL OR kind = ANY(${kinds ?? null}))
+      AND kind <> ALL(${excludeKinds})
   `.execute(getDb())
   ).rows;
   if (!row) return null;
-  if (row.cleanup) return new Date();
   const due = [
     row.retryAt?.getTime(),
     row.preparedAt && row.preparedAt.getTime() + STORAGE_MUTATION_LEASE_MS,

@@ -151,6 +151,8 @@ export type EngineState =
 
 export type EngineStatus = {
   state: EngineState;
+  /** The problem lasts until the owner reviews a storage change. */
+  needsReview: boolean;
   uploadSpeed: number | null;
   uploadRemainingBytes: number;
   /** Files moving now plus the ones planned after them. */

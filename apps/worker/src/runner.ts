@@ -39,11 +39,17 @@ const MIN_IDLE_DELAY_MS = 1_000;
 const MAX_IDLE_DELAY_MS = 30_000;
 const SCHEDULER_TICK_MS = 60_000;
 // Each lane waits for its batch before polling again, so a long Empty trash
-// gets its own lane instead of holding up moves.
+// gets its own lane instead of holding up moves. The last one finishes changes
+// whose own request or job could not.
 const STORAGE_MUTATION_LANES = [
-  { kind: "batch_move", leaseOwner: "storage-move", concurrency: 5 },
-  { kind: "clear_trash", leaseOwner: "storage-trash", concurrency: 1 },
-] as const;
+  { kinds: ["batch_move"], leaseOwner: "storage-move", concurrency: 5 },
+  { kinds: ["clear_trash"], leaseOwner: "storage-trash", concurrency: 1 },
+  {
+    excludeKinds: ["batch_move", "clear_trash"],
+    leaseOwner: "storage-retry",
+    concurrency: 2,
+  },
+];
 
 const isAbortError = (error: unknown) =>
   error instanceof StorageAdmissionCancelledError ||
@@ -168,9 +174,9 @@ export class WorkerRunner {
   }
 
   private async runStorageMutationLoop({
-    kind,
     leaseOwner,
     concurrency,
+    ...lane
   }: (typeof STORAGE_MUTATION_LANES)[number]) {
     let idleDelayMs = MIN_IDLE_DELAY_MS;
     while (!this.stopping) {
@@ -184,14 +190,14 @@ export class WorkerRunner {
           (await recoverStorageMutations({
             storagePaths: this.options.storagePaths,
             leaseOwner: `${leaseOwner}:${this.options.workerId}`,
-            kinds: [kind],
+            ...lane,
             take: concurrency,
             concurrency,
           }));
         idleDelayMs = recovered
           ? MIN_IDLE_DELAY_MS
           : Math.min(idleDelayMs * 2, MAX_IDLE_DELAY_MS);
-        const dueAt = recovered ? null : await nextStorageMutationDueAt([kind]);
+        const dueAt = recovered ? null : await nextStorageMutationDueAt(lane);
         // A retry or an expired lease wakes nobody, so never sleep past it.
         waitMs = dueAt
           ? Math.max(
@@ -201,7 +207,7 @@ export class WorkerRunner {
           : idleDelayMs;
       } catch (error) {
         console.warn("[worker] Storage operation poll failed.", {
-          kind,
+          lane: leaseOwner,
           error: getErrorMessage(error),
         });
         idleDelayMs = Math.min(idleDelayMs * 2, MAX_IDLE_DELAY_MS);

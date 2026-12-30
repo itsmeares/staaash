@@ -39,7 +39,11 @@ type Reply = (response: ServerResponse) => void;
 const json =
   (status: number, body: unknown): Reply =>
   (response) => {
-    response.writeHead(status, { "content-type": "application/json" });
+    response.writeHead(status, {
+      "content-type": "application/json",
+      // The app asks a busy server again; here it needn't wait long.
+      "retry-after": "0.001",
+    });
     response.end(JSON.stringify(body));
   };
 const VERSION_OK = json(200, { version: "2.0.0", minClientVersion: "2.0.0" });
@@ -775,10 +779,22 @@ describe("what the engine says when a pass fails", () => {
 
   it("clears the problem once a pass works", async () => {
     replies.changes = json(500, {});
-    expect((await syncOnce([pairOf("a")])).state).toBe("problem");
+    expect(await syncOnce([pairOf("a")])).toMatchObject({
+      state: "problem",
+      needsReview: false,
+    });
+    replies.changes = json(503, { code: "STORAGE_RECOVERY_REQUIRED" });
+    await engine.syncNow();
+    expect(engine.status()).toMatchObject({
+      state: "problem",
+      needsReview: true,
+    });
     replies.changes = FEED_OK;
     await engine.syncNow();
-    expect(engine.status().state).toBe("idle");
+    expect(engine.status()).toMatchObject({
+      state: "idle",
+      needsReview: false,
+    });
   });
 });
 
