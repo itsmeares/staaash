@@ -162,6 +162,22 @@ describe("private file download route", () => {
     expect(recordFileAccessBestEffort).not.toHaveBeenCalled();
   });
 
+  it("sends nothing when another file took the path while it was opening", async () => {
+    getRequestSession.mockResolvedValueOnce(session("alice"));
+    findFileById
+      .mockResolvedValueOnce(makeFile())
+      .mockResolvedValueOnce({ ...makeFile(), storageRevision: 1 });
+    getStoragePath.mockReturnValueOnce(tempFilePath);
+
+    const response = await download();
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "STORAGE_ITEM_CHANGED",
+    });
+    expect(recordFileAccessBestEffort).not.toHaveBeenCalled();
+  });
+
   it("does not call a file missing when it moved while it was opening", async () => {
     getRequestSession.mockResolvedValueOnce(session("alice"));
     findFileById.mockResolvedValueOnce(makeFile());

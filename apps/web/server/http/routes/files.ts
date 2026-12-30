@@ -1174,7 +1174,7 @@ export const filesRoutes = router()
       Number(version.sizeBytes),
       version.mimeType || "application/octet-stream",
       downloadName,
-      { checksum: version.contentChecksum },
+      version.contentChecksum,
     );
     if (!response) throw new FilesError("FILE_VERSION_DAMAGED");
     return keepLockedOutOfCache(file, response);
