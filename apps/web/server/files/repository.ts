@@ -458,11 +458,18 @@ export const createFilesRepository = (
     },
 
     /** Does nothing when the file is no longer at this revision. */
-    async markFileStorageDamaged(fileId: string, storageRevision: number) {
+    async markFileStorageDamaged(
+      fileId: string,
+      storageRevision: number,
+      damaged: boolean,
+    ) {
       const checkedAt = new Date();
       await getDb()
         .updateTable("File")
-        .set({ storageCheckedAt: checkedAt, storageDamagedAt: checkedAt })
+        .set({
+          storageCheckedAt: checkedAt,
+          storageDamagedAt: damaged ? checkedAt : null,
+        })
         .where("id", "=", fileId)
         .where("storageRevision", "=", storageRevision)
         .execute();

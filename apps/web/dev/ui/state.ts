@@ -364,6 +364,8 @@ export function createState(scenario: Scenario = "owner") {
     uploads: new Map<string, Upload>(),
     blobs: new Map<string, Uint8Array<ArrayBuffer>>(),
     versions: new Map<string, SampleVersion[]>(),
+    /** When a check of a damaged file is done. */
+    fileChecks: new Map<string, number>(),
     /** Copies kept on purpose, by the content they had. */
     keptCopies: new Map<string, string>(),
     previewStates: new Map<

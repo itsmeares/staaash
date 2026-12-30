@@ -268,6 +268,14 @@ it.each([
     else await expect(first).resolves.toBeUndefined();
     await vi.waitFor(async () => expect(await damagedAt()).not.toBeNull());
     await expect(download()).resolves.toBe(damage);
+    expect(await damagedAt()).not.toBeNull();
+
+    // Put right on the disk: a whole download finds that out.
+    const { storageKey } = await fileRow(file.id);
+    await writeFile(getStoragePath(storageKey), "whole photo");
+    await expect(download()).resolves.toBe("whole photo");
+    expect(await damagedAt()).toBeNull();
+    await writeFile(getStoragePath(storageKey), damage);
 
     await owner.upload("photo.txt", "whole photo", undefined, {
       conflictStrategy: "replace",

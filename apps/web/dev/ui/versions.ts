@@ -21,7 +21,40 @@ const versionOf = (state: State, fileId: string, versionId: string) => {
   return version;
 };
 
+/** Long enough to see that it runs. */
+const CHECK_MS = 2_500;
+
+const fileCheck = (state: State, fileId: string) => {
+  const file = owned(state, fileOf(state, fileId));
+  if (Date.now() < (state.fileChecks.get(file.id) ?? 0)) return "checking";
+  if (!file.contentDamaged) return "repaired";
+  // One sample is in the backup, the other is not.
+  if (!file.id.endsWith("-forest")) return "damaged";
+  file.contentDamaged = false;
+  file.storageRevision = (file.storageRevision ?? 0) + 1;
+  state.versions.set(file.id, [
+    {
+      id: crypto.randomUUID(),
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      savedAt: file.modifiedAt,
+      replacedAt: new Date().toISOString(),
+    },
+    ...(state.versions.get(file.id) ?? []),
+  ]);
+  return "repaired";
+};
+
 export function mountVersions(app: Hono<PreviewEnv>) {
+  app.post("/api/files/files/:id/check", (c) => {
+    const { state } = c.var;
+    const file = owned(state, fileOf(state, c.req.param("id")));
+    state.fileChecks.set(file.id, Date.now() + CHECK_MS);
+    return c.json({ status: fileCheck(state, file.id) });
+  });
+  app.get("/api/files/files/:id/check", (c) =>
+    c.json({ status: fileCheck(c.var.state, c.req.param("id")) }),
+  );
   app.get("/api/files/files/:id/versions", (c) => {
     const state = c.var.state;
     const file = owned(state, fileOf(state, c.req.param("id")));

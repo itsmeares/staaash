@@ -9,9 +9,7 @@ import { format } from "date-fns";
 
 import { LOCKED_FOLDER_NAME } from "@staaash/config/file-names";
 import { backupKeepFreeBytes } from "@staaash/db/backups";
-import { getDb, sql } from "@staaash/db/client";
 import {
-  computeFileSha256,
   resolveMutationStoragePath,
   syncFile,
 } from "@staaash/db/storage-mutation-executor";
@@ -23,6 +21,13 @@ import {
   openContents,
   type Contents,
 } from "./contents.js";
+import {
+  hasMoved,
+  markDamaged,
+  readAgain,
+  repairFile,
+  type DamagedFile,
+} from "./damaged-files.js";
 import {
   backupPaths,
   clearLeftovers,
@@ -256,20 +261,6 @@ const checkOldCopies = async (run: Run, items: StoredItem[], part: number) => {
   return problems;
 };
 
-/** Whether this path no longer belongs to the file the frozen database has. */
-const moved = async ({ storageKey, checksum }: StoredItem) =>
-  (
-    await sql<{ moved: boolean }>`
-      SELECT NOT EXISTS (
-        SELECT 1 FROM "File" WHERE "storageKey" = ${storageKey}
-           AND "contentChecksum" IS NOT DISTINCT FROM ${checksum}
-        UNION ALL
-        SELECT 1 FROM "FileVersion" WHERE "storageKey" = ${storageKey}
-           AND "contentChecksum" IS NOT DISTINCT FROM ${checksum}
-      ) AS moved
-    `.execute(getDb())
-  ).rows[0]!.moved;
-
 /**
  * What a change that stopped halfway left at the paths of its steps. No row
  * says where its files are by now, and the next try may not look again, so a
@@ -307,35 +298,38 @@ const findUnsettledItems = async (
   return { files: [...found.values()], folderKeys };
 };
 
-/** Only while the row still says what was read: new content is not damaged. */
-const markDamaged = async (
-  { storageKey, checksum }: StoredItem,
-  damaged: boolean,
-) => {
-  const now = new Date();
-  await getDb()
-    .updateTable("File")
-    .set({ storageCheckedAt: now, storageDamagedAt: damaged ? now : null })
-    .where("storageKey", "=", storageKey)
-    .where("contentChecksum", "=", checksum)
-    .execute();
+/** The bytes went bad by themselves: a program that saves a file dates it. */
+const isUntouched = async (file: string, copy: string) => {
+  const [now, saved] = await Promise.all([lstat(file), lstat(copy)]);
+  return now.size === saved.size && Math.abs(now.mtimeMs - saved.mtimeMs) < 2;
 };
 
-/** The checksum of what is there now, or null when nothing is. */
-const checksumNow = async (run: Run, storageKey: string) => {
+/** A file someone changed on the disk is left for its owner to decide. */
+const repairFromDrive = async (run: Run, damaged: DamagedFile) => {
+  const copy = run.contents.pathOf(damaged.checksum);
+  if (!copy) return false;
   try {
-    return await computeFileSha256(
-      resolveMutationStoragePath(run.filesRoot, storageKey),
-      run.signal,
-    );
+    const file = resolveMutationStoragePath(run.filesRoot, damaged.storageKey);
+    if (!(await isUntouched(file, copy))) return false;
+    return await repairFile({ ...run, damaged, copy });
   } catch (error) {
     run.signal.throwIfAborted();
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === "ENOENT") return null;
-    // The disk can't read it any more.
-    if (code === "EIO") return "";
-    throw error;
+    // It stays marked, and the backup itself can go on.
+    console.warn("[worker] Could not repair a damaged file.", { error });
+    return false;
   }
+};
+
+/** Reads one file again, repairs it if it can, and says what was wrong. */
+const checkMainFile = async (run: Run, item: StoredItem, checksum: string) => {
+  const { storageKey, damaged } = item;
+  const found = await readAgain(run, { storageKey, checksum, damaged });
+  if (found === checksum || found === undefined) return;
+  if (found === null) return `Missing on your drive: ${labelOf(item)}`;
+  const file = { storageKey, checksum, foundChecksum: found };
+  return (await repairFromDrive(run, file))
+    ? `Damaged on your drive, repaired from the backup: ${labelOf(item)}`
+    : `Damaged on your drive: ${labelOf(item)}`;
 };
 
 /**
@@ -345,27 +339,14 @@ const checksumNow = async (run: Run, storageKey: string) => {
  */
 const checkMainFiles = async (run: Run, items: StoredItem[], part: number) => {
   const problems: string[] = [];
-  const inThisPart = items.filter(
-    ({ checksum, missing, damaged }) =>
-      checksum &&
-      !missing &&
-      run.contents.has(checksum) &&
-      (damaged || partOf(checksum) === part),
-  );
-  for (const item of inThisPart) {
-    const { checksum, storageKey, damaged } = item;
-    run.signal.throwIfAborted();
-    const found = await checksumNow(run, storageKey);
-    if (found === checksum) {
-      if (damaged) await markDamaged(item, false);
+  for (const item of items) {
+    const { checksum, missing, damaged } = item;
+    if (!checksum || missing) continue;
+    if (!damaged && (partOf(checksum) !== part || !run.contents.has(checksum)))
       continue;
-    }
-    // Asked in this order, as in `copyFrozen`.
-    if ((await isBeingMoved(storageKey, [])) || (await moved(item))) continue;
-    if (found !== null) await markDamaged(item, true);
-    problems.push(
-      `${found === null ? "Missing" : "Damaged"} on your drive: ${labelOf(item)}`,
-    );
+    run.signal.throwIfAborted();
+    const problem = await checkMainFile(run, item, checksum);
+    if (problem) problems.push(problem);
   }
   if (problems.length) await requireFiles(run.filesRoot);
   return problems;
@@ -385,13 +366,13 @@ const copyFrozen = async (
   // in this order, a change that ends in between shows up in the second answer.
   if (
     !item.missing &&
-    ((await isBeingMoved(item.storageKey, unsettled)) || (await moved(item)))
+    ((await isBeingMoved(item.storageKey, unsettled)) || (await hasMoved(item)))
   )
     throw new ItemMovedError();
   // An older file, from before checksums were kept.
   if (copied && !item.checksum) return copied;
   // Damaged bytes are all there is, so they are kept.
-  if (copied) await markDamaged(item, true);
+  if (copied) await markDamaged(item.storageKey, item.checksum!, true);
   problems.push(
     `${copied ? "Damaged" : "Missing"} on your drive: ${labelOf(item)}`,
   );
@@ -530,7 +511,8 @@ export const backUpToDrive = async ({
     : 0;
   const damagedCopies = await checkOldCopies(run, items, checkedPart);
   const damagedFiles = await checkMainFiles(run, items, checkedPart);
-  const neededBytes = bytesToCopy(items, contents);
+  // Listed again: a repair keeps the damaged bytes as an older version.
+  const neededBytes = bytesToCopy(await listStoredItems(), contents);
   totalBytes = Number(neededBytes);
   // The database is written later. The last one says about how big it gets.
   const databaseBytes = backups[0]
@@ -569,10 +551,13 @@ export const backUpToDrive = async ({
             sizeBytes: written.sizeBytes,
             addedBytes: contents.addedBytes(),
             checkedPart,
+            // One that is damaged and new to the drive is found twice.
             problems: [
-              ...written.problems,
-              ...damagedFiles,
-              ...damagedCopies,
+              ...new Set([
+                ...written.problems,
+                ...damagedFiles,
+                ...damagedCopies,
+              ]),
             ].slice(0, MAX_LISTED_PROBLEMS),
           },
         );

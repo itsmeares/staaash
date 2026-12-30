@@ -20,7 +20,6 @@ import {
   DERIVATIVE_PROFILE_PHOTO,
   DERIVATIVE_PROFILE_THUMB,
   canHaveThumbnail,
-  findStoredMediaDerivatives,
   isDerivativeKindEnabled,
   scheduleDerivativeGenerate,
 } from "@staaash/db/media-derivatives";
@@ -37,13 +36,14 @@ import { listFolderPreviewFiles } from "@/server/files/folder-previews";
 import { shouldGenerateMediaPreview } from "@/server/media/preview-generation-policy";
 import { getSystemSettings } from "@/server/settings";
 import { scheduleFileTextRead } from "@staaash/db/file-text";
+import { findFileCheck, requestFileCheck } from "@staaash/db/jobs";
 import {
   buildFileVersionPurge,
   buildFileVersionStorageKey,
   findFileVersions,
 } from "@staaash/db/file-versions";
 import {
-  buildDerivativeDeleteSteps,
+  buildDerivativeInvalidation,
   checksumIfDeterminable,
   planFilePurge,
   planFolderPurge,
@@ -1330,28 +1330,6 @@ export const createFilesService = () => {
     };
   };
 
-  const buildDerivativeInvalidation = async (fileId: string) => {
-    const derivatives = await findStoredMediaDerivatives([fileId]);
-    return {
-      operations: derivatives.map((derivative): StorageMetadataOperation => ({
-        action: "update",
-        entityType: "derivative",
-        entityId: derivative.id,
-        preRevision: derivative.storageRevision,
-        data: { status: "stale", storageKey: null, sizeBytes: null },
-      })),
-      steps: await buildDerivativeDeleteSteps(getStorageRoot(), derivatives),
-      entities: derivatives.map((derivative): StorageMutationEntityInput => ({
-        entityType: "derivative",
-        entityId: derivative.id,
-        preRevision: derivative.storageRevision,
-        postRevision: derivative.storageRevision + 1,
-        beforeJson: { storageKey: derivative.storageKey },
-        afterJson: { status: "stale", storageKey: null },
-      })),
-    };
-  };
-
   /**
    * Puts staged bytes at an existing file's path. What the file held stays as
    * an older version.
@@ -1390,7 +1368,10 @@ export const createFilesService = () => {
       operationId,
       sitting,
     });
-    const derivatives = await buildDerivativeInvalidation(existing.id);
+    const derivatives = await buildDerivativeInvalidation(
+      getStorageRoot(),
+      existing.id,
+    );
     const preRevision = existing.storageRevision ?? 0;
     const now = new Date();
     const stagedBytes = {
@@ -4329,8 +4310,8 @@ export const createFilesService = () => {
       ] = await Promise.all([
         readReplacedContent(original),
         resolveDurableFileFingerprint(copy),
-        buildDerivativeInvalidation(original.id),
-        buildDerivativeInvalidation(copy.id),
+        buildDerivativeInvalidation(getStorageRoot(), original.id),
+        buildDerivativeInvalidation(getStorageRoot(), copy.id),
         findFileVersions([copy.id]),
       ]);
       // A damaged copy must not take the place of a good file.
@@ -4436,6 +4417,22 @@ export const createFilesService = () => {
       const updated = await filesRepository.findFileById(original.id);
       if (!updated) throw new Error("Keep mine lost the original file.");
       return { file: toFileSummary(updated) };
+    },
+
+    /** The worker does it: only it has the backup drives. */
+    async startFileCheck(input: FileLookupInput) {
+      const file = await getActiveOwnedFile(input);
+      await requestFileCheck(file.id);
+      return findFileCheck(file.id);
+    },
+
+    /** Also answers while a repair has the file in its hands. */
+    async readFileCheck({ fileId, ...actor }: FileLookupInput) {
+      const file = assertFileAccess(
+        actor,
+        await filesRepository.findFileById(fileId, { includeMissing: true }),
+      );
+      return findFileCheck(file.id);
     },
 
     async listFileVersions({
@@ -4578,7 +4575,7 @@ export const createFilesService = () => {
       await assertFileVersionIntact(version);
       const [content, derivatives] = await Promise.all([
         readReplacedContent(file),
-        buildDerivativeInvalidation(file.id),
+        buildDerivativeInvalidation(getStorageRoot(), file.id),
       ]);
       // The file already holds this content; a swap would only add a copy.
       if (await holdsContent(file, version.contentChecksum.toLowerCase())) {

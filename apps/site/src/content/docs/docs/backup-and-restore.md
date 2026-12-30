@@ -34,7 +34,7 @@ The Windows server keeps its backup folders in `staaash.env` instead. [Set that 
 
 The first backup copies everything, so it can take hours on a big drive. After that, one runs every night at 3:00 and only new and changed files take up space. You can keep using Staaash while it runs, and pick other days or times on the same page.
 
-<mark>Coming in v2.3.1</mark> Each backup also reads a part of your files and a part of the copies again, so everything is checked once in 28 backups. A file that changed on your disk by itself then says [Damaged](/docs/troubleshooting/#a-file-says-damaged).
+<mark>Coming in v2.3.1</mark> Each backup also reads a part of your files and a part of the copies again, so everything is checked once in 28 backups. If a file went bad on your disk, the good copy from the backup takes its place, and the damaged one stays as an older version. A file that another program changed is left alone and says [Damaged](/docs/troubleshooting/#a-file-says-damaged).
 
 ## What a backup doesn't cover
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type FileHandle, open } from "node:fs/promises";
 
 import { StorageMutationRejectedError } from "@staaash/db/storage-mutations";
@@ -52,6 +53,28 @@ export const openStoredFile = async (
   }
 };
 
+/** Takes the mark off a damaged file once all its bytes turn out right. */
+const checkWhileSending = (
+  response: Response,
+  file: Pick<StoredFile, "id" | "contentChecksum" | "storageRevision">,
+) => {
+  if (response.status !== 200 || !response.body) return response;
+  const hash = createHash("sha256");
+  const body = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        hash.update(chunk);
+        controller.enqueue(chunk);
+      },
+      async flush() {
+        if (hash.digest("hex") === file.contentChecksum?.toLowerCase())
+          await markContentDamaged(file, false);
+      },
+    }),
+  );
+  return new Response(body, response);
+};
+
 /**
  * Sends an opened file as a download. Damage stops the first download, or
  * makes this null, and marks the file. From then on its list says so, and a
@@ -70,8 +93,8 @@ export const sendStoredFile = async (
     | "storageDamagedAt"
   >,
   mimeType: string,
-) =>
-  createRangeResponseFromHandle(
+) => {
+  const response = await createRangeResponseFromHandle(
     request,
     handle,
     file.storageDamagedAt ? (await handle.stat()).size : file.sizeBytes,
@@ -80,3 +103,7 @@ export const sendStoredFile = async (
     file.storageDamagedAt ? null : file.contentChecksum,
     () => void markContentDamaged(file),
   );
+  return response && file.storageDamagedAt
+    ? checkWhileSending(response, file)
+    : response;
+};

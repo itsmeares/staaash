@@ -16,11 +16,12 @@ export const isMissingStorageObject = (error: unknown) => {
 /** A download goes on without this, and the next one finds the damage again. */
 export const markContentDamaged = (
   file: Pick<StoredFile, "id" | "storageRevision">,
+  damaged = true,
 ) =>
   filesRepository
-    .markFileStorageDamaged(file.id, file.storageRevision ?? 0)
+    .markFileStorageDamaged(file.id, file.storageRevision ?? 0, damaged)
     .catch((error: unknown) => {
-      console.warn("[files] Could not mark a file as damaged.", error);
+      console.warn("[files] Could not save whether a file is damaged.", error);
     });
 
 /**
