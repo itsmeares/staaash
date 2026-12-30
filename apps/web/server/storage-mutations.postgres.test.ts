@@ -67,6 +67,7 @@ import {
 
 import { recoverStorageMutations } from "../../worker/src/handlers/storage-mutation-recovery.js";
 import { countRows } from "./count-rows.test-helper";
+import { whileRefusing } from "./refuse-changes.test-helper";
 import { getWorkerStoragePaths } from "../../worker/src/storage-maintenance.js";
 
 const db = getDb();
@@ -2486,6 +2487,46 @@ describe("STO-02 durable PostgreSQL protocol", () => {
       .deleteFrom("StorageMutation")
       .where("id", "in", [...waiting, others, stopped, later])
       .execute();
+  });
+
+  it("still finds its file when a rollback could not be written down", async () => {
+    const user = await createUser();
+    const sourceKey = `files/${user.storageId}/undone.bin`;
+    const targetKey = `files/${user.storageId}/moved/undone.bin`;
+    const target = path.join(storageRoot(), ...targetKey.split("/"));
+    const bytes = Buffer.from("undone move");
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(path.join(storageRoot(), ...sourceKey.split("/")), bytes);
+    const { mutation } = await prepare({
+      kind: "file_move",
+      ownerUserId: user.id,
+      steps: [moveFile(sourceKey, targetKey, bytes)],
+    });
+    await setAttempts(mutation.id, STORAGE_MUTATION_MAX_PRECOMMIT_ATTEMPTS - 1);
+    await whileRefusing(
+      {
+        event: "UPDATE",
+        table: "StorageMutation",
+        when: `OLD.id = '${mutation.id}' AND NEW.status = 'aborted'`,
+      },
+      () =>
+        expect(
+          execute(mutation, {
+            beforeMetadata: async () => {
+              throw new Error("The database is away.");
+            },
+          }),
+        ).rejects.toThrow("The database is away."),
+    );
+    await db
+      .updateTable("StorageMutation")
+      .set({ nextAttemptAt: new Date(0) })
+      .where("id", "=", mutation.id)
+      .execute();
+
+    await execute(mutation);
+    await expect(statusOf(mutation.id)).resolves.toBe("succeeded");
+    await expect(readFile(target)).resolves.toEqual(bytes);
   });
 
   it("moves a file back when the last attempt fails after the rename but before it is recorded", async () => {

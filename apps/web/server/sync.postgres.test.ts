@@ -270,6 +270,17 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
     }),
   ).rejects.toMatchObject({ code: "REVISION_MISMATCH" });
 
+  await writeFile(getStoragePath(copy.storageKey), "MY version");
+  await expect(
+    service.keepMine({
+      ...actor,
+      fileId: original.id,
+      conflictCopyId: copy.id,
+      ifRevision: 0,
+    }),
+  ).rejects.toMatchObject({ code: "FILE_CONTENT_CHANGED" });
+  await writeFile(getStoragePath(copy.storageKey), "my version");
+
   const result = await service.keepMine({
     ...actor,
     fileId: original.id,

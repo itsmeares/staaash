@@ -27,6 +27,7 @@ import {
   committedChangeFeedEntities,
   completeStorageMutation,
   findStorageMutation,
+  forgetAppliedStorageMutationSteps,
   markStorageMutationStepsApplied,
   markStorageMutationStepFailed,
   renewStorageMutationLease,
@@ -1894,6 +1895,13 @@ const rollBackAndAbort = async ({
     current?.status !== "running"
   ) {
     return false;
+  }
+  if (mutation.steps.some((step) => step.status === "applied")) {
+    await forgetAppliedStorageMutationSteps({
+      mutationId: mutation.id,
+      leaseOwner,
+      leaseToken,
+    });
   }
   await undoForwardSteps(mutation, filesRoot, () =>
     renewStorageMutationLease({ id: mutation.id, leaseOwner, leaseToken }),

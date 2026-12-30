@@ -59,7 +59,7 @@ health check uses it.
 Its `ok`, `checks` and `failures` fields describe readiness; HTTP status is 200
 when ready and 503 otherwise. The database, writable storage, settings and
 reconciliation checks each block readiness, and so does a stale worker
-heartbeat. A change that waits for the owner closes only its own files, so it is
+heartbeat. A change that waits for the owner closes only the files it holds, so it is
 an incident: `operational.incidents` holds `STORAGE_RECOVERY_REQUIRED`, and the
 answer stays 200.
 

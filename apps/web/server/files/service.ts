@@ -4330,6 +4330,9 @@ export const createFilesService = () => {
         buildDerivativeInvalidation(copy.id),
         findFileVersions([copy.id]),
       ]);
+      // A damaged copy must not take the place of a good file.
+      if (copyChecksum && !(await holdsContent(copy, copyChecksum)))
+        throw new FilesError("FILE_CONTENT_CHANGED");
       const replaced = planReplacedContent({
         file: original,
         content: originalContent,

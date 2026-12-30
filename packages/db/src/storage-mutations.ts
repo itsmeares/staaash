@@ -2447,6 +2447,22 @@ export const markStorageMutationStepsApplied = async ({
     },
   );
 
+/**
+ * Written down before a rollback moves anything back. When the rollback then
+ * stops halfway, the next try does the steps again instead of trusting them.
+ */
+export const forgetAppliedStorageMutationSteps = (
+  fence: StorageMutationFence,
+) =>
+  runFencedStorageTransaction(fence, (tx) =>
+    tx
+      .updateTable("StorageMutationStep")
+      .set({ status: "pending", appliedAt: null })
+      .where("mutationId", "=", fence.mutationId)
+      .where("status", "=", "applied")
+      .execute(),
+  );
+
 export const markStorageMutationStepFailed = async ({
   mutationId,
   stepId,
