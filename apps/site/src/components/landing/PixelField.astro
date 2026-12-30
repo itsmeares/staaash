@@ -12,12 +12,15 @@ const { mark = false, class: className } = Astro.props;
 <canvas
   class:list={["pixel-field", className]}
   data-mark={mark ? "" : undefined}
-  aria-hidden="true"></canvas>
+  aria-hidden="true"
+></canvas>
 
 <script>
   import { startPixelField } from "../../scripts/pixel-field";
 
-  for (const canvas of document.querySelectorAll<HTMLCanvasElement>(".pixel-field")) {
+  for (const canvas of document.querySelectorAll<HTMLCanvasElement>(
+    ".pixel-field",
+  )) {
     const host = canvas.parentElement;
     if (host && !startPixelField(canvas, host)) host.classList.add("field-off");
   }

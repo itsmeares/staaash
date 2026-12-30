@@ -7,16 +7,37 @@ import { buttonVariants } from "@staaash/ui/components/button";
 
 <button
   type="button"
-  class:list={["theme-switch", buttonVariants({ variant: "ghost", size: "icon-sm" })]}
+  class:list={[
+    "theme-switch",
+    buttonVariants({ variant: "ghost", size: "icon-sm" }),
+  ]}
   aria-label="Switch between light and dark"
   title="Switch between light and dark"
 >
   <!-- Icons from Lucide (ISC). -->
-  <svg class="dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <svg
+    class="dark:hidden"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
     <circle cx="12" cy="12" r="4"></circle>
     <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
   </svg>
-  <svg class="hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <svg
+    class="hidden dark:block"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
   </svg>
 </button>
@@ -40,7 +61,10 @@ import { buttonVariants } from "@staaash/ui/components/button";
   const switchTheme = () => {
     const root = document.documentElement;
     const next = root.dataset.theme === "dark" ? "light" : "dark";
-    if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (
+      !document.startViewTransition ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
       show(next);
       return;
     }
@@ -53,7 +77,9 @@ import { buttonVariants } from "@staaash/ui/components/button";
     transition.finished.then(done, done);
   };
 
-  for (const button of document.querySelectorAll<HTMLButtonElement>(".theme-switch")) {
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    ".theme-switch",
+  )) {
     button.addEventListener("click", switchTheme);
   }
 

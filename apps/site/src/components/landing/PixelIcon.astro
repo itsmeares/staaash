@@ -412,7 +412,18 @@ ffffffffffffffff
 };
 // Three shades each of bronze, steel and blue, lit from the top left.
 const colors: Record<string, string> = {
-  a: "#c79a62", b: "#8f6a3e", c: "#4a3823", l: "#e6c793", w: "#d3d7e0", e: "#8a94a6", f: "#5b6678", d: "#3b4656", D: "#28313e", B: "#86b6ff", L: "#4a90ff", N: "#2b63c6",
+  a: "#c79a62",
+  b: "#8f6a3e",
+  c: "#4a3823",
+  l: "#e6c793",
+  w: "#d3d7e0",
+  e: "#8a94a6",
+  f: "#5b6678",
+  d: "#3b4656",
+  D: "#28313e",
+  B: "#86b6ff",
+  L: "#4a90ff",
+  N: "#2b63c6",
 };
 // `size` is in rem.
 type Props = { name: keyof typeof drawings; size?: number; class?: string };
@@ -420,14 +431,21 @@ const { name, size = 5, class: className } = Astro.props;
 const rows = drawings[name].trim().split("\n");
 ---
 
-<svg viewBox="0 0 16 16" class:list={["pixel-icon", className]} style={`--size: ${size}rem`} shape-rendering="crispEdges" aria-hidden="true">
-  {
-    rows.flatMap((row, y) =>
-      [...row].map((pixel, x) =>
-        colors[pixel] && <rect x={x} y={y} width="1" height="1" fill={colors[pixel]} />,
-      ),
-    )
-  }
+<svg
+  viewBox="0 0 16 16"
+  class:list={["pixel-icon", className]}
+  style={`--size: ${size}rem`}
+  shape-rendering="crispEdges"
+  aria-hidden="true"
+>
+  {rows.flatMap((row, y) =>
+    [...row].map(
+      (pixel, x) =>
+        colors[pixel] && (
+          <rect x={x} y={y} width="1" height="1" fill={colors[pixel]} />
+        ),
+    ),
+  )}
 </svg>
 
 <style>

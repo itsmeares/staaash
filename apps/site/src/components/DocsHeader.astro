@@ -10,22 +10,28 @@ import ExternalArrow from "./ExternalArrow.astro";
 
 const path = Astro.url.pathname;
 // Docs is a section, so every page under it counts.
-const current = (href: string) => (href === links.docs ? path.startsWith(href) : path === href);
+const current = (href: string) =>
+  href === links.docs ? path.startsWith(href) : path === href;
 ---
 
 <div class="header">
-  <div class="title-wrapper sl-flex"><SiteTitle /></div>
-  <div class="search sl-flex print:hidden"><Search /></div>
+  <div class="title-wrapper sl-flex">
+    <SiteTitle />
+  </div>
+  <div class="search sl-flex print:hidden">
+    <Search />
+  </div>
   <div class="right-group sl-flex print:hidden">
     <nav aria-label="Site" class="site-nav sl-flex">
-      {
-        siteNav.map((item) => (
-          <a href={item.href} aria-current={current(item.href) ? "page" : undefined}>
-            {item.label}
-            {isExternal(item.href) && <ExternalArrow />}
-          </a>
-        ))
-      }
+      {siteNav.map((item) => (
+        <a
+          href={item.href}
+          aria-current={current(item.href) ? "page" : undefined}
+        >
+          {item.label}
+          {isExternal(item.href) && <ExternalArrow />}
+        </a>
+      ))}
       <a
         href={links.repo}
         class="github"
@@ -40,10 +46,15 @@ const current = (href: string) => (href === links.docs ? path.startsWith(href) :
         </svg>
       </a>
     </nav>
-    <div class="theme sl-hidden md:sl-flex"><ThemeSelect /></div>
+    <div class="theme sl-hidden md:sl-flex">
+      <ThemeSelect />
+    </div>
     <a
       href={links.demo}
-      class:list={["demo no-underline", buttonVariants({ variant: "inverse", size: "sm" })]}
+      class:list={[
+        "demo no-underline",
+        buttonVariants({ variant: "inverse", size: "sm" }),
+      ]}
       data-umami-event="try-demo"
     >
       Try the demo
@@ -105,7 +116,8 @@ const current = (href: string) => (href === links.docs ? path.startsWith(href) :
                 var(--__toc-width, var(--sl-sidebar-width)) -
                 (2 * var(--__toc-width, var(--sl-nav-pad-x))) -
                 var(--sl-content-inline-start, 0rem) - var(--sl-content-width)
-            ) / 2
+            ) /
+            2
         );
         display: grid;
         grid-template-columns:
