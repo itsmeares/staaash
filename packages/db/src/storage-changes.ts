@@ -1,5 +1,6 @@
 import { inChunks } from "./chunks";
 import { type Database, type Db, type Insertable, sql } from "./client";
+import { listTreeBlockers } from "./folder-tree-change";
 import { StorageMutationConflictError } from "./storage-mutation-conflict";
 
 export const STORAGE_CHANGES_CHANNEL = "storage_changes";
@@ -520,6 +521,18 @@ export const readStorageSnapshotPage = async (
     LIMIT 1
   `.execute(tx)
   ).rows;
+  const [above] = blocking
+    ? []
+    : await listTreeBlockers(tx, "folder", [root.id]);
+  if (above) {
+    throw new StorageMutationConflictError(
+      above.mutation.status === "recovery_required"
+        ? "STORAGE_RECOVERY_REQUIRED"
+        : "STORAGE_MUTATION_RECOVERING",
+      above.mutation.id,
+      above.mutation.kind,
+    );
+  }
   if (blocking) {
     throw new StorageMutationConflictError(
       blocking.status === "recovery_required"

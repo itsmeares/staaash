@@ -10,10 +10,8 @@ import {
   planFilePurge,
   planFolderPurge,
 } from "@staaash/db/trash-purge";
-import {
-  readFolderAncestorIds,
-  readFolderSubtreeIds,
-} from "@staaash/db/folder-tree";
+import { planFolderChange } from "@staaash/db/folder-change-plan";
+import { readFolderAncestorIds } from "@staaash/db/folder-tree";
 import {
   hashStorageMutationRequest,
   buildStorageMutationChildRequestHashPayload,
@@ -22,15 +20,9 @@ import {
   renewStorageMutationLease,
   storagePathResourceKey,
   type ClaimedStorageMutation,
-  type StorageMetadataOperation,
   StorageMutationRejectedError,
 } from "@staaash/db/storage-mutations";
-import {
-  captureTreeManifest,
-  type CapturedTreeEntry,
-  resolveMutationStoragePath,
-  StorageMutationAmbiguityError,
-} from "@staaash/db/storage-mutation-executor";
+import { resolveMutationStoragePath } from "@staaash/db/storage-mutation-executor";
 
 import type { WorkerStoragePaths } from "../storage-maintenance.js";
 import { runWorkerStorageMutation } from "../durable-storage-mutation.js";
@@ -187,13 +179,9 @@ const recordChild = async ({
 const readFolderKeyResolver = async (
   ownerUserId: string,
   folderIds: string[],
-  subtreeRootId?: string,
   db: Db = getDb(),
 ) => {
-  const [ancestorIds, subtreeIds] = await Promise.all([
-    readFolderAncestorIds(db, ownerUserId, folderIds),
-    subtreeRootId ? readFolderSubtreeIds(db, ownerUserId, subtreeRootId) : [],
-  ]);
+  const ancestorIds = await readFolderAncestorIds(db, ownerUserId, folderIds);
   const [owner, folders] = await Promise.all([
     db
       .selectFrom("User")
@@ -212,9 +200,11 @@ const readFolderKeyResolver = async (
         "storageRevision",
       ])
       .where("ownerUserId", "=", ownerUserId)
-      .where("id", "in", [
-        ...new Set([...ancestorIds, ...subtreeIds].map(({ id }) => id)),
-      ])
+      .where(
+        "id",
+        "in",
+        ancestorIds.map(({ id }) => id),
+      )
       .execute(),
   ]);
   const folderMap = new Map(folders.map((folder) => [folder.id, folder]));
@@ -231,24 +221,27 @@ const readFolderKeyResolver = async (
     if (!current?.isFilesRoot) throw new Error("FOLDER_PARENT_MISSING");
     return path.posix.join("files", owner.storageId, ...names);
   };
-  return { folderMap, resolve, subtreeIds };
+  return { folderMap, resolve };
 };
 
 const buildFolderKeyResolver = async (
   ownerUserId: string,
   destinationId: string,
-  subtreeRootId?: string,
+  movedFolderId?: string,
 ) => {
-  const { folderMap, resolve, subtreeIds } = await readFolderKeyResolver(
-    ownerUserId,
-    [destinationId, ...(subtreeRootId ? [subtreeRootId] : [])],
-    subtreeRootId,
-  );
-  const descendantIds = new Set(
-    subtreeIds.map(({ id }) => id).filter((id) => id !== subtreeRootId),
-  );
-  if (descendantIds.has(destinationId)) throw new Error("FOLDER_MOVE_CYCLE");
-  return { descendantIds, folderMap, resolve };
+  const layout = await readFolderKeyResolver(ownerUserId, [
+    destinationId,
+    ...(movedFolderId ? [movedFolderId] : []),
+  ]);
+  for (
+    let above = layout.folderMap.get(destinationId);
+    above;
+    above = layout.folderMap.get(above.parentId ?? "")
+  ) {
+    if (above.id === movedFolderId && movedFolderId !== destinationId)
+      throw new Error("FOLDER_MOVE_CYCLE");
+  }
+  return layout;
 };
 
 const readBatchMoveIntent = (intentJson: unknown) => {
@@ -282,7 +275,6 @@ const batchMovePaths = async (
     readFolderKeyResolver(
       ownerUserId,
       [intent.destinationFolderId, ...idsOf("folder")],
-      undefined,
       client,
     ),
     client
@@ -658,74 +650,6 @@ const buildBatchFileMovePlan = async ({
   };
 };
 
-const relativeWithin = (rootKey: string, storageKey: string) => {
-  const relative = path.posix.relative(rootKey, storageKey);
-  if (
-    !relative ||
-    relative === ".." ||
-    relative.startsWith("../") ||
-    path.posix.isAbsolute(relative)
-  ) {
-    throw new StorageMutationAmbiguityError(
-      "Folder member storage path escaped its journaled source root.",
-    );
-  }
-  return relative;
-};
-
-const captureBatchFolderTreeManifest = async ({
-  sourceKey,
-  descendantKeys,
-  files,
-  storagePaths,
-}: {
-  sourceKey: string;
-  descendantKeys: string[];
-  files: Array<{
-    id: string;
-    storageKey: string;
-    storageStatus: string;
-    sizeBytes: bigint;
-    contentChecksum: string | null;
-  }>;
-  storagePaths: WorkerStoragePaths;
-}) => {
-  const checksums = new Map<string, string>();
-  const digest = await captureTreeManifest(
-    resolveMutationStoragePath(storagePaths.filesRoot, sourceKey),
-    async () => {
-      const entries: CapturedTreeEntry[] = descendantKeys.map((storageKey) => ({
-        kind: "directory",
-        relativeKey: relativeWithin(sourceKey, storageKey),
-      }));
-      for (const file of files) {
-        const content = await readBatchFileContent(
-          storagePaths.filesRoot,
-          file,
-        );
-        // A file marked missing must not hold up its whole folder.
-        if (!content) continue;
-        const { checksum, sizeBytes } = content;
-        if (!checksum) {
-          throw new StorageMutationAmbiguityError(
-            "Folder file checksum is ambiguous.",
-          );
-        }
-        // Damaged bytes are not the content a lost file is known by.
-        if (file.storageStatus !== "missing") checksums.set(file.id, checksum);
-        entries.push({
-          kind: "file",
-          relativeKey: relativeWithin(sourceKey, file.storageKey),
-          sizeBytes,
-          checksum,
-        });
-      }
-      return entries;
-    },
-  );
-  return { digest, checksums };
-};
-
 const buildBatchFolderMovePlan = async ({
   parent,
   itemId,
@@ -741,7 +665,6 @@ const buildBatchFolderMovePlan = async ({
   layout: Awaited<ReturnType<typeof buildFolderKeyResolver>>;
   storagePaths: WorkerStoragePaths;
 }) => {
-  const db = getDb();
   const folder = layout.folderMap.get(itemId);
   if (
     !folder ||
@@ -753,7 +676,6 @@ const buildBatchFolderMovePlan = async ({
     throw new Error("FOLDER_NOT_FOUND");
   }
   if (folder.parentId === destination.id) throw new Error("FOLDER_MOVE_NOOP");
-  const { descendantIds } = layout;
   const conflict = await nameTaken(
     parent.ownerUserId,
     destination.id,
@@ -770,94 +692,23 @@ const buildBatchFolderMovePlan = async ({
     : folder.name;
   const sourceKey = layout.resolve(folder.id);
   const targetKey = path.posix.join(destinationKey, name);
-  const files = await db
-    .selectFrom("File")
-    .selectAll()
-    .where("ownerUserId", "=", parent.ownerUserId)
-    .where("folderId", "in", [folder.id, ...descendantIds])
-    .where("deletedAt", "is", null)
-    .execute();
-  const targetStorageKey = (storageKey: string) =>
-    path.posix.join(targetKey, relativeWithin(sourceKey, storageKey));
-  const descendants = [...descendantIds].map((id) => layout.folderMap.get(id)!);
-  const { digest, checksums } = await captureBatchFolderTreeManifest({
-    sourceKey,
-    descendantKeys: descendants.map((descendant) =>
-      layout.resolve(descendant.id),
-    ),
-    files,
-    storagePaths,
-  });
-  // The moved folder's own change goes last; everything before it sits
-  // inside that folder and may commit in chunks.
-  const bulkOperationsEnd = descendants.length + files.length;
+  const { metadataOperations, steps, entities, details } =
+    await planFolderChange(getDb(), {
+      filesRoot: storagePaths.filesRoot,
+      folder: { ...folder, ownerUserId: parent.ownerUserId },
+      sourceKey,
+      targetKey,
+      data: {
+        parentId: destination.id,
+        ...(name !== folder.name ? { name } : {}),
+      },
+    });
   return {
-    bulkOperationsEnd,
-    operations: [
-      ...descendants.map((descendant): StorageMetadataOperation => ({
-        action: "update",
-        entityType: "folder",
-        entityId: descendant.id,
-        preRevision: descendant.storageRevision,
-        data: {},
-      })),
-      ...files.map((file): StorageMetadataOperation => ({
-        action: "update",
-        entityType: "file",
-        entityId: file.id,
-        preRevision: file.storageRevision,
-        data: {
-          storageKey: targetStorageKey(file.storageKey),
-          ...(!file.contentChecksum && checksums.has(file.id)
-            ? { contentChecksum: checksums.get(file.id)! }
-            : {}),
-        },
-      })),
-      {
-        action: "update" as const,
-        entityType: "folder" as const,
-        entityId: folder.id,
-        preRevision: folder.storageRevision,
-        data: {
-          parentId: destination.id,
-          ...(name !== folder.name ? { name } : {}),
-        },
-      },
-    ],
-    steps: [
-      {
-        action: "rename" as const,
-        sourceKey,
-        targetKey,
-        expectedNodeType: "directory" as const,
-        treeManifestDigest: digest,
-      },
-    ],
+    operations: metadataOperations,
+    steps,
+    details,
     entities: [
-      {
-        entityType: "folder" as const,
-        entityId: folder.id,
-        preRevision: folder.storageRevision,
-        postRevision: folder.storageRevision + 1,
-        beforeJson: { parentId: folder.parentId, name: folder.name },
-        afterJson: { parentId: destination.id, name },
-      },
-      ...descendants.map((descendant) => ({
-        entityType: "folder" as const,
-        entityId: descendant.id,
-        preRevision: descendant.storageRevision,
-        postRevision: descendant.storageRevision + 1,
-        beforeJson: { parentId: descendant.parentId },
-        afterJson: {},
-      })),
-      ...files.map((file) => ({
-        entityType: "file" as const,
-        entityId: file.id,
-        preRevision: file.storageRevision,
-        postRevision: file.storageRevision + 1,
-        beforeJson: { storageKey: file.storageKey },
-        afterJson: { storageKey: targetStorageKey(file.storageKey) },
-      })),
+      ...entities,
       {
         entityType: "folder" as const,
         entityId: destination.id,
@@ -943,10 +794,7 @@ const runBatchMoveChild = async ({
     ownerUserId: parent.ownerUserId,
     idempotencyKey: childKey,
     metadataOperations: plan.operations,
-    details:
-      "bulkOperationsEnd" in plan
-        ? { bulkOperationsEnd: plan.bulkOperationsEnd }
-        : undefined,
+    details: "details" in plan ? plan.details : undefined,
     steps: plan.steps,
     entities: plan.entities,
     storagePaths,
@@ -1150,7 +998,6 @@ const buildClearTrashFolderPlan = async ({
       "Folder.storageRevision",
       "Folder.trashEntryId",
       "TrashEntry.storageRootKey",
-      "TrashEntry.treeManifestDigest",
     ])
     .where("Folder.id", "=", item.id)
     .executeTakeFirst();
@@ -1180,7 +1027,6 @@ const buildClearTrashFolderPlan = async ({
     trashEntry: {
       id: root.trashEntryId,
       storageRootKey: root.storageRootKey,
-      treeManifestDigest: root.treeManifestDigest,
     },
     folders,
     files,
@@ -1399,7 +1245,11 @@ const recoverStorageMutationParentInternal = async ({
             storagePaths,
           });
         } catch (error) {
-          if (!(error instanceof TrashItemIdentityChangedError)) throw error;
+          const stays =
+            error instanceof TrashItemIdentityChangedError ||
+            (error instanceof StorageMutationRejectedError &&
+              error.code === "TRASH_HOLDS_UNKNOWN_FILES");
+          if (!stays) throw error;
           child = { childId: null, result: trashResult(item, "skipped", 0, 0) };
         }
         await recordChild({

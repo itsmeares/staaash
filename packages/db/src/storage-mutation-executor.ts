@@ -16,7 +16,8 @@ import {
 import type { BigIntStats } from "node:fs";
 import path from "node:path";
 
-import type { Db, JsonValue } from "./client";
+import { type Db, getDb, type JsonValue, sql } from "./client";
+import { type FolderTreeChange, folderTreeOf } from "./folder-tree-change";
 import {
   abortStorageMutation,
   applyStorageMutationBulkMetadata,
@@ -389,12 +390,30 @@ const hashTreeStatEntries = (entries: TreeStatEntry[]) =>
     ),
   );
 
+/**
+ * A fingerprint of the names in a tree. A folder deleted for good is checked by
+ * name: its bytes go either way, so nobody needs to read them.
+ */
+export const calculateTreeNamesDigest = async (
+  treeRoot: string,
+  onName?: (relativeKey: string, isDirectory: boolean) => void,
+) => {
+  const records: string[] = [];
+  await walkTree(treeRoot, ({ isDirectory, relativeKey }) => {
+    onName?.(relativeKey, isDirectory);
+    records.push(`${isDirectory ? "D" : "F"} ${relativeKey}`);
+  });
+  return `names:${hashRecords(records)}`;
+};
+
 const treeManifestMatches = async (
   treeRoot: string,
   expected: string,
   trustStats: boolean,
 ) => {
   const [version, contentHash, statHash] = expected.split(":");
+  if (version === "names")
+    return (await calculateTreeNamesDigest(treeRoot)) === expected;
   if (version === "v3") {
     if (
       trustStats &&
@@ -1007,12 +1026,9 @@ const renameFingerprintValidators: Record<
       "File rename lacks a captured checksum.",
     );
   },
-  directory: (step) => {
-    if (step.treeManifestDigest) return;
-    throw new StorageMutationAmbiguityError(
-      "Directory rename lacks a captured tree manifest.",
-    );
-  },
+  // A folder moves with whatever is in it, so it needs no fingerprint. A folder
+  // about to be deleted for good has one.
+  directory: () => undefined,
 };
 
 const assertRenameStepIntent = (step: StorageMutationStep) => {
@@ -1111,12 +1127,48 @@ const syncRenameSource = async (source: string, state: StoragePathState) => {
   if (state.type === "directory") await syncDirectory(source);
 };
 
+/**
+ * Whether the folder at a key is the one a change moves: it holds one of the
+ * first files the drive has inside it. Without such files nothing can be lost.
+ */
+export const holdsTreeFiles = async (
+  filesRoot: string,
+  { ownerUserId, sourceKey, targetKey }: FolderTreeChange,
+  key: string,
+) => {
+  const files = await getDb()
+    .selectFrom("File")
+    .select(["storageKey", "sizeBytes"])
+    .where("ownerUserId", "=", ownerUserId)
+    .where("storageStatus", "=", "available")
+    .where(
+      sql<boolean>`(starts_with("storageKey", ${`${sourceKey}/`}) OR starts_with("storageKey", ${`${targetKey}/`}))`,
+    )
+    .limit(50)
+    .execute();
+  for (const file of files) {
+    const from = file.storageKey.startsWith(`${sourceKey}/`)
+      ? sourceKey
+      : targetKey;
+    const state = await pathState(
+      resolveMutationStoragePath(
+        filesRoot,
+        key + file.storageKey.slice(from.length),
+      ),
+    );
+    if (state.exists && state.type === "file" && state.size === file.sizeBytes)
+      return true;
+  }
+  return files.length === 0;
+};
+
 const applyRename = async (
   filesRoot: string,
   step: StorageMutationStep,
   assertLease: () => Promise<void>,
   trustStats: boolean,
   checkContent = bringsNewBytes(step),
+  tree: FolderTreeChange | null = null,
 ) => {
   assertRenameStepIntent(step);
   const { source, target, sourceState } = await resolveRenameState(
@@ -1126,6 +1178,15 @@ const applyRename = async (
   if (!sourceState.exists) {
     // Only its content tells a landed move from somebody else's file there.
     await validateExpectedNode(target, step, trustStats);
+    if (
+      tree &&
+      !tree.accepted &&
+      !(await holdsTreeFiles(filesRoot, tree, step.targetKey!))
+    ) {
+      throw new StorageMutationAmbiguityError(
+        "The folder in the new place holds none of the known files.",
+      );
+    }
     // The move may have landed just before a crash, ahead of its flush.
     await syncDirectory(path.dirname(target));
     return;
@@ -1510,7 +1571,14 @@ const applyFilesystemStep = async ({
   // crash or failure and checks every byte.
   const trustStats = mutation.attemptCount === 1;
   if (step.action === "rename") {
-    await applyRename(filesRoot, step, assertLease, trustStats);
+    await applyRename(
+      filesRoot,
+      step,
+      assertLease,
+      trustStats,
+      undefined,
+      folderTreeOf(mutation.intentJson),
+    );
     return;
   }
   if (step.action === "mkdir") {

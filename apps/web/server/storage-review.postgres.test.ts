@@ -15,6 +15,7 @@ import path from "node:path";
 import { getDb, type JsonValue, toJson } from "@staaash/db/client";
 import {
   applyStorageMutationIntentMetadata,
+  findStorageMutation,
   prepareStorageMutation,
   type RecoverableStorageMutationIntent,
   STORAGE_MUTATION_CHUNK_SIZE,
@@ -22,6 +23,7 @@ import {
 } from "@staaash/db/storage-mutations";
 import {
   calculateCapturedTreeManifestDigest,
+  calculateTreeManifestDigest,
   claimAndExecuteStorageMutation,
   type StorageMutationExecutionBoundary,
 } from "@staaash/db/storage-mutation-executor";
@@ -320,6 +322,79 @@ const stopFileMove = async (
   await arrange({ source, target });
   await expect(run(mutation.id, intentJson)).rejects.toMatchObject(stop);
   return { mutationId: mutation.id, file, bytes, source, target };
+};
+
+/**
+ * Turns a prepared folder change into one from releases up to 2.3, which wrote
+ * down every item inside and a fingerprint of the whole folder.
+ */
+const planLikeOlderRelease = async (mutationId: string) => {
+  const mutation = (await findStorageMutation(mutationId))!;
+  const { tree, metadataOperations, ...rest } =
+    mutation.intentJson as unknown as RecoverableStorageMutationIntent;
+  const { sourceKey, targetKey, trashEntry, to } = tree!;
+  const files = await db
+    .selectFrom("File")
+    .select(["id", "storageKey"])
+    .where("folderId", "=", tree!.folderId)
+    .execute();
+  const treeManifestDigest = await calculateTreeManifestDigest(
+    storagePath(sourceKey),
+  );
+  const moved = files.map((file) => ({
+    id: file.id,
+    before: { storageKey: file.storageKey },
+    after: {
+      storageKey: targetKey + file.storageKey.slice(sourceKey.length),
+      ...(trashEntry ? to : {}),
+    },
+  }));
+  await db
+    .updateTable("StorageMutation")
+    .set({
+      intentJson: toJson({
+        ...rest,
+        metadataOperations: [
+          ...(trashEntry
+            ? [
+                {
+                  action: "create_trash_entry",
+                  data: { ...trashEntry, treeManifestDigest },
+                },
+              ]
+            : []),
+          ...metadataOperations,
+          ...moved.map(({ id, after }) => ({
+            action: "update",
+            entityType: "file",
+            entityId: id,
+            preRevision: 0,
+            data: after,
+          })),
+        ],
+      } as unknown as JsonValue),
+    })
+    .where("id", "=", mutationId)
+    .execute();
+  await db
+    .updateTable("StorageMutationStep")
+    .set({ treeManifestDigest })
+    .where("mutationId", "=", mutationId)
+    .execute();
+  await db
+    .insertInto("StorageMutationEntity")
+    .values(
+      moved.map(({ id, before, after }) => ({
+        mutationId,
+        entityType: "file",
+        entityId: id,
+        preRevision: 0,
+        postRevision: 1,
+        beforeJson: toJson(before),
+        afterJson: toJson(after),
+      })),
+    )
+    .execute();
 };
 
 const recoveredCopiesIn = (folderId: string) =>
@@ -916,6 +991,7 @@ describe("storage review", () => {
             },
           }),
         ).rejects.toBe(crash);
+        await planLikeOlderRelease(mutationId);
         await addFile(folderId, "Source/late.txt");
         const inner = await db
           .insertInto("Folder")

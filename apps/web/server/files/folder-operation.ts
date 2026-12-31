@@ -1,3 +1,4 @@
+import { folderTreeOf } from "@staaash/db/folder-tree-change";
 import { getDb, sql } from "@staaash/db/client";
 import { storageMutationRejectionFromResult } from "@staaash/db/storage-mutations";
 
@@ -76,6 +77,14 @@ const readResponse = async (actor: FilesActor, resultJson: unknown) => {
 };
 
 const countJournalItems = async (mutationId: string) => {
+  const change = await getDb()
+    .selectFrom("StorageMutation")
+    .select("intentJson")
+    .where("id", "=", mutationId)
+    .executeTakeFirst();
+  const intent = change?.intentJson as { itemCount?: number } | undefined;
+  const known = folderTreeOf(intent)?.itemCount ?? intent?.itemCount;
+  if (known) return known;
   const { items } = await getDb()
     .selectFrom("StorageMutationEntity")
     .select((eb) => eb.fn.countAll().as("items"))

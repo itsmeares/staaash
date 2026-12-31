@@ -13,6 +13,13 @@ import {
 } from "@staaash/config/file-names";
 
 import { type Db, getDb, type JsonValue, sql, toJson } from "./client";
+import {
+  applyFolderTreeRows,
+  type FolderTreeChange,
+  folderTreeOf,
+  type FolderTreeProgress,
+  listTreeBlockers,
+} from "./folder-tree-change";
 import type { DB } from "./generated/database";
 import {
   appendStorageChanges,
@@ -293,6 +300,8 @@ export type RecoverableStorageMutationIntent = {
    * only the items the last transaction changes.
    */
   bulkOperationCount?: number;
+  /** A folder change that covers everything inside with this one note. */
+  tree?: FolderTreeChange;
   [key: string]: unknown;
 };
 
@@ -451,6 +460,11 @@ const storageMutationRejections = {
   STORAGE_ITEM_CHANGED: {
     status: 409,
     message: "This item changed while the request was starting. Try again.",
+  },
+  TRASH_HOLDS_UNKNOWN_FILES: {
+    status: 409,
+    message:
+      "This folder stays in the trash. On the server it holds files Staaash doesn't know.",
   },
   ACCOUNT_DELETING: {
     status: 409,
@@ -899,10 +913,26 @@ export const committedChangeFeedEntities = (intentJson: unknown) => {
   );
 };
 
+// A small folder changes whole in the last transaction, so it can still be
+// rolled back until then. A larger one is done before that, in chunks.
+const isLargeTree = (tree: FolderTreeChange) =>
+  tree.itemCount > STORAGE_MUTATION_CHUNK_SIZE;
+
 export const applyStorageMutationIntentMetadata = async (
   tx: Db,
   intentJson: unknown,
-) => applyMetadataOperations(tx, committedOperationsOf(intentJson));
+) => {
+  // First, because deleting the trash entry clears it from the folders inside.
+  const tree = folderTreeOf(intentJson);
+  if (tree && !isLargeTree(tree)) {
+    const progress = { foldersAfter: "" };
+    while (
+      await applyFolderTreeRows(tx, tree, progress, STORAGE_MUTATION_CHUNK_SIZE)
+    )
+      continue;
+  }
+  await applyMetadataOperations(tx, committedOperationsOf(intentJson));
+};
 
 type FileCreateOperation = Extract<
   NonUpdateMetadataOperation,
@@ -2491,6 +2521,65 @@ export const markStorageMutationStepFailed = async ({
       .executeTakeFirstOrThrow(),
   );
 
+const MIN_TREE_CHUNK_SIZE = 100;
+const MAX_TREE_CHUNK_SIZE = 10_000;
+
+/**
+ * Every chunk looks through the folder again, so larger chunks finish sooner,
+ * but each has to end within the transaction limit on a slow server too. The
+ * size follows how long the last chunk took.
+ */
+const nextTreeChunkSize = (size: number, tookMs: number) => {
+  if (tookMs < 500) return Math.min(size * 2, MAX_TREE_CHUNK_SIZE);
+  return tookMs > 1_500
+    ? Math.max(Math.floor(size / 2), MIN_TREE_CHUNK_SIZE)
+    : size;
+};
+
+const applyLargeTree = async ({
+  tree,
+  fence,
+  afterChunk,
+}: {
+  tree: FolderTreeChange;
+  fence: { mutationId: string; leaseOwner: string; leaseToken: bigint };
+  afterChunk?: () => Promise<void>;
+}) => {
+  let progress: FolderTreeProgress = { foldersAfter: "" };
+  // Starts small, so a slow server never gets stuck on a chunk it can't finish.
+  let size = MIN_TREE_CHUNK_SIZE;
+  let applied: number;
+  do {
+    const startedAt = performance.now();
+    // A chunk that has to run again starts from where this one did.
+    const next = { ...progress };
+    applied = await runFencedStorageTransaction(
+      fence,
+      async (tx) => {
+        Object.assign(next, progress);
+        const count = await applyFolderTreeRows(tx, tree, next, size);
+        if (count > 0)
+          await tx
+            .updateTable("StorageMutation")
+            .set((eb) => ({
+              metadataOperationsApplied: eb(
+                "metadataOperationsApplied",
+                "+",
+                count,
+              ),
+            }))
+            .where("id", "=", fence.mutationId)
+            .execute();
+        return count;
+      },
+      { ownerUserId: tree.ownerUserId },
+    );
+    progress = next;
+    size = nextTreeChunkSize(size, performance.now() - startedAt);
+    if (applied > 0) await afterChunk?.();
+  } while (applied > 0);
+};
+
 /**
  * Applies the bulk operations of a large mutation, a chunk per transaction,
  * after its disk steps and before its metadata commit. The applied count
@@ -2513,6 +2602,14 @@ export const applyStorageMutationBulkMetadata = async ({
   leaseToken: bigint;
   afterChunk?: () => Promise<void>;
 }) => {
+  const tree = folderTreeOf(intentJson);
+  if (tree && isLargeTree(tree)) {
+    await applyLargeTree({
+      tree,
+      fence: { mutationId, leaseOwner, leaseToken },
+      afterChunk,
+    });
+  }
   const intent = bulkIntentOf(intentJson);
   if (!intent) return;
   const end = bulkOperationCountOf(intent);
@@ -2803,7 +2900,7 @@ export const completeStorageMutation = async ({
               resultJson: toJson(resultJson),
               completedAt,
             }),
-        intentJson: toJson({ redacted: true }),
+        intentJson: sql`jsonb_strip_nulls(jsonb_build_object('redacted', true, 'itemCount', "intentJson"->'tree'->'itemCount'))`,
         leaseOwner: null,
         leaseExpiresAt: null,
         lastError: null,
@@ -3387,7 +3484,12 @@ export const findBlockingStorageMutationForThumbnail = ({
     )
     .orderBy("rank")
     .limit(1)
-    .executeTakeFirst();
+    .executeTakeFirst()
+    .then(
+      async (found) =>
+        found ??
+        (await listTreeBlockers(getDb(), "file", [fileId]))[0]?.mutation,
+    );
 
 type BlockingEntityOwner = { id: string; ownerUserId: string };
 
@@ -3482,6 +3584,7 @@ export const listBlockingStorageMutationsForEntities = async ({
   const blockedIds = new Set(direct.map((row) => row.entityId));
   const missingIds = entityIds.filter((id) => !blockedIds.has(id));
   if (missingIds.length === 0) return direct;
+  direct.push(...(await listTreeBlockers(getDb(), entityType, missingIds)));
   const owners = await listBlockingEntityOwners({
     entityType,
     entityIds: missingIds,

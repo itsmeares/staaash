@@ -1,0 +1,498 @@
+import { randomUUID } from "node:crypto";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import path from "node:path";
+
+import { getDb, sql } from "@staaash/db/client";
+import { StorageMutationAbruptInterruptionError } from "@staaash/db/storage-mutation-executor";
+import {
+  applyStorageReviewChoice,
+  refreshStorageReviewInspection,
+} from "@staaash/db/storage-review";
+import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+
+import { recoverStorageMutations } from "../../../worker/src/handlers/storage-mutation-recovery.js";
+import { getWorkerStoragePaths } from "../../../worker/src/storage-maintenance.js";
+import {
+  createFolder,
+  createInstance,
+  createOnboardedOwner,
+  exists,
+  insert,
+} from "../plain-sql.test-helper";
+import { getStoragePath, getStorageRoot } from "../storage";
+import {
+  assertThumbnailReadable,
+  getStorageMutationStateMap,
+  storageReadPredicate,
+} from "../storage-read-guard";
+import { clearTrash, startClearTrash } from "./clear-trash";
+import { bytes, seedLargeFolder } from "./large-folder.test-helper";
+import { createFilesService } from "./service";
+
+const faults = vi.hoisted(() => ({
+  planned: undefined as undefined | (() => Promise<void>),
+  boundary: undefined as undefined | ((boundary: string) => Promise<void>),
+}));
+vi.mock("@staaash/db/storage-mutation-executor", async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import("@staaash/db/storage-mutation-executor")
+    >();
+  return {
+    ...original,
+    claimAndExecuteStorageMutation: async (
+      input: Parameters<typeof original.claimAndExecuteStorageMutation>[0],
+    ) => {
+      await faults.planned?.();
+      return original.claimAndExecuteStorageMutation({
+        ...input,
+        executionHook: input.executionHook ?? faults.boundary,
+      });
+    },
+  };
+});
+
+const db = getDb();
+const service = createFilesService();
+
+beforeAll(() => createInstance());
+afterEach(() => {
+  faults.boundary = undefined;
+  faults.planned = undefined;
+});
+
+type Owner = Awaited<ReturnType<typeof createOnboardedOwner>>;
+
+const latestChange = (owner: Owner) =>
+  db
+    .selectFrom("StorageMutation")
+    .selectAll()
+    .where("ownerUserId", "=", owner.id)
+    .orderBy("createdAt", "desc")
+    .orderBy("id", "desc")
+    .executeTakeFirstOrThrow();
+
+/** Runs recovery as if the time to try again had come. */
+const recover = async (owner: Owner) => {
+  await db
+    .updateTable("StorageMutation")
+    .set({ nextAttemptAt: new Date(0), leaseExpiresAt: new Date(0) })
+    .where("ownerUserId", "=", owner.id)
+    .where("status", "not in", ["succeeded", "aborted", "recovery_required"])
+    .execute();
+  await recoverStorageMutations({ storagePaths: getWorkerStoragePaths() });
+  return latestChange(owner);
+};
+
+const filesOf = (owner: Owner) =>
+  db
+    .selectFrom("File")
+    .select(["id", "storageKey", "trashEntryId", "deletedAt"])
+    .where("ownerUserId", "=", owner.id)
+    .execute();
+
+const addFile = async (owner: Owner, folderId: string, storageKey: string) => {
+  await mkdir(path.dirname(getStoragePath(storageKey)), { recursive: true });
+  await writeFile(getStoragePath(storageKey), bytes);
+  return insert("File", {
+    ownerUserId: owner.id,
+    folderId,
+    originalName: path.posix.basename(storageKey),
+    storageKey,
+    mimeType: "text/plain",
+    sizeBytes: bytes.length,
+  });
+};
+
+/** A folder with one file, as `files/<owner>/<name>/known.txt`. */
+const seedSmall = async (owner: Owner, name: string) => {
+  const folder = await createFolder(owner, owner.rootId, name);
+  const key = `files/${owner.id}/${name}`;
+  const file = await addFile(owner, folder.id, `${key}/known.txt`);
+  return { folder, file, key };
+};
+
+it("loses no file wherever a folder change stops", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder, files } = await seedLargeFolder(owner, "Big", 30, 40);
+  const other = await createFolder(owner, owner.rootId, "Other");
+  await mkdir(getStoragePath(`files/${owner.id}/Other`), { recursive: true });
+  const target = { ...owner.actor, folderId: folder.id };
+  const changes = {
+    rename: (round: number) =>
+      service.renameFolder({ ...target, name: `Name ${round}` }),
+    move: () =>
+      service.moveFolder({ ...target, destinationFolderId: other.id }),
+    moveBack: () =>
+      service.moveFolder({ ...target, destinationFolderId: owner.rootId }),
+    trash: () => service.trashFolder(target),
+    restore: () => service.restoreFolder(target),
+  };
+  const stoppedAt = new Set<string>();
+  for (let stopAt = 1, stopped = true; stopped; stopAt += 1) {
+    stopped = false;
+    for (const [name, change] of Object.entries(changes)) {
+      let step = 0;
+      faults.boundary = async (boundary) => {
+        step += 1;
+        if (step !== stopAt) return;
+        stopped = true;
+        stoppedAt.add(boundary);
+        throw new StorageMutationAbruptInterruptionError(
+          boundary as "completed",
+        );
+      };
+      await change(stopAt).catch((error) => {
+        if (step < stopAt) throw error;
+      });
+      faults.boundary = undefined;
+
+      expect(await recover(owner)).toMatchObject({
+        status: "succeeded",
+        kind: name === "moveBack" ? "folder_move" : `folder_${name}`,
+      });
+      const rows = await filesOf(owner);
+      expect(rows).toHaveLength(files.length);
+      const trashed = name === "trash";
+      const entries = new Set(rows.map((row) => row.trashEntryId));
+      expect(entries.size).toBe(1);
+      expect(entries.has(null)).toBe(!trashed);
+      expect(rows.every((row) => (row.deletedAt !== null) === trashed)).toBe(
+        true,
+      );
+      const marked = await db
+        .selectFrom("Folder")
+        .select("trashEntryId")
+        .distinct()
+        .where((eb) =>
+          eb.or([eb("id", "=", folder.id), eb("parentId", "=", folder.id)]),
+        )
+        .execute();
+      expect(marked.map((row) => row.trashEntryId)).toEqual([...entries]);
+      const { parentId } = await db
+        .selectFrom("Folder")
+        .select("parentId")
+        .where("id", "=", folder.id)
+        .executeTakeFirstOrThrow();
+      expect(parentId).toBe(name === "move" ? other.id : owner.rootId);
+      for (const { storageKey } of rows)
+        expect(await exists(storageKey)).toBe(true);
+    }
+  }
+  expect([...stoppedAt]).toEqual(
+    expect.arrayContaining([
+      "filesystem_step_applied",
+      "metadata_chunk_applied",
+      "metadata_committed",
+      "completed",
+    ]),
+  );
+}, 120_000);
+
+it("marks every nested folder when it stops between two chunks of them", async () => {
+  const owner = await createOnboardedOwner();
+  const top = await createFolder(owner, owner.rootId, "Deep");
+  await mkdir(getStoragePath(`files/${owner.id}/Deep`), { recursive: true });
+  // 50 chains, each 25 folders deep, with ids in no order.
+  const folders = Array.from({ length: 50 }, () => {
+    let parentId = top.id;
+    return Array.from({ length: 25 }, () => {
+      const id = randomUUID();
+      const folder = { id, ownerUserId: owner.id, name: id, parentId };
+      parentId = id;
+      return folder;
+    });
+  }).flat();
+  await db.insertInto("Folder").values(folders).execute();
+  const target = { ...owner.actor, folderId: top.id };
+
+  for (const change of [
+    () => service.trashFolder(target),
+    () => service.restoreFolder(target),
+  ]) {
+    faults.boundary = async (boundary) => {
+      if (boundary === "metadata_chunk_applied")
+        throw new StorageMutationAbruptInterruptionError(boundary);
+    };
+    await expect(change()).rejects.toThrow();
+    faults.boundary = undefined;
+    // The first 100 folders, and the trash entry when there is a new one.
+    const stopped = await latestChange(owner);
+    expect(stopped.status).toBe("running");
+    expect(stopped.metadataOperationsApplied).toBeGreaterThanOrEqual(100);
+    expect(stopped.metadataOperationsApplied).toBeLessThan(folders.length);
+    expect(await recover(owner)).toMatchObject({ status: "succeeded" });
+    const { trashEntryId, deletedAt } = await db
+      .selectFrom("Folder")
+      .select(["trashEntryId", "deletedAt"])
+      .where("id", "=", top.id)
+      .executeTakeFirstOrThrow();
+    const same = await db
+      .selectFrom("Folder")
+      .select((eb) => eb.fn.countAll<bigint>().as("count"))
+      .where("ownerUserId", "=", owner.id)
+      .where("parentId", "is not", null)
+      .where("id", "!=", top.id)
+      .where("trashEntryId", "is not distinct from", trashEntryId)
+      .where("deletedAt", "is not distinct from", deletedAt)
+      .executeTakeFirstOrThrow();
+    expect(Number(same.count)).toBe(folders.length);
+  }
+}, 60_000);
+
+it("moves files that arrived after the change was planned", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder, file, key } = await seedSmall(owner, "Trip");
+  const elsewhere = await seedSmall(owner, "Elsewhere");
+  await expect(
+    service.renameFolder({
+      ...owner.actor,
+      folderId: folder.id,
+      name: "Trip 2026",
+      onStorageMutationPrepared: () => {
+        throw new Error("The server stopped.");
+      },
+    }),
+  ).rejects.toThrow("The server stopped.");
+  const inner = await createFolder(owner, folder.id, "Inner");
+  const late = await addFile(owner, inner.id, `${key}/Inner/late.txt`);
+
+  // Nobody opens anything inside until the change is done.
+  const closed = await getStorageMutationStateMap("file", [
+    file.id,
+    late.id,
+    elsewhere.file.id,
+  ]);
+  expect([...closed.keys()].sort()).toEqual([file.id, late.id].sort());
+  expect(
+    (await getStorageMutationStateMap("folder", [inner.id])).has(inner.id),
+  ).toBe(true);
+  await expect(
+    assertThumbnailReadable({
+      ownerUserId: owner.id,
+      fileId: late.id,
+      derivativeId: null,
+    }),
+  ).rejects.toThrow();
+  const { rows: open } = await sql<{ id: string }>`
+    SELECT id FROM "File" WHERE ${storageReadPredicate(owner.id, sql`"File".id`, sql`'file'`)}
+      AND "ownerUserId" = ${owner.id}
+  `.execute(db);
+  expect(open).toEqual([{ id: elsewhere.file.id }]);
+
+  expect(await recover(owner)).toMatchObject({ status: "succeeded" });
+
+  // Work planned with the old path sees that the folder is another one now.
+  await expect(
+    db
+      .selectFrom("Folder")
+      .select("storageRevision")
+      .where("id", "=", inner.id)
+      .executeTakeFirstOrThrow(),
+  ).resolves.toEqual({ storageRevision: 1 });
+  expect((await filesOf(owner)).map((row) => row.storageKey).sort()).toEqual([
+    `files/${owner.id}/Elsewhere/known.txt`,
+    `files/${owner.id}/Trip 2026/Inner/late.txt`,
+    `files/${owner.id}/Trip 2026/known.txt`,
+  ]);
+  expect(await exists(`files/${owner.id}/Trip 2026/Inner/late.txt`)).toBe(true);
+});
+
+/** The folder left its old place, but the server stopped before noting it. */
+const stopAfterDiskMove = async (
+  owner: Owner,
+  folderId: string,
+  afterMove: () => Promise<void> = async () => undefined,
+) => {
+  faults.boundary = async (boundary) => {
+    throw new StorageMutationAbruptInterruptionError(boundary as "completed");
+  };
+  await service
+    .renameFolder({ ...owner.actor, folderId, name: "Moved" })
+    .catch(() => undefined);
+  faults.boundary = undefined;
+  const change = await latestChange(owner);
+  await db
+    .updateTable("StorageMutationStep")
+    .set({ status: "pending", appliedAt: null })
+    .where("mutationId", "=", change.id)
+    .execute();
+  await afterMove();
+  return recover(owner);
+};
+
+it("goes on after a move that landed just before the server stopped", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder, file } = await seedSmall(owner, "Work");
+
+  const change = await stopAfterDiskMove(owner, folder.id);
+
+  expect(change.status).toBe("succeeded");
+  expect(await filesOf(owner)).toMatchObject([
+    { id: file.id, storageKey: `files/${owner.id}/Moved/known.txt` },
+  ]);
+});
+
+it.each([
+  ["keep", "succeeded", "Moved"],
+  ["undo", "aborted", "Work"],
+] as const)(
+  "asks about a strange folder in the new place, and %s settles it",
+  async (choice, status, name) => {
+    const owner = await createOnboardedOwner();
+    const { folder } = await seedSmall(owner, "Work");
+    const moved = getStoragePath(`files/${owner.id}/Moved`);
+    const change = await stopAfterDiskMove(owner, folder.id, async () => {
+      await rename(moved, `${moved} by hand`);
+      await mkdir(moved);
+      await writeFile(path.join(moved, "strange.txt"), "not ours");
+      // The same name is not enough: this is another file.
+      await writeFile(path.join(moved, "known.txt"), "not ours either");
+    });
+    expect(change.status).toBe("recovery_required");
+    const filesRoot = getStorageRoot();
+    const seen = await refreshStorageReviewInspection({
+      mutationId: change.id,
+      filesRoot,
+    });
+    expect(seen).toMatchObject({ group: "changed", auto: null });
+
+    await applyStorageReviewChoice({
+      mutationId: change.id,
+      choice,
+      seen: seen!.seen,
+      filesRoot,
+      byUserId: owner.id,
+    });
+
+    expect((await recover(owner)).status).toBe(status);
+    expect(await filesOf(owner)).toMatchObject([
+      { storageKey: `files/${owner.id}/${name}/known.txt` },
+    ]);
+    expect(await exists(`files/${owner.id}/${name}/strange.txt`)).toBe(true);
+  },
+);
+
+it("takes the folder in the new place when a file blocks the old one", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder } = await seedSmall(owner, "Work");
+  const change = await stopAfterDiskMove(owner, folder.id, async () => {
+    await writeFile(getStoragePath(`files/${owner.id}/Work`), "in the way");
+    await writeFile(getStoragePath(`files/${owner.id}/Moved/known.txt`), "new");
+  });
+  expect(change.status).toBe("recovery_required");
+  const filesRoot = getStorageRoot();
+  const seen = await refreshStorageReviewInspection({
+    mutationId: change.id,
+    filesRoot,
+  });
+
+  await applyStorageReviewChoice({
+    mutationId: change.id,
+    choice: "finish",
+    seen: seen!.seen,
+    filesRoot,
+    byUserId: owner.id,
+  });
+
+  expect((await recover(owner)).status).toBe("succeeded");
+  expect(
+    await readFile(getStoragePath(`files/${owner.id}/Moved/known.txt`), "utf8"),
+  ).toBe("new");
+});
+
+it("refuses a folder whose file is stored somewhere else", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder } = await seedSmall(owner, "Mixed");
+  const stray = `files/${owner.id}/stray.txt`;
+  await addFile(owner, folder.id, stray);
+
+  await expect(
+    service.renameFolder({ ...owner.actor, folderId: folder.id, name: "New" }),
+  ).rejects.toThrow("stored outside it");
+
+  expect(await exists(stray)).toBe(true);
+  expect(await exists(`files/${owner.id}/Mixed/known.txt`)).toBe(true);
+});
+
+it.each(["the web app", "the worker"])(
+  "takes an unknown file along, but %s never deletes it for good",
+  async (where) => {
+    const owner = await createOnboardedOwner();
+    const { folder, key } = await seedSmall(owner, "Album");
+    const known = await seedSmall(owner, "Known");
+    await writeFile(getStoragePath(`${key}/unknown.txt`), "put there by hand");
+    await service.renameFolder({
+      ...owner.actor,
+      folderId: folder.id,
+      name: "Photos",
+    });
+    expect(await exists(`files/${owner.id}/Photos/unknown.txt`)).toBe(true);
+    await service.trashFolder({ ...owner.actor, folderId: folder.id });
+    await service.trashFolder({ ...owner.actor, folderId: known.folder.id });
+
+    if (where === "the web app") {
+      await clearTrash(owner.actor, randomUUID());
+    } else {
+      await startClearTrash(owner.actor, randomUUID());
+      expect((await recover(owner)).status).toBe("succeeded");
+    }
+
+    // The other folder went; this one waits in the trash and can come back.
+    expect(
+      await db
+        .selectFrom("TrashEntry")
+        .select("rootEntityId")
+        .where("ownerUserId", "=", owner.id)
+        .execute(),
+    ).toEqual([{ rootEntityId: folder.id }]);
+    await service.restoreFolder({ ...owner.actor, folderId: folder.id });
+    expect(
+      (await readdir(getStoragePath(`files/${owner.id}/Photos`))).sort(),
+    ).toEqual(["known.txt", "unknown.txt"]);
+
+    await rm(getStoragePath(`files/${owner.id}/Photos/unknown.txt`));
+    await service.trashFolder({ ...owner.actor, folderId: folder.id });
+    await clearTrash(owner.actor, randomUUID());
+    expect(await filesOf(owner)).toEqual([]);
+  },
+);
+
+it("deletes a trashed folder whose file changed or is gone", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder, key } = await seedSmall(owner, "Old");
+  await addFile(owner, folder.id, `${key}/gone.txt`);
+  await service.trashFolder({ ...owner.actor, folderId: folder.id });
+  const [first, second] = await filesOf(owner);
+  await rm(getStoragePath(first!.storageKey));
+  await writeFile(getStoragePath(second!.storageKey), "other bytes");
+  expect(await readFile(getStoragePath(second!.storageKey), "utf8")).toBe(
+    "other bytes",
+  );
+
+  await clearTrash(owner.actor, randomUUID());
+
+  expect(await filesOf(owner)).toEqual([]);
+  expect(await exists(path.posix.dirname(second!.storageKey))).toBe(false);
+});
+
+it("deletes no file that arrives while a folder is about to be deleted for good", async () => {
+  const owner = await createOnboardedOwner();
+  const { folder, file } = await seedSmall(owner, "Old");
+  await service.trashFolder({ ...owner.actor, folderId: folder.id });
+  const { storageKey } = (await filesOf(owner))[0]!;
+  const late = path.posix.join(path.posix.dirname(storageKey), "late.txt");
+  faults.planned = () => writeFile(getStoragePath(late), "arrived late");
+
+  await clearTrash(owner.actor, randomUUID()).catch(() => undefined);
+
+  expect(await readFile(getStoragePath(late), "utf8")).toBe("arrived late");
+  expect(await filesOf(owner)).toMatchObject([{ id: file.id, storageKey }]);
+});

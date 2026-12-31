@@ -1,4 +1,5 @@
 import { sql, type Sql } from "@staaash/db/client";
+import { activeFolderTrees } from "@staaash/db/folder-tree-change";
 import {
   findBlockingStorageMutationForEntity,
   findBlockingStorageMutationForThumbnail,
@@ -22,6 +23,15 @@ export const storageReadPredicate = (userId: string, id: Sql, kind: Sql) => sql`
         SELECT 1 FROM "StorageMutationResource" resource WHERE resource."mutationId" = mutation.id
           AND resource."resourceKey" = 'storage:global-recovery' AND resource."releasedAt" IS NULL
       ))
+  ) AND ${id} NOT IN (
+    WITH RECURSIVE inside AS (
+      SELECT active."folderId" AS id FROM (${activeFolderTrees}) active WHERE active."ownerUserId" = ${userId}
+      UNION
+      SELECT child.id FROM "Folder" child JOIN inside ON child."parentId" = inside.id
+    )
+    SELECT id FROM inside
+    UNION ALL
+    SELECT file.id FROM "File" file JOIN inside ON inside.id = file."folderId"
   )`;
 
 type StorageMutationEntityType =

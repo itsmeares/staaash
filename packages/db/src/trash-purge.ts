@@ -1,13 +1,19 @@
+import path from "node:path";
+
 import { buildFileVersionPurge, findFileVersions } from "./file-versions";
 import { findStoredMediaDerivatives } from "./media-derivatives";
 import {
   calculateStorageFileChecksum,
+  calculateTreeNamesDigest,
+  EMPTY_TREE_MANIFEST_DIGEST,
+  resolveMutationStoragePath,
   StorageMutationAmbiguityError,
 } from "./storage-mutation-executor";
-import type {
-  StorageMetadataOperation,
-  StorageMutationEntityInput,
-  StorageMutationStepInput,
+import {
+  type StorageMetadataOperation,
+  type StorageMutationEntityInput,
+  StorageMutationRejectedError,
+  type StorageMutationStepInput,
 } from "./storage-mutations";
 
 type Row = { id: string; storageRevision?: number };
@@ -15,8 +21,15 @@ type FileRow = Row & {
   storageKey: string;
   deletedAt: Date | null;
   trashEntryId?: string | null;
+  sizeBytes: bigint | number;
+  contentChecksum?: string | null;
+  storageStatus?: string;
 };
-type FolderRow = Row & { parentId: string | null; deletedAt: Date | null };
+type FolderRow = Row & {
+  name: string;
+  parentId: string | null;
+  deletedAt: Date | null;
+};
 
 /** Undefined when nothing readable is stored there. */
 export const checksumIfDeterminable = async (
@@ -186,6 +199,46 @@ const folderDepthResolver = (folders: FolderRow[]) => {
   };
 };
 
+/**
+ * The names on disk right now. Refuses a folder that holds anything without a
+ * row, because nobody would know what was deleted with it.
+ */
+const captureKnownNames = async (
+  filesRoot: string,
+  rootKey: string,
+  folders: FolderRow[],
+  files: FileRow[],
+) => {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const pathOf = (folder: FolderRow): string => {
+    const parent = byId.get(folder.parentId ?? "");
+    return parent ? path.posix.join(pathOf(parent), folder.name) : "";
+  };
+  const known = {
+    folders: new Set(folders.map(pathOf)),
+    files: new Set(
+      files.map((file) => path.posix.relative(rootKey, file.storageKey)),
+    ),
+  };
+  try {
+    return await calculateTreeNamesDigest(
+      resolveMutationStoragePath(filesRoot, rootKey),
+      (relativeKey, isDirectory) => {
+        if (!known[isDirectory ? "folders" : "files"].has(relativeKey))
+          throw new StorageMutationRejectedError("TRASH_HOLDS_UNKNOWN_FILES");
+      },
+    );
+  } catch (error) {
+    // Links and special files are never the drive's own.
+    if (error instanceof StorageMutationAmbiguityError)
+      throw new StorageMutationRejectedError("TRASH_HOLDS_UNKNOWN_FILES");
+    // The move that follows deals with a folder that is gone.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return EMPTY_TREE_MANIFEST_DIGEST;
+    throw error;
+  }
+};
+
 /** Deletes one trashed folder tree for good, with every row that went with it. */
 export const planFolderPurge = async ({
   filesRoot,
@@ -198,17 +251,17 @@ export const planFolderPurge = async ({
   trashEntry: {
     id: string;
     storageRootKey: string;
-    treeManifestDigest: string | null;
   };
   folders: FolderRow[];
   files: FileRow[];
   quarantineKey: string;
 }) => {
-  const { treeManifestDigest } = trashEntry;
-  if (!treeManifestDigest)
-    throw new StorageMutationAmbiguityError(
-      "Isolated trash tree lacks its captured manifest.",
-    );
+  const treeManifestDigest = await captureKnownNames(
+    filesRoot,
+    trashEntry.storageRootKey,
+    folders,
+    files,
+  );
   const rows = await planFileRows(filesRoot, files);
   const depth = folderDepthResolver(folders);
   const operations: StorageMetadataOperation[] = [

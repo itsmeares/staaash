@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb, type JsonValue, sql } from "@staaash/db/client";
 import {
@@ -133,25 +133,32 @@ it("moves a folder with 2,500 items after the worker stops right after claiming 
   ).rejects.toMatchObject({ code: "ENOENT" });
 }, 120_000);
 
-it("leaves an item that changed on the disk where it is and moves the rest", async () => {
+it("leaves a folder whose path would get too long where it is and moves the rest", async () => {
   const owner = await createOwner();
   const target = await createFolder(owner, owner.rootId, "Target");
-  const [changed, fine] = [
-    await createFolder(owner, owner.rootId, "Changed"),
+  const [deep, fine] = [
+    await createFolder(owner, owner.rootId, "Deep"),
     await createFolder(owner, owner.rootId, "Fine"),
   ];
-  for (const name of ["Target", "Changed", "Fine"])
+  let parent = deep;
+  let length = getStoragePath(`files/${owner.id}/Deep`).length;
+  // It fits where it is, but not one folder further down.
+  while (length < 4_090) {
+    const name = "x".repeat(Math.min(200, 4_094 - length));
+    parent = await createFolder(owner, parent.id, name);
+    length += 1 + name.length;
+  }
+  for (const name of ["Target", "Deep", "Fine"])
     await mkdir(getStoragePath(`files/${owner.id}/${name}`), {
       recursive: true,
     });
-  await writeFile(getStoragePath(`files/${owner.id}/Changed/new.txt`), "new");
   const { mutationId } = await startBatchMove({
     access: { lockedOpen: false, browser: true },
     ownerUserId: owner.id,
     idempotencyKey: randomUUID(),
     request: {
       destinationFolderId: target.id,
-      items: [changed, fine].map(({ id }) => ({ id, kind: "folder" })),
+      items: [deep, fine].map(({ id }) => ({ id, kind: "folder" })),
       source: "direct",
     },
   });
@@ -161,25 +168,25 @@ it("leaves an item that changed on the disk where it is and moves the rest", asy
     kinds: ["batch_move"],
   });
 
-  const parent = await db
+  const batch = await db
     .selectFrom("StorageMutation")
     .selectAll()
     .where("id", "=", mutationId)
     .executeTakeFirstOrThrow();
-  expect(toBatchMoveOperationResponse(parent)).toMatchObject({
+  expect(toBatchMoveOperationResponse(batch)).toMatchObject({
     status: "succeeded",
     response: {
       movedCount: 1,
       results: [
-        { id: changed.id, status: "failed", code: "STORAGE_ITEM_CHANGED" },
+        { id: deep.id, status: "failed", code: "STORAGE_PATH_TOO_LONG" },
         { id: fine.id, status: "moved" },
       ],
     },
   });
-  await access(getStoragePath(`files/${owner.id}/Changed/new.txt`));
+  await access(getStoragePath(`files/${owner.id}/Deep`));
   await access(getStoragePath(`files/${owner.id}/Target/Fine`));
   await expect(
-    assertStorageEntityReadable("folder", changed.id),
+    assertStorageEntityReadable("folder", deep.id),
   ).resolves.toBeUndefined();
 });
 
