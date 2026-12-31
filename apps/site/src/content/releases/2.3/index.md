@@ -3,6 +3,11 @@ title: Office files, nightly backups and passkeys
 description: Edit office files in your browser, get your whole drive copied to a second disk every night, and sign in with your fingerprint.
 date: 2026-12-28
 banner: ./images/banner.webp
+fixes:
+  - version: 2.3.1
+    date: 2026-12-31
+    text: Fixes two ways a share link could show files you didn't share, repairs damaged files from your backup, and makes big folders much faster to move and delete.
+    security: true
 ---
 
 Welcome to Staaash 2.3! You can now open a spreadsheet on your drive and just start typing. Plug in a second disk, and Staaash copies everything to it while you sleep. And if you're tired of typing your password, use your fingerprint instead.

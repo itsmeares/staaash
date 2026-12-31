@@ -84,7 +84,7 @@ If it's only one file and you have a copy, upload it to the same folder with the
 
 ## A file says "Damaged"
 
-<mark>Coming in v2.3.1</mark> The file on the disk isn't the one that was saved anymore. The disk may be failing, or another program changed the file. Staaash notices this when someone downloads it, during a restore check, or [during a backup](/docs/backup-and-restore/#set-it-up). It may still open, and you can download it as it is.
+The file on the disk isn't the one that was saved anymore. The disk may be failing, or another program changed the file. Staaash notices this when someone downloads it, during a restore check, or [during a backup](/docs/backup-and-restore/#set-it-up). It may still open, and you can download it as it is.
 
 Press **Damaged**, then **Check again**. Staaash reads the file once more, and the mark goes away if it's fine. If it isn't, and the newest backup on a connected drive has a good copy, that copy takes its place. The damaged one stays under **Details** as an older version.
 
@@ -126,9 +126,9 @@ Check that `STAAASH_VERSION` and `docker-compose.yml` are from the same release.
 
 ## Watch it with Uptime Kuma
 
-`/api/health/ready` answers 200 when everything works and 503 when the database, the files folder or the worker has a problem, or a change needs a storage check. The answer says which one. `/api/health/live` only tells you if the web app runs.
+`/api/health/ready` answers 200 when everything works and 503 when the database, the files folder or the worker has a problem. The answer says which one. `/api/health/live` only tells you if the web app runs.
 
-<mark>Coming in v2.3.1</mark> A change that needs a storage check keeps the answer at 200, because the rest of your files work. To hear about it, look for `STORAGE_RECOVERY_REQUIRED` under `operational` in the answer.
+A change that needs a [storage check](/docs/storage-check/) keeps the answer at 200, because the rest of your files work. To hear about it, look for `STORAGE_RECOVERY_REQUIRED` under `operational` in the answer.
 
 ## Ask for help
 
