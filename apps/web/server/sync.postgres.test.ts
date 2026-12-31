@@ -191,6 +191,34 @@ it("refuses a stale revision with the current item and bumps by one", async () =
   await expect(
     service.trashFile({ ...actor, fileId: file.id, ifRevision: 0 }),
   ).rejects.toMatchObject({ code: "REVISION_MISMATCH" });
+  const { folder } = await service.createFolder({
+    ...actor,
+    parentId: rootId,
+    name: "Old place",
+  });
+  await expect(
+    service.moveFile({
+      ...actor,
+      fileId: file.id,
+      destinationFolderId: folder.id,
+      ifRevision: 0,
+    }),
+  ).rejects.toMatchObject({ code: "REVISION_MISMATCH" });
+});
+
+it("leaves the trash out of a new computer's first list", async () => {
+  const { id: userId, rootId, actor } = await createOnboardedOwner();
+  const old = await placeFile(userId, rootId, "old.txt", "old");
+  await placeFile(userId, rootId, "live.txt", "live");
+  await service.trashFile({ ...actor, fileId: old.id });
+
+  const page = await readStorageSnapshotPage(getDb(), {
+    ownerUserId: userId,
+    folderId: null,
+    after: null,
+    limit: 100,
+  });
+  expect(page?.items.map(({ name }) => name)).toEqual(["live.txt"]);
 });
 
 it("replaces a small upload only for the file and revision the client saw", async () => {
@@ -332,6 +360,45 @@ it("keeps mine: the file keeps its id and the old bytes become a version", async
   expect(changes).toHaveLength(2);
 });
 
+it("keeps mine and the older versions of the conflict copy", async () => {
+  const { id: userId, rootId, actor } = await createOnboardedOwner();
+  const original = await placeFile(userId, rootId, "plan.txt", "server");
+  const name = "plan (conflict, Laptop, 2026-12-04 10-30).txt";
+  const copy = await placeFile(userId, rootId, name, "older copy");
+  await service.uploadFiles({
+    ...actor,
+    folderId: rootId,
+    idempotencyKey: randomUUID(),
+    items: [
+      {
+        clientKey: "copy",
+        originalName: name,
+        conflictStrategy: "replace",
+        file: new File(["mine"], name),
+      },
+    ],
+  });
+
+  await service.keepMine({
+    ...actor,
+    fileId: original.id,
+    conflictCopyId: copy.id,
+    ifRevision: 0,
+  });
+
+  const versions = await db
+    .selectFrom("FileVersion")
+    .select("storageKey")
+    .where("fileId", "=", original.id)
+    .execute();
+  const texts = await Promise.all(
+    versions.map(({ storageKey }) =>
+      readFile(getStoragePath(storageKey), "utf8"),
+    ),
+  );
+  expect(texts.sort()).toEqual(["older copy", "server"]);
+});
+
 it("keeps mine only with a conflict copy beside the original", async () => {
   const { id: userId, rootId, actor } = await createOnboardedOwner();
   const original = await placeFile(
@@ -458,6 +525,13 @@ it("logs an update when a file is replaced by the same bytes", async () => {
       clientModifiedAt: new Date("2024-08-09T10:11:12Z"),
     },
   ]);
+
+  // Also when nothing but the revision is new.
+  const again = await currentStorageChangeCursor(getDb());
+  await upload(new Date("2024-08-09T10:11:12Z"));
+  expect(await changesFor(userId, again)).toMatchObject([
+    { kind: "updated", itemId: created!.id, storageRevision: 2 },
+  ]);
 });
 
 const recordChange = (ownerUserId: string) =>
@@ -485,6 +559,14 @@ it("answers 410 once the cursor is older than the kept log", async () => {
   await pruneStorageChanges(getDb());
   await expect(
     readStorageChanges(getDb(), { ownerUserId: userId, after: 0n, limit: 10 }),
+  ).rejects.toBeInstanceOf(StorageChangesExpiredError);
+  // One change before the oldest kept one is already too late.
+  await expect(
+    readStorageChanges(getDb(), {
+      ownerUserId: userId,
+      after: kept.seq - 2n,
+      limit: 10,
+    }),
   ).rejects.toBeInstanceOf(StorageChangesExpiredError);
   const fromEdge = await readStorageChanges(getDb(), {
     ownerUserId: userId,

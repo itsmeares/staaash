@@ -326,6 +326,9 @@ it("copies files, trash, versions and empty folders to every picked drive", asyn
       ).isDirectory(),
     ).toBe(true);
     expect(backup!.fileCount).toBe(3);
+    // The database copy holds password hashes.
+    const copy = await stat(path.join(backup!.folder, "database.dump"));
+    if (process.platform !== "win32") expect(copy.mode & 0o077).toBe(0);
     // Only finished backups and the drive's own mark are left.
     expect((await readdir(folderOf(name))).sort()).toEqual(
       [backup!.name, "staaash-backups.json"].sort(),
@@ -880,6 +883,49 @@ it("deletes the oldest backups for room, and none when that is not enough", asyn
   expect(
     await readdir(path.join(left[1]!.folder, `library/files/${owner.id}`)),
   ).toEqual(["two.bin"]);
+});
+
+it("keeps the only backup when the next one doesn't fit or fails", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  const file = await createStoredFile(owner, owner.rootId, "one.bin");
+  const key = getStoragePath(`files/${owner.id}/one.bin`);
+  await writeFile(key, Buffer.alloc(1024 * 1024, 1));
+  await sql(
+    `UPDATE "File" SET "contentChecksum" = NULL, "sizeBytes" = 1048576 WHERE id = $1`,
+    [file.id],
+  );
+  const [only] = await direct();
+  await writeFile(key, Buffer.alloc(1024 * 1024, 2));
+
+  // Deleting the only backup would make just enough room.
+  space.freeBytes = 25n * GIGABYTE + 512n * 1024n;
+  await expect(direct()).rejects.toThrow("too full");
+  space.freeBytes = 500n * GIGABYTE;
+  dump.fail = "the drive broke";
+  await expect(direct({ readKeep: async () => 1 })).rejects.toThrow(
+    "the drive broke",
+  );
+
+  expect((await finished("disk")).map(({ name }) => name)).toEqual([
+    only!.name,
+  ]);
+});
+
+it("fails instead of leaving out a file the disk gives an error for", async () => {
+  await mkdir(folderOf("disk"));
+  const owner = await createOwner();
+  await createStoredFile(owner, owner.rootId, "good.txt");
+  const trip = await createFolder(owner, owner.rootId, "Trip");
+  await createStoredFile(owner, trip.id, "Trip/a.txt");
+  // Any error but "not there": here the folder of the file is no folder.
+  const folder = getStoragePath(`files/${owner.id}/Trip`);
+  await rm(folder, { recursive: true });
+  await writeFile(folder, "not a folder");
+
+  await expect(direct()).rejects.toThrow("ENOTDIR");
+
+  expect(await finished("disk")).toEqual([]);
 });
 
 it("copies a file again when its copy on the drive went bad", async () => {

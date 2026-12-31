@@ -73,6 +73,7 @@ const send = async (
   name: string,
   beforeComplete?: () => Promise<unknown>,
   bytes = Buffer.from(`${name} ${randomUUID()}`),
+  meant = bytes,
 ) => {
   const started = await start(token, folderId, name, bytes.length);
   expect(started.status).toBe(201);
@@ -89,7 +90,7 @@ const send = async (
   expect(chunk.status).toBe(200);
   await beforeComplete?.();
   const done = await post(`/s/${token}/uploads/${id}/complete`, {
-    expectedChecksum: createHash("sha256").update(bytes).digest("hex"),
+    expectedChecksum: createHash("sha256").update(meant).digest("hex"),
   });
   return { done, bytes };
 };
@@ -398,6 +399,21 @@ it("keeps uploads inside the link's folder, its size limit, and its lifetime", a
   expect((await start(token, folderId, "late.txt", 1)).status).toBe(
     (await prepare(token, null)).status,
   );
+});
+
+it("refuses a file that got damaged on the way", async () => {
+  const { inbox, token } = await setup({});
+  const { done } = await send(
+    token,
+    inbox.id,
+    "photo.jpg",
+    undefined,
+    Buffer.from("the real holidaX photo"),
+    Buffer.from("the real holiday photo"),
+  );
+
+  expect(done.ok).toBe(false);
+  expect(await filesIn(inbox.id)).toEqual([]);
 });
 
 it("tells a visitor the link's owner is out of storage, not them", async () => {
