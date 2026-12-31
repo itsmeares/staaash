@@ -2,6 +2,35 @@
 
 See linked GitHub release notes for full details.
 
+## [2.3.1](https://github.com/itsmeares/staaash/releases/tag/v2.3.1) - 2026-12-31
+
+### ⚠️ Upgrade notes
+
+- This release runs 1 database migration. You cannot go back to an older version without a backup. Back up your database and files together first.
+- This release fixes a security issue. Update soon.
+
+### ✨ New features
+
+- _(files)_ Find damaged files and repair them from a backup (#963) by @itsmeares
+
+### 🏎️ Performance
+
+- _(files)_ Change big folders much faster, even while files arrive (#965) by @itsmeares
+- _(trash)_ Empty a big trash much faster (#966) by @itsmeares
+
+### 🐛 Bug fixes
+
+- _(backups)_ Back up and restore on PostgreSQL 19 (#954) by @itsmeares
+- _(files)_ Move big selections faster, and never get stuck on a taken name (#967) by @itsmeares
+- _(files)_ Stop keeping files closed when a change can't finish (#961) by @itsmeares
+- _(health)_ Let the files disk sleep while a monitoring tool checks Staaash (#962) by @itsmeares
+- _(worker)_ Let the files disk sleep when nobody uses Staaash (#956) by @itsmeares
+
+### 🔒 Security
+
+- _(desktop)_ Stop old share links from opening a new folder on Linux (#959) by @itsmeares
+- _(shares)_ Never send a file that took another one's path (#960) by @itsmeares
+
 ## [2.3.0](https://github.com/itsmeares/staaash/releases/tag/v2.3.0) - 2026-12-28
 
 Staaash 2.3 edits Word, Excel and PowerPoint files in your browser, backs up your drive every night, and signs you in with a passkey. It also finds duplicates, lets people look through a folder and add to it with one link, and plays the phone videos your browser can't.
