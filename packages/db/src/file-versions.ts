@@ -64,20 +64,6 @@ export const findFileVersions = async (
         .execute();
 
 /**
- * Where the trashed files among these are. Deleting versions reads these
- * paths, so it never runs beside a delete for good of the same versions.
- */
-export const findTrashedFileKeys = async (fileIds: string[]) =>
-  (
-    await getDb()
-      .selectFrom("File")
-      .select("storageKey")
-      .where("id", "in", fileIds)
-      .where("trashEntryId", "is not", null)
-      .execute()
-  ).map((file) => file.storageKey);
-
-/**
  * Removes versions the way derivatives go: the rows in the metadata commit,
  * the bytes in cleanup after it. Their operations must run before the file's
  * own delete, since the foreign key refuses to orphan them.

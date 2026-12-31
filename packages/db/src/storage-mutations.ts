@@ -703,6 +703,26 @@ const takeMetadataDeleteBatch = (
   return batch;
 };
 
+/**
+ * Deleting a folder for good can take an older version first. Its row is gone
+ * then and nothing else uses its path, so there is nothing left to refuse.
+ */
+const onlyLostVersions = async (
+  tx: Db,
+  operations: DeleteMetadataOperation[],
+) =>
+  operations[0].entityType === "version" &&
+  !(await tx
+    .selectFrom("FileVersion")
+    .select("id")
+    .where(
+      "id",
+      "in",
+      operations.map((operation) => operation.entityId),
+    )
+    .limit(1)
+    .executeTakeFirst());
+
 const applyBulkMetadataDeletes = async (
   tx: Db,
   operations: DeleteMetadataOperation[],
@@ -718,7 +738,10 @@ const applyBulkMetadataDeletes = async (
   `.execute(tx)
     ).numAffectedRows,
   );
-  if (count !== operations.length) {
+  if (
+    count !== operations.length &&
+    !(await onlyLostVersions(tx, operations))
+  ) {
     throw new StorageMutationIntentError(
       `Metadata delete CAS failed for ${operations[0].entityType}.`,
     );

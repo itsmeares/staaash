@@ -628,41 +628,63 @@ it("finishes deleting a folder for good wherever it stops", async () => {
   );
 }, 60_000);
 
-it("keeps the clean-up of old versions away from a folder that is being deleted for good", async () => {
-  const owner = await createOnboardedOwner();
-  const { folder, file } = await seedSmall(owner, "Old");
-  await keepBeside(owner, file.id);
-  await sql`UPDATE "FileVersion" SET "createdAt" = '2020-01-01' WHERE "fileId" = ${file.id}`.execute(
-    db,
-  );
-  await service.trashFolder({ ...owner.actor, folderId: folder.id });
-  const cleanUps: Promise<unknown>[] = [];
-  faults.boundary = async (boundary) => {
-    if (boundary !== "filesystem_step_applied" || cleanUps.length) return;
-    cleanUps.push(
-      handleFileVersionRetention(
-        { createdAt: new Date() } as Parameters<
-          typeof handleFileVersionRetention
-        >[0],
-        getWorkerStoragePaths(),
-        { signal: AbortSignal.timeout(1_000) },
-      ).catch(() => "try again"),
-    );
-    await cleanUps[0];
-  };
-  await emptyTrash(owner.actor);
-  faults.boundary = undefined;
+it("lets older versions and their folder be deleted for good at the same moment", async () => {
+  for (const first of ["folder", "version"]) {
+    const owner = await createOnboardedOwner();
+    const { folder, file } = await seedSmall(owner, "Old");
+    const [, versionKey] = await keepBeside(owner, file.id);
+    const { id: versionId } = await db
+      .selectFrom("FileVersion")
+      .select("id")
+      .where("fileId", "=", file.id)
+      .executeTakeFirstOrThrow();
+    const deleteVersion = () =>
+      service.deleteFileVersion({ ...owner.actor, fileId: file.id, versionId });
+    const deleteFolder = async () => {
+      await service.trashFolder({ ...owner.actor, folderId: folder.id });
+      await emptyTrash(owner.actor);
+    };
+    // The other one runs from start to end after the first was planned.
+    let other: (() => Promise<unknown>) | undefined =
+      first === "version" ? deleteFolder : undefined;
+    faults.planned = async () => {
+      const run = other;
+      other = undefined;
+      await run?.();
+    };
+    if (first === "version") await deleteVersion();
+    else {
+      const old = new Date("2020-01-01");
+      await db
+        .updateTable("FileVersion")
+        .set({ createdAt: old })
+        .where("id", "=", versionId)
+        .execute();
+      await service.trashFolder({ ...owner.actor, folderId: folder.id });
+      other = () =>
+        handleFileVersionRetention(
+          { createdAt: new Date() } as Parameters<
+            typeof handleFileVersionRetention
+          >[0],
+          getWorkerStoragePaths(),
+          { signal: AbortSignal.timeout(10_000) },
+        );
+      await emptyTrash(owner.actor);
+    }
+    faults.planned = undefined;
 
-  expect(await Promise.all(cleanUps)).toEqual(["try again"]);
-  expect(await filesOf(owner)).toEqual([]);
-  expect(
-    await db
-      .selectFrom("StorageMutation")
-      .select(["kind", "status"])
-      .where("ownerUserId", "=", owner.id)
-      .where("status", "!=", "succeeded")
-      .execute(),
-  ).toEqual([]);
+    expect(other).toBeUndefined();
+    expect(await exists(versionKey!)).toBe(false);
+    expect(await filesOf(owner)).toEqual([]);
+    expect(
+      await db
+        .selectFrom("StorageMutation")
+        .select(["kind", "status"])
+        .where("ownerUserId", "=", owner.id)
+        .where("status", "!=", "succeeded")
+        .execute(),
+    ).toEqual([]);
+  }
 });
 
 it("never takes a delete for good back once kept bytes are gone", async () => {
